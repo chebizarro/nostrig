@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	"github.com/chebizarro/nostrig/internal/converter"
+	"github.com/chebizarro/nostrig/internal/fabric"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/spf13/cobra"
@@ -40,8 +42,106 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 
-	cmd.AddCommand(newFetchCmd(), newPublishCmd(), newSyncCmd(), newMigrateCmd(), newImportCmd(), newNIP34Cmd(), newTaskCmd(), newCreateCmd(), newClaimCmd(), newAssignCmd(), newUpdateCmd(), newCloseCmd(), newDeleteCmd(), newQueueCmd(), newServeCmd(), newOutboxCmd())
+	cmd.AddCommand(newFetchCmd(), newPublishCmd(), newSyncCmd(), newMigrateCmd(), newImportCmd(), newNIP34Cmd(), newTaskCmd(), newCreateCmd(), newClaimCmd(), newAssignCmd(), newUpdateCmd(), newCloseCmd(), newDeleteCmd(), newQueueCmd(), newServeCmd(), newFabricServeCmd(), newOutboxCmd())
 	return cmd
+}
+
+func newFabricServeCmd() *cobra.Command {
+	var relays []string
+	var bunkerURL, connectSecretFile, storeKind, beadsDir, statePath, bdBinary, actor string
+	var interval time.Duration
+	cmd := &cobra.Command{
+		Use:   "fabric-serve",
+		Short: "Run the bidirectional bd/relay task-fabric adapter",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if len(relays) == 0 {
+				return fmt.Errorf("at least one --relay is required")
+			}
+			if bunkerURL == "" {
+				return fmt.Errorf("--signet-bunker is required (raw keys are not supported)")
+			}
+			var store fabric.Store
+			switch storeKind {
+			case "bd":
+				if beadsDir == "" {
+					return fmt.Errorf("--beads-dir is required with --store=bd")
+				}
+				store = &fabric.BeadsStore{Directory: beadsDir, Binary: bdBinary, Actor: actor}
+			case "json":
+				if statePath == "" {
+					return fmt.Errorf("--state is required with --store=json")
+				}
+				store = &fabric.JSONStore{Path: statePath}
+			default:
+				return fmt.Errorf("--store must be explicitly set to bd or json")
+			}
+			preparedBunkerURL, err := bunkerURLWithSecretFile(bunkerURL, connectSecretFile)
+			if err != nil {
+				return err
+			}
+			signer, err := fabric.NewBunkerSigner(cmd.Context(), preparedBunkerURL)
+			if err != nil {
+				return err
+			}
+			pubkey, err := signer.PublicKey(cmd.Context())
+			if err != nil {
+				return err
+			}
+			relayPublishers := make([]fabric.Relay, 0, len(relays))
+			for _, url := range relays {
+				relayPublishers = append(relayPublishers, fabric.WebsocketRelay{URL: url})
+			}
+			service := &fabric.Service{
+				Store:     store,
+				Source:    &fabric.RelaySource{Relays: relays},
+				Publisher: &fabric.Publisher{Signer: signer, Relays: relayPublishers},
+				PubKey:    pubkey, Interval: interval,
+			}
+			return service.Run(cmd.Context())
+		},
+	}
+	cmd.Flags().StringSliceVar(&relays, "relay", nil, "Relay websocket URL(s)")
+	cmd.Flags().StringVar(&bunkerURL, "signet-bunker", "", "Signet NIP-46 bunker URL")
+	cmd.Flags().StringVar(&connectSecretFile, "signet-connect-secret-file", "", "0600 file containing the NIP-46 connect secret (never pass it in the URL)")
+	cmd.Flags().StringVar(&storeKind, "store", "", "Required ledger backend: bd (production) or json (development/test)")
+	cmd.Flags().StringVar(&beadsDir, "beads-dir", "", "Beads workspace used by bd export/import")
+	cmd.Flags().StringVar(&bdBinary, "bd-bin", "bd", "bd executable")
+	cmd.Flags().StringVar(&actor, "actor", "nostrig", "Beads audit actor")
+	cmd.Flags().StringVar(&statePath, "state", "", "Development JSON-store path (only with --store=json)")
+	cmd.Flags().DurationVar(&interval, "interval", 15*time.Second, "Relay reconciliation interval")
+	return cmd
+}
+
+func bunkerURLWithSecretFile(input, secretFile string) (string, error) {
+	parsed, err := url.Parse(input)
+	if err != nil || parsed.Scheme != "bunker" {
+		return "", fmt.Errorf("invalid Signet bunker URL")
+	}
+	query := parsed.Query()
+	if query.Has("secret") {
+		return "", fmt.Errorf("inline NIP-46 secret is forbidden; use --signet-connect-secret-file")
+	}
+	if secretFile == "" {
+		return input, nil
+	}
+	info, err := os.Stat(secretFile)
+	if err != nil {
+		return "", fmt.Errorf("read NIP-46 connect secret file: %w", err)
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return "", fmt.Errorf("NIP-46 connect secret file must not be accessible by group or others")
+	}
+	secret, err := os.ReadFile(secretFile)
+	if err != nil {
+		return "", fmt.Errorf("read NIP-46 connect secret file: %w", err)
+	}
+	value := strings.TrimSpace(string(secret))
+	if value == "" {
+		return "", fmt.Errorf("NIP-46 connect secret file is empty")
+	}
+	query.Set("secret", value)
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
 }
 
 func newFetchCmd() *cobra.Command {
