@@ -971,7 +971,7 @@ func runAgentCommand(cmd *cobra.Command, operation string, event *gonostr.Event,
 	envelope.CorrelationID = strings.Trim(strings.TrimSpace(string(request.ID)), "\"")
 	var waiter *taskfabric.ContextVMResponseWaiter
 	if !opts.noWait {
-		waiter, err = taskfabric.PrepareContextVMResponseWait(ctx, relays, (*gonostr.Event)(inner), recipient, opts.timeout)
+		waiter, err = taskfabric.PrepareWrappedContextVMResponseWait(ctx, relays, (*gonostr.Event)(inner), recipient, opts.timeout, contextSigner)
 		if err != nil {
 			return err
 		}

@@ -2,12 +2,14 @@ package taskfabric
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
 
@@ -57,7 +59,7 @@ func TestPreparedResponseWaiterObservesFastResponseAndRejectsWrongAuthor(t *test
 		t.Fatal(err)
 	}
 	source := &responseWaitSource{}
-	waiter, err := prepareContextVMResponseWaitWithSource(context.Background(), []string{"wss://relay.example"}, command, serverProbe.PubKey.Hex(), time.Second, source)
+	waiter, err := prepareContextVMResponseWaitWithSource(context.Background(), []string{"wss://relay.example"}, command, serverProbe.PubKey.Hex(), time.Second, nil, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +78,73 @@ func TestPreparedResponseWaiterObservesFastResponseAndRejectsWrongAuthor(t *test
 	}
 	if response.Result == nil || !strings.Contains(string(*response.Result), "right") {
 		t.Fatalf("wrong-author response was accepted or right response lost: %#v", response)
+	}
+}
+
+func TestWrappedResponseWaiterDecryptsCorrelatesAndSurvivesSubscriptionClosure(t *testing.T) {
+	clientKey := gonostr.Generate()
+	serverKey := gonostr.Generate()
+	clientSigner, err := nip34.NewPrivateKeySigner(clientKey.Hex())
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverSigner, err := nip34.NewPrivateKeySigner(serverKey.Hex())
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := nip34.BuildClaimDispatch("task-1", "agent-a", serverKey.Public().Hex(), time.Unix(1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := clientSigner.SignEvent(context.Background(), command); err != nil {
+		t.Fatal(err)
+	}
+	source := &responseWaitSource{}
+	waiter, err := prepareContextVMResponseWaitWithSource(
+		context.Background(), []string{"wss://relay.example"}, command,
+		serverKey.Public().Hex(), time.Second, clientSigner, source,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer waiter.Close()
+	if len(source.subscriptions) != 1 {
+		t.Fatalf("wrapped waiter subscriptions=%d want=1", len(source.subscriptions))
+	}
+
+	response := signedResponseEvent(t, command, serverKey, "wrapped")
+	var body any
+	if err := json.Unmarshal([]byte(response.Content), &body); err != nil {
+		t.Fatal(err)
+	}
+	outer, _, err := cascontextvm.Wrap(context.Background(), serverSigner, clientKey.Public().Hex(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.subscriptions[0] <- gonostr.RelayEvent{Event: *outer}
+	got, err := waiter.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Result == nil || !strings.Contains(string(*got.Result), "wrapped") {
+		t.Fatalf("wrapped response not recovered: %#v", got)
+	}
+
+	// One correlation subscription ending must not terminate the merged
+	// plaintext waiter while its other filters remain live.
+	plainSource := &responseWaitSource{}
+	plainWaiter, err := prepareContextVMResponseWaitWithSource(
+		context.Background(), []string{"wss://relay.example"}, command,
+		serverKey.Public().Hex(), time.Second, nil, plainSource,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plainWaiter.Close()
+	close(plainSource.subscriptions[0])
+	plainSource.subscriptions[1] <- gonostr.RelayEvent{Event: *response}
+	if _, err := plainWaiter.Wait(); err != nil {
+		t.Fatalf("remaining live correlation subscription was discarded: %v", err)
 	}
 }
 

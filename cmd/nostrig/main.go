@@ -907,7 +907,19 @@ func publishContextVMCommand(cmd *cobra.Command, event *gonostr.Event, relays []
 	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s to %d relay(s)\n", msg, len(relays)); err != nil {
 		return err
 	}
-	return maybeWaitForResponse(cmd, relays, (*gonostr.Event)(inner), response)
+	if !response.wait {
+		return nil
+	}
+	resp, err := taskfabric.PrepareWrappedContextVMResponseWait(cmd.Context(), relays, (*gonostr.Event)(inner), recipient, response.timeout, contextSigner)
+	if err != nil {
+		return err
+	}
+	defer resp.Close()
+	result, err := resp.Wait()
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 }
 
 func commandContextVMSigner(s nip34.Signer) (casnostr.Signer, error) {

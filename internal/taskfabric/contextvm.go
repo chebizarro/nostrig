@@ -9,6 +9,8 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	cascadia "git.sharegap.net/cascadia/cascadia-go"
+	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
@@ -37,6 +39,7 @@ type ContextVMResponseWaiter struct {
 	filters        []gonostr.Filter
 	command        *gonostr.Event
 	expectedAuthor string
+	unwrapSigner   casnostr.Signer
 	preflight      []*gonostr.Event
 	live           <-chan gonostr.RelayEvent
 	closed         <-chan struct{}
@@ -47,10 +50,20 @@ type ContextVMResponseWaiter struct {
 // publication, performs a bounded EOSE preflight, and pins the expected server
 // author. Wait then reconciles stored responses with the live subscriptions.
 func PrepareContextVMResponseWait(ctx context.Context, relays []string, command *gonostr.Event, expectedAuthor string, timeout time.Duration) (*ContextVMResponseWaiter, error) {
-	return prepareContextVMResponseWaitWithSource(ctx, relays, command, expectedAuthor, timeout, nip34.NewClient())
+	return prepareContextVMResponseWaitWithSource(ctx, relays, command, expectedAuthor, timeout, nil, nip34.NewClient())
 }
 
-func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string, command *gonostr.Event, expectedAuthor string, timeout time.Duration, source ContextVMResponseSource) (*ContextVMResponseWaiter, error) {
+// PrepareWrappedContextVMResponseWait observes NIP-59 responses addressed to
+// signer, decrypts them, and then applies the same author and request
+// correlation checks as the plaintext waiter.
+func PrepareWrappedContextVMResponseWait(ctx context.Context, relays []string, command *gonostr.Event, expectedAuthor string, timeout time.Duration, signer casnostr.Signer) (*ContextVMResponseWaiter, error) {
+	if signer == nil {
+		return nil, fmt.Errorf("ContextVM unwrap signer is nil")
+	}
+	return prepareContextVMResponseWaitWithSource(ctx, relays, command, expectedAuthor, timeout, signer, nip34.NewClient())
+}
+
+func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string, command *gonostr.Event, expectedAuthor string, timeout time.Duration, unwrapSigner casnostr.Signer, source ContextVMResponseSource) (*ContextVMResponseWaiter, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
 	}
@@ -80,6 +93,18 @@ func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	filters := responseFilters(command, command.CreatedAt)
+	if unwrapSigner != nil {
+		pubkey, err := unwrapSigner.GetPublicKey(waitCtx)
+		if err != nil {
+			cancel()
+			return nil, fmt.Errorf("get ContextVM response recipient pubkey: %w", err)
+		}
+		filters = []gonostr.Filter{{
+			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP)},
+			Tags:  gonostr.TagMap{"p": []string{pubkey.Hex()}},
+			Since: command.CreatedAt,
+		}}
+	}
 	if expectedAuthor != "" {
 		for i := range filters {
 			filters[i].Authors = []gonostr.PubKey{expectedKey}
@@ -106,7 +131,7 @@ func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string
 	}
 	return &ContextVMResponseWaiter{
 		ctx: waitCtx, cancel: cancel, source: source, relays: append([]string(nil), relays...), filters: filters,
-		command: command, expectedAuthor: expectedAuthor, preflight: preflight, live: live, closed: closed,
+		command: command, expectedAuthor: expectedAuthor, unwrapSigner: unwrapSigner, preflight: preflight, live: live, closed: closed,
 	}, nil
 }
 
@@ -127,7 +152,7 @@ func (w *ContextVMResponseWaiter) Wait() (*ContextVMResponse, error) {
 	}
 	defer w.Close()
 	for _, event := range w.preflight {
-		if response, ok := matchAuthenticatedContextVMResponse(w.command, event, w.expectedAuthor); ok {
+		if response, ok := w.match(event); ok {
 			return response, nil
 		}
 	}
@@ -154,7 +179,7 @@ func (w *ContextVMResponseWaiter) Wait() (*ContextVMResponse, error) {
 		case result := <-reconciled:
 			reconciled = nil
 			for _, event := range result.events {
-				if response, ok := matchAuthenticatedContextVMResponse(w.command, event, w.expectedAuthor); ok {
+				if response, ok := w.match(event); ok {
 					return response, nil
 				}
 			}
@@ -173,11 +198,28 @@ func (w *ContextVMResponseWaiter) Wait() (*ContextVMResponse, error) {
 				continue
 			}
 			event := relayEvent.Event
-			if response, ok := matchAuthenticatedContextVMResponse(w.command, &event, w.expectedAuthor); ok {
+			if response, ok := w.match(&event); ok {
 				return response, nil
 			}
 		}
 	}
+}
+
+func (w *ContextVMResponseWaiter) match(candidate *gonostr.Event) (*ContextVMResponse, bool) {
+	if candidate == nil {
+		return nil, false
+	}
+	if w.unwrapSigner != nil {
+		if !casnostr.VerifyEvent((*casnostr.Event)(candidate)) || candidate.Kind != gonostr.Kind(cascadia.NIP59_GIFT_WRAP) {
+			return nil, false
+		}
+		inner, err := cascontextvm.Unwrap(w.ctx, w.unwrapSigner, (*casnostr.Event)(candidate))
+		if err != nil {
+			return nil, false
+		}
+		candidate = (*gonostr.Event)(inner)
+	}
+	return matchAuthenticatedContextVMResponse(w.command, candidate, w.expectedAuthor)
 }
 
 func WaitForContextVMResponseFrom(ctx context.Context, relays []string, command *gonostr.Event, expectedAuthor string, timeout time.Duration) (*ContextVMResponse, error) {
@@ -204,7 +246,7 @@ func matchAuthenticatedContextVMResponse(command, candidate *gonostr.Event, expe
 
 func mergeContextVMResponseSubscriptions(ctx context.Context, inputs ...<-chan gonostr.RelayEvent) (<-chan gonostr.RelayEvent, <-chan struct{}) {
 	out := make(chan gonostr.RelayEvent, 64)
-	closed := make(chan struct{}, 1)
+	closed := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(len(inputs))
 	for _, input := range inputs {
@@ -216,10 +258,6 @@ func mergeContextVMResponseSubscriptions(ctx context.Context, inputs ...<-chan g
 					return
 				case event, ok := <-ch:
 					if !ok {
-						select {
-						case closed <- struct{}{}:
-						default:
-						}
 						return
 					}
 					select {
@@ -234,6 +272,7 @@ func mergeContextVMResponseSubscriptions(ctx context.Context, inputs ...<-chan g
 	go func() {
 		wg.Wait()
 		close(out)
+		close(closed)
 	}()
 	return out, closed
 }
