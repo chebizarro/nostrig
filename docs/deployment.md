@@ -115,13 +115,19 @@ restarts on failure, persists the signed-event outbox in
 ```bash
 systemctl status nostrig-serve@fleet
 journalctl -u nostrig-serve@fleet -f
-curl --fail http://127.0.0.1:8080/livez
-curl --fail http://127.0.0.1:8080/readyz
+curl --fail http://127.0.0.1:8092/livez
+curl --fail http://127.0.0.1:8092/readyz
 ```
 
 ## Health, readiness, metrics, and diagnostics
 
-The loopback observability listener defaults to `127.0.0.1:8080` and can be changed with `--observability-addr`. `/livez` reports only process/runtime event-loop liveness. `/readyz` returns HTTP 503 until Signet responds, the required non-circuit-open relay quorum is connected, initial durable-journal backfill finishes, state directories pass a write probe, and the outbox is below `--outbox-critical-threshold`.
+The CLI loopback observability listener defaults to `127.0.0.1:8080`; the fleet
+systemd unit uses `127.0.0.1:8092` to avoid Bahia's edge-01 listener. It can be
+changed with `--observability-addr`. `/livez` reports only process/runtime
+event-loop liveness. `/readyz` returns HTTP 503 until Signet responds, the
+required non-circuit-open relay quorum is connected, initial durable-journal
+backfill finishes, state directories pass a write probe, and the outbox is
+below `--outbox-critical-threshold`.
 
 `/metrics` exposes Prometheus text counters and latency histograms for processed and published events, conflicts, authorization denials, retries, dead letters, replays, and outbox depth. `/diagnostics` is JSON and includes readiness checks plus the last successfully processed and published event IDs/timestamps; relay credentials, query strings, and non-root paths are redacted. Keep all four endpoints host-local or behind authenticated operator access.
 
