@@ -17,6 +17,7 @@ type Client struct {
 	pool          *gonostr.Pool
 	fetchMany     fetchManyFunc
 	subscribeMany subscribeManyFunc
+	connectRelay  func(string) error
 	queryTimeout  time.Duration
 }
 
@@ -26,6 +27,10 @@ func NewClient() *Client {
 	return &Client{
 		pool:         pool,
 		queryTimeout: 30 * time.Second,
+		connectRelay: func(url string) error {
+			_, err := pool.EnsureRelay(url)
+			return err
+		},
 		fetchMany: func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
 			return pool.FetchMany(ctx, relays, filter, opts)
 		},
@@ -321,6 +326,23 @@ func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonos
 
 	seen := make(map[string]struct{}, 1024)
 	out := make([]*gonostr.Event, 0, 256)
+
+	// Pool.FetchMany closes its result channel when relay connection setup
+	// fails, but does not surface that failure to callers. Without an explicit
+	// preflight, an unreachable relay is therefore indistinguishable from a
+	// complete empty result and task get can incorrectly report "not found".
+	// A complete authoritative query requires every selected relay to be
+	// reachable before fetching.
+	if c.connectRelay != nil {
+		for _, relay := range relays {
+			if err := c.connectRelay(relay); err != nil {
+				return nil, &PartialFetchError{
+					Cause:      fmt.Errorf("connect relay %s: %w", relay, err),
+					EventCount: 0,
+				}
+			}
+		}
+	}
 
 	fetchMany := c.fetchMany
 	if fetchMany == nil {

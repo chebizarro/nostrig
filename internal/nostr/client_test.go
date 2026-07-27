@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,30 @@ func TestFetchManyReturnsPartialFetchErrorOnInternalTimeout(t *testing.T) {
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline exceeded cause, got %v", err)
+	}
+}
+
+func TestFetchManyReturnsPartialFetchErrorWhenRelayConnectFails(t *testing.T) {
+	client := &Client{
+		pool: gonostr.NewPool(),
+		connectRelay: func(url string) error {
+			return errors.New("connection refused")
+		},
+		fetchMany: func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
+			t.Fatal("fetch must not start after relay preflight failure")
+			return nil
+		},
+	}
+
+	events, err := client.FetchMany(context.Background(), []string{"ws://127.0.0.1:1"}, []gonostr.Filter{{Kinds: []gonostr.Kind{1}}})
+	if len(events) != 0 {
+		t.Fatalf("expected no events, got %d", len(events))
+	}
+	if !IsPartialFetch(err) {
+		t.Fatalf("expected partial fetch error, got %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "connect relay ws://127.0.0.1:1") {
+		t.Fatalf("expected relay context, got %v", err)
 	}
 }
 

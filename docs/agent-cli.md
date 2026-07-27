@@ -69,7 +69,7 @@ Typed dependency mutations use repeatable `--add-typed-dep TYPE:TASK_ID` and
 | 4 | Task/resource not found |
 | 5 | Bounded operation timed out |
 | 6 | Remote service rejected the command |
-| 7 | Query could not prove completeness within safety bounds |
+| 7 | Query could not prove completeness because a relay was unavailable or a safety bound was reached |
 | 130 | Watch or command interrupted by SIGINT/cancellation |
 
 ## Signing and process-list safety
