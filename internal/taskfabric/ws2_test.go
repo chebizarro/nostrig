@@ -70,7 +70,7 @@ func TestMigrationLoadsBeadsFixtureAndBuildsRoundTrippableCanonicalEvents(t *tes
 	if err := os.WriteFile(filepath.Join(beadsDir, "epics.jsonl"), []byte(epics), 0644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Migrate(context.Background(), MigrateOptions{OutDir: dir, CanonicalAuthor: testPubKey(1).Hex(), DryRun: true})
+	result, err := Migrate(context.Background(), MigrateOptions{OutDir: dir, CanonicalAuthor: testPubKey(1).Hex(), RepoAddr: "30617:" + testPubKey(2).Hex() + ":repo", DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +94,9 @@ func TestMigrationLoadsBeadsFixtureAndBuildsRoundTrippableCanonicalEvents(t *tes
 	if got.Id != "task-1" || got.Title != "Seed task" || got.Priority != beadspb.Priority_PRIORITY_P1 {
 		t.Fatalf("round trip mismatch: %#v", got)
 	}
+	if got.GetMetadata().GetCustom()["nip34.repo_addr"] != "30617:"+testPubKey(2).Hex()+":repo" {
+		t.Fatalf("migration repository scope missing: %#v", got.GetMetadata().GetCustom())
+	}
 }
 
 func TestMigrationPublishUsesCanonicalEvents(t *testing.T) {
@@ -116,7 +119,7 @@ func TestMigrationPublishUsesCanonicalEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	pub := &capturePublisher{}
-	result, err := Migrate(context.Background(), MigrateOptions{OutDir: dir, CanonicalAuthor: testPubKey(1).Hex(), Relays: []string{"wss://relay.example"}, Signer: noopSigner{}, Publisher: pub})
+	result, err := Migrate(context.Background(), MigrateOptions{OutDir: dir, CanonicalAuthor: testPubKey(1).Hex(), RepoAddr: "30617:" + testPubKey(2).Hex() + ":repo", Relays: []string{"wss://relay.example"}, Signer: noopSigner{}, Publisher: pub})
 	if err != nil {
 		t.Fatal(err)
 	}

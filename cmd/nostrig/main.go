@@ -206,6 +206,7 @@ func newSyncCmd() *cobra.Command {
 func newMigrateCmd() *cobra.Command {
 	var outDir string
 	var canonicalAuthor string
+	var repoAddr string
 	var relays []string
 	var signing signingOptions
 	cmd := &cobra.Command{
@@ -227,7 +228,7 @@ func newMigrateCmd() *cobra.Command {
 				}
 				author = strings.ToLower(signerAuthor)
 			}
-			result, err := taskfabric.Migrate(cmd.Context(), taskfabric.MigrateOptions{OutDir: outDir, CanonicalAuthor: author, Relays: relaysWithEnv(relays), Signer: signer, DryRun: signing.dryRun})
+			result, err := taskfabric.Migrate(cmd.Context(), taskfabric.MigrateOptions{OutDir: outDir, CanonicalAuthor: author, RepoAddr: repoAddr, Relays: relaysWithEnv(relays), Signer: signer, DryRun: signing.dryRun})
 			if err != nil {
 				return err
 			}
@@ -240,6 +241,7 @@ func newMigrateCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&outDir, "out", ".", "Directory containing .beads/issues.jsonl and optional epics.jsonl")
 	cmd.Flags().StringVar(&canonicalAuthor, "canonical-author", "", "Canonical ledger author pubkey; defaults to signer pubkey")
+	cmd.Flags().StringVar(&repoAddr, "repo-addr", "", "Canonical NIP-34 repository address (required)")
 	cmd.Flags().StringSliceVar(&relays, "relay", nil, "Relay websocket URL(s) to publish to (repeatable); falls back to NOSTR_RELAY/NOSTR_RELAYS")
 	addSigningFlags(cmd, &signing)
 	return cmd

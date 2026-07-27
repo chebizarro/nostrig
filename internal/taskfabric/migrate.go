@@ -20,6 +20,7 @@ import (
 type MigrateOptions struct {
 	OutDir          string
 	CanonicalAuthor string
+	RepoAddr        string
 	Relays          []string
 	Signer          nip34.Signer
 	Publisher       EventPublisher
@@ -52,14 +53,46 @@ func LoadLocalExport(outDir string) (*beadspb.Export, error) {
 }
 
 func Migrate(ctx context.Context, opts MigrateOptions) (*MigrateResult, error) {
+	repoAddr := strings.TrimSpace(opts.RepoAddr)
+	if _, err := nip34.ParseRepositoryAddress(repoAddr); err != nil {
+		return nil, fmt.Errorf("migrate requires valid repository address: %w", err)
+	}
 	export, err := LoadLocalExport(opts.OutDir)
 	if err != nil {
 		return nil, err
+	}
+	for _, issue := range export.Issues {
+		issue.Repository = repoAddr
+		if issue.Metadata == nil {
+			issue.Metadata = &beadspb.Metadata{}
+		}
+		if issue.Metadata.Custom == nil {
+			issue.Metadata.Custom = map[string]string{}
+		}
+		issue.Metadata.Custom["nip34.repo_addr"] = repoAddr
+	}
+	for _, epic := range export.Epics {
+		if epic.Metadata == nil {
+			epic.Metadata = &beadspb.Metadata{}
+		}
+		if epic.Metadata.Custom == nil {
+			epic.Metadata.Custom = map[string]string{}
+		}
+		epic.Metadata.Custom["nip34.repo_addr"] = repoAddr
 	}
 	events, err := nip34.BuildCanonicalEvents(export, opts.CanonicalAuthor, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
+	// A Beads migration establishes task-fabric state; it must not synthesize
+	// new NIP-34 issues for records that were never linked to an existing issue.
+	canonical := events[:0]
+	for _, event := range events {
+		if event.Kind == gonostr.Kind(nip34.KindCanonicalState) || event.Kind == gonostr.Kind(nip34.KindNamedList) {
+			canonical = append(canonical, event)
+		}
+	}
+	events = canonical
 	result := &MigrateResult{Export: export, Events: events}
 	if opts.DryRun || len(events) == 0 {
 		return result, nil
