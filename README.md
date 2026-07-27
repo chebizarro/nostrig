@@ -1,6 +1,8 @@
 # nostrig
 
-`nostrig` bridges NIP-34 (git-related) Nostr events and an authoritative relay-backed task ledger for a single repository. It renders **beads-compatible JSONL projections**, publishes canonical task-state events, syncs relay state into `.beads`, and dispatches task commands through ContextVM.
+`nostrig` bridges NIP-34 (git-related) Nostr events and linked Gitea work items with **beads-compatible JSONL projections** for a single repository.
+
+`nostrig` may also be deployed as an **optional single-writer arbiter** for contested queues under NIP-CAS-0006 ("Multi-Writer Task State"). In that opt-in mode, it publishes canonical kind `30900` task state and may use ContextVM kind `25910` for commands. Peer mode is the fleet default and requires no `nostrig` daemon or ContextVM command service.
 
 It gives you a unified local view of work items for a repo:
 - Repositories (NIP-34 kind `30617`) → **beads Epics**
@@ -81,7 +83,7 @@ If no `--relay` flags are provided, `nostrig` uses a small default set and merge
 
 ### Publish canonical task fabric events
 
-`publish` is an explicit bootstrap/import command: it reuses the NIP-34 fetch/conversion pipeline, then publishes initial canonical task-fabric events to the selected relays. It is not a worker mutation path; ongoing changes must use ContextVM task commands. Production deployments should use Signet/NIP-46 signing:
+`publish` is an explicit bootstrap/import command: it reuses the NIP-34 fetch/conversion pipeline, then publishes initial canonical task-fabric events to the selected relays. It is not a worker mutation path; in a nostrig-managed single-writer deployment, ongoing changes use ContextVM task commands. That mandatory-daemon posture is one deployment mode, not the fleet default described by NIP-CAS-0006. Production deployments should use Signet/NIP-46 signing:
 
 ```bash
 NOSTRIG_ENV=production nostrig publish \
