@@ -296,6 +296,27 @@ func processCommandBackfill(ctx context.Context, processor *commandProcessor, jo
 	if err != nil {
 		return err
 	}
+	return processCommandBackfillAfter(ctx, processor, journal, cursor, events)
+}
+
+func processGiftWrapBackfill(ctx context.Context, processor *commandProcessor, journal *CommandJournal, events []*gonostr.Event) error {
+	if journal == nil {
+		return nil
+	}
+	cursor, err := journal.GiftWrapCursor()
+	if err != nil {
+		return err
+	}
+	giftWraps := make([]*gonostr.Event, 0, len(events))
+	for _, event := range events {
+		if event != nil && event.Kind == gonostr.Kind(cascadia.NIP59_GIFT_WRAP) {
+			giftWraps = append(giftWraps, event)
+		}
+	}
+	return processCommandBackfillAfter(ctx, processor, journal, cursor, giftWraps)
+}
+
+func processCommandBackfillAfter(ctx context.Context, processor *commandProcessor, journal *CommandJournal, cursor CommandCursor, events []*gonostr.Event) error {
 	ordered := make([]*gonostr.Event, 0, len(events))
 	for _, event := range events {
 		if event != nil {
@@ -309,7 +330,7 @@ func processCommandBackfill(ctx context.Context, processor *commandProcessor, jo
 		return ordered[i].ID.Hex() < ordered[k].ID.Hex()
 	})
 	for _, event := range ordered {
-		if event == nil || !cursor.Before(event) {
+		if !cursor.Before(event) {
 			continue
 		}
 		if err := processor.Replay(ctx, event); err != nil {

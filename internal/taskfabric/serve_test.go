@@ -465,34 +465,75 @@ func TestServeRequiresRepoAddrInProduction(t *testing.T) {
 	}
 }
 
-func TestServeBackfillsBeforeStartingReadySubscription(t *testing.T) {
+func TestServeBackfillsStoredGiftWrapsBeforeStartingLiveSubscription(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	pubkey := fmt.Sprintf("%064x", 1)
+	journalPath := filepath.Join(t.TempDir(), "commands.json")
+	journal, err := OpenCommandJournal(journalPath, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.AdvanceCursor(&gonostr.Event{
+		ID: testID(30), Kind: gonostr.Kind(cascadia.NIP59_GIFT_WRAP), CreatedAt: 50,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.AdvanceCursor(&gonostr.Event{
+		ID: testID(31), Kind: gonostr.Kind(nip34.KindContextVMIntent), CreatedAt: 99,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	backfilled := false
-	subscribed := false
-	err := Serve(ctx, ServeOptions{
+	subscriptions := 0
+	err = Serve(ctx, ServeOptions{
 		Relays:             []string{"wss://relay.example"},
 		Signer:             testServeSigner{},
-		PubKey:             fmt.Sprintf("%064x", 1),
+		PubKey:             pubkey,
 		Authorization:      testAuthorization(),
-		CommandJournalPath: filepath.Join(t.TempDir(), "commands.json"),
-		backfill: func(context.Context, []string, gonostr.Filter) ([]*gonostr.Event, error) {
+		CommandJournalPath: journalPath,
+		backfill: func(_ context.Context, _ []string, filter gonostr.Filter) ([]*gonostr.Event, error) {
+			if len(filter.Kinds) != 1 || filter.Kinds[0] != gonostr.Kind(cascadia.NIP59_GIFT_WRAP) {
+				t.Fatalf("backfill kinds = %v, want stored gift-wrap kind 1059 only", filter.Kinds)
+			}
+			if filter.Since != 50 {
+				t.Fatalf("backfill since = %d, want gift-wrap cursor 50 instead of global cursor 99", filter.Since)
+			}
+			if recipients := filter.Tags["p"]; len(recipients) != 1 || recipients[0] != pubkey {
+				t.Fatalf("backfill recipients = %v, want %s", recipients, pubkey)
+			}
 			backfilled = true
 			return nil, nil
 		},
-		subscribe: func(context.Context, []string, gonostr.Filter) <-chan gonostr.RelayEvent {
+		subscribe: func(_ context.Context, _ []string, filter gonostr.Filter) <-chan gonostr.RelayEvent {
 			if !backfilled {
-				t.Fatal("live subscription started before durable backfill completed")
+				t.Fatal("live subscription started before stored gift-wrap backfill completed")
 			}
-			subscribed = true
+			if len(filter.Kinds) != 1 {
+				t.Fatalf("live subscription kinds = %v, want one transport per subscription", filter.Kinds)
+			}
+			switch filter.Kinds[0] {
+			case gonostr.Kind(cascadia.NIP59_GIFT_WRAP):
+				if filter.Since != 50 {
+					t.Fatalf("stored live since = %d, want gift-wrap cursor 50", filter.Since)
+				}
+			case gonostr.Kind(nip34.KindContextVMIntent):
+				if filter.Since != 0 {
+					t.Fatalf("ephemeral live since = %d, want no cursor so old signed commands can be republished", filter.Since)
+				}
+			default:
+				t.Fatalf("unexpected live subscription kind %d", filter.Kinds[0])
+			}
+			subscriptions++
 			ch := make(chan gonostr.RelayEvent)
 			close(ch)
 			return ch
 		},
 		verify: func(*gonostr.Event) bool { return true },
 	})
-	if !subscribed {
-		t.Fatal("serve never entered ready subscription state")
+	if subscriptions != 2 {
+		t.Fatalf("live subscriptions = %d, want stored and ephemeral transports", subscriptions)
 	}
 	if err == nil || (err.Error() != "subscription closed" && !errors.Is(err, context.Canceled)) {
 		t.Fatalf("unexpected serve result: %v", err)

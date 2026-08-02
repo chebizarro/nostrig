@@ -572,16 +572,24 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		responseHook: observer.observeResponse, replayHook: observer.recordReplay, processHook: observer.recordProcessed,
 	}
 	filter := gonostr.Filter{Kinds: []gonostr.Kind{gonostr.Kind(nip34.KindContextVMIntent), gonostr.Kind(cascadia.NIP59_GIFT_WRAP)}, Tags: gonostr.TagMap{"p": []string{pubkey}}}
+	var storedCommands, ephemeralCommands <-chan gonostr.RelayEvent
 	if journal != nil {
 		if err := repairPendingCommands(ctx, processor, journal); err != nil {
 			return fmt.Errorf("repair pending commands: %w", err)
 		}
-		cursor, err := journal.Cursor()
+		cursor, err := journal.GiftWrapCursor()
 		if err != nil {
-			return fmt.Errorf("load command cursor: %w", err)
+			return fmt.Errorf("load gift-wrap command cursor: %w", err)
 		}
-		backfillFilter := filter
-		backfillFilter.Since = cursor.CreatedAt
+		// NIP-59 gift wraps (kind 1059) are regular stored events and can be
+		// recovered from relay history. Plain ContextVM intents (kind 25910) are
+		// ephemeral, so their recovery contract is client republish plus journal
+		// idempotency rather than relay backfill.
+		storedFilter := gonostr.Filter{
+			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP)},
+			Tags:  gonostr.TagMap{"p": []string{pubkey}},
+			Since: cursor.CreatedAt,
+		}
 		backfill := opts.backfill
 		if backfill == nil {
 			client := nip34.NewClient()
@@ -589,23 +597,42 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 				return client.Fetch(ctx, relayURLs, filter)
 			}
 		}
-		historical, err := backfill(ctx, relays, backfillFilter)
+		historical, err := backfill(ctx, relays, storedFilter)
 		if err != nil {
-			return fmt.Errorf("backfill command journal: %w", err)
+			return fmt.Errorf("backfill stored command journal: %w", err)
 		}
-		if err := processCommandBackfill(ctx, processor, journal, historical); err != nil {
-			return fmt.Errorf("process command backfill: %w", err)
+		if err := processGiftWrapBackfill(ctx, processor, journal, historical); err != nil {
+			return fmt.Errorf("process stored command backfill: %w", err)
 		}
-		cursor, err = journal.Cursor()
+		cursor, err = journal.GiftWrapCursor()
 		if err != nil {
-			return fmt.Errorf("reload command cursor: %w", err)
+			return fmt.Errorf("reload gift-wrap command cursor: %w", err)
 		}
-		filter.Since = cursor.CreatedAt
+		storedFilter.Since = cursor.CreatedAt
+		// This check covers the stored command transport only. Ephemeral
+		// plaintext intents have no relay history to backfill.
 		observer.setCheck("initial_backfill_complete", true, "")
+		storedCommands = subscribe(ctx, relays, storedFilter)
+		ephemeralCommands = subscribe(ctx, relays, gonostr.Filter{
+			Kinds: []gonostr.Kind{gonostr.Kind(nip34.KindContextVMIntent)},
+			Tags:  gonostr.TagMap{"p": []string{pubkey}},
+		})
 	} else {
 		observer.setCheck("initial_backfill_complete", false, "command_journal_disabled")
+		ephemeralCommands = subscribe(ctx, relays, filter)
 	}
-	ch := subscribe(ctx, relays, filter)
+	processRelayEvent := func(ie gonostr.RelayEvent) error {
+		ev := ie.Event
+		if err := processor.Process(ctx, &ev); err != nil {
+			return err
+		}
+		if journal != nil {
+			if err := journal.AdvanceCursor(&ev); err != nil {
+				return fmt.Errorf("advance command cursor: %w", err)
+			}
+		}
+		return nil
+	}
 	durablePaths := cleanStrings([]string{opts.Publication.OutboxPath, opts.CommandJournalPath})
 	observer.startMonitor(ctx, contextSigner, relayConnected, durablePaths, reliablePublisher)
 	logger.Info("nostrig serve started", "required_relay_quorum", observer.requiredQuorum)
@@ -616,18 +643,19 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		case err := <-outboxErrors:
 			reportError("drain_outbox", err, nil)
 			return fmt.Errorf("drain durable outbox: %w", err)
-		case ie, ok := <-ch:
+		case ie, ok := <-storedCommands:
 			if !ok {
 				return fmt.Errorf("subscription closed")
 			}
-			ev := ie.Event
-			if err := processor.Process(ctx, &ev); err != nil {
+			if err := processRelayEvent(ie); err != nil {
 				return err
 			}
-			if journal != nil {
-				if err := journal.AdvanceCursor(&ev); err != nil {
-					return fmt.Errorf("advance command cursor: %w", err)
-				}
+		case ie, ok := <-ephemeralCommands:
+			if !ok {
+				return fmt.Errorf("subscription closed")
+			}
+			if err := processRelayEvent(ie); err != nil {
+				return err
 			}
 		}
 	}

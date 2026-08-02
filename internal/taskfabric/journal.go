@@ -15,6 +15,7 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	cascadia "git.sharegap.net/cascadia/cascadia-go"
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	"github.com/chebizarro/nostrig/internal/durable"
 )
@@ -66,10 +67,11 @@ type CommandRecord struct {
 }
 
 type commandJournalDisk struct {
-	Version      int              `json:"version"`
-	RejectBefore time.Time        `json:"reject_before,omitempty"`
-	Cursor       CommandCursor    `json:"cursor"`
-	Commands     []*CommandRecord `json:"commands"`
+	Version        int              `json:"version"`
+	RejectBefore   time.Time        `json:"reject_before,omitempty"`
+	Cursor         CommandCursor    `json:"cursor"`
+	GiftWrapCursor CommandCursor    `json:"gift_wrap_cursor,omitempty"`
+	Commands       []*CommandRecord `json:"commands"`
 }
 
 type CommandJournal struct {
@@ -268,6 +270,21 @@ func (j *CommandJournal) Cursor() (CommandCursor, error) {
 	return disk.Cursor, nil
 }
 
+func (j *CommandJournal) GiftWrapCursor() (CommandCursor, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	unlock, err := j.lockFile()
+	if err != nil {
+		return CommandCursor{}, err
+	}
+	defer unlock()
+	disk, err := j.loadLocked()
+	if err != nil {
+		return CommandCursor{}, err
+	}
+	return disk.GiftWrapCursor, nil
+}
+
 func (j *CommandJournal) AdvanceCursor(event *gonostr.Event) error {
 	if event == nil || event.ID == gonostr.ZeroID {
 		return nil
@@ -283,8 +300,16 @@ func (j *CommandJournal) AdvanceCursor(event *gonostr.Event) error {
 	if err != nil {
 		return err
 	}
+	changed := false
 	if disk.Cursor.Before(event) {
 		disk.Cursor = CommandCursor{CreatedAt: event.CreatedAt, EventID: event.ID.Hex()}
+		changed = true
+	}
+	if event.Kind == gonostr.Kind(cascadia.NIP59_GIFT_WRAP) && disk.GiftWrapCursor.Before(event) {
+		disk.GiftWrapCursor = CommandCursor{CreatedAt: event.CreatedAt, EventID: event.ID.Hex()}
+		changed = true
+	}
+	if changed {
 		return j.file.Store(disk)
 	}
 	return nil
