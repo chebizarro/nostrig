@@ -4,7 +4,6 @@ FROM golang:1.25.12-alpine3.24@sha256:56961d79ea8129efddcc0b8643fd8a5416b4e6228c
 WORKDIR /src
 
 COPY go.mod go.sum ./
-COPY third_party/cascadia-go ./third_party/cascadia-go
 RUN go mod download
 
 COPY . .
