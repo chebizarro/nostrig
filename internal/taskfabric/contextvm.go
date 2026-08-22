@@ -10,7 +10,6 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	cascadia "git.sharegap.net/cascadia/cascadia-go"
-	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
@@ -100,12 +99,12 @@ func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string
 			return nil, fmt.Errorf("get ContextVM response recipient pubkey: %w", err)
 		}
 		filters = []gonostr.Filter{{
-			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP)},
+			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP), gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)},
 			Tags:  gonostr.TagMap{"p": []string{pubkey.Hex()}},
 			Since: command.CreatedAt,
 		}}
 	}
-	if expectedAuthor != "" {
+	if expectedAuthor != "" && unwrapSigner == nil {
 		for i := range filters {
 			filters[i].Authors = []gonostr.PubKey{expectedKey}
 		}
@@ -210,14 +209,18 @@ func (w *ContextVMResponseWaiter) match(candidate *gonostr.Event) (*ContextVMRes
 		return nil, false
 	}
 	if w.unwrapSigner != nil {
-		if !casnostr.VerifyEvent((*casnostr.Event)(candidate)) || candidate.Kind != gonostr.Kind(cascadia.NIP59_GIFT_WRAP) {
+		if !casnostr.VerifyEvent((*casnostr.Event)(candidate)) || !isContextVMGiftWrap(candidate.Kind) {
 			return nil, false
 		}
-		inner, err := cascontextvm.Unwrap(w.ctx, w.unwrapSigner, (*casnostr.Event)(candidate))
+		inner, err := UnwrapContextVMEvent(w.ctx, w.unwrapSigner, candidate)
 		if err != nil {
 			return nil, false
 		}
 		candidate = (*gonostr.Event)(inner)
+		if w.expectedAuthor != "" && candidate.PubKey.Hex() != w.expectedAuthor {
+			return nil, false
+		}
+		return MatchContextVMResponse(w.command, candidate)
 	}
 	return matchAuthenticatedContextVMResponse(w.command, candidate, w.expectedAuthor)
 }

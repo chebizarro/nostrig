@@ -95,7 +95,7 @@ func (p *commandProcessor) process(ctx context.Context, source *gonostr.Event, r
 		return nil
 	}
 	command := source
-	wrapped := source.Kind == gonostr.Kind(cascadia.NIP59_GIFT_WRAP)
+	wrapped := isContextVMGiftWrap(source.Kind)
 	if wrapped {
 		inner, err := p.unwrap(ctx, p.contextSigner, source)
 		if err != nil {
@@ -104,7 +104,7 @@ func (p *commandProcessor) process(ctx context.Context, source *gonostr.Event, r
 		}
 		command = inner
 	}
-	if err := validateIntent(command, p.handler.Recipient, p.verify); err != nil {
+	if err := validateIntentEvent(command, p.handler.Recipient, p.verify, wrapped); err != nil {
 		p.report("validate_intent", err, command)
 		return nil
 	}
@@ -200,7 +200,7 @@ func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord)
 
 func (p *commandProcessor) prepareResponse(ctx context.Context, wrapped bool, command, response *gonostr.Event) (*gonostr.Event, error) {
 	if wrapped {
-		outer, err := p.wrap(ctx, p.contextSigner, command.PubKey.Hex(), json.RawMessage(response.Content))
+		outer, err := p.wrap(ctx, p.contextSigner, command.PubKey.Hex(), response)
 		if err != nil {
 			p.report("wrap_response", err, command)
 			return nil, fmt.Errorf("wrap ContextVM response: %w", err)

@@ -962,7 +962,7 @@ func runAgentCommand(cmd *cobra.Command, operation string, event *gonostr.Event,
 	if err := json.Unmarshal([]byte(event.Content), &request); err != nil {
 		return err
 	}
-	outer, inner, err := cascontextvm.Wrap(ctx, contextSigner, recipient, request)
+	outer, inner, err := taskfabric.WrapContextVMEvent(ctx, contextSigner, recipient, event)
 	if err != nil {
 		return err
 	}

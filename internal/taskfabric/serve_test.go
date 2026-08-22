@@ -522,6 +522,10 @@ func TestServeBackfillsStoredGiftWrapsBeforeStartingLiveSubscription(t *testing.
 				if filter.Since != 0 {
 					t.Fatalf("ephemeral live since = %d, want no cursor so old signed commands can be republished", filter.Since)
 				}
+			case gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP):
+				if filter.Since != 0 {
+					t.Fatalf("ephemeral gift-wrap live since = %d, want no cursor", filter.Since)
+				}
 			default:
 				t.Fatalf("unexpected live subscription kind %d", filter.Kinds[0])
 			}
@@ -532,8 +536,8 @@ func TestServeBackfillsStoredGiftWrapsBeforeStartingLiveSubscription(t *testing.
 		},
 		verify: func(*gonostr.Event) bool { return true },
 	})
-	if subscriptions != 2 {
-		t.Fatalf("live subscriptions = %d, want stored and ephemeral transports", subscriptions)
+	if subscriptions != 3 {
+		t.Fatalf("live subscriptions = %d, want stored, plaintext ephemeral, and gift-wrap ephemeral transports", subscriptions)
 	}
 	if err == nil || (err.Error() != "subscription closed" && !errors.Is(err, context.Canceled)) {
 		t.Fatalf("unexpected serve result: %v", err)
@@ -598,6 +602,7 @@ func TestServeReturnsWrappedPublishError(t *testing.T) {
 	ch <- gonostr.RelayEvent{Event: gonostr.Event{ID: testID(22), Kind: gonostr.Kind(cascadia.NIP59_GIFT_WRAP)}}
 	inner, _ := nip34.BuildContextVMCommand("task/create", fmt.Sprintf("%064x", 1), map[string]any{"task_id": "task-1", "title": "created", "repo_addr": "30617:owner:repo"}, time.Unix(1, 0))
 	inner.PubKey = testPubKey(1)
+	inner.ID = inner.GetID()
 	publishErr := errors.New("wrapped publish failed")
 	var stages []string
 	err := Serve(context.Background(), ServeOptions{
@@ -611,7 +616,7 @@ func TestServeReturnsWrappedPublishError(t *testing.T) {
 		unwrap: func(ctx context.Context, signer casnostr.Signer, outer *gonostr.Event) (*gonostr.Event, error) {
 			return inner, nil
 		},
-		wrap: func(ctx context.Context, signer casnostr.Signer, recipientPubkey string, payload json.RawMessage) (*gonostr.Event, error) {
+		wrap: func(ctx context.Context, signer casnostr.Signer, recipientPubkey string, rumor *gonostr.Event) (*gonostr.Event, error) {
 			return &gonostr.Event{ID: testID(23), Kind: gonostr.Kind(cascadia.NIP59_GIFT_WRAP)}, nil
 		},
 		publishWrapped: func(ctx context.Context, relays []string, outer *gonostr.Event) error { return publishErr },

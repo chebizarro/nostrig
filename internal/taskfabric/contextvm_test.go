@@ -9,7 +9,6 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
-	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
 
@@ -117,7 +116,7 @@ func TestWrappedResponseWaiterDecryptsCorrelatesAndSurvivesSubscriptionClosure(t
 	if err := json.Unmarshal([]byte(response.Content), &body); err != nil {
 		t.Fatal(err)
 	}
-	outer, _, err := cascontextvm.Wrap(context.Background(), serverSigner, clientKey.Public().Hex(), body)
+	outer, _, err := WrapContextVMPayload(context.Background(), serverSigner, clientKey.Public().Hex(), body)
 	if err != nil {
 		t.Fatal(err)
 	}

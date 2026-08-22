@@ -315,7 +315,7 @@ type serveBackfill func(ctx context.Context, relays []string, filter gonostr.Fil
 
 type serveUnwrapper func(ctx context.Context, signer casnostr.Signer, outer *gonostr.Event) (*gonostr.Event, error)
 
-type serveWrapper func(ctx context.Context, signer casnostr.Signer, recipientPubkey string, payload json.RawMessage) (*gonostr.Event, error)
+type serveWrapper func(ctx context.Context, signer casnostr.Signer, recipientPubkey string, rumor *gonostr.Event) (*gonostr.Event, error)
 
 type serveWrappedPublisher func(ctx context.Context, relays []string, outer *gonostr.Event) error
 
@@ -490,7 +490,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	unwrap := opts.unwrap
 	if unwrap == nil {
 		unwrap = func(ctx context.Context, signer casnostr.Signer, outer *gonostr.Event) (*gonostr.Event, error) {
-			inner, err := cascontextvm.Unwrap(ctx, signer, (*casnostr.Event)(outer))
+			inner, err := UnwrapContextVMEvent(ctx, signer, outer)
 			if err != nil {
 				return nil, err
 			}
@@ -499,8 +499,8 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	}
 	wrap := opts.wrap
 	if wrap == nil {
-		wrap = func(ctx context.Context, signer casnostr.Signer, recipientPubkey string, payload json.RawMessage) (*gonostr.Event, error) {
-			outer, _, err := cascontextvm.Wrap(ctx, signer, recipientPubkey, payload)
+		wrap = func(ctx context.Context, signer casnostr.Signer, recipientPubkey string, rumor *gonostr.Event) (*gonostr.Event, error) {
+			outer, _, err := WrapContextVMEvent(ctx, signer, recipientPubkey, rumor)
 			if err != nil {
 				return nil, err
 			}
@@ -571,8 +571,8 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		reportError: reportError, verify: verify, now: opts.now,
 		responseHook: observer.observeResponse, replayHook: observer.recordReplay, processHook: observer.recordProcessed,
 	}
-	filter := gonostr.Filter{Kinds: []gonostr.Kind{gonostr.Kind(nip34.KindContextVMIntent), gonostr.Kind(cascadia.NIP59_GIFT_WRAP)}, Tags: gonostr.TagMap{"p": []string{pubkey}}}
-	var storedCommands, ephemeralCommands <-chan gonostr.RelayEvent
+	filter := gonostr.Filter{Kinds: []gonostr.Kind{gonostr.Kind(nip34.KindContextVMIntent), gonostr.Kind(cascadia.NIP59_GIFT_WRAP), gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)}, Tags: gonostr.TagMap{"p": []string{pubkey}}}
+	var storedCommands, ephemeralCommands, ephemeralWrapCommands <-chan gonostr.RelayEvent
 	if journal != nil {
 		if err := repairPendingCommands(ctx, processor, journal); err != nil {
 			return fmt.Errorf("repair pending commands: %w", err)
@@ -617,6 +617,10 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 			Kinds: []gonostr.Kind{gonostr.Kind(nip34.KindContextVMIntent)},
 			Tags:  gonostr.TagMap{"p": []string{pubkey}},
 		})
+		ephemeralWrapCommands = subscribe(ctx, relays, gonostr.Filter{
+			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)},
+			Tags:  gonostr.TagMap{"p": []string{pubkey}},
+		})
 	} else {
 		observer.setCheck("initial_backfill_complete", false, "command_journal_disabled")
 		ephemeralCommands = subscribe(ctx, relays, filter)
@@ -657,6 +661,13 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 			if err := processRelayEvent(ie); err != nil {
 				return err
 			}
+		case ie, ok := <-ephemeralWrapCommands:
+			if !ok {
+				return fmt.Errorf("subscription closed")
+			}
+			if err := processRelayEvent(ie); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -681,7 +692,7 @@ func serveRelayEvent(ctx context.Context, relays []string, signer nip34.Signer, 
 		return nil
 	}
 	inner := event
-	wrapped := event.Kind == gonostr.Kind(cascadia.NIP59_GIFT_WRAP)
+	wrapped := isContextVMGiftWrap(event.Kind)
 	if verify == nil {
 		verify = func(candidate *gonostr.Event) bool { return casnostr.VerifyEvent((*casnostr.Event)(candidate)) }
 	}
@@ -697,7 +708,7 @@ func serveRelayEvent(ctx context.Context, relays []string, signer nip34.Signer, 
 		}
 		inner = unwrapped
 	}
-	if err := validateIntent(inner, handler.Recipient, verify); err != nil {
+	if err := validateIntentEvent(inner, handler.Recipient, verify, wrapped); err != nil {
 		reportError("validate_intent", err, inner)
 		return nil
 	}
@@ -707,7 +718,7 @@ func serveRelayEvent(ctx context.Context, relays []string, signer nip34.Signer, 
 		return nil
 	}
 	if wrapped {
-		outer, err := wrap(ctx, contextSigner, inner.PubKey.Hex(), json.RawMessage(resp.Content))
+		outer, err := wrap(ctx, contextSigner, inner.PubKey.Hex(), resp)
 		if err != nil {
 			reportError("wrap_response", err, inner)
 			return fmt.Errorf("wrap ContextVM response: %w", err)
@@ -726,10 +737,18 @@ func serveRelayEvent(ctx context.Context, relays []string, signer nip34.Signer, 
 }
 
 func validateIntent(ev *gonostr.Event, recipient string, verify serveVerifier) error {
+	return validateIntentEvent(ev, recipient, verify, false)
+}
+
+func validateIntentEvent(ev *gonostr.Event, recipient string, verify serveVerifier, sealed bool) error {
 	if ev == nil || ev.Kind != gonostr.Kind(nip34.KindContextVMIntent) {
 		return fmt.Errorf("expected ContextVM intent")
 	}
-	if !verify(ev) {
+	if sealed {
+		if ev.ID == gonostr.ZeroID || ev.ID != ev.GetID() || ev.Sig != [64]byte{} {
+			return fmt.Errorf("invalid sealed intent rumor")
+		}
+	} else if !verify(ev) {
 		return fmt.Errorf("invalid intent id or signature")
 	}
 	recipients := nip34.TagAll(ev, "p")
