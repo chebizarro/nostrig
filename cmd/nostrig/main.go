@@ -889,11 +889,7 @@ func publishContextVMCommand(cmd *cobra.Command, event *gonostr.Event, relays []
 		return err
 	}
 	recipient, _ := nip34.TagFirst(event, "p")
-	var req cascontextvm.Request
-	if err := json.Unmarshal([]byte(event.Content), &req); err != nil {
-		return err
-	}
-	outer, inner, err := cascontextvm.Wrap(ctx, contextSigner, recipient, req)
+	outer, inner, err := cascontextvm.WrapEventNIP59(ctx, contextSigner, recipient, event, cascontextvm.StoredGiftWrap)
 	if err != nil {
 		return err
 	}

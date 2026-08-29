@@ -1,0 +1,160 @@
+package taskfabric
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	gonostr "fiatjaf.com/nostr"
+	"fiatjaf.com/nostr/keyer"
+	"fiatjaf.com/nostr/nip59"
+	cascadia "git.sharegap.net/cascadia/cascadia-go"
+	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
+	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+)
+
+type nip46FixtureSigner struct {
+	next      casnostr.Signer
+	signed    int
+	encrypted int
+}
+
+func (s *nip46FixtureSigner) GetPublicKey(ctx context.Context) (gonostr.PubKey, error) {
+	return s.next.GetPublicKey(ctx)
+}
+
+func (s *nip46FixtureSigner) SignEvent(ctx context.Context, event *gonostr.Event) error {
+	s.signed++
+	return s.next.SignEvent(ctx, event)
+}
+
+func (s *nip46FixtureSigner) Encrypt(ctx context.Context, plaintext string, recipient gonostr.PubKey) (string, error) {
+	s.encrypted++
+	return s.next.Encrypt(ctx, plaintext, recipient)
+}
+
+func (s *nip46FixtureSigner) Decrypt(ctx context.Context, ciphertext string, sender gonostr.PubKey) (string, error) {
+	return s.next.Decrypt(ctx, ciphertext, sender)
+}
+
+func (s *nip46FixtureSigner) Nip04Encrypt(ctx context.Context, plaintext string, recipient gonostr.PubKey) (string, error) {
+	return s.next.Nip04Encrypt(ctx, plaintext, recipient)
+}
+
+func (s *nip46FixtureSigner) Nip04Decrypt(ctx context.Context, ciphertext string, sender gonostr.PubKey) (string, error) {
+	return s.next.Nip04Decrypt(ctx, ciphertext, sender)
+}
+
+// TestContextVMNIP59InteropFixtures is nostrig's end-to-end correlation and
+// interoperability check over the shared cascadia-go NIP-59 envelope. It is the
+// only NIP-59 test that remains here: the wire-format conformance matrix (seal
+// and rumor invariants, outer-key anonymity, malformed-layer rejection, golden
+// vectors, legacy direct-encryption rejection) now lives upstream in
+// cascadia-go's contextvm package, which owns the construction.
+//
+// What this test protects is nostrig-specific and cannot move upstream: that a
+// nostrig command event survives the round trip with its request/response
+// correlation intact (MatchContextVMResponse against the returned rumor), and
+// that the envelope still works when the signer is a remote NIP-46 bunker
+// rather than a local key.
+func TestContextVMNIP59InteropFixtures(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		remote bool
+	}{
+		{name: "local"},
+		{name: "nip46", remote: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			client := keyer.NewPlainKeySigner(gonostr.Generate())
+			serverLocal := keyer.NewPlainKeySigner(gonostr.Generate())
+			var server casnostr.Signer = serverLocal
+			var remote *nip46FixtureSigner
+			if tc.remote {
+				remote = &nip46FixtureSigner{next: serverLocal}
+				server = remote
+			}
+			clientPubkey, err := client.GetPublicKey(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			serverPubkey, err := server.GetPublicKey(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := cascontextvm.Request{
+				JSONRPC: cascontextvm.JSONRPCVersion,
+				ID:      json.RawMessage(`"fixture-42"`),
+				Method:  "task/update",
+				Params:  json.RawMessage(`{"task_id":"fixture"}`),
+			}
+			command, err := nip34.BuildContextVMCommand(request.Method, serverPubkey.Hex(), request.Params, time.Unix(1_800_000_000, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			command.Content = mustJSON(t, request)
+			_, commandRumor, err := cascontextvm.WrapEventNIP59(ctx, client, serverPubkey.Hex(), command, cascontextvm.StoredGiftWrap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := newContextVMResponseEvent(commandRumor, request, cascontextvm.NewResponse(request.ID, map[string]any{"ok": true}), time.Unix(1_800_000_000, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			outer, responseRumor, err := cascontextvm.WrapEventNIP59(ctx, server, clientPubkey.Hex(), response, cascontextvm.StoredGiftWrap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if outer.Kind != gonostr.Kind(cascadia.NIP59_GIFT_WRAP) {
+				t.Fatalf("outer kind = %d", outer.Kind)
+			}
+			if outer.PubKey == serverPubkey {
+				t.Fatal("gift wrap exposed the server pubkey instead of using a randomized signer")
+			}
+
+			sealJSON, err := client.Decrypt(ctx, outer.Content, outer.PubKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var seal gonostr.Event
+			if err := json.Unmarshal([]byte(sealJSON), &seal); err != nil {
+				t.Fatal(err)
+			}
+			if seal.Kind != gonostr.KindSeal || !casnostr.VerifyEvent((*casnostr.Event)(&seal)) || seal.PubKey != serverPubkey {
+				t.Fatalf("invalid signed seal: kind=%d author=%s", seal.Kind, seal.PubKey.Hex())
+			}
+
+			standardRumor, err := nip59.GiftUnwrap(*outer, func(sender gonostr.PubKey, ciphertext string) (string, error) {
+				return client.Decrypt(ctx, ciphertext, sender)
+			})
+			if err != nil {
+				t.Fatalf("standard NIP-59 unwrap: %v", err)
+			}
+			if standardRumor.Kind != gonostr.Kind(cascadia.CAS_INTENT) || standardRumor.ID != responseRumor.ID {
+				t.Fatalf("unwrapped rumor mismatch: kind=%d id=%s", standardRumor.Kind, standardRumor.ID.Hex())
+			}
+			matched, ok := MatchContextVMResponse(commandRumor, &standardRumor)
+			if !ok || matched.ID != "fixture-42" {
+				t.Fatalf("request/reply correlation lost: ok=%v response=%+v", ok, matched)
+			}
+			if _, err := cascontextvm.UnwrapNIP59(ctx, client, outer); err != nil {
+				t.Fatalf("strict unwrap: %v", err)
+			}
+			if remote != nil && (remote.signed == 0 || remote.encrypted == 0) {
+				t.Fatalf("NIP-46 fixture did not exercise remote signing/encryption: %+v", remote)
+			}
+		})
+	}
+}
+
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	content, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}

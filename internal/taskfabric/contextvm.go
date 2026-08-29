@@ -100,12 +100,12 @@ func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string
 			return nil, fmt.Errorf("get ContextVM response recipient pubkey: %w", err)
 		}
 		filters = []gonostr.Filter{{
-			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP)},
+			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP), gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)},
 			Tags:  gonostr.TagMap{"p": []string{pubkey.Hex()}},
 			Since: command.CreatedAt,
 		}}
 	}
-	if expectedAuthor != "" {
+	if expectedAuthor != "" && unwrapSigner == nil {
 		for i := range filters {
 			filters[i].Authors = []gonostr.PubKey{expectedKey}
 		}
@@ -205,19 +205,31 @@ func (w *ContextVMResponseWaiter) Wait() (*ContextVMResponse, error) {
 	}
 }
 
+// isContextVMGiftWrap reports whether a kind is a ContextVM NIP-59 transport
+// kind (stored 1059 or ephemeral 21059). The wrap/unwrap crypto itself lives in
+// cascadia-go's contextvm package (WrapEventNIP59/UnwrapNIP59); this is only the
+// cheap kind predicate used to route events before decryption is attempted.
+func isContextVMGiftWrap(kind gonostr.Kind) bool {
+	return kind == gonostr.Kind(cascadia.NIP59_GIFT_WRAP) || kind == gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)
+}
+
 func (w *ContextVMResponseWaiter) match(candidate *gonostr.Event) (*ContextVMResponse, bool) {
 	if candidate == nil {
 		return nil, false
 	}
 	if w.unwrapSigner != nil {
-		if !casnostr.VerifyEvent((*casnostr.Event)(candidate)) || candidate.Kind != gonostr.Kind(cascadia.NIP59_GIFT_WRAP) {
+		if !casnostr.VerifyEvent((*casnostr.Event)(candidate)) || !isContextVMGiftWrap(candidate.Kind) {
 			return nil, false
 		}
-		inner, err := cascontextvm.Unwrap(w.ctx, w.unwrapSigner, (*casnostr.Event)(candidate))
+		inner, err := cascontextvm.UnwrapNIP59(w.ctx, w.unwrapSigner, candidate)
 		if err != nil {
 			return nil, false
 		}
-		candidate = (*gonostr.Event)(inner)
+		candidate = inner
+		if w.expectedAuthor != "" && candidate.PubKey.Hex() != w.expectedAuthor {
+			return nil, false
+		}
+		return MatchContextVMResponse(w.command, candidate)
 	}
 	return matchAuthenticatedContextVMResponse(w.command, candidate, w.expectedAuthor)
 }

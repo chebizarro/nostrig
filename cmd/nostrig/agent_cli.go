@@ -962,7 +962,7 @@ func runAgentCommand(cmd *cobra.Command, operation string, event *gonostr.Event,
 	if err := json.Unmarshal([]byte(event.Content), &request); err != nil {
 		return err
 	}
-	outer, inner, err := cascontextvm.Wrap(ctx, contextSigner, recipient, request)
+	outer, inner, err := cascontextvm.WrapEventNIP59(ctx, contextSigner, recipient, event, cascontextvm.StoredGiftWrap)
 	if err != nil {
 		return err
 	}

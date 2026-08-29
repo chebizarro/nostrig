@@ -117,7 +117,7 @@ func TestWrappedResponseWaiterDecryptsCorrelatesAndSurvivesSubscriptionClosure(t
 	if err := json.Unmarshal([]byte(response.Content), &body); err != nil {
 		t.Fatal(err)
 	}
-	outer, _, err := cascontextvm.Wrap(context.Background(), serverSigner, clientKey.Public().Hex(), body)
+	outer, _, err := cascontextvm.WrapPayloadNIP59(context.Background(), serverSigner, clientKey.Public().Hex(), body, cascontextvm.StoredGiftWrap)
 	if err != nil {
 		t.Fatal(err)
 	}
