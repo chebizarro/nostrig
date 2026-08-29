@@ -1,0 +1,1134 @@
+# Manifest as a Linear/Beads Replacement — Comprehensive Plan
+
+> Date: 2026-08-29 · Companion to: docs/investigations/nostrig-vs-linear-beads-2026-08-29.md (parity audit)
+
+## Naming: nostrig → Manifest
+
+As part of this evolution the application is renamed from **nostrig** to **Manifest**, aligning with the current stack and better reflecting its purpose (a signed, materialized manifest of work). Decisions:
+
+- **Scope**: docs and this plan adopt the Manifest name now; the code rename is a dedicated Phase 0 workstream, not an ad-hoc sweep.
+- **Go module path**: stays `github.com/chebizarro/nostrig` until the GitHub repository is renamed; module path migration is bundled with that rename.
+- **Env compatibility**: `MANIFEST_*` env vars become canonical; `NOSTRIG_*` equivalents (`NOSTRIG_REPO_ADDR`, `NOSTRIG_CANONICAL_AUTHORS`, `NOSTR_RELAY` untouched) remain accepted as deprecated aliases with a startup warning — the cascadia fleet sets them in live deployments.
+- **Binary compatibility**: the `manifest` binary ships with a `nostrig` alias (symlink or argv[0] dispatch) so existing scripts, the OpenClaw skill, and gastown integration keep working through a deprecation window.
+- **Protocol namespace**: new protocol tags use `manifest:<domain>` / `manifest:<entity-type>`; legacy kind-30900 `cascadia.task-state.v2` schema identifiers are unchanged (compatibility projection).
+- References to `cmd/nostrig/...`, `config/nostrig-acl...`, `skills/nostrig-agent`, `.nostrig/` cache paths, and the existing `nostrig task` CLI below describe the **current** codebase and remain accurate until the code rename lands.
+
+# Summary
+
+Evolve Manifest from a relay-backed task ledger into a decentralized collaboration platform by preserving its existing kind-30900 compatibility surface while introducing signed operation logs, deterministic field-level materialization, a local/hosted indexer, richer collaboration entities, a `bd`-compatible CLI, local-first web clients, and optional hosted delivery services. This requires a staged architectural expansion rather than targeted additions: Beads parity depends on graph, history, lifecycle, memory, and CLI compatibility, while Linear parity additionally requires teams, projects, cycles, views, notifications, triage, APIs, integrations, analytics, and a polished UI. The design keeps relays and signed events authoritative; indexers, APIs, search services, and notification gateways remain replaceable projections.
+
+# Current-state analysis
+
+## Existing responsibilities and data flow
+
+Manifest currently has four principal layers:
+
+1. **Canonical data model**
+   - `proto/beads.proto` defines the wire model.
+   - `internal/taskmodel/model.go` defines the JSON representation, v1/v2 conversions, normalization, validation, stable/material revisions, and Gitea linkage.
+   - The model is considerably richer than the operational command surface: comments, projects, epics, review, quality, execution attempts, sessions, artifacts, and metadata can all be represented.
+
+2. **Nostr encoding and relay access**
+   - `internal/nostr/task_state_v2.go` and `publisher.go` encode tasks as parameterized-replaceable kind `30900`, `d=task:<id>`.
+   - V2 content and indexed tags are checked for agreement.
+   - `internal/nostr/client.go` performs bounded, paginated relay reads and explicitly rejects incomplete traversal.
+   - `internal/beads/query.go` scopes reads to trusted authors plus a repository or exact task set.
+   - `internal/beads/relay_backend.go` collapses relay history by author/task coordinate and applies kind-5 tombstones.
+
+3. **Authoritative mutation service**
+   - Agent CLI mutation:
+     `agent_cli.go` → signed/gift-wrapped ContextVM request → `taskfabric.Serve` → command journal → `Handler.dispatch` → ACL → resource lock/CAS → `RelayLedger` → kind-30900 publication → correlated response.
+   - `internal/taskfabric/serve.go` is the definitive method implementation. Its RPC surface is limited to task create/claim/assign/update/close/delete/quality-status and queue enqueue/dequeue/list.
+   - `internal/taskfabric/atomic.go` supplies whole-task and whole-queue optimistic concurrency.
+   - `internal/taskfabric/relay.go` serializes mutations only within the process and publishes whole replacement state.
+   - `authz.go` applies static per-caller, per-repository, method, role, and selected field restrictions.
+   - `command_processor.go` and `journal.go` provide request deduplication, replay, cached responses, and crash recovery.
+
+4. **Projection and integration**
+   - `sync.go` pulls canonical relay state into `.nostrig/task-cache.jsonl` and renders `.beads/issues.jsonl`.
+   - Local Beads state is diagnostic only; `sync --push` is rejected.
+   - `reconcile/reconcile.go` compares canonical tasks, trusted NIP-34 status, and explicitly linked Gitea issues.
+   - Gitea owns linked title/description; Manifest owns open/closed state.
+   - PSTF quality is externally produced and internally enforced at closure.
+   - Gastown and the OpenClaw skill consume the ledger but do not constitute built-in orchestration.
+
+## Current schema, exposure, and operational distinctions
+
+| Capability | Schema | CLI/RPC | End-to-end | Indirect only |
+|---|---:|---:|---:|---:|
+| Core task CRUD | Yes | Yes | Yes | |
+| Typed dependencies | Yes | Yes | Limited vocabulary/readiness | |
+| Comments | Yes | No | No | Import/projection only |
+| Project/epic references | Yes | No management API | Referential only | NIP-34 repository projection |
+| Review | Yes | Partial | Closure approval only | |
+| Quality gates | Yes | Query/enforcement | Yes, for trusted external results | PSTF executes checks |
+| Attempts/checkpoints/evidence | Yes | Yes | Yes | |
+| Agent sessions | References | Yes | Reference lifecycle only | ContextVM runs sessions |
+| Arbitrary metadata | String map | Dedicated keys only | Partial | Importers preserve it |
+| Beads interoperability | Yes | Sync/migrate | Read projection and one-time import | Not `bd` command parity |
+| NIP-34/Gitea | Metadata/tags | Reconcile CLI | Narrow three-way reconciliation | No continuous webhook loop |
+
+## Existing code to reuse
+
+The future design should extend, rather than replace:
+
+- `taskmodel.Normalize`, conversion, artifact validation, material revision, and strict decoding.
+- `CanonicalTaskQuery`, paginated relay traversal, and explicit incomplete-query errors.
+- `TaskStateProjection` as the compatibility materializer for v1/v2 events.
+- ContextVM request/response correlation, NIP-59 wrapping, NIP-46 signing, durable journals, and relay outbox.
+- `Ledger` mutation seams and structured `ConflictError`.
+- ACL field checks and audit sink, while changing the policy source.
+- PSTF quality ingestion and close gates.
+- Explicit Gitea links, ETags, revision checks, and reconciliation authority rules.
+- Cache/rendering abstractions for local projections.
+- Stable agent JSON envelopes and exit codes.
+
+## Blocking constraints
+
+1. **Whole-task replacement is not sufficient for distributed writers.** Different-field changes conflict, while multiple independent arbiters can still race and resolve by event ordering.
+2. **Kind 30900 cannot be changed incompatibly in place.** An old reader fails closed on an unknown schema and a newer replaceable event would hide the last v2 state at the same coordinate.
+3. **Relay queries are not a product search index.** They provide tag filtering, second-resolution cursors, and EOSE—not full text, joins, aggregation, saved views, or analytics.
+4. **Static ACL files are service configuration, not decentralized organization state.**
+5. **Schema richness is ahead of operational exposure.** Adding further fields without shared mutation, query, and UI paths would deepen the existing mismatch.
+6. **Application-level signature verification is not visibly performed by `CanonicalTaskQuery.ValidateEvent`.** Unlike repository announcements, NIP-34 statuses, quality events, and commands, canonical task reads rely on relay behavior plus structural validation. The new ingestion boundary must verify every event explicitly.
+7. **Deletion cannot guarantee erasure from public relays.** Tombstones can alter visibility but cannot retract independently retained data.
+8. **Private content cannot support ordinary server-side search without either sharing decryption keys or leaking a search index.**
+
+## Change strategy
+
+This is a **broad, staged architectural evolution**, not a targeted refactor. The implementation should use a strangler approach:
+
+- Keep kind `30900` v2 and existing CLI contracts working.
+- Introduce the new protocol and materializer beside them.
+- Dual-publish compatibility snapshots during migration.
+- Move reads to the new materializer before declaring new operations authoritative.
+- Build every client—native CLI, `bd` shim, API, and UI—over the same domain/query services.
+
+A big-bang schema replacement would strand existing readers and make rollback unsafe.
+
+# Design
+
+## 1. Product thesis
+
+### Vision
+
+A decentralized “Linear + Beads” should be:
+
+- **Nostr-native:** canonical changes are signed events replicated across user-selected relays.
+- **Sovereign:** a solo developer can run a local indexer and signer without a vendor account.
+- **Federated:** teams can use hosted relays/indexers without making those services canonical.
+- **Local-first:** clients retain a usable materialized database, queue offline-safe mutations, and reconnect to any authorized relay set.
+- **Agent-first:** claims, attempts, checkpoints, evidence, review, quality, memory, and machine-stable interfaces are first-class rather than integrations added afterward.
+- **Auditable:** every accepted change has a signer, policy revision, causal ancestry, and immutable operation event.
+- **Interoperable:** NIP-34 objects, Beads workflows, Git forges, APIs, and hosted UI clients are projections or adapters over one event model.
+
+### Structural advantages
+
+Manifest can offer properties centralized trackers do not naturally provide:
+
+- Repository and task portability independent of a SaaS workspace.
+- Cryptographic actor attribution and tamper-evident history.
+- Multiple relay and indexer providers with self-hosted fallback.
+- Direct agent participation through scoped delegated keys.
+- Public open-source task state that is natively subscribable.
+- Offline operation creation and eventual federation without exporting from a vendor database.
+- Replaceable search/API/UI providers because they do not own canonical state.
+
+### What must be compensated for
+
+Centralized products get the following almost for free:
+
+- Serializable transactions.
+- Globally ordered counters and human-readable IDs.
+- Complete full-text indexes.
+- Reliable notification delivery.
+- Low-latency realtime fan-out.
+- Private tenant isolation.
+- Abuse controls.
+- Referential integrity and graph-wide validation.
+
+Manifest must compensate with explicit coordination authorities for scarce/atomic operations, deterministic materialization, completeness metadata, optional indexer services, encrypted team key distribution, and clear degraded-mode behavior.
+
+## 2. Target personas
+
+### Solo developer with an agent fleet
+
+Needs:
+
+- `bd`-compatible commands and JSON output.
+- Local SQLite operation without a mandatory hosted service.
+- Shared ready queues, collision-resistant IDs, atomic claims, dependency explanations, history, memory, formulas, and hygiene.
+- Git/worktree awareness and reliable offline reads.
+- A local daemon that can synchronize to relays when connectivity returns.
+
+Default deployment:
+
+```text
+bd/manifest CLI → local manifestd + SQLite/FTS → selected relays
+                                  ↘ NIP-46 signer
+```
+
+### Team or organization replacing Linear
+
+Needs:
+
+- Teams, members, roles, private projects, workflow configuration, cycles, roadmaps, saved views, notifications, triage, SLAs, analytics, and integrations.
+- A polished web client and predictable realtime updates.
+- SSO/SCIM bridges where enterprise identity is required.
+- Hosted availability without surrendering exportability or canonical ownership.
+
+Default deployment:
+
+```text
+web/PWA/CLI → API/indexer cluster → relay quorum
+     ↕ IndexedDB      ↘ notification/integration workers
+     ↘ NIP-46 or delegated device key
+```
+
+### Open-source project in the NIP-34 ecosystem
+
+Needs:
+
+- Public issue, PR, patch, comment, project, and roadmap discovery.
+- Maintainer-scoped trust and spam-resistant public contribution workflows.
+- NIP-34 reconciliation without forcing a single forge.
+- Public read access with restricted mutations and triage queues.
+
+Default deployment:
+
+```text
+direct relay readers + public indexers
+contributors sign proposals/comments
+maintainers accept, assign, merge, or reject through repository policy
+```
+
+## 3. Replacement definition
+
+“Replacement” means functional workflow replacement, not protocol cloning:
+
+- **Beads:** scripts using the inventoried `bd` 1.0.3 issue, graph, history, memory, formula, lifecycle, hygiene, and interchange workflows can move to the Manifest-backed `bd` binary with documented equivalent results.
+- **Linear:** teams can execute the inventoried issue, project, cycle, view, triage, notification, analytics, API, integration, and permission workflows without retaining Linear.
+- Exact Dolt internals, Linear’s private GraphQL schema, and pixel-identical UI behavior are not compatibility targets.
+
+## 4. Protocol and event model
+
+### Protocol publication
+
+Create a versioned **Nostr Task Collaboration Protocol** design and submit it as a NIP before freezing public kind numbers. The scheme is deliberately consolidated to **four new kinds**; discrimination happens via indexed tags and namespaced `d` values, per Nostr convention. Numbers are provisional and must be collision-checked against the active NIP registry.
+
+> Note: immutable operations must NOT use the `10000–19999` range — NIP-01 classifies it as replaceable. The operation kind lives in the regular-event range.
+
+| Kind | Storage class | Purpose | Discriminators |
+|---:|---|---|---|
+| `1900` | Regular/immutable | All durable operations: task, comment/note, memory, gate response, security grant/revocation, project health, notification delivery | `["t","manifest:<domain>"]`, `["o","<operation>"]`, repository/target `a` tags, optional `p` |
+| `30901` | Param. replaceable | Collaboration entities: policy, project, initiative, cycle, saved view, org/team, role-grant snapshot, template, intake, formula, molecule run, memory snapshot, notification preferences, inbox state | Namespaced `d` (e.g. `project:<repo-scope>:<id>`, `policy:<repo-scope>:current`, `grant:<team-id>:<principal>`), mirrored by exact `["t","manifest:<entity-type>"]`, plus scope `a` tags |
+| `30902` | Param. replaceable | `TaskCheckpointV3` — current materialized task frontier | `d=task:<repo-scope>:<task-id>`, `["t","manifest:task-checkpoint"]`, repository `a`, schema/status/query tags |
+| `20900` | Ephemeral | Presence and sync hints only; never canonical | `["t","manifest:presence"]`, `["o","viewing\|typing\|frontier"]`, scope `a`, optional recipient `p` |
+
+Operation domains on kind `1900`: `task`, `comment`, `memory`, `gate`, `security`, `project-health`, `notification`. The content carries the authoritative `domain`/`op`; the indexed `t`/`o` tags must agree with it (single-letter tags because NIP-01 generic tag filters are single-letter only — multi-character tags like `["domain",...]` are not portably queryable).
+
+Design rules for the consolidated scheme:
+
+- **`d` values embed their scope** (replaceability keys only on kind+author+`d`); prefix matching on `d` is not portable, so every entity also carries an exact `t=manifest:<entity-type>` tag for enumeration.
+- **Authorization is signature/policy-based, not kind-based** — sharing a kind never makes relay acceptance an authorization decision; security grants are protected by signer-chain validation.
+- **Notifications need no dedicated kind**: an inner `1900` `t=manifest:notification`/`o=deliver` event wrapped in existing kind `1059`; the relay only sees the gift wrap and filters by `p` regardless of inner kind.
+- **The one justified dedicated kind is `30902`** (checkpoints): task snapshots are the dominant hot query, need distinct compaction/retention, and must not share the `30900` coordinate (a v3 replacement there would hide the last v2 event from old clients, which fail closed).
+- **Query-efficiency mitigations**: query `kind + #t + #o + #a`; require generic single-letter tag indexing in the supported relay capability profile; bootstrap from `30902` checkpoints instead of replaying full operation history; treat relays as transport and enforce retention/ACL in clients/indexers. Split a kind later only on demonstrated relay-performance, retention, or interop evidence — not speculative categorization.
+
+Continue using:
+
+- Kind `30617` for repository identity and maintainer discovery.
+- Kind `30900`, schema v2, as the legacy task-state compatibility projection.
+- Kind `30000` for legacy epic and queue collections.
+- Kind `25910`/NIP-59 for command and response delivery.
+- Kind `5` tombstones where the underlying protocol supports visibility deletion.
+
+### Repository advertisement
+
+Extend kind-30617 announcements with optional tags identifying:
+
+- Task protocol version.
+- Active `RepositoryPolicy` coordinate.
+- Recommended read/write relays.
+- Public indexer and API endpoints.
+- Coordination authority pubkey(s).
+- Supported encrypted-team and delegated-key profiles.
+
+Older NIP-34 readers ignore these tags.
+
+### Task operation shape
+
+`TaskOperation` is the canonical post-v3 mutation unit. It includes:
+
+- Repository and task coordinates.
+- Operation schema and unique event ID.
+- Referenced `RepositoryPolicy` revision.
+- Causal parent operation IDs or checkpoint frontier.
+- Typed operation name rather than unrestricted JSON Patch.
+- Field or edge being changed.
+- Typed value and collection element identifier.
+- Optional base checkpoint and security grant references.
+- Import batch/source metadata.
+- Actor is always derived from the event signer, never trusted from content.
+
+Supported operation families:
+
+- `field/set`, `field/clear`
+- `set/add`, `set/remove`
+- `dependency/add`, `dependency/remove`
+- `checkpoint/append`
+- `lifecycle/transition`
+- `claim/request`, `claim/grant`, `claim/release`
+- `review/request`, `review/approve`, `review/reject`
+- `evidence/attach`
+- `execution/start`, `execution/update`, `execution/end`
+- `delete/soft`, `delete/restore`, `delete/purge-marker`
+
+Unrecognized operation types fail closed.
+
+### TaskCheckpointV3
+
+`TaskCheckpointV3` is a parameterized-replaceable materialized checkpoint with:
+
+- Full task materialization.
+- Sorted causal frontier event IDs.
+- Frontier digest.
+- Materializer/protocol version.
+- Referenced policy revision.
+- Unresolved conflict records.
+- Compatibility revision from the associated kind-30900 projection.
+
+In addition to current v2 fields, v3 introduces:
+
+- `team_id`
+- `workflow_state_id`
+- derived `status_category`
+- `estimate_points` as optional `int32`
+- `due_at`, `defer_until`, `archived_at`, `deleted_at`, `recover_until`, `expires_at`
+- `design`
+- `skills[]`
+- `spec_ids[]`
+- `parent_id`
+- `project_ids[]`
+- `cycle_id`
+- `label_ids[]` while retaining compatibility label strings
+- `duplicate_of`
+- `superseded_by`
+- `pinned`, `hooked`
+- `template_id`
+- recurrence rule and next occurrence
+- customer/intake request references
+- display aliases such as `TEAM-123`
+- causal frontier and field-conflict records
+
+Comments are not embedded indefinitely in checkpoints. V2 embedded comments remain readable, while v3 joins `CommentOperation` state during query/export.
+
+### Validation
+
+The shared protocol validator must:
+
+- Verify every event ID and signature before parsing.
+- Validate repository, task, team, and policy coordinates.
+- Enforce per-kind size and collection-count limits.
+- Require content/tag agreement for indexed fields.
+- Validate policy and security-grant references.
+- Reject timestamps outside configurable skew for security-sensitive operations.
+- Reject invalid lifecycle transitions and illegal dependency types.
+- Quarantine missing-parent operations until dependencies arrive.
+- Reject unknown schemas while retaining the raw event for future reprocessing.
+
+## 5. Deterministic materialization and concurrency
+
+### New component: `internal/materializer`
+
+Introduce one shared Go materializer used by the daemon, indexer, CLI, API, and tests.
+
+Conceptual interface:
+
+```text
+Apply(event, currentFrontier) → state changes | pending-parent | rejected
+Snapshot(taskCoordinate) → TaskCheckpointV3
+Conflicts(taskCoordinate) → field/operation conflicts
+```
+
+It owns no network or UI behavior.
+
+### Merge rules
+
+1. **Different fields merge independently.**
+2. **Scalar fields use causal last-writer semantics.**
+   - A causal descendant replaces its ancestor.
+   - Concurrent writes use a deterministic event-time/event-ID winner.
+   - The losing value remains in a visible conflict/audit record and can be restored.
+3. **Sets use observed-remove semantics.**
+   - Labels, skills, spec IDs, evidence, project membership, commits, and PRs use unique add dots.
+   - A remove names the observed add dots; it cannot delete unseen concurrent additions.
+4. **Dependencies are edge records.**
+   - Each edge has a stable `edge_id`, source, target/capability, type, gate mode, creator, and metadata.
+   - Removal addresses an edge ID, not merely a target.
+5. **Comments, notes, health updates, and checkpoints are append-oriented operation streams.**
+6. **Critical state is coordination-controlled.**
+   - Claim grants, display-number allocation, destructive purge markers, membership changes, and protected workflow transitions require an operation signed or co-signed by the policy-declared coordination authority.
+   - Review and quality operations require roles declared by policy.
+
+### Claim semantics
+
+A partition-tolerant peer network cannot guarantee that two disconnected workers never begin the same task. Manifest must expose this limit rather than imply otherwise.
+
+- Team/fleet repositories declare a coordination authority or threshold authority in `RepositoryPolicy`.
+- `claim/request` can be authored offline, but editing begins only after a `claim/grant`.
+- The grant includes task, worker, lease ID, expiration, request event, and frontier.
+- Coordinators serialize grants and can use the current ContextVM arbiter or a future relay CAS extension.
+- Public peer repositories without a coordinator use deterministic eventual winner semantics and display the claim as unsafe until confirmed.
+- Queue reservation and task claim become one coordinator transaction at the service layer and one linked grant bundle at the event layer.
+
+### Out-of-order and dropped events
+
+- Duplicate event IDs are idempotent.
+- Missing parents place an operation in a pending table; it does not partially mutate state.
+- Relay/indexer completeness status distinguishes `complete`, `stale`, `pending_parents`, and `bounded_incomplete`.
+- Alternate relays are queried for missing parents.
+- Authorized checkpoints allow bootstrap without retaining all historical operations locally.
+- Indexers can rebuild deterministically from a checkpoint plus later operations.
+- A permanently missing operation leaves an explicit incomplete frontier rather than silently selecting state.
+
+### Publication lifecycle
+
+For coordinated mutations:
+
+1. Validate and authorize the signed request.
+2. Persist the operation and response intent in the command journal.
+3. Publish the operation to the required relay quorum.
+4. Apply it in the materializer.
+5. Publish `TaskCheckpointV3`.
+6. Publish the kind-30900 v2 compatibility projection.
+7. ACK with operation ID, v3 revision, compatibility revision, and frontier.
+
+Cancellation before publication leaves no state. Cancellation after any relay accepts an event remains ambiguous; the existing correlation/outbox recovery behavior is retained.
+
+## 6. Dependency and readiness engine
+
+Create `internal/dependency`.
+
+Supported relations:
+
+- `blocks`
+- `blocked-by`
+- `tracks`
+- `related`
+- `parent-child`
+- `discovered-from`
+- `until`
+- `caused-by`
+- `validates`
+- `supersedes`
+- external capability coordinates
+
+Policies identify which edge types must be acyclic and which affect readiness.
+
+Readiness algorithm:
+
+1. Materialize the selected graph at one proven-complete frontier.
+2. Resolve local task and external capability targets.
+3. Evaluate workflow state, assignee/claim status, defer date, and required gates.
+4. Evaluate blocker edges.
+5. Evaluate `all-child`, `any-child`, human, timer, CI, forge, and cross-project gates.
+6. Return ready tasks plus a structured explanation for every excluded task.
+
+Cycle detection runs incrementally when adding acyclic edges and again during hygiene checks. Missing external targets block readiness unless policy marks them advisory.
+
+## 7. Comments, notes, memory, formulas, and lifecycle
+
+### Comments and notes
+
+New commands:
+
+```text
+manifest task comment add|edit|delete|list
+manifest task note add|list
+bd comment add|list
+bd note
+```
+
+- Comments support threading, edit history, reactions, soft deletion, actor signatures, and attachments.
+- Notes are immutable, append-only comment operations with `mode=note`.
+- Imported embedded comments retain asserted original author/time but clearly identify the migration signer and source event.
+
+### Memory
+
+New commands:
+
+```text
+manifest memory remember|list|recall|forget|prime
+bd remember|memories|recall|forget|prime
+```
+
+A memory owns:
+
+- ID, scope (`personal`, `agent`, `team`, `repository`), title/body.
+- Tags, source task/event references, creation/update times.
+- Expiration and sensitivity.
+- Embedding/version metadata as a derived index property, not canonical truth.
+
+`prime` returns deterministic, policy-filtered memories within a token/byte budget. Private memories use the same encrypted-team model as private tasks.
+
+### Formulas and molecules
+
+New commands:
+
+```text
+manifest formula validate|publish|list
+manifest molecule cook|pour|status|bond|distill
+bd cook
+bd mol pour|show|bond|distill
+```
+
+- Formulas are declarative data, never arbitrary executable code.
+- A run materializes tasks, dependencies, queues, and gates with a deterministic run ID.
+- Gate adapters can consume timer, human, GitHub/Gitea, NIP-34, CI, and cross-project events.
+- Wisps are molecule runs with an expiration policy and explicit promotion path.
+- Formula execution uses bounded templates and CEL-like expressions with time/memory limits.
+
+### Lifecycle
+
+Add dedicated operations and commands for:
+
+- Defer/undefer with dates.
+- Reopen.
+- Duplicate and duplicate merge.
+- Supersede with linked automatic close.
+- Pin/hook.
+- Archive/unarchive.
+- Recoverable delete/restore.
+- Purge marker after a recovery period.
+- Recurrence and expiration.
+
+A purge marker hides content in compliant clients but cannot promise erasure from third-party relays.
+
+## 8. Indexer, query, and search layer
+
+### New components
+
+- `internal/indexer`: signature-verified ingestion and deterministic materialization.
+- `internal/indexstore`: storage interface.
+- `internal/indexstore/sqlite`: local/single-user implementation.
+- `internal/indexstore/postgres`: hosted/team implementation.
+- `internal/search`: query AST, FTS, ranking, and result completeness.
+- `cmd/manifest-indexer`: standalone service mode.
+
+Core tables include:
+
+- Raw accepted/rejected events.
+- Relay cursors and completeness records.
+- Task checkpoints and operation frontiers.
+- Field conflicts.
+- Dependencies and reverse edges.
+- Comments, activity, memories.
+- Teams, grants, projects, cycles, views.
+- Notifications and inbox state.
+- Search documents.
+- Import batches and reconciliation revisions.
+
+### Search strategy
+
+- SQLite FTS is the default local engine.
+- PostgreSQL FTS is the initial hosted engine.
+- OpenSearch is an optional scale adapter, not an initial dependency.
+- Query results include index revision, relay coverage, freshness, and pending-parent counts.
+- The saved-view filter AST supports nested AND/OR/NOT, field predicates, date ranges, full text, graph predicates, and sort/group definitions.
+- Indexer subscriptions provide resumable cursors; loss of a subscription triggers bounded backfill before the index is marked current.
+
+### Private search
+
+Default private search is client-side after decryption. Optional server-side approaches are explicit opt-ins:
+
+- Sharing a team epoch key with a trusted indexer: full capability, lowest privacy.
+- Blind exact-term indexes: limited predicates and frequency leakage.
+- Trusted execution environments: operational complexity and hardware trust.
+- No claim should be made that encrypted full-text search has ordinary plaintext semantics without leakage.
+
+## 9. Organization, team, identity, and permission model
+
+### Identity
+
+- Nostr pubkeys remain principal identities.
+- NIP-46 is preferred for root and maintainer signing.
+- Devices and agents use short-lived delegated signing keys certified by `RoleGrantSnapshot` and audited by `SecurityGrantOperation`.
+- Cold organization/maintainer keys authorize policy and key rotation.
+- NIP-98 authenticates HTTP API requests.
+- API tokens are derived service credentials with a referenced on-Nostr grant; they never replace the canonical principal.
+
+### Organization and team state
+
+`OrganizationTeam` contains:
+
+- Stable ID and display name.
+- Parent organization/team coordinate.
+- Visibility.
+- Repository/project scopes.
+- Identity-provider mappings as noncanonical bridge metadata.
+- Current group-key epoch reference for private teams.
+
+`RoleGrantSnapshot` uses `d=team:<team-id>:principal:<pubkey>` and contains:
+
+- Active/revoked state.
+- Roles.
+- Repository, project, and method scopes.
+- Worker/reviewer identity.
+- Delegated key and expiration.
+- Grant operation frontier.
+
+Roles extend the current set with organization owner/admin, team lead/member/guest, triager, integration bot, and notification worker.
+
+Local daemon policy may **narrow** on-Nostr permissions but must never broaden them.
+
+### Private data
+
+- Private inner events use NIP-44 encryption.
+- Delivery uses NIP-59 gift wraps with minimal outer metadata.
+- Each team has an epoch key delivered separately to authorized member/device keys.
+- Membership changes rotate the epoch for future events.
+- Removal cannot revoke copies of historical plaintext already obtained.
+- Public tags must not expose task title, labels, project, or assignee for private work.
+- Attachments use encrypted Blossom objects; keys are conveyed inside authorized encrypted events.
+
+## 10. Projects, cycles, views, triage, and notifications
+
+### Projects and initiatives
+
+`Project` supports variants `project`, `initiative`, and `milestone`, with:
+
+- Team, owner, lead, status, health, priority.
+- Start/target/completed dates.
+- Parent and dependency coordinates.
+- Task and subproject rollup policy.
+- Roadmap ordering.
+- Project update stream.
+
+Native commands:
+
+```text
+manifest project create|get|list|update|archive|add-task|remove-task
+manifest project health add|list
+manifest initiative create|list|update
+manifest roadmap list
+```
+
+### Cycles
+
+`Cycle` supports:
+
+- One- to eight-week date ranges.
+- Team and sequence number.
+- Cooldown.
+- Rollover policy.
+- Auto-assignment rules.
+- Capacity and scope targets.
+
+Commands:
+
+```text
+manifest cycle create|list|update|close|rollover
+manifest cycle add-task|remove-task
+```
+
+### Saved views
+
+`SavedView` stores a versioned declarative filter AST, not code. Commands:
+
+```text
+manifest view create|get|list|update|delete|run|subscribe
+```
+
+The UI and CLI use the same AST and query engine.
+
+### Triage and intake
+
+`IntakeRequest` supports:
+
+- Source, requester/customer reference, submitted form.
+- Triage state: new, accepted, declined, merged, snoozed, routed.
+- SLA policy and breach timestamps.
+- Linked canonical task.
+- Spam/reputation decision.
+
+Queues remain ordered work containers but are not overloaded to represent the full triage lifecycle.
+
+### Notifications
+
+Notifications are derived from authoritative source events:
+
+1. Indexer processes a task/comment/project/security event.
+2. Subscription and preference rules select recipients.
+3. Notification worker emits an idempotent `NotificationDelivery`.
+4. Optional push/email/Slack adapters deliver it.
+5. `InboxState` records read, snooze, dismissal, and last-seen cursors.
+
+The idempotency key is based on recipient, source event, rule revision, and channel. Delivery is at least once; clients deduplicate. No exactly-once guarantee is claimed.
+
+## 11. API and integration layer
+
+### GraphQL and subscriptions
+
+Add `internal/api/graphql` and `cmd/manifest-api`.
+
+Queries expose materialized index data with:
+
+- Cursor pagination.
+- Completeness and index revision.
+- Saved-view filter AST.
+- History and conflict records.
+- Search and graph traversal.
+
+Mutations use one of two flows:
+
+1. `prepareMutation` returns the operation to be signed; the client submits the signed event.
+2. An authorized NIP-46/delegated signer permits the service to sign within a scoped grant.
+
+The API must not publish unsigned server-authored user mutations.
+
+Subscriptions use WebSocket or SSE with resumable index cursors. Reconnect always performs gap recovery before reporting current state.
+
+### Webhooks
+
+Webhook subscriptions are stored as integration configuration, not canonical task state.
+
+- Events include source event ID, task revision, operation type, and delivery attempt.
+- Deliveries use HMAC signatures, retry/backoff, DLQ, and replay commands.
+- Consumers must deduplicate by delivery/source ID.
+
+### Integration adapters
+
+Define a common reconciliation adapter for:
+
+- GitHub and GitLab issues/PRs.
+- Gitea.
+- Slack.
+- Sentry.
+- Zendesk/Intercom/Front-style customer intake.
+- Jira synchronization and imports.
+- Generic webhook/automation platforms.
+
+Each adapter declares field authority and echo-suppression policy. Reuse the existing revision and ETag patterns from `internal/reconcile`.
+
+## 12. UI and local-first sync
+
+### Web client
+
+Create a TypeScript PWA under `web/` with:
+
+- IndexedDB event and materialized-state cache.
+- Web Worker materializer or shared WASM-compatible validation core.
+- Inbox, task detail, list, board, timeline, cycle, roadmap, triage, search, settings, and conflict views.
+- Direct-relay mode and indexer/API mode.
+- NIP-46 login plus delegated device keys.
+- Offline read support and offline-safe operation drafting.
+
+### Offline mutation rules
+
+- Commutative field/set operations, comments, notes, and memory writes can be queued offline.
+- Claim grants, display-number allocation, destructive operations, and protected transitions require online coordination.
+- Queued operations retain their causal parent and show `pending`, `published`, `materialized`, `conflicted`, or `rejected`.
+- Rejected operations remain locally inspectable and can be rebased.
+- UI state never treats an ephemeral presence hint as confirmation.
+
+### Display IDs
+
+Canonical task IDs remain collision-resistant and repository-scoped. Linear-style `TEAM-123` aliases are allocated by a team coordinator:
+
+- Offline creation receives a provisional hash alias.
+- The canonical task ID never changes.
+- The display alias is assigned after reconnection.
+- Imports preserve old Linear/Beads IDs as aliases.
+
+## 13. Unified command and method registry
+
+The supported method list is currently repeated across `authz.go`, `serve.go`, `relay.go`, role checks, and CLI code. Replace these parallel lists with one internal method descriptor registry containing:
+
+- Method name.
+- Parameter schema.
+- Required resource and revision type.
+- Allowed roles.
+- Field authorization metadata.
+- Handler binding.
+- Stable CLI operation name.
+
+Both native CLI and `bd` compatibility commands must invoke the same application services. They must not maintain separate mutation semantics.
+
+# Phased roadmap
+
+## Sizing legend
+
+- **S:** up to two engineer-weeks.
+- **M:** roughly three to six engineer-weeks.
+- **L:** roughly two to four engineer-months.
+- **XL:** multi-workstream effort of four to nine months.
+
+Sizes assume engineers familiar with Go, Nostr, and the existing code. They are relative planning units, not delivery commitments.
+
+## Phase 0 — Protocol and convergence foundation
+
+This phase is a prerequisite for credible parity and must precede broad new product features.
+
+| Workstream | Size | Deliverables | Dependencies | Acceptance criteria |
+|---|---:|---|---|---|
+| Protocol/NIP | L | Event schemas, kind allocation, policy, encryption, causal rules | None | Published design; kind collision review; golden event vectors |
+| Signature-safe ingestion | M | Explicit verification on canonical reads and index ingestion | None | Invalid signatures never enter projections; existing valid fixtures pass |
+| V3 operation/materializer | XL | Task operations, checkpoints, CRDT merge, conflict records | Protocol | Permuting the same valid event set produces byte-equivalent materialization |
+| Indexer/storage | XL | SQLite/Postgres stores, relay cursors, rebuild, completeness | Materializer | Rebuild from relays/checkpoint converges; gaps remain explicit |
+| Dual-write migration | L | V3 operation/checkpoint plus v2 kind-30900 projection | Materializer, outbox | Old and new clients observe equivalent v2 fields after every ACK |
+| Unified method registry | M | One method/role/parameter registry | Existing handler | No duplicated supported-method lists remain |
+| Manifest rename | M | `manifest` binary + `nostrig` alias, `MANIFEST_*` env with `NOSTRIG_*` fallback + deprecation warning, docs/deploy-unit/skill updates; module path deferred to repo rename | None | Fleet runs unmodified with legacy env/binary names; new names documented and preferred |
+| Coordination authority | XL | Atomic claim grants and queue+claim bundle | Policy, materializer | Three-agent race yields exactly one confirmed claim |
+
+## Phase 1 — Beads parity
+
+### Workstreams
+
+| Workstream | Size | Key deliverables | Dependencies |
+|---|---:|---|---|
+| `bd` compatibility binary | XL | `cmd/bd`; command parsing, output, exit codes, config discovery | Shared query/mutation services |
+| Rich issue fields/lifecycle | L | Estimate, design, skills, spec IDs, due/defer, reopen, supersede, archive, restore, TTL | V3 materializer |
+| Dependency engine | XL | Full vocabulary, cycles, external capabilities, gate modes, `ready --explain` | Indexer/materializer |
+| Comments and notes | L | Threaded comments, append-only notes, edit/delete audit, JSONL projection | Comment operations |
+| History/query/diff | L | Search, count, issue timeline, field diff, actor audit | Indexer |
+| Duplicate detection | L | Exact and optional semantic duplicate detection | Search; embeddings optional |
+| Memory | L | Remember/recall/forget/prime, scope and private memory | Policy/encryption |
+| Formulas/molecules/wisps | XL | Declarative formulas, runs, gates, cook/pour/bond/distill | Dependency/gate engine |
+| Hierarchy/swarm | L | Hierarchical display IDs, rollups, close eligibility, swarm runs | Dependency, molecules |
+| Hygiene | L | Stale/orphan/lint/doctor/stats/preflight/GC reports | Indexer/history |
+| Interchange | L | Issues, dependencies, labels, comments, memories, history, import batches | All domain models |
+| Local daemon | L | SQLite/FTS, filesystem discovery, worktree mode, relay sync | Indexer |
+| Compatibility acceptance | L | Golden corpus against inventoried Beads 1.0.3 behavior | All Phase 1 work |
+
+### Required `bd` surface
+
+At minimum:
+
+```text
+bd create|show|list|search|count|update|claim|close|reopen
+bd delete|restore|purge|defer|undefer|supersede|pin|hook
+bd ready --explain
+bd dep add|remove|tree|cycles
+bd comment add|list
+bd note
+bd history|diff|duplicates
+bd remember|memories|recall|forget|prime
+bd cook
+bd mol pour|show|bond|distill
+bd stale|orphans|lint|doctor|stats|preflight
+bd export|import|setup|onboard
+```
+
+`bd dolt` compatibility commands may provide relay/index diagnostics, but must not pretend that Nostr is a Dolt database.
+
+### Phase 1 acceptance criteria
+
+- The frozen Beads inventory has no unsupported critical workflow.
+- Golden CLI tests cover text, JSON, exit code, config, and error behavior.
+- JSONL round-trips issues, dependencies, labels, comments, memories, and import batches without material loss.
+- Dependency insertion prevents policy-defined cycles.
+- `ready --explain` accounts for every excluded task.
+- Randomized concurrent writes to different fields converge without losing either change.
+- Conflicting same-field writes remain auditable and deterministically resolved.
+- Two coordinators cannot be configured for one coordination epoch without an explicit threshold/election policy.
+- Local mode functions with the network disconnected for reads and safe queued operations.
+- Existing `nostrig task` and v2 projection contracts remain supported.
+
+## Phase 2 — Team collaboration
+
+| Workstream | Size | Key deliverables | Dependencies |
+|---|---:|---|---|
+| Organization/team policy | XL | Team hierarchy, grants, delegated keys, private groups | Phase 0 policy/encryption |
+| Configurable workflows | L | State/category definitions, priorities, label groups, transition policy | Team policy |
+| Projects/initiatives/milestones | XL | Health updates, dependencies, rollups, roadmap data | Indexer, team policy |
+| Cycles | L | Timeboxes, rollover, capacity, cooldown, velocity source data | Projects/workflows |
+| Saved views/search | XL | Filter AST, sharing, subscriptions, display configuration | Search/indexer |
+| Notification/inbox service | XL | Derived inbox, read/snooze, push/email adapters, preferences | Team policy, indexer |
+| Triage and intake | XL | Accept/decline/merge/snooze/route, forms, basic SLA | Queues, templates, notifications |
+| Templates/recurrence | L | Issue/project forms, recurring task generation | Workflows |
+| Collaboration API | L | GraphQL queries, prepared mutations, subscriptions, NIP-98 | Indexer/materializer |
+| Local-first web foundation | XL | Auth, IndexedDB, task/list/board/project/cycle/inbox views | API, shared schemas |
+| Team acceptance suite | L | Multi-user privacy, role, notification, and offline scenarios | All Phase 2 work |
+
+### Phase 2 acceptance criteria
+
+- A team can configure workflows, roles, projects, cycles, label groups, templates, and saved views entirely through signed state.
+- Removed members cannot decrypt future private events.
+- A local deny policy cannot expand on-Nostr authorization.
+- Board/list/cycle/project clients recover subscription gaps before claiming freshness.
+- Notification retries do not create duplicate inbox entries.
+- Triage can accept, decline, merge, snooze, route, and convert intake into a canonical task.
+- Cycle rollover and project rollups are deterministic and reproducible from indexed state.
+- Private task titles and labels do not appear in public relay tags.
+- A team can export its complete canonical and projected state without access to the hosted UI provider.
+
+## Phase 3 — Linear-class product
+
+| Workstream | Size | Key deliverables | Dependencies |
+|---|---:|---|---|
+| Complete web product | XL | Task detail, boards, timelines, roadmaps, triage, admin, conflicts, accessibility | Phase 2 web/API |
+| Realtime collaboration | L | Presence hints, resilient subscriptions, optimistic UI | Web/indexer |
+| Development automation | XL | Branch names, PR magic words, CI transitions, parent automation | Forge adapters |
+| Integrations platform | XL | Adapter SDK, webhooks, GitHub/GitLab/Gitea/Slack/support tools | API/security |
+| Customer requests/SLA | XL | Directory, conversation links, routing, alerts, reports | Intake/notifications |
+| Analytics/insights | XL | Cycle/project/initiative metrics, measures, dimensions, dashboards | Historical index |
+| Imports/exports | XL | Linear, Jira, GitHub, GitLab, Asana, Shortcut, CSV; reversible batches | Protocol aliases/import batches |
+| Enterprise identity bridge | XL | OIDC/SAML, SCIM, guest/private-team administration | Organization policy |
+| API ecosystem | L | Public GraphQL docs, SDKs, OAuth-style delegated apps | API/security grants |
+| Operational hardening | XL | Multi-region indexer, relay failover, backups, abuse budgets | All services |
+| Replacement acceptance | XL | End-to-end scenarios for every frozen Linear inventory category | All Phase 3 work |
+
+### Phase 3 acceptance criteria
+
+- A team can operate daily without Linear for issues, projects, cycles, views, triage, notifications, integrations, analytics, and administration.
+- Web and CLI clients converge after offline changes and display unresolved conflicts.
+- Imports preserve original identifiers and can be reversed through signed inverse operations.
+- API applications cannot exceed their referenced grant scopes.
+- Git integration avoids update loops through revision and origin tracking.
+- Analytics can be rebuilt from canonical history and declares incomplete relay coverage.
+- Hosted service loss does not prevent reconstruction from team-selected relays and backups.
+- Accessibility, keyboard navigation, and responsive PWA behavior meet the documented product baseline.
+
+# Hard problems and chosen approaches
+
+## Distributed merge semantics
+
+**Chosen approach:** immutable task operations, causal parents, field-level deterministic materialization, observed-remove sets, visible conflicts, and coordination authorities for noncommutative operations.
+
+Tradeoffs:
+
+- More complex than kind-30900 last-write-wins.
+- Requires history/checkpoint retention.
+- Preserves different-field concurrency and signed audit.
+- Cannot provide safe offline atomic claims during a partition.
+
+A fully general rich-text CRDT should be deferred. Whole-field causal merge with retained conflict versions is sufficient initially.
+
+## Full-text search over relays
+
+**Chosen approach:** replaceable indexers backed by SQLite/PostgreSQL, with relay coverage and freshness surfaced in every result.
+
+Tradeoffs:
+
+- Search availability may depend on an indexer.
+- Users can run their own and rebuild it from canonical events.
+- Public search is straightforward; encrypted search is not.
+- Relay scans remain a fallback for exact/tag queries, not full product search.
+
+## Private team data
+
+**Chosen approach:** NIP-44 inner encryption, NIP-59 delivery, team epoch keys, short-lived delegated device keys, client-side private search by default.
+
+Tradeoffs:
+
+- Revocation is forward-only.
+- Group-key distribution and recovery add operational complexity.
+- Public discovery and server-side search are limited for private work.
+- Trusted hosted indexers may optionally receive team keys, but this weakens sovereignty.
+
+## Notification delivery
+
+**Chosen approach:** notifications are derived, idempotent, at-least-once events with optional push/email/Slack gateways.
+
+Tradeoffs:
+
+- Relays alone do not guarantee mobile or email delivery.
+- Gateways learn routing metadata and possibly content.
+- Users can choose a gateway or operate their own.
+- Inbox state remains portable even if a delivery provider disappears.
+
+## Spam and denial of service
+
+Apply defenses at several layers:
+
+- Repository and team policy allowlists.
+- Explicit proposal versus accepted-task distinction for public contributors.
+- Signature and grant verification before materialization.
+- Per-author event, size, graph, and query budgets.
+- Relay rate limiting and recommended paid/authenticated relays where needed.
+- Optional NIP-13 proof-of-work for unsolicited public intake.
+- Reputation and moderation lists as replaceable projections.
+- Quarantine rather than permanent acceptance of malformed, unauthorized, or parent-missing events.
+
+Proof-of-work must remain optional; it should not become a token or payment requirement for ordinary team use.
+
+# File-by-file impact
+
+No production code changes are part of this planning task. The plan should be saved as:
+
+- `docs/designs/nostrig-linear-beads-replacement-plan.md`
+
+The eventual implementation affects the following files and components.
+
+## Existing files
+
+| File | Planned change | Dependency |
+|---|---|---|
+| `proto/beads.proto` | Add v3 fields and new collaboration messages without renumbering existing fields | Protocol design |
+| `gen/beads/beads.pb.go` | Regenerate with pinned toolchain | Atomic with proto change |
+| `internal/taskmodel/model.go` | Add v3 documents, validation, conversion, aliases, conflict/frontier fields | Proto |
+| `internal/nostr/kinds.go` | Add provisional/final registered kinds | NIP allocation |
+| `internal/nostr/task_state_v2.go` | Preserve v2 compatibility; add conversion from v3 materialization | Materializer |
+| `internal/nostr/publisher.go` | Build operations, checkpoints, collaboration entities, ordered bundles | Protocol |
+| `internal/nostr/types.go` | Add typed parsers for new events | Protocol |
+| `internal/nostr/client.go` | Persist relay cursors/completeness and support missing-parent fetch | Indexer |
+| `internal/nostr/maintainers.go` | Resolve policy, coordinator, and organization trust | RepositoryPolicy |
+| `internal/beads/query.go` | Explicit signature verification; query v3 checkpoints/operations | Validator/materializer |
+| `internal/beads/relay_backend.go` | Read through materializer; retain direct-write prohibition | Materializer |
+| `internal/beads/renderer.go` | Complete issues/deps/labels/comments/memory interchange | Phase 1 models |
+| `internal/taskfabric/atomic.go` | Extend revisions to frontiers; add coordinated claim bundle | Materializer/coordinator |
+| `internal/taskfabric/authz.go` | Consume signed grants/policies plus local deny overlay | Team policy |
+| `internal/taskfabric/serve.go` | Delegate to unified application services and method registry | Domain services |
+| `internal/taskfabric/relay.go` | Publish operation/checkpoint/v2 bundles and recover partial publication | Protocol/outbox |
+| `internal/taskfabric/sync.go` | Sync operation frontiers and index completeness | Indexer |
+| `internal/taskfabric/cache.go` | Move cache to versioned indexed state; retain JSONL migration reader | Index store |
+| `internal/taskfabric/gastown.go` | Project v3 attempts, gates, and swarm runs | Materializer |
+| `internal/taskfabric/quality.go` | Generalize external gate inputs while preserving PSTF trust | Gate engine |
+| `internal/taskfabric/command_processor.go` | Carry v3 operation/frontier IDs in replayable results | New mutation path |
+| `internal/taskfabric/journal.go` | Store operation/checkpoint/compatibility publication phases | Ordered publication |
+| `internal/reconcile/reconcile.go` | Adapter-based field authority, comments/labels/milestones, continuous mode | Integration framework |
+| `internal/gitea/client.go` | Extend only for selected supported fields and webhook reconciliation | Reconcile adapter |
+| `cmd/nostrig/main.go` | Register native project/cycle/view/team/memory/formula/API commands | Domain services |
+| `cmd/nostrig/agent_cli.go` | Return v3 revision/frontier/conflict state while keeping v1 envelopes compatible | Materializer |
+| `cmd/nostrig/nip34_cli.go` | Generalized reconciliation and daemon mode | Adapter framework |
+| `cmd/nostrig/import_taskflow.go` | Emit import-batch operations rather than direct snapshots | V3 operations |
+| `cmd/nostrig/outbox.go` | Inspect ordered operation/checkpoint delivery state | New outbox phases |
+| `config/nostrig-acl.example.json` | Document transition from static ACL to signed policy plus local restrictions | Team policy |
+| `README.md` | Update architecture and operational modes | Each phase |
+| `IDENTIFIERS.md` | Canonical IDs, display aliases, hierarchical aliases | Phase 1 |
+| `docs/task-state-schema.md` | V2 compatibility and v3 checkpoint/operation contracts | Protocol |
+| `docs/agent-cli.md` | Frontier revisions, conflict handling, coordinated claims | Phase 0 |
+| `docs/nip34-reconciliation.md` | Adapter/authority and continuous sync rules | Phase 3 |
+| `docs/gastown-integration.md` | Gate, molecule, swarm, and v3 contracts | Phase 1 |
+| `skills/nostrig-agent/SKILL.md` | Memory, safe claim grants, review rejection, and offline rules | Phase 1 |
+
+## New packages and applications
+
+| Path | Responsibility |
+|---|---|
+| `internal/protocol` | Shared schemas, validators, operation definitions, golden vectors |
+| `internal/materializer` | Deterministic causal fold, conflicts, checkpoints |
+| `internal/dependency` | Graph indexes, cycles, readiness explanations, gates |
+| `internal/indexer` | Relay ingestion, validation, gap recovery, projections |
+| `internal/indexstore` | Storage interfaces and migrations |
+| `internal/indexstore/sqlite` | Local-first storage and FTS |
+| `internal/indexstore/postgres` | Hosted/team storage |
+| `internal/search` | Query AST, saved-view execution, ranking, completeness |
+| `internal/collaboration` | Teams, projects, cycles, templates, triage |
+| `internal/memory` | Memory policy, recall, priming |
+| `internal/formula` | Formula validation and molecule execution |
+| `internal/notifications` | Subscriptions, inbox derivation, delivery adapters |
+| `internal/integrations` | Forge/support adapter interfaces and authority rules |
+| `internal/api/graphql` | GraphQL queries, prepared mutations, subscriptions |
+| `internal/webhooks` | Signed delivery, retry, DLQ |
+| `cmd/bd` | Beads-compatible binary |
+| `cmd/manifest-indexer` | Standalone indexer service |
+| `cmd/manifest-api` | API/subscription service |
+| `web/` | TypeScript PWA and IndexedDB client |
+| `api/schema.graphql` | Public GraphQL contract |
+| `migrations/sqlite/` | Local index schema |
+| `migrations/postgres/` | Hosted index schema |
+| `test/compat/beads/` | Frozen `bd` golden compatibility corpus |
+| `test/convergence/` | Permutation, partition, missing-parent, and conflict tests |
+| `test/acceptance/team/` | Multi-user/private-team scenarios |
+| `test/acceptance/product/` | Linear replacement workflows |
+
+# Risks and migration
+
+## V2 to V3 migration
+
+1. Keep writing kind `30900` with `cascadia.task-state.v2`.
+2. Introduce `TaskOperation` and `TaskCheckpointV3` on separate kinds.
+3. Run the new materializer in shadow mode and compare its v2 projection with current state.
+4. Once equivalent, dual-publish v3 and v2 for every mutation.
+5. Set a repository policy revision that declares v3 operations authoritative.
+6. Continue v2 projection publication for at least one deprecation window.
+7. Reject legacy direct v2 writers after the cutover policy, while still reading their earlier events.
+
+Using a separate checkpoint kind avoids a v3 replaceable event hiding the last parseable v2 event from old clients.
+
+## Existing embedded records
+
+- Dependencies convert to stable edge operations.
+- Embedded comments convert to imported comment operations.
+- Notes remain the initial scalar note and can be followed by append-only notes.
+- Existing epics become compatibility projections over project entities.
+- Existing queue collections remain readable while coordinated queue/claim operations are introduced.
+- Existing metadata keys are preserved; dedicated fields become authoritative only after migration validation.
+
+## Old code reading new data
+
+Old clients continue reading kind-30900 v2 projections and ignore new kinds. They do not see v3-only fields but retain basic task usability.
+
+## New code reading old data
+
+New clients synthesize a baseline checkpoint from the latest valid v1/v2 task state, then apply later operations.
+
+## Rollback
+
+Before the repository enables v3 authority, rollback is safe by stopping dual writes.
+
+After v3 authority:
+
+- Freeze mutations.
+- Materialize the last v2-compatible projection.
+- Preserve v3 events and checkpoints.
+- Do not silently discard v3-only fields or concurrent history.
+- A rollback is therefore operational failback, not a lossless schema downgrade.
+
+## Unknowns to validate
+
+- **Kind allocation:** check the active NIP registry before implementation.
+- **Beads behavior:** freeze an executable golden corpus from the supported Beads version, including JSON and error output.
+- **Trademark/distribution:** validate whether distributing a binary named `bd` creates naming or packaging constraints.
+- **Group encryption:** prototype NIP-44/NIP-59 epoch rotation across three clients before committing to the team protocol.
+- **Relay behavior:** test checkpoint and operation retention across the intended relay matrix.
+- **Linear scope:** freeze a replacement acceptance inventory per release; functional replacement does not imply wire compatibility with Linear’s private APIs.
+- **Private indexing:** conduct a threat-model review before offering hosted decrypted indexes.
+
+# What not to build, or defer indefinitely
+
+1. **A new general-purpose Nostr relay.** Define a relay capability profile and test existing relays; do not own another distributed database implementation unless required capabilities prove unavailable.
+2. **A Dolt clone.** Provide `bd` workflow compatibility and a queryable SQLite/PostgreSQL projection, but do not recreate Dolt SQL internals, branches, or storage protocol.
+3. **A Git forge or full code-review engine.** Continue integrating NIP-34, Gitea, GitHub, and GitLab; store references and state transitions rather than hosting repositories and diffs.
+4. **A proprietary artifact service.** Use content-addressed Blossom-compatible storage and encrypted objects.
+5. **A blockchain, token, or mandatory payment system.** Relay fees or proof-of-work may be deployment choices, not product identity.
+6. **False private-search guarantees.** Do not market searchable encryption as equivalent to plaintext full-text search.
+7. **Guaranteed erasure from public relays.** Support tombstones and compliant-client purge semantics, but state the retention limitation clearly.
+8. **Safe offline atomic claims.** Offline requests are acceptable; confirmed exclusive claims require coordination.
+9. **Native mobile applications initially.** Build an installable responsive PWA first; native apps are justified only by demonstrated notification or platform gaps.
+10. **Every integration as core code.** Build a stable adapter SDK and maintain only high-value reference adapters.
+11. **Pixel or private-API compatibility with Linear.** Target user workflows, portable data, and public APIs rather than cloning proprietary implementation details.
+12. **General collaborative rich-text CRDTs in early phases.** Whole-field causal merge plus conflict restoration is easier to audit and sufficient for initial parity.
+
+# Implementation order
+
+1. Save and ratify this design, replacement definition, sizing model, and compatibility inventory.
+2. Draft the Nostr Task Collaboration Protocol and validate provisional kind allocation.
+3. Add explicit application-level signature verification to canonical task reads.
+4. Introduce the unified method descriptor registry without changing behavior.
+5. Add additive protobuf/taskmodel v3 fields and generated code as one atomic change.
+6. Implement parsers, validators, and golden vectors for `TaskOperation` and `TaskCheckpointV3`.
+7. Implement the deterministic materializer and convergence property tests.
+8. Add SQLite index storage, raw-event quarantine, frontiers, pending parents, and rebuild.
+9. Run the materializer in shadow mode against existing v2 fixtures and live acceptance scenarios.
+10. Add ordered operation/checkpoint/v2 publication and journal recovery.
+11. Move `task get/list/watch` to the materialized read path while retaining their schemas.
+12. Implement policy-declared coordination and atomic queue-plus-claim grants.
+13. Implement the full dependency engine and `ready --explain`.
+14. Add v3 lifecycle fields and operations.
+15. Add comment/note operations and full Beads interchange.
+16. Build the `cmd/bd` compatibility shell over shared application services.
+17. Add history, diff, search, duplicate detection, hygiene, and local daemon workflows.
+18. Add memory, formulas, molecules, gates, hierarchy, and swarm behavior.
+19. Complete Phase 1 golden and multi-agent acceptance suites before declaring Beads parity.
+20. Add signed organization/team policy, delegated keys, and encrypted-team prototypes.
+21. Add projects, initiatives, milestones, cycles, workflows, templates, and saved views.
+22. Add notification/inbox and triage/intake services.
+23. Add GraphQL, subscriptions, webhooks, and the local-first PWA foundation.
+24. Complete private-team, offline recovery, and team collaboration acceptance suites.
+25. Build forge, support, and identity-provider adapter frameworks.
+26. Add development automation, customer-request workflows, analytics, and reversible importers.
+27. Harden hosted indexers, APIs, notification workers, backups, abuse controls, and multi-region recovery.
+28. Run the complete frozen Linear replacement acceptance inventory before advertising Linear-class replacement.
