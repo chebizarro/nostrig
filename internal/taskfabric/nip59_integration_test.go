@@ -3,7 +3,6 @@ package taskfabric
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -48,6 +47,18 @@ func (s *nip46FixtureSigner) Nip04Decrypt(ctx context.Context, ciphertext string
 	return s.next.Nip04Decrypt(ctx, ciphertext, sender)
 }
 
+// TestContextVMNIP59InteropFixtures is nostrig's end-to-end correlation and
+// interoperability check over the shared cascadia-go NIP-59 envelope. It is the
+// only NIP-59 test that remains here: the wire-format conformance matrix (seal
+// and rumor invariants, outer-key anonymity, malformed-layer rejection, golden
+// vectors, legacy direct-encryption rejection) now lives upstream in
+// cascadia-go's contextvm package, which owns the construction.
+//
+// What this test protects is nostrig-specific and cannot move upstream: that a
+// nostrig command event survives the round trip with its request/response
+// correlation intact (MatchContextVMResponse against the returned rumor), and
+// that the envelope still works when the signer is a remote NIP-46 bunker
+// rather than a local key.
 func TestContextVMNIP59InteropFixtures(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -85,7 +96,7 @@ func TestContextVMNIP59InteropFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			command.Content = mustJSON(t, request)
-			_, commandRumor, err := WrapContextVMEvent(ctx, client, serverPubkey.Hex(), command)
+			_, commandRumor, err := cascontextvm.WrapEventNIP59(ctx, client, serverPubkey.Hex(), command, cascontextvm.StoredGiftWrap)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +104,7 @@ func TestContextVMNIP59InteropFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			outer, responseRumor, err := WrapContextVMEvent(ctx, server, clientPubkey.Hex(), response)
+			outer, responseRumor, err := cascontextvm.WrapEventNIP59(ctx, server, clientPubkey.Hex(), response, cascontextvm.StoredGiftWrap)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,46 +140,13 @@ func TestContextVMNIP59InteropFixtures(t *testing.T) {
 			if !ok || matched.ID != "fixture-42" {
 				t.Fatalf("request/reply correlation lost: ok=%v response=%+v", ok, matched)
 			}
-			if _, err := UnwrapContextVMEvent(ctx, client, outer); err != nil {
+			if _, err := cascontextvm.UnwrapNIP59(ctx, client, outer); err != nil {
 				t.Fatalf("strict unwrap: %v", err)
 			}
 			if remote != nil && (remote.signed == 0 || remote.encrypted == 0) {
 				t.Fatalf("NIP-46 fixture did not exercise remote signing/encryption: %+v", remote)
 			}
 		})
-	}
-}
-
-func TestUnwrapContextVMEventRejectsDirectEncryptedRumorWithoutPlaintext(t *testing.T) {
-	ctx := context.Background()
-	sender := keyer.NewPlainKeySigner(gonostr.Generate())
-	recipient := keyer.NewPlainKeySigner(gonostr.Generate())
-	recipientPubkey, err := recipient.GetPublicKey(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rumor, err := casnostr.BuildEvent(ctx, sender, cascadia.CAS_INTENT, gonostr.Tags{{"p", recipientPubkey.Hex()}}, `{"secret":"must-not-leak"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rumorJSON, err := json.Marshal(rumor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ciphertext, err := sender.Encrypt(ctx, string(rumorJSON), recipientPubkey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outer, err := casnostr.BuildEvent(ctx, sender, cascadia.NIP59_GIFT_WRAP, gonostr.Tags{{"p", recipientPubkey.Hex()}}, ciphertext)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = UnwrapContextVMEvent(ctx, recipient, (*gonostr.Event)(outer))
-	if err == nil || !strings.Contains(err.Error(), "kind-13 seal") {
-		t.Fatalf("expected structural seal diagnostic, got %v", err)
-	}
-	if strings.Contains(err.Error(), "must-not-leak") {
-		t.Fatalf("diagnostic exposed plaintext: %v", err)
 	}
 }
 

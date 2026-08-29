@@ -13,6 +13,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	"fiatjaf.com/nostr/nip19"
+	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	"github.com/chebizarro/nostrig/internal/converter"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -888,7 +889,7 @@ func publishContextVMCommand(cmd *cobra.Command, event *gonostr.Event, relays []
 		return err
 	}
 	recipient, _ := nip34.TagFirst(event, "p")
-	outer, inner, err := taskfabric.WrapContextVMEvent(ctx, contextSigner, recipient, event)
+	outer, inner, err := cascontextvm.WrapEventNIP59(ctx, contextSigner, recipient, event, cascontextvm.StoredGiftWrap)
 	if err != nil {
 		return err
 	}

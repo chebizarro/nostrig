@@ -10,6 +10,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	cascadia "git.sharegap.net/cascadia/cascadia-go"
+	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
@@ -204,6 +205,14 @@ func (w *ContextVMResponseWaiter) Wait() (*ContextVMResponse, error) {
 	}
 }
 
+// isContextVMGiftWrap reports whether a kind is a ContextVM NIP-59 transport
+// kind (stored 1059 or ephemeral 21059). The wrap/unwrap crypto itself lives in
+// cascadia-go's contextvm package (WrapEventNIP59/UnwrapNIP59); this is only the
+// cheap kind predicate used to route events before decryption is attempted.
+func isContextVMGiftWrap(kind gonostr.Kind) bool {
+	return kind == gonostr.Kind(cascadia.NIP59_GIFT_WRAP) || kind == gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)
+}
+
 func (w *ContextVMResponseWaiter) match(candidate *gonostr.Event) (*ContextVMResponse, bool) {
 	if candidate == nil {
 		return nil, false
@@ -212,11 +221,11 @@ func (w *ContextVMResponseWaiter) match(candidate *gonostr.Event) (*ContextVMRes
 		if !casnostr.VerifyEvent((*casnostr.Event)(candidate)) || !isContextVMGiftWrap(candidate.Kind) {
 			return nil, false
 		}
-		inner, err := UnwrapContextVMEvent(w.ctx, w.unwrapSigner, candidate)
+		inner, err := cascontextvm.UnwrapNIP59(w.ctx, w.unwrapSigner, candidate)
 		if err != nil {
 			return nil, false
 		}
-		candidate = (*gonostr.Event)(inner)
+		candidate = inner
 		if w.expectedAuthor != "" && candidate.PubKey.Hex() != w.expectedAuthor {
 			return nil, false
 		}

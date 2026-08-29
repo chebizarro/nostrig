@@ -490,21 +490,17 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	unwrap := opts.unwrap
 	if unwrap == nil {
 		unwrap = func(ctx context.Context, signer casnostr.Signer, outer *gonostr.Event) (*gonostr.Event, error) {
-			inner, err := UnwrapContextVMEvent(ctx, signer, outer)
-			if err != nil {
-				return nil, err
-			}
-			return (*gonostr.Event)(inner), nil
+			return cascontextvm.UnwrapNIP59(ctx, signer, outer)
 		}
 	}
 	wrap := opts.wrap
 	if wrap == nil {
 		wrap = func(ctx context.Context, signer casnostr.Signer, recipientPubkey string, rumor *gonostr.Event) (*gonostr.Event, error) {
-			outer, _, err := WrapContextVMEvent(ctx, signer, recipientPubkey, rumor)
+			outer, _, err := cascontextvm.WrapEventNIP59(ctx, signer, recipientPubkey, rumor, cascontextvm.StoredGiftWrap)
 			if err != nil {
 				return nil, err
 			}
-			return (*gonostr.Event)(outer), nil
+			return outer, nil
 		}
 	}
 	publishWrapped := opts.publishWrapped

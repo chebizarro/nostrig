@@ -37,3 +37,10 @@ require (
 	golang.org/x/sys v0.45.0 // indirect
 	golang.org/x/text v0.37.0 // indirect
 )
+
+// TEMPORARY (csg-003): nostrig's conformant NIP-59 retrofit consumes
+// contextvm.WrapEventNIP59/WrapPayloadNIP59/UnwrapNIP59/UnwrapAny, which landed on the
+// cascadia-go branch task/csg-002-conformant-nip59 and are not in any tagged release yet.
+// REMOVE this replace and bump the cascadia-go require above as soon as a version shipping
+// that API is tagged. nostrig must build with NO replace directives.
+replace git.sharegap.net/cascadia/cascadia-go => ../cascadia-go
