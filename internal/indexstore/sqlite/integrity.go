@@ -53,7 +53,7 @@ func (s *Store) CheckIntegrity(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	active := make([]indexstore.TaskRecord, 0)
 	for rows.Next() {
 		var body []byte
 		if err := rows.Scan(&body); err != nil {
@@ -73,11 +73,43 @@ func (s *Store) CheckIntegrity(ctx context.Context) error {
 			canonical.ConflictsDigest != record.ConflictsDigest ||
 			canonical.DependenciesDigest != record.DependenciesDigest ||
 			canonical.PendingDigest != record.PendingDigest ||
+			canonical.CommentsDigest != record.CommentsDigest ||
+			canonical.CommentRevisionsDigest != record.CommentRevisionsDigest ||
 			canonical.ProjectionRevision != record.ProjectionRevision ||
 			!bytes.Equal(canonical.CheckpointJSON, record.CheckpointJSON) ||
 			!bytes.Equal(canonical.ReplayBasisJSON, record.ReplayBasisJSON) {
 			return fmt.Errorf("%w: active task %s/%s projection digest mismatch", indexstore.ErrIntegrityViolation, record.Key.Repository, record.Key.TaskID)
 		}
+		active = append(active, canonical)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, record := range active {
+		var projections []indexstore.CommentProjection
+		if err := s.View(ctx, func(tx indexstore.ReadTx) error {
+			var err error
+			projections, err = tx.ListComments(ctx, record.Key, record.ProjectionGeneration, indexstore.CommentQuery{IncludeDeleted: true})
+			return err
+		}); err != nil {
+			return err
+		}
+		children := indexstore.TaskRecord{Key: record.Key}
+		for _, projection := range projections {
+			children.Comments = append(children.Comments, projection.Current)
+			children.CommentRevisions = append(children.CommentRevisions, projection.Revisions...)
+		}
+		canonicalChildren, err := indexstore.CanonicalTaskRecord(children)
+		if err != nil {
+			return fmt.Errorf("%w: canonicalize comment children: %v", indexstore.ErrIntegrityViolation, err)
+		}
+		if canonicalChildren.CommentsDigest != record.CommentsDigest || canonicalChildren.CommentRevisionsDigest != record.CommentRevisionsDigest {
+			return fmt.Errorf("%w: active task %s/%s comment child rows mismatch", indexstore.ErrIntegrityViolation, record.Key.Repository, record.Key.TaskID)
+		}
+	}
+	return nil
 }

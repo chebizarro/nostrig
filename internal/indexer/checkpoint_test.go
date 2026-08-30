@@ -125,6 +125,10 @@ func TestCheckpointOnlyRestorationRemainsBoundedAndTieBreaksByID(t *testing.T) {
 	if projected.MaterializerCompleteness != indexstore.CompletenessBoundedIncomplete || !projected.MissingSeedProvenance {
 		t.Fatalf("completeness=%s missing_seed=%v", projected.MaterializerCompleteness, projected.MissingSeedProvenance)
 	}
+	comments, commentsFound, err := target.Comments(context.Background(), key, indexstore.CommentQuery{})
+	if err != nil || !commentsFound || comments.Completeness != indexstore.CompletenessBoundedIncomplete || !comments.MissingSeedProvenance || len(comments.Comments) != 0 {
+		t.Fatalf("bounded comment view=%#v found=%v err=%v", comments, commentsFound, err)
+	}
 	ids := []string{left.ID.Hex(), right.ID.Hex()}
 	sort.Strings(ids)
 	if err := store.View(context.Background(), func(tx indexstore.ReadTx) error {

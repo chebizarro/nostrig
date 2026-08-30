@@ -5,13 +5,15 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 )
 
-func TestFreshMigrationToVersionTwo(t *testing.T) {
+func TestFreshMigrationToVersionThree(t *testing.T) {
 	store, err := Open(context.Background(), t.TempDir()+"/index.db", Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -21,12 +23,12 @@ func TestFreshMigrationToVersionTwo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 {
-		t.Fatalf("schema version = %d, want 2", version)
+	if version != 3 {
+		t.Fatalf("schema version = %d, want 3", version)
 	}
 }
 
-func TestMigrationVersionOneToTwo(t *testing.T) {
+func TestMigrationVersionOneToThree(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -48,8 +50,77 @@ func TestMigrationVersionOneToTwo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if version, err := store.SchemaVersion(ctx); err != nil || version != 2 {
+	if version, err := store.SchemaVersion(ctx); err != nil || version != 3 {
 		t.Fatalf("upgraded schema: version=%d err=%v", version, err)
+	}
+}
+
+func TestMigrationVersionTwoBackfillsPopulatedTaskProjection(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/index.db"
+	db := openRawDatabase(t, path)
+	migrations, err := compiledMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigrations(ctx, db, migrations[:2]); err != nil {
+		t.Fatal(err)
+	}
+	generation := indexstore.GenerationRecord{Repository: "repo", GenerationID: "v2", Status: indexstore.GenerationActive, Mode: indexstore.RebuildFullHistory}
+	generationJSON, _ := json.Marshal(generation)
+	if _, err := db.ExecContext(ctx, `INSERT INTO repository_generations(
+		repository,generation_id,status,rebuild_mode,input_set_digest,started_at_ns,failure_reason,record_json
+	) VALUES ('repo','v2','active','full_history','input',1,'',?)`, generationJSON); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO active_generations(repository,generation_id) VALUES ('repo','v2')`); err != nil {
+		t.Fatal(err)
+	}
+	oldRecord := map[string]any{
+		"key":                   map[string]any{"repository": "repo", "task_id": "task-1"},
+		"projection_generation": "v2", "checkpoint_json": map[string]any{"task": "preserved"},
+		"snapshot_digest": "old-snapshot", "replay_basis_json": map[string]any{"version": "v1"},
+		"replay_basis_digest": "old-basis", "frontier": []any{}, "frontier_digest": "old-frontier",
+		"conflicts": []any{}, "conflicts_digest": "old-conflicts", "dependencies": []any{},
+		"dependencies_digest": "old-dependencies", "pending": []any{}, "pending_digest": "old-pending",
+		"pending_count": 0, "materializer_completeness": "complete", "missing_seed_provenance": false,
+		"protocol_version": "v3", "materializer_version": "m1", "projection_revision": "old-revision", "row_revision": 7,
+	}
+	oldJSON, _ := json.Marshal(oldRecord)
+	if _, err := db.ExecContext(ctx, `INSERT INTO task_projections(
+		repository,generation_id,task_id,checkpoint_json,snapshot_digest,replay_basis_json,replay_basis_digest,
+		frontier_digest,conflicts_digest,dependencies_digest,pending_digest,pending_count,state_completeness,
+		missing_seed_provenance,protocol_version,materializer_version,projection_revision,row_revision,record_json
+	) VALUES ('repo','v2','task-1',?, 'old-snapshot', ?, 'old-basis','old-frontier','old-conflicts',
+		'old-dependencies','old-pending',0,'complete',0,'v3','m1','old-revision',7,?)`,
+		[]byte(`{"task":"preserved"}`), []byte(`{"version":"v1"}`), oldJSON); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(ctx, path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		active, found, err := tx.ActiveGeneration(ctx, "repo")
+		if err != nil || !found || active != "v2" {
+			return fmt.Errorf("active generation: %q found=%v err=%w", active, found, err)
+		}
+		record, found, err := tx.Task(ctx, indexstore.TaskKey{Repository: "repo", TaskID: "task-1"}, "v2")
+		if err != nil || !found {
+			return fmt.Errorf("task: found=%v err=%w", found, err)
+		}
+		emptyDigest := indexstore.DigestBytes([]byte("[]"))
+		if record.CommentsDigest != emptyDigest || record.CommentRevisionsDigest != emptyDigest || record.ProjectionRevision == "old-revision" || record.RowRevision != 7 {
+			return fmt.Errorf("backfilled projection = %#v", record)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

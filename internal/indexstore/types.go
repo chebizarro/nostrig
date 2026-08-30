@@ -258,27 +258,31 @@ type PendingRecord struct {
 
 // TaskRecord contains one complete replaceable projection and its child indexes.
 type TaskRecord struct {
-	Key                      TaskKey            `json:"key"`
-	ProjectionGeneration     string             `json:"projection_generation"`
-	CheckpointJSON           json.RawMessage    `json:"checkpoint_json"`
-	SnapshotDigest           string             `json:"snapshot_digest"`
-	ReplayBasisJSON          json.RawMessage    `json:"replay_basis_json"`
-	ReplayBasisDigest        string             `json:"replay_basis_digest"`
-	Frontier                 []string           `json:"frontier"`
-	FrontierDigest           string             `json:"frontier_digest"`
-	Conflicts                []ConflictRecord   `json:"conflicts"`
-	ConflictsDigest          string             `json:"conflicts_digest"`
-	Dependencies             []DependencyRecord `json:"dependencies"`
-	DependenciesDigest       string             `json:"dependencies_digest"`
-	Pending                  []PendingRecord    `json:"pending"`
-	PendingDigest            string             `json:"pending_digest"`
-	PendingCount             int                `json:"pending_count"`
-	MaterializerCompleteness Completeness       `json:"materializer_completeness"`
-	MissingSeedProvenance    bool               `json:"missing_seed_provenance"`
-	ProtocolVersion          string             `json:"protocol_version"`
-	MaterializerVersion      string             `json:"materializer_version"`
-	ProjectionRevision       string             `json:"projection_revision"`
-	RowRevision              uint64             `json:"row_revision"`
+	Key                      TaskKey                 `json:"key"`
+	ProjectionGeneration     string                  `json:"projection_generation"`
+	CheckpointJSON           json.RawMessage         `json:"checkpoint_json"`
+	SnapshotDigest           string                  `json:"snapshot_digest"`
+	ReplayBasisJSON          json.RawMessage         `json:"replay_basis_json"`
+	ReplayBasisDigest        string                  `json:"replay_basis_digest"`
+	Frontier                 []string                `json:"frontier"`
+	FrontierDigest           string                  `json:"frontier_digest"`
+	Conflicts                []ConflictRecord        `json:"conflicts"`
+	ConflictsDigest          string                  `json:"conflicts_digest"`
+	Dependencies             []DependencyRecord      `json:"dependencies"`
+	DependenciesDigest       string                  `json:"dependencies_digest"`
+	Pending                  []PendingRecord         `json:"pending"`
+	PendingDigest            string                  `json:"pending_digest"`
+	PendingCount             int                     `json:"pending_count"`
+	Comments                 []CommentRecord         `json:"comments"`
+	CommentRevisions         []CommentRevisionRecord `json:"comment_revisions"`
+	CommentsDigest           string                  `json:"comments_digest"`
+	CommentRevisionsDigest   string                  `json:"comment_revisions_digest"`
+	MaterializerCompleteness Completeness            `json:"materializer_completeness"`
+	MissingSeedProvenance    bool                    `json:"missing_seed_provenance"`
+	ProtocolVersion          string                  `json:"protocol_version"`
+	MaterializerVersion      string                  `json:"materializer_version"`
+	ProjectionRevision       string                  `json:"projection_revision"`
+	RowRevision              uint64                  `json:"row_revision"`
 }
 
 // RepositoryProjectionSnapshot is a deterministic repository-wide view of one
@@ -448,7 +452,9 @@ func CanonicalTaskRecord(input TaskRecord) (TaskRecord, error) {
 	if output.CheckpointJSON, err = CanonicalJSON(input.CheckpointJSON); err != nil {
 		return TaskRecord{}, fmt.Errorf("canonicalize checkpoint: %w", err)
 	}
-	if output.ReplayBasisJSON, err = CanonicalJSON(input.ReplayBasisJSON); err != nil {
+	if bytes.Equal(bytes.TrimSpace(input.ReplayBasisJSON), []byte("null")) {
+		output.ReplayBasisJSON = nil
+	} else if output.ReplayBasisJSON, err = CanonicalJSON(input.ReplayBasisJSON); err != nil {
 		return TaskRecord{}, fmt.Errorf("canonicalize replay basis: %w", err)
 	}
 	output.Frontier = SortedUniqueStrings(input.Frontier)
@@ -500,6 +506,84 @@ func CanonicalTaskRecord(input TaskRecord) (TaskRecord, error) {
 	if output.Pending == nil {
 		output.Pending = []PendingRecord{}
 	}
+	output.Comments = append([]CommentRecord(nil), input.Comments...)
+	commentIDs := make(map[string]protocol.CommentMode, len(output.Comments))
+	for i := range output.Comments {
+		if output.Comments[i].Task != output.Key {
+			return TaskRecord{}, fmt.Errorf("comment %d task does not match projection", i)
+		}
+		output.Comments[i], err = CanonicalCommentRecord(output.Comments[i])
+		if err != nil {
+			return TaskRecord{}, fmt.Errorf("canonicalize comment %d: %w", i, err)
+		}
+		if _, duplicate := commentIDs[output.Comments[i].ID]; duplicate {
+			return TaskRecord{}, fmt.Errorf("duplicate comment %s", output.Comments[i].ID)
+		}
+		commentIDs[output.Comments[i].ID] = output.Comments[i].Mode
+	}
+	sort.Slice(output.Comments, func(i, j int) bool {
+		a, b := output.Comments[i], output.Comments[j]
+		if a.SortOrdinal != b.SortOrdinal {
+			return a.SortOrdinal < b.SortOrdinal
+		}
+		return a.ID < b.ID
+	})
+	if output.Comments == nil {
+		output.Comments = []CommentRecord{}
+	}
+	output.CommentRevisions = append([]CommentRevisionRecord(nil), input.CommentRevisions...)
+	revisionIDs := make(map[string]string, len(output.CommentRevisions))
+	revisionActions := make(map[string]protocol.CommentAction, len(output.CommentRevisions))
+	for i := range output.CommentRevisions {
+		revision := output.CommentRevisions[i]
+		if revision.Task != output.Key {
+			return TaskRecord{}, fmt.Errorf("comment revision %d task does not match projection", i)
+		}
+		mode, ok := commentIDs[revision.CommentID]
+		if !ok {
+			return TaskRecord{}, fmt.Errorf("comment revision %s has no current comment", revision.RevisionEventID)
+		}
+		if revision.Mode != mode {
+			return TaskRecord{}, fmt.Errorf("comment revision %s mode does not match current comment", revision.RevisionEventID)
+		}
+		if _, duplicate := revisionIDs[revision.RevisionEventID]; duplicate {
+			return TaskRecord{}, fmt.Errorf("duplicate comment revision %s", revision.RevisionEventID)
+		}
+		revisionIDs[revision.RevisionEventID] = revision.CommentID
+		revisionActions[revision.RevisionEventID] = revision.Action
+		output.CommentRevisions[i], err = CanonicalCommentRevisionRecord(revision)
+		if err != nil {
+			return TaskRecord{}, fmt.Errorf("canonicalize comment revision %d: %w", i, err)
+		}
+	}
+	sort.Slice(output.CommentRevisions, func(i, j int) bool {
+		a, b := output.CommentRevisions[i], output.CommentRevisions[j]
+		if a.RevisionOrdinal != b.RevisionOrdinal {
+			return a.RevisionOrdinal < b.RevisionOrdinal
+		}
+		if a.RevisionEventID != b.RevisionEventID {
+			return a.RevisionEventID < b.RevisionEventID
+		}
+		return a.CommentID < b.CommentID
+	})
+	if output.CommentRevisions == nil {
+		output.CommentRevisions = []CommentRevisionRecord{}
+	}
+	for _, comment := range output.Comments {
+		if revisionIDs[comment.ID] != comment.ID || revisionActions[comment.ID] != protocol.CommentActionCreate {
+			return TaskRecord{}, fmt.Errorf("comment %s has no canonical create revision", comment.ID)
+		}
+		if revisionIDs[comment.CurrentRevisionID] != comment.ID {
+			return TaskRecord{}, fmt.Errorf("comment %s current revision is absent from history", comment.ID)
+		}
+		if comment.Deleted {
+			if revisionIDs[comment.DeleteEventID] != comment.ID || revisionActions[comment.DeleteEventID] != protocol.CommentActionDelete {
+				return TaskRecord{}, fmt.Errorf("comment %s delete revision is absent from history", comment.ID)
+			}
+		} else if comment.DeleteEventID != "" {
+			return TaskRecord{}, fmt.Errorf("live comment %s has a delete event", comment.ID)
+		}
+	}
 
 	output.PendingCount = len(output.Pending)
 	output.SnapshotDigest = DigestBytes(output.CheckpointJSON)
@@ -517,27 +601,40 @@ func CanonicalTaskRecord(input TaskRecord) (TaskRecord, error) {
 	if err != nil {
 		return TaskRecord{}, fmt.Errorf("marshal pending: %w", err)
 	}
+	commentsJSON, err := json.Marshal(output.Comments)
+	if err != nil {
+		return TaskRecord{}, fmt.Errorf("marshal comments: %w", err)
+	}
+	commentRevisionsJSON, err := json.Marshal(output.CommentRevisions)
+	if err != nil {
+		return TaskRecord{}, fmt.Errorf("marshal comment revisions: %w", err)
+	}
 	output.ConflictsDigest = DigestBytes(conflictsJSON)
 	output.DependenciesDigest = DigestBytes(dependenciesJSON)
 	output.PendingDigest = DigestBytes(pendingJSON)
+	output.CommentsDigest = DigestBytes(commentsJSON)
+	output.CommentRevisionsDigest = DigestBytes(commentRevisionsJSON)
 
 	revisionBody := struct {
-		Key                   TaskKey      `json:"key"`
-		SnapshotDigest        string       `json:"snapshot_digest"`
-		ReplayBasisDigest     string       `json:"replay_basis_digest"`
-		FrontierDigest        string       `json:"frontier_digest"`
-		ConflictsDigest       string       `json:"conflicts_digest"`
-		DependenciesDigest    string       `json:"dependencies_digest"`
-		PendingDigest         string       `json:"pending_digest"`
-		Completeness          Completeness `json:"completeness"`
-		MissingSeedProvenance bool         `json:"missing_seed_provenance"`
-		ProtocolVersion       string       `json:"protocol_version"`
-		MaterializerVersion   string       `json:"materializer_version"`
+		Key                    TaskKey      `json:"key"`
+		SnapshotDigest         string       `json:"snapshot_digest"`
+		ReplayBasisDigest      string       `json:"replay_basis_digest"`
+		FrontierDigest         string       `json:"frontier_digest"`
+		ConflictsDigest        string       `json:"conflicts_digest"`
+		DependenciesDigest     string       `json:"dependencies_digest"`
+		PendingDigest          string       `json:"pending_digest"`
+		CommentsDigest         string       `json:"comments_digest"`
+		CommentRevisionsDigest string       `json:"comment_revisions_digest"`
+		Completeness           Completeness `json:"completeness"`
+		MissingSeedProvenance  bool         `json:"missing_seed_provenance"`
+		ProtocolVersion        string       `json:"protocol_version"`
+		MaterializerVersion    string       `json:"materializer_version"`
 	}{
 		Key: output.Key, SnapshotDigest: output.SnapshotDigest,
 		ReplayBasisDigest: output.ReplayBasisDigest, FrontierDigest: output.FrontierDigest,
 		ConflictsDigest: output.ConflictsDigest, DependenciesDigest: output.DependenciesDigest,
-		PendingDigest: output.PendingDigest, Completeness: output.MaterializerCompleteness,
+		PendingDigest: output.PendingDigest, CommentsDigest: output.CommentsDigest,
+		CommentRevisionsDigest: output.CommentRevisionsDigest, Completeness: output.MaterializerCompleteness,
 		MissingSeedProvenance: output.MissingSeedProvenance,
 		ProtocolVersion:       output.ProtocolVersion, MaterializerVersion: output.MaterializerVersion,
 	}

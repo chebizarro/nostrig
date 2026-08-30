@@ -263,15 +263,16 @@ func (w *writeTx) ReplaceTaskProjection(ctx context.Context, record indexstore.T
 	_, err = w.q.ExecContext(ctx, `INSERT INTO task_projections(
 		repository, generation_id, task_id, checkpoint_json, snapshot_digest,
 		replay_basis_json, replay_basis_digest, frontier_digest, conflicts_digest,
-		dependencies_digest, pending_digest, pending_count, state_completeness,
-		missing_seed_provenance, protocol_version, materializer_version,
-		projection_revision, row_revision, record_json
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		dependencies_digest, pending_digest, comments_digest, comment_revisions_digest,
+		pending_count, state_completeness, missing_seed_provenance, protocol_version,
+		materializer_version, projection_revision, row_revision, record_json
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(repository, generation_id, task_id) DO UPDATE SET
 		checkpoint_json=excluded.checkpoint_json, snapshot_digest=excluded.snapshot_digest,
 		replay_basis_json=excluded.replay_basis_json, replay_basis_digest=excluded.replay_basis_digest,
 		frontier_digest=excluded.frontier_digest, conflicts_digest=excluded.conflicts_digest,
 		dependencies_digest=excluded.dependencies_digest, pending_digest=excluded.pending_digest,
+		comments_digest=excluded.comments_digest, comment_revisions_digest=excluded.comment_revisions_digest,
 		pending_count=excluded.pending_count, state_completeness=excluded.state_completeness,
 		missing_seed_provenance=excluded.missing_seed_provenance,
 		protocol_version=excluded.protocol_version, materializer_version=excluded.materializer_version,
@@ -280,14 +281,15 @@ func (w *writeTx) ReplaceTaskProjection(ctx context.Context, record indexstore.T
 		canonical.Key.Repository, canonical.ProjectionGeneration, canonical.Key.TaskID,
 		canonical.CheckpointJSON, canonical.SnapshotDigest, nullableBytes(canonical.ReplayBasisJSON),
 		canonical.ReplayBasisDigest, canonical.FrontierDigest, canonical.ConflictsDigest,
-		canonical.DependenciesDigest, canonical.PendingDigest, canonical.PendingCount,
-		canonical.MaterializerCompleteness, canonical.MissingSeedProvenance,
+		canonical.DependenciesDigest, canonical.PendingDigest, canonical.CommentsDigest,
+		canonical.CommentRevisionsDigest, canonical.PendingCount, canonical.MaterializerCompleteness,
+		canonical.MissingSeedProvenance,
 		canonical.ProtocolVersion, canonical.MaterializerVersion, canonical.ProjectionRevision,
 		canonical.RowRevision, body)
 	if err != nil {
 		return 0, mapSQLError(err)
 	}
-	for _, table := range []string{"frontier_members", "task_conflicts", "task_dependencies", "pending_operations"} {
+	for _, table := range []string{"frontier_members", "task_conflicts", "task_dependencies", "pending_operations", "task_comments"} {
 		column := "task_id"
 		if table == "task_dependencies" {
 			column = "source_task_id"
@@ -333,6 +335,38 @@ func (w *writeTx) ReplaceTaskProjection(ctx context.Context, record indexstore.T
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, canonical.Key.Repository,
 			canonical.ProjectionGeneration, canonical.Key.TaskID, dependency.EdgeID,
 			dependency.TargetTaskID, dependency.Type, dependency.CanonicalJSON, recordJSON); err != nil {
+			return 0, mapSQLError(err)
+		}
+	}
+	for _, comment := range canonical.Comments {
+		recordJSON, err := marshalRecord(comment)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := w.q.ExecContext(ctx, `INSERT INTO task_comments(
+			repository, generation_id, task_id, comment_id, mode, parent_id, creator,
+			created_at, current_revision_id, deleted, sort_ordinal, canonical_json, record_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			canonical.Key.Repository, canonical.ProjectionGeneration, canonical.Key.TaskID,
+			comment.ID, comment.Mode, comment.ParentID, comment.Creator, comment.CreatedAt,
+			comment.CurrentRevisionID, comment.Deleted, comment.SortOrdinal,
+			comment.CanonicalJSON, recordJSON); err != nil {
+			return 0, mapSQLError(err)
+		}
+	}
+	for _, revision := range canonical.CommentRevisions {
+		recordJSON, err := marshalRecord(revision)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := w.q.ExecContext(ctx, `INSERT INTO task_comment_revisions(
+			repository, generation_id, task_id, comment_id, revision_event_id, action,
+			actor, created_at, revision_ordinal, moderated, canonical_json, record_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			canonical.Key.Repository, canonical.ProjectionGeneration, canonical.Key.TaskID,
+			revision.CommentID, revision.RevisionEventID, revision.Action, revision.Signer,
+			revision.CreatedAt, revision.RevisionOrdinal, revision.Moderated,
+			revision.CanonicalJSON, recordJSON); err != nil {
 			return 0, mapSQLError(err)
 		}
 	}

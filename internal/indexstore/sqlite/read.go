@@ -103,6 +103,111 @@ func (r *readTx) Task(ctx context.Context, key indexstore.TaskKey, generation st
 	return record, err == nil, err
 }
 
+func (r *readTx) ListComments(ctx context.Context, key indexstore.TaskKey, generation string, query indexstore.CommentQuery) ([]indexstore.CommentProjection, error) {
+	if query.Mode != "" && query.Mode != protocol.CommentModeComment && query.Mode != protocol.CommentModeNote {
+		return nil, fmt.Errorf("unsupported comment mode %q", query.Mode)
+	}
+	rows, err := r.q.QueryContext(ctx, `SELECT comment_id, mode, parent_id, creator, created_at,
+		current_revision_id, deleted, sort_ordinal, canonical_json, record_json
+		FROM task_comments
+		WHERE repository=? AND generation_id=? AND task_id=?
+		AND (?='' OR mode=?) AND (? OR deleted=0)
+		ORDER BY sort_ordinal, comment_id`, key.Repository, generation, key.TaskID,
+		query.Mode, query.Mode, query.IncludeDeleted)
+	if err != nil {
+		return nil, err
+	}
+	output := make([]indexstore.CommentProjection, 0)
+	for rows.Next() {
+		var id, mode, parent, creator, currentRevision string
+		var createdAt, ordinal int64
+		var deleted bool
+		var canonicalJSON, body []byte
+		if err := rows.Scan(&id, &mode, &parent, &creator, &createdAt, &currentRevision,
+			&deleted, &ordinal, &canonicalJSON, &body); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		record, err := decodeRecord[indexstore.CommentRecord](body, "comment")
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		canonical, err := indexstore.CanonicalCommentRecord(record)
+		if err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("%w: canonicalize comment %s: %v", indexstore.ErrIntegrityViolation, id, err)
+		}
+		storedCanonical, err := indexstore.CanonicalJSON(canonicalJSON)
+		if err != nil || !bytes.Equal(storedCanonical, canonical.CanonicalJSON) || canonical.Task != key ||
+			canonical.ID != id || string(canonical.Mode) != mode || canonical.ParentID != parent ||
+			canonical.Creator != creator || canonical.CreatedAt != createdAt ||
+			canonical.CurrentRevisionID != currentRevision || canonical.Deleted != deleted ||
+			canonical.SortOrdinal != ordinal {
+			rows.Close()
+			return nil, fmt.Errorf("%w: comment row disagrees with canonical record for %s", indexstore.ErrIntegrityViolation, id)
+		}
+		output = append(output, indexstore.CommentProjection{Current: canonical, Revisions: []indexstore.CommentRevisionRecord{}})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range output {
+		commentID := output[i].Current.ID
+		revisionRows, err := r.q.QueryContext(ctx, `SELECT revision_event_id, action, actor, created_at,
+			revision_ordinal, moderated, canonical_json, record_json
+			FROM task_comment_revisions
+			WHERE repository=? AND generation_id=? AND task_id=? AND comment_id=?
+			ORDER BY revision_ordinal, revision_event_id`, key.Repository, generation, key.TaskID, commentID)
+		if err != nil {
+			return nil, err
+		}
+		for revisionRows.Next() {
+			var revisionID, action, actor string
+			var createdAt, ordinal int64
+			var moderated bool
+			var canonicalJSON, body []byte
+			if err := revisionRows.Scan(&revisionID, &action, &actor, &createdAt, &ordinal,
+				&moderated, &canonicalJSON, &body); err != nil {
+				revisionRows.Close()
+				return nil, err
+			}
+			record, err := decodeRecord[indexstore.CommentRevisionRecord](body, "comment revision")
+			if err != nil {
+				revisionRows.Close()
+				return nil, err
+			}
+			canonical, err := indexstore.CanonicalCommentRevisionRecord(record)
+			if err != nil {
+				revisionRows.Close()
+				return nil, fmt.Errorf("%w: canonicalize comment revision %s: %v", indexstore.ErrIntegrityViolation, revisionID, err)
+			}
+			storedCanonical, err := indexstore.CanonicalJSON(canonicalJSON)
+			if err != nil || !bytes.Equal(storedCanonical, canonical.CanonicalJSON) || canonical.Task != key ||
+				canonical.CommentID != commentID || canonical.RevisionEventID != revisionID ||
+				string(canonical.Action) != action || canonical.Signer != actor ||
+				canonical.CreatedAt != createdAt || canonical.RevisionOrdinal != ordinal ||
+				canonical.Moderated != moderated {
+				revisionRows.Close()
+				return nil, fmt.Errorf("%w: comment revision row disagrees with canonical record for %s", indexstore.ErrIntegrityViolation, revisionID)
+			}
+			output[i].Revisions = append(output[i].Revisions, canonical)
+		}
+		if err := revisionRows.Err(); err != nil {
+			revisionRows.Close()
+			return nil, err
+		}
+		if err := revisionRows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return output, nil
+}
+
 func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, generationID string) (indexstore.RepositoryProjectionSnapshot, error) {
 	result := indexstore.RepositoryProjectionSnapshot{
 		Repository: repository, GenerationID: generationID,
@@ -138,6 +243,7 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 		if canonical.SnapshotDigest != record.SnapshotDigest || canonical.ReplayBasisDigest != record.ReplayBasisDigest ||
 			canonical.FrontierDigest != record.FrontierDigest || canonical.ConflictsDigest != record.ConflictsDigest ||
 			canonical.DependenciesDigest != record.DependenciesDigest || canonical.PendingDigest != record.PendingDigest ||
+			canonical.CommentsDigest != record.CommentsDigest || canonical.CommentRevisionsDigest != record.CommentRevisionsDigest ||
 			canonical.ProjectionRevision != record.ProjectionRevision || canonical.PendingCount != record.PendingCount {
 			rows.Close()
 			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: task projection digests disagree for %s", indexstore.ErrIntegrityViolation, taskID)

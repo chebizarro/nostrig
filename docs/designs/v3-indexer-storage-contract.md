@@ -13,7 +13,7 @@ This contract owns no event signing, relay publication, checkpoint/V2 dual-write
 - `indexstore.Store` supplies snapshot reads and serialized write transactions. Durable corpus and evidence are never generation-local; task projections and dispositions are.
 - `indexer.Authorizer` returns explicit allowed, denied, or unresolved decisions. Errors and inconsistent results become unresolved; no allow is manufactured.
 - `indexer.RelaySource` supplies one-relay bounded backfills and live subscriptions. The standard adapter calls the existing Nostr client once per relay to preserve provenance.
-- `indexer.New`, `Ingest`, `RetryAuthorization`, `Task`, `Pending`, and `Coverage` are the verified corpus/projection API.
+- `indexer.New`, `Ingest`, `RetryAuthorization`, `Task`, `Comments`, `Pending`, and `Coverage` are the verified corpus/projection API.
 - `BackfillStream` and `RecoverAndSubscribe` are bounded caller-controlled relay operations. The package owns no infinite service loop.
 - `RebuildRepository` creates, verifies, and atomically activates one projection generation.
 
@@ -60,7 +60,7 @@ Denied, unresolved, and version-incompatible checkpoints remain retained with ex
 2. Create a staging generation without changing the active generation.
 3. Build every staging projection using only `materializer.NewTask`, `Apply`, and `RestoreTask`; persist whole projection replacements.
 4. Before activation, acquire the repository generation gate and recapture inputs. If the digest changed, reset and deterministically rebuild staging from the final corpus.
-5. Compare active and staging snapshot, conflict, frontier, replay-basis, dependency, pending, projection-revision, completeness, and provenance digests while ignoring generation IDs, row revisions, timestamps, and observation counts.
+5. Compare active and staging snapshot, conflict, frontier, replay-basis, dependency, pending, current-comment, comment-revision, projection-revision, completeness, and provenance digests while ignoring generation IDs, row revisions, timestamps, and observation counts.
 6. If an identical recorded input-set digest produces different projections, fail with `indexstore.ErrIntegrityViolation`.
 7. Finalize staging evidence and CAS-activate it in one store write transaction using the previously observed active generation.
 
@@ -87,6 +87,29 @@ or rebuild rules. Snapshot reads expose these fields to dependency readiness.
 Readiness excludes future-deferred tasks and the policy-held pinned/hooked states;
 legacy V2 reads continue to use the frozen compatibility projection. Schema
 migration remains additive and rebuild comparison includes the new task fields.
+
+## Additive comment projection extension (Phase 1)
+
+Current comment/note views and every accepted immutable revision are disposable,
+generation-scoped children of a task projection. `ReplaceTaskProjection` is the
+only mutation seam and atomically replaces task, dependency, conflict, pending,
+current-comment, and revision rows. Pending or rejected comment operations create
+no partial rows; causal release projects the complete fold in the same transaction.
+
+Task records bind canonical ordered current and revision collections with separate
+digests included in the projection revision. SQLite stores flattened mode, thread,
+actor, time, deletion, moderation, and ordinal fields alongside canonical record
+JSON. `ListComments` reads an explicit generation with optional exact mode and
+deleted filtering and always returns complete ordered histories for selected
+records. `indexer.Comments` resolves exactly one active generation in a read
+snapshot, validates task and child digests, and returns generation, completeness,
+and missing-seed qualifications. A checkpoint-only seed may expose known
+post-checkpoint rows but never presents them as a complete history.
+
+Schema migration is additive: existing generation selection and task projections
+are retained, empty comment digests and projection revisions are backfilled in the
+migration transaction, and durable corpus/evidence is untouched. Rebuild uses the
+same materializer fold and compares both comment digests before activation.
 
 ## Stable exclusions and future hooks
 

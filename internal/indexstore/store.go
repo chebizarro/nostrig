@@ -21,6 +21,7 @@ type ReadTx interface {
 	AuthorizationEvidence(context.Context, string) ([]AuthorizationEvidence, error)
 	Quarantine(context.Context, string) (QuarantineRecord, bool, error)
 	Task(context.Context, TaskKey, string) (TaskRecord, bool, error)
+	ListComments(context.Context, TaskKey, string, CommentQuery) ([]CommentProjection, error)
 	RepositoryProjectionSnapshot(context.Context, string, string) (RepositoryProjectionSnapshot, error)
 	ListReplayInputs(context.Context, ReplayQuery) ([]ReplayInput, error)
 	ListCheckpointCandidates(context.Context, TaskKey) ([]CheckpointCandidate, error)

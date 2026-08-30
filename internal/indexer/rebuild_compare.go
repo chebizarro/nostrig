@@ -10,16 +10,18 @@ import (
 // ProjectionComparison is the operational-metadata-free deterministic view of
 // one task projection.
 type ProjectionComparison struct {
-	Present               bool                    `json:"present"`
-	SnapshotDigest        string                  `json:"snapshot_digest,omitempty"`
-	ConflictsDigest       string                  `json:"conflicts_digest,omitempty"`
-	FrontierDigest        string                  `json:"frontier_digest,omitempty"`
-	ReplayBasisDigest     string                  `json:"replay_basis_digest,omitempty"`
-	DependenciesDigest    string                  `json:"dependencies_digest,omitempty"`
-	PendingDigest         string                  `json:"pending_digest,omitempty"`
-	ProjectionRevision    string                  `json:"projection_revision,omitempty"`
-	Completeness          indexstore.Completeness `json:"completeness,omitempty"`
-	MissingSeedProvenance bool                    `json:"missing_seed_provenance,omitempty"`
+	Present                bool                    `json:"present"`
+	SnapshotDigest         string                  `json:"snapshot_digest,omitempty"`
+	ConflictsDigest        string                  `json:"conflicts_digest,omitempty"`
+	FrontierDigest         string                  `json:"frontier_digest,omitempty"`
+	ReplayBasisDigest      string                  `json:"replay_basis_digest,omitempty"`
+	DependenciesDigest     string                  `json:"dependencies_digest,omitempty"`
+	PendingDigest          string                  `json:"pending_digest,omitempty"`
+	CommentsDigest         string                  `json:"comments_digest,omitempty"`
+	CommentRevisionsDigest string                  `json:"comment_revisions_digest,omitempty"`
+	ProjectionRevision     string                  `json:"projection_revision,omitempty"`
+	Completeness           indexstore.Completeness `json:"completeness,omitempty"`
+	MissingSeedProvenance  bool                    `json:"missing_seed_provenance,omitempty"`
 }
 
 // TaskRebuildComparison compares active and staging deterministic projections.
@@ -38,7 +40,8 @@ func projectionComparison(record indexstore.TaskRecord, present bool) Projection
 		Present: true, SnapshotDigest: record.SnapshotDigest,
 		ConflictsDigest: record.ConflictsDigest, FrontierDigest: record.FrontierDigest,
 		ReplayBasisDigest: record.ReplayBasisDigest, DependenciesDigest: record.DependenciesDigest,
-		PendingDigest: record.PendingDigest, ProjectionRevision: record.ProjectionRevision,
+		PendingDigest: record.PendingDigest, CommentsDigest: record.CommentsDigest,
+		CommentRevisionsDigest: record.CommentRevisionsDigest, ProjectionRevision: record.ProjectionRevision,
 		Completeness: record.MaterializerCompleteness, MissingSeedProvenance: record.MissingSeedProvenance,
 	}
 }

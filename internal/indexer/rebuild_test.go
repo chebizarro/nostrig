@@ -151,12 +151,26 @@ func TestRebuildTailCatchUpIncludesConcurrentLiveIngestion(t *testing.T) {
 
 func TestFullHistoryAndExactBasisRebuildAreEquivalent(t *testing.T) {
 	indexer, _ := newTestIndexer(t, &testAuthorizer{result: allowAuthorization()}, nil, nil)
-	_, lifecycle, checkpointTask := seedPublishableTask(t, indexer, "task-exact-rebuild")
+	_, lifecycle, _ := seedPublishableTask(t, indexer, "task-exact-rebuild")
+	create := signedCommentOperation(t, 22, "task-exact-rebuild", protocol.CommentAppendPayload{
+		Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment,
+		Body: "before checkpoint", Format: protocol.CommentFormatPlain,
+	}, lifecycle.ID.Hex())
+	if _, err := indexer.Ingest(context.Background(), envelope(t, create, "wss://relay.example")); err != nil {
+		t.Fatal(err)
+	}
+	checkpointTask, found, err := indexer.Task(context.Background(), indexstore.TaskKey{Repository: testRepository, TaskID: "task-exact-rebuild"})
+	if err != nil || !found {
+		t.Fatalf("checkpoint task found=%v err=%v", found, err)
+	}
 	checkpoint := signedCheckpointFromTask(t, checkpointTask, 25, 8)
 	if _, err := indexer.Ingest(context.Background(), envelope(t, checkpoint, "wss://relay.example")); err != nil {
 		t.Fatal(err)
 	}
-	later := signedOperation(t, 30, "task-exact-rebuild", protocol.OpFieldSet, "description", "after checkpoint", lifecycle.ID.Hex())
+	later := signedCommentOperation(t, 30, "task-exact-rebuild", protocol.CommentAppendPayload{
+		Action: protocol.CommentActionEdit, Mode: protocol.CommentModeComment,
+		CommentID: create.ID.Hex(), Body: "after checkpoint", Format: protocol.CommentFormatPlain,
+	}, create.ID.Hex())
 	if _, err := indexer.Ingest(context.Background(), envelope(t, later, "wss://relay.example")); err != nil {
 		t.Fatal(err)
 	}
@@ -354,6 +368,7 @@ func assertProjectionBytesEqual(t *testing.T, expected, actual indexstore.TaskRe
 	}
 	if expected.ProjectionRevision != actual.ProjectionRevision || expected.ConflictsDigest != actual.ConflictsDigest ||
 		expected.FrontierDigest != actual.FrontierDigest || expected.DependenciesDigest != actual.DependenciesDigest || expected.PendingDigest != actual.PendingDigest ||
+		expected.CommentsDigest != actual.CommentsDigest || expected.CommentRevisionsDigest != actual.CommentRevisionsDigest ||
 		expected.MaterializerCompleteness != actual.MaterializerCompleteness || expected.MissingSeedProvenance != actual.MissingSeedProvenance {
 		t.Errorf("projection digests differ:\nexpected=%#v\nactual=%#v", projectionComparison(expected, true), projectionComparison(actual, true))
 	}

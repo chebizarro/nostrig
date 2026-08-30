@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -138,6 +139,9 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration) (er
 	if _, err = conn.ExecContext(ctx, candidate.sql); err != nil {
 		return fmt.Errorf("apply migration %d (%s): %w", candidate.version, candidate.name, err)
 	}
+	if err = applyMigrationBackfill(ctx, conn, candidate.version); err != nil {
+		return fmt.Errorf("backfill migration %d (%s): %w", candidate.version, candidate.name, err)
+	}
 	if _, err = conn.ExecContext(ctx,
 		`INSERT INTO schema_migrations(version, checksum, applied_at_ns) VALUES (?, ?, ?)`,
 		candidate.version, candidate.checksum, time.Now().UTC().UnixNano()); err != nil {
@@ -147,6 +151,66 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration) (er
 		return fmt.Errorf("commit migration %d: %w", candidate.version, err)
 	}
 	committed = true
+	return nil
+}
+
+func applyMigrationBackfill(ctx context.Context, conn *sql.Conn, version int) error {
+	if version != 3 {
+		return nil
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT repository, generation_id, task_id, record_json FROM task_projections`)
+	if err != nil {
+		return err
+	}
+	type projection struct {
+		repository, generation, task string
+		record                       indexstore.TaskRecord
+	}
+	projections := make([]projection, 0)
+	for rows.Next() {
+		var item projection
+		var body []byte
+		if err := rows.Scan(&item.repository, &item.generation, &item.task, &body); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := json.Unmarshal(body, &item.record); err != nil {
+			rows.Close()
+			return fmt.Errorf("decode task projection %s/%s: %w", item.repository, item.task, err)
+		}
+		if item.record.Key != (indexstore.TaskKey{Repository: item.repository, TaskID: item.task}) || item.record.ProjectionGeneration != item.generation {
+			rows.Close()
+			return fmt.Errorf("%w: task projection identity disagrees with row key", indexstore.ErrIntegrityViolation)
+		}
+		canonical, err := indexstore.CanonicalTaskRecord(item.record)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		canonical.RowRevision = item.record.RowRevision
+		item.record = canonical
+		projections = append(projections, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, item := range projections {
+		body, err := json.Marshal(item.record)
+		if err != nil {
+			return err
+		}
+		if _, err := conn.ExecContext(ctx, `UPDATE task_projections SET
+			comments_digest=?, comment_revisions_digest=?, projection_revision=?, record_json=?
+			WHERE repository=? AND generation_id=? AND task_id=?`,
+			item.record.CommentsDigest, item.record.CommentRevisionsDigest, item.record.ProjectionRevision, body,
+			item.repository, item.generation, item.task); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

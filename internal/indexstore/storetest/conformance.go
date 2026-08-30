@@ -27,8 +27,8 @@ func Run(t *testing.T, factory Factory) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if version < 2 {
-			t.Fatalf("schema version = %d, want at least 2", version)
+		if version < 3 {
+			t.Fatalf("schema version = %d, want at least 3", version)
 		}
 	})
 
@@ -350,6 +350,165 @@ func Run(t *testing.T, factory Factory) {
 				err = fmt.Errorf("new row revision = %d, want 2", newRevision)
 			}
 			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("comment-projection-replacement-query-and-isolation", func(t *testing.T) {
+		store := fresh(t, factory)
+		ctx := context.Background()
+		key := indexstore.TaskKey{Repository: "repo", TaskID: "task-comments"}
+		first := generation("repo", "comments-1")
+		second := generation("repo", "comments-2")
+		commentID := strings.Repeat("a", 64)
+		noteID := strings.Repeat("b", 64)
+		deletedID := strings.Repeat("c", 64)
+		comment, err := indexstore.NewCommentRecord(key, materializer.CommentRecord{
+			ID: commentID, Mode: protocol.CommentModeComment, Creator: strings.Repeat("d", 64),
+			CreatedAt: 20, CurrentRevisionID: commentID, Body: "thread reply",
+			Format: protocol.CommentFormatPlain, SortOrdinal: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		note, err := indexstore.NewCommentRecord(key, materializer.CommentRecord{
+			ID: noteID, Mode: protocol.CommentModeNote, Creator: strings.Repeat("d", 64),
+			CreatedAt: 10, CurrentRevisionID: noteID, Body: "note",
+			Format: protocol.CommentFormatPlain, SortOrdinal: 0,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deleted, err := indexstore.NewCommentRecord(key, materializer.CommentRecord{
+			ID: deletedID, Mode: protocol.CommentModeComment, Creator: strings.Repeat("e", 64),
+			CreatedAt: 30, CurrentRevisionID: deletedID, Deleted: true,
+			DeleteEventID: strings.Repeat("f", 64), SortOrdinal: 2,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		revision, err := indexstore.NewCommentRevisionRecord(key, materializer.CommentRevision{
+			CommentID: commentID, RevisionEventID: commentID, Action: protocol.CommentActionCreate,
+			Mode: protocol.CommentModeComment, Signer: comment.Creator, CreatedAt: 20,
+			Body: "thread reply", Format: protocol.CommentFormatPlain, RevisionOrdinal: 0,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		noteRevision, err := indexstore.NewCommentRevisionRecord(key, materializer.CommentRevision{
+			CommentID: noteID, RevisionEventID: noteID, Action: protocol.CommentActionCreate,
+			Mode: protocol.CommentModeNote, Signer: note.Creator, CreatedAt: 10,
+			Body: "note", Format: protocol.CommentFormatPlain, RevisionOrdinal: 0,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deletedCreate, err := indexstore.NewCommentRevisionRecord(key, materializer.CommentRevision{
+			CommentID: deletedID, RevisionEventID: deletedID, Action: protocol.CommentActionCreate,
+			Mode: protocol.CommentModeComment, Signer: deleted.Creator, CreatedAt: 30,
+			Body: "deleted", Format: protocol.CommentFormatPlain, RevisionOrdinal: 0,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deletedRevision, err := indexstore.NewCommentRevisionRecord(key, materializer.CommentRevision{
+			CommentID: deletedID, RevisionEventID: deleted.DeleteEventID, Action: protocol.CommentActionDelete,
+			Mode: protocol.CommentModeComment, Signer: deleted.Creator, CreatedAt: 40, RevisionOrdinal: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := indexstore.TaskRecord{
+			Key: key, ProjectionGeneration: first.GenerationID,
+			CheckpointJSON: json.RawMessage(`{"task":"comments"}`), ReplayBasisJSON: json.RawMessage(`{"version":"v1"}`),
+			Comments:                 []indexstore.CommentRecord{deleted, comment, note},
+			CommentRevisions:         []indexstore.CommentRevisionRecord{revision, noteRevision, deletedCreate, deletedRevision},
+			MaterializerCompleteness: indexstore.CompletenessComplete,
+			ProtocolVersion:          "v3", MaterializerVersion: "m1",
+		}
+		if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+			if err := tx.CreateGeneration(ctx, first); err != nil {
+				return err
+			}
+			if err := tx.CreateGeneration(ctx, second); err != nil {
+				return err
+			}
+			if _, err := tx.ReplaceTaskProjection(ctx, record, 0); err != nil {
+				return err
+			}
+			isolated := record
+			isolated.ProjectionGeneration = second.GenerationID
+			isolated.Comments = []indexstore.CommentRecord{note}
+			isolated.CommentRevisions = []indexstore.CommentRevisionRecord{noteRevision}
+			if _, err := tx.ReplaceTaskProjection(ctx, isolated, 0); err != nil {
+				return err
+			}
+			return tx.ActivateGeneration(ctx, key.Repository, first.GenerationID, "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			visible, err := tx.ListComments(ctx, key, first.GenerationID, indexstore.CommentQuery{})
+			if err != nil || len(visible) != 2 || visible[0].Current.ID != noteID || visible[1].Current.ID != commentID || len(visible[1].Revisions) != 1 {
+				return fmt.Errorf("visible comments: %#v err=%w", visible, err)
+			}
+			comments, err := tx.ListComments(ctx, key, first.GenerationID, indexstore.CommentQuery{Mode: protocol.CommentModeComment, IncludeDeleted: true})
+			if err != nil || len(comments) != 2 || comments[1].Current.ID != deletedID {
+				return fmt.Errorf("comment filter: %#v err=%w", comments, err)
+			}
+			isolated, err := tx.ListComments(ctx, key, second.GenerationID, indexstore.CommentQuery{IncludeDeleted: true})
+			if err != nil || len(isolated) != 1 || isolated[0].Current.ID != noteID {
+				return fmt.Errorf("generation isolation: %#v err=%w", isolated, err)
+			}
+			visible[1].Current.Body = "mutated"
+			visible[1].Revisions[0].Body = "mutated"
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			visible, err := tx.ListComments(ctx, key, first.GenerationID, indexstore.CommentQuery{})
+			if err != nil || visible[1].Current.Body != "thread reply" || visible[1].Revisions[0].Body != "thread reply" {
+				return fmt.Errorf("defensive comment read: %#v err=%w", visible, err)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+			return tx.ActivateGeneration(ctx, key.Repository, second.GenerationID, first.GenerationID)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			active, found, err := tx.ActiveGeneration(ctx, key.Repository)
+			if err != nil || !found || active != second.GenerationID {
+				return fmt.Errorf("active generation: %q found=%v err=%w", active, found, err)
+			}
+			visible, err := tx.ListComments(ctx, key, active, indexstore.CommentQuery{IncludeDeleted: true})
+			if err != nil || len(visible) != 1 || visible[0].Current.ID != noteID {
+				return fmt.Errorf("activated comments: %#v err=%w", visible, err)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		failed := record
+		failed.Comments = nil
+		failed.CommentRevisions = nil
+		if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+			_, err := tx.ReplaceTaskProjection(ctx, failed, 0)
+			return err
+		}); !errors.Is(err, indexstore.ErrProjectionConflict) {
+			t.Fatalf("comment projection CAS error = %v", err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			all, err := tx.ListComments(ctx, key, first.GenerationID, indexstore.CommentQuery{IncludeDeleted: true})
+			if err != nil || len(all) != 3 {
+				return fmt.Errorf("failed CAS changed comments: %#v err=%w", all, err)
+			}
+			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}

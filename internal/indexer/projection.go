@@ -95,6 +95,10 @@ func buildTaskRecord(key indexstore.TaskKey, generation string, engine *material
 			Reason: indexstore.ReasonMissingParent, MissingParents: operation.MissingParents,
 		})
 	}
+	comments, commentRevisions, err := projectComments(key, engine)
+	if err != nil {
+		return indexstore.TaskRecord{}, false, err
+	}
 	state := engine.StateInfo()
 	completeness := indexstore.Completeness(state.Completeness)
 	if completeness != indexstore.CompletenessComplete && completeness != indexstore.CompletenessPendingParents &&
@@ -105,9 +109,10 @@ func buildTaskRecord(key indexstore.TaskKey, generation string, engine *material
 		Key: key, ProjectionGeneration: generation,
 		CheckpointJSON: checkpointJSON, ReplayBasisJSON: basisJSON,
 		Frontier: engine.Frontier(), Conflicts: conflictRecords, Dependencies: dependencies,
-		Pending: pendingRecords, MaterializerCompleteness: completeness,
-		MissingSeedProvenance: completeness == indexstore.CompletenessBoundedIncomplete,
-		ProtocolVersion:       config.ProtocolVersion, MaterializerVersion: config.MaterializerVersion,
+		Pending: pendingRecords, Comments: comments, CommentRevisions: commentRevisions,
+		MaterializerCompleteness: completeness,
+		MissingSeedProvenance:    completeness == indexstore.CompletenessBoundedIncomplete,
+		ProtocolVersion:          config.ProtocolVersion, MaterializerVersion: config.MaterializerVersion,
 	}
 	canonical, err := indexstore.CanonicalTaskRecord(record)
 	if err != nil {
