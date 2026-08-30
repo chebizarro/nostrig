@@ -105,7 +105,9 @@ is an exact CRDT continuation.
 - `nostrig-jot` owns per-task serialization and persistence of checkpoints,
   replay bases, pending inputs, and rejected audit state.
 - `nostrig-yol` signs/publishes checkpoint and V2 compatibility events and
-  journals partial dual-write outcomes.
+  journals partial dual-write outcomes. Its frozen runtime order, exact-state
+  recovery rules, ACK proof, and cutover/rollback contract are documented in
+  [dual-write-runtime-contract.md](./dual-write-runtime-contract.md).
 - `nostrig-3pq` resolves repository policy and coordination authority into
   immutable `AuthorizationDecision` values.
 

@@ -1,0 +1,152 @@
+# Dual-write runtime and cutover contract
+
+Status: Phase 0 runtime contract for `nostrig-yol`.
+
+## Invariant
+
+A successful mutation ACK is the commit proof for one immutable signed bundle:
+
+1. every V3 operation reached the configured ledger-relay quorum in logical order;
+2. the exact stored operations were applied to the exact prior local materializer checkpoint and replay basis;
+3. the resulting checkpoint and replay basis byte-match the prepared plan and were CAS-persisted;
+4. the signed V3 checkpoint reached quorum;
+5. the signed kind-30900 V2 compatibility projection reached quorum;
+6. every configured auxiliary event reached quorum.
+
+Only then is the ACK signed and persisted. Its legacy result is byte-derived from
+the durable bundle receipt and retains the existing `event_id`, `revision`, task,
+status, assignee, and evidence fields. It adds `operation_id`, `operation_ids`,
+`v3_revision`, `compatibility_revision`, and `frontier`. Parsing the acknowledged
+kind-30900 event and projecting the acknowledged checkpoint must produce the same
+canonical V2 document. Old and V3-aware clients therefore observe equivalent V2
+fields after every ACK.
+
+## Durable order and recovery
+
+The command journal has exactly nine phases:
+
+```text
+received
+bundle_prepared
+operations_quorum
+materialized
+checkpoint_quorum
+compatibility_quorum
+auxiliary_quorum
+response_pending
+complete
+```
+
+The full signed bundle is journaled before the outbox is touched. The outbox
+persists an immutable slot manifest and unlocks only one stage at a time;
+background draining may retry the enabled stage but cannot unlock its successor.
+A restart resumes from the journal phase and the retained slot receipts. Already
+quorate slots retain their signed event IDs and are not republished as new events.
+
+Materialization always restores the exact local checkpoint/replay-basis pair and
+reapplies the stored operation events with their stored authorization decisions.
+If a crash occurs after state storage but before the `materialized` journal phase,
+the next run recognizes the exact expected checkpoint and does not apply or store
+it again. Any byte, digest, frontier, conflict, or basis disagreement records a
+stable `reconciliation_required` error at `operations_quorum`; checkpoint, V2,
+auxiliary publication, and ACK are forbidden.
+
+The response event is signed and saved before publication. A retry publishes the
+same signed response ID and bytes. After `complete`, the retained outbox bundle is
+released and `bundle_released` is recorded. A crash between those writes leaves
+the completed command in startup recovery until cleanup succeeds. Release and the
+cleanup marker are idempotent.
+
+## Operator inspection and repair
+
+All state files must be inspected from the same stopped instance or under the
+single-active instance guard:
+
+```bash
+STATE=/var/lib/manifest-fleet
+manifest outbox status \
+  --path "$STATE/outbox.json" \
+  --journal-path "$STATE/commands.json"
+manifest outbox bundles --path "$STATE/outbox.json"
+manifest outbox list --path "$STATE/outbox.json"
+manifest outbox dlq --path "$STATE/outbox.json"
+manifest outbox journal --journal-path "$STATE/commands.json"
+```
+
+`list` and `dlq` include each entry's bundle, enabled stage, slot order, and
+quorum progress. `bundles` shows retained slot receipts even after fully delivered
+entries have left the queue. `journal` defaults to recoverable/incomplete commands;
+`--include-complete` includes historical completed records.
+
+Retry either one event or every event in a bundle without changing signed IDs:
+
+```bash
+manifest outbox retry --path "$STATE/outbox.json" <event-id>
+manifest outbox retry --path "$STATE/outbox.json" <bundle-id>
+manifest outbox retry --path "$STATE/outbox.json" # all dead letters
+```
+
+Do not manually edit the journal, outbox, or materializer state. A
+`reconciliation_required` record needs an audited materializer refresh or rollback
+to a known-consistent cold backup; retrying later stages cannot repair it. Manual
+`outbox release` is reserved for a verified `complete` journal record whose
+required stages all show quorum.
+
+## Rollout stages
+
+### 1. Shadow mode
+
+Keep V2 authoritative and enable strict preparation/equivalence observation in a
+non-publishing canary. For every mutation class compare the callback-produced V2
+document, `ProjectV3ToV2` output, and parsed signed compatibility event. Promotion
+requires zero mismatches, deterministic re-preparation IDs, current backups, and
+a clean operator status.
+
+Rollback: disable the canary. V2 state and clients are unchanged because no V3
+bundle was published.
+
+### 2. Dual-write
+
+Enable `--dual-write` with durable outbox, command journal, materializer-state
+path, frozen protocol/materializer versions, a pinned policy reference for every
+served repository, sorted migration capabilities, and strict V2 shadow checking.
+V2 remains the client compatibility authority, but every successful ACK now
+proves the complete V3/V2 bundle.
+
+Rollback before any operation quorum: stop the service, restore the three durable
+files from one consistent backup, disable dual-write, and resume V2.
+
+Rollback after an operation has reached quorum: **never erase or contradict the
+published V3 operation**. Stop writers, let or manually recover the same immutable
+bundle through V2 publication, then disable new dual-write preparation only after
+all journals are `complete` and bundles released. If completion is impossible,
+freeze writes and reconcile; do not acknowledge the mutation from V2 alone.
+
+### 3. V3-authoritative
+
+Promote only after the full dual-write observation window has no shadow mismatch,
+reconciliation stop, unexplained DLQ entry, unreleased completed bundle, or V2
+projection discrepancy. V3 checkpoints/materializer state become the read and
+write authority; kind-30900 remains a compatibility projection published before
+ACK for old clients.
+
+Rollback is a controlled cutback to the last verified V3 checkpoint and exact
+replay basis, followed by replay of all accepted operations and regeneration of
+the V2 projection. A V2-only rollback is forbidden because it would discard
+quorate V3 history. Keep old-client support enabled until its published retirement
+criteria are separately met.
+
+## Cutover checklist
+
+1. Stop the active writer and take one cold, checksummed backup containing
+   `outbox.json`, `commands.json`, and `materializer-state.json`.
+2. Verify `manifest outbox status` reports no recoverable commands, DLQ entries,
+   retained bundles, or workflow errors.
+3. Verify every served repository has a pinned policy coordinate/event ID and the
+   configured protocol/materializer versions match the stored checkpoints.
+4. Run a reversible canary for create, multi-field update, claim, assign, close,
+   delete, queue enqueue, and queue dequeue; refetch with an old client and compare
+   every V2 field to the ACK task and compatibility event.
+5. Observe restart recovery once at each deployment environment before promotion.
+6. Record the image digest, state backup digest, last V2 revision, V3 checkpoint,
+   frontier, policy event ID, operator, and time in the deployment log.

@@ -346,6 +346,9 @@ func TestOrderedBundleRestartResumesAtFirstMissingQuorum(t *testing.T) {
 	if err := second.ReleaseBundle(bundle.BundleID); err != nil {
 		t.Fatal(err)
 	}
+	if err := second.ReleaseBundle(bundle.BundleID); err != nil {
+		t.Fatalf("repeated bundle release was not idempotent: %v", err)
+	}
 	if _, err := second.BundleStatus(bundle.BundleID); err == nil {
 		t.Fatal("released bundle receipt still exists")
 	}

@@ -80,6 +80,31 @@ func buildJournalCommand(t *testing.T, method string, params any, created time.T
 	return command
 }
 
+func TestCompletedMutationRemainsRecoverableUntilBundleReleaseIsRecorded(t *testing.T) {
+	h := newCrashHarness(t)
+	journal := h.openJournal()
+	err, crashed := catchCrash(func() error {
+		return h.processor(journal, CommandComplete).processCommand(context.Background(), h.command, h.command, false)
+	})
+	if err != nil || !crashed {
+		t.Fatalf("complete boundary err=%v crashed=%v", err, crashed)
+	}
+	pending, err := journal.Pending()
+	if err != nil || len(pending) != 1 || pending[0].Phase != CommandComplete || pending[0].BundleReleased {
+		t.Fatalf("completed cleanup was not recoverable: pending=%#v err=%v", pending, err)
+	}
+	if _, err := journal.MarkBundleReleased(pending[0].EventID, h.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := journal.MarkBundleReleased(pending[0].EventID, h.now); err != nil {
+		t.Fatalf("repeated cleanup marker was not idempotent: %v", err)
+	}
+	pending, err = journal.Pending()
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("released bundle remained recoverable: pending=%#v err=%v", pending, err)
+	}
+}
+
 func TestCommandJournalDetectsRequestIDContentConflict(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	journal := openTestJournal(t, filepath.Join(t.TempDir(), "commands.json"), time.Hour)

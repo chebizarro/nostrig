@@ -30,7 +30,19 @@ Mutation commands wait for the correlated ContextVM response by default. Use
 `--no-wait` only when the caller will not make a decision from the resulting
 state. Successful responses include the canonical event ID/revision supplied by
 the task-fabric service. Block/update/close responses also return durable
-evidence IDs.
+evidence IDs. During dual-write, the existing result fields are unchanged and
+additional proof fields identify the committed V3 bundle:
+
+- `operation_id` and ordered `operation_ids` are the quorate kind-1900 events;
+- `v3_revision` is the quorate checkpoint event ID;
+- `compatibility_revision` is the V2 material revision encoded by that checkpoint;
+- `frontier` is the checkpoint's sorted causal frontier.
+
+An ACK is not emitted until the operation, exact local materialization,
+checkpoint, kind-30900 compatibility projection, and all auxiliary stages have
+completed. Old clients may ignore the additive proof fields and continue using
+`event_id`, `revision`, and `task`; those V2 fields are canonically equivalent to
+the acknowledged compatibility event.
 
 Dry runs emit `nostrig.mutation.v1` with `dry_run: true` and the unsigned intent
 event. They do not load signing material, sign, publish, or wait. If publication

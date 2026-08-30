@@ -142,13 +142,43 @@ Use `--ledger-relay` for authoritative relays and `--mirror-relay` for optional 
 The outbox drains immediately when `manifest serve` restarts. Each retry republishes the original signed event ID and skips relays that already acknowledged it. Inspect pending and dead-lettered entries, then return selected or all dead letters to the retry queue with:
 
 ```bash
-manifest outbox list --path /var/lib/manifest-fleet/outbox.json
-manifest outbox dlq --path /var/lib/manifest-fleet/outbox.json
-manifest outbox retry --path /var/lib/manifest-fleet/outbox.json <event-id>
-manifest outbox retry --path /var/lib/manifest-fleet/outbox.json # retry all DLQ entries
+STATE=/var/lib/manifest-fleet
+manifest outbox status --path "$STATE/outbox.json" --journal-path "$STATE/commands.json"
+manifest outbox bundles --path "$STATE/outbox.json"
+manifest outbox list --path "$STATE/outbox.json"
+manifest outbox dlq --path "$STATE/outbox.json"
+manifest outbox journal --journal-path "$STATE/commands.json"
+manifest outbox retry --path "$STATE/outbox.json" <event-id-or-bundle-id>
+manifest outbox retry --path "$STATE/outbox.json" # retry all DLQ entries
 ```
 
+`list` and `dlq` include bundle/stage progress; `bundles` includes retained
+quorum receipts after delivered entries leave the queue. `journal` shows the
+recoverable command phase and the same bundle counters. A completed command may
+briefly remain recoverable with `bundle_released: false`; restart cleanup is
+idempotent and records the release before removing it from recovery.
+
 The service publishes each relay attempt with a bounded timeout, exponential backoff with jitter, and a per-relay circuit breaker. Configure these with the `serve --help` retry, timeout, and circuit flags.
+
+## Dual-write migration and cutover
+
+Dual-write requires one persistent generation of `outbox.json`, `commands.json`,
+and `materializer-state.json`. Configure `--dual-write`,
+`--materializer-state-path`, frozen protocol/materializer versions, strict V2
+shadow checking, sorted migration capabilities, and one pinned
+`--v3-policy-reference` per served repository. Startup fails closed if any path,
+version, capability, or policy reference is invalid.
+
+Promote through **shadow mode → dual-write → V3-authoritative**. Before each
+promotion take a cold backup and require `manifest outbox status` to show no
+recoverable command, workflow error, DLQ entry, or retained bundle. After V3
+operation quorum, rollback may not discard that operation or acknowledge a
+V2-only result: stop writers and complete/reconcile the same immutable bundle.
+Once V3 is authoritative, rollback restores an exact V3 checkpoint/replay basis,
+replays accepted operations, and regenerates V2; it never restores V2 alone.
+
+The complete gate, rollback matrix, canary list, and evidence checklist are in
+[the dual-write runtime contract](./designs/dual-write-runtime-contract.md).
 
 ## Image promotion and verification
 
@@ -182,7 +212,14 @@ The lock is not a cross-host lease. Until the compare-and-set work provides a sa
 
 ## State inventory, backup, and restore
 
-Keep all host state under one protected state directory. The current server writes `outbox.json`; command-journal and cursor files should use `command-journal.json` and `cursor.json` when those stores are enabled. A sync cache should be placed at `task-cache.jsonl` (pass `manifest sync --cache <state-dir>/task-cache.jsonl`). Back up the whole directory so journal, cursor, cache, outbox, and instance-lock metadata cannot be accidentally split across generations. The lock file itself has no recovery value.
+Keep all host state under one protected state directory. Dual-write writes
+`outbox.json`, `commands.json`, and `materializer-state.json`; cursor files should
+use `cursor.json` when enabled. A sync cache should be placed at
+`task-cache.jsonl` (pass `manifest sync --cache <state-dir>/task-cache.jsonl`).
+Back up the whole directory so journal, exact materializer state, cursor, cache,
+outbox, and instance-lock metadata cannot be accidentally split across
+generations. Never restore one of the three dual-write files without the others.
+The lock file itself has no recovery value.
 
 Create a cold Compose backup on the active host:
 

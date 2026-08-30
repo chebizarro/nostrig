@@ -4,14 +4,70 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
+	"time"
+
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
+
+func TestOutboxOperatorCommandsExposeBundleAndJournalProgress(t *testing.T) {
+	dir := t.TempDir()
+	outboxPath := filepath.Join(dir, "outbox.json")
+	journalPath := filepath.Join(dir, "commands.json")
+	now := time.Now().UTC().Truncate(time.Second)
+	outboxJSON := fmt.Sprintf(`{"version":2,"entries":[],"bundles":[{"bundle_id":"bundle-1","enabled_stage":"checkpoint","created_at":%q,"updated_at":%q,"slots":[{"stage":"operation","ordinal":0,"event_id":"event-op","event_digest":"digest-op","quorum_reached":true},{"stage":"checkpoint","ordinal":0,"depends_on_stage":"operation","event_id":"event-checkpoint","event_digest":"digest-checkpoint","quorum_reached":false}]}]}`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+	if err := os.WriteFile(outboxPath, []byte(outboxJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	journalJSON := fmt.Sprintf(`{"version":2,"commands":[{"event_id":"command-1","phase":"checkpoint_quorum","bundle_progress":{"bundle_id":"bundle-1","operations_quorum":1,"operations_total":1,"checkpoint_event_id":"event-checkpoint","checkpoint_quorum":true},"updated_at":%q}]}`, now.Format(time.RFC3339Nano))
+	if err := os.WriteFile(journalPath, []byte(journalJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{"outbox", "bundles", "--path", outboxPath}, want: []string{`"enabled_stage":"checkpoint"`, `"operations_quorum":true`, `"checkpoint_quorum":false`}},
+		{args: []string{"outbox", "journal", "--journal-path", journalPath}, want: []string{`"phase":"checkpoint_quorum"`, `"bundle_id":"bundle-1"`, `"operations_quorum":1`}},
+		{args: []string{"outbox", "status", "--path", outboxPath, "--journal-path", journalPath}, want: []string{`"retained_bundles":1`, `"recoverable_commands":1`, `"checkpoint_quorum":1`}},
+	} {
+		root := newRootCmd()
+		var output bytes.Buffer
+		root.SetOut(&output)
+		root.SetArgs(tc.args)
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(output.String(), want) {
+				t.Fatalf("%v output missing %s: %s", tc.args, want, output.String())
+			}
+		}
+	}
+
+	store, err := nip34.OpenOutbox(outboxPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := expandRetrySelectors(store, []string{"bundle-1", "standalone-event"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIDs := []string{"event-op", "event-checkpoint", "standalone-event"}
+	if !reflect.DeepEqual(ids, wantIDs) {
+		t.Fatalf("bundle retry expansion=%v want=%v", ids, wantIDs)
+	}
+}
 
 func TestAgentWorkflowCommandsAreRegistered(t *testing.T) {
 	root := newRootCmd()

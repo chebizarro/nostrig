@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,8 +15,32 @@ import (
 	cascadia "git.sharegap.net/cascadia/cascadia-go"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
+
+func TestDualWriteCutoverConfigurationFailsClosed(t *testing.T) {
+	repositories := []string{"30617:owner:one", "30617:owner:two"}
+	config := DualWriteConfig{
+		Enabled: true, MaterializerStatePath: "materializer.json", ProtocolVersion: "3", MaterializerVersion: "a4",
+		PolicyReferences: map[string]PolicyReference{
+			repositories[0]: {Coordinate: "30910:owner:policy", EventID: strings.Repeat("a", 64)},
+		},
+		MigrationAuthorization:  materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation}},
+		StrictShadowEquivalence: true,
+	}
+	if err := config.Validate(repositories, "outbox.json", "commands.json"); err == nil || !strings.Contains(err.Error(), repositories[1]) {
+		t.Fatalf("missing repository policy did not fail closed: %v", err)
+	}
+	config.PolicyReferences[repositories[1]] = PolicyReference{Coordinate: "30910:owner:policy", EventID: strings.Repeat("b", 64)}
+	if err := config.Validate(repositories, "outbox.json", "commands.json"); err != nil {
+		t.Fatalf("valid cutover configuration rejected: %v", err)
+	}
+	config.StrictShadowEquivalence = false
+	if err := config.Validate(repositories, "outbox.json", "commands.json"); err == nil {
+		t.Fatal("cutover without strict V2 shadow equivalence was accepted")
+	}
+}
 
 func testID(n byte) gonostr.ID {
 	var id gonostr.ID

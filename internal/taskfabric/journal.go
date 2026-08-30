@@ -139,6 +139,7 @@ type CommandRecord struct {
 	BundleProgress    BundleProgress         `json:"bundle_progress,omitempty"`
 	MutationReceipt   *MutationReceipt       `json:"mutation_receipt,omitempty"`
 	WorkflowError     *MutationWorkflowError `json:"workflow_error,omitempty"`
+	BundleReleased    bool                   `json:"bundle_released,omitempty"`
 	PreparedAt        time.Time              `json:"prepared_at,omitempty"`
 	Phase             CommandPhase           `json:"phase"`
 	ReceivedAt        time.Time              `json:"received_at"`
@@ -512,6 +513,38 @@ func (j *CommandJournal) Complete(eventID string, now time.Time) (*CommandRecord
 	return cloneCommandRecord(record), nil
 }
 
+// MarkBundleReleased closes the final crash window between journal completion
+// and deletion of the retained outbox receipt. Repeating it is idempotent.
+func (j *CommandJournal) MarkBundleReleased(eventID string, now time.Time) (*CommandRecord, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	unlock, err := j.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := j.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	record := findCommandRecord(&disk, eventID)
+	if record == nil {
+		return nil, fmt.Errorf("command %s not found", eventID)
+	}
+	if record.Phase != CommandComplete {
+		return nil, &CommandPhaseConflictError{EventID: eventID, Expected: CommandComplete, Actual: record.Phase}
+	}
+	if record.BundleReleased {
+		return cloneCommandRecord(record), nil
+	}
+	record.BundleReleased = true
+	record.UpdatedAt = now.UTC()
+	if err := j.file.Store(disk); err != nil {
+		return nil, err
+	}
+	return cloneCommandRecord(record), nil
+}
+
 func (j *CommandJournal) Pending() ([]*CommandRecord, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -526,7 +559,8 @@ func (j *CommandJournal) Pending() ([]*CommandRecord, error) {
 	}
 	out := make([]*CommandRecord, 0)
 	for _, record := range disk.Commands {
-		if record.Phase != CommandComplete {
+		needsBundleCleanup := record.Phase == CommandComplete && record.MutationBundle != nil && !record.MutationBundle.Unchanged && !record.BundleReleased
+		if record.Phase != CommandComplete || needsBundleCleanup {
 			out = append(out, cloneCommandRecord(record))
 		}
 	}

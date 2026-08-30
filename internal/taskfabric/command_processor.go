@@ -118,7 +118,14 @@ func (p *commandProcessor) Resume(ctx context.Context, record *CommandRecord) er
 	if record == nil {
 		return nil
 	}
-	return p.runRecord(ctx, cloneCommandRecord(record))
+	record = cloneCommandRecord(record)
+	if record.Phase == CommandComplete {
+		// Startup recovery of the complete-before-release window is cleanup-only.
+		// The ACK was published before Complete; explicit command replay still
+		// travels through runRecord and republishes the same cached response.
+		return p.releaseCompletedBundle(record)
+	}
+	return p.runRecord(ctx, record)
 }
 
 func (p *commandProcessor) processCommand(ctx context.Context, source, command *gonostr.Event, wrapped bool) error {
@@ -160,10 +167,8 @@ func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord)
 			}
 			p.hook(CommandComplete)
 		}
-		if p.executor != nil && record.MutationBundle != nil && !record.MutationBundle.Unchanged {
-			if err := p.executor.Publisher.ReleaseBundle(record.MutationBundle.BundleID); err != nil {
-				return fmt.Errorf("release completed publication bundle: %w", err)
-			}
+		if err := p.releaseCompletedBundle(record); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -216,11 +221,22 @@ func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord)
 			return fmt.Errorf("complete durable command: %w", err)
 		}
 		p.hook(CommandComplete)
-		if p.executor != nil && record.MutationBundle != nil && !record.MutationBundle.Unchanged {
-			if err := p.executor.Publisher.ReleaseBundle(record.MutationBundle.BundleID); err != nil {
-				return fmt.Errorf("release completed publication bundle: %w", err)
-			}
+		if err := p.releaseCompletedBundle(record); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func (p *commandProcessor) releaseCompletedBundle(record *CommandRecord) error {
+	if p.executor == nil || p.journal == nil || record == nil || record.MutationBundle == nil || record.MutationBundle.Unchanged || record.BundleReleased {
+		return nil
+	}
+	if err := p.executor.Publisher.ReleaseBundle(record.MutationBundle.BundleID); err != nil {
+		return fmt.Errorf("release completed publication bundle: %w", err)
+	}
+	if _, err := p.journal.MarkBundleReleased(record.EventID, p.timeNow()); err != nil {
+		return fmt.Errorf("record completed publication bundle release: %w", err)
 	}
 	return nil
 }

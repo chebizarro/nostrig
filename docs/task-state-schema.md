@@ -14,6 +14,27 @@ The event `schema` tag, content schema version, task ID, status, priority,
 assignee, labels, epic coordinate, repository coordinate, NIP-34 root, and
 typed dependency coordinates are validated for agreement.
 
+## V3 operation and compatibility projection
+
+Dual-write represents each accepted mutation as an ordered sequence of signed
+kind-1900 operations and folds it into a canonical V3 checkpoint. The checkpoint
+contains the frozen protocol/materializer versions, repository/task coordinate,
+material compatibility revision, causal frontier, conflicts, and complete V3 task
+state. The exact local checkpoint is always paired with its replay basis; a
+checkpoint without that basis is not an exact continuation source.
+
+Kind `30900` remains the V2 compatibility event for old clients. It is built only
+from `ProjectV3ToV2` of the prepared checkpoint and is published after checkpoint
+quorum but before the ACK. The ACK's `event_id` and `revision` identify this exact
+signed compatibility event, while `v3_revision`, operation ID(s), and `frontier`
+provide additive proof for V3-aware clients. Canonical V2 fields in the ACK,
+parsed kind-30900 event, and V3 projection must be equal after every successful
+mutation.
+
+See [the dual-write runtime contract](./designs/dual-write-runtime-contract.md)
+for crash recovery, operator repair, rollout, rollback, and V3-authoritative
+cutover rules.
+
 ## v1 migration rules
 
 Decoding a valid v1 event deterministically promotes it into the complete
