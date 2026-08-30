@@ -229,14 +229,25 @@ func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord)
 }
 
 func (p *commandProcessor) releaseCompletedBundle(record *CommandRecord) error {
-	if p.executor == nil || p.journal == nil || record == nil || record.MutationBundle == nil || record.MutationBundle.Unchanged || record.BundleReleased {
+	if p.executor == nil || p.journal == nil || record == nil {
 		return nil
 	}
-	if err := p.executor.Publisher.ReleaseBundle(record.MutationBundle.BundleID); err != nil {
-		return fmt.Errorf("release completed publication bundle: %w", err)
+	bundles := record.MutationBundles
+	flags := record.BundleReleasedFlags
+	if len(bundles) == 0 && record.MutationBundle != nil {
+		bundles = []*MutationBundle{record.MutationBundle}
+		flags = []bool{record.BundleReleased}
 	}
-	if _, err := p.journal.MarkBundleReleased(record.EventID, p.timeNow()); err != nil {
-		return fmt.Errorf("record completed publication bundle release: %w", err)
+	for i, bundle := range bundles {
+		if bundle == nil || bundle.Unchanged || (i < len(flags) && flags[i]) {
+			continue
+		}
+		if err := p.executor.Publisher.ReleaseBundle(bundle.BundleID); err != nil {
+			return fmt.Errorf("release completed publication bundle %s: %w", bundle.BundleID, err)
+		}
+		if _, err := p.journal.MarkBundleReleasedAt(record.EventID, i, p.timeNow()); err != nil {
+			return fmt.Errorf("record completed publication bundle release %s: %w", bundle.BundleID, err)
+		}
 	}
 	return nil
 }

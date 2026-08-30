@@ -204,7 +204,7 @@ func newTaskCmd() *cobra.Command {
 		newTaskCloseCmd(), newTaskLifecycleCmd("defer"), newTaskLifecycleCmd("undefer"), newTaskLifecycleCmd("reopen"),
 		newTaskLifecycleCmd("archive"), newTaskLifecycleCmd("unarchive"), newTaskLifecycleCmd("pin"), newTaskLifecycleCmd("unpin"),
 		newTaskLifecycleCmd("hook"), newTaskLifecycleCmd("unhook"), newTaskLifecycleCmd("duplicate"), newTaskLifecycleCmd("duplicate-merge"),
-		newTaskLifecycleCmd("delete"), newTaskLifecycleCmd("restore"), newTaskLifecycleCmd("purge"), newTaskWatchCmd(),
+		newTaskLifecycleCmd("delete"), newTaskLifecycleCmd("restore"), newTaskLifecycleCmd("purge"), newTaskSupersedeCmd(), newTaskWatchCmd(),
 	)
 	return cmd
 }
@@ -766,6 +766,67 @@ func newTaskLifecycleCmd(name string) *cobra.Command {
 	case "purge":
 		cmd.Flags().StringVar(&reason, "reason", "", "Purge reason (required)")
 	}
+	addMutationFlags(cmd, &opts)
+	return cmd
+}
+
+func newTaskSupersedeCmd() *cobra.Command {
+	var taskID, baseEventID, replacementTaskID, withTaskID, replacementBaseEventID, reason, repoAddr string
+	opts := defaultMutationOptions()
+	cmd := &cobra.Command{
+		Use: "supersede OLD --with NEW", Short: "Durably supersede and close one exact task revision with another",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			oldID, err := taskIDFromArgs(taskID, args)
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+			replacement := strings.TrimPrefix(strings.TrimSpace(replacementTaskID), "task:")
+			with := strings.TrimPrefix(strings.TrimSpace(withTaskID), "task:")
+			if replacement != "" && with != "" && replacement != with {
+				return exitError(exitUsage, fmt.Errorf("--with and --replacement-task-id must identify the same task"))
+			}
+			if replacement == "" {
+				replacement = with
+			}
+			if replacement == "" {
+				return exitError(exitUsage, fmt.Errorf("--with is required"))
+			}
+			if oldID == replacement {
+				return exitError(exitUsage, fmt.Errorf("old and replacement task IDs must be distinct"))
+			}
+			for flag, value := range map[string]string{"--base-event-id": baseEventID, "--replacement-base-event-id": replacementBaseEventID} {
+				if strings.TrimSpace(value) == "" {
+					return exitError(exitUsage, fmt.Errorf("%s is required", flag))
+				}
+				if _, err := gonostr.IDFromHex(strings.TrimSpace(value)); err != nil {
+					return exitError(exitUsage, fmt.Errorf("invalid %s: %w", flag, err))
+				}
+			}
+			params := map[string]any{
+				"task_id": oldID, "base_event_id": strings.TrimSpace(baseEventID),
+				"replacement_task_id": replacement, "replacement_base_event_id": strings.TrimSpace(replacementBaseEventID),
+			}
+			if strings.TrimSpace(reason) != "" {
+				params["reason"] = strings.TrimSpace(reason)
+			}
+			if strings.TrimSpace(repoAddr) != "" {
+				params["repo_addr"] = strings.TrimSpace(repoAddr)
+			}
+			event, err := buildAgentCommand("task-supersede", opts, params)
+			if err != nil {
+				return err
+			}
+			return runAgentCommand(cmd, "task.supersede", event, opts, nil)
+		},
+	}
+	cmd.Flags().StringVar(&taskID, "task-id", "", "Old task ID (alternative to positional OLD)")
+	cmd.Flags().StringVar(&withTaskID, "with", "", "Replacement task ID (required)")
+	cmd.Flags().StringVar(&replacementTaskID, "replacement-task-id", "", "Replacement task ID (alias for --with)")
+	cmd.Flags().StringVar(&baseEventID, "base-event-id", "", "Exact old-task canonical event ID precondition (required)")
+	cmd.Flags().StringVar(&replacementBaseEventID, "replacement-base-event-id", "", "Exact replacement-task canonical event ID precondition (required)")
+	cmd.Flags().StringVar(&repoAddr, "repo-addr", "", "Optional same-repository assertion")
+	cmd.Flags().StringVar(&reason, "reason", "", "Supersede reason")
 	addMutationFlags(cmd, &opts)
 	return cmd
 }

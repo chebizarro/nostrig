@@ -105,6 +105,7 @@ type PreparedIntent struct {
 	Request      cascontextvm.Request
 	Mutation     MutationKind
 	Bundle       *MutationBundle
+	Bundles      []*MutationBundle
 	LegacyResult json.RawMessage
 }
 
@@ -198,6 +199,41 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	params, err := decodeParamObject(request.Params)
 	if err != nil {
 		return nil, err
+	}
+	if descriptor.Handler == handleTaskSupersede {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if err := h.authorizeRepo(ctx, ResourceTask, stringParam(params, "task_id"), stringParam(params, "repo_addr")); err != nil {
+			return nil, err
+		}
+		repository, _, err := h.resolveAuthorizationRepo(ctx, request.Method, params)
+		if err != nil {
+			return nil, err
+		}
+		policy := PolicyReference{}
+		if h.DualWrite != nil {
+			policy = h.DualWrite.PolicyReferences[repository]
+		}
+		linked, err := h.ExecuteLinkedTaskMutation(ctx, LinkedTaskMutationRequest{
+			CommandID: event.ID.Hex(), Repository: repository,
+			OldTaskID: stringParam(params, "task_id"), OldBaseEventID: stringParam(params, "base_event_id"),
+			ReplacementTaskID: stringParam(params, "replacement_task_id"), ReplacementBaseEventID: stringParam(params, "replacement_base_event_id"),
+			Reason: stringParam(params, "reason"), At: now.UTC(), Policy: policy,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if linked == nil || len(linked.Bundles) != 2 {
+			return nil, fmt.Errorf("supersede did not prepare both linked bundles")
+		}
+		primary := linked.Bundles[len(linked.Bundles)-1]
+		return &PreparedIntent{
+			Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(primary), Bundles: cloneMutationBundles(linked.Bundles),
+			LegacyResult: append(json.RawMessage(nil), primary.LegacyResult...),
+		}, nil
 	}
 	var explicitDependencyDelta *dependency.EdgeDelta
 	if descriptor.Mutation == MutationTask {
@@ -315,6 +351,59 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 	return newContextVMResponseEvent(&prepared.Command, prepared.Request, response, now.UTC())
 }
 
+// ResponseForGroup preserves the singular old-task ACK and adds per-task proof
+// objects only after every ordered child has reached auxiliary quorum.
+func (h *Handler) ResponseForGroup(prepared *PreparedIntent, receipts []*MutationReceipt, now time.Time) (*gonostr.Event, error) {
+	if prepared == nil {
+		return nil, fmt.Errorf("prepared intent is required")
+	}
+	if len(prepared.Bundles) <= 1 {
+		if len(receipts) == 0 {
+			return nil, fmt.Errorf("mutation receipt is required")
+		}
+		return h.ResponseFor(prepared, receipts[0], now)
+	}
+	if len(receipts) != len(prepared.Bundles) {
+		return nil, fmt.Errorf("linked mutation receipts do not match durable bundles")
+	}
+	primary := len(receipts) - 1
+	response, err := h.ResponseFor(prepared, receipts[primary], now)
+	if err != nil {
+		return nil, err
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(response.Content), &payload); err != nil {
+		return nil, err
+	}
+	result, ok := payload["result"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("linked mutation response result is not an object")
+	}
+	linked := make(map[string]any, len(receipts))
+	for i, receipt := range receipts {
+		if receipt == nil || receipt.TaskID == "" {
+			return nil, fmt.Errorf("linked mutation receipt %d is missing", i)
+		}
+		proof := map[string]any{
+			"operation_ids":          append([]string(nil), receipt.OperationEventIDs...),
+			"v3_revision":            receipt.CheckpointEventID,
+			"compatibility_revision": receipt.CompatibilityRevision,
+			"frontier":               append([]string(nil), receipt.Frontier...),
+		}
+		if i < len(prepared.Bundles) && prepared.Bundles[i] != nil && prepared.Bundles[i].ResultCheckpoint.Task.ID != "" {
+			proof["task_v3"] = prepared.Bundles[i].ResultCheckpoint.Task
+		}
+		linked[receipt.TaskID] = proof
+	}
+	result["linked_tasks"] = linked
+	content, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	response.Content = string(content)
+	return response, nil
+}
+
 // OrderedBundlePublisher is the A2 durable publication boundary.
 type OrderedBundlePublisher interface {
 	EnqueueSignedBundle(context.Context, nip34.SignedPublicationBundle) (*nip34.BundleReport, error)
@@ -413,15 +502,21 @@ func (e *MutationExecutor) prepareAndPersist(ctx context.Context, current *Comma
 	if err != nil {
 		return nil, err
 	}
-	if prepared.Bundle.DependencyValidation != nil {
-		if e.DependencyValidator == nil {
-			return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
-		}
-		if err := e.DependencyValidator.Revalidate(ctx, *prepared.Bundle.DependencyValidation); err != nil {
-			return nil, dependencyConflict(err)
+	bundles := prepared.Bundles
+	if len(bundles) == 0 {
+		bundles = []*MutationBundle{prepared.Bundle}
+	}
+	for _, bundle := range bundles {
+		if bundle.DependencyValidation != nil {
+			if e.DependencyValidator == nil {
+				return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
+			}
+			if err := e.DependencyValidator.Revalidate(ctx, *bundle.DependencyValidation); err != nil {
+				return nil, dependencyConflict(err)
+			}
 		}
 	}
-	return e.Journal.SaveBundle(current.EventID, prepared.Bundle, e.now())
+	return e.Journal.SaveBundleGroup(current.EventID, bundles, e.now())
 }
 
 func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, event *gonostr.Event) (string, bool, error) {
@@ -443,7 +538,7 @@ func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, even
 	if err != nil {
 		return "", false, err
 	}
-	dependencyRequest := false
+	dependencyRequest := descriptor.Handler == handleTaskSupersede
 	for _, key := range []string{
 		"add_edges", "remove_edge_ids", "add_dependencies", "remove_dependencies",
 		"add_typed_dependencies", "remove_typed_dependencies", "dependencies", "depends_on",
@@ -619,11 +714,20 @@ func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*Com
 			}
 			e.hook(CommandAuxiliaryQuorum)
 		case CommandAuxiliaryQuorum:
+			if current.ActiveBundleIndex+1 < len(current.MutationBundles) {
+				next, err := e.Journal.ActivateNextBundle(current.EventID, e.now())
+				if err != nil {
+					return current, nil, err
+				}
+				current = next
+				e.hook(CommandBundlePrepared)
+				continue
+			}
 			prepared, err := preparedFromRecord(current)
 			if err != nil {
 				return current, nil, err
 			}
-			response, err := e.Handler.ResponseFor(prepared, current.MutationReceipt, e.now())
+			response, err := e.Handler.ResponseForGroup(prepared, current.MutationReceipts, e.now())
 			return current, response, err
 		default:
 			return current, nil, fmt.Errorf("mutation executor cannot run phase %s", current.Phase)
@@ -637,7 +741,15 @@ func preparedFromRecord(record *CommandRecord) (*PreparedIntent, error) {
 		return nil, err
 	}
 	descriptor, _ := methodDescriptor(request.Method)
-	return &PreparedIntent{Command: cloneNostrEvent(record.Command), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(record.MutationBundle), LegacyResult: append(json.RawMessage(nil), record.MutationBundle.LegacyResult...)}, nil
+	return &PreparedIntent{Command: cloneNostrEvent(record.Command), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(record.MutationBundle), Bundles: cloneMutationBundles(record.MutationBundles), LegacyResult: append(json.RawMessage(nil), record.MutationBundle.LegacyResult...)}, nil
+}
+
+func cloneMutationBundles(bundles []*MutationBundle) []*MutationBundle {
+	out := make([]*MutationBundle, 0, len(bundles))
+	for _, bundle := range bundles {
+		out = append(out, cloneMutationBundle(bundle))
+	}
+	return out
 }
 
 func signedPublicationBundle(bundle *MutationBundle) nip34.SignedPublicationBundle {

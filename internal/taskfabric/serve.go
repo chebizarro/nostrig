@@ -500,6 +500,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			r["purged"] = true
 		}
 		return r, nil
+	case handleTaskSupersede:
+		return nil, fmt.Errorf("task/supersede requires durable grouped dual-write execution")
 	case handleTaskQualityStatus:
 		ids := paramList(p, "task_ids")
 		if id := get("task_id"); id != "" {

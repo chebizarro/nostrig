@@ -100,6 +100,20 @@ OR-set or dependency provenance reject with retryable
 `missing_seed_provenance`; the materializer never pretends state-only bootstrap
 is an exact CRDT continuation.
 
+## Additive rich-task lifecycle extension (Phase 1)
+
+The closed scalar registry additionally includes `estimate_points`, `due_at`,
+`defer_until`, `archived_at`, `deleted_at`, `recover_until`, `expires_at`,
+`design`, `duplicate_of`, `superseded_by`, `pinned`, `hooked`, `status`, and
+`status_category`; `skills` and `spec_ids` are observed-remove sets. Typed
+lifecycle operations cover defer/undefer, reopen, archive/unarchive, duplicate,
+duplicate-merge, supersede, and recoverable delete/restore/purge-marker families.
+Their legality, idempotence, terminal/reopen clearing behavior, and conflicting
+duplicate/supersede targets are reducer semantics and do not depend on delivery
+order. V2 projection retains its old shape: deferred maps to V2 deferred,
+terminal duplicate/supersede/purge states map to closed where representable, and
+all other rich-only fields are omitted.
+
 ## Integration hooks
 
 - `nostrig-jot` owns per-task serialization and persistence of checkpoints,

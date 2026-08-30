@@ -56,6 +56,7 @@ const (
 	handleTaskUpdate
 	handleTaskClose
 	handleTaskRichMutation
+	handleTaskSupersede
 	handleTaskQualityStatus
 	handleQueueEnqueue
 	handleQueueList
@@ -194,6 +195,15 @@ var methodRegistry = []MethodDescriptor{
 		Name: "task/purge", CLIOperation: "task-purge", Handler: handleTaskRichMutation, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "reason"}, Optional: []string{"repo_addr"}}, AllowedRoles: []Role{RoleAdmin, RoleMaintainer},
+	},
+	{
+		Name: "task/supersede", CLIOperation: "task-supersede", Handler: handleTaskSupersede, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{
+			Required: []string{"task_id", "base_event_id", "replacement_task_id", "replacement_base_event_id"},
+			Optional: []string{"repo_addr", "reason"},
+		},
+		AllowedRoles: protectedTransitionRoles(),
 	},
 	{
 		Name: "task/quality-status", CLIOperation: "task-quality-status", Handler: handleTaskQualityStatus,

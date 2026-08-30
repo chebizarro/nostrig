@@ -79,6 +79,15 @@ Coverage keeps network and semantic facts separately. Repository aggregation pre
 
 Complete is evidence-qualified. It is not a claim that a relay will never later reveal or omit historical events.
 
+## Additive rich-task projection extension (Phase 1)
+
+Task projections persist the materializer's rich lifecycle fields and normalized
+`skills`/`spec_ids` collections without changing raw-event identity, generation,
+or rebuild rules. Snapshot reads expose these fields to dependency readiness.
+Readiness excludes future-deferred tasks and the policy-held pinned/hooked states;
+legacy V2 reads continue to use the frozen compatibility projection. Schema
+migration remains additive and rebuild comparison includes the new task fields.
+
 ## Stable exclusions and future hooks
 
 - Publication and checkpoint/V2 dual-write consume projections but do not alter ingestion or rebuild semantics.

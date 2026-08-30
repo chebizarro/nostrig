@@ -115,6 +115,82 @@ func TestCommandJournalMutationLifecycleUsesCASAndDefensiveClones(t *testing.T) 
 	}
 }
 
+func TestCommandJournalGroupPersistsAndActivatesChildrenInOrder(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	journal := openTestJournal(t, filepath.Join(t.TempDir(), "commands.json"), time.Hour)
+	record := beginBundleCommand(t, journal, now)
+	first, second := testMutationBundle(), testMutationBundle()
+	first.BundleID, first.TaskID = "bundle-replacement", "replacement"
+	second.BundleID, second.TaskID = "bundle-old", "old"
+	stored, err := journal.SaveBundleGroup(record.EventID, []*MutationBundle{first, second}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.MutationBundles) != 2 || stored.MutationBundle.BundleID != first.BundleID || stored.ActiveBundleIndex != 0 {
+		t.Fatalf("initial group=%#v", stored)
+	}
+	advance := func(expected, next CommandPhase) {
+		t.Helper()
+		var err error
+		stored, err = journal.AdvanceMutation(record.EventID, expected, next, stored.BundleProgress, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	advance(CommandBundlePrepared, CommandOperationsQuorum)
+	advance(CommandOperationsQuorum, CommandMaterialized)
+	if _, err := journal.SaveMutationReceipt(record.EventID, &MutationReceipt{BundleID: first.BundleID, TaskID: first.TaskID}, now); err != nil {
+		t.Fatal(err)
+	}
+	advance(CommandMaterialized, CommandCheckpointQuorum)
+	advance(CommandCheckpointQuorum, CommandCompatibilityQuorum)
+	advance(CommandCompatibilityQuorum, CommandAuxiliaryQuorum)
+	if stored.GroupComplete {
+		t.Fatal("group completed before second child")
+	}
+	stored, err = journal.ActivateNextBundle(record.EventID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.ActiveBundleIndex != 1 || stored.MutationBundle.BundleID != second.BundleID || stored.Phase != CommandBundlePrepared || stored.MutationReceipt != nil {
+		t.Fatalf("activated second=%#v", stored)
+	}
+	advance(CommandBundlePrepared, CommandOperationsQuorum)
+	advance(CommandOperationsQuorum, CommandMaterialized)
+	if _, err := journal.SaveMutationReceipt(record.EventID, &MutationReceipt{BundleID: second.BundleID, TaskID: second.TaskID}, now); err != nil {
+		t.Fatal(err)
+	}
+	advance(CommandMaterialized, CommandCheckpointQuorum)
+	advance(CommandCheckpointQuorum, CommandCompatibilityQuorum)
+	advance(CommandCompatibilityQuorum, CommandAuxiliaryQuorum)
+	if !stored.GroupComplete || len(stored.MutationReceipts) != 2 || stored.MutationReceipts[0].TaskID != first.TaskID || stored.MutationReceipts[1].TaskID != second.TaskID {
+		t.Fatalf("completed group=%#v", stored)
+	}
+}
+
+func TestCommandJournalV2InFlightMigratesToSingletonGroup(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	path := filepath.Join(t.TempDir(), "commands.json")
+	bundle := testMutationBundle()
+	fingerprint, err := mutationBundleFingerprint(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := commandJournalDisk{Version: 2, Commands: []*CommandRecord{{EventID: "v2", Phase: CommandOperationsQuorum, MutationBundle: bundle, BundleFingerprint: fingerprint, BundleProgress: initialBundleProgress(bundle), ReceivedAt: now, UpdatedAt: now}}}
+	raw, _ := json.Marshal(disk)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := OpenCommandJournal(path, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := journal.Pending()
+	if err != nil || len(pending) != 1 || len(pending[0].MutationBundles) != 1 || pending[0].MutationBundles[0].BundleID != bundle.BundleID {
+		t.Fatalf("migrated pending=%#v err=%v", pending, err)
+	}
+}
+
 func TestCommandJournalBundleFingerprintConflict(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	journal := openTestJournal(t, filepath.Join(t.TempDir(), "commands.json"), time.Hour)

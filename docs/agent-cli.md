@@ -5,7 +5,7 @@ The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 ```text
 manifest task get|list|ready|create|assign|claim|release|update|block|close|watch
 manifest task defer|undefer|reopen|archive|unarchive|pin|unpin|hook|unhook
-manifest task duplicate|duplicate-merge|delete|restore|purge
+manifest task duplicate|duplicate-merge|delete|restore|purge|supersede
 manifest queue list|claim-next
 ```
 
@@ -41,6 +41,7 @@ additional proof fields identify the committed V3 bundle:
 - `compatibility_revision` is the V2 material revision encoded by that checkpoint;
 - `frontier` is the checkpoint's sorted causal frontier;
 - `task_v3` is the complete persisted V3 task state from that checkpoint.
+- linked mutations additionally return `linked_tasks`, keyed by task ID, with each child's ordered operation IDs, V3 revision, compatibility revision, frontier, and V3 task state.
 
 An ACK is not emitted until the operation, exact local materialization,
 checkpoint, kind-30900 compatibility projection, and all auxiliary stages have
@@ -129,6 +130,15 @@ non-terminal `--status`; duplicate commands require `--duplicate-of`; recoverabl
 Protected reopen/archive/unarchive/duplicate-merge and destructive purge remain
 role-gated. Old V2 clients retain the existing response fields; deferred state is
 projected to V2 `deferred` while V3-only fields remain omitted.
+
+`manifest task supersede OLD --with NEW` requires `--base-event-id` for `OLD`
+and `--replacement-base-event-id` for `NEW` (with `--task-id` and
+`--replacement-task-id` available as non-positional aliases). Both tasks must be
+distinct local tasks in the same repository. One durable command first adds the
+stable V3-only `NEW supersedes OLD` edge, then sets `OLD.superseded_by=NEW` and
+closes `OLD`. No ACK is returned until both child bundles complete. A retry after
+a crash resumes the journaled child and never compensates or removes a quorate
+edge.
 
 ## Exit codes
 

@@ -85,7 +85,7 @@ func TestAgentWorkflowCommandsAreRegistered(t *testing.T) {
 		got = append(got, child.Name())
 	}
 	sort.Strings(got)
-	want := []string{"archive", "assign", "block", "claim", "close", "create", "defer", "delete", "duplicate", "duplicate-merge", "get", "hook", "list", "pin", "purge", "ready", "release", "reopen", "restore", "unarchive", "undefer", "unhook", "unpin", "update", "watch"}
+	want := []string{"archive", "assign", "block", "claim", "close", "create", "defer", "delete", "duplicate", "duplicate-merge", "get", "hook", "list", "pin", "purge", "ready", "release", "reopen", "restore", "supersede", "unarchive", "undefer", "unhook", "unpin", "update", "watch"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("task commands=%v, want %v", got, want)
 	}
@@ -104,7 +104,7 @@ func TestAgentCommandsExposeJSONWithoutSecretBearingFlags(t *testing.T) {
 		{"task", "close"}, {"task", "defer"}, {"task", "undefer"}, {"task", "reopen"},
 		{"task", "archive"}, {"task", "unarchive"}, {"task", "pin"}, {"task", "unpin"},
 		{"task", "hook"}, {"task", "unhook"}, {"task", "duplicate"}, {"task", "duplicate-merge"},
-		{"task", "delete"}, {"task", "restore"}, {"task", "purge"}, {"task", "watch"},
+		{"task", "delete"}, {"task", "restore"}, {"task", "purge"}, {"task", "supersede"}, {"task", "watch"},
 		{"queue", "list"}, {"queue", "claim-next"},
 	} {
 		cmd, _, err := root.Find(path)
@@ -149,6 +149,35 @@ func TestTaskBlockDryRunHasStableEnvelopeAndEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	if request.Method != "task/update" || request.Params["status"] != "blocked" || request.Params["blocker_description"] != "relay unavailable" {
+		t.Fatalf("request=%#v", request)
+	}
+}
+
+func TestTaskSupersedeDryRunUsesLinkedRevisionParams(t *testing.T) {
+	cmd := newRootCmd()
+	oldBase, replacementBase := fmt.Sprintf("%064x", 1), fmt.Sprintf("%064x", 2)
+	cmd.SetArgs([]string{"task", "supersede", "old-task", "--with", "new-task", "--base-event-id", oldBase, "--replacement-base-event-id", replacementBase, "--reason", "redesigned", "--recipient", fmt.Sprintf("%064x", 3), "--dry-run", "--json"})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var envelope mutationEnvelope
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode envelope: %v\n%s", err, out.String())
+	}
+	if envelope.Operation != "task.supersede" || envelope.Event == nil {
+		t.Fatalf("envelope=%#v", envelope)
+	}
+	var request struct {
+		Method string         `json:"method"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
+		t.Fatal(err)
+	}
+	if request.Method != "task/supersede" || request.Params["task_id"] != "old-task" || request.Params["replacement_task_id"] != "new-task" || request.Params["base_event_id"] != oldBase || request.Params["replacement_base_event_id"] != replacementBase {
 		t.Fatalf("request=%#v", request)
 	}
 }

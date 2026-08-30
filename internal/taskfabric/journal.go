@@ -20,7 +20,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/durable"
 )
 
-const commandJournalVersion = 2
+const commandJournalVersion = 3
 
 const defaultCommandRetention = 30 * 24 * time.Hour
 
@@ -122,29 +122,37 @@ type MutationWorkflowError struct {
 }
 
 type CommandRecord struct {
-	EventID           string                 `json:"event_id"`
-	SourceEventID     string                 `json:"source_event_id"`
-	CommandEventIDs   []string               `json:"command_event_ids,omitempty"`
-	SourceEventIDs    []string               `json:"source_event_ids,omitempty"`
-	RequestKey        string                 `json:"request_key,omitempty"`
-	RequestID         json.RawMessage        `json:"request_id,omitempty"`
-	Fingerprint       string                 `json:"fingerprint"`
-	Wrapped           bool                   `json:"wrapped,omitempty"`
-	Source            gonostr.Event          `json:"source"`
-	Command           gonostr.Event          `json:"command"`
-	Response          *gonostr.Event         `json:"response,omitempty"`
-	ResponseJSON      string                 `json:"response_json,omitempty"`
-	MutationBundle    *MutationBundle        `json:"mutation_bundle,omitempty"`
-	BundleFingerprint string                 `json:"bundle_fingerprint,omitempty"`
-	BundleProgress    BundleProgress         `json:"bundle_progress,omitempty"`
-	MutationReceipt   *MutationReceipt       `json:"mutation_receipt,omitempty"`
-	WorkflowError     *MutationWorkflowError `json:"workflow_error,omitempty"`
-	BundleReleased    bool                   `json:"bundle_released,omitempty"`
-	PreparedAt        time.Time              `json:"prepared_at,omitempty"`
-	Phase             CommandPhase           `json:"phase"`
-	ReceivedAt        time.Time              `json:"received_at"`
-	UpdatedAt         time.Time              `json:"updated_at"`
-	CompletedAt       time.Time              `json:"completed_at,omitempty"`
+	EventID              string                 `json:"event_id"`
+	SourceEventID        string                 `json:"source_event_id"`
+	CommandEventIDs      []string               `json:"command_event_ids,omitempty"`
+	SourceEventIDs       []string               `json:"source_event_ids,omitempty"`
+	RequestKey           string                 `json:"request_key,omitempty"`
+	RequestID            json.RawMessage        `json:"request_id,omitempty"`
+	Fingerprint          string                 `json:"fingerprint"`
+	Wrapped              bool                   `json:"wrapped,omitempty"`
+	Source               gonostr.Event          `json:"source"`
+	Command              gonostr.Event          `json:"command"`
+	Response             *gonostr.Event         `json:"response,omitempty"`
+	ResponseJSON         string                 `json:"response_json,omitempty"`
+	MutationBundle       *MutationBundle        `json:"mutation_bundle,omitempty"`
+	BundleFingerprint    string                 `json:"bundle_fingerprint,omitempty"`
+	BundleProgress       BundleProgress         `json:"bundle_progress,omitempty"`
+	MutationReceipt      *MutationReceipt       `json:"mutation_receipt,omitempty"`
+	MutationBundles      []*MutationBundle      `json:"mutation_bundles,omitempty"`
+	BundleFingerprints   []string               `json:"bundle_fingerprints,omitempty"`
+	BundleProgresses     []BundleProgress       `json:"bundle_progresses,omitempty"`
+	MutationReceipts     []*MutationReceipt     `json:"mutation_receipts,omitempty"`
+	BundleReleasedFlags  []bool                 `json:"bundle_released_flags,omitempty"`
+	ActiveBundleIndex    int                    `json:"active_bundle_index,omitempty"`
+	GroupComplete        bool                   `json:"group_complete,omitempty"`
+	GroupCleanupComplete bool                   `json:"group_cleanup_complete,omitempty"`
+	WorkflowError        *MutationWorkflowError `json:"workflow_error,omitempty"`
+	BundleReleased       bool                   `json:"bundle_released,omitempty"`
+	PreparedAt           time.Time              `json:"prepared_at,omitempty"`
+	Phase                CommandPhase           `json:"phase"`
+	ReceivedAt           time.Time              `json:"received_at"`
+	UpdatedAt            time.Time              `json:"updated_at"`
+	CompletedAt          time.Time              `json:"completed_at,omitempty"`
 }
 
 type commandJournalDisk struct {
@@ -311,32 +319,54 @@ func (j *CommandJournal) LatestDependencyBundle(repository, excludeEventID strin
 		return nil, err
 	}
 	var selected *CommandRecord
+	var selectedBundle *MutationBundle
 	for _, record := range disk.Commands {
-		if record == nil || record.EventID == excludeEventID || record.MutationBundle == nil ||
-			record.MutationBundle.Repository != repository || record.MutationBundle.DependencyValidation == nil ||
-			record.MutationBundle.DependencyValidation.Delta.Empty() {
+		if record == nil || record.EventID == excludeEventID {
 			continue
 		}
-		if selected == nil || record.PreparedAt.After(selected.PreparedAt) ||
-			(record.PreparedAt.Equal(selected.PreparedAt) && record.EventID > selected.EventID) {
-			selected = record
+		ensureBundleGroup(record)
+		for _, bundle := range record.MutationBundles {
+			if bundle == nil || bundle.Repository != repository || bundle.DependencyValidation == nil || bundle.DependencyValidation.Delta.Empty() {
+				continue
+			}
+			if selected == nil || record.PreparedAt.After(selected.PreparedAt) || (record.PreparedAt.Equal(selected.PreparedAt) && record.EventID > selected.EventID) {
+				selected, selectedBundle = record, bundle
+			}
 		}
 	}
 	if selected == nil {
 		return nil, nil
 	}
-	return &DependencyBundleBarrier{EventID: selected.EventID, Phase: selected.Phase, Bundle: cloneMutationBundle(selected.MutationBundle)}, nil
+	return &DependencyBundleBarrier{EventID: selected.EventID, Phase: selected.Phase, Bundle: cloneMutationBundle(selectedBundle)}, nil
 }
 
 // SaveBundle persists the fully signed immutable plan before any publication.
 // Repeating the exact bundle is idempotent; changing it is a stable conflict.
 func (j *CommandJournal) SaveBundle(eventID string, bundle *MutationBundle, now time.Time) (*CommandRecord, error) {
-	if bundle == nil || strings.TrimSpace(bundle.BundleID) == "" {
-		return nil, fmt.Errorf("mutation bundle with ID is required")
+	return j.SaveBundleGroup(eventID, []*MutationBundle{bundle}, now)
+}
+
+// SaveBundleGroup atomically journals every immutable child before any child is
+// eligible for publication. Exact retries are idempotent; order is significant.
+func (j *CommandJournal) SaveBundleGroup(eventID string, bundles []*MutationBundle, now time.Time) (*CommandRecord, error) {
+	if len(bundles) == 0 {
+		return nil, fmt.Errorf("at least one mutation bundle is required")
 	}
-	fingerprint, err := mutationBundleFingerprint(bundle)
-	if err != nil {
-		return nil, err
+	fingerprints := make([]string, len(bundles))
+	seenBundleIDs := make(map[string]struct{}, len(bundles))
+	for i, bundle := range bundles {
+		if bundle == nil || strings.TrimSpace(bundle.BundleID) == "" {
+			return nil, fmt.Errorf("mutation bundle with ID is required")
+		}
+		if _, exists := seenBundleIDs[bundle.BundleID]; exists {
+			return nil, fmt.Errorf("duplicate mutation bundle ID %s", bundle.BundleID)
+		}
+		seenBundleIDs[bundle.BundleID] = struct{}{}
+		fingerprint, err := mutationBundleFingerprint(bundle)
+		if err != nil {
+			return nil, err
+		}
+		fingerprints[i] = fingerprint
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -353,18 +383,38 @@ func (j *CommandJournal) SaveBundle(eventID string, bundle *MutationBundle, now 
 	if record == nil {
 		return nil, fmt.Errorf("command %s not found", eventID)
 	}
-	if record.BundleFingerprint != "" {
-		if record.BundleFingerprint != fingerprint {
-			return nil, &BundleFingerprintConflictError{EventID: eventID, ExistingFingerprint: record.BundleFingerprint, IncomingFingerprint: fingerprint}
+	ensureBundleGroup(record)
+	if len(record.BundleFingerprints) > 0 {
+		existing, _ := json.Marshal(record.BundleFingerprints)
+		incoming, _ := json.Marshal(fingerprints)
+		if string(existing) != string(incoming) {
+			return nil, &BundleFingerprintConflictError{EventID: eventID, ExistingFingerprint: string(existing), IncomingFingerprint: string(incoming)}
 		}
 		return cloneCommandRecord(record), nil
 	}
 	if record.Phase != CommandReceived {
 		return nil, &CommandPhaseConflictError{EventID: eventID, Expected: CommandReceived, Actual: record.Phase}
 	}
-	record.MutationBundle = cloneMutationBundle(bundle)
-	record.BundleFingerprint = fingerprint
-	record.BundleProgress = initialBundleProgress(bundle)
+	record.MutationBundles = cloneMutationBundles(bundles)
+	record.BundleFingerprints = append([]string(nil), fingerprints...)
+	record.BundleProgresses = make([]BundleProgress, len(bundles))
+	record.MutationReceipts = make([]*MutationReceipt, len(bundles))
+	record.BundleReleasedFlags = make([]bool, len(bundles))
+	for i, bundle := range bundles {
+		record.BundleProgresses[i] = initialBundleProgress(bundle)
+	}
+	record.ActiveBundleIndex = 0
+	record.GroupComplete = false
+	allUnchanged := true
+	for _, bundle := range bundles {
+		if !bundle.Unchanged {
+			allUnchanged = false
+			break
+		}
+	}
+	record.GroupCleanupComplete = allUnchanged
+	record.BundleReleased = allUnchanged
+	syncActiveBundle(record)
 	record.PreparedAt = now.UTC()
 	record.UpdatedAt = now.UTC()
 	record.Phase = CommandBundlePrepared
@@ -402,7 +452,49 @@ func (j *CommandJournal) AdvanceMutation(eventID string, expectedPhase, nextPhas
 		return nil, fmt.Errorf("command %s bundle progress does not match durable bundle", eventID)
 	}
 	record.BundleProgress = cloneBundleProgress(progress)
+	if record.ActiveBundleIndex < len(record.BundleProgresses) {
+		record.BundleProgresses[record.ActiveBundleIndex] = cloneBundleProgress(progress)
+	}
 	record.Phase = nextPhase
+	if nextPhase == CommandAuxiliaryQuorum && record.ActiveBundleIndex == len(record.MutationBundles)-1 {
+		record.GroupComplete = true
+	}
+	record.UpdatedAt = now.UTC()
+	if err := j.file.Store(disk); err != nil {
+		return nil, err
+	}
+	return cloneCommandRecord(record), nil
+}
+
+// ActivateNextBundle durably advances a completed child to the next prepared
+// child. The next process invocation can therefore resume at the exact boundary.
+func (j *CommandJournal) ActivateNextBundle(eventID string, now time.Time) (*CommandRecord, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	unlock, err := j.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := j.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	record := findCommandRecord(&disk, eventID)
+	if record == nil {
+		return nil, fmt.Errorf("command %s not found", eventID)
+	}
+	ensureBundleGroup(record)
+	if record.Phase != CommandAuxiliaryQuorum {
+		return nil, &CommandPhaseConflictError{EventID: eventID, Expected: CommandAuxiliaryQuorum, Actual: record.Phase}
+	}
+	if record.ActiveBundleIndex+1 >= len(record.MutationBundles) {
+		return nil, fmt.Errorf("command %s has no next mutation bundle", eventID)
+	}
+	record.ActiveBundleIndex++
+	record.Phase = CommandBundlePrepared
+	record.WorkflowError = nil
+	syncActiveBundle(record)
 	record.UpdatedAt = now.UTC()
 	if err := j.file.Store(disk); err != nil {
 		return nil, err
@@ -447,6 +539,9 @@ func (j *CommandJournal) SaveMutationReceipt(eventID string, receipt *MutationRe
 		return cloneCommandRecord(record), nil
 	}
 	record.MutationReceipt = incoming
+	if record.ActiveBundleIndex < len(record.MutationReceipts) {
+		record.MutationReceipts[record.ActiveBundleIndex] = cloneMutationReceipt(incoming)
+	}
 	record.UpdatedAt = now.UTC()
 	if err := j.file.Store(disk); err != nil {
 		return nil, err
@@ -507,6 +602,9 @@ func (j *CommandJournal) SaveResponse(eventID string, response *gonostr.Event, r
 	expected := CommandReceived
 	if record.MutationBundle != nil {
 		expected = CommandAuxiliaryQuorum
+	}
+	if expected == CommandAuxiliaryQuorum && len(record.MutationBundles) > 1 && !record.GroupComplete {
+		return nil, fmt.Errorf("command %s linked mutation group is incomplete", eventID)
 	}
 	if record.Phase != expected {
 		if record.Phase == CommandResponsePending && record.Response != nil && record.Response.ID == response.ID && record.ResponseJSON == responseJSON {
@@ -574,12 +672,50 @@ func (j *CommandJournal) MarkBundleReleased(eventID string, now time.Time) (*Com
 	if record.Phase != CommandComplete {
 		return nil, &CommandPhaseConflictError{EventID: eventID, Expected: CommandComplete, Actual: record.Phase}
 	}
-	if record.BundleReleased {
-		return cloneCommandRecord(record), nil
+	return j.markBundleReleasedLocked(&disk, record, 0, now)
+}
+
+// MarkBundleReleasedAt records cleanup of one child receipt. Group cleanup is
+// complete only when every changed child has been released.
+func (j *CommandJournal) MarkBundleReleasedAt(eventID string, index int, now time.Time) (*CommandRecord, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	unlock, err := j.lockFile()
+	if err != nil {
+		return nil, err
 	}
-	record.BundleReleased = true
+	defer unlock()
+	disk, err := j.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	record := findCommandRecord(&disk, eventID)
+	if record == nil {
+		return nil, fmt.Errorf("command %s not found", eventID)
+	}
+	if record.Phase != CommandComplete {
+		return nil, &CommandPhaseConflictError{EventID: eventID, Expected: CommandComplete, Actual: record.Phase}
+	}
+	return j.markBundleReleasedLocked(&disk, record, index, now)
+}
+
+func (j *CommandJournal) markBundleReleasedLocked(disk *commandJournalDisk, record *CommandRecord, index int, now time.Time) (*CommandRecord, error) {
+	ensureBundleGroup(record)
+	if index < 0 || index >= len(record.BundleReleasedFlags) {
+		return nil, fmt.Errorf("bundle index %d out of range", index)
+	}
+	record.BundleReleasedFlags[index] = true
+	complete := true
+	for i, bundle := range record.MutationBundles {
+		if bundle != nil && !bundle.Unchanged && !record.BundleReleasedFlags[i] {
+			complete = false
+			break
+		}
+	}
+	record.BundleReleased = complete
+	record.GroupCleanupComplete = complete
 	record.UpdatedAt = now.UTC()
-	if err := j.file.Store(disk); err != nil {
+	if err := j.file.Store(*disk); err != nil {
 		return nil, err
 	}
 	return cloneCommandRecord(record), nil
@@ -599,7 +735,16 @@ func (j *CommandJournal) Pending() ([]*CommandRecord, error) {
 	}
 	out := make([]*CommandRecord, 0)
 	for _, record := range disk.Commands {
-		needsBundleCleanup := record.Phase == CommandComplete && record.MutationBundle != nil && !record.MutationBundle.Unchanged && !record.BundleReleased
+		ensureBundleGroup(record)
+		needsBundleCleanup := false
+		if record.Phase == CommandComplete {
+			for i, bundle := range record.MutationBundles {
+				if bundle != nil && !bundle.Unchanged && (i >= len(record.BundleReleasedFlags) || !record.BundleReleasedFlags[i]) {
+					needsBundleCleanup = true
+					break
+				}
+			}
+		}
 		if record.Phase != CommandComplete || needsBundleCleanup {
 			out = append(out, cloneCommandRecord(record))
 		}
@@ -712,6 +857,12 @@ func (j *CommandJournal) loadLocked() (commandJournalDisk, error) {
 			if record.Phase != CommandComplete {
 				return commandJournalDisk{}, fmt.Errorf("%w: command %s is at phase %s", ErrLegacyInFlightJournal, record.EventID, record.Phase)
 			}
+		}
+		disk.Version = 2
+	}
+	if disk.Version == 2 {
+		for _, record := range disk.Commands {
+			ensureBundleGroup(record)
 		}
 		disk.Version = commandJournalVersion
 	}
@@ -842,6 +993,31 @@ func commandIdentity(command *gonostr.Event) (json.RawMessage, string, string, e
 	return requestID, requestKey, hex.EncodeToString(sum[:]), nil
 }
 
+func ensureBundleGroup(record *CommandRecord) {
+	if record == nil || len(record.MutationBundles) > 0 || record.MutationBundle == nil {
+		return
+	}
+	record.MutationBundles = []*MutationBundle{cloneMutationBundle(record.MutationBundle)}
+	record.BundleFingerprints = []string{record.BundleFingerprint}
+	record.BundleProgresses = []BundleProgress{cloneBundleProgress(record.BundleProgress)}
+	record.MutationReceipts = []*MutationReceipt{cloneMutationReceipt(record.MutationReceipt)}
+	record.BundleReleasedFlags = []bool{record.BundleReleased}
+	record.ActiveBundleIndex = 0
+	record.GroupComplete = record.Phase == CommandAuxiliaryQuorum || record.Phase == CommandResponsePending || record.Phase == CommandComplete
+	record.GroupCleanupComplete = record.BundleReleased
+}
+
+func syncActiveBundle(record *CommandRecord) {
+	if record == nil || record.ActiveBundleIndex < 0 || record.ActiveBundleIndex >= len(record.MutationBundles) {
+		return
+	}
+	i := record.ActiveBundleIndex
+	record.MutationBundle = cloneMutationBundle(record.MutationBundles[i])
+	record.BundleFingerprint = record.BundleFingerprints[i]
+	record.BundleProgress = cloneBundleProgress(record.BundleProgresses[i])
+	record.MutationReceipt = cloneMutationReceipt(record.MutationReceipts[i])
+}
+
 func cloneCommandRecord(record *CommandRecord) *CommandRecord {
 	if record == nil {
 		return nil
@@ -859,6 +1035,17 @@ func cloneCommandRecord(record *CommandRecord) *CommandRecord {
 	out.MutationBundle = cloneMutationBundle(record.MutationBundle)
 	out.BundleProgress = cloneBundleProgress(record.BundleProgress)
 	out.MutationReceipt = cloneMutationReceipt(record.MutationReceipt)
+	out.MutationBundles = cloneMutationBundles(record.MutationBundles)
+	out.BundleFingerprints = append([]string(nil), record.BundleFingerprints...)
+	out.BundleProgresses = make([]BundleProgress, len(record.BundleProgresses))
+	for i := range record.BundleProgresses {
+		out.BundleProgresses[i] = cloneBundleProgress(record.BundleProgresses[i])
+	}
+	out.MutationReceipts = make([]*MutationReceipt, len(record.MutationReceipts))
+	for i := range record.MutationReceipts {
+		out.MutationReceipts[i] = cloneMutationReceipt(record.MutationReceipts[i])
+	}
+	out.BundleReleasedFlags = append([]bool(nil), record.BundleReleasedFlags...)
 	if record.WorkflowError != nil {
 		workflowError := *record.WorkflowError
 		out.WorkflowError = &workflowError

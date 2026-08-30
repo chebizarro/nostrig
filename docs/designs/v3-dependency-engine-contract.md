@@ -18,6 +18,7 @@ The closed Phase 1 relation vocabulary is:
 - `requires`: the source task requires the target gate or capability.
 - `tracks`: an informational relation that does not block readiness.
 - `parent`: a fan-out relationship evaluated according to its gate mode.
+- `supersedes`: a non-blocking lifecycle relation from a replacement task to the task it replaces; its semantic edge identity is stable across command retries.
 
 Targets are either local task IDs or explicit external capability targets. External targets use the `external:` namespace and remain opaque stable identifiers to the dependency engine. Gate modes are `all` and `any`; a relation for which fan-out has no meaning must use its policy-defined default.
 
@@ -48,6 +49,7 @@ A task is excluded when any enabled rule is unsatisfied, including:
 - workflow state is not actionable;
 - required assignee or active claim is absent;
 - a defer time is after the evaluation time;
+- the task is pinned or hooked (operator-held states are not ready);
 - a blocking local dependency is unresolved or not complete;
 - a required external capability is unsatisfied or unresolved;
 - an `all` fan-out has any unsatisfied child;
@@ -78,7 +80,7 @@ The task create/update CLI accepts repeatable `--add-edge` JSON objects and stab
 
 ## V2 compatibility
 
-V2 projections include only relations and local targets that V2 can represent without changing their meaning. V3-only relation types, external capability targets, gate modes, metadata, and edge identifiers are omitted from the V2 dependency list.
+V2 projections include only relations and local targets that V2 can represent without changing their meaning. V3-only relation types (including `supersedes`), external capability targets, gate modes, metadata, and edge identifiers are omitted from the V2 dependency list.
 
 Adding, changing, or removing only V3-exclusive dependency information must not change the V2 compatibility projection or its projection revision. Existing V2 clients therefore continue to decode the same task shape and do not observe misleading synthetic dependencies.
 

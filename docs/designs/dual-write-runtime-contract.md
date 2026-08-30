@@ -57,6 +57,26 @@ released and `bundle_released` is recorded. A crash between those writes leaves
 the completed command in startup recovery until cleanup succeeds. Release and the
 cleanup marker are idempotent.
 
+## Additive linked-task groups (Phase 1)
+
+A command may now contain an ordered group of immutable task bundles. The
+journal stores every child bundle, fingerprint, progress record, receipt, active
+child index, group-completion marker, and per-child cleanup marker before the
+first publication. The original singular bundle fields remain compatibility
+mirrors of the active child; existing singleton records migrate without changing
+their phase.
+
+`task/supersede` is the first grouped mutation. Child 0 publishes and
+materializes the replacement task's stable `supersedes` edge to the old task.
+Only after all of child 0's stages reach quorum may child 1 set
+`old.superseded_by`, transition it to superseded/canceled, and publish the V2
+closed projection. A reconciliation stop in either child forbids the response;
+there is no compensating removal of an already-quorate edge. Completion and
+outbox cleanup are tracked for every child. The existing ACK fields describe the
+old task, while additive `linked_tasks` proofs describe both tasks. The
+replacement's V2 document and revision do not change because `supersedes` is
+V3-only.
+
 ## Operator inspection and repair
 
 All state files must be inspected from the same stopped instance or under the

@@ -21,6 +21,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type RepositoryAnnouncementResolver func(context.Context, *nip34.Client, []string, string) (*nip34.RepoAnnouncement, error)
@@ -188,7 +189,14 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 	lock := relayMutationLock(strings.ToLower(strings.TrimSpace(l.CanonicalAuthor)) + "|task|" + id)
 	lock.Lock()
 	defer lock.Unlock()
+	return l.prepareTaskMutationLocked(ctx, request, mutate)
+}
 
+// prepareTaskMutationLocked derives one immutable plan while the caller holds
+// the task's relay mutation lock. Linked mutations hold both task locks before
+// entering this helper so neither validated base can change during planning.
+func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request TaskMutationRequest, mutate TaskMutation) (*MutationBundle, error) {
+	id := strings.TrimPrefix(strings.TrimSpace(request.TaskID), "task:")
 	current, err := l.getTaskRecord(ctx, id)
 	if err != nil {
 		return nil, err
@@ -269,6 +277,7 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 			at = time.Unix(checkpointTime.Unix()+1, 0).UTC()
 		}
 	}
+	alignRichLifecycleV2Projection(desired, decision.ProtocolDelta, at)
 	legacyDelta, err := legacyDependencyDelta(request.CommandID, id, currentV3.Dependencies, desired.Dependencies)
 	if err != nil {
 		return nil, err
@@ -362,6 +371,19 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 		}
 	}
 	return cloneMutationBundle(bundle), nil
+}
+
+func alignRichLifecycleV2Projection(issue *beadspb.Issue, delta *TaskProtocolDelta, at time.Time) {
+	if issue == nil || delta == nil || delta.Lifecycle == nil {
+		return
+	}
+	lifecycle := delta.Lifecycle
+	switch lifecycle.Action {
+	case materializer.LifecycleActionSupersede, materializer.LifecycleActionDuplicateMerge:
+		issue.Status = beadspb.Status_STATUS_CLOSED
+		issue.ClosedAt = timestamppb.New(at)
+		issue.CloseReason = lifecycle.Reason
+	}
 }
 
 // PrepareQueueMutation returns one signed auxiliary-only plan. Queue state has
