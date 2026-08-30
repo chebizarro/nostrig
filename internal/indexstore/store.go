@@ -56,6 +56,9 @@ type WriteTx interface {
 	// authorization, cursor, coverage, and gap evidence must be retained.
 	ResetGeneration(context.Context, string, string) error
 	MarkGenerationFailed(context.Context, string, string, string) error
+	// FinalizeGeneration records the final deterministic input/comparison evidence
+	// while the generation is still staging.
+	FinalizeGeneration(context.Context, GenerationRecord) error
 	// ActivateGeneration atomically swaps a repository's active generation and
 	// fails if expectedActive no longer matches.
 	ActivateGeneration(context.Context, string, string, string) error

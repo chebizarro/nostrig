@@ -1,0 +1,426 @@
+package indexer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	gonostr "fiatjaf.com/nostr"
+
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/materializer"
+	"github.com/chebizarro/nostrig/internal/protocol"
+)
+
+type rebuildCorpus struct {
+	inputs     []indexstore.ReplayInput
+	candidates map[indexstore.TaskKey][]indexstore.CheckpointCandidate
+	keys       []indexstore.TaskKey
+	watermark  uint64
+	digest     string
+}
+
+// RebuildRepository builds disposable projections in a staging generation and
+// atomically activates them only after tail catch-up and deterministic checks.
+// A cancellation or process exit before activation leaves the prior generation
+// active and the partial staging generation inspectable.
+func (i *Indexer) RebuildRepository(ctx context.Context, repository string, options RebuildOptions) (RebuildResult, error) {
+	if i == nil || i.store == nil {
+		return RebuildResult{}, fmt.Errorf("indexer is not initialized")
+	}
+	if repository == "" {
+		return RebuildResult{}, fmt.Errorf("repository is required")
+	}
+	if options.Mode == "" {
+		options.Mode = indexstore.RebuildAuto
+	}
+	if !validRebuildMode(options.Mode) {
+		return RebuildResult{}, fmt.Errorf("unsupported rebuild mode %q", options.Mode)
+	}
+	result := RebuildResult{Repository: repository, Mode: options.Mode}
+	var scanErr error
+	for _, stream := range options.Streams {
+		if stream.Repository == "" {
+			stream.Repository = repository
+		}
+		if stream.Repository != repository {
+			return result, fmt.Errorf("rebuild stream repository %s does not match %s", stream.Repository, repository)
+		}
+		scan, err := i.BackfillStream(ctx, stream)
+		result.Scans = append(result.Scans, scan)
+		scanErr = errors.Join(scanErr, err)
+	}
+	oldActive, err := i.ensureActiveGeneration(ctx, repository)
+	if err != nil {
+		return result, errors.Join(scanErr, err)
+	}
+	result.PreviousGeneration = oldActive
+	corpus, err := i.loadRebuildCorpus(ctx, repository)
+	if err != nil {
+		return result, errors.Join(scanErr, err)
+	}
+	result.InputWatermark, result.InputSetDigest = corpus.watermark, corpus.digest
+	generation := fmt.Sprintf("rebuild-%s-%d", corpus.digest[:12], time.Now().UTC().UnixNano())
+	result.Generation = generation
+	started := time.Now().UTC()
+	generationRecord := indexstore.GenerationRecord{
+		Repository: repository, GenerationID: generation, Status: indexstore.GenerationStaging,
+		Mode: options.Mode, InputSetDigest: corpus.digest, StartedAt: started,
+	}
+	if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error { return tx.CreateGeneration(ctx, generationRecord) }); err != nil {
+		return result, errors.Join(scanErr, err)
+	}
+	if err := i.buildGeneration(ctx, generation, options.Mode, corpus); err != nil {
+		i.failGeneration(ctx, repository, generation, err)
+		return result, errors.Join(scanErr, err)
+	}
+	if options.BeforeActivation != nil {
+		if err := options.BeforeActivation(ctx, generation); err != nil {
+			// Deliberately retain staging state: this models cancellation or a kill
+			// between partial construction and the activation transaction.
+			return result, errors.Join(scanErr, err)
+		}
+	}
+
+	gate := i.repositoryGate(repository)
+	gate.Lock()
+	defer gate.Unlock()
+	finalCorpus, err := i.loadRebuildCorpus(ctx, repository)
+	if err != nil {
+		i.failGeneration(ctx, repository, generation, err)
+		return result, errors.Join(scanErr, err)
+	}
+	if finalCorpus.digest != corpus.digest {
+		if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error { return tx.ResetGeneration(ctx, repository, generation) }); err != nil {
+			i.failGeneration(ctx, repository, generation, err)
+			return result, errors.Join(scanErr, err)
+		}
+		if err := i.buildGeneration(ctx, generation, options.Mode, finalCorpus); err != nil {
+			i.failGeneration(ctx, repository, generation, err)
+			return result, errors.Join(scanErr, err)
+		}
+	}
+	result.InputWatermark, result.InputSetDigest = finalCorpus.watermark, finalCorpus.digest
+	comparisons, activeInputDigest, err := i.compareGenerations(ctx, repository, oldActive, generation, finalCorpus.keys)
+	if err != nil {
+		i.failGeneration(ctx, repository, generation, err)
+		return result, errors.Join(scanErr, err)
+	}
+	result.Comparisons = comparisons
+	if activeInputDigest == finalCorpus.digest {
+		for _, comparison := range comparisons {
+			if !comparison.Equivalent {
+				err := fmt.Errorf("%w: identical input set produced different projection for %s", indexstore.ErrIntegrityViolation, comparison.Task.TaskID)
+				i.failGeneration(ctx, repository, generation, err)
+				return result, errors.Join(scanErr, err)
+			}
+		}
+	}
+	comparisonJSON, err := json.Marshal(comparisons)
+	if err != nil {
+		return result, errors.Join(scanErr, err)
+	}
+	comparisonJSON, err = indexstore.CanonicalJSON(comparisonJSON)
+	if err != nil {
+		return result, errors.Join(scanErr, err)
+	}
+	completed := time.Now().UTC()
+	generationRecord.InputSetDigest = finalCorpus.digest
+	generationRecord.ComparisonJSON = comparisonJSON
+	generationRecord.CompletedAt = &completed
+	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		if err := tx.FinalizeGeneration(ctx, generationRecord); err != nil {
+			return err
+		}
+		return tx.ActivateGeneration(ctx, repository, generation, oldActive)
+	})
+	if err != nil {
+		i.failGeneration(ctx, repository, generation, err)
+		return result, errors.Join(scanErr, err)
+	}
+	result.Activated = true
+	i.syncSeedGaps(ctx, generation, finalCorpus.keys)
+	return result, scanErr
+}
+
+func validRebuildMode(mode indexstore.RebuildMode) bool {
+	switch mode {
+	case indexstore.RebuildFullHistory, indexstore.RebuildExactCheckpointBasis, indexstore.RebuildCheckpointOnly, indexstore.RebuildAuto:
+		return true
+	default:
+		return false
+	}
+}
+
+func (i *Indexer) loadRebuildCorpus(ctx context.Context, repository string) (rebuildCorpus, error) {
+	corpus := rebuildCorpus{candidates: make(map[indexstore.TaskKey][]indexstore.CheckpointCandidate)}
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		var err error
+		corpus.inputs, err = tx.ListReplayInputs(ctx, indexstore.ReplayQuery{Repository: repository})
+		if err != nil {
+			return err
+		}
+		keySet := make(map[indexstore.TaskKey]struct{})
+		for _, input := range corpus.inputs {
+			if input.Event.TaskID == "" {
+				continue
+			}
+			key := indexstore.TaskKey{Repository: repository, TaskID: input.Event.TaskID}
+			keySet[key] = struct{}{}
+			if input.Event.InputSequence > corpus.watermark {
+				corpus.watermark = input.Event.InputSequence
+			}
+		}
+		for key := range keySet {
+			candidates, err := tx.ListCheckpointCandidates(ctx, key)
+			if err != nil {
+				return err
+			}
+			corpus.candidates[key] = candidates
+			corpus.keys = append(corpus.keys, key)
+		}
+		return nil
+	})
+	if err != nil {
+		return rebuildCorpus{}, err
+	}
+	sort.Slice(corpus.keys, func(left, right int) bool { return corpus.keys[left].TaskID < corpus.keys[right].TaskID })
+	corpus.digest = rebuildInputDigest(corpus, i.options.Materializer)
+	return corpus, nil
+}
+
+func rebuildInputDigest(corpus rebuildCorpus, config materializer.Config) string {
+	tokens := []string{"protocol=" + config.ProtocolVersion, "materializer=" + config.MaterializerVersion}
+	for _, input := range corpus.inputs {
+		tokens = append(tokens, fmt.Sprintf("event=%s:%s:%s:%s", input.Event.EventID, input.Event.RawDigest, input.Authorization.Resolution, input.Authorization.DecisionDigest))
+	}
+	for _, key := range corpus.keys {
+		winner := selectCheckpointCandidate(corpus.candidates[key])
+		if winner == "" {
+			continue
+		}
+		candidate := checkpointCandidateByID(corpus.candidates[key], winner)
+		tokens = append(tokens, fmt.Sprintf("seed=%s:%s:%s:%s", winner, candidate.SeedQuality, candidate.CheckpointDigest, candidate.ReplayBasisDigest))
+	}
+	sort.Strings(tokens)
+	raw, _ := json.Marshal(tokens)
+	return indexstore.DigestBytes(raw)
+}
+
+func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode indexstore.RebuildMode, corpus rebuildCorpus) error {
+	operations := make(map[indexstore.TaskKey][]indexstore.ReplayInput)
+	for _, input := range corpus.inputs {
+		if input.Event.Kind != protocol.KindOperation || input.Authorization.Resolution != indexstore.AuthorizationAllowed || input.Authorization.Decision.Outcome != materializer.AuthorizationAllow {
+			continue
+		}
+		key := indexstore.TaskKey{Repository: input.Event.Repository, TaskID: input.Event.TaskID}
+		operations[key] = append(operations[key], input)
+	}
+	for _, key := range corpus.keys {
+		record, available, dispositions, err := i.rebuildTask(key, generation, mode, operations[key], corpus.candidates[key])
+		if err != nil {
+			return err
+		}
+		if !available {
+			continue
+		}
+		err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			if _, err := tx.ReplaceTaskProjection(ctx, record, 0); err != nil {
+				return err
+			}
+			for eventID, disposition := range dispositions {
+				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{
+					Repository: key.Repository, GenerationID: generation, EventID: eventID,
+					Task: key, Disposition: disposition.Disposition, Reason: disposition.Reason, AppliedAt: time.Now().UTC(),
+				}); err != nil {
+					return err
+				}
+			}
+			winner := selectCheckpointCandidate(corpus.candidates[key])
+			for _, candidate := range corpus.candidates[key] {
+				disposition, reason := indexstore.DispositionCheckpointRetained, candidate.SelectionReason
+				if candidate.EventID == winner && checkpointCandidateEligible(candidate) {
+					disposition, reason = indexstore.DispositionCheckpointSelected, ""
+				}
+				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{
+					Repository: key.Repository, GenerationID: generation, EventID: candidate.EventID,
+					Task: key, Disposition: disposition, Reason: reason, AppliedAt: time.Now().UTC(),
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type rebuildDisposition struct {
+	Disposition indexstore.EventDisposition
+	Reason      indexstore.ReasonCode
+}
+
+func (i *Indexer) rebuildTask(key indexstore.TaskKey, generation string, mode indexstore.RebuildMode, operations []indexstore.ReplayInput, candidates []indexstore.CheckpointCandidate) (indexstore.TaskRecord, bool, map[string]rebuildDisposition, error) {
+	buildFull := func() (*materializer.TaskMaterializer, map[string]rebuildDisposition, error) {
+		engine, err := materializer.NewTask(materializer.TaskCoordinate{Repository: key.Repository, TaskID: key.TaskID}, i.options.Materializer)
+		if err != nil {
+			return nil, nil, err
+		}
+		dispositions, err := applyReplayInputs(engine, operations)
+		return engine, dispositions, err
+	}
+	buildSeed := func(candidate indexstore.CheckpointCandidate, exact bool) (*materializer.TaskMaterializer, map[string]rebuildDisposition, error) {
+		var checkpoint protocol.TaskCheckpointV3
+		if err := json.Unmarshal(candidate.CheckpointJSON, &checkpoint); err != nil {
+			return nil, nil, fmt.Errorf("%w: decode checkpoint %s: %v", indexstore.ErrCorruptCanonicalJSON, candidate.EventID, err)
+		}
+		var basis *materializer.ReplayBasis
+		if exact {
+			basis = &materializer.ReplayBasis{}
+			if err := json.Unmarshal(candidate.ReplayBasisJSON, basis); err != nil {
+				return nil, nil, fmt.Errorf("%w: decode basis %s: %v", indexstore.ErrCorruptReplayBasis, candidate.EventID, err)
+			}
+		}
+		engine, err := materializer.RestoreTask(i.options.Materializer, localCheckpointEvent(checkpoint), basis, allowMutationDecision())
+		if err != nil {
+			return nil, nil, err
+		}
+		dispositions, err := applyReplayInputs(engine, operations)
+		return engine, dispositions, err
+	}
+
+	var engine *materializer.TaskMaterializer
+	var dispositions map[string]rebuildDisposition
+	var err error
+	winnerID := selectCheckpointCandidate(candidates)
+	winner := checkpointCandidateByID(candidates, winnerID)
+	switch mode {
+	case indexstore.RebuildFullHistory:
+		if len(operations) == 0 {
+			return indexstore.TaskRecord{}, false, nil, nil
+		}
+		engine, dispositions, err = buildFull()
+	case indexstore.RebuildExactCheckpointBasis:
+		if winnerID == "" || winner.SeedQuality != indexstore.SeedQualityExactBasis {
+			return indexstore.TaskRecord{}, false, nil, fmt.Errorf("task %s has no exact checkpoint basis", key.TaskID)
+		}
+		engine, dispositions, err = buildSeed(winner, true)
+	case indexstore.RebuildCheckpointOnly:
+		if winnerID == "" {
+			return indexstore.TaskRecord{}, false, nil, fmt.Errorf("task %s has no checkpoint", key.TaskID)
+		}
+		engine, dispositions, err = buildSeed(winner, false)
+	case indexstore.RebuildAuto:
+		if len(operations) != 0 {
+			full, fullDispositions, fullErr := buildFull()
+			if fullErr != nil {
+				return indexstore.TaskRecord{}, false, nil, fullErr
+			}
+			fullRecord, available, buildErr := buildTaskRecord(key, generation, full, i.options.Materializer)
+			if buildErr != nil {
+				return indexstore.TaskRecord{}, false, nil, buildErr
+			}
+			if available {
+				return fullRecord, true, fullDispositions, nil
+			}
+		}
+		if winnerID == "" {
+			return indexstore.TaskRecord{}, false, nil, nil
+		}
+		engine, dispositions, err = buildSeed(winner, winner.SeedQuality == indexstore.SeedQualityExactBasis)
+	}
+	if err != nil {
+		return indexstore.TaskRecord{}, false, nil, err
+	}
+	record, available, err := buildTaskRecord(key, generation, engine, i.options.Materializer)
+	if err != nil {
+		return indexstore.TaskRecord{}, false, nil, err
+	}
+	if !available {
+		return indexstore.TaskRecord{}, false, dispositions, fmt.Errorf("task %s projection is unavailable after %s rebuild", key.TaskID, mode)
+	}
+	return record, true, dispositions, nil
+}
+
+func applyReplayInputs(engine *materializer.TaskMaterializer, inputs []indexstore.ReplayInput) (map[string]rebuildDisposition, error) {
+	output := make(map[string]rebuildDisposition, len(inputs))
+	for _, input := range inputs {
+		var event gonostr.Event
+		if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+			return nil, fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+		}
+		result := engine.Apply(&event, input.Authorization.Decision)
+		_, disposition, reason := mapApplyResult(result)
+		output[input.Event.EventID] = rebuildDisposition{Disposition: disposition, Reason: reason}
+		for _, cascade := range result.Cascade {
+			cascadeDisposition := indexstore.DispositionApplied
+			cascadeReason := indexstore.ReasonCode("")
+			if cascade.Status == materializer.StatusRejected {
+				cascadeDisposition, cascadeReason = indexstore.DispositionRejectedMaterializer, indexstore.ReasonMaterializerRejected
+			}
+			output[cascade.EventID] = rebuildDisposition{Disposition: cascadeDisposition, Reason: cascadeReason}
+		}
+	}
+	return output, nil
+}
+
+func (i *Indexer) compareGenerations(ctx context.Context, repository, active, staging string, keys []indexstore.TaskKey) ([]TaskRebuildComparison, string, error) {
+	comparisons := make([]TaskRebuildComparison, 0, len(keys))
+	var activeDigest string
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		activeRecord, found, err := tx.Generation(ctx, repository, active)
+		if err != nil {
+			return err
+		}
+		if found {
+			activeDigest = activeRecord.InputSetDigest
+		}
+		for _, key := range keys {
+			left, leftFound, err := tx.Task(ctx, key, active)
+			if err != nil {
+				return err
+			}
+			right, rightFound, err := tx.Task(ctx, key, staging)
+			if err != nil {
+				return err
+			}
+			comparisons = append(comparisons, compareTaskProjection(key, left, leftFound, right, rightFound))
+		}
+		return nil
+	})
+	return comparisons, activeDigest, err
+}
+
+func (i *Indexer) failGeneration(ctx context.Context, repository, generation string, cause error) {
+	_ = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		return tx.MarkGenerationFailed(ctx, repository, generation, cause.Error())
+	})
+}
+
+func (i *Indexer) syncSeedGaps(ctx context.Context, generation string, keys []indexstore.TaskKey) {
+	for _, key := range keys {
+		var task indexstore.TaskRecord
+		var found bool
+		_ = i.store.View(ctx, func(tx indexstore.ReadTx) error {
+			var err error
+			task, found, err = tx.Task(ctx, key, generation)
+			return err
+		})
+		if !found {
+			continue
+		}
+		if task.MissingSeedProvenance {
+			_ = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+				return tx.OpenGap(ctx, taskGap(key, "checkpoint-seed", SourceEnvelope{}, indexstore.ReasonMissingSeedProvenance, "checkpoint-only rebuild has no exact replay basis"))
+			})
+		} else {
+			_ = i.closeGap(ctx, taskGapID(key, "checkpoint-seed"))
+		}
+	}
+}

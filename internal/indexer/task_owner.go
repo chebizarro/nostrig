@@ -25,13 +25,24 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 		return i.persistNonMaterialized(ctx, source, record, decision, attempt, false)
 	}
 	key := indexstore.TaskKey{Repository: operation.Repository, TaskID: operation.TaskID}
-	generation, err := i.ensureActiveGeneration(ctx, key.Repository)
-	if err != nil {
+	if _, err := i.ensureActiveGeneration(ctx, key.Repository); err != nil {
 		return IngestResult{}, err
 	}
 	gate := i.repositoryGate(key.Repository)
 	gate.RLock()
 	defer gate.RUnlock()
+	var generation string
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		var found bool
+		var err error
+		generation, found, err = tx.ActiveGeneration(ctx, key.Repository)
+		if err == nil && !found {
+			return fmt.Errorf("active generation disappeared for %s", key.Repository)
+		}
+		return err
+	}); err != nil {
+		return IngestResult{}, err
+	}
 	owner := i.taskOwner(key)
 	owner.mu.Lock()
 	defer owner.mu.Unlock()

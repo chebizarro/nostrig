@@ -419,6 +419,33 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("generation-finalize", func(t *testing.T) {
+		store := fresh(t, factory)
+		ctx := context.Background()
+		record := generation("repo", "finalized-generation")
+		completed := fixedTime.Add(time.Hour)
+		if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+			if err := tx.CreateGeneration(ctx, record); err != nil {
+				return err
+			}
+			record.InputSetDigest = digest("final-inputs")
+			record.ComparisonJSON = json.RawMessage(`[{"equivalent":true}]`)
+			record.CompletedAt = &completed
+			return tx.FinalizeGeneration(ctx, record)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			got, found, err := tx.Generation(ctx, record.Repository, record.GenerationID)
+			if err != nil || !found || got.Status != indexstore.GenerationStaging || got.InputSetDigest != record.InputSetDigest || got.CompletedAt == nil {
+				return fmt.Errorf("finalized generation: found=%v got=%#v err=%w", found, got, err)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("generation-failure", func(t *testing.T) {
 		store := fresh(t, factory)
 		ctx := context.Background()

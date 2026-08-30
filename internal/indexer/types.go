@@ -1,8 +1,7 @@
-// Package indexer defines verified relay-ingestion orchestration around the
-// frozen protocol and materializer packages.
 package indexer
 
 import (
+	"context"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
@@ -55,4 +54,24 @@ type Options struct {
 	SubscriptionBufferSize int                 `json:"subscription_buffer_size"`
 	MaxBackfillEvents      int                 `json:"max_backfill_events"`
 	Materializer           materializer.Config `json:"materializer"`
+}
+
+// RebuildOptions controls one caller-owned crash-safe repository rebuild.
+type RebuildOptions struct {
+	Mode             indexstore.RebuildMode              `json:"mode"`
+	Streams          []RepositoryStream                  `json:"streams,omitempty"`
+	BeforeActivation func(context.Context, string) error `json:"-"`
+}
+
+// RebuildResult identifies the immutable staging evidence and atomic activation.
+type RebuildResult struct {
+	Repository         string                  `json:"repository"`
+	PreviousGeneration string                  `json:"previous_generation"`
+	Generation         string                  `json:"generation"`
+	Mode               indexstore.RebuildMode  `json:"mode"`
+	InputWatermark     uint64                  `json:"input_watermark"`
+	InputSetDigest     string                  `json:"input_set_digest"`
+	Comparisons        []TaskRebuildComparison `json:"comparisons"`
+	Scans              []ScanResult            `json:"scans,omitempty"`
+	Activated          bool                    `json:"activated"`
 }

@@ -525,6 +525,22 @@ func (w *writeTx) MarkGenerationFailed(ctx context.Context, repository, generati
 	return updateGeneration(ctx, w.q, record)
 }
 
+func (w *writeTx) FinalizeGeneration(ctx context.Context, record indexstore.GenerationRecord) error {
+	current, found, err := generationRecord(ctx, w.q, record.Repository, record.GenerationID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return sql.ErrNoRows
+	}
+	if current.Status != indexstore.GenerationStaging {
+		return fmt.Errorf("%w: generation %s/%s is not staging", indexstore.ErrGenerationChanged, record.Repository, record.GenerationID)
+	}
+	record.Status = indexstore.GenerationStaging
+	record.StartedAt = current.StartedAt
+	return updateGeneration(ctx, w.q, record)
+}
+
 func (w *writeTx) ActivateGeneration(ctx context.Context, repository, newGeneration, expectedActive string) error {
 	var current string
 	err := w.q.QueryRowContext(ctx, `SELECT generation_id FROM active_generations WHERE repository=?`, repository).Scan(&current)

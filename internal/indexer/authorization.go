@@ -49,11 +49,6 @@ func authorizationEvidence(record indexstore.ValidEventRecord, attempt uint64, r
 	}, nil
 }
 
-func (i *Indexer) processCheckpoint(ctx context.Context, source SourceEnvelope, record indexstore.ValidEventRecord, checkpoint protocol.TaskCheckpointV3, attempt uint64) (IngestResult, error) {
-	decision := i.decideCheckpoint(ctx, authorizationEvent(record, source), checkpoint)
-	return i.persistNonMaterialized(ctx, source, record, decision, attempt, true)
-}
-
 func (i *Indexer) persistNonMaterialized(ctx context.Context, source SourceEnvelope, record indexstore.ValidEventRecord, decision AuthorizationResult, attempt uint64, checkpoint bool) (IngestResult, error) {
 	generation, err := i.ensureActiveGeneration(ctx, record.Repository)
 	if err != nil {
