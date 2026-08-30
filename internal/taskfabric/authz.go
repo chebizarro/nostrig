@@ -211,8 +211,16 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 	if !supportedMethod(method) {
 		return deny("method_denied")
 	}
-	if len(policy.Methods) > 0 && !contains(cleanStrings(policy.Methods), method) {
-		return deny("method_denied")
+	if len(policy.Methods) > 0 {
+		allowedMethods := cleanStrings(policy.Methods)
+		descriptor, _ := methodDescriptor(method)
+		methodAllowed := contains(allowedMethods, method) || contains(allowedMethods, descriptor.Name)
+		for _, alias := range descriptor.Aliases {
+			methodAllowed = methodAllowed || contains(allowedMethods, alias)
+		}
+		if !methodAllowed {
+			return deny("method_denied")
+		}
 	}
 
 	repo, issue, err := h.resolveAuthorizationRepo(ctx, method, p)

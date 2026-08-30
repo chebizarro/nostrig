@@ -724,21 +724,26 @@ type serveErrorReporter func(stage string, err error, event *gonostr.Event)
 type serveVerifier func(event *gonostr.Event) bool
 
 type ServeOptions struct {
-	Relays                  []string
-	RepoAddrs               []string
-	Signer                  nip34.Signer
-	PubKey                  string
-	SyncNIP34Status         bool
-	QualityProject          string
-	QualityAuthors          []string
-	ObservabilityAddr       string
-	OutboxCriticalThreshold int
-	Authorization           AuthorizationConfig
-	Audit                   AuthzAuditSink
-	Publication             nip34.ReliablePublisherOptions
-	CommandJournalPath      string
-	CommandRetention        time.Duration
-	DualWrite               DualWriteConfig
+	Relays                   []string
+	RepoAddrs                []string
+	Signer                   nip34.Signer
+	PubKey                   string
+	SyncNIP34Status          bool
+	QualityProject           string
+	QualityAuthors           []string
+	ObservabilityAddr        string
+	OutboxCriticalThreshold  int
+	Authorization            AuthorizationConfig
+	Audit                    AuthzAuditSink
+	Publication              nip34.ReliablePublisherOptions
+	CommandJournalPath       string
+	CommandRetention         time.Duration
+	DualWrite                DualWriteConfig
+	RepositoryPolicyResolver coordination.RepositoryPolicyResolver
+	PolicyRelays             []string
+	PolicyCacheDuration      time.Duration
+	CoordinationClock        func() time.Time
+	ClaimCoordinator         ClaimCoordinatorService
 
 	subscribe         serveSubscriber
 	backfill          serveBackfill
@@ -892,6 +897,39 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		quality = opts.quality
 	}
 	handler := &Handler{Ledger: ledger, Quality: quality, RepoAddrs: repoAddrs, Recipient: pubkey, ACL: opts.Authorization.Callers, ClosePolicy: opts.Authorization.ClosePolicy, Audit: audit, DualWrite: &opts.DualWrite}
+	coordinator := opts.ClaimCoordinator
+	if coordinator == nil && opts.DualWrite.Enabled {
+		claimLedger, ok := ledger.(ClaimPreparingLedger)
+		if !ok {
+			return fmt.Errorf("dual-write ledger does not support coordinated claim preparation")
+		}
+		resolver := opts.RepositoryPolicyResolver
+		if resolver == nil {
+			policyRelays := cleanStrings(opts.PolicyRelays)
+			if len(policyRelays) == 0 {
+				policyRelays = requiredRelays
+			}
+			resolver = coordination.NewPolicyLoader(coordination.PolicyLoaderOptions{
+				Relays: policyRelays, CurrentTTL: opts.PolicyCacheDuration, Now: opts.CoordinationClock,
+			})
+		}
+		for _, repository := range repoAddrs {
+			resolved, resolveErr := resolver.ResolveCurrent(ctx, repository)
+			if resolveErr != nil {
+				return fmt.Errorf("resolve coordination policy for %s: %w", repository, resolveErr)
+			}
+			if resolved.Policy.Coordination.Mode == protocol.CoordinationCoordinated && !contains(cleanStrings(resolved.Policy.Coordination.Authorities), pubkey) {
+				return fmt.Errorf("service signer is not a coordination authority for repository %s", repository)
+			}
+		}
+		coordinator = NewClaimCoordinator(ClaimCoordinatorOptions{
+			Ledger: claimLedger, Policy: resolver, Signer: opts.Signer, Config: opts.DualWrite.materializerConfig(), Clock: opts.CoordinationClock,
+			ResolveWorker: func(_ context.Context, caller string) (string, error) {
+				return handler.workerIdentity(caller), nil
+			},
+		})
+	}
+	handler.Coordinator = coordinator
 	subscribe := opts.subscribe
 	relayConnected := opts.relayConnected
 	if subscribe == nil {

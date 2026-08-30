@@ -3,8 +3,6 @@ package taskfabric
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"sync"
 	"testing"
 	"time"
 
@@ -31,85 +29,23 @@ func decodeAtomicResponse(t *testing.T, ev *gonostr.Event) atomicRPCResponse {
 	return response
 }
 
-func TestAtomicClaimHundredWayRaceAndWinnerRetry(t *testing.T) {
+func TestAtomicClaimCannotReachLegacyTaskMutationWithoutCoordinator(t *testing.T) {
 	ledger := &memoryLedger{
 		tasks:  map[string]*beadspb.Issue{"task-1": {Id: "task-1", Title: "claim me", Status: beadspb.Status_STATUS_OPEN}},
 		queues: map[string][]string{},
 	}
-	handler := testHandler(ledger)
-	start := make(chan struct{})
-	responses := make(chan atomicRPCResponse, 100)
-	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
-		i := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			<-start
-			request, err := nip34.BuildContextVMCommand("task/claim", "server", map[string]string{
-				"task_id": "task-1", "claimer": fmt.Sprintf("agent-%03d", i), "base_event_id": "",
-			}, time.Unix(1, int64(i)))
-			if err != nil {
-				responses <- atomicRPCResponse{Error: &cascontextvm.Error{Message: err.Error()}}
-				return
-			}
-			request.ID, request.PubKey = testID(byte(i+1)), testPubKey(1)
-			response, err := handler.HandleIntent(context.Background(), request, time.Unix(2, int64(i)))
-			if err != nil {
-				responses <- atomicRPCResponse{Error: &cascontextvm.Error{Message: err.Error()}}
-				return
-			}
-			var decoded atomicRPCResponse
-			if err := json.Unmarshal([]byte(response.Content), &decoded); err != nil {
-				responses <- atomicRPCResponse{Error: &cascontextvm.Error{Message: err.Error()}}
-				return
-			}
-			responses <- decoded
-		}()
-	}
-	close(start)
-	wg.Wait()
-	close(responses)
-
-	successes, conflicts := 0, 0
-	var winner, winningEventID string
-	for response := range responses {
-		switch {
-		case response.Error == nil:
-			successes++
-			winner, _ = response.Result["assignee"].(string)
-			winningEventID, _ = response.Result["event_id"].(string)
-		case response.Error.Code == conflictErrorCode:
-			conflicts++
-			var data ConflictError
-			if err := json.Unmarshal(response.Error.Data, &data); err != nil {
-				t.Fatalf("decode conflict data: %v", err)
-			}
-			if data.Assignee == "" || data.ActualEventID == "" {
-				t.Fatalf("competitor conflict omitted winner: %#v", data)
-			}
-		default:
-			t.Fatalf("unexpected claim response: %#v", response.Error)
-		}
-	}
-	if successes != 1 || conflicts != 99 {
-		t.Fatalf("successes=%d conflicts=%d; want 1/99", successes, conflicts)
-	}
-	if winner == "" || winningEventID == "" {
-		t.Fatalf("winner response missing assignee/event: winner=%q event=%q", winner, winningEventID)
-	}
-
-	retry, _ := nip34.BuildContextVMCommand("task/claim", "server", map[string]string{
-		"task_id": "task-1", "claimer": winner, "base_event_id": "",
-	}, time.Unix(4, 0))
-	retry.ID, retry.PubKey = testID(120), testPubKey(1)
-	retryEvent, err := handler.HandleIntent(context.Background(), retry, time.Unix(5, 0))
+	request, _ := nip34.BuildContextVMCommand("task/claim", "server", map[string]string{"task_id": "task-1", "base_event_id": ""}, time.Unix(1, 0))
+	request.ID, request.PubKey = testID(1), testPubKey(1)
+	response, err := testHandler(ledger).HandleIntent(context.Background(), request, time.Unix(2, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	retryResponse := decodeAtomicResponse(t, retryEvent)
-	if retryResponse.Error != nil || retryResponse.Result["event_id"] != winningEventID {
-		t.Fatalf("winner retry did not return original success: %s", retryEvent.Content)
+	decoded := decodeAtomicResponse(t, response)
+	if decoded.Error == nil || decoded.Error.Message != "claim coordinator is not configured" {
+		t.Fatalf("claim did not fail closed: %s", response.Content)
+	}
+	if issue := ledger.tasks["task-1"]; issue.Assignee != "" || issue.Status != beadspb.Status_STATUS_OPEN {
+		t.Fatalf("legacy task mutation path was reached: %#v", issue)
 	}
 }
 
@@ -158,101 +94,25 @@ func TestStaleTaskRevisionReturnsStructuredConflict(t *testing.T) {
 	}
 }
 
-func TestQueueReservationHundredWayAcrossHandlers(t *testing.T) {
+func TestQueueClaimCannotReachLegacyQueueMutationWithoutCoordinator(t *testing.T) {
 	const repo = "30617:owner:repo"
 	ledger := &memoryLedger{
-		tasks: map[string]*beadspb.Issue{},
-		queues: map[string][]string{
-			repo + "|backlog": {"task-1"},
-		},
-		queueRecords: map[string]*QueueRecord{
-			repo + "|backlog": {TaskIDs: []string{"task-1"}, EventID: "queue-base"},
-		},
+		tasks: map[string]*beadspb.Issue{}, queues: map[string][]string{repo + "|backlog": {"task-1"}},
+		queueRecords: map[string]*QueueRecord{repo + "|backlog": {TaskIDs: []string{"task-1"}, EventID: "queue-base"}},
 	}
-	handlers := make([]*Handler, 100)
-	requests := make([]*gonostr.Event, 100)
-	for i := range handlers {
-		caller := testPubKey(byte(i + 1)).Hex()
-		handlers[i] = &Handler{
-			Ledger: ledger,
-			ACL: map[string]CallerPolicy{
-				caller: {Roles: []Role{RoleWorker}, Repositories: []string{repo}, WorkerID: fmt.Sprintf("worker-%03d", i)},
-			},
-			Audit: discardAudit{},
-		}
-		request, _ := nip34.BuildContextVMCommand("queue/dequeue", "server", map[string]string{
-			"repo_addr": repo, "queue": "backlog", "base_event_id": "queue-base",
-		}, time.Unix(1, int64(i)))
-		request.ID, request.PubKey = testID(byte(i+1)), testPubKey(byte(i+1))
-		requests[i] = request
-	}
-
-	start := make(chan struct{})
-	responses := make(chan atomicRPCResponse, 100)
-	var wg sync.WaitGroup
-	for i := range handlers {
-		i := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			<-start
-			response, err := handlers[i].HandleIntent(context.Background(), requests[i], time.Unix(2, int64(i)))
-			if err != nil {
-				responses <- atomicRPCResponse{Error: &cascontextvm.Error{Message: err.Error()}}
-				return
-			}
-			var decoded atomicRPCResponse
-			if err := json.Unmarshal([]byte(response.Content), &decoded); err != nil {
-				responses <- atomicRPCResponse{Error: &cascontextvm.Error{Message: err.Error()}}
-				return
-			}
-			responses <- decoded
-		}()
-	}
-	close(start)
-	wg.Wait()
-	close(responses)
-
-	successes, conflicts := 0, 0
-	var winningWorker, winningLeaseID string
-	for response := range responses {
-		if response.Error == nil {
-			successes++
-			winningLeaseID, _ = response.Result["lease_id"].(string)
-			continue
-		}
-		if response.Error.Code != conflictErrorCode {
-			t.Fatalf("unexpected reservation error: %#v", response.Error)
-		}
-		conflicts++
-	}
-	if successes != 1 || conflicts != 99 {
-		t.Fatalf("reservation successes=%d conflicts=%d; want 1/99", successes, conflicts)
-	}
-	record := ledger.queueRecords[repo+"|backlog"]
-	active := activeQueueLeases(record, time.Unix(3, 0))
-	if len(active) != 1 || active[0].TaskID != "task-1" || active[0].LeaseID != winningLeaseID {
-		t.Fatalf("queue item was not singly reserved: %#v", active)
-	}
-	winningWorker = active[0].Worker
-
-	var winnerIndex int
-	for i := range handlers {
-		if handlers[i].ACL[testPubKey(byte(i+1)).Hex()].WorkerID == winningWorker {
-			winnerIndex = i
-			break
-		}
-	}
-	retry := requests[winnerIndex]
-	retryCopy := *retry
-	retryCopy.ID = testID(125)
-	retryEvent, err := handlers[winnerIndex].HandleIntent(context.Background(), &retryCopy, time.Unix(3, 0))
+	handler := testHandler(ledger)
+	request, _ := nip34.BuildContextVMCommand("queue/dequeue", "server", map[string]string{"repo_addr": repo, "queue": "backlog", "base_event_id": "queue-base"}, time.Unix(1, 0))
+	request.ID, request.PubKey = testID(2), testPubKey(1)
+	response, err := handler.HandleIntent(context.Background(), request, time.Unix(2, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	retryBody := decodeAtomicResponse(t, retryEvent)
-	if retryBody.Error != nil || retryBody.Result["lease_id"] != winningLeaseID {
-		t.Fatalf("winner reservation retry changed result: %s", retryEvent.Content)
+	decoded := decodeAtomicResponse(t, response)
+	if decoded.Error == nil || decoded.Error.Message != "claim coordinator is not configured" {
+		t.Fatalf("claim-next alias did not fail closed: %s", response.Content)
+	}
+	if leases := ledger.queueRecords[repo+"|backlog"].Leases; len(leases) != 0 {
+		t.Fatalf("legacy queue reservation path was reached: %#v", leases)
 	}
 }
 

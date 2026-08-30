@@ -182,10 +182,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	if h == nil || h.Ledger == nil || event == nil {
 		return nil, fmt.Errorf("handler, ledger, and intent are required")
 	}
-	preparer, ok := h.Ledger.(PreparingLedger)
-	if !ok {
-		return nil, fmt.Errorf("handler ledger does not support mutation preparation")
-	}
 	var request cascontextvm.Request
 	if err := json.Unmarshal([]byte(event.Content), &request); err != nil {
 		return nil, err
@@ -202,6 +198,42 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := json.Unmarshal(request.Params, &params); err != nil {
 			return nil, err
 		}
+	}
+	if descriptor.Handler == handleClaim || descriptor.Handler == handleTaskRelease {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if descriptor.Resource == ResourceTask {
+			if err := h.authorizeRepo(ctx, descriptor.Resource, stringParam(params, "task_id"), stringParam(params, "repo_addr")); err != nil {
+				return nil, err
+			}
+		}
+		plan, err := h.prepareClaimPlan(ctx, event, descriptor, params, caller)
+		if err != nil {
+			return nil, err
+		}
+		claimQueue := stringParam(params, "queue")
+		if descriptor.Name == "queue/claim-next" {
+			claimQueue = queueName(claimQueue)
+		}
+		result, err := h.claimResult(ctx, plan, stringParam(params, "repo_addr"), claimQueue, now.UTC())
+		if err != nil {
+			return nil, err
+		}
+		legacyJSON, err := json.Marshal(result)
+		if err != nil {
+			return nil, fmt.Errorf("encode coordinated handler result: %w", err)
+		}
+		plan.Bundle.LegacyResult = append(json.RawMessage(nil), legacyJSON...)
+		return &PreparedIntent{
+			Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(plan.Bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...),
+		}, nil
+	}
+	preparer, ok := h.Ledger.(PreparingLedger)
+	if !ok {
+		return nil, fmt.Errorf("handler ledger does not support mutation preparation")
 	}
 	repository, _, err := h.resolveAuthorizationRepo(ctx, request.Method, params)
 	if err != nil {

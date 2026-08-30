@@ -161,7 +161,7 @@ func newTaskCmd() *cobra.Command {
 	cmd.PersistentFlags().Bool("json", false, "Emit the stable machine-readable JSON schema")
 	cmd.AddCommand(
 		newTaskGetCmd(), newTaskListCmd(), newTaskReadyCmd(), newTaskCreateCmd(),
-		newTaskAssignCmd(), newTaskClaimCmd(), newTaskUpdateCmd(), newTaskBlockCmd(),
+		newTaskAssignCmd(), newTaskClaimCmd(), newTaskReleaseCmd(), newTaskUpdateCmd(), newTaskBlockCmd(),
 		newTaskCloseCmd(), newTaskWatchCmd(),
 	)
 	return cmd
@@ -411,6 +411,7 @@ func newTaskAssignCmd() *cobra.Command {
 
 func newTaskClaimCmd() *cobra.Command {
 	var taskID, claimer, baseEventID, executionAttemptID, agentSessionID, branch string
+	var leaseSeconds int
 	opts := defaultMutationOptions()
 	cmd := &cobra.Command{Use: "claim", Short: "Atomically claim an unassigned task revision", RunE: func(cmd *cobra.Command, args []string) error {
 		if err := requireTaskRevision(cmd, taskID, baseEventID); err != nil {
@@ -419,6 +420,12 @@ func newTaskClaimCmd() *cobra.Command {
 		params := map[string]any{"task_id": taskID, "base_event_id": baseEventID}
 		if strings.TrimSpace(claimer) != "" {
 			params["claimer"] = strings.TrimSpace(claimer)
+		}
+		if cmd.Flags().Changed("lease-seconds") {
+			if leaseSeconds < 1 || leaseSeconds > 3600 {
+				return exitError(exitUsage, fmt.Errorf("--lease-seconds must be between 1 and 3600"))
+			}
+			params["lease_seconds"] = leaseSeconds
 		}
 		for key, value := range map[string]string{"execution_attempt_id": executionAttemptID, "agent_session_id": agentSessionID, "branch": branch} {
 			if strings.TrimSpace(value) != "" {
@@ -433,6 +440,7 @@ func newTaskClaimCmd() *cobra.Command {
 	}}
 	addTaskRevisionFlags(cmd, &taskID, &baseEventID)
 	cmd.Flags().StringVar(&claimer, "claimer", "", "Claiming worker ID; server derives the authorized worker when omitted")
+	cmd.Flags().IntVar(&leaseSeconds, "lease-seconds", 0, "Claim lease duration in seconds; defaults to repository policy")
 	addDispatchFlags(cmd, &executionAttemptID, &agentSessionID, &branch)
 	addMutationFlags(cmd, &opts)
 	return cmd
@@ -448,6 +456,30 @@ type taskUpdateFlags struct {
 	evidenceIDs, reviewRequirements                                           []string
 	attemptCommits, attemptPullRequests, attemptEvidenceIDs                   []string
 	requestValidation, handoff                                                bool
+}
+
+func newTaskReleaseCmd() *cobra.Command {
+	var taskID, leaseID, baseEventID string
+	opts := defaultMutationOptions()
+	cmd := &cobra.Command{Use: "release", Short: "Release a coordinated task claim", RunE: func(cmd *cobra.Command, args []string) error {
+		if err := requireTaskRevision(cmd, taskID, baseEventID); err != nil {
+			return err
+		}
+		if strings.TrimSpace(leaseID) == "" {
+			return exitError(exitUsage, fmt.Errorf("--lease-id is required"))
+		}
+		event, err := buildAgentCommand("task-release", opts, map[string]any{
+			"task_id": taskID, "lease_id": strings.TrimSpace(leaseID), "base_event_id": baseEventID,
+		})
+		if err != nil {
+			return err
+		}
+		return runAgentCommand(cmd, "task.release", event, opts, nil)
+	}}
+	addTaskRevisionFlags(cmd, &taskID, &baseEventID)
+	cmd.Flags().StringVar(&leaseID, "lease-id", "", "Active coordinated lease ID (required)")
+	addMutationFlags(cmd, &opts)
+	return cmd
 }
 
 func newTaskUpdateCmd() *cobra.Command {
@@ -575,7 +607,7 @@ func newQueueClaimNextCmd() *cobra.Command {
 			return exitError(exitUsage, fmt.Errorf("--lease-seconds must be between 1 and 3600"))
 		}
 		params := map[string]any{"repo_addr": repoAddr, "queue": queue, "base_event_id": baseEventID, "lease_seconds": int(leaseSeconds)}
-		event, err := buildAgentCommand("queue-dequeue", opts, params)
+		event, err := buildAgentCommand("queue-claim-next", opts, params)
 		if err != nil {
 			return err
 		}

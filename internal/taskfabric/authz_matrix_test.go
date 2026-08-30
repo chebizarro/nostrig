@@ -6,12 +6,14 @@ func TestAuthorizationRoleMethodMatrixEveryCell(t *testing.T) {
 	methods := []string{
 		"task/create",
 		"task/claim",
+		"task/release",
 		"task/assign",
 		"task/update",
 		"task/close",
 		"task/delete",
 		"task/quality-status",
 		"queue/enqueue",
+		"queue/claim-next",
 		"queue/dequeue",
 		"queue/list",
 	}
@@ -30,8 +32,8 @@ func TestAuthorizationRoleMethodMatrixEveryCell(t *testing.T) {
 		RoleMaintainer: allowMethods(methods...),
 		RoleDispatcher: allowMethods(methods...),
 		RoleWorker: allowMethods(
-			"task/claim", "task/update", "task/close", "task/quality-status",
-			"queue/dequeue", "queue/list",
+			"task/claim", "task/release", "task/update", "task/close", "task/quality-status",
+			"queue/claim-next", "queue/dequeue", "queue/list",
 		),
 		RoleReviewer: allowMethods("task/quality-status", "task/close", "queue/list"),
 		RoleReadOnly: allowMethods("task/quality-status", "queue/list"),

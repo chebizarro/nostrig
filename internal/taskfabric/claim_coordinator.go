@@ -45,23 +45,25 @@ type ClaimCoordinatorOptions struct {
 // ClaimCommand is shared by direct claim and claim-next. Supplying Queue selects
 // claim-next; otherwise TaskID is required.
 type ClaimCommand struct {
-	Repository        string
-	Queue             string
-	TaskID            string
-	Worker            string
-	RequestedDuration time.Duration
-	CommandEventID    string
-	CallerPubKey      string
+	Repository         string
+	Queue              string
+	TaskID             string
+	Worker             string
+	RequestedDuration  time.Duration
+	CommandEventID     string
+	CallerPubKey       string
+	ProjectV2Lifecycle bool
 }
 
 type ReleaseCommand struct {
-	Repository     string
-	Queue          string
-	TaskID         string
-	Worker         string
-	LeaseID        string
-	CommandEventID string
-	CallerPubKey   string
+	Repository         string
+	Queue              string
+	TaskID             string
+	Worker             string
+	LeaseID            string
+	CommandEventID     string
+	CallerPubKey       string
+	ProjectV2Lifecycle bool
 }
 
 // ClaimPlan is the immutable B2 result consumed by the B3 handler wiring.
@@ -185,7 +187,7 @@ func (c *ClaimCoordinator) PrepareClaim(ctx context.Context, command ClaimComman
 			}
 			return ClaimMutationResult{Bundle: unchanged}, nil
 		}
-		claimBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, worker, duration, now, false, "")
+		claimBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, worker, duration, now, false, "", command.ProjectV2Lifecycle)
 		if err != nil {
 			return ClaimMutationResult{}, err
 		}
@@ -267,7 +269,7 @@ func (c *ClaimCoordinator) PrepareRelease(ctx context.Context, command ReleaseCo
 		if callerWorker != grant.Worker && !stringInSorted(resolved.Policy.Coordination.Authorities, command.CallerPubKey) {
 			return ClaimMutationResult{}, fmt.Errorf("release caller is neither lease worker nor policy coordinator")
 		}
-		releaseBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, grant.Worker, duration, now, true, command.LeaseID)
+		releaseBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, grant.Worker, duration, now, true, command.LeaseID, command.ProjectV2Lifecycle)
 		if err != nil {
 			return ClaimMutationResult{}, err
 		}
@@ -297,7 +299,7 @@ func (c *ClaimCoordinator) PrepareRelease(ctx context.Context, command ReleaseCo
 	return cloneClaimPlan(plan), nil
 }
 
-func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources ClaimResources, resolved coordination.ResolvedPolicy, worker string, duration time.Duration, now time.Time, releaseOnly bool, releaseLeaseID string) (*MutationBundle, *ClaimPlan, error) {
+func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources ClaimResources, resolved coordination.ResolvedPolicy, worker string, duration time.Duration, now time.Time, releaseOnly bool, releaseLeaseID string, projectV2Lifecycle bool) (*MutationBundle, *ClaimPlan, error) {
 	stored := resources.StoredState
 	fold, err := stored.Restore()
 	if err != nil {
@@ -369,6 +371,13 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 	if releaseOnly {
 		plan.ClaimStatus = ClaimStatusReleased
 		plan.LeaseID = releaseLeaseID
+		if projectV2Lifecycle {
+			if _, err := appendOperation(baseOperation(protocol.OpLifecycleTransition, materializer.LifecycleTransitionPayload{
+				Status: "open", StatusCategory: protocol.StatusUnstarted,
+			})); err != nil {
+				return nil, nil, err
+			}
+		}
 		if err := finalizeClaimBundle(ctx, c.options.Signer, authorizer, resolved, fold, bundle, at); err != nil {
 			return nil, nil, err
 		}
@@ -415,6 +424,13 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 		plan.LeaseID, plan.LeaseExpiresAt = leaseID, expiresAt
 		plan.GrantEventID = grantEvent.ID.Hex()
 		plan.GrantFrontier = preRequestFrontier
+		if projectV2Lifecycle {
+			if _, err := appendOperation(baseOperation(protocol.OpLifecycleTransition, materializer.LifecycleTransitionPayload{
+				Status: "in_progress", StatusCategory: protocol.StatusStarted,
+			})); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	if err := finalizeClaimBundle(ctx, c.options.Signer, authorizer, resolved, fold, bundle, at); err != nil {
 		return nil, nil, err

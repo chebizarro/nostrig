@@ -80,7 +80,7 @@ func TestAgentWorkflowCommandsAreRegistered(t *testing.T) {
 		got = append(got, child.Name())
 	}
 	sort.Strings(got)
-	want := []string{"assign", "block", "claim", "close", "create", "get", "list", "ready", "update", "watch"}
+	want := []string{"assign", "block", "claim", "close", "create", "get", "list", "ready", "release", "update", "watch"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("task commands=%v, want %v", got, want)
 	}
@@ -95,7 +95,7 @@ func TestAgentCommandsExposeJSONWithoutSecretBearingFlags(t *testing.T) {
 	root := newRootCmd()
 	for _, path := range [][]string{
 		{"task", "get"}, {"task", "list"}, {"task", "ready"}, {"task", "create"},
-		{"task", "assign"}, {"task", "claim"}, {"task", "update"}, {"task", "block"},
+		{"task", "assign"}, {"task", "claim"}, {"task", "release"}, {"task", "update"}, {"task", "block"},
 		{"task", "close"}, {"task", "watch"}, {"queue", "list"}, {"queue", "claim-next"},
 	} {
 		cmd, _, err := root.Find(path)
@@ -205,13 +205,37 @@ func TestQueueClaimNextDryRunUsesRevisionAndLease(t *testing.T) {
 		t.Fatalf("envelope=%#v", envelope)
 	}
 	var request struct {
+		Method string         `json:"method"`
 		Params map[string]any `json:"params"`
 	}
 	if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
 		t.Fatal(err)
 	}
-	if request.Params["base_event_id"] != queueRevision || request.Params["lease_seconds"] != float64(90) {
+	if request.Method != "queue/claim-next" || request.Params["base_event_id"] != queueRevision || request.Params["lease_seconds"] != float64(90) {
 		t.Fatalf("params=%#v", request.Params)
+	}
+}
+
+func TestTaskReleaseDryRunUsesCanonicalMethodAndLease(t *testing.T) {
+	cmd := newRootCmd()
+	taskRevision := fmt.Sprintf("%064x", 4)
+	cmd.SetArgs([]string{"task", "release", "--json", "--task-id", "task-1", "--lease-id", "lease-1", "--base-event-id", taskRevision, "--recipient", fmt.Sprintf("%064x", 2), "--dry-run"})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var envelope mutationEnvelope
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Method string         `json:"method"`
+		Params map[string]any `json:"params"`
+	}
+	if envelope.Operation != "task.release" || envelope.Event == nil || json.Unmarshal([]byte(envelope.Event.Content), &request) != nil ||
+		request.Method != "task/release" || request.Params["lease_id"] != "lease-1" || request.Params["base_event_id"] != taskRevision {
+		t.Fatalf("release envelope=%#v request=%#v", envelope, request)
 	}
 }
 

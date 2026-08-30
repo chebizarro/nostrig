@@ -742,7 +742,7 @@ func newQueueDequeueCmd() *cobra.Command {
 		if !cmd.Flags().Changed("base-event-id") {
 			return fmt.Errorf("--base-event-id is required")
 		}
-		ev, err := buildCLIContextVMCommand("queue-dequeue", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue, "base_event_id": baseEventID}, time.Now().UTC())
+		ev, err := buildCLIContextVMCommand("queue-claim-next", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue, "base_event_id": baseEventID}, time.Now().UTC())
 		if err != nil {
 			return err
 		}
@@ -814,6 +814,8 @@ func newServeCmd() *cobra.Command {
 	var v3ProtocolVersion string
 	var v3MaterializerVersion string
 	var v3PolicyReferences []string
+	var repositoryPolicyRelays []string
+	var repositoryPolicyCacheDuration time.Duration
 	var v3MigrationCapabilities []string
 	var strictV2Shadow bool
 	outboxPath := defaultOutboxPath()
@@ -876,8 +878,10 @@ func newServeCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		resolvedPolicyRelays := cleanStrings(append(append(repositoryPolicyRelays, splitEnvList(envutil.Get("MANIFEST_POLICY_RELAYS"))...), splitEnvList(envutil.Get("MANIFEST_REPOSITORY_POLICY_RELAYS"))...))
 		return taskfabric.Serve(cmd.Context(), taskfabric.ServeOptions{
 			Relays: relaysWithEnv(relays), RepoAddrs: repoAddrsWithEnv(repoAddrs), Signer: signer, PubKey: pubkey,
+			PolicyRelays: resolvedPolicyRelays, PolicyCacheDuration: repositoryPolicyCacheDuration,
 			SyncNIP34Status: syncNIP34Status, QualityProject: resolvedQualityProject, QualityAuthors: trustedQualityAuthors, ObservabilityAddr: observabilityAddr,
 			OutboxCriticalThreshold: outboxCriticalThreshold, Authorization: authz, Publication: publication,
 			CommandJournalPath: journalPath, CommandRetention: commandRetention,
@@ -916,6 +920,8 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&v3ProtocolVersion, "v3-protocol-version", envDefault("MANIFEST_V3_PROTOCOL_VERSION", "3"), "V3 protocol version persisted in checkpoints")
 	cmd.Flags().StringVar(&v3MaterializerVersion, "v3-materializer-version", envDefault("MANIFEST_V3_MATERIALIZER_VERSION", "nostrig-v3-v1"), "V3 materializer implementation version")
 	cmd.Flags().StringArrayVar(&v3PolicyReferences, "v3-policy-reference", nil, "Repository policy as repo=coordinate,event-id (repeatable; env entries separated by semicolons)")
+	cmd.Flags().StringSliceVar(&repositoryPolicyRelays, "policy-relay", nil, "Relay carrying verified repository policy events (repeatable; defaults to ledger relays)")
+	cmd.Flags().DurationVar(&repositoryPolicyCacheDuration, "policy-cache-duration", 30*time.Second, "Bounded current repository policy cache duration")
 	cmd.Flags().StringSliceVar(&v3MigrationCapabilities, "v3-migration-capability", nil, "Migration authority capability (repeatable; defaults to the full fixed capability set)")
 	cmd.Flags().BoolVar(&strictV2Shadow, "strict-v2-shadow", envBool("MANIFEST_STRICT_V2_SHADOW", true), "Require canonical legacy-vs-projected V2 equivalence before publication")
 	addSigningFlags(cmd, &signing)

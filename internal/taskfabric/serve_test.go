@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,9 +16,215 @@ import (
 	cascadia "git.sharegap.net/cascadia/cascadia-go"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
+
+type countingClaimCoordinator struct{ calls int }
+
+func (c *countingClaimCoordinator) PrepareClaim(context.Context, ClaimCommand) (*ClaimPlan, error) {
+	c.calls++
+	return nil, errors.New("coordinator called")
+}
+
+func (c *countingClaimCoordinator) PrepareRelease(context.Context, ReleaseCommand) (*ClaimPlan, error) {
+	c.calls++
+	return nil, errors.New("coordinator called")
+}
+
+func b3ClaimHandler(fixture *claimFixture) *Handler {
+	repository := fixture.resolver.resolved.Repository
+	issue := cloneIssue(fixture.task.Issue)
+	if issue.Metadata == nil {
+		issue.Metadata = &beadspb.Metadata{}
+	}
+	if issue.Metadata.Custom == nil {
+		issue.Metadata.Custom = map[string]string{}
+	}
+	issue.Metadata.Custom["nip34.repo_addr"] = repository
+	caller := fixture.secret.Public().Hex()
+	ledger := &memoryLedger{
+		tasks: map[string]*beadspb.Issue{"task-1": issue}, taskEventIDs: map[string]string{"task-1": fixture.task.EventID},
+		queues:       map[string][]string{repository + "|backlog": {"task-1"}},
+		queueRecords: map[string]*QueueRecord{repository + "|backlog": cloneQueueRecord(fixture.queue)},
+	}
+	return &Handler{
+		Ledger: ledger, RepoAddrs: []string{repository}, Coordinator: fixture.coordinator,
+		ACL:   map[string]CallerPolicy{caller: {Roles: []Role{RoleWorker}, Repositories: []string{repository}, WorkerID: "worker-a"}},
+		Audit: discardAudit{},
+	}
+}
+
+func TestMethodRegistryCanonicalClaimNextAliasAndDefensiveCopy(t *testing.T) {
+	canonical, canonicalOK := methodDescriptor("queue/claim-next")
+	alias, aliasOK := methodDescriptor("queue/dequeue")
+	if !canonicalOK || !aliasOK || canonical.Name != "queue/claim-next" || alias.Name != canonical.Name || alias.Handler != handleClaim {
+		t.Fatalf("canonical=%#v alias=%#v", canonical, alias)
+	}
+	copy := MethodDescriptors()
+	for index := range copy {
+		if copy[index].Name == canonical.Name {
+			copy[index].Aliases[0] = "queue/corrupted"
+		}
+	}
+	again, _ := methodDescriptor("queue/dequeue")
+	if len(again.Aliases) != 1 || again.Aliases[0] != "queue/dequeue" {
+		t.Fatalf("registry aliases were not defensively copied: %#v", again.Aliases)
+	}
+}
+
+func TestClaimLocalACLDenialPrecedesCoordinatorPolicyLookup(t *testing.T) {
+	repository := "30617:owner:repo"
+	ledger := &memoryLedger{tasks: map[string]*beadspb.Issue{"task-1": {
+		Id: "task-1", Status: beadspb.Status_STATUS_OPEN, Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": repository}},
+	}}, queues: map[string][]string{}}
+	coordinator := &countingClaimCoordinator{}
+	handler := testHandler(ledger)
+	handler.Coordinator = coordinator
+	request, _ := nip34.BuildContextVMCommand("task/claim", "server", map[string]string{"task_id": "task-1", "base_event_id": ""}, time.Unix(1, 0))
+	request.ID, request.PubKey = testID(1), testPubKey(2)
+	response, err := handler.HandleIntent(context.Background(), request, time.Unix(2, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if coordinator.calls != 0 || !strings.Contains(response.Content, "unknown_caller") {
+		t.Fatalf("ACL denial did not precede coordinator: calls=%d response=%s", coordinator.calls, response.Content)
+	}
+}
+
+func TestCoordinatedClaimExecutorACKPreservesV2AndAddsGrantProof(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+	handler := b3ClaimHandler(fixture)
+	command, _ := nip34.BuildContextVMCommand("task/claim", "server", map[string]any{
+		"task_id": "task-1", "base_event_id": fixture.task.EventID, "lease_seconds": 90,
+	}, fixture.now)
+	command.ID, command.PubKey = testID(31), fixture.secret.Public()
+	journal, err := OpenCommandJournal(filepath.Join(t.TempDir(), "b3-journal.json"), 100*365*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, _, err := journal.Begin(command, command, false, fixture.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publisher := newFakeOrderedPublisher()
+	executor := &MutationExecutor{
+		Journal: journal, Publisher: publisher, State: fixture.state, Handler: handler,
+		Config: fixture.config, Authorization: allowA1Mutation(), Now: func() time.Time { return fixture.now },
+	}
+	advanced, response, err := executor.Run(context.Background(), record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if advanced.Phase != CommandAuxiliaryQuorum || advanced.MutationReceipt == nil || len(publisher.bundle.Events) != 5 {
+		t.Fatalf("coordinated workflow did not publish request/grant/checkpoint/v2: phase=%s receipt=%#v events=%#v", advanced.Phase, advanced.MutationReceipt, publisher.bundle.Events)
+	}
+	var ack atomicRPCResponse
+	if err := json.Unmarshal([]byte(response.Content), &ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack.Error != nil || ack.Result["confirmed"] != true || ack.Result["claim_status"] != ClaimStatusConfirmed ||
+		ack.Result["worker"] != "worker-a" || ack.Result["assignee"] != "worker-a" || ack.Result["status"] != "in_progress" ||
+		ack.Result["lease_id"] == "" || ack.Result["lease_expires_at"] != fixture.now.Add(90*time.Second).Format(time.RFC3339Nano) || ack.Result["grant_event_id"] == "" || ack.Result["operation_id"] == "" ||
+		ack.Result["v3_revision"] == "" || ack.Result["compatibility_revision"] == "" || len(ack.Result["frontier"].([]any)) == 0 || len(ack.Result["grant_frontier"].([]any)) == 0 {
+		t.Fatalf("coordinated ACK missing V2 or proof fields: %s", response.Content)
+	}
+	var legacy map[string]any
+	if err := json.Unmarshal(advanced.MutationBundle.LegacyResult, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range legacy {
+		if !reflect.DeepEqual(ack.Result[key], value) {
+			t.Fatalf("ACK changed legacy V2 field %q: ack=%#v legacy=%#v", key, ack.Result[key], value)
+		}
+	}
+}
+
+func TestDeprecatedDequeueAliasUsesCoordinatedGrantResponse(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+	handler := b3ClaimHandler(fixture)
+	request, _ := nip34.BuildContextVMCommand("queue/dequeue", "server", map[string]any{
+		"repo_addr": fixture.resolver.resolved.Repository, "queue": "backlog", "base_event_id": "queue-base", "lease_seconds": 60,
+	}, fixture.now)
+	request.ID, request.PubKey = testID(32), fixture.secret.Public()
+	prepared, err := handler.PrepareIntent(context.Background(), request, fixture.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(prepared.LegacyResult, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["confirmed"] != true || result["claim_status"] != ClaimStatusConfirmed || result["task_id"] != "task-1" ||
+		result["lease_id"] == "" || result["grant_event_id"] == "" || result["queue"] != "backlog" {
+		t.Fatalf("deprecated alias did not receive coordinated result: %s", prepared.LegacyResult)
+	}
+}
+
+func TestClaimPolicyUnresolvedAndDeniedFailAfterLocalACLAllow(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		setup func(*claimFixture)
+		want  string
+	}{
+		{name: "unresolved", setup: func(f *claimFixture) { f.resolver.err = coordination.ErrPolicyUnresolved }, want: coordination.ErrPolicyUnresolved.Error()},
+		{name: "authority denied", setup: func(f *claimFixture) {
+			f.resolver.resolved.Policy.Coordination.Authorities = []string{gonostr.Generate().Public().Hex()}
+		}, want: "not a coordination authority"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+			test.setup(fixture)
+			handler := b3ClaimHandler(fixture)
+			request, _ := nip34.BuildContextVMCommand("task/claim", "server", map[string]string{"task_id": "task-1", "base_event_id": fixture.task.EventID}, fixture.now)
+			request.ID, request.PubKey = testID(35), fixture.secret.Public()
+			if _, err := handler.PrepareIntent(context.Background(), request, fixture.now); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("policy failure=%v want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestEventualClaimIsExplicitlyUnsafeAndDoesNotProjectV2Assignee(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationEventual, gonostr.SecretKey{})
+	handler := b3ClaimHandler(fixture)
+	request, _ := nip34.BuildContextVMCommand("task/claim", "server", map[string]string{
+		"task_id": "task-1", "base_event_id": fixture.task.EventID,
+	}, fixture.now)
+	request.ID, request.PubKey = testID(33), fixture.secret.Public()
+	prepared, err := handler.PrepareIntent(context.Background(), request, fixture.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(prepared.LegacyResult, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["confirmed"] != false || result["claim_status"] != ClaimStatusUnsafeUntilConfirmed || result["candidate_request_id"] == "" ||
+		result["candidate_worker"] != "worker-a" || result["assignee"] != "" || result["status"] != "open" || result["grant_event_id"] != nil || result["lease_id"] != nil {
+		t.Fatalf("eventual claim was not explicitly unsafe: %s", prepared.LegacyResult)
+	}
+}
+
+func TestTaskUpdateCannotManufactureConfirmedClaimState(t *testing.T) {
+	repository := "30617:owner:repo"
+	ledger := &memoryLedger{tasks: map[string]*beadspb.Issue{"task-1": {
+		Id: "task-1", Status: beadspb.Status_STATUS_OPEN, Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": repository}},
+	}}, queues: map[string][]string{}}
+	request, _ := nip34.BuildContextVMCommand("task/update", "server", map[string]string{
+		"task_id": "task-1", "base_event_id": "", "assignee": "worker-a", "status": "in-progress",
+	}, time.Unix(1, 0))
+	request.ID, request.PubKey = testID(34), testPubKey(1)
+	response, err := testHandler(ledger).HandleIntent(context.Background(), request, time.Unix(2, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(response.Content, "cannot establish a confirmed claim") || ledger.tasks["task-1"].Assignee != "" || ledger.tasks["task-1"].Status != beadspb.Status_STATUS_OPEN {
+		t.Fatalf("task/update manufactured claim state: response=%s task=%#v", response.Content, ledger.tasks["task-1"])
+	}
+}
 
 func TestDualWriteCutoverConfigurationFailsClosed(t *testing.T) {
 	repositories := []string{"30617:owner:one", "30617:owner:two"}
@@ -308,26 +515,23 @@ func TestTaskCreateLinksPSTFFeatureAndNIP34Root(t *testing.T) {
 	}
 }
 
-func TestTaskClaimIntentUpdatesTaskStateAndReturnsResult(t *testing.T) {
+func TestTaskClaimRequiresCoordinatorAndDoesNotMutateLegacyTask(t *testing.T) {
 	ledger := &memoryLedger{tasks: map[string]*beadspb.Issue{"task-1": {Id: "task-1", Title: "claim me", Status: beadspb.Status_STATUS_OPEN}}, queues: map[string][]string{}}
-	h := testHandler(ledger)
-	req, _ := nip34.BuildContextVMCommand("task/claim", "server", map[string]string{"task_id": "task-1", "claimer": "agent-a", "base_event_id": ""}, time.Unix(1, 0))
+	req, _ := nip34.BuildContextVMCommand("task/claim", "server", map[string]string{"task_id": "task-1", "base_event_id": ""}, time.Unix(1, 0))
 	req.ID, req.PubKey = testID(1), testPubKey(1)
-	resp, err := h.HandleIntent(context.Background(), req, time.Unix(2, 0))
+	resp, err := testHandler(ledger).HandleIntent(context.Background(), req, time.Unix(2, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ledger.tasks["task-1"]; got.Status != beadspb.Status_STATUS_IN_PROGRESS || got.Assignee != "agent-a" {
-		t.Fatalf("task not claimed: %#v response=%s", got, resp.Content)
-	}
-	var body struct {
-		Result map[string]any `json:"result"`
-	}
+	var body atomicRPCResponse
 	if err := json.Unmarshal([]byte(resp.Content), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Result["status"] != "in_progress" || body.Result["assignee"] != "agent-a" {
-		t.Fatalf("unexpected result: %s", resp.Content)
+	if body.Error == nil || body.Error.Message != "claim coordinator is not configured" {
+		t.Fatalf("claim did not fail closed: %s", resp.Content)
+	}
+	if got := ledger.tasks["task-1"]; got.Status != beadspb.Status_STATUS_OPEN || got.Assignee != "" {
+		t.Fatalf("legacy claim path mutated task: %#v", got)
 	}
 }
 
@@ -367,11 +571,15 @@ func TestAssignedWorkerClaimsExistingDispatchAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var claimBody atomicRPCResponse
+	if err := json.Unmarshal([]byte(resp.Content), &claimBody); err != nil {
+		t.Fatal(err)
+	}
 	claimed := ledger.tasks["task-1"]
-	if claimed.Assignee != "agent-a" || claimed.Status != beadspb.Status_STATUS_IN_PROGRESS ||
-		len(claimed.ExecutionAttempts) != 1 || claimed.ExecutionAttempts[0].Id != "attempt-1" ||
-		claimed.ExecutionAttempts[0].Status != "running" {
-		t.Fatalf("assigned claim did not advance the existing dispatch: task=%#v response=%s", claimed, resp.Content)
+	if claimBody.Error == nil || claimBody.Error.Message != "claim coordinator is not configured" ||
+		claimed.Assignee != "agent-a" || claimed.Status != beadspb.Status_STATUS_OPEN ||
+		len(claimed.ExecutionAttempts) != 1 || claimed.ExecutionAttempts[0].Status != "dispatched" {
+		t.Fatalf("uncoordinated claim changed dispatch state: task=%#v response=%s", claimed, resp.Content)
 	}
 }
 
@@ -402,14 +610,12 @@ func TestQueueEnqueueDequeueRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var body struct {
-		Result map[string]any `json:"result"`
-	}
+	var body atomicRPCResponse
 	if err := json.Unmarshal([]byte(resp.Content), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Result["task_id"] != "task-1" || len(ledger.queueRecords["30617:owner:repo|backlog"].Leases) != 1 {
-		t.Fatalf("unexpected reservation result=%s queue=%#v", resp.Content, ledger.queueRecords["30617:owner:repo|backlog"])
+	if body.Error == nil || body.Error.Message != "claim coordinator is not configured" || len(ledger.queueRecords["30617:owner:repo|backlog"].Leases) != 0 {
+		t.Fatalf("uncoordinated dequeue reached legacy reservation path: result=%s queue=%#v", resp.Content, ledger.queueRecords["30617:owner:repo|backlog"])
 	}
 }
 

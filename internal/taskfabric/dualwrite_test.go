@@ -47,9 +47,9 @@ func TestV2ShadowEquivalenceRejectsAnyLegacyProjectionDrift(t *testing.T) {
 
 func TestMutationMethodRegistryClassifiesEveryExistingMutation(t *testing.T) {
 	want := map[string]MutationKind{
-		"task/create": MutationTask, "task/claim": MutationTask, "task/assign": MutationTask,
+		"task/create": MutationTask, "task/claim": MutationTask, "task/release": MutationTask, "task/assign": MutationTask,
 		"task/update": MutationTask, "task/close": MutationTask, "task/delete": MutationTask,
-		"queue/enqueue": MutationQueue, "queue/dequeue": MutationQueue,
+		"queue/enqueue": MutationQueue, "queue/claim-next": MutationTask, "queue/dequeue": MutationTask,
 	}
 	for method, mutation := range want {
 		descriptor, ok := methodDescriptor(method)

@@ -50,14 +50,14 @@ type methodHandler uint8
 
 const (
 	handleTaskCreate methodHandler = iota
-	handleTaskClaim
+	handleClaim
+	handleTaskRelease
 	handleTaskAssign
 	handleTaskUpdate
 	handleTaskClose
 	handleTaskDelete
 	handleTaskQualityStatus
 	handleQueueEnqueue
-	handleQueueDequeue
 	handleQueueList
 )
 
@@ -65,6 +65,7 @@ const (
 // method surface.
 type MethodDescriptor struct {
 	Name               string
+	Aliases            []string
 	Parameters         ParameterExpectations
 	Resource           ResourceExpectation
 	Revision           RevisionExpectation
@@ -86,11 +87,17 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/claim", CLIOperation: "task-claim", Handler: handleTaskClaim, Mutation: MutationTask,
+		Name: "task/claim", CLIOperation: "task-claim", Handler: handleClaim, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "claimer", "dispatch", "execution_attempt_id", "agent_session_id", "branch"}},
+		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "claimer", "lease_seconds", "dispatch", "execution_attempt_id", "agent_session_id", "branch"}},
 		AllowedRoles:       append(allWriteRoles(), RoleWorker),
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true, AllowUnassigned: true, EnforceWorkerIdentity: true}},
+	},
+	{
+		Name: "task/release", CLIOperation: "task-release", Handler: handleTaskRelease, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"task_id", "lease_id", "base_event_id"}, Optional: []string{"repo_addr", "queue"}},
+		AllowedRoles: append(allWriteRoles(), RoleWorker),
 	},
 	{
 		Name: "task/assign", CLIOperation: "task-assign", Handler: handleTaskAssign, Mutation: MutationTask,
@@ -137,7 +144,7 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "queue/dequeue", CLIOperation: "queue-dequeue", Handler: handleQueueDequeue, Mutation: MutationQueue,
+		Name: "queue/claim-next", Aliases: []string{"queue/dequeue"}, CLIOperation: "queue-claim-next", Handler: handleClaim, Mutation: MutationTask,
 		Resource: ResourceQueue, Revision: RevisionQueue,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "base_event_id"}, Optional: []string{"queue", "lease_seconds"}},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
@@ -155,9 +162,10 @@ func allWriteRoles() []Role {
 }
 
 func methodDescriptor(name string) (MethodDescriptor, bool) {
+	name = strings.TrimSpace(name)
 	for _, descriptor := range methodRegistry {
-		if descriptor.Name == name {
-			return descriptor, true
+		if descriptor.Name == name || contains(descriptor.Aliases, name) {
+			return cloneMethodDescriptor(descriptor), true
 		}
 	}
 	return MethodDescriptor{}, false
@@ -173,19 +181,25 @@ func methodDescriptorForCLI(operation string) (MethodDescriptor, bool) {
 	return MethodDescriptor{}, false
 }
 
+func cloneMethodDescriptor(descriptor MethodDescriptor) MethodDescriptor {
+	out := descriptor
+	out.Aliases = append([]string(nil), descriptor.Aliases...)
+	out.Parameters.Required = append([]string(nil), descriptor.Parameters.Required...)
+	out.Parameters.Optional = append([]string(nil), descriptor.Parameters.Optional...)
+	out.AllowedRoles = append([]Role(nil), descriptor.AllowedRoles...)
+	out.FieldAuthorization = append([]FieldAuthorization(nil), descriptor.FieldAuthorization...)
+	for i := range out.FieldAuthorization {
+		out.FieldAuthorization[i].AllowedFields = append([]string(nil), descriptor.FieldAuthorization[i].AllowedFields...)
+		out.FieldAuthorization[i].DeniedFields = append([]string(nil), descriptor.FieldAuthorization[i].DeniedFields...)
+	}
+	return out
+}
+
 // MethodDescriptors returns a defensive copy in stable registry order.
 func MethodDescriptors() []MethodDescriptor {
 	out := make([]MethodDescriptor, len(methodRegistry))
 	for i, descriptor := range methodRegistry {
-		out[i] = descriptor
-		out[i].Parameters.Required = append([]string(nil), descriptor.Parameters.Required...)
-		out[i].Parameters.Optional = append([]string(nil), descriptor.Parameters.Optional...)
-		out[i].AllowedRoles = append([]Role(nil), descriptor.AllowedRoles...)
-		out[i].FieldAuthorization = append([]FieldAuthorization(nil), descriptor.FieldAuthorization...)
-		for j := range out[i].FieldAuthorization {
-			out[i].FieldAuthorization[j].AllowedFields = append([]string(nil), descriptor.FieldAuthorization[j].AllowedFields...)
-			out[i].FieldAuthorization[j].DeniedFields = append([]string(nil), descriptor.FieldAuthorization[j].DeniedFields...)
-		}
+		out[i] = cloneMethodDescriptor(descriptor)
 	}
 	return out
 }

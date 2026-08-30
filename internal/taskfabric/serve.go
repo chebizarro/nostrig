@@ -17,6 +17,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type ClaimCoordinatorService interface {
+	PrepareClaim(context.Context, ClaimCommand) (*ClaimPlan, error)
+	PrepareRelease(context.Context, ReleaseCommand) (*ClaimPlan, error)
+}
+
 type Handler struct {
 	Ledger      Ledger
 	Quality     QualityLookup
@@ -26,6 +31,7 @@ type Handler struct {
 	ClosePolicy ClosePolicy
 	Audit       AuthzAuditSink
 	DualWrite   *DualWriteConfig
+	Coordinator ClaimCoordinatorService
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -104,12 +110,15 @@ func (h *Handler) registry(ev *gonostr.Event, now time.Time) *cascontextvm.Regis
 	caller := ev.PubKey.Hex()
 	r := cascontextvm.NewRegistry()
 	for _, descriptor := range MethodDescriptors() {
-		parts := strings.Split(descriptor.Name, "/")
-		r.Register(parts[0], parts[1], func(method string) cascontextvm.Handler {
-			return func(ctx context.Context, req cascontextvm.Request) (any, error) {
-				return h.dispatch(ctx, ev, method, req.Params, caller, now)
-			}
-		}(descriptor.Name))
+		methods := append([]string{descriptor.Name}, descriptor.Aliases...)
+		for _, registeredMethod := range methods {
+			parts := strings.Split(registeredMethod, "/")
+			r.Register(parts[0], parts[1], func(method string) cascontextvm.Handler {
+				return func(ctx context.Context, req cascontextvm.Request) (any, error) {
+					return h.dispatch(ctx, ev, method, req.Params, caller, now)
+				}
+			}(registeredMethod))
+		}
 	}
 	return r
 }
@@ -223,54 +232,16 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
-	case handleTaskClaim:
-		id, claimer := strings.TrimPrefix(get("task_id"), "task:"), get("claimer")
-		if policy, ok := h.ACL[strings.ToLower(strings.TrimSpace(caller))]; ok && containsRole(policy.Roles, RoleWorker) {
-			claimer = strings.TrimSpace(policy.WorkerID)
-		}
-		if claimer == "" {
-			claimer = caller
-		}
-		base, err := requireBaseParam(p)
+	case handleClaim, handleTaskRelease:
+		plan, err := h.prepareClaimPlan(ctx, ev, descriptor, p, caller)
 		if err != nil {
 			return nil, err
 		}
-		record, err := h.Ledger.MutateTask(ctx, id, func(current *TaskRecord) (TaskMutationResult, error) {
-			if current == nil || current.Issue == nil {
-				return TaskMutationResult{}, fmt.Errorf("task %s not found", id)
-			}
-			if current.Issue.Assignee == claimer && current.Issue.Status == beadspb.Status_STATUS_IN_PROGRESS {
-				return TaskMutationResult{Unchanged: true}, nil
-			}
-			if current.Issue.Assignee != "" && current.Issue.Assignee != claimer {
-				return TaskMutationResult{}, &ConflictError{Resource: "task", Reason: "already_claimed", ExpectedEventID: base, ActualEventID: current.EventID, Assignee: current.Issue.Assignee, Status: statusString(current.Issue)}
-			}
-			if current.Issue.Status != beadspb.Status_STATUS_OPEN {
-				return TaskMutationResult{}, &ConflictError{Resource: "task", Reason: "not_claimable", ExpectedEventID: base, ActualEventID: current.EventID, Status: statusString(current.Issue)}
-			}
-			if err := checkTaskBase(current, base); err != nil {
-				return TaskMutationResult{}, err
-			}
-			issue := cloneIssue(current.Issue)
-			issue.Assignee, issue.Status, issue.Updated, issue.ClaimedAt = claimer, beadspb.Status_STATUS_IN_PROGRESS, timestamppb.New(now), timestamppb.New(now)
-			if issue.StartedAt == nil {
-				issue.StartedAt = timestamppb.New(now)
-			}
-			if _, _, err := recordDispatch(issue, ev.ID, claimer, "running", p, now); err != nil {
-				return TaskMutationResult{}, err
-			}
-			normalizedIssue, normalizeErr := normalizeTaskIssue(issue)
-			if normalizeErr != nil {
-				return TaskMutationResult{}, normalizeErr
-			}
-			return TaskMutationResult{Issue: normalizedIssue}, nil
-		})
-		if err != nil {
-			return nil, err
+		claimQueue := get("queue")
+		if descriptor.Name == "queue/claim-next" {
+			claimQueue = queueName(claimQueue)
 		}
-		r := taskResult(record.Issue, record.EventID)
-		h.annotateQuality(ctx, r, []string{record.Issue.Id})
-		return r, nil
+		return h.claimResult(ctx, plan, get("repo_addr"), claimQueue, now)
 	case handleTaskAssign:
 		id, assignee := strings.TrimPrefix(get("task_id"), "task:"), get("assignee")
 		if assignee == "" {
@@ -306,6 +277,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return r, nil
 	case handleTaskUpdate:
 		id := strings.TrimPrefix(get("task_id"), "task:")
+		statusParam := strings.ReplaceAll(strings.ToLower(get("status")), "-", "_")
+		if _, hasAssignee := p["assignee"]; hasAssignee && statusParam == "in_progress" {
+			return nil, fmt.Errorf("task/update cannot establish a confirmed claim; use task/claim")
+		}
 		base, err := requireBaseParam(p)
 		if err != nil {
 			return nil, err
@@ -542,57 +517,6 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := queueResult(q, record, now)
 		r["repo_addr"] = repo
 		return r, nil
-	case handleQueueDequeue:
-		repo, q := get("repo_addr"), queueName(get("queue"))
-		base, err := requireBaseParam(p)
-		if err != nil {
-			return nil, err
-		}
-		worker := caller
-		if policy, ok := h.ACL[strings.ToLower(strings.TrimSpace(caller))]; ok && strings.TrimSpace(policy.WorkerID) != "" {
-			worker = strings.TrimSpace(policy.WorkerID)
-		}
-		leaseSeconds := 300
-		if value := get("lease_seconds"); value != "" {
-			parsed, parseErr := strconv.Atoi(value)
-			if parseErr != nil || parsed < 1 || parsed > 3600 {
-				return nil, fmt.Errorf("lease_seconds must be between 1 and 3600")
-			}
-			leaseSeconds = parsed
-		}
-		var reservation QueueLease
-		record, err := h.Ledger.MutateQueue(ctx, repo, q, func(current *QueueRecord) (QueueMutationResult, error) {
-			for _, lease := range activeQueueLeases(current, now) {
-				if lease.Worker == worker {
-					reservation = lease
-					return QueueMutationResult{Unchanged: true}, nil
-				}
-			}
-			if err := checkQueueBase(current, base); err != nil {
-				return QueueMutationResult{}, err
-			}
-			if current == nil {
-				current = &QueueRecord{}
-			}
-			available := availableQueueIDs(current, now)
-			if len(available) == 0 {
-				return QueueMutationResult{Unchanged: true}, nil
-			}
-			reservation = QueueLease{TaskID: available[0], Worker: worker, LeaseID: ev.ID.Hex(), ExpiresAt: now.Add(time.Duration(leaseSeconds) * time.Second)}
-			current.Leases = append(activeQueueLeases(current, now), reservation)
-			return QueueMutationResult{Queue: current}, nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		r := queueResult(q, record, now)
-		r["repo_addr"] = repo
-		r["task_id"] = reservation.TaskID
-		if reservation.TaskID != "" {
-			r["lease_id"] = reservation.LeaseID
-			r["lease_expires_at"] = reservation.ExpiresAt.UTC().Format(time.RFC3339Nano)
-		}
-		return r, nil
 	case handleQueueList:
 		repo, q := get("repo_addr"), queueName(get("queue"))
 		record, err := h.Ledger.GetQueue(ctx, repo, q)
@@ -633,6 +557,154 @@ func taskResult(i *beadspb.Issue, eventID string) map[string]any {
 		r["revision"] = eventID
 	}
 	return r
+}
+
+func (h *Handler) workerIdentity(caller string) string {
+	caller = strings.ToLower(strings.TrimSpace(caller))
+	if policy, ok := h.ACL[caller]; ok {
+		if worker := strings.TrimSpace(policy.WorkerID); worker != "" {
+			return worker
+		}
+	}
+	return caller
+}
+
+func (h *Handler) prepareClaimPlan(ctx context.Context, event *gonostr.Event, descriptor MethodDescriptor, params map[string]any, caller string) (*ClaimPlan, error) {
+	if h == nil || h.Coordinator == nil {
+		return nil, fmt.Errorf("claim coordinator is not configured")
+	}
+	if event == nil {
+		return nil, fmt.Errorf("claim command event is required")
+	}
+	if _, err := requireBaseParam(params); err != nil {
+		return nil, err
+	}
+	repository, _, err := h.resolveAuthorizationRepo(ctx, descriptor.Name, params)
+	if err != nil {
+		return nil, err
+	}
+	worker := h.workerIdentity(caller)
+	if descriptor.Handler == handleTaskRelease {
+		leaseID := stringParam(params, "lease_id")
+		if leaseID == "" {
+			return nil, fmt.Errorf("lease_id is required")
+		}
+		return h.Coordinator.PrepareRelease(ctx, ReleaseCommand{
+			Repository: repository, Queue: stringParam(params, "queue"), TaskID: stringParam(params, "task_id"),
+			Worker: worker, LeaseID: leaseID, CommandEventID: event.ID.Hex(), CallerPubKey: caller, ProjectV2Lifecycle: true,
+		})
+	}
+	leaseDuration := time.Duration(0)
+	leaseValue := ""
+	if value, present := params["lease_seconds"]; present && value != nil {
+		leaseValue = strings.TrimSpace(fmt.Sprint(value))
+	}
+	if leaseValue != "" {
+		seconds, parseErr := strconv.Atoi(leaseValue)
+		if parseErr != nil || seconds < 1 || seconds > 3600 {
+			return nil, fmt.Errorf("lease_seconds must be between 1 and 3600")
+		}
+		leaseDuration = time.Duration(seconds) * time.Second
+	}
+	requestedWorker := stringParam(params, "claimer")
+	if requestedWorker == "" || requestedWorker == strings.TrimSpace(caller) {
+		requestedWorker = worker
+	}
+	command := ClaimCommand{
+		Repository: repository, Worker: requestedWorker, RequestedDuration: leaseDuration,
+		CommandEventID: event.ID.Hex(), CallerPubKey: caller, ProjectV2Lifecycle: true,
+	}
+	if descriptor.Name == "queue/claim-next" {
+		command.Queue = queueName(stringParam(params, "queue"))
+	} else {
+		command.TaskID = stringParam(params, "task_id")
+	}
+	return h.Coordinator.PrepareClaim(ctx, command)
+}
+
+func (h *Handler) claimResult(ctx context.Context, plan *ClaimPlan, requestedRepository, requestedQueue string, now time.Time) (map[string]any, error) {
+	if plan == nil || plan.Bundle == nil {
+		return nil, fmt.Errorf("claim coordinator returned no durable bundle")
+	}
+	repository := strings.TrimSpace(plan.Bundle.Repository)
+	if repository == "" {
+		repository = strings.TrimSpace(requestedRepository)
+	}
+	queue := strings.TrimSpace(requestedQueue)
+	var result map[string]any
+	if queue != "" {
+		queue = queueName(queue)
+		if projected := projectedClaimQueue(plan.Bundle); projected != nil {
+			result = queueResult(queue, projected, now)
+		} else {
+			current, err := h.Ledger.GetQueue(ctx, repository, queue)
+			if err != nil {
+				return nil, err
+			}
+			result = queueResult(queue, current, now)
+		}
+		result["repo_addr"] = repository
+	} else if plan.Bundle.ResultIssue != nil {
+		result = taskResult(plan.Bundle.ResultIssue, eventID(plan.Bundle.CompatibilityEvent))
+		h.annotateQuality(ctx, result, []string{plan.TaskID})
+	} else {
+		issue, err := h.Ledger.GetTask(ctx, plan.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if issue == nil {
+			return nil, fmt.Errorf("task %s not found", plan.TaskID)
+		}
+		result = taskResult(issue, "")
+	}
+	result["confirmed"] = plan.Confirmed
+	result["claim_status"] = plan.ClaimStatus
+	result["worker"] = plan.Worker
+	result["task_id"] = plan.TaskID
+	if plan.ClaimStatus == ClaimStatusReleased {
+		result["released"] = true
+	}
+	if plan.Confirmed {
+		result["lease_id"] = plan.LeaseID
+		result["lease_expires_at"] = plan.LeaseExpiresAt.UTC().Format(time.RFC3339Nano)
+		result["request_event_id"] = plan.RequestEventID
+		result["grant_event_id"] = plan.GrantEventID
+		result["grant_frontier"] = append([]string(nil), plan.GrantFrontier...)
+	} else if plan.ClaimStatus == ClaimStatusUnsafeUntilConfirmed {
+		result["candidate_request_id"] = plan.CandidateRequestID
+		result["candidate_worker"] = plan.CandidateWorker
+	} else if plan.LeaseID != "" {
+		result["lease_id"] = plan.LeaseID
+	}
+	return result, nil
+}
+
+func projectedClaimQueue(bundle *MutationBundle) *QueueRecord {
+	if bundle == nil {
+		return nil
+	}
+	for _, auxiliary := range bundle.AuxiliaryEvents {
+		if auxiliary.Stage != BundleStageQueueProjection {
+			continue
+		}
+		record := &QueueRecord{EventID: auxiliary.Event.ID.Hex(), CreatedAt: time.Unix(int64(auxiliary.Event.CreatedAt), 0).UTC()}
+		for _, tag := range auxiliary.Event.Tags {
+			switch {
+			case len(tag) >= 2 && tag[0] == "a":
+				parts := strings.SplitN(tag[1], ":", 3)
+				if len(parts) == 3 && strings.HasPrefix(parts[2], "task:") {
+					record.TaskIDs = append(record.TaskIDs, strings.TrimPrefix(parts[2], "task:"))
+				}
+			case len(tag) == 5 && tag[0] == "lease":
+				expiresAt, err := time.Parse(time.RFC3339Nano, tag[3])
+				if err == nil {
+					record.Leases = append(record.Leases, QueueLease{TaskID: tag[1], Worker: tag[2], ExpiresAt: expiresAt.UTC(), LeaseID: tag[4]})
+				}
+			}
+		}
+		return record
+	}
+	return nil
 }
 
 func applyTaskReferenceParams(issue *beadspb.Issue, params map[string]any) error {
