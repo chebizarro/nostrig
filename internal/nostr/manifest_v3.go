@@ -1,0 +1,131 @@
+package nostr
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"time"
+
+	gonostr "fiatjaf.com/nostr"
+
+	"github.com/chebizarro/nostrig/internal/protocol"
+)
+
+// BuildManifestOperationEvent constructs an unsigned, structurally valid kind-1900
+// event. Signing is deliberately owned by the caller so causal operation chains
+// can use each preceding signed event ID as a parent.
+func BuildManifestOperationEvent(operation protocol.Operation, at time.Time) (*gonostr.Event, error) {
+	operation.Parents = sortedStrings(operation.Parents)
+	operation.ObservedAdds = sortedStrings(operation.ObservedAdds)
+	operation.Targets = sortedStrings(operation.Targets)
+	if len(operation.Value) != 0 {
+		canonical, err := canonicalManifestJSON(operation.Value)
+		if err != nil {
+			return nil, fmt.Errorf("canonicalize operation value: %w", err)
+		}
+		operation.Value = canonical
+	}
+	if operation.Edge != nil && len(operation.Edge.Metadata) != 0 {
+		canonical, err := canonicalManifestJSON(operation.Edge.Metadata)
+		if err != nil {
+			return nil, fmt.Errorf("canonicalize dependency metadata: %w", err)
+		}
+		operation.Edge.Metadata = canonical
+	}
+	content, err := json.Marshal(operation)
+	if err != nil {
+		return nil, fmt.Errorf("encode manifest operation: %w", err)
+	}
+	tags := gonostr.Tags{
+		{protocol.TagSchema, operation.Schema},
+		{protocol.TagTopic, operation.Domain.Topic()},
+		{protocol.TagOp, string(operation.Op)},
+		{protocol.TagAddress, operation.Repository},
+		{protocol.TagAddress, operation.Policy},
+	}
+	for _, target := range operation.Targets {
+		tags = append(tags, gonostr.Tag{protocol.TagAddress, target})
+	}
+	event := &gonostr.Event{
+		Kind:      gonostr.Kind(protocol.KindOperation),
+		CreatedAt: gonostr.Timestamp(at.UTC().Unix()),
+		Tags:      tags,
+		Content:   string(content),
+	}
+	if _, err := protocol.ValidateOperationEvent(event); err != nil {
+		return nil, fmt.Errorf("validate manifest operation event: %w", err)
+	}
+	return event, nil
+}
+
+// BuildManifestCheckpointEvent constructs an unsigned, structurally valid
+// kind-30911 event from a frozen-materializer snapshot.
+func BuildManifestCheckpointEvent(checkpoint protocol.TaskCheckpointV3, at time.Time) (*gonostr.Event, error) {
+	content, err := json.Marshal(checkpoint)
+	if err != nil {
+		return nil, fmt.Errorf("encode manifest checkpoint: %w", err)
+	}
+	d, err := protocol.TaskCheckpointDValue(checkpoint.Repository, checkpoint.Task.ID)
+	if err != nil {
+		return nil, fmt.Errorf("build checkpoint coordinate: %w", err)
+	}
+	tags := gonostr.Tags{
+		{protocol.TagSchema, checkpoint.Schema},
+		{protocol.TagD, d},
+		{protocol.TagTopic, "manifest:task-checkpoint"},
+		{protocol.TagAddress, checkpoint.Repository},
+		{protocol.TagAddress, checkpoint.Policy},
+	}
+	for _, indexed := range []struct{ tag, value string }{
+		{"status", checkpoint.Task.Status},
+		{"status-category", string(checkpoint.Task.StatusCategory)},
+		{"team", checkpoint.Task.TeamID},
+		{"workflow-state", checkpoint.Task.WorkflowStateID},
+		{"assignee", checkpoint.Task.Assignee},
+		{"cycle", checkpoint.Task.CycleID},
+	} {
+		if indexed.value != "" {
+			tags = append(tags, gonostr.Tag{indexed.tag, indexed.value})
+		}
+	}
+	for _, projectID := range sortedStrings(checkpoint.Task.ProjectIDs) {
+		tags = append(tags, gonostr.Tag{"project", projectID})
+	}
+	event := &gonostr.Event{
+		Kind:      gonostr.Kind(protocol.KindTaskCheckpoint),
+		CreatedAt: gonostr.Timestamp(at.UTC().Unix()),
+		Tags:      tags,
+		Content:   string(content),
+	}
+	if _, err := protocol.ValidateTaskCheckpointEvent(event); err != nil {
+		return nil, fmt.Errorf("validate manifest checkpoint event: %w", err)
+	}
+	return event, nil
+}
+
+func canonicalManifestJSON(raw json.RawMessage) (json.RawMessage, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("multiple JSON values")
+		}
+		return nil, err
+	}
+	return json.Marshal(value)
+}
+
+func sortedStrings(input []string) []string {
+	if len(input) == 0 {
+		return nil
+	}
+	output := append([]string(nil), input...)
+	sort.Strings(output)
+	return output
+}

@@ -1,0 +1,257 @@
+package taskfabric
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	gonostr "fiatjaf.com/nostr"
+	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
+	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/materializer"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
+	"google.golang.org/protobuf/proto"
+)
+
+// BundleStage is the closed ordered-publication vocabulary. A1 constructs the
+// immutable records; A2 owns durable delivery and phase advancement.
+type BundleStage string
+
+const (
+	BundleStageOperation       BundleStage = "operation"
+	BundleStageCheckpoint      BundleStage = "checkpoint"
+	BundleStageCompatibility   BundleStage = "compatibility"
+	BundleStageLegacyDelete    BundleStage = "legacy-delete"
+	BundleStageQueueProjection BundleStage = "queue-projection"
+	BundleStageNIP34Writeback  BundleStage = "nip34-writeback"
+)
+
+// PreparedOperation binds a signed operation to the immutable authorization
+// decision used by the frozen materializer.
+type PreparedOperation struct {
+	Event          gonostr.Event                      `json:"event"`
+	Authorization  materializer.AuthorizationDecision `json:"authorization"`
+	LogicalOrdinal int                                `json:"logical_ordinal"`
+}
+
+// BundleEvent is a signed non-operation event and its deterministic stage slot.
+type BundleEvent struct {
+	Stage   BundleStage   `json:"stage"`
+	Ordinal int           `json:"ordinal"`
+	Event   gonostr.Event `json:"event"`
+}
+
+// MutationBundle is an immutable, fully signed task mutation plan. Publication
+// progress is intentionally absent; A2 adds it to the journal/outbox.
+type MutationBundle struct {
+	BundleID               string                    `json:"bundle_id"`
+	Repository             string                    `json:"repository"`
+	TaskID                 string                    `json:"task_id"`
+	Unchanged              bool                      `json:"unchanged,omitempty"`
+	Operations             []PreparedOperation       `json:"operations,omitempty"`
+	CheckpointEvent        *gonostr.Event            `json:"checkpoint_event,omitempty"`
+	CompatibilityEvent     *gonostr.Event            `json:"compatibility_event,omitempty"`
+	AuxiliaryEvents        []BundleEvent             `json:"auxiliary_events,omitempty"`
+	ResultCheckpoint       protocol.TaskCheckpointV3 `json:"result_checkpoint"`
+	ResultReplayBasis      materializer.ReplayBasis  `json:"result_replay_basis"`
+	ResultIssue            *beadspb.Issue            `json:"result_issue,omitempty"`
+	ExpectedFrontier       []string                  `json:"expected_frontier"`
+	ExpectedSnapshotDigest string                    `json:"expected_snapshot_digest"`
+	CompatibilityRevision  string                    `json:"compatibility_revision"`
+}
+
+// TaskMutationPlanRequest supplies all deterministic inputs required to sign and
+// dry-run one A1 bundle.
+type TaskMutationPlanRequest struct {
+	Intent                         TaskMutationIntent
+	Config                         materializer.Config
+	Signer                         nip34.Signer
+	Authorization                  materializer.AuthorizationDecision
+	CurrentCheckpointEvent         *gonostr.Event
+	CurrentCheckpointAuthorization materializer.AuthorizationDecision
+}
+
+// PlanTaskMutation compiles, signs, applies, snapshots, and projects one task
+// mutation without publishing it or changing durable state.
+func PlanTaskMutation(ctx context.Context, request TaskMutationPlanRequest) (*MutationBundle, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is required")
+	}
+	if request.Signer == nil {
+		return nil, fmt.Errorf("signer is required")
+	}
+	intent := request.Intent
+	var fold *materializer.TaskMaterializer
+	var current protocol.TaskStateV3
+	var basis *materializer.ReplayBasis
+	var err error
+	if request.CurrentCheckpointEvent != nil {
+		if intent.ReplayBasis == nil {
+			return nil, fmt.Errorf("exact replay basis is required with a current checkpoint")
+		}
+		fold, err = materializer.RestoreTask(request.Config, request.CurrentCheckpointEvent, intent.ReplayBasis, request.CurrentCheckpointAuthorization)
+		if err != nil {
+			return nil, fmt.Errorf("restore current materializer state: %w", err)
+		}
+		checkpoint, validateErr := protocol.ValidateTaskCheckpointEvent(request.CurrentCheckpointEvent)
+		if validateErr != nil {
+			return nil, validateErr
+		}
+		current = checkpoint.Task
+		basisCopy := *intent.ReplayBasis
+		basis = &basisCopy
+	} else {
+		if intent.Desired == nil {
+			return nil, fmt.Errorf("desired issue is required")
+		}
+		fold, err = materializer.NewTask(materializer.TaskCoordinate{Repository: intent.Repository, TaskID: intent.Desired.Id}, request.Config)
+		if err != nil {
+			return nil, err
+		}
+		// Without a paired signed checkpoint and exact basis there is no local V3
+		// state to continue. Compile a deterministic seed from the desired V2
+		// issue rather than pretending legacy state has reducer provenance.
+		current = protocol.TaskStateV3{}
+		basis = nil
+	}
+	intent.Current, intent.ReplayBasis = current, basis
+	operations, err := CompileTaskMutation(intent)
+	if err != nil {
+		return nil, err
+	}
+	bundle := &MutationBundle{
+		BundleID:   stableMutationID("bundle", intent.CommandID, intent.Repository, intent.Desired.Id),
+		Repository: intent.Repository, TaskID: intent.Desired.Id,
+	}
+	if len(operations) == 0 && request.CurrentCheckpointEvent != nil {
+		checkpoint, validateErr := protocol.ValidateTaskCheckpointEvent(request.CurrentCheckpointEvent)
+		if validateErr != nil {
+			return nil, validateErr
+		}
+		issue, projectErr := materializer.ProjectV3ToV2(checkpoint.Task)
+		if projectErr != nil {
+			return nil, fmt.Errorf("project unchanged V3 checkpoint to V2: %w", projectErr)
+		}
+		checkpointJSON, _ := json.Marshal(checkpoint)
+		digest := sha256.Sum256(checkpointJSON)
+		bundle.Unchanged = true
+		bundle.CheckpointEvent = cloneBundleEventPointer(request.CurrentCheckpointEvent)
+		bundle.ResultCheckpoint = *checkpoint
+		bundle.ResultReplayBasis = *intent.ReplayBasis
+		bundle.ResultIssue = proto.Clone(issue).(*beadspb.Issue)
+		bundle.ExpectedFrontier = append([]string(nil), checkpoint.Frontier...)
+		bundle.ExpectedSnapshotDigest = hex.EncodeToString(digest[:])
+		bundle.CompatibilityRevision = checkpoint.CompatibilityRevision
+		return cloneMutationBundle(bundle), nil
+	}
+	parents := fold.Frontier()
+	for ordinal, operation := range operations {
+		operation.Parents = append([]string(nil), parents...)
+		event, buildErr := nip34.BuildManifestOperationEvent(operation, intent.At)
+		if buildErr != nil {
+			return nil, fmt.Errorf("build operation %d: %w", ordinal, buildErr)
+		}
+		if err := request.Signer.SignEvent(ctx, event); err != nil {
+			return nil, fmt.Errorf("sign operation %d: %w", ordinal, err)
+		}
+		if event.ID == gonostr.ZeroID || event.PubKey.Hex() == strings.Repeat("0", 64) || !casnostr.VerifyEvent((*casnostr.Event)(event)) {
+			return nil, fmt.Errorf("signer did not produce a valid operation identity/signature")
+		}
+		result := fold.Apply(event, request.Authorization)
+		if result.Status != materializer.StatusApplied || result.Duplicate || len(result.Cascade) != 0 {
+			if result.Rejection != nil {
+				return nil, fmt.Errorf("apply operation %d: %s: %s", ordinal, result.Rejection.Code, result.Rejection.Message)
+			}
+			return nil, fmt.Errorf("apply operation %d returned %s", ordinal, result.Status)
+		}
+		bundle.Operations = append(bundle.Operations, PreparedOperation{
+			Event: cloneBundleEvent(*event), Authorization: cloneBundleAuthorization(request.Authorization), LogicalOrdinal: ordinal,
+		})
+		parents = []string{event.ID.Hex()}
+	}
+
+	checkpoint, err := fold.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("snapshot planned materializer: %w", err)
+	}
+	replayBasis, err := fold.ExportReplayBasis()
+	if err != nil {
+		return nil, fmt.Errorf("export planned replay basis: %w", err)
+	}
+	checkpointEvent, err := nip34.BuildManifestCheckpointEvent(checkpoint, intent.At)
+	if err != nil {
+		return nil, err
+	}
+	if err := request.Signer.SignEvent(ctx, checkpointEvent); err != nil {
+		return nil, fmt.Errorf("sign checkpoint: %w", err)
+	}
+	if !casnostr.VerifyEvent((*casnostr.Event)(checkpointEvent)) {
+		return nil, fmt.Errorf("signer did not produce a valid checkpoint identity/signature")
+	}
+	issue, err := materializer.ProjectV3ToV2(checkpoint.Task)
+	if err != nil {
+		return nil, fmt.Errorf("project V3 checkpoint to V2: %w", err)
+	}
+	compatibilityEvent, err := nip34.BuildTaskStateEvent(issue, checkpointEvent.PubKey.Hex(), intent.At)
+	if err != nil {
+		return nil, fmt.Errorf("build V2 compatibility event: %w", err)
+	}
+	if err := request.Signer.SignEvent(ctx, compatibilityEvent); err != nil {
+		return nil, fmt.Errorf("sign V2 compatibility event: %w", err)
+	}
+	if !casnostr.VerifyEvent((*casnostr.Event)(compatibilityEvent)) {
+		return nil, fmt.Errorf("signer did not produce a valid V2 compatibility identity/signature")
+	}
+	checkpointJSON, _ := json.Marshal(checkpoint)
+	bundle.Unchanged = len(operations) == 0
+	bundle.CheckpointEvent = cloneBundleEventPointer(checkpointEvent)
+	bundle.CompatibilityEvent = cloneBundleEventPointer(compatibilityEvent)
+	bundle.ResultCheckpoint = checkpoint
+	bundle.ResultReplayBasis = replayBasis
+	bundle.ResultIssue = proto.Clone(issue).(*beadspb.Issue)
+	bundle.ExpectedFrontier = append([]string(nil), checkpoint.Frontier...)
+	digest := sha256.Sum256(checkpointJSON)
+	bundle.ExpectedSnapshotDigest = hex.EncodeToString(digest[:])
+	bundle.CompatibilityRevision = checkpoint.CompatibilityRevision
+	return cloneMutationBundle(bundle), nil
+}
+
+func cloneMutationBundle(input *MutationBundle) *MutationBundle {
+	if input == nil {
+		return nil
+	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return nil
+	}
+	var output MutationBundle
+	if json.Unmarshal(raw, &output) != nil {
+		return nil
+	}
+	return &output
+}
+
+func cloneBundleEventPointer(input *gonostr.Event) *gonostr.Event {
+	if input == nil {
+		return nil
+	}
+	copy := cloneBundleEvent(*input)
+	return &copy
+}
+
+func cloneBundleEvent(input gonostr.Event) gonostr.Event {
+	input.Tags = append(gonostr.Tags(nil), input.Tags...)
+	for i := range input.Tags {
+		input.Tags[i] = append(gonostr.Tag(nil), input.Tags[i]...)
+	}
+	return input
+}
+
+func cloneBundleAuthorization(input materializer.AuthorizationDecision) materializer.AuthorizationDecision {
+	input.Capabilities = append([]materializer.AuthorityCapability(nil), input.Capabilities...)
+	return input
+}
