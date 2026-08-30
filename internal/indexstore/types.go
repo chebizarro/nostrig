@@ -1,0 +1,550 @@
+// Package indexstore defines backend-neutral persistence contracts for the V3
+// indexer. It deliberately contains no SQL or relay implementation.
+package indexstore
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/chebizarro/nostrig/internal/materializer"
+	"github.com/chebizarro/nostrig/internal/protocol"
+)
+
+// TaskKey identifies one task within a repository coordinate.
+type TaskKey struct {
+	Repository string `json:"repository"`
+	TaskID     string `json:"task_id"`
+}
+
+// EventDisposition is the durable interpretation of a structurally valid event.
+type EventDisposition string
+
+const (
+	DispositionApplied               EventDisposition = "applied"
+	DispositionPendingParent         EventDisposition = "pending_parent"
+	DispositionAuthorizationPending  EventDisposition = "authorization_pending"
+	DispositionCheckpointSelected    EventDisposition = "checkpoint_selected"
+	DispositionCheckpointRetained    EventDisposition = "checkpoint_retained"
+	DispositionRejectedAuthorization EventDisposition = "rejected_authorization"
+	DispositionRejectedMaterializer  EventDisposition = "rejected_materializer"
+)
+
+// RejectStage identifies the pipeline stage that rejected untrusted input.
+type RejectStage string
+
+const (
+	RejectStageRawBounds         RejectStage = "raw_bounds"
+	RejectStageNIP01ID           RejectStage = "nip01_id"
+	RejectStageNIP01Signature    RejectStage = "nip01_signature"
+	RejectStageProtocolStructure RejectStage = "protocol_structure"
+	RejectStageProtocolVersion   RejectStage = "protocol_version"
+)
+
+// ReasonCode is a stable machine-readable disposition or gap reason.
+type ReasonCode string
+
+const (
+	ReasonRawTooLarge             ReasonCode = "raw_too_large"
+	ReasonInvalidEventID          ReasonCode = "invalid_event_id"
+	ReasonInvalidSignature        ReasonCode = "invalid_signature"
+	ReasonUnsupportedKind         ReasonCode = "unsupported_kind"
+	ReasonMalformedProtocol       ReasonCode = "malformed_protocol"
+	ReasonCoordinateMismatch      ReasonCode = "coordinate_mismatch"
+	ReasonVersionIncompatible     ReasonCode = "version_incompatible"
+	ReasonAuthorizationUnresolved ReasonCode = "authorization_unresolved"
+	ReasonAuthorizationDenied     ReasonCode = "authorization_denied"
+	ReasonMissingParent           ReasonCode = "missing_parent"
+	ReasonMaterializerRejected    ReasonCode = "materializer_rejected"
+	ReasonInferiorCheckpointSeed  ReasonCode = "inferior_checkpoint_seed"
+	ReasonMissingSeedProvenance   ReasonCode = "missing_seed_provenance"
+	ReasonPageLimit               ReasonCode = "page_limit"
+	ReasonEventLimit              ReasonCode = "event_limit"
+	ReasonTimestampBoundary       ReasonCode = "timestamp_boundary"
+	ReasonLegacyFetcherLimit      ReasonCode = "legacy_fetcher_limit"
+	ReasonSubscriptionLost        ReasonCode = "subscription_lost"
+	ReasonSubscriptionOverflow    ReasonCode = "subscription_overflow"
+	ReasonFilterChanged           ReasonCode = "filter_changed"
+)
+
+// RawEncoding states exactly what byte representation Raw contains.
+type RawEncoding string
+
+const (
+	RawEncodingExactRelayWire     RawEncoding = "exact_relay_wire"
+	RawEncodingCanonicalNostrJSON RawEncoding = "canonical_nostr_json"
+)
+
+// Completeness is the shared persisted completeness vocabulary.
+type Completeness string
+
+const (
+	CompletenessComplete          Completeness = "complete"
+	CompletenessStale             Completeness = "stale"
+	CompletenessPendingParents    Completeness = "pending_parents"
+	CompletenessBoundedIncomplete Completeness = "bounded_incomplete"
+)
+
+// RelayStream identifies one durable relay query stream.
+type RelayStream string
+
+const (
+	RelayStreamOperations  RelayStream = "operations"
+	RelayStreamCheckpoints RelayStream = "checkpoints"
+)
+
+// AuthorizationResolution records whether external policy resolution completed.
+type AuthorizationResolution string
+
+const (
+	AuthorizationAllowed    AuthorizationResolution = "allowed"
+	AuthorizationDenied     AuthorizationResolution = "denied"
+	AuthorizationUnresolved AuthorizationResolution = "unresolved"
+)
+
+// SeedQuality distinguishes exact local checkpoint state from bounded remote state.
+type SeedQuality string
+
+const (
+	SeedQualityExactBasis     SeedQuality = "exact_basis"
+	SeedQualityCheckpointOnly SeedQuality = "checkpoint_only"
+)
+
+// GenerationStatus is the lifecycle of a disposable projection generation.
+type GenerationStatus string
+
+const (
+	GenerationStaging GenerationStatus = "staging"
+	GenerationActive  GenerationStatus = "active"
+	GenerationFailed  GenerationStatus = "failed"
+)
+
+// RebuildMode selects the durable inputs used to build a projection generation.
+type RebuildMode string
+
+const (
+	RebuildFullHistory          RebuildMode = "full_history"
+	RebuildExactCheckpointBasis RebuildMode = "exact_checkpoint_basis"
+	RebuildCheckpointOnly       RebuildMode = "checkpoint_only"
+	RebuildAuto                 RebuildMode = "auto"
+)
+
+// ValidEventRecord is a globally deduplicated, signature- and structure-valid event.
+type ValidEventRecord struct {
+	EventID           string                 `json:"event_id"`
+	Kind              int                    `json:"kind"`
+	PubKey            string                 `json:"pubkey"`
+	CreatedAt         int64                  `json:"created_at"`
+	Repository        string                 `json:"repository"`
+	TaskID            string                 `json:"task_id,omitempty"`
+	OperationSelector protocol.OperationName `json:"operation_selector,omitempty"`
+	Raw               []byte                 `json:"raw"`
+	RawDigest         string                 `json:"raw_digest"`
+	Encoding          RawEncoding            `json:"encoding"`
+	InputSequence     uint64                 `json:"input_sequence"`
+	FirstSeenAt       time.Time              `json:"first_seen_at"`
+}
+
+// RejectedInputRecord is keyed only by RawDigest; ClaimedID is untrusted metadata.
+type RejectedInputRecord struct {
+	RawDigest string      `json:"raw_digest"`
+	Raw       []byte      `json:"raw,omitempty"`
+	RawPrefix []byte      `json:"raw_prefix,omitempty"`
+	RawLength int64       `json:"raw_length"`
+	Truncated bool        `json:"truncated"`
+	ClaimedID string      `json:"claimed_id,omitempty"`
+	Stage     RejectStage `json:"stage"`
+	Reason    ReasonCode  `json:"reason"`
+	Encoding  RawEncoding `json:"encoding"`
+	FirstSeen time.Time   `json:"first_seen"`
+}
+
+// AuditKey returns the only safe identity for unverified input.
+func (r RejectedInputRecord) AuditKey() string { return r.RawDigest }
+
+// ValidEventObservation preserves independent relay provenance for a valid event.
+type ValidEventObservation struct {
+	EventID          string      `json:"event_id"`
+	Relay            string      `json:"relay"`
+	RawDigest        string      `json:"raw_digest"`
+	Stream           RelayStream `json:"stream"`
+	FilterDigest     string      `json:"filter_digest"`
+	ScanGeneration   string      `json:"scan_generation"`
+	FirstSeenAt      time.Time   `json:"first_seen_at"`
+	LastSeenAt       time.Time   `json:"last_seen_at"`
+	ObservationCount uint64      `json:"observation_count"`
+}
+
+// RejectedInputObservation preserves relay provenance without trusting an event ID.
+type RejectedInputObservation struct {
+	RawDigest        string      `json:"raw_digest"`
+	Relay            string      `json:"relay"`
+	Stream           RelayStream `json:"stream"`
+	FilterDigest     string      `json:"filter_digest"`
+	ScanGeneration   string      `json:"scan_generation"`
+	FirstSeenAt      time.Time   `json:"first_seen_at"`
+	LastSeenAt       time.Time   `json:"last_seen_at"`
+	ObservationCount uint64      `json:"observation_count"`
+}
+
+// AuthorizationEvidence is immutable evidence for one policy-resolution attempt.
+type AuthorizationEvidence struct {
+	EventID             string                             `json:"event_id"`
+	AttemptSequence     uint64                             `json:"attempt_sequence"`
+	Resolution          AuthorizationResolution            `json:"resolution"`
+	Decision            materializer.AuthorizationDecision `json:"decision"`
+	DecisionDigest      string                             `json:"decision_digest"`
+	CapabilityReference string                             `json:"capability_reference,omitempty"`
+	PolicyRevision      string                             `json:"policy_revision,omitempty"`
+	Reason              string                             `json:"reason,omitempty"`
+	Effective           bool                               `json:"effective"`
+	DecidedAt           time.Time                          `json:"decided_at"`
+}
+
+// DispositionRecord binds an event interpretation to one projection generation.
+type DispositionRecord struct {
+	Repository   string           `json:"repository"`
+	GenerationID string           `json:"generation_id"`
+	EventID      string           `json:"event_id"`
+	Task         TaskKey          `json:"task"`
+	Disposition  EventDisposition `json:"disposition"`
+	Reason       ReasonCode       `json:"reason,omitempty"`
+	AppliedAt    time.Time        `json:"applied_at"`
+}
+
+// QuarantineRecord describes retryable authorization quarantine.
+type QuarantineRecord struct {
+	EventID      string     `json:"event_id"`
+	Reason       ReasonCode `json:"reason"`
+	AttemptCount uint64     `json:"attempt_count"`
+	RetryAfter   time.Time  `json:"retry_after,omitempty"`
+	LastError    string     `json:"last_error,omitempty"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+// ConflictRecord is a storage-friendly rich materializer conflict.
+type ConflictRecord struct {
+	Kind          materializer.ConflictKind `json:"kind"`
+	Field         string                    `json:"field"`
+	ElementID     string                    `json:"element_id,omitempty"`
+	WinnerEventID string                    `json:"winner_event_id"`
+	LoserEventID  string                    `json:"loser_event_id"`
+	CanonicalJSON json.RawMessage           `json:"conflict"`
+}
+
+// DependencyRecord is one surviving stable dependency edge.
+type DependencyRecord struct {
+	Source        TaskKey         `json:"source"`
+	EdgeID        string          `json:"edge_id"`
+	TargetTaskID  string          `json:"target_task_id"`
+	Type          string          `json:"type"`
+	CanonicalJSON json.RawMessage `json:"edge"`
+}
+
+// PendingRecord is one materializer-pending operation and its missing parents.
+type PendingRecord struct {
+	EventID        string     `json:"event_id"`
+	Task           TaskKey    `json:"task"`
+	Reason         ReasonCode `json:"reason"`
+	MissingParents []string   `json:"missing_parents"`
+}
+
+// TaskRecord contains one complete replaceable projection and its child indexes.
+type TaskRecord struct {
+	Key                      TaskKey            `json:"key"`
+	ProjectionGeneration     string             `json:"projection_generation"`
+	CheckpointJSON           json.RawMessage    `json:"checkpoint_json"`
+	SnapshotDigest           string             `json:"snapshot_digest"`
+	ReplayBasisJSON          json.RawMessage    `json:"replay_basis_json"`
+	ReplayBasisDigest        string             `json:"replay_basis_digest"`
+	Frontier                 []string           `json:"frontier"`
+	FrontierDigest           string             `json:"frontier_digest"`
+	Conflicts                []ConflictRecord   `json:"conflicts"`
+	ConflictsDigest          string             `json:"conflicts_digest"`
+	Dependencies             []DependencyRecord `json:"dependencies"`
+	DependenciesDigest       string             `json:"dependencies_digest"`
+	Pending                  []PendingRecord    `json:"pending"`
+	PendingDigest            string             `json:"pending_digest"`
+	PendingCount             int                `json:"pending_count"`
+	MaterializerCompleteness Completeness       `json:"materializer_completeness"`
+	MissingSeedProvenance    bool               `json:"missing_seed_provenance"`
+	ProtocolVersion          string             `json:"protocol_version"`
+	MaterializerVersion      string             `json:"materializer_version"`
+	ProjectionRevision       string             `json:"projection_revision"`
+	RowRevision              uint64             `json:"row_revision"`
+}
+
+// CheckpointCandidate preserves every authorized, structurally valid checkpoint.
+type CheckpointCandidate struct {
+	EventID               string          `json:"event_id"`
+	Task                  TaskKey         `json:"task"`
+	PubKey                string          `json:"pubkey"`
+	CreatedAt             int64           `json:"created_at"`
+	CheckpointJSON        json.RawMessage `json:"checkpoint_json"`
+	CheckpointDigest      string          `json:"checkpoint_digest"`
+	SeedQuality           SeedQuality     `json:"seed_quality"`
+	ReplayBasisJSON       json.RawMessage `json:"replay_basis_json,omitempty"`
+	ReplayBasisDigest     string          `json:"replay_basis_digest,omitempty"`
+	ProtocolVersion       string          `json:"protocol_version"`
+	MaterializerVersion   string          `json:"materializer_version"`
+	CompatibilityRevision string          `json:"compatibility_revision"`
+	SelectionReason       ReasonCode      `json:"selection_reason,omitempty"`
+}
+
+// CursorKey scopes an inclusive cursor to exactly one relay query.
+type CursorKey struct {
+	Relay        string      `json:"relay"`
+	Repository   string      `json:"repository"`
+	Stream       RelayStream `json:"stream"`
+	FilterDigest string      `json:"filter_digest"`
+}
+
+// RelayCursor is an inclusive, second-resolution relay resumption cursor.
+type RelayCursor struct {
+	Key            CursorKey `json:"key"`
+	BoundarySecond int64     `json:"boundary_second"`
+	BoundaryIDs    []string  `json:"boundary_ids"`
+	ScanGeneration string    `json:"scan_generation"`
+	LowerBound     int64     `json:"lower_bound"`
+	UpperBound     int64     `json:"upper_bound"`
+	LastSuccessAt  time.Time `json:"last_success_at"`
+}
+
+// Coverage separately records relay/network evidence and semantic usability.
+type Coverage struct {
+	Key            CursorKey    `json:"key"`
+	NetworkState   Completeness `json:"network_state"`
+	SemanticState  Completeness `json:"semantic_state"`
+	Reason         ReasonCode   `json:"reason,omitempty"`
+	ScanGeneration string       `json:"scan_generation"`
+	LowerBound     int64        `json:"lower_bound"`
+	UpperBound     int64        `json:"upper_bound"`
+	Cursor         RelayCursor  `json:"cursor"`
+	ObservedAt     time.Time    `json:"observed_at"`
+	OpenGapIDs     []string     `json:"open_gap_ids"`
+}
+
+// CoverageGap preserves explicit relay, authorization, causal, or seed gaps.
+type CoverageGap struct {
+	ID             string          `json:"id"`
+	Key            CursorKey       `json:"key"`
+	Reason         ReasonCode      `json:"reason"`
+	DetailsJSON    json.RawMessage `json:"details_json"`
+	ScanGeneration string          `json:"scan_generation"`
+	OpenedAt       time.Time       `json:"opened_at"`
+	ClosedAt       *time.Time      `json:"closed_at,omitempty"`
+}
+
+// GenerationRecord describes one crash-isolated projection generation.
+type GenerationRecord struct {
+	Repository     string           `json:"repository"`
+	GenerationID   string           `json:"generation_id"`
+	Status         GenerationStatus `json:"status"`
+	Mode           RebuildMode      `json:"mode"`
+	InputSetDigest string           `json:"input_set_digest"`
+	ComparisonJSON json.RawMessage  `json:"comparison_json,omitempty"`
+	FailureReason  string           `json:"failure_reason,omitempty"`
+	StartedAt      time.Time        `json:"started_at"`
+	CompletedAt    *time.Time       `json:"completed_at,omitempty"`
+}
+
+// ReplayInput is a deterministic rebuild input with its effective decision.
+type ReplayInput struct {
+	Event         ValidEventRecord      `json:"event"`
+	Authorization AuthorizationEvidence `json:"authorization"`
+	Disposition   *DispositionRecord    `json:"disposition,omitempty"`
+}
+
+// ReplayQuery describes a store ordering request, never causal semantics.
+type ReplayQuery struct {
+	Repository           string   `json:"repository"`
+	Task                 *TaskKey `json:"task,omitempty"`
+	AfterInputSequence   uint64   `json:"after_input_sequence,omitempty"`
+	ThroughInputSequence uint64   `json:"through_input_sequence,omitempty"`
+}
+
+// CanonicalJSON returns deterministic JSON with recursively sorted object keys.
+func CanonicalJSON(input []byte) (json.RawMessage, error) {
+	if len(input) == 0 {
+		return nil, nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(input))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("multiple JSON values")
+		}
+		return nil, err
+	}
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(canonical), nil
+}
+
+// DigestBytes returns a lowercase SHA-256 hex digest.
+func DigestBytes(input []byte) string {
+	digest := sha256.Sum256(input)
+	return hex.EncodeToString(digest[:])
+}
+
+// CanonicalAuthorizationDecision returns stable decision bytes and their digest.
+func CanonicalAuthorizationDecision(decision materializer.AuthorizationDecision) (json.RawMessage, string, error) {
+	encoded, err := json.Marshal(decision)
+	if err != nil {
+		return nil, "", err
+	}
+	canonical, err := CanonicalJSON(encoded)
+	if err != nil {
+		return nil, "", err
+	}
+	return canonical, DigestBytes(canonical), nil
+}
+
+// SortedUniqueStrings returns a caller-owned canonical set projection.
+func SortedUniqueStrings(input []string) []string {
+	output := append([]string(nil), input...)
+	sort.Strings(output)
+	if len(output) == 0 {
+		return []string{}
+	}
+	write := 1
+	for read := 1; read < len(output); read++ {
+		if output[read] == output[write-1] {
+			continue
+		}
+		output[write] = output[read]
+		write++
+	}
+	return output[:write]
+}
+
+// CanonicalTaskRecord defensively copies, sorts, canonicalizes, and digests a projection.
+func CanonicalTaskRecord(input TaskRecord) (TaskRecord, error) {
+	output := input
+	var err error
+	if output.CheckpointJSON, err = CanonicalJSON(input.CheckpointJSON); err != nil {
+		return TaskRecord{}, fmt.Errorf("canonicalize checkpoint: %w", err)
+	}
+	if output.ReplayBasisJSON, err = CanonicalJSON(input.ReplayBasisJSON); err != nil {
+		return TaskRecord{}, fmt.Errorf("canonicalize replay basis: %w", err)
+	}
+	output.Frontier = SortedUniqueStrings(input.Frontier)
+	output.Conflicts = append([]ConflictRecord(nil), input.Conflicts...)
+	for i := range output.Conflicts {
+		output.Conflicts[i].CanonicalJSON, err = CanonicalJSON(output.Conflicts[i].CanonicalJSON)
+		if err != nil {
+			return TaskRecord{}, fmt.Errorf("canonicalize conflict %d: %w", i, err)
+		}
+	}
+	sort.Slice(output.Conflicts, func(i, j int) bool {
+		a, b := output.Conflicts[i], output.Conflicts[j]
+		return lessStrings(
+			[]string{string(a.Kind), a.Field, a.ElementID, a.WinnerEventID, a.LoserEventID, string(a.CanonicalJSON)},
+			[]string{string(b.Kind), b.Field, b.ElementID, b.WinnerEventID, b.LoserEventID, string(b.CanonicalJSON)},
+		)
+	})
+	if output.Conflicts == nil {
+		output.Conflicts = []ConflictRecord{}
+	}
+	output.Dependencies = append([]DependencyRecord(nil), input.Dependencies...)
+	for i := range output.Dependencies {
+		output.Dependencies[i].CanonicalJSON, err = CanonicalJSON(output.Dependencies[i].CanonicalJSON)
+		if err != nil {
+			return TaskRecord{}, fmt.Errorf("canonicalize dependency %d: %w", i, err)
+		}
+	}
+	sort.Slice(output.Dependencies, func(i, j int) bool {
+		a, b := output.Dependencies[i], output.Dependencies[j]
+		return lessStrings(
+			[]string{a.Source.Repository, a.Source.TaskID, a.EdgeID, a.TargetTaskID, a.Type, string(a.CanonicalJSON)},
+			[]string{b.Source.Repository, b.Source.TaskID, b.EdgeID, b.TargetTaskID, b.Type, string(b.CanonicalJSON)},
+		)
+	})
+	if output.Dependencies == nil {
+		output.Dependencies = []DependencyRecord{}
+	}
+	output.Pending = append([]PendingRecord(nil), input.Pending...)
+	for i := range output.Pending {
+		output.Pending[i].MissingParents = SortedUniqueStrings(output.Pending[i].MissingParents)
+	}
+	sort.Slice(output.Pending, func(i, j int) bool {
+		a, b := output.Pending[i], output.Pending[j]
+		return lessStrings(
+			[]string{a.Task.Repository, a.Task.TaskID, a.EventID, string(a.Reason), strings.Join(a.MissingParents, "\n")},
+			[]string{b.Task.Repository, b.Task.TaskID, b.EventID, string(b.Reason), strings.Join(b.MissingParents, "\n")},
+		)
+	})
+	if output.Pending == nil {
+		output.Pending = []PendingRecord{}
+	}
+
+	output.PendingCount = len(output.Pending)
+	output.SnapshotDigest = DigestBytes(output.CheckpointJSON)
+	output.ReplayBasisDigest = DigestBytes(output.ReplayBasisJSON)
+	output.FrontierDigest = protocol.FrontierDigest(output.Frontier)
+	conflictsJSON, err := json.Marshal(output.Conflicts)
+	if err != nil {
+		return TaskRecord{}, fmt.Errorf("marshal conflicts: %w", err)
+	}
+	dependenciesJSON, err := json.Marshal(output.Dependencies)
+	if err != nil {
+		return TaskRecord{}, fmt.Errorf("marshal dependencies: %w", err)
+	}
+	pendingJSON, err := json.Marshal(output.Pending)
+	if err != nil {
+		return TaskRecord{}, fmt.Errorf("marshal pending: %w", err)
+	}
+	output.ConflictsDigest = DigestBytes(conflictsJSON)
+	output.DependenciesDigest = DigestBytes(dependenciesJSON)
+	output.PendingDigest = DigestBytes(pendingJSON)
+
+	revisionBody := struct {
+		Key                   TaskKey      `json:"key"`
+		SnapshotDigest        string       `json:"snapshot_digest"`
+		ReplayBasisDigest     string       `json:"replay_basis_digest"`
+		FrontierDigest        string       `json:"frontier_digest"`
+		ConflictsDigest       string       `json:"conflicts_digest"`
+		DependenciesDigest    string       `json:"dependencies_digest"`
+		PendingDigest         string       `json:"pending_digest"`
+		Completeness          Completeness `json:"completeness"`
+		MissingSeedProvenance bool         `json:"missing_seed_provenance"`
+		ProtocolVersion       string       `json:"protocol_version"`
+		MaterializerVersion   string       `json:"materializer_version"`
+	}{
+		Key: output.Key, SnapshotDigest: output.SnapshotDigest,
+		ReplayBasisDigest: output.ReplayBasisDigest, FrontierDigest: output.FrontierDigest,
+		ConflictsDigest: output.ConflictsDigest, DependenciesDigest: output.DependenciesDigest,
+		PendingDigest: output.PendingDigest, Completeness: output.MaterializerCompleteness,
+		MissingSeedProvenance: output.MissingSeedProvenance,
+		ProtocolVersion:       output.ProtocolVersion, MaterializerVersion: output.MaterializerVersion,
+	}
+	revisionJSON, err := json.Marshal(revisionBody)
+	if err != nil {
+		return TaskRecord{}, fmt.Errorf("marshal projection revision: %w", err)
+	}
+	output.ProjectionRevision = DigestBytes(revisionJSON)
+	return output, nil
+}
+
+func lessStrings(a, b []string) bool {
+	for i := range a {
+		if a[i] == b[i] {
+			continue
+		}
+		return a[i] < b[i]
+	}
+	return false
+}

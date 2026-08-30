@@ -1,0 +1,129 @@
+package indexer
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/materializer"
+	"github.com/chebizarro/nostrig/internal/protocol"
+)
+
+// AuthorizedEvent is verified outer-event metadata presented to policy resolution.
+type AuthorizedEvent struct {
+	EventID    string `json:"event_id"`
+	PubKey     string `json:"pubkey"`
+	CreatedAt  int64  `json:"created_at"`
+	Kind       int    `json:"kind"`
+	Repository string `json:"repository"`
+	TaskID     string `json:"task_id,omitempty"`
+	RawDigest  string `json:"raw_digest"`
+	Relay      string `json:"relay"`
+}
+
+// AuthorizationResult couples the frozen materializer decision with policy evidence.
+type AuthorizationResult struct {
+	Resolution          indexstore.AuthorizationResolution `json:"resolution"`
+	Decision            materializer.AuthorizationDecision `json:"decision"`
+	CapabilityReference string                             `json:"capability_reference,omitempty"`
+	PolicyRevision      string                             `json:"policy_revision,omitempty"`
+	Reason              string                             `json:"reason,omitempty"`
+}
+
+// Authorizer is the fail-closed seam owned by the separate coordination-policy workstream.
+type Authorizer interface {
+	DecideOperation(context.Context, AuthorizedEvent, protocol.Operation) (AuthorizationResult, error)
+	DecideCheckpoint(context.Context, AuthorizedEvent, protocol.TaskCheckpointV3) (AuthorizationResult, error)
+}
+
+// FailClosedAuthorization converts missing, erroneous, or inconsistent policy
+// results to retryable unresolved decisions. It never manufactures an allow.
+func FailClosedAuthorization(result AuthorizationResult, resolverErr error) AuthorizationResult {
+	if resolverErr != nil {
+		return unresolvedAuthorization(resolverErr.Error())
+	}
+	expected := materializer.AuthorizationUnresolved
+	switch result.Resolution {
+	case indexstore.AuthorizationAllowed:
+		expected = materializer.AuthorizationAllow
+	case indexstore.AuthorizationDenied:
+		expected = materializer.AuthorizationDeny
+	case indexstore.AuthorizationUnresolved:
+		expected = materializer.AuthorizationUnresolved
+	default:
+		return unresolvedAuthorization("authorization resolution is missing or unrecognized")
+	}
+	if result.Decision.Outcome != expected {
+		return unresolvedAuthorization(fmt.Sprintf("authorization resolution %q disagrees with decision outcome %q", result.Resolution, result.Decision.Outcome))
+	}
+	result.Decision.Capabilities = append([]materializer.AuthorityCapability(nil), result.Decision.Capabilities...)
+	return result
+}
+
+func unresolvedAuthorization(reason string) AuthorizationResult {
+	return AuthorizationResult{
+		Resolution: indexstore.AuthorizationUnresolved,
+		Decision: materializer.AuthorizationDecision{
+			Outcome: materializer.AuthorizationUnresolved,
+			Reason:  reason,
+		},
+		Reason: reason,
+	}
+}
+
+// BackfillRequest is always scoped to exactly one normalized relay.
+type BackfillRequest struct {
+	Relay          string                  `json:"relay"`
+	Repository     string                  `json:"repository"`
+	Query          FilterSet               `json:"query"`
+	Cursor         *indexstore.RelayCursor `json:"cursor,omitempty"`
+	LowerBound     int64                   `json:"lower_bound"`
+	UpperBound     int64                   `json:"upper_bound"`
+	ScanGeneration string                  `json:"scan_generation"`
+	MaxEvents      int                     `json:"max_events"`
+}
+
+// RelaySessionResult is terminal, evidence-qualified scan/subscription metadata.
+type RelaySessionResult struct {
+	Relay          string                  `json:"relay"`
+	Repository     string                  `json:"repository"`
+	Stream         indexstore.RelayStream  `json:"stream"`
+	FilterDigest   string                  `json:"filter_digest"`
+	ScanGeneration string                  `json:"scan_generation"`
+	LowerBound     int64                   `json:"lower_bound"`
+	UpperBound     int64                   `json:"upper_bound"`
+	Cursor         *indexstore.RelayCursor `json:"cursor,omitempty"`
+	Truncated      bool                    `json:"truncated"`
+	Reason         indexstore.ReasonCode   `json:"reason,omitempty"`
+	CompletedAt    time.Time               `json:"completed_at"`
+	Err            error                   `json:"-"`
+}
+
+// BackfillResult contains bounded events plus its terminal session evidence.
+type BackfillResult struct {
+	Events  []SourceEnvelope   `json:"events"`
+	Session RelaySessionResult `json:"session"`
+}
+
+// SubscribeRequest is one exact relay/filter live stream.
+type SubscribeRequest struct {
+	Relay          string    `json:"relay"`
+	Repository     string    `json:"repository"`
+	Query          FilterSet `json:"query"`
+	ScanGeneration string    `json:"scan_generation"`
+	BufferSize     int       `json:"buffer_size"`
+}
+
+// RelaySubscription exposes events and exactly one terminal result.
+type RelaySubscription interface {
+	Events() <-chan SourceEnvelope
+	Done() <-chan RelaySessionResult
+	Close() error
+}
+
+// RelaySource provides bounded backfill and live subscription for one relay at a time.
+type RelaySource interface {
+	Backfill(context.Context, BackfillRequest) (BackfillResult, error)
+	Subscribe(context.Context, SubscribeRequest) (RelaySubscription, error)
+}

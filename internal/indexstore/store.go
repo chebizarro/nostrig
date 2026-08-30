@@ -1,0 +1,62 @@
+package indexstore
+
+import (
+	"context"
+	"time"
+)
+
+// Store is a transactional backend for durable inputs and disposable projections.
+type Store interface {
+	SchemaVersion(context.Context) (int, error)
+	View(context.Context, func(ReadTx) error) error
+	Write(context.Context, func(WriteTx) error) error
+	Close() error
+}
+
+// ReadTx exposes deterministic reads from one backend transaction snapshot.
+type ReadTx interface {
+	ActiveGeneration(context.Context, string) (string, bool, error)
+	ValidEvent(context.Context, string) (ValidEventRecord, bool, error)
+	RejectedInput(context.Context, string) (RejectedInputRecord, bool, error)
+	AuthorizationEvidence(context.Context, string) ([]AuthorizationEvidence, error)
+	Quarantine(context.Context, string) (QuarantineRecord, bool, error)
+	Task(context.Context, TaskKey, string) (TaskRecord, bool, error)
+	ListReplayInputs(context.Context, ReplayQuery) ([]ReplayInput, error)
+	ListCheckpointCandidates(context.Context, TaskKey) ([]CheckpointCandidate, error)
+	Pending(context.Context, TaskKey, string) ([]PendingRecord, error)
+	Coverage(context.Context, string) ([]Coverage, error)
+	OpenGaps(context.Context, string) ([]CoverageGap, error)
+	Cursor(context.Context, CursorKey) (RelayCursor, bool, error)
+	Generation(context.Context, string, string) (GenerationRecord, bool, error)
+}
+
+// WriteTx atomically mutates durable inputs, evidence, or whole projections.
+type WriteTx interface {
+	PutRejectedInput(context.Context, RejectedInputRecord) (bool, error)
+	ObserveRejectedInput(context.Context, RejectedInputObservation) error
+	PutValidEvent(context.Context, ValidEventRecord) (bool, error)
+	ObserveValidEvent(context.Context, ValidEventObservation) error
+	PutAuthorizationEvidence(context.Context, AuthorizationEvidence) error
+	SetDisposition(context.Context, DispositionRecord) error
+	SetQuarantine(context.Context, QuarantineRecord) error
+	ClearQuarantine(context.Context, string) error
+	PutCheckpointCandidate(context.Context, CheckpointCandidate) error
+
+	// ReplaceTaskProjection is the only task-projection mutation. It replaces
+	// the task row and all frontier, conflict, dependency, and pending children.
+	ReplaceTaskProjection(context.Context, TaskRecord, uint64) (uint64, error)
+
+	PutCoverage(context.Context, Coverage) error
+	OpenGap(context.Context, CoverageGap) error
+	CloseGap(context.Context, string, time.Time) error
+	PutCursor(context.Context, RelayCursor) error
+
+	CreateGeneration(context.Context, GenerationRecord) error
+	// ResetGeneration clears only disposable staging projections. Durable raw,
+	// authorization, cursor, coverage, and gap evidence must be retained.
+	ResetGeneration(context.Context, string, string) error
+	MarkGenerationFailed(context.Context, string, string, string) error
+	// ActivateGeneration atomically swaps a repository's active generation and
+	// fails if expectedActive no longer matches.
+	ActivateGeneration(context.Context, string, string, string) error
+}

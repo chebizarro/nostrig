@@ -1,0 +1,56 @@
+// Package indexer defines verified relay-ingestion orchestration around the
+// frozen protocol and materializer packages.
+package indexer
+
+import (
+	"time"
+
+	gonostr "fiatjaf.com/nostr"
+
+	"github.com/chebizarro/nostrig/internal/indexstore"
+)
+
+// SourceEnvelope preserves relay and raw-representation provenance.
+type SourceEnvelope struct {
+	Relay          string                 `json:"relay"`
+	Event          *gonostr.Event         `json:"-"`
+	Raw            []byte                 `json:"raw"`
+	Encoding       indexstore.RawEncoding `json:"encoding"`
+	Stream         indexstore.RelayStream `json:"stream"`
+	FilterDigest   string                 `json:"filter_digest"`
+	ScanGeneration string                 `json:"scan_generation"`
+	ReceivedAt     time.Time              `json:"received_at"`
+}
+
+// IngestStatus is the caller-facing closed ingestion outcome vocabulary.
+type IngestStatus string
+
+const (
+	IngestApplied            IngestStatus = "applied"
+	IngestPendingParent      IngestStatus = "pending_parent"
+	IngestQuarantined        IngestStatus = "quarantined"
+	IngestRejected           IngestStatus = "rejected"
+	IngestDuplicate          IngestStatus = "duplicate"
+	IngestCheckpointRetained IngestStatus = "checkpoint_retained"
+	IngestIgnoredEphemeral   IngestStatus = "ignored_ephemeral"
+)
+
+// IngestResult reports identity and projection effects without exposing a backend.
+type IngestResult struct {
+	Status             IngestStatus                `json:"status"`
+	EventID            string                      `json:"event_id,omitempty"`
+	RawDigest          string                      `json:"raw_digest,omitempty"`
+	Task               indexstore.TaskKey          `json:"task"`
+	Disposition        indexstore.EventDisposition `json:"disposition,omitempty"`
+	Reason             indexstore.ReasonCode       `json:"reason,omitempty"`
+	ProjectionRevision string                      `json:"projection_revision,omitempty"`
+	ReleasedPendingIDs []string                    `json:"released_pending_ids"`
+}
+
+// Options contains only local resource bounds owned by the indexer.
+type Options struct {
+	MaxRawBytes            int64 `json:"max_raw_bytes"`
+	MaxRejectedAuditBytes  int64 `json:"max_rejected_audit_bytes"`
+	SubscriptionBufferSize int   `json:"subscription_buffer_size"`
+	MaxBackfillEvents      int   `json:"max_backfill_events"`
+}
