@@ -214,15 +214,15 @@ maintainers accept, assign, merge, or reject through repository policy
 
 ### Protocol publication
 
-Create a versioned **Nostr Task Collaboration Protocol** design and submit it as a NIP before freezing public kind numbers. The scheme is deliberately consolidated to **four new kinds**; discrimination happens via indexed tags and namespaced `d` values, per Nostr convention. Numbers are provisional and must be collision-checked against the active NIP registry.
+Create a versioned **Nostr Task Collaboration Protocol** design and submit it as a NIP before freezing public kind numbers. The scheme is deliberately consolidated to **four new kinds**; discrimination happens via indexed tags and namespaced `d` values, per Nostr convention. Numbers were collision-checked against the NIP registry and Cascadia conventions (Cascadia reserves 30900–30909, so entity/checkpoint kinds moved to 30910/30911); see docs/protocol/manifest-task-collaboration-protocol.md for the authoritative spec.
 
 > Note: immutable operations must NOT use the `10000–19999` range — NIP-01 classifies it as replaceable. The operation kind lives in the regular-event range.
 
 | Kind | Storage class | Purpose | Discriminators |
 |---:|---|---|---|
 | `1900` | Regular/immutable | All durable operations: task, comment/note, memory, gate response, security grant/revocation, project health, notification delivery | `["t","manifest:<domain>"]`, `["o","<operation>"]`, repository/target `a` tags, optional `p` |
-| `30901` | Param. replaceable | Collaboration entities: policy, project, initiative, cycle, saved view, org/team, role-grant snapshot, template, intake, formula, molecule run, memory snapshot, notification preferences, inbox state | Namespaced `d` (e.g. `project:<repo-scope>:<id>`, `policy:<repo-scope>:current`, `grant:<team-id>:<principal>`), mirrored by exact `["t","manifest:<entity-type>"]`, plus scope `a` tags |
-| `30902` | Param. replaceable | `TaskCheckpointV3` — current materialized task frontier | `d=task:<repo-scope>:<task-id>`, `["t","manifest:task-checkpoint"]`, repository `a`, schema/status/query tags |
+| `30910` | Param. replaceable | Collaboration entities: policy, project, initiative, cycle, saved view, org/team, role-grant snapshot, template, intake, formula, molecule run, memory snapshot, notification preferences, inbox state | Namespaced `d` (e.g. `project:<repo-scope>:<id>`, `policy:<repo-scope>:current`, `grant:<team-id>:<principal>`), mirrored by exact `["t","manifest:<entity-type>"]`, plus scope `a` tags |
+| `30911` | Param. replaceable | `TaskCheckpointV3` — current materialized task frontier | `d=task:<repo-scope>:<task-id>`, `["t","manifest:task-checkpoint"]`, repository `a`, schema/status/query tags |
 | `20900` | Ephemeral | Presence and sync hints only; never canonical | `["t","manifest:presence"]`, `["o","viewing\|typing\|frontier"]`, scope `a`, optional recipient `p` |
 
 Operation domains on kind `1900`: `task`, `comment`, `memory`, `gate`, `security`, `project-health`, `notification`. The content carries the authoritative `domain`/`op`; the indexed `t`/`o` tags must agree with it (single-letter tags because NIP-01 generic tag filters are single-letter only — multi-character tags like `["domain",...]` are not portably queryable).
@@ -232,8 +232,8 @@ Design rules for the consolidated scheme:
 - **`d` values embed their scope** (replaceability keys only on kind+author+`d`); prefix matching on `d` is not portable, so every entity also carries an exact `t=manifest:<entity-type>` tag for enumeration.
 - **Authorization is signature/policy-based, not kind-based** — sharing a kind never makes relay acceptance an authorization decision; security grants are protected by signer-chain validation.
 - **Notifications need no dedicated kind**: an inner `1900` `t=manifest:notification`/`o=deliver` event wrapped in existing kind `1059`; the relay only sees the gift wrap and filters by `p` regardless of inner kind.
-- **The one justified dedicated kind is `30902`** (checkpoints): task snapshots are the dominant hot query, need distinct compaction/retention, and must not share the `30900` coordinate (a v3 replacement there would hide the last v2 event from old clients, which fail closed).
-- **Query-efficiency mitigations**: query `kind + #t + #o + #a`; require generic single-letter tag indexing in the supported relay capability profile; bootstrap from `30902` checkpoints instead of replaying full operation history; treat relays as transport and enforce retention/ACL in clients/indexers. Split a kind later only on demonstrated relay-performance, retention, or interop evidence — not speculative categorization.
+- **The one justified dedicated kind is `30911`** (checkpoints): task snapshots are the dominant hot query, need distinct compaction/retention, and must not share the `30900` coordinate (a v3 replacement there would hide the last v2 event from old clients, which fail closed).
+- **Query-efficiency mitigations**: query `kind + #t + #o + #a`; require generic single-letter tag indexing in the supported relay capability profile; bootstrap from `30911` checkpoints instead of replaying full operation history; treat relays as transport and enforce retention/ACL in clients/indexers. Split a kind later only on demonstrated relay-performance, retention, or interop evidence — not speculative categorization.
 
 Continue using:
 

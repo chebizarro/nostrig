@@ -1,0 +1,357 @@
+# Manifest Task Collaboration Protocol
+
+`draft-manifest-task-collaboration-protocol-01`  
+Status: Draft for external review  
+Protocol version: `1`  
+Last updated: 2026-08-29
+
+## Abstract
+
+This document defines the versioned Manifest Task Collaboration Protocol (MTCP), a Nostr protocol for multi-writer task operations, collaboration entities, materialized task checkpoints, and ephemeral presence. MTCP deliberately uses four event kinds, chosen by relay storage behavior rather than business domain. Indexed tags and namespaced `d` values discriminate schemas within those kinds.
+
+The protocol is designed for deterministic replay across relays and clients. Durable task state is an operation DAG. Checkpoints name a causal frontier and are accelerators, not independent sources of truth. Unknown schemas and unknown operations fail closed.
+
+The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT**, and **MAY** are to be interpreted as described by BCP 14.
+
+## 1. Scope and non-goals
+
+MTCP specifies:
+
+- the four event kinds and their storage classes;
+- versioned JSON content envelopes;
+- indexed tag/content agreement;
+- durable operation and collaboration-entity vocabularies;
+- `TaskCheckpointV3` and ephemeral presence;
+- structural limits and fail-closed behavior; and
+- causal-frontier and deterministic merge semantics.
+
+MTCP does not define relay authorization, a service API, a UI, or signature algorithms beyond NIP-01. Authorization is derived from valid signatures and the referenced policy, never from kind membership. Relays remain transport; materializers and indexers enforce protocol and policy semantics.
+
+## 2. Kind allocation and collision review
+
+### 2.1 Final draft allocation
+
+| Kind | NIP-01 storage class | Name | Purpose |
+|---:|---|---|---|
+| `1900` | regular, immutable | `MANIFEST_OPERATION` | All durable task, comment, memory, gate, security, project-health, and notification operations |
+| `30910` | parameterized replaceable | `MANIFEST_ENTITY` | Collaboration entities distinguished by namespaced `d` and `t` values |
+| `30911` | parameterized replaceable | `MANIFEST_TASK_CHECKPOINT_V3` | Current materialized task state at a causal frontier |
+| `20900` | ephemeral | `MANIFEST_PRESENCE` | Presence and frontier hints; never canonical state |
+
+Kinds `30910` and `30911` replace the design's provisional `30901` and `30902`.
+
+### 2.2 Collision review
+
+The review was performed on 2026-08-29 against the requested local sources:
+
+- `/Users/bizarro/Documents/Projects/nips` did not exist. The available local upstream NIPs checkout was `/Users/bizarro/Documents/Dev/nips`, commit `fe7f138`.
+- `/Users/bizarro/Documents/Projects/cascadia-nips` was reviewed as the Cascadia convention and allocation source.
+
+| Provisional kind | Upstream NIPs checkout | Cascadia conventions | Decision |
+|---:|---|---|---|
+| `1900` | no allocation found | no allocation or reservation found | retain `1900` |
+| `30901` | no allocation found | **collision**: Cascadia reserves `30900–30909`; its taxonomy explicitly describes `30901` as a possible infrastructure-state split | move to `30910` |
+| `30902` | no allocation found | **collision**: same Cascadia reserved range; explicitly described as a possible worker/runtime-state split | move to `30911` |
+| `20900` | no allocation found | no allocation or reservation found | retain `20900` |
+| `30910`, `30911` | no allocation found | outside Cascadia's `30900–30909` reservation; no allocation found | use as draft alternatives |
+
+The checked upstream registry is a local snapshot, not a global reservation service. Implementations MUST treat all four numbers as draft until the NIP allocation is accepted and MUST collision-check again before public freeze.
+
+Kind `1900` is intentionally below `10000`; immutable operations MUST NOT use `10000–19999`, which NIP-01 treats as replaceable. The addressable kinds are dedicated because collaboration entities and checkpoints have latest-wins relay behavior. Checkpoints have a separate kind because they are the dominant hot query and require independent retention and compaction.
+
+## 3. Common event rules
+
+All content is UTF-8 JSON. Known schema envelopes reject unknown top-level fields. Domain-specific extension data is permitted only inside fields explicitly typed as JSON values or objects.
+
+### 3.1 Common indexed tags
+
+| Tag | Meaning |
+|---|---|
+| `s` | exact content schema identifier |
+| `t` | exact `manifest:<domain-or-entity>` discriminator |
+| `o` | exact durable or ephemeral operation discriminator |
+| `a` | addressable repository, policy, scope, or target coordinate |
+| `d` | parameterized-replaceable key |
+| `p` | optional presence recipient |
+
+A protocol event MUST contain exactly one `s` tag equal to `content.schema`. It MUST contain exactly one `t` value beginning `manifest:` and that value MUST agree with the content. Other non-Manifest `t` tags MAY be present.
+
+Where this document requires `o` or `d`, that tag MUST occur exactly once. Indexed `a`, `p`, and checkpoint query-tag values MUST equal the corresponding content sets exactly: no missing, extra, empty, or duplicate values are permitted.
+
+Single-letter `t`, `o`, `s`, `a`, `d`, and `p` tags provide portable generic-tag filters. Multi-character checkpoint query tags are denormalized hints; interoperability and bootstrap MUST NOT depend on relays indexing them. The baseline query profile is `kind + #t + #o + #a` as applicable.
+
+### 3.2 Coordinates and actors
+
+An addressable coordinate has NIP-33 form `<kind>:<64-lowercase-or-uppercase-hex-pubkey>:<non-empty-d>`, with kind in canonical base-10 form in `30000–39999` (no leading zeroes). A repository coordinate MUST use kind `30617`.
+
+The actor is always the outer event signer. Content MUST NOT contain a trusted actor field. The durable operation ID is the outer event `id`; duplicating it inside content would create a hash self-reference and is forbidden.
+
+A policy coordinate uses kind `30910` and canonical `policy:<encoded-repository>:current`; the separate `policy_event_id` pins the immutable policy revision used to validate an operation or checkpoint. Structural validation proves only that these references are well formed; authorization MUST additionally fetch that event and prove that the signer and policy chain are valid.
+
+### 3.3 Namespaced `d` values
+
+Manifest `d` values use exactly three colon-delimited components:
+
+```text
+<namespace>:<percent-encoded-scope>:<percent-encoded-id>
+```
+
+Scope and ID are encoded byte-for-byte using RFC 3986 unreserved bytes (`ALPHA`, `DIGIT`, `-`, `.`, `_`, `~`); every other byte is `%HH` with uppercase hexadecimal. Empty components, non-canonical escaping, additional unescaped colons, and values over 512 bytes are invalid.
+
+Examples:
+
+```text
+project:30617%3A<repo-pubkey>%3Anostrig:manifest-protocol
+policy:30617%3A<repo-pubkey>%3Anostrig:current
+grant:30910%3A<team-author>%3Ateam%3Amanifest:<principal>
+task:30617%3A<repo-pubkey>%3Anostrig:nostrig-b93
+```
+
+The complete scope coordinate remains in an `a` tag because prefix filtering on `d` is not portable.
+
+## 4. Durable operations: kind 1900
+
+### 4.1 Envelope and tags
+
+Kind `1900` is regular and immutable. Its required tags are:
+
+```text
+["s", "manifest.operation.v1"]
+["t", "manifest:<domain>"]
+["o", "<operation>"]
+["a", "<repository-coordinate>"]
+["a", "<policy-coordinate>"]
+["a", "<target-coordinate>"]  // repeated for every content target
+```
+
+The set of all `a` tag values MUST equal `repository + policy + targets` in content.
+
+The `manifest.operation.v1` content envelope is:
+
+| Field | Type | Requirement |
+|---|---|---|
+| `schema` | string | MUST be `manifest.operation.v1` |
+| `domain` | enum | REQUIRED; must agree with `t` and `op` |
+| `op` | enum | REQUIRED; must agree with `o` |
+| `repository` | kind-30617 coordinate | REQUIRED |
+| `targets` | addressable coordinate array | optional, maximum 32 |
+| `task_id` | string | required for task, comment, and gate domains |
+| `policy` | addressable coordinate | REQUIRED; canonical `policy:<repository>:current` entity coordinate |
+| `policy_event_id` | event ID | REQUIRED; immutable policy revision used for validation |
+| `parents` | sorted unique event-ID array | optional, maximum 256 |
+| `base_checkpoint` | kind-30911 coordinate | optional |
+| `grant` | event ID | optional security-grant reference |
+| `field`, `element_id`, `observed_adds` | typed mutation selectors | operation-dependent |
+| `edge_id`, `edge` | dependency selectors or record | operation-dependent |
+| `value` | JSON value | operation-dependent authoritative value |
+| `import` | object | optional deterministic `batch_id`, `source`, and `source_id` |
+
+Domains are `task`, `comment`, `memory`, `gate`, `security`, `project-health`, and `notification`. Domain and operation combinations are closed:
+
+| Domain | Operations |
+|---|---|
+| `task` | `field/set`, `field/clear`, `set/add`, `set/remove`, `dependency/add`, `dependency/remove`, `checkpoint/append`, `lifecycle/transition`, `claim/request`, `claim/grant`, `claim/release`, `review/request`, `review/approve`, `review/reject`, `evidence/attach`, `execution/start`, `execution/update`, `execution/end`, `delete/soft`, `delete/restore`, `delete/purge-marker` |
+| `comment` | `comment/append` |
+| `memory` | `memory/append` |
+| `gate` | `gate/respond` |
+| `security` | `security/grant`, `security/revoke` |
+| `project-health` | `project-health/append` |
+| `notification` | `notification/deliver` |
+
+The operation family is the component before `/`. Unknown domains, operations, or domain/operation combinations MUST fail closed.
+
+### 4.2 Operation-family structural rules
+
+- `field/set` requires `field` and `value`.
+- `field/clear` requires `field` and forbids `value`.
+- `set/add` requires `field`, stable `element_id`, and `value`. The outer event ID is the add dot.
+- `set/remove` requires `field`, `element_id`, and a non-empty sorted `observed_adds` list of add event IDs. It cannot remove unseen concurrent additions.
+- `dependency/add` requires an `edge` with stable `id`, `source`, `target`, and `type`; `gate_mode` and object `metadata` are optional.
+- `dependency/remove` requires `edge_id` and removes only that edge.
+- Every other currently defined operation requires a typed JSON `value`. Policy narrows the allowed value schema, lifecycle transition, dependency type, role, and authority.
+
+Comment, memory, health, and checkpoint operations are append-oriented. A correction is another immutable operation; it does not mutate the earlier event.
+
+Notifications use no dedicated kind. A private notification is an inner kind-1900 `t=manifest:notification`, `o=notification/deliver` event wrapped using existing NIP-59 kind `1059` delivery.
+
+## 5. Collaboration entities: kind 30910
+
+Kind `30910` stores `manifest.collaboration-entity.v1`. Its tags are:
+
+```text
+["s", "manifest.collaboration-entity.v1"]
+["d", "<canonical namespaced d>"]
+["t", "manifest:<entity-type>"]
+["a", "<scope-coordinate>"]
+```
+
+Content contains `schema`, `type`, `scope`, `id`, and `data`. `data` MUST be a JSON object. The `d` value is derived from the type namespace, the exact content scope coordinate, and content ID.
+
+| Entity type | `t` value | `d` namespace |
+|---|---|---|
+| policy | `manifest:policy` | `policy` |
+| project | `manifest:project` | `project` |
+| initiative | `manifest:initiative` | `initiative` |
+| cycle | `manifest:cycle` | `cycle` |
+| saved view | `manifest:saved-view` | `view` |
+| organization | `manifest:organization` | `org` |
+| team | `manifest:team` | `team` |
+| role-grant snapshot | `manifest:role-grant-snapshot` | `grant` |
+| template | `manifest:template` | `template` |
+| intake | `manifest:intake` | `intake` |
+| formula | `manifest:formula` | `formula` |
+| molecule run | `manifest:molecule-run` | `molecule` |
+| memory snapshot | `manifest:memory-snapshot` | `memory` |
+| notification preferences | `manifest:notification-preferences` | `notification-prefs` |
+| inbox state | `manifest:inbox-state` | `inbox` |
+
+A policy entity MUST use ID `current`; policy history remains available by event ID and relay history. Replaceability is only `(kind, author, d)`, so implementations MUST NOT omit the encoded scope or assume author alone provides tenancy. The single scope `a` tag MUST exactly equal content `scope`.
+
+## 6. TaskCheckpointV3: kind 30911
+
+A checkpoint is a parameterized-replaceable, authorized materialization. It does not erase operation history and cannot legitimize an unauthorized operation.
+
+Required discriminator and scope tags are:
+
+```text
+["s", "manifest.task-checkpoint.v3"]
+["d", "task:<encoded-repository-coordinate>:<encoded-task-id>"]
+["t", "manifest:task-checkpoint"]
+["a", "<repository-coordinate>"]
+["a", "<policy-coordinate>"]
+["status", "<workflow-state-name>"]
+["status-category", "triage|backlog|unstarted|started|completed|canceled"]
+```
+
+If their content values are non-empty, `team`, `workflow-state`, `assignee`, and `cycle` MUST each occur once and agree with content; otherwise they MUST be absent. Repeated `project` tags MUST exactly equal `task.project_ids`.
+
+Content contains:
+
+- schema, repository, policy coordinate, and immutable `policy_event_id` revision;
+- protocol and materializer versions;
+- a sorted causal frontier and its digest;
+- the associated kind-30900 compatibility revision;
+- a full `task` materialization; and
+- unresolved field conflicts.
+
+The task materialization includes identity, title, description, workflow status and derived category, priority, issue type, owner/assignee, lifecycle timestamps and reasons, acceptance criteria, notes, dependency projections and counts, bounded legacy checkpoint records, source-control artifacts, evidence, review and quality state, legacy project/epic/queue fields, execution attempts, agent sessions, metadata, `team_id`, `workflow_state_id`, optional signed 32-bit estimate, due/defer/archive/delete/recovery/expiry times, design, skills, spec IDs, parent, projects, cycle, label IDs and compatibility label strings, duplicate/supersession links, pinned/hooked flags, template, recurrence, customer/intake references, and aliases. All V3 timestamp fields are integer Unix seconds; V2 RFC 3339 values are converted during compatibility materialization.
+
+Comments are not embedded indefinitely. V2 embedded comments remain readable; V3 query/export joins the comment operation stream.
+
+A conflict record names `field`, `winner_event_id`, `loser_event_id`, and optional winner/loser JSON values. Losing concurrent scalar values remain visible and restorable.
+
+### 6.1 Frontier digest
+
+The frontier MUST be lexicographically sorted, lowercase, duplicate-free 32-byte event IDs. Its digest is lowercase hexadecimal SHA-256 over each event ID's 64 ASCII bytes followed by one LF byte, in frontier order:
+
+```text
+digest_input = id_0 || "\n" || id_1 || "\n" || ...
+frontier_digest = lowercase_hex(SHA256(digest_input))
+```
+
+The empty frontier digest is SHA-256 of the empty byte string.
+
+## 7. Ephemeral presence: kind 20900
+
+Kind `20900` is ephemeral and MUST NOT be stored or materialized as canonical state. Required tags are:
+
+```text
+["s", "manifest.presence.v1"]
+["t", "manifest:presence"]
+["o", "viewing|typing|frontier"]
+["a", "<scope-coordinate>"]
+["p", "<recipient-pubkey>"]  // zero or more, exact content agreement
+```
+
+Content contains `schema`, `op`, `scope`, optional `target`, optional `recipients`, optional sorted `frontier`, and positive Unix-seconds `expires_at`. `viewing` and `typing` require a target. `frontier` requires a non-empty frontier. Clients MUST ignore expired presence regardless of relay delivery.
+
+Presence may prompt a peer to fetch operations or a checkpoint. It MUST NOT advance a materializer frontier by itself.
+
+## 8. Deterministic materialization and concurrency
+
+### 8.1 Operation DAG and causal frontier
+
+A durable operation causally descends from every event ID in its `parents` array. Duplicate event IDs are idempotent. A task frontier is the sorted minimal set of maximal known operation IDs whose causal closure represents the applied state; ancestors of another frontier member MUST NOT remain in the frontier.
+
+An operation with any missing parent is quarantined as `pending-parent` and MUST NOT partially mutate state. When all parents arrive, it is validated and applied exactly once. A permanently missing parent leaves explicit incomplete state rather than causing an arbitrary winner.
+
+Authorized checkpoints allow bootstrap without retaining all historical operations locally. An indexer rebuilds from an authorized checkpoint plus causally later operations. It MUST preserve whether its view is `complete`, `stale`, `pending_parents`, or `bounded_incomplete`.
+
+### 8.2 Merge rules
+
+1. **Different fields merge independently.** Operations on distinct scalar fields do not conflict.
+2. **Scalars use causal last-writer semantics.** A causal descendant wins over its ancestor. Concurrent writes use the greater `(created_at, event_id)` tuple; event ID is compared lexicographically. The loser is retained in a conflict/audit record. Policy timestamp-skew checks remain mandatory for security-sensitive operations.
+3. **Sets use observed-remove semantics.** Each add event ID is a unique dot. A remove eliminates only the add dots named in `observed_adds`; unseen concurrent adds survive.
+4. **Dependencies are stable edge records.** Add creates the complete edge; remove addresses `edge_id`, never just the target.
+5. **Append streams remain append-oriented.** Comments, notes, health updates, and checkpoint append operations are ordered by causality and the deterministic concurrent tuple without destructive replacement.
+6. **Critical state is coordination-controlled.** Claim grants, display-number allocation, destructive purge markers, membership changes, and protected workflow transitions require the policy-declared coordination authority or threshold. Review and quality operations require policy-declared roles.
+
+### 8.3 Claim semantics
+
+A partitioned peer network cannot guarantee exclusive offline work. `claim/request` may be authored offline, but a coordinated repository MUST NOT treat editing as safely claimed until `claim/grant` is authorized. The grant value includes task, worker, lease ID, expiry, request event ID, and grant frontier. Coordinators serialize grants. Repositories without a coordinator use the deterministic eventual winner and MUST display the claim as unsafe until confirmed.
+
+## 9. Validation and fail-closed behavior
+
+Ingestion MUST perform validation in this order:
+
+1. enforce raw event and transport limits;
+2. verify NIP-01 event ID and signature;
+3. apply per-kind content/tag limits;
+4. parse the known schema with unknown top-level fields rejected;
+5. require tag/content agreement and well-formed coordinates;
+6. validate policy, grant chain, roles, timestamps, lifecycle transitions, and dependency types; then
+7. apply or quarantine according to parent availability.
+
+The structural profile is:
+
+| Limit | Value |
+|---|---:|
+| tags per event | 128 |
+| elements per tag | 8 |
+| bytes per tag element | 1,024 |
+| kind-1900 content | 64 KiB |
+| kind-30910 content | 256 KiB; `data` at most 192 KiB |
+| kind-30911 content | 512 KiB |
+| kind-20900 content | 16 KiB |
+| operation parents | 256 |
+| operation targets / presence recipients | 32 |
+| checkpoint or presence frontier IDs | 1,024 |
+| checkpoint conflicts | 256 |
+| task collection values per field | 512 |
+
+Malformed coordinates, non-canonical `d` values, duplicate indexed values, tag/content disagreement, invalid JSON, duplicate JSON object keys, unknown top-level fields, unknown kinds, unknown schemas, unknown entity types, unknown operations, and illegal domain/operation pairs MUST be rejected. A rejected or unknown-schema raw event SHOULD be retained in quarantine for audit and possible future reprocessing, but MUST NOT affect materialized state.
+
+The Go package in `internal/protocol` implements this signature-agnostic structural profile. It intentionally does not verify ID/signature, policy authorization, signer chains, timestamp skew, or stateful lifecycle transitions; callers perform those checks before/after structural decoding as ordered above.
+
+## 10. Query, retention, and compatibility
+
+Clients SHOULD bootstrap task reads from kind `30911` filtered by `#t=manifest:task-checkpoint` and repository `#a`, then fetch later kind-1900 operations. Operation queries SHOULD combine kind, exact `#t`, exact `#o`, and repository `#a`. Collaboration-entity enumeration uses kind `30910`, exact entity `#t`, and scope `#a`; clients MUST NOT depend on `d` prefix filters.
+
+Manifest continues to use:
+
+- kind `30617` for repository identity and maintainer discovery;
+- kind `30900`, schema V2, as the legacy task-state compatibility projection;
+- kind `30000` for legacy epic and queue collections;
+- kind `25910` and NIP-59 for command/response delivery; and
+- kind `5` tombstones where visibility deletion is supported.
+
+A V3 checkpoint uses a distinct kind rather than replacing kind `30900`; otherwise a V3 replacement at the old coordinate could hide the last V2 event from fail-closed legacy clients. Writers SHOULD publish the durable operation, kind-30911 checkpoint, and kind-30900 compatibility projection in that order after relay quorum. An acknowledgement identifies the operation ID, V3 revision, compatibility revision, and frontier.
+
+Kind-30617 repository advertisements MAY add task protocol version, active policy coordinate, relay recommendations, indexer/API endpoints, coordination authorities, and encryption/delegation profiles. Older NIP-34 readers ignore these additions.
+
+## 11. Security considerations
+
+Sharing a kind does not confer authority. Consumers MUST verify signatures, resolve the referenced policy revision, validate authorization chains, and enforce protected-operation requirements. Security grant and revocation operations require signer-chain validation. Security-sensitive timestamps require configurable skew limits. Encrypted team content and private notifications use existing Nostr encryption and NIP-59 mechanisms; ephemeral presence should disclose no more than necessary.
+
+Relays can omit, reorder, duplicate, or retain events contrary to expectations. Materializers therefore use event IDs, causal parents, explicit completeness status, policy-authorized checkpoints, and alternate-relay recovery. A checkpoint from an unauthorized publisher MUST be ignored even if it is the newest replaceable event.
+
+## 12. Versioning
+
+Schema identifiers are exact and versioned. A consumer implementing this draft accepts only:
+
+- `manifest.operation.v1`
+- `manifest.collaboration-entity.v1`
+- `manifest.task-checkpoint.v3`
+- `manifest.presence.v1`
+
+A future incompatible envelope uses a new schema identifier. Unknown schemas fail closed and remain quarantined raw. A kind split is justified only by measured relay performance, retention, or interoperability evidence; adding a business domain alone is not sufficient.

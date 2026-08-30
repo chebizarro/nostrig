@@ -1,0 +1,26 @@
+{
+  "id": "0000000000000000000000000000000000000000000000000000000000000000",
+  "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "created_at": 1,
+  "kind": 30910,
+  "tags": [
+    [
+      "s",
+      "manifest.collaboration-entity.v2"
+    ],
+    [
+      "d",
+      "project:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:manifest-protocol"
+    ],
+    [
+      "t",
+      "manifest:project"
+    ],
+    [
+      "a",
+      "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig"
+    ]
+  ],
+  "content": "{\"schema\":\"manifest.collaboration-entity.v2\",\"type\":\"project\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig\",\"id\":\"manifest-protocol\",\"data\":{\"name\":\"Manifest protocol\",\"state\":\"active\"}}",
+  "sig": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

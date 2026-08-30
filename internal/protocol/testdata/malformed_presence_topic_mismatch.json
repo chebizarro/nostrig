@@ -1,0 +1,30 @@
+{
+  "id": "0000000000000000000000000000000000000000000000000000000000000000",
+  "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "created_at": 1,
+  "kind": 20900,
+  "tags": [
+    [
+      "s",
+      "manifest.presence.v1"
+    ],
+    [
+      "t",
+      "manifest:task"
+    ],
+    [
+      "o",
+      "viewing"
+    ],
+    [
+      "a",
+      "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig"
+    ],
+    [
+      "p",
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ]
+  ],
+  "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig\",\"target\":\"nostrig-b93\",\"recipients\":[\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"],\"expires_at\":4102444800}",
+  "sig": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

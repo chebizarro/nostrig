@@ -1,0 +1,54 @@
+{
+  "id": "0000000000000000000000000000000000000000000000000000000000000000",
+  "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "created_at": 1,
+  "kind": 30911,
+  "tags": [
+    [
+      "s",
+      "manifest.task-checkpoint.v3"
+    ],
+    [
+      "d",
+      "task:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:nostrig-b93"
+    ],
+    [
+      "t",
+      "manifest:task-checkpoint"
+    ],
+    [
+      "a",
+      "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig"
+    ],
+    [
+      "a",
+      "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:current"
+    ],
+    [
+      "status",
+      "open"
+    ],
+    [
+      "status-category",
+      "started"
+    ],
+    [
+      "team",
+      "manifest"
+    ],
+    [
+      "workflow-state",
+      "ws-open"
+    ],
+    [
+      "assignee",
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    [
+      "project",
+      "manifest-protocol"
+    ]
+  ],
+  "content": "{\"schema\":\"manifest.task-checkpoint.v3\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:current\",\"policy_event_id\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"protocol_version\":\"1\",\"materializer_version\":\"manifest-test/1\",\"frontier\":[\"1111111111111111111111111111111111111111111111111111111111111111\",\"2222222222222222222222222222222222222222222222222222222222222222\"],\"frontier_digest\":\"f5404fd407075eb9ef6261cbfc12da4cbe2906c3a04dcffd2be12daa6a475c89\",\"compatibility_revision\":\"v2-17\",\"task\":{\"id\":\"nostrig-b93\",\"title\":\"Manifest protocol\",\"status\":\"open\",\"status_category\":\"started\",\"assignee\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"team_id\":\"manifest\",\"workflow_state_id\":\"ws-open\",\"project_ids\":[\"manifest-protocol\"]},\"conflicts\":[]}",
+  "sig": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}
