@@ -2,7 +2,6 @@ package taskfabric
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"testing"
 	"time"
@@ -143,7 +142,8 @@ func (f *taskQueryFake) Subscribe(ctx context.Context, relays []string, filter g
 }
 
 func TestListTaskStateReturnsMoreThanFiveHundredTasks(t *testing.T) {
-	author := testPubKey(20).Hex()
+	key := gonostr.Generate()
+	author := key.Public().Hex()
 	repo := "30617:owner:large-repo"
 	events := make([]*gonostr.Event, 0, 601)
 	for i := 0; i < 601; i++ {
@@ -156,7 +156,9 @@ func TestListTaskStateReturnsMoreThanFiveHundredTasks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ev.ID, ev.PubKey = queryTestID(i+1), testPubKey(20)
+		if err := ev.Sign(key); err != nil {
+			t.Fatal(err)
+		}
 		events = append(events, ev)
 	}
 	source := &taskQueryFake{events: events}
@@ -195,11 +197,14 @@ func TestListTaskStatePropagatesTruncation(t *testing.T) {
 }
 
 func TestWatchTaskStateSubscribesBeforeSnapshotAndStreamsChanges(t *testing.T) {
-	author := testPubKey(20).Hex()
+	key := gonostr.Generate()
+	author := key.Public().Hex()
 	repo := "30617:owner:repo"
 	oldIssue := &beadspb.Issue{Id: "task-1", Title: "old", Status: beadspb.Status_STATUS_OPEN, Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": repo}}}
 	oldState, _ := nip34.BuildTaskStateEvent(oldIssue, author, time.Unix(10, 0))
-	oldState.ID, oldState.PubKey = queryTestID(1), testPubKey(20)
+	if err := oldState.Sign(key); err != nil {
+		t.Fatal(err)
+	}
 	source := &taskQueryFake{events: []*gonostr.Event{oldState}}
 
 	watch, err := WatchTaskState(context.Background(), source, TaskWatchOptions{
@@ -221,7 +226,9 @@ func TestWatchTaskStateSubscribesBeforeSnapshotAndStreamsChanges(t *testing.T) {
 
 	newIssue := &beadspb.Issue{Id: "task-1", Title: "new", Status: beadspb.Status_STATUS_IN_PROGRESS, Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": repo}}}
 	newState, _ := nip34.BuildTaskStateEvent(newIssue, author, time.Unix(20, 0))
-	newState.ID, newState.PubKey = queryTestID(2), testPubKey(20)
+	if err := newState.Sign(key); err != nil {
+		t.Fatal(err)
+	}
 	source.subscriptions[0] <- gonostr.RelayEvent{Event: *newState}
 	change := receiveTaskChange(t, watch.Changes)
 	if change.Kind != TaskChangeUpsert || change.Issue == nil || change.Issue.Title != "new" {
@@ -241,11 +248,86 @@ func TestWatchTaskStateSubscribesBeforeSnapshotAndStreamsChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tombstone.ID, tombstone.PubKey = queryTestID(3), testPubKey(20)
+	if err := tombstone.Sign(key); err != nil {
+		t.Fatal(err)
+	}
 	source.subscriptions[1] <- gonostr.RelayEvent{Event: *tombstone}
 	change = receiveTaskChange(t, watch.Changes)
 	if change.Kind != TaskChangeDelete || change.Issue != nil || change.TaskID != "task-1" {
 		t.Fatalf("delete=%#v", change)
+	}
+}
+
+func TestListTaskStateRejectsTamperedEventBeforeProjection(t *testing.T) {
+	key := gonostr.Generate()
+	author := key.Public().Hex()
+	repo := "30617:owner:repo"
+	ev, err := nip34.BuildTaskStateEvent(&beadspb.Issue{
+		Id: "task-1", Title: "trusted", Status: beadspb.Status_STATUS_OPEN,
+		Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": repo}},
+	}, author, time.Unix(10, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.Sign(key); err != nil {
+		t.Fatal(err)
+	}
+	ev.Sig[0] ^= 1
+
+	export, err := ListTaskState(context.Background(), &taskQueryFake{events: []*gonostr.Event{ev}}, TaskListOptions{
+		Relays: []string{"wss://relay.example"}, RepoAddr: repo, Authors: []string{author},
+	})
+	if err == nil || export != nil {
+		t.Fatalf("tampered event entered list projection: export=%#v err=%v", export, err)
+	}
+}
+
+func TestWatchTaskStateReportsTamperedLiveEventWithoutProjectingIt(t *testing.T) {
+	key := gonostr.Generate()
+	author := key.Public().Hex()
+	repo := "30617:owner:repo"
+	oldState, err := nip34.BuildTaskStateEvent(&beadspb.Issue{
+		Id: "task-1", Title: "old", Status: beadspb.Status_STATUS_OPEN,
+		Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": repo}},
+	}, author, time.Unix(10, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := oldState.Sign(key); err != nil {
+		t.Fatal(err)
+	}
+	source := &taskQueryFake{events: []*gonostr.Event{oldState}}
+	watch, err := WatchTaskState(context.Background(), source, TaskWatchOptions{
+		Relays: []string{"wss://relay.example"}, RepoAddr: repo, Authors: []string{author},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+
+	tampered, err := nip34.BuildTaskStateEvent(&beadspb.Issue{
+		Id: "task-1", Title: "tampered", Status: beadspb.Status_STATUS_IN_PROGRESS,
+		Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": repo}},
+	}, author, time.Unix(20, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tampered.Sign(key); err != nil {
+		t.Fatal(err)
+	}
+	tampered.Content += " "
+	source.subscriptions[0] <- gonostr.RelayEvent{Event: *tampered}
+
+	select {
+	case watchErr, ok := <-watch.Errors:
+		if !ok || watchErr == nil {
+			t.Fatalf("watch error=%v ok=%v", watchErr, ok)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for tampered-event error")
+	}
+	if change, ok := <-watch.Changes; ok {
+		t.Fatalf("tampered event entered watch projection: %#v", change)
 	}
 }
 
@@ -261,12 +343,6 @@ func receiveTaskChange(t *testing.T, changes <-chan TaskChange) TaskChange {
 		t.Fatal("timed out waiting for task change")
 		return TaskChange{}
 	}
-}
-
-func queryTestID(n int) gonostr.ID {
-	var id gonostr.ID
-	binary.BigEndian.PutUint64(id[24:], uint64(n))
-	return id
 }
 
 type statusCapturePublisher struct{ events []*gonostr.Event }

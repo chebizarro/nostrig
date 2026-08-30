@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	gonostr "fiatjaf.com/nostr"
+	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	pb "github.com/chebizarro/nostrig/gen/beads"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"google.golang.org/protobuf/proto"
@@ -136,6 +137,9 @@ func (q *CanonicalTaskQuery) ValidateEvent(ev *gonostr.Event) error {
 	}
 	if _, ok := q.trusted[ev.PubKey.Hex()]; !ok {
 		return fmt.Errorf("relay returned state from untrusted author")
+	}
+	if !casnostr.VerifyEvent((*casnostr.Event)(ev)) {
+		return fmt.Errorf("relay returned canonical event with invalid id or signature")
 	}
 
 	var taskID, eventRepo string

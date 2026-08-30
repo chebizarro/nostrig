@@ -68,7 +68,8 @@ func backendTestPubKey(n byte) gonostr.PubKey {
 func TestRelayBackendLoadExportFetchesBoundedTaskStateAndLatestWins(t *testing.T) {
 	oldTime := time.Unix(10, 0).UTC()
 	newTime := time.Unix(20, 0).UTC()
-	author := backendTestPubKey(1).Hex()
+	key := gonostr.Generate()
+	author := key.Public().Hex()
 	repoMeta := &pb.Metadata{Custom: map[string]string{"nip34.repo_addr": "30617:owner:repo"}}
 	oldEvent, err := nip34.BuildTaskStateEvent(&pb.Issue{Id: "task-1", Title: "old", Status: pb.Status_STATUS_OPEN, Updated: timestamppb.New(oldTime), Metadata: repoMeta}, author, oldTime)
 	if err != nil {
@@ -78,8 +79,13 @@ func TestRelayBackendLoadExportFetchesBoundedTaskStateAndLatestWins(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldEvent.ID, oldEvent.PubKey = backendTestID(1), backendTestPubKey(1)
-	newEvent.ID, newEvent.PubKey = backendTestID(2), backendTestPubKey(1)
+	if err := oldEvent.Sign(key); err != nil {
+		t.Fatal(err)
+	}
+	if err := newEvent.Sign(key); err != nil {
+		t.Fatal(err)
+	}
+	newEventID := newEvent.ID.Hex()
 	fetcher := &fakeFetcher{events: []*gonostr.Event{oldEvent, newEvent}}
 	backend := NewRelayBackend(RelayBackendOptions{Relays: []string{"wss://relay.example"}, RepoAddr: "30617:owner:repo", TaskIDs: []string{"task-1"}, Authors: []string{author}, Fetcher: fetcher})
 
@@ -96,7 +102,7 @@ func TestRelayBackendLoadExportFetchesBoundedTaskStateAndLatestWins(t *testing.T
 	if got := fetcher.filter.Tags["d"]; len(got) != 1 || got[0] != "task:task-1" {
 		t.Fatalf("task tag filter=%#v", fetcher.filter.Tags)
 	}
-	if export.Issues[0].Metadata.Custom["nostr.id"] != backendTestID(2).Hex() {
+	if export.Issues[0].Metadata.Custom["nostr.id"] != newEventID {
 		t.Fatalf("nostr provenance missing: %#v", export.Issues[0].Metadata.Custom)
 	}
 }
@@ -115,6 +121,41 @@ func TestRelayBackendRejectsReturnedStateFromUnknownAuthor(t *testing.T) {
 	})
 	if _, err := backend.LoadExport(context.Background()); err == nil {
 		t.Fatal("expected unknown canonical author rejection")
+	}
+}
+
+func TestRelayBackendRejectsInvalidEventIDOrSignature(t *testing.T) {
+	key := gonostr.Generate()
+	author := key.Public().Hex()
+	repo := "30617:owner:repo"
+	issue := &pb.Issue{
+		Id: "task-1", Title: "trusted", Status: pb.Status_STATUS_OPEN,
+		Metadata: &pb.Metadata{Custom: map[string]string{"nip34.repo_addr": repo}},
+	}
+	for _, tc := range []struct {
+		name   string
+		tamper func(*gonostr.Event)
+	}{
+		{name: "event id", tamper: func(ev *gonostr.Event) { ev.ID[0] ^= 1 }},
+		{name: "signature", tamper: func(ev *gonostr.Event) { ev.Sig[0] ^= 1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev, err := nip34.BuildTaskStateEvent(issue, author, time.Unix(20, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ev.Sign(key); err != nil {
+				t.Fatal(err)
+			}
+			tc.tamper(ev)
+			backend := NewRelayBackend(RelayBackendOptions{
+				Relays: []string{"wss://relay.example"}, RepoAddr: repo,
+				TaskIDs: []string{"task-1"}, Authors: []string{author}, Fetcher: &fakeFetcher{events: []*gonostr.Event{ev}},
+			})
+			if export, err := backend.LoadExport(context.Background()); err == nil || export != nil {
+				t.Fatalf("tampered event entered projection: export=%#v err=%v", export, err)
+			}
+		})
 	}
 }
 
@@ -187,7 +228,8 @@ func TestCanonicalTombstoneSuppressesStateUntilLaterRecreation(t *testing.T) {
 }
 
 func TestRelayBackendLoadExportReturnsMoreThanFiveHundredTasks(t *testing.T) {
-	author := backendTestPubKey(1).Hex()
+	key := gonostr.Generate()
+	author := key.Public().Hex()
 	repo := "30617:owner:large-repo"
 	events := make([]*gonostr.Event, 0, 601)
 	for i := 0; i < 601; i++ {
@@ -201,7 +243,9 @@ func TestRelayBackendLoadExportReturnsMoreThanFiveHundredTasks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ev.ID, ev.PubKey = backendNumberedID(i+1), backendTestPubKey(1)
+		if err := ev.Sign(key); err != nil {
+			t.Fatal(err)
+		}
 		events = append(events, ev)
 	}
 	fetcher := &fakePaginatedFetcher{fakeFetcher: fakeFetcher{events: events}}
