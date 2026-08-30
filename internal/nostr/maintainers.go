@@ -76,6 +76,25 @@ func IsTrustedMaintainer(repo *RepoAnnouncement, author string) bool {
 	return false
 }
 
+// VerifyRepositoryOwnerEvent verifies raw NIP-01 identity and requires the
+// signer to be the owner encoded by the exact repository coordinate.
+func VerifyRepositoryOwnerEvent(event *gonostr.Event, repository string) (RepositoryCoordinate, error) {
+	coordinate, err := ParseRepositoryAddress(repository)
+	if err != nil {
+		return RepositoryCoordinate{}, err
+	}
+	if event == nil {
+		return RepositoryCoordinate{}, fmt.Errorf("repository event is required")
+	}
+	if !casnostr.VerifyEvent((*casnostr.Event)(event)) {
+		return RepositoryCoordinate{}, fmt.Errorf("repository event ID or signature is invalid")
+	}
+	if event.PubKey.Hex() != coordinate.Owner {
+		return RepositoryCoordinate{}, fmt.Errorf("repository event signer is not repository owner")
+	}
+	return coordinate, nil
+}
+
 // ResolveRepositoryAnnouncement fetches and verifies the current replaceable
 // repository announcement for an exact NIP-34 coordinate.
 func ResolveRepositoryAnnouncement(ctx context.Context, client *Client, relays []string, repoAddr string) (*RepoAnnouncement, error) {

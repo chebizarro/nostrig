@@ -31,6 +31,32 @@ func TestTrustedMaintainersIncludesOwnerAndAllTagValues(t *testing.T) {
 	}
 }
 
+func TestVerifyRepositoryOwnerEvent(t *testing.T) {
+	owner, maintainer := gonostr.Generate(), gonostr.Generate()
+	repository := RepoAddress(owner.Public().Hex(), "repo")
+	ownerEvent := &gonostr.Event{Kind: 30910, Content: "owner"}
+	if err := ownerEvent.Sign(owner); err != nil {
+		t.Fatal(err)
+	}
+	coordinate, err := VerifyRepositoryOwnerEvent(ownerEvent, repository)
+	if err != nil || coordinate.Owner != owner.Public().Hex() || coordinate.RepoID != "repo" {
+		t.Fatalf("owner verification = %#v, %v", coordinate, err)
+	}
+
+	nonOwner := &gonostr.Event{Kind: 30910, Content: "maintainer"}
+	if err := nonOwner.Sign(maintainer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyRepositoryOwnerEvent(nonOwner, repository); err == nil {
+		t.Fatal("non-owner event was trusted")
+	}
+	tampered := *ownerEvent
+	tampered.Content = "tampered"
+	if _, err := VerifyRepositoryOwnerEvent(&tampered, repository); err == nil {
+		t.Fatal("tampered event was trusted")
+	}
+}
+
 func TestResolveStatusesRejectsNonMaintainerStatus(t *testing.T) {
 	maintainer, attacker := gonostr.Generate(), gonostr.Generate()
 	rootID := testID(42).Hex()
