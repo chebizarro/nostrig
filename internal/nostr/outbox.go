@@ -37,6 +37,7 @@ type PublicationStage string
 const (
 	PublicationStageOperation     PublicationStage = "operation"
 	PublicationStageCheckpoint    PublicationStage = "checkpoint"
+	PublicationStageEntity        PublicationStage = "entity"
 	PublicationStageCompatibility PublicationStage = "compatibility"
 	PublicationStageAuxiliary     PublicationStage = "auxiliary"
 )
@@ -87,6 +88,7 @@ type BundleReport struct {
 	Slots                []BundleSlotReceipt `json:"slots"`
 	OperationsQuorum     bool                `json:"operations_quorum"`
 	CheckpointQuorum     bool                `json:"checkpoint_quorum"`
+	EntityQuorum         bool                `json:"entity_quorum"`
 	CompatibilityQuorum  bool                `json:"compatibility_quorum"`
 	AuxiliaryQuorum      bool                `json:"auxiliary_quorum"`
 	RequiredStagesQuorum bool                `json:"required_stages_quorum"`
@@ -1048,7 +1050,7 @@ func validateAndSortPublications(events []SignedPublication) error {
 		switch stage {
 		case PublicationStageOperation:
 			return 0
-		case PublicationStageCheckpoint:
+		case PublicationStageCheckpoint, PublicationStageEntity:
 			return 1
 		case PublicationStageCompatibility:
 			return 2
@@ -1077,13 +1079,16 @@ func validateAndSortPublications(events []SignedPublication) error {
 		counts[publication.Stage]++
 		wantDependency := PublicationStage("")
 		switch publication.Stage {
-		case PublicationStageCheckpoint:
+		case PublicationStageCheckpoint, PublicationStageEntity:
 			wantDependency = PublicationStageOperation
 		case PublicationStageCompatibility:
 			wantDependency = PublicationStageCheckpoint
 		case PublicationStageAuxiliary:
-			if counts[PublicationStageOperation] > 0 || counts[PublicationStageCheckpoint] > 0 || counts[PublicationStageCompatibility] > 0 {
+			switch {
+			case counts[PublicationStageCompatibility] > 0:
 				wantDependency = PublicationStageCompatibility
+			case counts[PublicationStageEntity] > 0:
+				wantDependency = PublicationStageEntity
 			}
 		}
 		if publication.DependsOnStage != wantDependency {
@@ -1099,10 +1104,12 @@ func validateAndSortPublications(events []SignedPublication) error {
 		seenIDs[id.Hex()] = struct{}{}
 	}
 	if counts[PublicationStageOperation] > 0 {
-		if counts[PublicationStageCheckpoint] != 1 || counts[PublicationStageCompatibility] != 1 {
-			return fmt.Errorf("task publication bundle requires exactly one checkpoint and compatibility event")
+		hasTaskProjection := counts[PublicationStageCheckpoint] == 1 && counts[PublicationStageCompatibility] == 1 && counts[PublicationStageEntity] == 0
+		hasEntityProjection := counts[PublicationStageEntity] == 1 && counts[PublicationStageCheckpoint] == 0 && counts[PublicationStageCompatibility] == 0
+		if !hasTaskProjection && !hasEntityProjection {
+			return fmt.Errorf("publication bundle requires exactly one checkpoint/compatibility pair or one entity")
 		}
-	} else if counts[PublicationStageCheckpoint] != 0 || counts[PublicationStageCompatibility] != 0 || counts[PublicationStageAuxiliary] == 0 {
+	} else if counts[PublicationStageCheckpoint] != 0 || counts[PublicationStageEntity] != 0 || counts[PublicationStageCompatibility] != 0 || counts[PublicationStageAuxiliary] == 0 {
 		return fmt.Errorf("publication bundle must be a task sequence or auxiliary-only sequence")
 	}
 	return nil
@@ -1171,13 +1178,15 @@ func slotIndex(bundle *OutboxBundle, stage PublicationStage, ordinal int) int {
 
 func bundleReport(bundle *OutboxBundle) BundleReport {
 	report := BundleReport{BundleID: bundle.BundleID, EnabledStage: bundle.EnabledStage, Slots: append([]BundleSlotReceipt(nil), bundle.Slots...), AuxiliaryQuorum: true}
-	report.OperationsQuorum, report.CheckpointQuorum, report.CompatibilityQuorum = true, true, true
+	report.OperationsQuorum, report.CheckpointQuorum, report.EntityQuorum, report.CompatibilityQuorum = true, true, true, true
 	for _, slot := range bundle.Slots {
 		switch slot.Stage {
 		case PublicationStageOperation:
 			report.OperationsQuorum = report.OperationsQuorum && slot.QuorumReached
 		case PublicationStageCheckpoint:
 			report.CheckpointQuorum = report.CheckpointQuorum && slot.QuorumReached
+		case PublicationStageEntity:
+			report.EntityQuorum = report.EntityQuorum && slot.QuorumReached
 		case PublicationStageCompatibility:
 			report.CompatibilityQuorum = report.CompatibilityQuorum && slot.QuorumReached
 		case PublicationStageAuxiliary:

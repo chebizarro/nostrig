@@ -13,6 +13,9 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	memorysvc "github.com/chebizarro/nostrig/internal/memory"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 type Role string
@@ -127,17 +130,52 @@ func supportedMethod(method string) bool {
 	return ok
 }
 
+type MemoryPolicyAccess string
+
+const (
+	MemoryPolicyRead  MemoryPolicyAccess = "read"
+	MemoryPolicyWrite MemoryPolicyAccess = "write"
+)
+
+type MemoryPolicyRequest struct {
+	Repository     string
+	MemoryID       string
+	Scope          protocol.MemoryScope
+	ScopeRef       string
+	Owner          string
+	Signer         string
+	Access         MemoryPolicyAccess
+	Policy         string
+	PolicyRevision string
+}
+
+type MemoryPolicyDecision struct {
+	Resolution     indexstore.AuthorizationResolution
+	PolicyRevision string
+	Reason         string
+}
+
+// MemoryPolicyResolver must distinguish deny from unresolved; neither is an
+// implicit allow. Personal and agent ownership is checked locally.
+type MemoryPolicyResolver interface {
+	ResolveMemoryPolicy(context.Context, MemoryPolicyRequest) (MemoryPolicyDecision, error)
+}
+
 type AuthzAuditRecord struct {
-	Time      time.Time `json:"time"`
-	EventID   string    `json:"event_id,omitempty"`
-	Caller    string    `json:"caller"`
-	Recipient string    `json:"recipient,omitempty"`
-	Method    string    `json:"method"`
-	RepoAddr  string    `json:"repo_addr,omitempty"`
-	Role      Role      `json:"role,omitempty"`
-	Fields    []string  `json:"fields,omitempty"`
-	Decision  string    `json:"decision"`
-	Reason    string    `json:"reason"`
+	Time            time.Time            `json:"time"`
+	EventID         string               `json:"event_id,omitempty"`
+	Caller          string               `json:"caller"`
+	Recipient       string               `json:"recipient,omitempty"`
+	Method          string               `json:"method"`
+	RepoAddr        string               `json:"repo_addr,omitempty"`
+	Role            Role                 `json:"role,omitempty"`
+	MemoryID        string               `json:"memory_id,omitempty"`
+	MemoryScope     protocol.MemoryScope `json:"memory_scope,omitempty"`
+	OperationSigner string               `json:"operation_signer,omitempty"`
+	PolicyRevision  string               `json:"policy_revision,omitempty"`
+	Fields          []string             `json:"fields,omitempty"`
+	Decision        string               `json:"decision"`
+	Reason          string               `json:"reason"`
 }
 
 type AuthzAuditSink interface {
@@ -242,6 +280,11 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 	if reason := authorizeFields(role, policy, method, p, issue, caller); reason != "" {
 		return deny(reason)
 	}
+	if descriptor, _ := methodDescriptor(method); descriptor.Resource == ResourceMemory {
+		if reason := h.authorizeMemory(ctx, method, p, caller, policy, &record); reason != "" {
+			return deny(reason)
+		}
+	}
 	if method == "task/close" {
 		reviewRequired := h.ClosePolicy.RequireReviewer || (issue != nil && issue.ReviewRequired)
 		if reviewRequired && role != RoleReviewer && role != RoleAdmin && role != RoleOperator {
@@ -316,6 +359,21 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			if err != nil || issue.RepoAddr != requestedRepo {
 				return "", nil, fmt.Errorf("task repository mismatch")
 			}
+		}
+		return requestedRepo, nil, nil
+	case ResourceMemory:
+		if descriptor.Mutation == MutationMemory {
+			event, operation, _, err := decodeMemoryOperationParam(p)
+			if err != nil || event == nil || operation == nil {
+				return "", nil, fmt.Errorf("invalid memory operation")
+			}
+			if requestedRepo == "" || requestedRepo != operation.Repository {
+				return "", nil, fmt.Errorf("memory repository mismatch")
+			}
+			return operation.Repository, nil, nil
+		}
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
 		}
 		return requestedRepo, nil, nil
 	case ResourceTask:
@@ -425,6 +483,115 @@ func authorizeFields(role Role, policy CallerPolicy, method string, p map[string
 		}
 	}
 	return ""
+}
+
+func (h *Handler) authorizeMemory(ctx context.Context, method string, params map[string]any, caller string, callerPolicy CallerPolicy, audit *AuthzAuditRecord) string {
+	descriptor, _ := methodDescriptor(method)
+	if descriptor.Mutation == MutationMemory {
+		event, operation, payload, err := decodeMemoryOperationParam(params)
+		if err != nil {
+			return "memory_operation_invalid"
+		}
+		audit.MemoryID, audit.MemoryScope = payload.MemoryID, payload.Scope
+		audit.OperationSigner, audit.PolicyRevision = event.PubKey.Hex(), operation.PolicyEventID
+		if event.PubKey.Hex() != strings.ToLower(strings.TrimSpace(caller)) {
+			return "memory_signer_mismatch"
+		}
+		if method == "memory/remember" && payload.Action != protocol.MemoryActionRemember || method == "memory/forget" && payload.Action != protocol.MemoryActionForget {
+			return "memory_action_mismatch"
+		}
+		switch payload.Scope {
+		case protocol.MemoryScopePersonal, protocol.MemoryScopeAgent:
+			if payload.Owner != event.PubKey.Hex() {
+				return "memory_owner_mismatch"
+			}
+			return ""
+		case protocol.MemoryScopeRepository:
+			if !containsRole(callerPolicy.Roles, RoleMaintainer) && !containsRole(callerPolicy.Roles, RoleOperator) {
+				return "memory_repository_role_required"
+			}
+		case protocol.MemoryScopeTeam:
+		default:
+			return "memory_scope_invalid"
+		}
+		decision, reason := h.resolveMemoryPolicy(ctx, MemoryPolicyRequest{
+			Repository: operation.Repository, MemoryID: payload.MemoryID, Scope: payload.Scope, ScopeRef: payload.ScopeRef,
+			Owner: payload.Owner, Signer: event.PubKey.Hex(), Access: MemoryPolicyWrite,
+			Policy: operation.Policy, PolicyRevision: operation.PolicyEventID,
+		})
+		audit.PolicyRevision = decision.PolicyRevision
+		return reason
+	}
+
+	scopeValue := stringParam(params, "scope")
+	if scopeValue == "" {
+		return ""
+	}
+	scope := protocol.MemoryScope(scopeValue)
+	if !scope.Valid() {
+		return "memory_scope_invalid"
+	}
+	audit.MemoryScope = scope
+	owner := strings.ToLower(stringParam(params, "owner"))
+	switch scope {
+	case protocol.MemoryScopePersonal, protocol.MemoryScopeAgent:
+		if owner != "" && owner != strings.ToLower(strings.TrimSpace(caller)) {
+			return "memory_owner_mismatch"
+		}
+		params["owner"] = strings.ToLower(strings.TrimSpace(caller))
+		return ""
+	case protocol.MemoryScopeRepository, protocol.MemoryScopeTeam:
+		decision, reason := h.resolveMemoryPolicy(ctx, MemoryPolicyRequest{
+			Repository: stringParam(params, "repo_addr"), Scope: scope, ScopeRef: stringParam(params, "scope_ref"),
+			Owner: owner, Signer: strings.ToLower(strings.TrimSpace(caller)), Access: MemoryPolicyRead,
+		})
+		audit.PolicyRevision = decision.PolicyRevision
+		return reason
+	default:
+		return "memory_scope_invalid"
+	}
+}
+
+func (h *Handler) resolveMemoryPolicy(ctx context.Context, request MemoryPolicyRequest) (MemoryPolicyDecision, string) {
+	if h == nil || h.MemoryPolicy == nil {
+		return MemoryPolicyDecision{}, "memory_policy_unresolved"
+	}
+	decision, err := h.MemoryPolicy.ResolveMemoryPolicy(ctx, request)
+	if err != nil || decision.Resolution == indexstore.AuthorizationUnresolved {
+		return decision, "memory_policy_unresolved"
+	}
+	if decision.Resolution != indexstore.AuthorizationAllowed {
+		if decision.Reason != "" {
+			return decision, decision.Reason
+		}
+		return decision, "memory_policy_denied"
+	}
+	if request.PolicyRevision != "" && decision.PolicyRevision != request.PolicyRevision {
+		return decision, "memory_policy_revision_mismatch"
+	}
+	return decision, ""
+}
+
+type handlerMemoryAccessPolicy struct{ Resolver MemoryPolicyResolver }
+
+func (p handlerMemoryAccessPolicy) CanReadMemory(ctx context.Context, principal memorysvc.ReadPrincipal, record indexstore.MemoryRecord) (bool, error) {
+	snapshot := record.Snapshot
+	switch snapshot.Scope {
+	case protocol.MemoryScopePersonal, protocol.MemoryScopeAgent:
+		return snapshot.Owner == strings.ToLower(strings.TrimSpace(principal.PubKey)), nil
+	case protocol.MemoryScopeRepository, protocol.MemoryScopeTeam:
+		if p.Resolver == nil {
+			return false, nil
+		}
+		decision, err := p.Resolver.ResolveMemoryPolicy(ctx, MemoryPolicyRequest{
+			Repository: snapshot.Repository, MemoryID: snapshot.MemoryID, Scope: snapshot.Scope, ScopeRef: snapshot.ScopeRef,
+			Owner: snapshot.Owner, Signer: strings.ToLower(strings.TrimSpace(principal.PubKey)), Access: MemoryPolicyRead,
+			Policy: snapshot.Policy, PolicyRevision: snapshot.PolicyEventID,
+		})
+		return err == nil && decision.Resolution == indexstore.AuthorizationAllowed && decision.PolicyRevision == snapshot.PolicyEventID, err
+	default:
+		return false, nil
+	}
 }
 
 func stringParam(p map[string]any, key string) string {

@@ -12,6 +12,8 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	memorysvc "github.com/chebizarro/nostrig/internal/memory"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
@@ -24,15 +26,18 @@ type ClaimCoordinatorService interface {
 }
 
 type Handler struct {
-	Ledger      Ledger
-	Quality     QualityLookup
-	RepoAddrs   []string
-	Recipient   string
-	ACL         map[string]CallerPolicy
-	ClosePolicy ClosePolicy
-	Audit       AuthzAuditSink
-	DualWrite   *DualWriteConfig
-	Coordinator ClaimCoordinatorService
+	Ledger          Ledger
+	Quality         QualityLookup
+	RepoAddrs       []string
+	Recipient       string
+	ACL             map[string]CallerPolicy
+	ClosePolicy     ClosePolicy
+	Audit           AuthzAuditSink
+	DualWrite       *DualWriteConfig
+	Coordinator     ClaimCoordinatorService
+	MemoryPolicy    MemoryPolicyResolver
+	MemoryQueries   *memorysvc.QueryService
+	MemoryMutations MemoryPreparingLedger
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -158,6 +163,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 	}
 	switch descriptor.Handler {
+	case handleMemoryMutation:
+		return nil, fmt.Errorf("memory mutations require durable dual-write execution")
+	case handleMemoryQuery:
+		return h.dispatchMemoryQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleCommentMutation:
 		return h.dispatchCommentMutation(ctx, ev, descriptor, p, caller, now.UTC())
 	case handleTaskCreate:
@@ -573,6 +582,123 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	default:
 		return nil, fmt.Errorf("unsupported method %q", method)
 	}
+}
+
+func (h *Handler) dispatchMemoryQuery(ctx context.Context, descriptor MethodDescriptor, params map[string]any, caller string, now time.Time) (any, error) {
+	if h == nil || h.MemoryQueries == nil {
+		return nil, fmt.Errorf("memory query service is unavailable")
+	}
+	service := *h.MemoryQueries
+	if service.Access == nil {
+		service.Access = handlerMemoryAccessPolicy{Resolver: h.MemoryPolicy}
+	}
+	callerPolicy := h.ACL[strings.ToLower(strings.TrimSpace(caller))]
+	roles := make([]string, len(callerPolicy.Roles))
+	for index, role := range callerPolicy.Roles {
+		roles[index] = string(role)
+	}
+	principal := memorysvc.ReadPrincipal{PubKey: strings.ToLower(strings.TrimSpace(caller)), Roles: roles}
+	query := indexstore.MemoryQuery{
+		Repository: stringParam(params, "repo_addr"), ScopeRef: stringParam(params, "scope_ref"),
+		Owner: strings.ToLower(stringParam(params, "owner")), Tags: cleanStrings(paramList(params, "tags")), Search: stringParam(params, "search"),
+	}
+	if scope := protocol.MemoryScope(stringParam(params, "scope")); scope != "" {
+		if !scope.Valid() {
+			return nil, fmt.Errorf("invalid memory scope %q", scope)
+		}
+		query.Scopes = []protocol.MemoryScope{scope}
+	}
+	var result memorysvc.MemoryQueryResult
+	switch descriptor.Name {
+	case "memory/list":
+		var err error
+		result, err = service.List(ctx, principal, query)
+		if err != nil {
+			return nil, err
+		}
+	case "memory/recall":
+		identifier := stringParam(params, "identifier")
+		if identifier == "" {
+			return nil, fmt.Errorf("identifier is required")
+		}
+		if strings.HasPrefix(identifier, "mem-") {
+			query.MemoryIDs = []string{identifier}
+		} else {
+			query.Key = identifier
+		}
+		var err error
+		result, err = service.List(ctx, principal, query)
+		if err != nil {
+			return nil, err
+		}
+		if len(result.Memories) > 1 {
+			return nil, &ConflictError{Resource: "memory", Reason: "ambiguous_identifier"}
+		}
+	case "memory/prime":
+		maxBytes, bytesPresent, err := positiveIntParam(params, "max_bytes")
+		if err != nil {
+			return nil, err
+		}
+		maxTokens, tokensPresent, err := positiveIntParam(params, "max_tokens")
+		if err != nil {
+			return nil, err
+		}
+		if bytesPresent == tokensPresent {
+			return nil, fmt.Errorf("exactly one of max_bytes or max_tokens is required")
+		}
+		prime, err := service.Prime(ctx, principal, memorysvc.PrimeRequest{Query: query})
+		if err != nil {
+			return nil, err
+		}
+		result = prime.MemoryQueryResult
+		_ = maxBytes
+		_ = maxTokens
+	default:
+		return nil, fmt.Errorf("unsupported memory query %q", descriptor.Name)
+	}
+	completeness, missing := memoryResultQualification(result)
+	return map[string]any{
+		"schema": "nostrig.memories.v1", "repository": result.Repository, "generation_id": result.GenerationID,
+		"evaluated_at": now.UTC(), "completeness": completeness, "missing_seed_provenance": missing,
+		"memories": result.Memories,
+	}, nil
+}
+
+func positiveIntParam(params map[string]any, key string) (int, bool, error) {
+	value, present := params[key]
+	if !present || value == nil {
+		return 0, false, nil
+	}
+	text := strings.TrimSpace(fmt.Sprint(value))
+	parsed, err := strconv.Atoi(text)
+	if err != nil || parsed <= 0 {
+		return 0, true, fmt.Errorf("%s must be a positive integer", key)
+	}
+	return parsed, true, nil
+}
+
+func memoryResultQualification(result memorysvc.MemoryQueryResult) (indexstore.Completeness, bool) {
+	if result.GenerationID == "" {
+		return indexstore.CompletenessStale, true
+	}
+	completeness := indexstore.CompletenessComplete
+	missing := false
+	for _, record := range result.Memories {
+		missing = missing || record.MissingSeedProvenance
+		switch record.Completeness {
+		case indexstore.CompletenessBoundedIncomplete:
+			completeness = indexstore.CompletenessBoundedIncomplete
+		case indexstore.CompletenessPendingParents:
+			if completeness == indexstore.CompletenessComplete {
+				completeness = indexstore.CompletenessPendingParents
+			}
+		case indexstore.CompletenessStale:
+			if completeness == indexstore.CompletenessComplete {
+				completeness = indexstore.CompletenessStale
+			}
+		}
+	}
+	return completeness, missing
 }
 
 func (h *Handler) task(ctx context.Context, id string) (*beadspb.Issue, error) {

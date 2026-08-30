@@ -12,6 +12,7 @@ const (
 	ResourceTaskSet    ResourceExpectation = "task-set"
 	ResourceQueue      ResourceExpectation = "queue"
 	ResourceQueueTask  ResourceExpectation = "queue-task"
+	ResourceMemory     ResourceExpectation = "memory"
 )
 
 // RevisionExpectation records which optimistic-concurrency revision, if any,
@@ -45,6 +46,7 @@ const (
 	MutationTask    MutationKind = "task"
 	MutationQueue   MutationKind = "queue"
 	MutationComment MutationKind = "comment"
+	MutationMemory  MutationKind = "memory"
 )
 
 type methodHandler uint8
@@ -62,6 +64,8 @@ const (
 	handleCommentMutation
 	handleQueueEnqueue
 	handleQueueList
+	handleMemoryMutation
+	handleMemoryQuery
 )
 
 // MethodDescriptor is the single source of truth for the supported ContextVM
@@ -255,6 +259,31 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"queue"}},
 		AllowedRoles: append(append(append(allWriteRoles(), RoleWorker), RoleReviewer), RoleReadOnly),
 	},
+	{
+		Name: "memory/remember", CLIOperation: "memory-remember", Handler: handleMemoryMutation, Mutation: MutationMemory,
+		Resource: ResourceMemory, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "operation_event"}}, AllowedRoles: memoryWriteRoles(),
+	},
+	{
+		Name: "memory/forget", CLIOperation: "memory-forget", Handler: handleMemoryMutation, Mutation: MutationMemory,
+		Resource: ResourceMemory, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "operation_event"}}, AllowedRoles: memoryWriteRoles(),
+	},
+	{
+		Name: "memory/list", CLIOperation: "memory-list", Handler: handleMemoryQuery,
+		Resource: ResourceMemory, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "scope_ref", "owner", "tags", "search"}}, AllowedRoles: memoryReadRoles(),
+	},
+	{
+		Name: "memory/recall", CLIOperation: "memory-recall", Handler: handleMemoryQuery,
+		Resource: ResourceMemory, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "identifier"}, Optional: []string{"scope", "scope_ref", "owner"}}, AllowedRoles: memoryReadRoles(),
+	},
+	{
+		Name: "memory/prime", CLIOperation: "memory-prime", Handler: handleMemoryQuery,
+		Resource: ResourceMemory, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "scope_ref", "owner", "tags", "search", "max_bytes", "max_tokens"}}, AllowedRoles: memoryReadRoles(),
+	},
 }
 
 func allWriteRoles() []Role {
@@ -267,6 +296,14 @@ func protectedTransitionRoles() []Role {
 
 func commentWriteRoles() []Role {
 	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer}
+}
+
+func memoryWriteRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer}
+}
+
+func memoryReadRoles() []Role {
+	return append(memoryWriteRoles(), RoleReadOnly)
 }
 
 func methodDescriptor(name string) (MethodDescriptor, bool) {

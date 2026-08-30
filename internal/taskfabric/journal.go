@@ -20,7 +20,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/durable"
 )
 
-const commandJournalVersion = 3
+const commandJournalVersion = 4
 
 const defaultCommandRetention = 30 * 24 * time.Hour
 
@@ -48,6 +48,10 @@ type BundleProgress struct {
 	OperationsTotal      int      `json:"operations_total"`
 	CheckpointEventID    string   `json:"checkpoint_event_id,omitempty"`
 	CheckpointQuorum     bool     `json:"checkpoint_quorum,omitempty"`
+	ProjectionEventID    string   `json:"projection_event_id,omitempty"`
+	ProjectionQuorum     bool     `json:"projection_quorum,omitempty"`
+	EntityEventID        string   `json:"entity_event_id,omitempty"`
+	EntityQuorum         bool     `json:"entity_quorum,omitempty"`
 	CompatibilityEventID string   `json:"compatibility_event_id,omitempty"`
 	CompatibilityQuorum  bool     `json:"compatibility_quorum,omitempty"`
 	AuxiliaryEventIDs    []string `json:"auxiliary_event_ids,omitempty"`
@@ -58,17 +62,21 @@ type BundleProgress struct {
 // MutationReceipt is the durable, publication-derived input for the eventual
 // command ACK. It contains identities and result digests, never fresh events.
 type MutationReceipt struct {
-	BundleID              string          `json:"bundle_id"`
-	Repository            string          `json:"repository"`
-	TaskID                string          `json:"task_id"`
-	OperationEventIDs     []string        `json:"operation_event_ids,omitempty"`
-	CheckpointEventID     string          `json:"checkpoint_event_id,omitempty"`
-	CompatibilityEventID  string          `json:"compatibility_event_id,omitempty"`
-	AuxiliaryEventIDs     []string        `json:"auxiliary_event_ids,omitempty"`
-	SnapshotDigest        string          `json:"snapshot_digest,omitempty"`
-	CompatibilityRevision string          `json:"compatibility_revision,omitempty"`
-	Frontier              []string        `json:"frontier,omitempty"`
-	ResultJSON            json.RawMessage `json:"result_json,omitempty"`
+	BundleID              string               `json:"bundle_id"`
+	Repository            string               `json:"repository"`
+	ResourceKind          MutationResourceKind `json:"resource_kind,omitempty"`
+	ResourceID            string               `json:"resource_id,omitempty"`
+	TaskID                string               `json:"task_id,omitempty"`
+	OperationEventIDs     []string             `json:"operation_event_ids,omitempty"`
+	CheckpointEventID     string               `json:"checkpoint_event_id,omitempty"`
+	ProjectionEventID     string               `json:"projection_event_id,omitempty"`
+	EntityEventID         string               `json:"entity_event_id,omitempty"`
+	CompatibilityEventID  string               `json:"compatibility_event_id,omitempty"`
+	AuxiliaryEventIDs     []string             `json:"auxiliary_event_ids,omitempty"`
+	SnapshotDigest        string               `json:"snapshot_digest,omitempty"`
+	CompatibilityRevision string               `json:"compatibility_revision,omitempty"`
+	Frontier              []string             `json:"frontier,omitempty"`
+	ResultJSON            json.RawMessage      `json:"result_json,omitempty"`
 }
 
 var (
@@ -351,6 +359,12 @@ func (j *CommandJournal) SaveBundle(eventID string, bundle *MutationBundle, now 
 func (j *CommandJournal) SaveBundleGroup(eventID string, bundles []*MutationBundle, now time.Time) (*CommandRecord, error) {
 	if len(bundles) == 0 {
 		return nil, fmt.Errorf("at least one mutation bundle is required")
+	}
+	bundles = cloneMutationBundles(bundles)
+	for _, bundle := range bundles {
+		if bundle != nil && bundle.ResourceKind == "" && bundle.TaskID != "" {
+			bundle.ResourceKind, bundle.ResourceID = ResourceKindTask, bundle.TaskID
+		}
 	}
 	fingerprints := make([]string, len(bundles))
 	seenBundleIDs := make(map[string]struct{}, len(bundles))
@@ -864,6 +878,13 @@ func (j *CommandJournal) loadLocked() (commandJournalDisk, error) {
 		for _, record := range disk.Commands {
 			ensureBundleGroup(record)
 		}
+		disk.Version = 3
+	}
+	if disk.Version == 3 {
+		for _, record := range disk.Commands {
+			ensureBundleGroup(record)
+			migrateJournalRecordV4(record)
+		}
 		disk.Version = commandJournalVersion
 	}
 	if disk.Version != commandJournalVersion {
@@ -927,6 +948,41 @@ func mutationBundleFingerprint(bundle *MutationBundle) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+func migrateJournalRecordV4(record *CommandRecord) {
+	if record == nil {
+		return
+	}
+	for i, bundle := range record.MutationBundles {
+		if bundle == nil {
+			continue
+		}
+		if bundle.ResourceKind == "" && bundle.TaskID != "" {
+			bundle.ResourceKind = ResourceKindTask
+		}
+		if bundle.ResourceID == "" {
+			bundle.ResourceID = bundle.TaskID
+		}
+		if i < len(record.BundleProgresses) {
+			progress := &record.BundleProgresses[i]
+			if progress.ProjectionEventID == "" {
+				progress.ProjectionEventID = progress.CheckpointEventID
+			}
+			progress.ProjectionQuorum = progress.CheckpointQuorum
+		}
+		if i < len(record.MutationReceipts) && record.MutationReceipts[i] != nil {
+			receipt := record.MutationReceipts[i]
+			receipt.ResourceKind, receipt.ResourceID = bundle.ResourceKind, bundle.ResourceID
+			if receipt.ProjectionEventID == "" {
+				receipt.ProjectionEventID = receipt.CheckpointEventID
+			}
+		}
+		if fingerprint, err := mutationBundleFingerprint(bundle); err == nil && i < len(record.BundleFingerprints) {
+			record.BundleFingerprints[i] = fingerprint
+		}
+	}
+	syncActiveBundle(record)
+}
+
 func initialBundleProgress(bundle *MutationBundle) BundleProgress {
 	progress := BundleProgress{BundleID: bundle.BundleID, OperationsTotal: len(bundle.Operations), AuxiliaryTotal: len(bundle.AuxiliaryEvents)}
 	for _, operation := range bundle.Operations {
@@ -934,6 +990,11 @@ func initialBundleProgress(bundle *MutationBundle) BundleProgress {
 	}
 	if bundle.CheckpointEvent != nil {
 		progress.CheckpointEventID = bundle.CheckpointEvent.ID.Hex()
+		progress.ProjectionEventID = progress.CheckpointEventID
+	}
+	if bundle.EntityEvent != nil {
+		progress.EntityEventID = bundle.EntityEvent.ID.Hex()
+		progress.ProjectionEventID = progress.EntityEventID
 	}
 	if bundle.CompatibilityEvent != nil {
 		progress.CompatibilityEventID = bundle.CompatibilityEvent.ID.Hex()

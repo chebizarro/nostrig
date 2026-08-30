@@ -281,14 +281,15 @@ func (p *fakeOrderedPublisher) report() *nip34.BundleReport {
 	}
 	report.OperationsQuorum = !present[nip34.PublicationStageOperation] || p.quorum[nip34.PublicationStageOperation]
 	report.CheckpointQuorum = !present[nip34.PublicationStageCheckpoint] || p.quorum[nip34.PublicationStageCheckpoint]
+	report.EntityQuorum = !present[nip34.PublicationStageEntity] || p.quorum[nip34.PublicationStageEntity]
 	report.CompatibilityQuorum = !present[nip34.PublicationStageCompatibility] || p.quorum[nip34.PublicationStageCompatibility]
 	report.AuxiliaryQuorum = !present[nip34.PublicationStageAuxiliary] || p.quorum[nip34.PublicationStageAuxiliary]
-	report.RequiredStagesQuorum = report.OperationsQuorum && report.CheckpointQuorum && report.CompatibilityQuorum && report.AuxiliaryQuorum
+	report.RequiredStagesQuorum = report.OperationsQuorum && report.CheckpointQuorum && report.EntityQuorum && report.CompatibilityQuorum && report.AuxiliaryQuorum
 	return report
 }
 
 func firstFakeStage(bundle nip34.SignedPublicationBundle) nip34.PublicationStage {
-	for _, stage := range []nip34.PublicationStage{nip34.PublicationStageOperation, nip34.PublicationStageCheckpoint, nip34.PublicationStageCompatibility, nip34.PublicationStageAuxiliary} {
+	for _, stage := range []nip34.PublicationStage{nip34.PublicationStageOperation, nip34.PublicationStageCheckpoint, nip34.PublicationStageEntity, nip34.PublicationStageCompatibility, nip34.PublicationStageAuxiliary} {
 		for _, event := range bundle.Events {
 			if event.Stage == stage {
 				return stage
@@ -299,7 +300,7 @@ func firstFakeStage(bundle nip34.SignedPublicationBundle) nip34.PublicationStage
 }
 
 func nextFakeStage(bundle nip34.SignedPublicationBundle, current nip34.PublicationStage) nip34.PublicationStage {
-	stages := []nip34.PublicationStage{nip34.PublicationStageOperation, nip34.PublicationStageCheckpoint, nip34.PublicationStageCompatibility, nip34.PublicationStageAuxiliary}
+	stages := []nip34.PublicationStage{nip34.PublicationStageOperation, nip34.PublicationStageCheckpoint, nip34.PublicationStageEntity, nip34.PublicationStageCompatibility, nip34.PublicationStageAuxiliary}
 	seen := false
 	for _, stage := range stages {
 		if stage == current {

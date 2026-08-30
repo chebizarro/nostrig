@@ -16,8 +16,11 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
+	memoryreducer "github.com/chebizarro/nostrig/internal/memory"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 )
 
@@ -280,6 +283,45 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			Bundle: cloneMutationBundle(plan.Bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...),
 		}, nil
 	}
+	if descriptor.Mutation == MutationMemory {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		operationEvent, operation, _, err := decodeMemoryOperationParam(params)
+		if err != nil {
+			return nil, err
+		}
+		preparer := h.MemoryMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(MemoryPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support memory mutation preparation")
+		}
+		policy := PolicyReference{}
+		if h.DualWrite != nil {
+			policy = h.DualWrite.PolicyReferences[operation.Repository]
+		}
+		bundle, err := preparer.PrepareMemoryMutation(ctx, MemoryMutationRequest{
+			CommandID: event.ID.Hex(), CommandSigner: caller, Repository: operation.Repository,
+			SignedOperation: cloneNostrEvent(*operationEvent), Policy: policy,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.ResultMemory == nil {
+			return nil, fmt.Errorf("method %s did not prepare a memory mutation bundle", request.Method)
+		}
+		result := memoryMutationResult(bundle)
+		legacyJSON, err := json.Marshal(result)
+		if err != nil {
+			return nil, err
+		}
+		bundle.LegacyResult = append(json.RawMessage(nil), legacyJSON...)
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...)}, nil
+	}
 	if descriptor.Mutation == MutationComment {
 		preparer, ok := h.Ledger.(CommentPreparingLedger)
 		if !ok {
@@ -356,6 +398,17 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	}, nil
 }
 
+func memoryMutationResult(bundle *MutationBundle) map[string]any {
+	if bundle == nil || bundle.ResultMemory == nil {
+		return map[string]any{}
+	}
+	result := bundle.ResultMemory
+	return map[string]any{
+		"memory_id": result.MemoryID, "key": result.Key, "current_operation_id": result.WinnerEventID,
+		"snapshot_event_id": eventID(bundle.EntityEvent), "projection_digest": bundle.ExpectedSnapshotDigest, "deleted": result.Deleted,
+	}
+}
+
 // ResponseFor constructs an ACK solely from the durable receipt. Existing V2
 // result fields are preserved and V3 proof metadata is additive.
 func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt, now time.Time) (*gonostr.Event, error) {
@@ -368,7 +421,7 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 			return nil, fmt.Errorf("decode durable mutation result: %w", err)
 		}
 	}
-	if object, ok := result.(map[string]any); ok && receipt.CheckpointEventID != "" {
+	if object, ok := result.(map[string]any); ok && receipt.ProjectionEventID != "" {
 		if (prepared.Mutation == MutationTask || prepared.Mutation == MutationComment) && prepared.Bundle != nil && prepared.Bundle.ResultCheckpoint.Task.ID != "" {
 			// The bundle is journaled before publication and restored on restart;
 			// task_v3 therefore comes from durable completed state, not handler memory.
@@ -378,9 +431,15 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 			object["operation_id"] = receipt.OperationEventIDs[0]
 			object["operation_ids"] = append([]string(nil), receipt.OperationEventIDs...)
 		}
-		object["v3_revision"] = receipt.CheckpointEventID
-		object["compatibility_revision"] = receipt.CompatibilityRevision
-		object["frontier"] = append([]string(nil), receipt.Frontier...)
+		if receipt.ResourceKind == ResourceKindMemory {
+			object["snapshot_event_id"] = receipt.ProjectionEventID
+			object["projection_digest"] = receipt.SnapshotDigest
+			object["memory_id"] = receipt.ResourceID
+		} else {
+			object["v3_revision"] = receipt.CheckpointEventID
+			object["compatibility_revision"] = receipt.CompatibilityRevision
+			object["frontier"] = append([]string(nil), receipt.Frontier...)
+		}
 		result = object
 	}
 	response := cascontextvm.NewResponse(prepared.Request.ID, result)
@@ -454,6 +513,7 @@ type MutationExecutor struct {
 	Journal             *CommandJournal
 	Publisher           OrderedBundlePublisher
 	State               MaterializerStateRepository
+	MemoryState         MemoryStateRepository
 	Handler             *Handler
 	Config              materializer.Config
 	Authorization       materializer.AuthorizationDecision
@@ -606,7 +666,7 @@ func dependencyBundleIndexed(snapshot dependency.GraphSnapshot, bundle *Mutation
 // Run advances until the response can be signed and persisted by the command
 // processor. Each loop iteration starts from the journal's durable phase.
 func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*CommandRecord, *gonostr.Event, error) {
-	if e == nil || e.Journal == nil || e.Publisher == nil || e.State == nil || e.Handler == nil {
+	if e == nil || e.Journal == nil || e.Publisher == nil || e.Handler == nil || e.State == nil && e.MemoryState == nil {
 		return nil, nil, fmt.Errorf("mutation executor is not fully configured")
 	}
 	current := cloneCommandRecord(record)
@@ -670,23 +730,28 @@ func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*Com
 				}
 			}
 			progress := current.BundleProgress
-			if current.MutationBundle.CheckpointEvent != nil && !current.MutationBundle.Unchanged {
+			projectionRequired := (current.MutationBundle.CheckpointEvent != nil || current.MutationBundle.EntityEvent != nil) && !current.MutationBundle.Unchanged
+			if projectionRequired {
 				report, err := e.Publisher.BundleStatus(current.MutationBundle.BundleID)
 				if err != nil {
 					return current, nil, err
 				}
-				if !report.CheckpointQuorum {
+				projectionQuorum := report.CheckpointQuorum
+				if current.MutationBundle.EntityEvent != nil {
+					projectionQuorum = report.EntityQuorum
+				}
+				if !projectionQuorum {
 					report, err = e.Publisher.AdvanceBundle(ctx, current.MutationBundle.BundleID)
 					if err != nil {
 						return current, nil, err
 					}
 				}
 				progress = progressFromReport(current.MutationBundle, report)
-				if !report.CheckpointQuorum {
-					return current, nil, fmt.Errorf("checkpoint publication quorum pending for bundle %s", current.MutationBundle.BundleID)
+				if !progress.ProjectionQuorum {
+					return current, nil, fmt.Errorf("projection publication quorum pending for bundle %s", current.MutationBundle.BundleID)
 				}
 			} else {
-				progress.CheckpointQuorum = true
+				progress.CheckpointQuorum, progress.ProjectionQuorum = true, true
 			}
 			var err error
 			current, err = e.Journal.AdvanceMutation(current.EventID, CommandMaterialized, CommandCheckpointQuorum, progress, e.now())
@@ -796,12 +861,17 @@ func signedPublicationBundle(bundle *MutationBundle) nip34.SignedPublicationBund
 	if bundle.CheckpointEvent != nil {
 		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageCheckpoint, Ordinal: 0, DependsOnStage: nip34.PublicationStageOperation, Event: cloneBundleEvent(*bundle.CheckpointEvent)})
 	}
+	if bundle.EntityEvent != nil {
+		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageEntity, Ordinal: 0, DependsOnStage: nip34.PublicationStageOperation, Event: cloneBundleEvent(*bundle.EntityEvent)})
+	}
 	if bundle.CompatibilityEvent != nil {
 		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageCompatibility, Ordinal: 0, DependsOnStage: nip34.PublicationStageCheckpoint, Event: cloneBundleEvent(*bundle.CompatibilityEvent)})
 	}
 	for ordinal, event := range bundle.AuxiliaryEvents {
 		dependency := nip34.PublicationStageCompatibility
-		if len(bundle.Operations) == 0 && bundle.CheckpointEvent == nil && bundle.CompatibilityEvent == nil {
+		if bundle.EntityEvent != nil {
+			dependency = nip34.PublicationStageEntity
+		} else if len(bundle.Operations) == 0 && bundle.CheckpointEvent == nil && bundle.CompatibilityEvent == nil {
 			dependency = ""
 		}
 		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageAuxiliary, Ordinal: ordinal, DependsOnStage: dependency, Event: cloneBundleEvent(event.Event)})
@@ -823,6 +893,10 @@ func progressFromReport(bundle *MutationBundle, report *nip34.BundleReport) Bund
 			progress.OperationsQuorum++
 		case nip34.PublicationStageCheckpoint:
 			progress.CheckpointQuorum = true
+			progress.ProjectionQuorum = true
+		case nip34.PublicationStageEntity:
+			progress.EntityQuorum = true
+			progress.ProjectionQuorum = true
 		case nip34.PublicationStageCompatibility:
 			progress.CompatibilityQuorum = true
 		case nip34.PublicationStageAuxiliary:
@@ -834,7 +908,7 @@ func progressFromReport(bundle *MutationBundle, report *nip34.BundleReport) Bund
 
 func receiptForBundle(bundle *MutationBundle) *MutationReceipt {
 	receipt := &MutationReceipt{
-		BundleID: bundle.BundleID, Repository: bundle.Repository, TaskID: bundle.TaskID,
+		BundleID: bundle.BundleID, Repository: bundle.Repository, ResourceKind: bundle.ResourceKind, ResourceID: bundle.ResourceID, TaskID: bundle.TaskID,
 		SnapshotDigest: bundle.ExpectedSnapshotDigest, CompatibilityRevision: bundle.CompatibilityRevision,
 		Frontier: append([]string(nil), bundle.ExpectedFrontier...), ResultJSON: append(json.RawMessage(nil), bundle.LegacyResult...),
 	}
@@ -843,6 +917,11 @@ func receiptForBundle(bundle *MutationBundle) *MutationReceipt {
 	}
 	if bundle.CheckpointEvent != nil {
 		receipt.CheckpointEventID = bundle.CheckpointEvent.ID.Hex()
+		receipt.ProjectionEventID = receipt.CheckpointEventID
+	}
+	if bundle.EntityEvent != nil {
+		receipt.EntityEventID = bundle.EntityEvent.ID.Hex()
+		receipt.ProjectionEventID = receipt.EntityEventID
 	}
 	if bundle.CompatibilityEvent != nil {
 		receipt.CompatibilityEventID = bundle.CompatibilityEvent.ID.Hex()
@@ -854,7 +933,97 @@ func receiptForBundle(bundle *MutationBundle) *MutationReceipt {
 }
 
 func (e *MutationExecutor) materialize(ctx context.Context, bundle *MutationBundle) error {
-	if bundle == nil || bundle.CheckpointEvent == nil {
+	if bundle == nil {
+		return &ReconciliationRequiredError{Reason: "prepared mutation bundle is missing"}
+	}
+	kind := bundle.ResourceKind
+	if kind == "" && bundle.TaskID != "" {
+		kind = ResourceKindTask
+	}
+	switch kind {
+	case ResourceKindTask:
+		return e.materializeTask(ctx, bundle)
+	case ResourceKindMemory:
+		return e.materializeMemory(ctx, bundle)
+	default:
+		return &ReconciliationRequiredError{Reason: "prepared mutation resource kind is invalid"}
+	}
+}
+
+func (e *MutationExecutor) materializeMemory(ctx context.Context, bundle *MutationBundle) error {
+	if e.MemoryState == nil || bundle.EntityEvent == nil || bundle.ResultMemory == nil || len(bundle.MemoryReplayBasis) == 0 || len(bundle.Operations) != 1 {
+		return &ReconciliationRequiredError{Reason: "prepared memory bundle is incomplete"}
+	}
+	entity, err := protocol.ValidateCollaborationEntityEvent(bundle.EntityEvent)
+	if err != nil {
+		return &ReconciliationRequiredError{Reason: "prepared memory entity is invalid"}
+	}
+	entitySnapshot, err := protocol.DecodeMemorySnapshot(*entity)
+	if err != nil || !sameMemoryPlan(entitySnapshot, *bundle.ResultMemory, bundle.MemoryReplayBasis, bundle.MemoryReplayBasis) {
+		return &ReconciliationRequiredError{Reason: "prepared memory entity differs from reducer result"}
+	}
+	key := indexstore.MemoryKey{Repository: bundle.Repository, MemoryID: bundle.ResourceID}
+	stored, err := e.MemoryState.LoadMemory(ctx, key)
+	if err != nil {
+		return err
+	}
+	if stored != nil && stored.ProjectionDigest == bundle.ExpectedSnapshotDigest {
+		if !sameMemoryPlan(stored.Snapshot, *bundle.ResultMemory, stored.ReplayBasisJSON, bundle.MemoryReplayBasis) {
+			return &ReconciliationRequiredError{Reason: "stored memory bytes differ from prepared projection"}
+		}
+		return nil
+	}
+	actualPrevious := ""
+	var reducer *memoryreducer.Reducer
+	if stored == nil {
+		reducer, err = memoryreducer.New(key.Repository, key.MemoryID)
+	} else {
+		actualPrevious = stored.ProjectionDigest
+		if stored.Completeness != indexstore.CompletenessComplete && stored.Completeness != indexstore.CompletenessPendingParents || stored.MissingSeedProvenance || len(stored.ReplayBasisJSON) == 0 {
+			return &ReconciliationRequiredError{Reason: "stored memory has no exact replay basis"}
+		}
+		var basis memoryreducer.ReplayBasis
+		if err = json.Unmarshal(stored.ReplayBasisJSON, &basis); err == nil {
+			reducer, err = memoryreducer.Restore(stored.Snapshot, &basis)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if actualPrevious != bundle.MemoryPreviousDigest {
+		return &ReconciliationRequiredError{Reason: "stored memory projection changed after planning"}
+	}
+	result := reducer.Apply(&bundle.Operations[0].Event)
+	if result.Status == memoryreducer.ApplyRejected {
+		return &ReconciliationRequiredError{Reason: "journaled memory operation was rejected during materialization"}
+	}
+	snapshot, err := reducer.Snapshot(bundle.ResultMemory.Policy, bundle.ResultMemory.PolicyEventID)
+	if err != nil {
+		return err
+	}
+	basis, err := reducer.ExportReplayBasis()
+	if err != nil {
+		return err
+	}
+	basisJSON, err := json.Marshal(basis)
+	if err != nil {
+		return err
+	}
+	if !sameMemoryPlan(snapshot, *bundle.ResultMemory, basisJSON, bundle.MemoryReplayBasis) || memoryProjectionDigest(snapshot, basisJSON) != bundle.ExpectedSnapshotDigest {
+		return &ReconciliationRequiredError{Reason: "materialized memory snapshot or replay basis differs from prepared plan"}
+	}
+	stored, err = e.MemoryState.CompareAndSwapMemory(ctx, key, bundle.MemoryPreviousDigest, snapshot, basisJSON)
+	if err != nil {
+		return err
+	}
+	if stored == nil || stored.ProjectionDigest != bundle.ExpectedSnapshotDigest {
+		return &ReconciliationRequiredError{Reason: "memory state CAS returned a different projection"}
+	}
+	return nil
+}
+
+func (e *MutationExecutor) materializeTask(ctx context.Context, bundle *MutationBundle) error {
+	if e.State == nil || bundle == nil || bundle.CheckpointEvent == nil {
 		return &ReconciliationRequiredError{Reason: "prepared task bundle has no checkpoint"}
 	}
 	stored, err := e.State.Load(ctx, bundle.Repository, bundle.TaskID)

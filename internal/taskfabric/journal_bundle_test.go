@@ -191,6 +191,44 @@ func TestCommandJournalV2InFlightMigratesToSingletonGroup(t *testing.T) {
 	}
 }
 
+func TestCommandJournalV3MigratesTaskResourceAndProjectionProofs(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	path := filepath.Join(t.TempDir(), "commands.json")
+	bundle := testMutationBundle()
+	bundle.ResourceKind, bundle.ResourceID = "", ""
+	fingerprint, err := mutationBundleFingerprint(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	progress := initialBundleProgress(bundle)
+	progress.CheckpointQuorum = true
+	progress.ProjectionEventID, progress.ProjectionQuorum = "", false
+	receipt := &MutationReceipt{BundleID: bundle.BundleID, Repository: bundle.Repository, TaskID: bundle.TaskID, CheckpointEventID: bundle.CheckpointEvent.ID.Hex()}
+	disk := commandJournalDisk{Version: 3, Commands: []*CommandRecord{{
+		EventID: "v3", Phase: CommandCheckpointQuorum, MutationBundle: bundle, BundleFingerprint: fingerprint,
+		BundleProgress: progress, MutationReceipt: receipt, ReceivedAt: now, UpdatedAt: now,
+	}}}
+	raw, _ := json.Marshal(disk)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := OpenCommandJournal(path, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := journal.Pending()
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("migrated pending=%#v err=%v", pending, err)
+	}
+	record := pending[0]
+	if record.MutationBundle.ResourceKind != ResourceKindTask || record.MutationBundle.ResourceID != bundle.TaskID ||
+		record.BundleProgress.ProjectionEventID != bundle.CheckpointEvent.ID.Hex() || !record.BundleProgress.ProjectionQuorum ||
+		record.MutationReceipt.ResourceKind != ResourceKindTask || record.MutationReceipt.ResourceID != bundle.TaskID ||
+		record.MutationReceipt.ProjectionEventID != bundle.CheckpointEvent.ID.Hex() {
+		t.Fatalf("v3 migration did not derive resource/projection fields: %#v", record)
+	}
+}
+
 func TestCommandJournalBundleFingerprintConflict(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	journal := openTestJournal(t, filepath.Join(t.TempDir(), "commands.json"), time.Hour)

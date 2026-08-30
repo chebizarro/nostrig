@@ -19,6 +19,27 @@ import (
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 )
 
+func TestEntityPublicationStageRequiresOperationAndExcludesTaskProjection(t *testing.T) {
+	operation := gonostr.Event{ID: gonostr.ID{1}}
+	entity := gonostr.Event{ID: gonostr.ID{2}}
+	memoryBundle := []SignedPublication{
+		{Stage: PublicationStageEntity, DependsOnStage: PublicationStageOperation, Event: entity},
+		{Stage: PublicationStageOperation, Event: operation},
+	}
+	if err := validateAndSortPublications(memoryBundle); err != nil {
+		t.Fatalf("valid memory publication bundle rejected: %v", err)
+	}
+	if memoryBundle[0].Stage != PublicationStageOperation || memoryBundle[1].Stage != PublicationStageEntity {
+		t.Fatalf("memory stages not ordered: %#v", memoryBundle)
+	}
+	invalid := append(append([]SignedPublication(nil), memoryBundle...), SignedPublication{
+		Stage: PublicationStageCheckpoint, DependsOnStage: PublicationStageOperation, Event: gonostr.Event{ID: gonostr.ID{3}},
+	})
+	if err := validateAndSortPublications(invalid); err == nil {
+		t.Fatal("bundle containing both entity and checkpoint was accepted")
+	}
+}
+
 type outboxTestSigner struct{}
 
 func (outboxTestSigner) SignEvent(_ context.Context, event *gonostr.Event) error {

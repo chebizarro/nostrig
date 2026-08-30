@@ -24,6 +24,15 @@ import (
 // immutable records; A2 owns durable delivery and phase advancement.
 type BundleStage string
 
+// MutationResourceKind distinguishes the domain-specific projection carried by
+// a durable bundle. TaskID remains populated for task compatibility.
+type MutationResourceKind string
+
+const (
+	ResourceKindTask   MutationResourceKind = "task"
+	ResourceKindMemory MutationResourceKind = "memory"
+)
+
 const (
 	BundleStageOperation       BundleStage = "operation"
 	BundleStageCheckpoint      BundleStage = "checkpoint"
@@ -53,15 +62,21 @@ type BundleEvent struct {
 type MutationBundle struct {
 	BundleID               string                     `json:"bundle_id"`
 	Repository             string                     `json:"repository"`
-	TaskID                 string                     `json:"task_id"`
+	ResourceKind           MutationResourceKind       `json:"resource_kind,omitempty"`
+	ResourceID             string                     `json:"resource_id,omitempty"`
+	TaskID                 string                     `json:"task_id,omitempty"`
 	Unchanged              bool                       `json:"unchanged,omitempty"`
 	Operations             []PreparedOperation        `json:"operations,omitempty"`
 	CheckpointEvent        *gonostr.Event             `json:"checkpoint_event,omitempty"`
+	EntityEvent            *gonostr.Event             `json:"entity_event,omitempty"`
 	CompatibilityEvent     *gonostr.Event             `json:"compatibility_event,omitempty"`
 	AuxiliaryEvents        []BundleEvent              `json:"auxiliary_events,omitempty"`
 	ResultCheckpoint       protocol.TaskCheckpointV3  `json:"result_checkpoint"`
 	ResultReplayBasis      materializer.ReplayBasis   `json:"result_replay_basis"`
 	ResultIssue            *beadspb.Issue             `json:"result_issue,omitempty"`
+	ResultMemory           *protocol.MemorySnapshotV1 `json:"result_memory,omitempty"`
+	MemoryReplayBasis      json.RawMessage            `json:"memory_replay_basis,omitempty"`
+	MemoryPreviousDigest   string                     `json:"memory_previous_digest,omitempty"`
 	ExpectedFrontier       []string                   `json:"expected_frontier"`
 	ExpectedSnapshotDigest string                     `json:"expected_snapshot_digest"`
 	CompatibilityRevision  string                     `json:"compatibility_revision"`
@@ -130,7 +145,7 @@ func PlanTaskMutation(ctx context.Context, request TaskMutationPlanRequest) (*Mu
 	}
 	bundle := &MutationBundle{
 		BundleID:   stableMutationID("bundle", intent.CommandID, intent.Repository, intent.Desired.Id),
-		Repository: intent.Repository, TaskID: intent.Desired.Id,
+		Repository: intent.Repository, ResourceKind: ResourceKindTask, ResourceID: intent.Desired.Id, TaskID: intent.Desired.Id,
 	}
 	if intent.DependencyDelta != nil {
 		if !intent.DependencyDelta.Empty() && (strings.TrimSpace(intent.DependencySnapshotToken) == "" || strings.TrimSpace(intent.DependencyPolicyRevision) == "") {

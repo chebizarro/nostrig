@@ -7,11 +7,16 @@ Status: Phase 0 runtime contract for `nostrig-yol`.
 A successful mutation ACK is the commit proof for one immutable signed bundle:
 
 1. every V3 operation reached the configured ledger-relay quorum in logical order;
-2. the exact stored operations were applied to the exact prior local materializer checkpoint and replay basis;
-3. the resulting checkpoint and replay basis byte-match the prepared plan and were CAS-persisted;
-4. the signed V3 checkpoint reached quorum;
-5. the signed kind-30900 V2 compatibility projection reached quorum;
+2. the exact stored operations were applied to the exact prior local replay basis;
+3. the resulting domain projection and replay basis byte-match the prepared plan and were CAS-persisted;
+4. the signed projection event reached quorum;
+5. every required compatibility projection reached quorum;
 6. every configured auxiliary event reached quorum.
+
+Task projections remain a kind-30911 checkpoint followed by a kind-30900 V2
+compatibility event. Memory projections are a kind-30910 `memory-snapshot` entity
+that depends directly on the operation stage; they have no kind-30900 compatibility
+event. A bundle may contain a task checkpoint or a memory entity, never both.
 
 Only then is the ACK signed and persisted. Its legacy result is byte-derived from
 the durable bundle receipt and retains the existing `event_id`, `revision`, task,
@@ -43,13 +48,15 @@ background draining may retry the enabled stage but cannot unlock its successor.
 A restart resumes from the journal phase and the retained slot receipts. Already
 quorate slots retain their signed event IDs and are not republished as new events.
 
-Materialization always restores the exact local checkpoint/replay-basis pair and
-reapplies the stored operation events with their stored authorization decisions.
-If a crash occurs after state storage but before the `materialized` journal phase,
-the next run recognizes the exact expected checkpoint and does not apply or store
-it again. Any byte, digest, frontier, conflict, or basis disagreement records a
-stable `reconciliation_required` error at `operations_quorum`; checkpoint, V2,
-auxiliary publication, and ACK are forbidden.
+Materialization always restores the exact local projection/replay-basis pair and
+reapplies the stored operation events with their stored authorization decisions
+where the domain uses them. If a crash occurs after state storage but before the
+`materialized` journal phase, the next run recognizes the exact expected projection
+and does not apply or store it again. The journal's `checkpoint_quorum` phase is the
+generic projection-quorum boundary: it means checkpoint quorum for tasks and entity
+quorum for memories. Any byte, digest, frontier, conflict, or basis disagreement
+records a stable `reconciliation_required` error at `operations_quorum`; projection,
+compatibility, auxiliary publication, and ACK are forbidden.
 
 The response event is signed and saved before publication. A retry publishes the
 same signed response ID and bytes. After `complete`, the retained outbox bundle is
