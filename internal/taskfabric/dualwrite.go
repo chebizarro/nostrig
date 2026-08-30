@@ -280,6 +280,42 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			Bundle: cloneMutationBundle(plan.Bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...),
 		}, nil
 	}
+	if descriptor.Mutation == MutationComment {
+		preparer, ok := h.Ledger.(CommentPreparingLedger)
+		if !ok {
+			return nil, fmt.Errorf("handler ledger does not support comment mutation preparation")
+		}
+		repository, _, err := h.resolveAuthorizationRepo(ctx, request.Method, params)
+		if err != nil {
+			return nil, err
+		}
+		policy := PolicyReference{}
+		if h.DualWrite != nil {
+			policy = h.DualWrite.PolicyReferences[repository]
+		}
+		adapter := &commentPreparationLedger{
+			Ledger: h.Ledger, preparer: preparer, ctx: ctx,
+			request: CommentMutationRequest{CommandID: event.ID.Hex(), Repository: repository, At: now.UTC(), Policy: policy},
+		}
+		preparedHandler := *h
+		preparedHandler.Ledger = adapter
+		result, err := preparedHandler.dispatch(ctx, event, request.Method, request.Params, event.PubKey.Hex(), now.UTC())
+		if err != nil {
+			return nil, err
+		}
+		if adapter.bundle == nil {
+			return nil, fmt.Errorf("method %s did not prepare a comment mutation bundle", request.Method)
+		}
+		legacyJSON, err := json.Marshal(result)
+		if err != nil {
+			return nil, fmt.Errorf("encode comment handler result: %w", err)
+		}
+		adapter.bundle.LegacyResult = append(json.RawMessage(nil), legacyJSON...)
+		return &PreparedIntent{
+			Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(adapter.bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...),
+		}, nil
+	}
 	preparer, ok := h.Ledger.(PreparingLedger)
 	if !ok {
 		return nil, fmt.Errorf("handler ledger does not support mutation preparation")
@@ -333,7 +369,7 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 		}
 	}
 	if object, ok := result.(map[string]any); ok && receipt.CheckpointEventID != "" {
-		if prepared.Mutation == MutationTask && prepared.Bundle != nil && prepared.Bundle.ResultCheckpoint.Task.ID != "" {
+		if (prepared.Mutation == MutationTask || prepared.Mutation == MutationComment) && prepared.Bundle != nil && prepared.Bundle.ResultCheckpoint.Task.ID != "" {
 			// The bundle is journaled before publication and restored on restart;
 			// task_v3 therefore comes from durable completed state, not handler memory.
 			object["task_v3"] = prepared.Bundle.ResultCheckpoint.Task

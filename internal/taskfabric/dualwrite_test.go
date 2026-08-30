@@ -56,6 +56,7 @@ func TestMutationMethodRegistryClassifiesEveryExistingMutation(t *testing.T) {
 		"task/duplicate": MutationTask, "task/duplicate-merge": MutationTask,
 		"task/delete": MutationTask, "task/restore": MutationTask, "task/purge": MutationTask,
 		"queue/enqueue": MutationQueue, "queue/claim-next": MutationTask, "queue/dequeue": MutationTask,
+		"task/comment-add": MutationComment, "task/comment-edit": MutationComment, "task/comment-delete": MutationComment, "task/note-add": MutationComment,
 	}
 	for method, mutation := range want {
 		descriptor, ok := methodDescriptor(method)

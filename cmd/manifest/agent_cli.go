@@ -205,6 +205,7 @@ func newTaskCmd() *cobra.Command {
 		newTaskLifecycleCmd("archive"), newTaskLifecycleCmd("unarchive"), newTaskLifecycleCmd("pin"), newTaskLifecycleCmd("unpin"),
 		newTaskLifecycleCmd("hook"), newTaskLifecycleCmd("unhook"), newTaskLifecycleCmd("duplicate"), newTaskLifecycleCmd("duplicate-merge"),
 		newTaskLifecycleCmd("delete"), newTaskLifecycleCmd("restore"), newTaskLifecycleCmd("purge"), newTaskSupersedeCmd(), newTaskWatchCmd(),
+		newTaskCommentCmd(), newTaskNoteCmd(),
 	)
 	return cmd
 }

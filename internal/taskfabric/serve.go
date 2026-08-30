@@ -13,6 +13,7 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -157,6 +158,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 	}
 	switch descriptor.Handler {
+	case handleCommentMutation:
+		return h.dispatchCommentMutation(ctx, ev, descriptor, p, caller, now.UTC())
 	case handleTaskCreate:
 		id, title := strings.TrimPrefix(get("task_id"), "task:"), get("title")
 		if id == "" {
@@ -932,6 +935,117 @@ func (h *Handler) authorizeRepo(ctx context.Context, resource ResourceExpectatio
 		return fmt.Errorf("task is not served by this instance")
 	}
 	return nil
+}
+
+func (h *Handler) dispatchCommentMutation(ctx context.Context, ev *gonostr.Event, descriptor MethodDescriptor, params map[string]any, caller string, now time.Time) (any, error) {
+	adapter, ok := h.Ledger.(*commentPreparationLedger)
+	if !ok {
+		return nil, fmt.Errorf("comment mutation requires V3 dual-write preparation")
+	}
+	get := func(key string) string {
+		if value, ok := params[key]; ok {
+			return strings.TrimSpace(fmt.Sprint(value))
+		}
+		return ""
+	}
+	taskID := strings.TrimPrefix(get("task_id"), "task:")
+	base := get("base_event_id")
+	if taskID == "" || base == "" {
+		return nil, fmt.Errorf("task_id and base_event_id are required")
+	}
+	payload := protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment}
+	switch descriptor.Name {
+	case "task/comment-edit":
+		payload.Action, payload.CommentID = protocol.CommentActionEdit, get("comment_id")
+	case "task/comment-delete":
+		payload.Action, payload.CommentID = protocol.CommentActionDelete, get("comment_id")
+	case "task/note-add":
+		payload.Mode = protocol.CommentModeNote
+	}
+	if payload.Action != protocol.CommentActionDelete {
+		payload.Body = fmt.Sprint(params["body"])
+		if strings.TrimSpace(payload.Body) == "" {
+			return nil, fmt.Errorf("body is required and cannot be whitespace")
+		}
+		if format := strings.ToLower(get("format")); format != "" {
+			payload.Format = protocol.CommentFormat(format)
+		}
+		payload.ParentID = get("parent_id")
+		for _, evidenceID := range cleanStrings(paramList(params, "evidence_ids")) {
+			id, err := canonicalEventID(evidenceID, "evidence_id")
+			if err != nil {
+				return nil, err
+			}
+			payload.Evidence = append(payload.Evidence, protocol.TaskArtifact{Kind: "nostr-event", URL: "nostr:" + id, SHA256: id, Reference: id})
+		}
+	}
+	if payload.CommentID != "" {
+		id, err := canonicalEventID(payload.CommentID, "comment_id")
+		if err != nil {
+			return nil, err
+		}
+		payload.CommentID = id
+	}
+	if payload.ParentID != "" {
+		id, err := canonicalEventID(payload.ParentID, "parent_id")
+		if err != nil {
+			return nil, err
+		}
+		payload.ParentID = id
+	}
+	request := CommentMutationRequest{
+		TaskID: taskID, BaseEventID: base, Payload: payload,
+		ModeratorOverride: (payload.Action == protocol.CommentActionEdit || payload.Action == protocol.CommentActionDelete) && h.callerCanModerateComments(caller),
+	}
+	bundle, err := adapter.prepare(request)
+	if err != nil {
+		return nil, err
+	}
+	if bundle == nil || len(bundle.Operations) != 1 || bundle.CompatibilityEvent == nil {
+		return nil, fmt.Errorf("comment mutation did not prepare a complete ordered bundle")
+	}
+	operationID := bundle.Operations[0].Event.ID.Hex()
+	commentID := payload.CommentID
+	if payload.Action == protocol.CommentActionCreate {
+		commentID = operationID
+	}
+	result := map[string]any{
+		"event_id": bundle.CompatibilityEvent.ID.Hex(), "revision": bundle.CompatibilityEvent.ID.Hex(),
+		"task_id": taskID, "comment_id": commentID, "comment_revision_id": operationID,
+		"action": payload.Action, "mode": payload.Mode, "deleted": payload.Action == protocol.CommentActionDelete,
+	}
+	if payload.Mode == protocol.CommentModeNote {
+		result["note_id"] = commentID
+	}
+	return result, nil
+}
+
+func canonicalEventID(value, field string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || value != strings.ToLower(value) {
+		return "", fmt.Errorf("%s must be a lowercase event ID", field)
+	}
+	id, err := gonostr.IDFromHex(value)
+	if err != nil {
+		return "", fmt.Errorf("%s must be a lowercase event ID: %w", field, err)
+	}
+	return id.Hex(), nil
+}
+
+func (h *Handler) callerCanModerateComments(caller string) bool {
+	if h == nil {
+		return false
+	}
+	policy, ok := h.ACL[strings.ToLower(strings.TrimSpace(caller))]
+	if !ok {
+		return false
+	}
+	for _, role := range policy.Roles {
+		if role == RoleAdmin || role == RoleMaintainer {
+			return true
+		}
+	}
+	return false
 }
 
 func parseTaskStatusParam(value string) (beadspb.Status, error) {

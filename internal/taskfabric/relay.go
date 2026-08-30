@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -167,6 +168,140 @@ func (l *RelayLedger) MutateTask(ctx context.Context, id string, mutate TaskMuta
 		return nil, err
 	}
 	return &TaskRecord{Issue: cloneIssue(decision.Issue), EventID: eventID(ev), CreatedAt: now, event: ev}, nil
+}
+
+// PrepareCommentMutation plans one protocol-native comment operation against an
+// exact stored checkpoint. It performs no publication or state write; the
+// MutationExecutor owns the durable ordered bundle lifecycle.
+func (l *RelayLedger) PrepareCommentMutation(ctx context.Context, request CommentMutationRequest) (*MutationBundle, error) {
+	id := strings.TrimPrefix(strings.TrimSpace(request.TaskID), "task:")
+	if id == "" || strings.TrimSpace(request.BaseEventID) == "" {
+		return nil, fmt.Errorf("task id and base event ID are required")
+	}
+	if l.MaterializerState == nil {
+		return nil, fmt.Errorf("materializer state repository is required")
+	}
+	if strings.TrimSpace(l.MaterializerConfig.ProtocolVersion) == "" || strings.TrimSpace(l.MaterializerConfig.MaterializerVersion) == "" {
+		return nil, fmt.Errorf("materializer protocol and implementation versions are required")
+	}
+	if l.Signer == nil {
+		return nil, fmt.Errorf("signer is required")
+	}
+	lock := relayMutationLock(strings.ToLower(strings.TrimSpace(l.CanonicalAuthor)) + "|task|" + id)
+	lock.Lock()
+	defer lock.Unlock()
+
+	current, err := l.getTaskRecord(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if current == nil || current.Issue == nil {
+		return nil, fmt.Errorf("task %s not found", id)
+	}
+	request.BaseEventID = strings.TrimSpace(request.BaseEventID)
+	if request.BaseEventID != current.EventID {
+		return nil, &ConflictError{Resource: "task", Reason: "stale_revision", ExpectedEventID: request.BaseEventID, ActualEventID: current.EventID}
+	}
+	repository := strings.TrimSpace(request.Repository)
+	currentRepository := strings.TrimSpace(current.Issue.GetMetadata().GetCustom()["nip34.repo_addr"])
+	if currentRepository == "" {
+		currentRepository = strings.TrimSpace(current.Issue.Repository)
+	}
+	if repository == "" {
+		repository = currentRepository
+	}
+	if currentRepository != "" && repository != currentRepository {
+		return nil, fmt.Errorf("comment mutation repository differs from current task repository")
+	}
+	if repository == "" {
+		return nil, fmt.Errorf("task repository is required")
+	}
+	stored, err := l.MaterializerState.Load(ctx, repository, id)
+	if err != nil {
+		if errors.Is(err, ErrMaterializerStateNotFound) {
+			return nil, fmt.Errorf("comment mutation requires exact V3 materializer state")
+		}
+		return nil, err
+	}
+	if stored == nil || stored.CompatibilityEventID != current.EventID {
+		return nil, fmt.Errorf("local materializer state is stale relative to compatibility event %s", current.EventID)
+	}
+	policy := request.Policy
+	if strings.TrimSpace(policy.Coordinate) == "" {
+		policy = l.PolicyReferences[repository]
+	}
+	if strings.TrimSpace(policy.Coordinate) == "" || strings.TrimSpace(policy.EventID) == "" {
+		return nil, fmt.Errorf("policy reference is required for repository %s", repository)
+	}
+	var basis materializer.ReplayBasis
+	if err := json.Unmarshal(stored.ReplayBasisJSON, &basis); err != nil {
+		return nil, fmt.Errorf("decode exact replay basis: %w", err)
+	}
+	fold, err := stored.Restore()
+	if err != nil {
+		return nil, err
+	}
+	currentCheckpoint, err := fold.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	expectedCount := int32(0)
+	if currentCheckpoint.Task.CommentCount != nil {
+		expectedCount = *currentCheckpoint.Task.CommentCount
+	}
+	switch request.Payload.Action {
+	case protocol.CommentActionCreate:
+		if request.Payload.Mode == protocol.CommentModeComment {
+			expectedCount++
+		}
+	case protocol.CommentActionDelete:
+		if target, ok := fold.Comment(request.Payload.CommentID); ok && !target.Deleted {
+			expectedCount--
+		}
+	}
+	at := nextTaskReplaceableTime(request.At, current)
+	checkpointTime := time.Unix(int64(stored.CheckpointEvent.CreatedAt), 0).UTC()
+	if at.Unix() <= checkpointTime.Unix() {
+		at = time.Unix(checkpointTime.Unix()+1, 0).UTC()
+	}
+	request.Repository, request.TaskID, request.Policy, request.At = repository, id, policy, at
+	authorization := cloneBundleAuthorization(l.MigrationAuthorization)
+	capabilities := authorization.Capabilities[:0]
+	for _, capability := range authorization.Capabilities {
+		if capability != materializer.CapabilityCommentModeration {
+			capabilities = append(capabilities, capability)
+		}
+	}
+	if request.ModeratorOverride {
+		capabilities = append(capabilities, materializer.CapabilityCommentModeration)
+	}
+	authorization.Capabilities = cleanAuthorityCapabilities(capabilities)
+	bundle, err := PlanCommentMutation(ctx, CommentMutationPlanRequest{
+		Mutation: request, Config: l.MaterializerConfig, Signer: l.Signer,
+		Authorization: authorization, CurrentCheckpointEvent: &stored.CheckpointEvent,
+		CurrentCheckpointAuthorization: stored.CheckpointAuthorization, ReplayBasis: &basis,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := assertCommentV2ShadowEquivalent(current.Issue, bundle, expectedCount); err != nil {
+		return nil, err
+	}
+	return cloneMutationBundle(bundle), nil
+}
+
+func cleanAuthorityCapabilities(input []materializer.AuthorityCapability) []materializer.AuthorityCapability {
+	seen := make(map[materializer.AuthorityCapability]struct{}, len(input))
+	output := make([]materializer.AuthorityCapability, 0, len(input))
+	for _, capability := range input {
+		if _, ok := seen[capability]; ok {
+			continue
+		}
+		seen[capability] = struct{}{}
+		output = append(output, capability)
+	}
+	sort.Slice(output, func(i, j int) bool { return output[i] < output[j] })
+	return output
 }
 
 // PrepareTaskMutation holds the existing task lock while deriving the legacy

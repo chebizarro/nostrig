@@ -41,9 +41,10 @@ type FieldAuthorization struct {
 type MutationKind string
 
 const (
-	MutationNone  MutationKind = ""
-	MutationTask  MutationKind = "task"
-	MutationQueue MutationKind = "queue"
+	MutationNone    MutationKind = ""
+	MutationTask    MutationKind = "task"
+	MutationQueue   MutationKind = "queue"
+	MutationComment MutationKind = "comment"
 )
 
 type methodHandler uint8
@@ -58,6 +59,7 @@ const (
 	handleTaskRichMutation
 	handleTaskSupersede
 	handleTaskQualityStatus
+	handleCommentMutation
 	handleQueueEnqueue
 	handleQueueList
 )
@@ -206,6 +208,30 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: protectedTransitionRoles(),
 	},
 	{
+		Name: "task/comment-add", CLIOperation: "task-comment-add", Handler: handleCommentMutation, Mutation: MutationComment,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "body"}, Optional: []string{"repo_addr", "parent_id", "format", "evidence_ids"}},
+		AllowedRoles: commentWriteRoles(),
+	},
+	{
+		Name: "task/comment-edit", CLIOperation: "task-comment-edit", Handler: handleCommentMutation, Mutation: MutationComment,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "comment_id", "body"}, Optional: []string{"repo_addr", "format", "evidence_ids"}},
+		AllowedRoles: commentWriteRoles(),
+	},
+	{
+		Name: "task/comment-delete", CLIOperation: "task-comment-delete", Handler: handleCommentMutation, Mutation: MutationComment,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "comment_id"}, Optional: []string{"repo_addr"}},
+		AllowedRoles: commentWriteRoles(),
+	},
+	{
+		Name: "task/note-add", CLIOperation: "task-note-add", Handler: handleCommentMutation, Mutation: MutationComment,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "body"}, Optional: []string{"repo_addr", "format", "evidence_ids"}},
+		AllowedRoles: commentWriteRoles(),
+	},
+	{
 		Name: "task/quality-status", CLIOperation: "task-quality-status", Handler: handleTaskQualityStatus,
 		Resource: ResourceTaskSet, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"task_id", "task_ids", "queue"}},
@@ -237,6 +263,10 @@ func allWriteRoles() []Role {
 
 func protectedTransitionRoles() []Role {
 	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
+}
+
+func commentWriteRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer}
 }
 
 func methodDescriptor(name string) (MethodDescriptor, bool) {

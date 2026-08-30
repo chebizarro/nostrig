@@ -11,6 +11,7 @@ import (
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -68,6 +69,27 @@ type TaskMutationRequest struct {
 	Policy                  PolicyReference
 	DeleteReason            string
 	ExplicitDependencyDelta *dependency.EdgeDelta
+}
+
+// CommentMutationRequest supplies immutable command, policy, and typed payload
+// inputs for one protocol-native comment operation. Import is reserved for
+// internal migration callers; the public RPC/CLI surface never populates it.
+type CommentMutationRequest struct {
+	CommandID         string
+	Repository        string
+	TaskID            string
+	BaseEventID       string
+	At                time.Time
+	Policy            PolicyReference
+	Payload           protocol.CommentAppendPayload
+	ModeratorOverride bool
+	Import            *protocol.ImportMetadata
+}
+
+// CommentPreparingLedger is the additive V3-only preparation seam. Keeping it
+// separate from PreparingLedger preserves every existing ledger contract.
+type CommentPreparingLedger interface {
+	PrepareCommentMutation(context.Context, CommentMutationRequest) (*MutationBundle, error)
 }
 
 // QueueMutationRequest supplies immutable inputs for a recoverable queue plan.

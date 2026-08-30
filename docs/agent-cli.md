@@ -6,6 +6,8 @@ The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 manifest task get|list|ready|create|assign|claim|release|update|block|close|watch
 manifest task defer|undefer|reopen|archive|unarchive|pin|unpin|hook|unhook
 manifest task duplicate|duplicate-merge|delete|restore|purge|supersede
+manifest task comment add|edit|delete|list
+manifest task note add|list
 manifest queue list|claim-next
 ```
 
@@ -25,6 +27,7 @@ The versioned `nostrig.*.v1` envelope identifiers are retained as external compa
 - `nostrig.task-watch.v1`: JSONL snapshot, then `upsert`/`delete` records.
   The task payload is the complete v2 model, including assignee, queue, blockers,
   typed dependencies, PSTF feature/NIP-34 references, review, and quality-gate state.
+- `nostrig.comments.v1`: one task's generation-qualified comment or note projections, including deterministic current views and complete revision histories.
 - `nostrig.mutation.v1`: operation, dry-run/acknowledged/ambiguous state,
   correlation plus inner/outer/response event IDs, submitted and acknowledged
   evidence IDs, and the correlated server result.
@@ -139,6 +142,14 @@ stable V3-only `NEW supersedes OLD` edge, then sets `OLD.superseded_by=NEW` and
 closes `OLD`. No ACK is returned until both child bundles complete. A retry after
 a crash resumes the journaled child and never compensates or removes a quorate
 edge.
+
+## Comments and notes
+
+`task comment add|edit|delete` and `task note add` require the exact current kind-30900 `--base-event-id` and use the same durable dual-write acknowledgement path as task mutations. Add/edit require a non-whitespace `--body`; `--format` is `plain` or `markdown`; comment replies use `--parent-id`; and repeatable `--evidence-id` values are lowercase Nostr event IDs. Notes are immutable and cannot be threaded, edited, or deleted.
+
+Any authorized writer role may create comments or notes. A comment edit/delete is accepted only when the operation signer created the comment, unless the caller is an ACL admin or maintainer and the server grants the operation-scoped `comment-moderation` capability. Operators are not moderators. The compatibility event carries only the updated `comment_count`; V3 comment bodies never appear in kind-30900 content.
+
+`task comment list` and `task note list` read only the active SQLite index generation configured by `--index-db`/`MANIFEST_INDEX_DB`; they never fall back to lossy V2 state. JSON uses `nostrig.comments.v1`. Text is deterministic and threaded; deleted bodies render as `[deleted]`. Incomplete or missing-seed projections fail with exit code 7 unless `--allow-incomplete` is explicit; `--include-deleted` retains tombstoned comment projections and their revision histories.
 
 ## Exit codes
 

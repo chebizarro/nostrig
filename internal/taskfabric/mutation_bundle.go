@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	gonostr "fiatjaf.com/nostr"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
@@ -169,66 +171,81 @@ func PlanTaskMutation(ctx context.Context, request TaskMutationPlanRequest) (*Mu
 		bundle.CompatibilityRevision = checkpoint.CompatibilityRevision
 		return cloneMutationBundle(bundle), nil
 	}
+	if err := applyMutationOperations(ctx, bundle, fold, operations, intent.At, request.Signer, request.Authorization); err != nil {
+		return nil, err
+	}
+	if err := finalizeMutationBundle(ctx, bundle, fold, intent.At, request.Signer); err != nil {
+		return nil, err
+	}
+	bundle.Unchanged = len(operations) == 0
+	return cloneMutationBundle(bundle), nil
+}
+
+func applyMutationOperations(ctx context.Context, bundle *MutationBundle, fold *materializer.TaskMaterializer, operations []protocol.Operation, at time.Time, signer nip34.Signer, authorization materializer.AuthorizationDecision) error {
 	parents := fold.Frontier()
 	for ordinal, operation := range operations {
-		operation.Parents = append([]string(nil), parents...)
-		event, buildErr := nip34.BuildManifestOperationEvent(operation, intent.At)
-		if buildErr != nil {
-			return nil, fmt.Errorf("build operation %d: %w", ordinal, buildErr)
+		operation.Parents = append(operation.Parents, parents...)
+		operation.Parents = cleanStrings(operation.Parents)
+		sort.Strings(operation.Parents)
+		event, err := nip34.BuildManifestOperationEvent(operation, at)
+		if err != nil {
+			return fmt.Errorf("build operation %d: %w", ordinal, err)
 		}
-		if err := request.Signer.SignEvent(ctx, event); err != nil {
-			return nil, fmt.Errorf("sign operation %d: %w", ordinal, err)
+		if err := signer.SignEvent(ctx, event); err != nil {
+			return fmt.Errorf("sign operation %d: %w", ordinal, err)
 		}
 		if event.ID == gonostr.ZeroID || event.PubKey.Hex() == strings.Repeat("0", 64) || !casnostr.VerifyEvent((*casnostr.Event)(event)) {
-			return nil, fmt.Errorf("signer did not produce a valid operation identity/signature")
+			return fmt.Errorf("signer did not produce a valid operation identity/signature")
 		}
-		result := fold.Apply(event, request.Authorization)
+		result := fold.Apply(event, authorization)
 		if result.Status != materializer.StatusApplied || result.Duplicate || len(result.Cascade) != 0 {
 			if result.Rejection != nil {
-				return nil, fmt.Errorf("apply operation %d: %s: %s", ordinal, result.Rejection.Code, result.Rejection.Message)
+				return fmt.Errorf("apply operation %d: %s: %s", ordinal, result.Rejection.Code, result.Rejection.Message)
 			}
-			return nil, fmt.Errorf("apply operation %d returned %s", ordinal, result.Status)
+			return fmt.Errorf("apply operation %d returned %s", ordinal, result.Status)
 		}
 		bundle.Operations = append(bundle.Operations, PreparedOperation{
-			Event: cloneBundleEvent(*event), Authorization: cloneBundleAuthorization(request.Authorization), LogicalOrdinal: ordinal,
+			Event: cloneBundleEvent(*event), Authorization: cloneBundleAuthorization(authorization), LogicalOrdinal: ordinal,
 		})
 		parents = []string{event.ID.Hex()}
 	}
+	return nil
+}
 
+func finalizeMutationBundle(ctx context.Context, bundle *MutationBundle, fold *materializer.TaskMaterializer, at time.Time, signer nip34.Signer) error {
 	checkpoint, err := fold.Snapshot()
 	if err != nil {
-		return nil, fmt.Errorf("snapshot planned materializer: %w", err)
+		return fmt.Errorf("snapshot planned materializer: %w", err)
 	}
 	replayBasis, err := fold.ExportReplayBasis()
 	if err != nil {
-		return nil, fmt.Errorf("export planned replay basis: %w", err)
+		return fmt.Errorf("export planned replay basis: %w", err)
 	}
-	checkpointEvent, err := nip34.BuildManifestCheckpointEvent(checkpoint, intent.At)
+	checkpointEvent, err := nip34.BuildManifestCheckpointEvent(checkpoint, at)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := request.Signer.SignEvent(ctx, checkpointEvent); err != nil {
-		return nil, fmt.Errorf("sign checkpoint: %w", err)
+	if err := signer.SignEvent(ctx, checkpointEvent); err != nil {
+		return fmt.Errorf("sign checkpoint: %w", err)
 	}
 	if !casnostr.VerifyEvent((*casnostr.Event)(checkpointEvent)) {
-		return nil, fmt.Errorf("signer did not produce a valid checkpoint identity/signature")
+		return fmt.Errorf("signer did not produce a valid checkpoint identity/signature")
 	}
 	issue, err := materializer.ProjectV3ToV2(checkpoint.Task)
 	if err != nil {
-		return nil, fmt.Errorf("project V3 checkpoint to V2: %w", err)
+		return fmt.Errorf("project V3 checkpoint to V2: %w", err)
 	}
-	compatibilityEvent, err := nip34.BuildTaskStateEvent(issue, checkpointEvent.PubKey.Hex(), intent.At)
+	compatibilityEvent, err := nip34.BuildTaskStateEvent(issue, checkpointEvent.PubKey.Hex(), at)
 	if err != nil {
-		return nil, fmt.Errorf("build V2 compatibility event: %w", err)
+		return fmt.Errorf("build V2 compatibility event: %w", err)
 	}
-	if err := request.Signer.SignEvent(ctx, compatibilityEvent); err != nil {
-		return nil, fmt.Errorf("sign V2 compatibility event: %w", err)
+	if err := signer.SignEvent(ctx, compatibilityEvent); err != nil {
+		return fmt.Errorf("sign V2 compatibility event: %w", err)
 	}
 	if !casnostr.VerifyEvent((*casnostr.Event)(compatibilityEvent)) {
-		return nil, fmt.Errorf("signer did not produce a valid V2 compatibility identity/signature")
+		return fmt.Errorf("signer did not produce a valid V2 compatibility identity/signature")
 	}
 	checkpointJSON, _ := json.Marshal(checkpoint)
-	bundle.Unchanged = len(operations) == 0
 	bundle.CheckpointEvent = cloneBundleEventPointer(checkpointEvent)
 	bundle.CompatibilityEvent = cloneBundleEventPointer(compatibilityEvent)
 	bundle.ResultCheckpoint = checkpoint
@@ -238,7 +255,7 @@ func PlanTaskMutation(ctx context.Context, request TaskMutationPlanRequest) (*Mu
 	digest := sha256.Sum256(checkpointJSON)
 	bundle.ExpectedSnapshotDigest = hex.EncodeToString(digest[:])
 	bundle.CompatibilityRevision = checkpoint.CompatibilityRevision
-	return cloneMutationBundle(bundle), nil
+	return nil
 }
 
 func cloneMutationBundle(input *MutationBundle) *MutationBundle {
