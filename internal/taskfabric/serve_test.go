@@ -262,15 +262,16 @@ func testPubKey(n byte) gonostr.PubKey {
 }
 
 type memoryLedger struct {
-	mu            sync.Mutex
-	tasks         map[string]*beadspb.Issue
-	taskEventIDs  map[string]string
-	queues        map[string][]string
-	queueRecords  map[string]*QueueRecord
-	lastTaskEvent *gonostr.Event
-	getTaskErr    error
-	deleteCalls   int
-	nextEvent     byte
+	mu                sync.Mutex
+	tasks             map[string]*beadspb.Issue
+	taskEventIDs      map[string]string
+	queues            map[string][]string
+	queueRecords      map[string]*QueueRecord
+	lastTaskEvent     *gonostr.Event
+	lastProtocolDelta *TaskProtocolDelta
+	getTaskErr        error
+	deleteCalls       int
+	nextEvent         byte
 }
 
 type testServeSigner struct{}
@@ -340,6 +341,7 @@ func (m *memoryLedger) MutateTask(ctx context.Context, id string, mutate TaskMut
 	if err != nil {
 		return nil, err
 	}
+	m.lastProtocolDelta = cloneTaskProtocolDelta(decision.ProtocolDelta)
 	if decision.Unchanged {
 		return cloneTaskRecord(current), nil
 	}
@@ -480,8 +482,8 @@ func TestTaskCreateUpdateDeleteIntentRoundTrip(t *testing.T) {
 	if _, err := h.HandleIntent(context.Background(), remove, time.Unix(6, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if ledger.tasks["task-1"] != nil {
-		t.Fatalf("task was not deleted: %#v", ledger.tasks["task-1"])
+	if ledger.tasks["task-1"] == nil || ledger.lastProtocolDelta == nil || ledger.lastProtocolDelta.Delete == nil || ledger.lastProtocolDelta.Delete.Action != TaskDeleteSoft {
+		t.Fatalf("task was not soft-deleted: issue=%#v delta=%#v", ledger.tasks["task-1"], ledger.lastProtocolDelta)
 	}
 }
 

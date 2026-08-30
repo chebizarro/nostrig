@@ -110,6 +110,43 @@ func TestCompileTaskMutationRichSetsUseObservedDots(t *testing.T) {
 	}
 }
 
+func TestCompileTaskMutationRichSetReplacementAndDuplicateMark(t *testing.T) {
+	intent := richCompilerIntent()
+	intent.Current.Skills = []string{"go", "legacy"}
+	goDot, legacyDot := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	intent.ReplayBasis = richSetBasis(
+		richSetBasisEntry{field: "skills", value: "go", elementID: "go", dots: []string{goDot}},
+		richSetBasisEntry{field: "skills", value: "legacy", elementID: "legacy", dots: []string{legacyDot}},
+	)
+	replacement := []string{"go", "rust"}
+	intent.ProtocolDelta = &TaskProtocolDelta{Sets: []protocol.TaskStringSetMutation{{Field: protocol.TaskFieldSkills, Set: &replacement}}}
+	operations, err := CompileTaskMutation(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operations) != 2 || operations[0].Op != protocol.OpSetRemove || operations[0].ElementID != "legacy" || operations[1].Op != protocol.OpSetAdd || string(operations[1].Value) != `"rust"` {
+		t.Fatalf("replacement operations = %#v", operations)
+	}
+
+	duplicate := richCompilerIntent()
+	duplicate.ProtocolDelta = &TaskProtocolDelta{Lifecycle: &TaskLifecycleMutation{Action: TaskLifecycleActionDuplicate, RelatedTaskID: "task-original"}}
+	operations, err = CompileTaskMutation(duplicate)
+	if err != nil || len(operations) != 1 || operations[0].Op != protocol.OpFieldSet || operations[0].Field != "duplicate_of" || string(operations[0].Value) != `"task-original"` {
+		t.Fatalf("duplicate mark operations=%#v err=%v", operations, err)
+	}
+	duplicate.Current.DuplicateOf = "task-original"
+	operations, err = CompileTaskMutation(duplicate)
+	if err != nil || len(operations) != 0 {
+		t.Fatalf("duplicate retry operations=%#v err=%v", operations, err)
+	}
+	duplicate.Current.DuplicateOf = "task-other"
+	_, err = CompileTaskMutation(duplicate)
+	var conflict *ConflictError
+	if !errors.As(err, &conflict) || conflict.Reason != "duplicate_target_conflict" {
+		t.Fatalf("duplicate conflict=%#v err=%v", conflict, err)
+	}
+}
+
 func TestCompileTaskMutationRichDeltaIsCanonicalAndOrdered(t *testing.T) {
 	left := richCompilerIntent()
 	left.Desired.Title = "Changed"

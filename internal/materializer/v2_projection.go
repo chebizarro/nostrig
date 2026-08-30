@@ -37,6 +37,9 @@ func V2CompatibilityRevision(state protocol.TaskStateV3) (string, error) {
 }
 
 func projectV3Document(state protocol.TaskStateV3) (*taskmodel.IssueDocument, error) {
+	if isPurgedTask(state) {
+		state = redactPurgedTask(state)
+	}
 	priority := ""
 	if state.Priority != nil {
 		switch *state.Priority {

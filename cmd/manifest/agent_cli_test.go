@@ -85,7 +85,7 @@ func TestAgentWorkflowCommandsAreRegistered(t *testing.T) {
 		got = append(got, child.Name())
 	}
 	sort.Strings(got)
-	want := []string{"assign", "block", "claim", "close", "create", "get", "list", "ready", "release", "update", "watch"}
+	want := []string{"archive", "assign", "block", "claim", "close", "create", "defer", "delete", "duplicate", "duplicate-merge", "get", "hook", "list", "pin", "purge", "ready", "release", "reopen", "restore", "unarchive", "undefer", "unhook", "unpin", "update", "watch"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("task commands=%v, want %v", got, want)
 	}
@@ -101,7 +101,11 @@ func TestAgentCommandsExposeJSONWithoutSecretBearingFlags(t *testing.T) {
 	for _, path := range [][]string{
 		{"task", "get"}, {"task", "list"}, {"task", "ready"}, {"task", "create"},
 		{"task", "assign"}, {"task", "claim"}, {"task", "release"}, {"task", "update"}, {"task", "block"},
-		{"task", "close"}, {"task", "watch"}, {"queue", "list"}, {"queue", "claim-next"},
+		{"task", "close"}, {"task", "defer"}, {"task", "undefer"}, {"task", "reopen"},
+		{"task", "archive"}, {"task", "unarchive"}, {"task", "pin"}, {"task", "unpin"},
+		{"task", "hook"}, {"task", "unhook"}, {"task", "duplicate"}, {"task", "duplicate-merge"},
+		{"task", "delete"}, {"task", "restore"}, {"task", "purge"}, {"task", "watch"},
+		{"queue", "list"}, {"queue", "claim-next"},
 	} {
 		cmd, _, err := root.Find(path)
 		if err != nil {
@@ -190,6 +194,123 @@ func TestTaskExecutionAndTypedDependencyDryRunUsesContextVMParams(t *testing.T) 
 	dep, ok := deps[0].(map[string]any)
 	if !ok || dep["type"] != "parent-child" || dep["task_id"] != "task-0" {
 		t.Fatalf("typed dependency=%#v", deps[0])
+	}
+}
+
+func TestTaskRichUpdateDryRunUsesTypedParamsAndExplicitClears(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{
+		"task", "update", "--json", "--task-id", "task-1", "--base-event-id", fmt.Sprintf("%064x", 1),
+		"--estimate-points", "8", "--due-at", "2026-09-01T12:00:00Z", "--design", "proposal",
+		"--set-skill", "go", "--set-skill", "nostr", "--add-spec-id", "spec-1", "--clear-expires-at",
+		"--recipient", fmt.Sprintf("%064x", 2), "--dry-run",
+	})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var envelope mutationEnvelope
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Method string         `json:"method"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
+		t.Fatal(err)
+	}
+	if request.Method != "task/update" || request.Params["estimate_points"] != float64(8) || request.Params["due_at"] != "2026-09-01T12:00:00Z" || request.Params["design"] != "proposal" {
+		t.Fatalf("rich params=%#v", request.Params)
+	}
+	if got, ok := request.Params["set_skills"].([]any); !ok || !reflect.DeepEqual(got, []any{"go", "nostr"}) {
+		t.Fatalf("set_skills=%#v", request.Params["set_skills"])
+	}
+	if got, ok := request.Params["clear_fields"].([]any); !ok || !reflect.DeepEqual(got, []any{"expires_at"}) {
+		t.Fatalf("clear_fields=%#v", request.Params["clear_fields"])
+	}
+}
+
+func TestTaskRichCreateDryRunUsesTypedParams(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{
+		"task", "create", "--json", "--task-id", "task-1", "--title", "Rich task", "--repo-addr", "30617:owner:repo",
+		"--estimate-points", "5", "--expires-at", "2026-09-01T12:00:00Z", "--design", "proposal",
+		"--skill", "go", "--spec-id", "spec-1", "--recipient", fmt.Sprintf("%064x", 2), "--dry-run",
+	})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var envelope mutationEnvelope
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Method string         `json:"method"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
+		t.Fatal(err)
+	}
+	if request.Method != "task/create" || request.Params["estimate_points"] != float64(5) || request.Params["expires_at"] != "2026-09-01T12:00:00Z" {
+		t.Fatalf("rich create request=%#v", request)
+	}
+	if got, ok := request.Params["set_skills"].([]any); !ok || !reflect.DeepEqual(got, []any{"go"}) {
+		t.Fatalf("create skills=%#v", request.Params["set_skills"])
+	}
+}
+
+func TestTaskLifecycleDryRunUsesCanonicalMethods(t *testing.T) {
+	base := []string{"--json", "--task-id", "task-1", "--base-event-id", fmt.Sprintf("%064x", 1), "--recipient", fmt.Sprintf("%064x", 2), "--dry-run"}
+	for _, test := range []struct {
+		name   string
+		extra  []string
+		method string
+		key    string
+		value  any
+	}{
+		{"defer", []string{"--defer-until", "2026-09-01T12:00:00Z"}, "task/defer", "defer_until", "2026-09-01T12:00:00Z"},
+		{"undefer", []string{"--status", "open"}, "task/undefer", "status", "open"},
+		{"duplicate", []string{"--duplicate-of", "task-original"}, "task/duplicate", "duplicate_of", "task-original"},
+		{"delete", []string{"--recover-until", "2026-09-01T12:00:00Z"}, "task/delete", "recover_until", "2026-09-01T12:00:00Z"},
+		{"purge", []string{"--reason", "retention elapsed"}, "task/purge", "reason", "retention elapsed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cmd := newRootCmd()
+			args := append([]string{"task", test.name}, base...)
+			args = append(args, test.extra...)
+			cmd.SetArgs(args)
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			var envelope mutationEnvelope
+			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			var request struct {
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
+			}
+			if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
+				t.Fatal(err)
+			}
+			if request.Method != test.method || request.Params[test.key] != test.value {
+				t.Fatalf("request=%#v", request)
+			}
+		})
+	}
+}
+
+func TestTaskRichUpdateRejectsConflictingFlagsLocally(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"task", "update", "--task-id", "task-1", "--base-event-id", fmt.Sprintf("%064x", 1), "--set-skill", "go", "--add-skill", "rust", "--recipient", fmt.Sprintf("%064x", 2), "--dry-run"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "conflicts") {
+		t.Fatalf("conflicting rich flags error=%v", err)
 	}
 }
 

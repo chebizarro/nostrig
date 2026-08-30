@@ -201,7 +201,10 @@ func newTaskCmd() *cobra.Command {
 	cmd.AddCommand(
 		newTaskGetCmd(), newTaskListCmd(), newTaskReadyCmd(), newTaskCreateCmd(),
 		newTaskAssignCmd(), newTaskClaimCmd(), newTaskReleaseCmd(), newTaskUpdateCmd(), newTaskBlockCmd(),
-		newTaskCloseCmd(), newTaskWatchCmd(),
+		newTaskCloseCmd(), newTaskLifecycleCmd("defer"), newTaskLifecycleCmd("undefer"), newTaskLifecycleCmd("reopen"),
+		newTaskLifecycleCmd("archive"), newTaskLifecycleCmd("unarchive"), newTaskLifecycleCmd("pin"), newTaskLifecycleCmd("unpin"),
+		newTaskLifecycleCmd("hook"), newTaskLifecycleCmd("unhook"), newTaskLifecycleCmd("duplicate"), newTaskLifecycleCmd("duplicate-merge"),
+		newTaskLifecycleCmd("delete"), newTaskLifecycleCmd("restore"), newTaskLifecycleCmd("purge"), newTaskWatchCmd(),
 	)
 	return cmd
 }
@@ -395,7 +398,9 @@ func newTaskWatchCmd() *cobra.Command {
 
 func newTaskCreateCmd() *cobra.Command {
 	var taskID, title, description, status, priority, epic, assignee, repoAddr string
-	var labels, dependencies, addEdges, removeEdges []string
+	var dueAt, expiresAt, design string
+	var estimatePoints int32
+	var labels, dependencies, addEdges, removeEdges, skills, specIDs []string
 	opts := defaultMutationOptions()
 	cmd := &cobra.Command{Use: "create", Short: "Create a task and wait for its correlated authoritative ACK", RunE: func(cmd *cobra.Command, args []string) error {
 		if strings.TrimSpace(taskID) == "" || strings.TrimSpace(title) == "" {
@@ -412,6 +417,39 @@ func newTaskCreateCmd() *cobra.Command {
 		}
 		if values := cleanStrings(dependencies); len(values) > 0 {
 			params["depends_on"] = values
+		}
+		if cmd.Flags().Changed("estimate-points") {
+			if estimatePoints < 0 {
+				return exitError(exitUsage, fmt.Errorf("--estimate-points must be non-negative"))
+			}
+			params["estimate_points"] = estimatePoints
+		}
+		for flag, key := range map[string]string{"due-at": "due_at", "expires-at": "expires_at"} {
+			if cmd.Flags().Changed(flag) {
+				value, _ := cmd.Flags().GetString(flag)
+				if err := validateRFC3339Flag("--"+flag, value); err != nil {
+					return err
+				}
+				params[key] = strings.TrimSpace(value)
+			}
+		}
+		if cmd.Flags().Changed("design") {
+			if strings.TrimSpace(design) == "" {
+				return exitError(exitUsage, fmt.Errorf("--design must not be empty"))
+			}
+			params["design"] = design
+		}
+		for flag, item := range map[string]struct {
+			key    string
+			values []string
+		}{"skill": {"set_skills", skills}, "spec-id": {"set_spec_ids", specIDs}} {
+			if cmd.Flags().Changed(flag) {
+				canonical, err := uniqueCLIStrings("--"+flag, item.values)
+				if err != nil {
+					return err
+				}
+				params[item.key] = canonical
+			}
 		}
 		if cmd.Flags().Changed("add-edge") {
 			edges, err := edgeCLIParams(addEdges)
@@ -441,6 +479,12 @@ func newTaskCreateCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&dependencies, "depends-on", nil, "Dependency task ID (repeatable)")
 	cmd.Flags().StringArrayVar(&addEdges, "add-edge", nil, "Add a protocol-native dependency edge JSON object (repeatable)")
 	cmd.Flags().StringSliceVar(&removeEdges, "remove-edge", nil, "Remove a protocol-native dependency edge ID (repeatable)")
+	cmd.Flags().Int32Var(&estimatePoints, "estimate-points", 0, "Initial non-negative estimate points")
+	cmd.Flags().StringVar(&dueAt, "due-at", "", "Initial RFC3339 due date")
+	cmd.Flags().StringVar(&expiresAt, "expires-at", "", "Initial RFC3339 expiry date")
+	cmd.Flags().StringVar(&design, "design", "", "Initial design reference or text")
+	cmd.Flags().StringSliceVar(&skills, "skill", nil, "Initial required skill (repeatable)")
+	cmd.Flags().StringSliceVar(&specIDs, "spec-id", nil, "Initial specification ID (repeatable)")
 	addMutationFlags(cmd, &opts)
 	return cmd
 }
@@ -515,12 +559,15 @@ type taskUpdateFlags struct {
 	taskID, baseEventID, status, assignee, title, description, priority, epic string
 	statusReason, notes, checkpoint, checkpointID, checkpointStatus, reviewer string
 	executionAttemptID, attemptStatus, attemptStatusReason, attemptBranch     string
-	agentSessionStatus                                                        string
+	agentSessionStatus, dueAt, expiresAt, design                              string
+	estimatePoints                                                            int32
 	setLabels, addLabels, removeLabels, addDeps, removeDeps                   []string
 	addTypedDeps, removeTypedDeps, addEdges, removeEdges                      []string
+	setSkills, addSkills, removeSkills, setSpecIDs, addSpecIDs, removeSpecIDs []string
 	evidenceIDs, reviewRequirements                                           []string
 	attemptCommits, attemptPullRequests, attemptEvidenceIDs                   []string
 	requestValidation, handoff                                                bool
+	clearEstimatePoints, clearDueAt, clearExpiresAt, clearDesign              bool
 }
 
 func newTaskReleaseCmd() *cobra.Command {
@@ -633,6 +680,121 @@ func newTaskCloseCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&acceptanceEvidence, "acceptance-evidence-id", nil, "Acceptance or validation evidence ID (repeatable)")
 	addMutationFlags(cmd, &opts)
 	return cmd
+}
+
+func newTaskLifecycleCmd(name string) *cobra.Command {
+	var taskID, baseEventID, status, reason, deferUntil, recoverUntil, duplicateOf, repoAddr string
+	opts := defaultMutationOptions()
+	cmd := &cobra.Command{Use: name, Short: "Apply the task " + name + " lifecycle mutation at an exact revision", RunE: func(cmd *cobra.Command, args []string) error {
+		if err := requireTaskRevision(cmd, taskID, baseEventID); err != nil {
+			return err
+		}
+		params := map[string]any{"task_id": strings.TrimSpace(taskID), "base_event_id": strings.TrimSpace(baseEventID)}
+		if strings.TrimSpace(repoAddr) != "" {
+			params["repo_addr"] = strings.TrimSpace(repoAddr)
+		}
+		if cmd.Flags().Changed("reason") {
+			params["reason"] = strings.TrimSpace(reason)
+		}
+		switch name {
+		case "defer":
+			if err := validateRFC3339Flag("--defer-until", deferUntil); err != nil {
+				return err
+			}
+			params["defer_until"] = strings.TrimSpace(deferUntil)
+		case "undefer":
+			if strings.TrimSpace(status) == "" {
+				return exitError(exitUsage, fmt.Errorf("--status is required"))
+			}
+			params["status"] = strings.TrimSpace(status)
+		case "reopen":
+			if cmd.Flags().Changed("status") {
+				if strings.TrimSpace(status) == "" {
+					return exitError(exitUsage, fmt.Errorf("--status must not be empty"))
+				}
+				params["status"] = strings.TrimSpace(status)
+			}
+		case "duplicate", "duplicate-merge":
+			if strings.TrimSpace(duplicateOf) == "" {
+				return exitError(exitUsage, fmt.Errorf("--duplicate-of is required"))
+			}
+			params["duplicate_of"] = strings.TrimSpace(duplicateOf)
+		case "delete":
+			if cmd.Flags().Changed("recover-until") {
+				if err := validateRFC3339Flag("--recover-until", recoverUntil); err != nil {
+					return err
+				}
+				params["recover_until"] = strings.TrimSpace(recoverUntil)
+			}
+		case "purge":
+			if strings.TrimSpace(reason) == "" {
+				return exitError(exitUsage, fmt.Errorf("--reason is required"))
+			}
+		default:
+			switch name {
+			case "archive", "unarchive", "pin", "unpin", "hook", "unhook", "restore":
+			default:
+				return exitError(exitUsage, fmt.Errorf("unsupported lifecycle command %q", name))
+			}
+		}
+		event, err := buildAgentCommand("task-"+name, opts, params)
+		if err != nil {
+			return err
+		}
+		return runAgentCommand(cmd, "task."+name, event, opts, nil)
+	}}
+	addTaskRevisionFlags(cmd, &taskID, &baseEventID)
+	cmd.Flags().StringVar(&repoAddr, "repo-addr", "", "Optional repository assertion")
+	switch name {
+	case "defer":
+		cmd.Flags().StringVar(&deferUntil, "defer-until", "", "Future RFC3339 deferral deadline (required)")
+		cmd.Flags().StringVar(&reason, "reason", "", "Deferral reason")
+	case "undefer":
+		cmd.Flags().StringVar(&status, "status", "", "Non-terminal destination status (required)")
+		cmd.Flags().StringVar(&reason, "reason", "", "Lifecycle reason")
+	case "reopen":
+		cmd.Flags().StringVar(&status, "status", "open", "Non-terminal destination status")
+		cmd.Flags().StringVar(&reason, "reason", "", "Reopen reason")
+	case "archive", "unarchive", "restore":
+		cmd.Flags().StringVar(&reason, "reason", "", "Lifecycle reason")
+	case "duplicate", "duplicate-merge":
+		cmd.Flags().StringVar(&duplicateOf, "duplicate-of", "", "Canonical task ID (required)")
+		cmd.Flags().StringVar(&reason, "reason", "", "Duplicate reason")
+	case "delete":
+		cmd.Flags().StringVar(&recoverUntil, "recover-until", "", "Optional future RFC3339 recovery deadline")
+		cmd.Flags().StringVar(&reason, "reason", "", "Deletion reason")
+	case "purge":
+		cmd.Flags().StringVar(&reason, "reason", "", "Purge reason (required)")
+	}
+	addMutationFlags(cmd, &opts)
+	return cmd
+}
+
+func validateRFC3339Flag(name, value string) error {
+	if strings.TrimSpace(value) == "" {
+		return exitError(exitUsage, fmt.Errorf("%s is required", name))
+	}
+	if _, err := time.Parse(time.RFC3339, strings.TrimSpace(value)); err != nil {
+		return exitError(exitUsage, fmt.Errorf("%s must be RFC3339: %w", name, err))
+	}
+	return nil
+}
+
+func uniqueCLIStrings(flag string, values []string) ([]string, error) {
+	out := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		canonical := strings.TrimSpace(value)
+		if canonical == "" || canonical != value {
+			return nil, exitError(exitUsage, fmt.Errorf("%s values must be non-empty canonical strings", flag))
+		}
+		if _, duplicate := seen[canonical]; duplicate {
+			return nil, exitError(exitUsage, fmt.Errorf("%s contains duplicate value %q", flag, canonical))
+		}
+		seen[canonical] = struct{}{}
+		out = append(out, canonical)
+	}
+	return out, nil
 }
 
 func newAgentQueueListCmd() *cobra.Command {
@@ -1071,6 +1233,20 @@ func addTaskUpdateFlags(cmd *cobra.Command, f *taskUpdateFlags) {
 	cmd.Flags().StringSliceVar(&f.attemptPullRequests, "attempt-pr", nil, "Pull request recorded on the execution attempt (repeatable)")
 	cmd.Flags().StringSliceVar(&f.attemptEvidenceIDs, "attempt-evidence-id", nil, "Evidence recorded on the execution attempt (repeatable)")
 	cmd.Flags().StringVar(&f.agentSessionStatus, "agent-session-status", "", "Associated ContextVM session status")
+	cmd.Flags().Int32Var(&f.estimatePoints, "estimate-points", 0, "Set non-negative estimate points")
+	cmd.Flags().StringVar(&f.dueAt, "due-at", "", "Set RFC3339 due date")
+	cmd.Flags().StringVar(&f.expiresAt, "expires-at", "", "Set RFC3339 expiry date")
+	cmd.Flags().StringVar(&f.design, "design", "", "Set design reference or text")
+	cmd.Flags().StringSliceVar(&f.setSkills, "set-skill", nil, "Replace required skills (repeatable)")
+	cmd.Flags().StringSliceVar(&f.addSkills, "add-skill", nil, "Add a required skill (repeatable)")
+	cmd.Flags().StringSliceVar(&f.removeSkills, "remove-skill", nil, "Remove a required skill (repeatable)")
+	cmd.Flags().StringSliceVar(&f.setSpecIDs, "set-spec-id", nil, "Replace specification IDs (repeatable)")
+	cmd.Flags().StringSliceVar(&f.addSpecIDs, "add-spec-id", nil, "Add a specification ID (repeatable)")
+	cmd.Flags().StringSliceVar(&f.removeSpecIDs, "remove-spec-id", nil, "Remove a specification ID (repeatable)")
+	cmd.Flags().BoolVar(&f.clearEstimatePoints, "clear-estimate-points", false, "Clear estimate points")
+	cmd.Flags().BoolVar(&f.clearDueAt, "clear-due-at", false, "Clear due date")
+	cmd.Flags().BoolVar(&f.clearExpiresAt, "clear-expires-at", false, "Clear expiry date")
+	cmd.Flags().BoolVar(&f.clearDesign, "clear-design", false, "Clear design")
 }
 
 func updateParams(cmd *cobra.Command, f taskUpdateFlags) (map[string]any, []string, error) {
@@ -1140,6 +1316,77 @@ func updateParams(cmd *cobra.Command, f taskUpdateFlags) (map[string]any, []stri
 		if values := cleanStrings(f.reviewRequirements); len(values) > 0 {
 			params["review_requirements"] = values
 		}
+	}
+	if cmd.Flags().Changed("estimate-points") {
+		if f.estimatePoints < 0 {
+			return nil, nil, exitError(exitUsage, fmt.Errorf("--estimate-points must be non-negative"))
+		}
+		if f.clearEstimatePoints {
+			return nil, nil, exitError(exitUsage, fmt.Errorf("--estimate-points conflicts with --clear-estimate-points"))
+		}
+		params["estimate_points"] = f.estimatePoints
+	}
+	for flag, key := range map[string]string{"due-at": "due_at", "expires-at": "expires_at"} {
+		if !cmd.Flags().Changed(flag) {
+			continue
+		}
+		value, _ := cmd.Flags().GetString(flag)
+		if err := validateRFC3339Flag("--"+flag, value); err != nil {
+			return nil, nil, err
+		}
+		if (flag == "due-at" && f.clearDueAt) || (flag == "expires-at" && f.clearExpiresAt) {
+			return nil, nil, exitError(exitUsage, fmt.Errorf("--%s conflicts with --clear-%s", flag, flag))
+		}
+		params[key] = strings.TrimSpace(value)
+	}
+	if cmd.Flags().Changed("design") {
+		if strings.TrimSpace(f.design) == "" {
+			return nil, nil, exitError(exitUsage, fmt.Errorf("--design must not be empty; use --clear-design to clear it"))
+		}
+		if f.clearDesign {
+			return nil, nil, exitError(exitUsage, fmt.Errorf("--design conflicts with --clear-design"))
+		}
+		params["design"] = strings.TrimSpace(f.design)
+	}
+	for _, group := range []struct {
+		setFlag, addFlag, removeFlag       string
+		setKey, addKey, removeKey          string
+		setValues, addValues, removeValues []string
+	}{
+		{"set-skill", "add-skill", "remove-skill", "set_skills", "add_skills", "remove_skills", f.setSkills, f.addSkills, f.removeSkills},
+		{"set-spec-id", "add-spec-id", "remove-spec-id", "set_spec_ids", "add_spec_ids", "remove_spec_ids", f.setSpecIDs, f.addSpecIDs, f.removeSpecIDs},
+	} {
+		if cmd.Flags().Changed(group.setFlag) && (cmd.Flags().Changed(group.addFlag) || cmd.Flags().Changed(group.removeFlag)) {
+			return nil, nil, exitError(exitUsage, fmt.Errorf("--%s conflicts with --%s and --%s", group.setFlag, group.addFlag, group.removeFlag))
+		}
+		for _, item := range []struct {
+			flag, key string
+			values    []string
+		}{{group.setFlag, group.setKey, group.setValues}, {group.addFlag, group.addKey, group.addValues}, {group.removeFlag, group.removeKey, group.removeValues}} {
+			if !cmd.Flags().Changed(item.flag) {
+				continue
+			}
+			values, err := uniqueCLIStrings("--"+item.flag, item.values)
+			if err != nil {
+				return nil, nil, err
+			}
+			params[item.key] = values
+		}
+	}
+	clearFields := make([]string, 0, 4)
+	for field, clear := range map[string]bool{
+		"estimate_points": f.clearEstimatePoints,
+		"due_at":          f.clearDueAt,
+		"expires_at":      f.clearExpiresAt,
+		"design":          f.clearDesign,
+	} {
+		if clear {
+			clearFields = append(clearFields, field)
+		}
+	}
+	if len(clearFields) > 0 {
+		sort.Strings(clearFields)
+		params["clear_fields"] = clearFields
 	}
 	if len(params) == 2 {
 		return nil, nil, exitError(exitUsage, fmt.Errorf("provide at least one update, checkpoint, evidence, or validation field"))

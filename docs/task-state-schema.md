@@ -39,6 +39,28 @@ The V2 projection remains intentionally lossy. Only `blocks`, `blocked-by`, `par
 
 Authoritative expanded-edge mutation uses stable IDs through `add_edges`/`remove_edge_ids` and is validated against the generation-consistent graph before any journal bundle or publication is created. See the frozen [V3 dependency engine contract](./designs/v3-dependency-engine-contract.md).
 
+### Rich fields and lifecycle mutation
+
+Single-task create/update accepts typed rich deltas for estimate points, due and
+expiry timestamps, design, skills, and specification IDs. Set replacement is
+compiled as observed-dot removals plus deterministic additions; clearing is
+explicit and limited to estimate, due, expiry, and design. Fractional estimates,
+non-RFC3339 boundaries, duplicates, and conflicting set/clear or replace/add
+requests fail before publication.
+
+Lifecycle RPCs compile to the frozen `lifecycle/transition`, `field/set`, and
+`delete/soft|restore|purge-marker` operation families. Non-closing duplicate
+marking sets `duplicate_of`; duplicate-merge is the protected terminal
+transition. Recoverable delete never emits a legacy hard deletion. V2 projection
+maps deferred to `STATUS_DEFERRED`, maps terminal lifecycle states to closed
+where representable, omits V3-only rich fields, and defensively redacts purged
+content. Successful mutation ACKs add the persisted checkpoint's full `task_v3`
+while retaining the existing V2 `task`, `event_id`, and `revision` fields.
+
+Readiness excludes future deferrals (the exact deadline is ready), pinned,
+hooked, and purged tasks. Purged is terminal/non-retryable and suppresses the
+ordinary deleted reason. Relay-only legacy readiness remains unchanged.
+
 ### Claim operation stream
 
 Claims use the closed kind-1900 operation family `claim/request`, `claim/grant`,

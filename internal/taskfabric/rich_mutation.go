@@ -34,6 +34,8 @@ type TaskLifecycleMutation struct {
 // TaskDeleteAction is the closed recoverable-delete mutation vocabulary.
 type TaskDeleteAction string
 
+const TaskLifecycleActionDuplicate materializer.LifecycleAction = "duplicate"
+
 const (
 	TaskDeleteSoft    TaskDeleteAction = "soft"
 	TaskDeleteRestore TaskDeleteAction = "restore"
@@ -90,6 +92,8 @@ func normalizeTaskProtocolDelta(input *TaskProtocolDelta) (*TaskProtocolDelta, e
 	}
 
 	type setValues struct {
+		set     map[string]struct{}
+		replace bool
 		adds    map[string]struct{}
 		removes map[string]struct{}
 	}
@@ -103,17 +107,40 @@ func normalizeTaskProtocolDelta(input *TaskProtocolDelta) (*TaskProtocolDelta, e
 			values = &setValues{adds: make(map[string]struct{}), removes: make(map[string]struct{})}
 			sets[mutation.Field] = values
 		}
-		for _, value := range mutation.Adds {
-			if value == "" {
-				return nil, fmt.Errorf("set field %q requires non-empty add values", mutation.Field)
+		if mutation.Set != nil {
+			if values.replace || len(values.adds) != 0 || len(values.removes) != 0 || len(mutation.Adds) != 0 || len(mutation.Removes) != 0 {
+				return nil, fmt.Errorf("set field %q has conflicting replacement and add/remove mutations", mutation.Field)
 			}
-			values.adds[value] = struct{}{}
+			values.replace = true
+			values.set = make(map[string]struct{}, len(*mutation.Set))
+			for _, value := range *mutation.Set {
+				if value == "" {
+					return nil, fmt.Errorf("set field %q requires non-empty replacement values", mutation.Field)
+				}
+				if _, exists := values.set[value]; exists {
+					return nil, fmt.Errorf("set field %q contains duplicate value %q", mutation.Field, value)
+				}
+				values.set[value] = struct{}{}
+			}
+			continue
 		}
-		for _, value := range mutation.Removes {
-			if value == "" {
-				return nil, fmt.Errorf("set field %q requires non-empty remove values", mutation.Field)
+		if values.replace {
+			return nil, fmt.Errorf("set field %q has conflicting replacement and add/remove mutations", mutation.Field)
+		}
+		for _, item := range []struct {
+			name   string
+			input  []string
+			values map[string]struct{}
+		}{{"add", mutation.Adds, values.adds}, {"remove", mutation.Removes, values.removes}} {
+			for _, value := range item.input {
+				if value == "" {
+					return nil, fmt.Errorf("set field %q requires non-empty %s values", mutation.Field, item.name)
+				}
+				if _, exists := item.values[value]; exists {
+					return nil, fmt.Errorf("set field %q contains duplicate %s value %q", mutation.Field, item.name, value)
+				}
+				item.values[value] = struct{}{}
 			}
-			values.removes[value] = struct{}{}
 		}
 	}
 	setFields := make([]protocol.TaskMutationField, 0, len(sets))
@@ -129,6 +156,14 @@ func normalizeTaskProtocolDelta(input *TaskProtocolDelta) (*TaskProtocolDelta, e
 			}
 		}
 		mutation := protocol.TaskStringSetMutation{Field: field}
+		if values.replace {
+			replacement := make([]string, 0, len(values.set))
+			for value := range values.set {
+				replacement = append(replacement, value)
+			}
+			sort.Strings(replacement)
+			mutation.Set = &replacement
+		}
 		for value := range values.adds {
 			mutation.Adds = append(mutation.Adds, value)
 		}
@@ -137,7 +172,7 @@ func normalizeTaskProtocolDelta(input *TaskProtocolDelta) (*TaskProtocolDelta, e
 		}
 		sort.Strings(mutation.Adds)
 		sort.Strings(mutation.Removes)
-		if len(mutation.Adds) != 0 || len(mutation.Removes) != 0 {
+		if mutation.Set != nil || len(mutation.Adds) != 0 || len(mutation.Removes) != 0 {
 			output.Sets = append(output.Sets, mutation)
 		}
 	}
@@ -149,7 +184,7 @@ func normalizeTaskProtocolDelta(input *TaskProtocolDelta) (*TaskProtocolDelta, e
 		case materializer.LifecycleActionTransition, materializer.LifecycleActionDefer,
 			materializer.LifecycleActionUndefer, materializer.LifecycleActionReopen,
 			materializer.LifecycleActionArchive, materializer.LifecycleActionUnarchive,
-			materializer.LifecycleActionDuplicateMerge, materializer.LifecycleActionSupersede:
+			TaskLifecycleActionDuplicate, materializer.LifecycleActionDuplicateMerge, materializer.LifecycleActionSupersede:
 		default:
 			return nil, fmt.Errorf("unknown lifecycle action %q", copy.Action)
 		}
@@ -250,7 +285,17 @@ func compileRichOperationPlan(
 
 		for _, mutation := range delta.Sets {
 			current := currentRichSet(intent.Current, mutation.Field)
-			for _, value := range mutation.Removes {
+			removes := append([]string(nil), mutation.Removes...)
+			if mutation.Set != nil {
+				desired := stringSet(*mutation.Set)
+				for value := range current {
+					if _, keep := desired[value]; !keep {
+						removes = append(removes, value)
+					}
+				}
+				sort.Strings(removes)
+			}
+			for _, value := range removes {
 				if _, exists := current[value]; !exists {
 					continue
 				}
@@ -269,7 +314,11 @@ func compileRichOperationPlan(
 		}
 		for _, mutation := range delta.Sets {
 			current := currentRichSet(intent.Current, mutation.Field)
-			for _, value := range mutation.Adds {
+			adds := append([]string(nil), mutation.Adds...)
+			if mutation.Set != nil {
+				adds = append([]string(nil), (*mutation.Set)...)
+			}
+			for _, value := range adds {
 				if _, exists := current[value]; exists {
 					continue
 				}
@@ -344,6 +393,14 @@ func currentRichScalar(state protocol.TaskStateV3, field protocol.TaskMutationFi
 	return raw, true, err
 }
 
+func stringSet(values []string) map[string]struct{} {
+	result := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		result[value] = struct{}{}
+	}
+	return result
+}
+
 func currentRichSet(state protocol.TaskStateV3, field protocol.TaskMutationField) map[string]struct{} {
 	values := []string(nil)
 	switch field {
@@ -395,6 +452,17 @@ func compileTypedLifecycle(
 		if current.ArchivedAt == nil {
 			return nil, nil
 		}
+	case TaskLifecycleActionDuplicate:
+		if current.DuplicateOf != "" && current.DuplicateOf != mutation.RelatedTaskID {
+			return nil, &ConflictError{Resource: "task", Reason: "duplicate_target_conflict", Status: current.DuplicateOf}
+		}
+		if current.DuplicateOf == mutation.RelatedTaskID {
+			return nil, nil
+		}
+		value, _ := json.Marshal(mutation.RelatedTaskID)
+		op := base(protocol.OpFieldSet)
+		op.Field, op.Value = string(protocol.TaskFieldDuplicateOf), value
+		return &op, nil
 	case materializer.LifecycleActionDuplicateMerge:
 		if current.DuplicateOf != "" && current.DuplicateOf != mutation.RelatedTaskID {
 			return nil, &ConflictError{Resource: "task", Reason: "duplicate_target_conflict", Status: current.DuplicateOf}
@@ -449,6 +517,10 @@ func validateTypedLifecycle(intent TaskMutationIntent, mutation TaskLifecycleMut
 	case materializer.LifecycleActionArchive, materializer.LifecycleActionUnarchive:
 		if mutation.Status != "" || mutation.StatusCategory != "" || mutation.WorkflowStateID != "" || mutation.DeferUntil != nil || mutation.RelatedTaskID != "" {
 			return fmt.Errorf("lifecycle action %q does not accept destination or related fields", mutation.Action)
+		}
+	case TaskLifecycleActionDuplicate:
+		if mutation.Status != "" || mutation.StatusCategory != "" || mutation.WorkflowStateID != "" || mutation.DeferUntil != nil || strings.TrimSpace(mutation.RelatedTaskID) == "" {
+			return fmt.Errorf("duplicate requires only related_task_id")
 		}
 	case materializer.LifecycleActionDuplicateMerge:
 		if mutation.Status != "duplicate" || mutation.StatusCategory != protocol.StatusCanceled || strings.TrimSpace(mutation.RelatedTaskID) == "" || mutation.DeferUntil != nil {

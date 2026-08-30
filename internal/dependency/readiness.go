@@ -24,6 +24,9 @@ const (
 	ReasonDeleted                   ExclusionCode = "deleted"
 	ReasonExpired                   ExclusionCode = "expired"
 	ReasonDeferred                  ExclusionCode = "deferred"
+	ReasonPinned                    ExclusionCode = "pinned"
+	ReasonHooked                    ExclusionCode = "hooked"
+	ReasonPurged                    ExclusionCode = "purged"
 	ReasonAssigned                  ExclusionCode = "assigned"
 	ReasonClaimConfirmed            ExclusionCode = "claim_confirmed"
 	ReasonClaimUnsafeUntilConfirmed ExclusionCode = "claim_unsafe_until_confirmed"
@@ -264,7 +267,10 @@ func evaluateTaskState(task GraphTask, policy Policy, at time.Time, evaluation *
 	if state.ArchivedAt != nil {
 		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonArchived, State: fmt.Sprint(*state.ArchivedAt), Retryable: false})
 	}
-	if state.DeletedAt != nil {
+	purged := strings.EqualFold(strings.TrimSpace(state.Status), "purged")
+	if purged {
+		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonPurged, State: state.Status, Retryable: false})
+	} else if state.DeletedAt != nil {
 		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonDeleted, State: fmt.Sprint(*state.DeletedAt), Retryable: false})
 	}
 	if state.ExpiresAt != nil && at.Unix() >= *state.ExpiresAt {
@@ -272,6 +278,12 @@ func evaluateTaskState(task GraphTask, policy Policy, at time.Time, evaluation *
 	}
 	if state.DeferUntil != nil && at.Unix() < *state.DeferUntil {
 		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonDeferred, State: fmt.Sprint(*state.DeferUntil), Retryable: true})
+	}
+	if state.Pinned {
+		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonPinned, Retryable: true})
+	}
+	if state.Hooked {
+		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonHooked, Retryable: true})
 	}
 	if strings.TrimSpace(state.Assignee) != "" {
 		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonAssigned, State: state.Assignee, Retryable: true})

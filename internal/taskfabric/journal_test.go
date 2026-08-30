@@ -330,8 +330,8 @@ func TestReplayCreateUpdateDeleteHundredTimesMutatesOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if ledger.nextEvent != 3 || ledger.deleteCalls != 1 || ledger.tasks["task-1"] != nil {
-		t.Fatalf("delete replay mutated state %d times (delete calls %d)", ledger.nextEvent, ledger.deleteCalls)
+	if ledger.nextEvent != 3 || ledger.deleteCalls != 0 || ledger.tasks["task-1"] == nil || ledger.lastProtocolDelta == nil || ledger.lastProtocolDelta.Delete == nil || ledger.lastProtocolDelta.Delete.Action != TaskDeleteSoft {
+		t.Fatalf("soft-delete replay mutated state %d times (hard delete calls %d, delta %#v)", ledger.nextEvent, ledger.deleteCalls, ledger.lastProtocolDelta)
 	}
 	if got := len(capture.contents()); got != 300 {
 		t.Fatalf("duplicates did not receive cached responses: got %d", got)

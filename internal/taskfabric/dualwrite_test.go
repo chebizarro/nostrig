@@ -50,7 +50,11 @@ func TestV2ShadowEquivalenceRejectsAnyLegacyProjectionDrift(t *testing.T) {
 func TestMutationMethodRegistryClassifiesEveryExistingMutation(t *testing.T) {
 	want := map[string]MutationKind{
 		"task/create": MutationTask, "task/claim": MutationTask, "task/release": MutationTask, "task/assign": MutationTask,
-		"task/update": MutationTask, "task/close": MutationTask, "task/delete": MutationTask,
+		"task/update": MutationTask, "task/close": MutationTask, "task/defer": MutationTask, "task/undefer": MutationTask,
+		"task/reopen": MutationTask, "task/archive": MutationTask, "task/unarchive": MutationTask,
+		"task/pin": MutationTask, "task/unpin": MutationTask, "task/hook": MutationTask, "task/unhook": MutationTask,
+		"task/duplicate": MutationTask, "task/duplicate-merge": MutationTask,
+		"task/delete": MutationTask, "task/restore": MutationTask, "task/purge": MutationTask,
 		"queue/enqueue": MutationQueue, "queue/claim-next": MutationTask, "queue/dequeue": MutationTask,
 	}
 	for method, mutation := range want {
@@ -171,6 +175,10 @@ func TestMutationExecutorPublishesInOrderMaterializesAndBuildsProofACK(t *testin
 	}
 	if body.Result["operation_id"] != bundle.Operations[0].Event.ID.Hex() || body.Result["v3_revision"] != bundle.CheckpointEvent.ID.Hex() || body.Result["compatibility_revision"] != bundle.CompatibilityRevision {
 		t.Fatalf("proof metadata missing: %#v", body.Result)
+	}
+	taskV3, ok := body.Result["task_v3"].(map[string]any)
+	if !ok || taskV3["id"] != bundle.ResultCheckpoint.Task.ID || taskV3["status"] != bundle.ResultCheckpoint.Task.Status {
+		t.Fatalf("task_v3 ACK missing persisted state: %#v", body.Result["task_v3"])
 	}
 	frontier, ok := body.Result["frontier"].([]any)
 	if !ok || len(frontier) != len(bundle.ExpectedFrontier) {

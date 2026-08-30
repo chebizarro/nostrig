@@ -195,11 +195,9 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	if !ok || descriptor.Mutation == MutationNone {
 		return nil, fmt.Errorf("method %s is not a mutation", request.Method)
 	}
-	var params map[string]any
-	if len(request.Params) > 0 {
-		if err := json.Unmarshal(request.Params, &params); err != nil {
-			return nil, err
-		}
+	params, err := decodeParamObject(request.Params)
+	if err != nil {
+		return nil, err
 	}
 	var explicitDependencyDelta *dependency.EdgeDelta
 	if descriptor.Mutation == MutationTask {
@@ -299,6 +297,11 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 		}
 	}
 	if object, ok := result.(map[string]any); ok && receipt.CheckpointEventID != "" {
+		if prepared.Mutation == MutationTask && prepared.Bundle != nil && prepared.Bundle.ResultCheckpoint.Task.ID != "" {
+			// The bundle is journaled before publication and restored on restart;
+			// task_v3 therefore comes from durable completed state, not handler memory.
+			object["task_v3"] = prepared.Bundle.ResultCheckpoint.Task
+		}
 		if len(receipt.OperationEventIDs) > 0 {
 			object["operation_id"] = receipt.OperationEventIDs[0]
 			object["operation_ids"] = append([]string(nil), receipt.OperationEventIDs...)
@@ -436,11 +439,9 @@ func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, even
 	if !ok || descriptor.Mutation != MutationTask {
 		return "", false, nil
 	}
-	params := map[string]any{}
-	if len(request.Params) != 0 {
-		if err := json.Unmarshal(request.Params, &params); err != nil {
-			return "", false, err
-		}
+	params, err := decodeParamObject(request.Params)
+	if err != nil {
+		return "", false, err
 	}
 	dependencyRequest := false
 	for _, key := range []string{

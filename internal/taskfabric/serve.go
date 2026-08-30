@@ -128,11 +128,9 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	if !ok {
 		return nil, fmt.Errorf("unsupported method %q", method)
 	}
-	var p map[string]any
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return nil, err
-		}
+	p, err := decodeParamObject(raw)
+	if err != nil {
+		return nil, err
 	}
 	get := func(k string) string {
 		if v, ok := p[k]; ok {
@@ -225,6 +223,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if err := applyDependencyMutations(issue, p, caller, now); err != nil {
 			return nil, err
 		}
+		richDelta, err := richTaskUpdateDelta(p)
+		if err != nil {
+			return nil, err
+		}
 		normalizedIssue, err := normalizeTaskIssue(issue)
 		if err != nil {
 			return nil, err
@@ -234,7 +236,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			if current != nil {
 				return TaskMutationResult{}, &ConflictError{Resource: "task", Reason: "already_exists", ActualEventID: current.EventID, Assignee: current.Issue.Assignee, Status: statusString(current.Issue)}
 			}
-			return TaskMutationResult{Issue: issue}, nil
+			return TaskMutationResult{Issue: issue, ProtocolDelta: cloneTaskProtocolDelta(richDelta)}, nil
 		})
 		if err != nil {
 			return nil, err
@@ -308,6 +310,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			if err != nil {
 				return nil, err
 			}
+		}
+		richDelta, err := richTaskUpdateDelta(p)
+		if err != nil {
+			return nil, err
 		}
 		var updatePriority beadspb.Priority
 		if _, ok := p["priority"]; ok {
@@ -400,7 +406,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			if normalizeErr != nil {
 				return TaskMutationResult{}, normalizeErr
 			}
-			return TaskMutationResult{Issue: normalizedIssue}, nil
+			return TaskMutationResult{Issue: normalizedIssue, ProtocolDelta: cloneTaskProtocolDelta(richDelta)}, nil
 		})
 		if err != nil {
 			return nil, err
@@ -446,7 +452,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
-	case handleTaskDelete:
+	case handleTaskRichMutation:
 		id := strings.TrimPrefix(get("task_id"), "task:")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
@@ -455,21 +461,43 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if err != nil {
 			return nil, err
 		}
+		if descriptor.Name == "task/purge" {
+			if err := requirePurgeAuthorization(h); err != nil {
+				return nil, err
+			}
+		}
+		delta, err := richLifecycleDelta(descriptor.Name, p, now.UTC())
+		if err != nil {
+			return nil, err
+		}
+		desiredStatus, changesStatus, err := richLifecycleV2Status(descriptor.Name, p)
+		if err != nil {
+			return nil, err
+		}
 		record, err := h.Ledger.MutateTask(ctx, id, func(current *TaskRecord) (TaskMutationResult, error) {
+			if current == nil || current.Issue == nil {
+				return TaskMutationResult{}, fmt.Errorf("task %s not found", id)
+			}
 			if err := checkTaskBase(current, base); err != nil {
 				return TaskMutationResult{}, err
 			}
-			if current == nil {
-				return TaskMutationResult{Unchanged: true}, nil
+			issue := cloneIssue(current.Issue)
+			if changesStatus {
+				issue.Status = desiredStatus
 			}
-			return TaskMutationResult{Delete: true}, nil
+			return TaskMutationResult{Issue: issue, ProtocolDelta: cloneTaskProtocolDelta(delta)}, nil
 		})
 		if err != nil {
 			return nil, err
 		}
-		r := map[string]any{"task_id": id, "deleted": true}
-		if record != nil && record.EventID != "" {
-			r["event_id"] = record.EventID
+		r := taskResult(record.Issue, record.EventID)
+		switch descriptor.Name {
+		case "task/delete":
+			r["deleted"] = true
+		case "task/restore":
+			r["restored"] = true
+		case "task/purge":
+			r["purged"] = true
 		}
 		return r, nil
 	case handleTaskQualityStatus:

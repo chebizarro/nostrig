@@ -51,6 +51,7 @@ type TaskScalarMutation struct {
 // observed-remove string set.
 type TaskStringSetMutation struct {
 	Field   TaskMutationField `json:"field"`
+	Set     *[]string         `json:"set,omitempty"`
 	Adds    []string          `json:"adds,omitempty"`
 	Removes []string          `json:"removes,omitempty"`
 }

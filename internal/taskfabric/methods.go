@@ -55,7 +55,7 @@ const (
 	handleTaskAssign
 	handleTaskUpdate
 	handleTaskClose
-	handleTaskDelete
+	handleTaskRichMutation
 	handleTaskQualityStatus
 	handleQueueEnqueue
 	handleQueueList
@@ -82,7 +82,7 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceTaskCreate, Revision: RevisionNone,
 		Parameters: ParameterExpectations{
 			Required: []string{"repo_addr", "task_id", "title"},
-			Optional: []string{"description", "status", "priority", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids"},
+			Optional: []string{"description", "status", "priority", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "set_spec_ids"},
 		},
 		AllowedRoles: allWriteRoles(),
 	},
@@ -110,11 +110,11 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{
 			Required: []string{"task_id", "base_event_id"},
-			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "epic", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids"},
+			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "epic", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields"},
 		},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
 		FieldAuthorization: []FieldAuthorization{
-			{Role: RoleWorker, RequireAssignee: true, DeniedFields: []string{"assignee", "priority", "title", "epic", "feature_id", "nip34_event_id", "nip34_kind", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "add_edges", "remove_edge_ids", "status:closed"}},
+			{Role: RoleWorker, RequireAssignee: true, DeniedFields: []string{"assignee", "priority", "title", "epic", "feature_id", "nip34_event_id", "nip34_kind", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields", "status:closed"}},
 			{Role: RoleDispatcher, AllowedFields: []string{"task_id", "repo_addr", "priority"}},
 		},
 	},
@@ -126,10 +126,74 @@ var methodRegistry = []MethodDescriptor{
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true}},
 	},
 	{
-		Name: "task/delete", CLIOperation: "task-delete", Handler: handleTaskDelete, Mutation: MutationTask,
+		Name: "task/defer", CLIOperation: "task-defer", Handler: handleTaskRichMutation, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}},
-		AllowedRoles: allWriteRoles(),
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "defer_until"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/undefer", CLIOperation: "task-undefer", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "status"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/reopen", CLIOperation: "task-reopen", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "status", "reason"}}, AllowedRoles: protectedTransitionRoles(),
+	},
+	{
+		Name: "task/archive", CLIOperation: "task-archive", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: protectedTransitionRoles(),
+	},
+	{
+		Name: "task/unarchive", CLIOperation: "task-unarchive", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: protectedTransitionRoles(),
+	},
+	{
+		Name: "task/pin", CLIOperation: "task-pin", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/unpin", CLIOperation: "task-unpin", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/hook", CLIOperation: "task-hook", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/unhook", CLIOperation: "task-unhook", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/duplicate", CLIOperation: "task-duplicate", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "duplicate_of"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/duplicate-merge", CLIOperation: "task-duplicate-merge", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "duplicate_of"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: protectedTransitionRoles(),
+	},
+	{
+		Name: "task/delete", CLIOperation: "task-delete", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "recover_until", "reason"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/restore", CLIOperation: "task-restore", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
+	},
+	{
+		Name: "task/purge", CLIOperation: "task-purge", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "reason"}, Optional: []string{"repo_addr"}}, AllowedRoles: []Role{RoleAdmin, RoleMaintainer},
 	},
 	{
 		Name: "task/quality-status", CLIOperation: "task-quality-status", Handler: handleTaskQualityStatus,
@@ -159,6 +223,10 @@ var methodRegistry = []MethodDescriptor{
 
 func allWriteRoles() []Role {
 	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher}
+}
+
+func protectedTransitionRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
 }
 
 func methodDescriptor(name string) (MethodDescriptor, bool) {

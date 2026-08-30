@@ -4,6 +4,8 @@ The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 
 ```text
 manifest task get|list|ready|create|assign|claim|release|update|block|close|watch
+manifest task defer|undefer|reopen|archive|unarchive|pin|unpin|hook|unhook
+manifest task duplicate|duplicate-merge|delete|restore|purge
 manifest queue list|claim-next
 ```
 
@@ -37,7 +39,8 @@ additional proof fields identify the committed V3 bundle:
 - `operation_id` and ordered `operation_ids` are the quorate kind-1900 events;
 - `v3_revision` is the quorate checkpoint event ID;
 - `compatibility_revision` is the V2 material revision encoded by that checkpoint;
-- `frontier` is the checkpoint's sorted causal frontier.
+- `frontier` is the checkpoint's sorted causal frontier;
+- `task_v3` is the complete persisted V3 task state from that checkpoint.
 
 An ACK is not emitted until the operation, exact local materialization,
 checkpoint, kind-30900 compatibility projection, and all auxiliary stages have
@@ -108,6 +111,24 @@ gates.
 Legacy typed dependency mutations use repeatable `--add-typed-dep TYPE:TASK_ID` and `--remove-typed-dep TYPE:TASK_ID` for the four V2 relations. `--add-dep`/`--remove-dep` mutate only `blocks` relations.
 
 Protocol-native V3 edges use repeatable `--add-edge '<JSON-object>'` and `--remove-edge EDGE_ID` on `task create` and `task update`. The object accepts `edge_id` (optional), `target`, `type`, `gate_mode`, and object-valued `metadata`. It supports the closed expanded relation vocabulary and local, `external:<project>:<capability>`, or addressable-coordinate targets. These flags populate additive `add_edges` and `remove_edge_ids` ContextVM parameters while dry-run output remains `nostrig.mutation.v1`.
+
+## Rich fields and lifecycle
+
+`task create` and `task update` accept `--estimate-points`, `--due-at`,
+`--expires-at`, `--design`, repeatable skill flags, and repeatable specification
+ID flags. Update provides replace/add/remove variants for skills and spec IDs and
+explicit `--clear-estimate-points`, `--clear-due-at`, `--clear-expires-at`, and
+`--clear-design`; setting and clearing the same field is rejected locally.
+Timestamps are RFC3339 and estimates are non-negative integers.
+
+Every lifecycle mutation requires `--task-id` and the exact non-empty
+`--base-event-id`. `defer` requires `--defer-until`; `undefer` requires a
+non-terminal `--status`; duplicate commands require `--duplicate-of`; recoverable
+`delete` optionally accepts `--recover-until`; and irreversible `purge` requires
+`--reason` plus server-side mutation, purge, and coordination authority.
+Protected reopen/archive/unarchive/duplicate-merge and destructive purge remain
+role-gated. Old V2 clients retain the existing response fields; deferred state is
+projected to V2 `deferred` while V3-only fields remain omitted.
 
 ## Exit codes
 

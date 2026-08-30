@@ -63,3 +63,18 @@ func TestV2ProjectionMapsProtocolDeferredStatus(t *testing.T) {
 		t.Fatalf("deferred V3 status projected as %s", issue.Status)
 	}
 }
+
+func TestV2ProjectionDefensivelyRedactsPurgedTask(t *testing.T) {
+	deletedAt := int64(1_700_000_000)
+	issue, err := ProjectV3ToV2(protocol.TaskStateV3{
+		ID: "task-purged", Title: "secret title", Description: "secret body", Status: "purged",
+		StatusCategory: protocol.StatusCanceled, Repository: "repo", DeletedAt: &deletedAt,
+		Design: "secret design", Skills: []string{"secret"}, Metadata: map[string]string{"secret": "value"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issue.Title != "[purged]" || issue.Description != "" || issue.Status != beadspb.Status_STATUS_CLOSED || issue.CloseReason != "purged" || len(issue.Labels) != 0 || issue.GetMetadata().GetCustom()["secret"] != "" {
+		t.Fatalf("purged V2 projection leaked state: %#v", issue)
+	}
+}

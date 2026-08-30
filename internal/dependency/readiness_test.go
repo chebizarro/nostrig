@@ -98,10 +98,15 @@ func TestEngineEvaluatesLifecycleAndExplicitTimeBoundaries(t *testing.T) {
 		readinessTask("archived", protocol.StatusUnstarted),
 		readinessTask("deleted", protocol.StatusUnstarted),
 		readinessTask("expired", protocol.StatusUnstarted),
+		readinessTask("pinned", protocol.StatusUnstarted),
+		readinessTask("hooked", protocol.StatusUnstarted),
+		readinessTask("purged", protocol.StatusCanceled),
 	}
 	tasks[2].State.DeferUntil, tasks[3].State.DeferUntil, tasks[4].State.DeferUntil = &before, &equal, &after
 	tasks[5].State.Assignee = "worker"
 	tasks[6].State.ArchivedAt, tasks[7].State.DeletedAt, tasks[8].State.ExpiresAt = &archived, &deleted, &expired
+	tasks[9].State.Pinned, tasks[10].State.Hooked = true, true
+	tasks[11].State.Status, tasks[11].State.DeletedAt = "purged", &deleted
 	result, err := readinessEngine(readinessSnapshot(policy, tasks...), policy).Evaluate(context.Background(), ReadinessRequest{Repository: testRepository, At: at})
 	if err != nil {
 		t.Fatal(err)
@@ -114,9 +119,23 @@ func TestEngineEvaluatesLifecycleAndExplicitTimeBoundaries(t *testing.T) {
 	for taskID, code := range map[string]ExclusionCode{
 		"status": ReasonStatusNotReady, "deferred-before": ReasonDeferred, "assigned": ReasonAssigned,
 		"archived": ReasonArchived, "deleted": ReasonDeleted, "expired": ReasonExpired,
+		"pinned": ReasonPinned, "hooked": ReasonHooked, "purged": ReasonPurged,
 	} {
 		if !hasReason(result, taskID, code) {
 			t.Fatalf("%s lacks %s: %#v", taskID, code, result)
+		}
+	}
+	if hasReason(result, "purged", ReasonDeleted) {
+		t.Fatalf("purged task also reported deleted: %#v", result)
+	}
+	for _, excluded := range result.Excluded {
+		if excluded.TaskID != "purged" {
+			continue
+		}
+		for _, reason := range excluded.Reasons {
+			if reason.Code == ReasonPurged && reason.Retryable {
+				t.Fatalf("purged exclusion was retryable: %#v", reason)
+			}
 		}
 	}
 	if len(result.Ready)+len(result.Excluded) != len(tasks) {
