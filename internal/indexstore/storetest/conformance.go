@@ -12,6 +12,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 // Factory opens a fresh, isolated store for one conformance subtest.
@@ -349,6 +350,60 @@ func Run(t *testing.T, factory Factory) {
 				err = fmt.Errorf("new row revision = %d, want 2", newRevision)
 			}
 			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("repository-projection-snapshot", func(t *testing.T) {
+		store := fresh(t, factory)
+		ctx := context.Background()
+		generation := generation("repo", "graph-generation")
+		source := indexstore.TaskKey{Repository: "repo", TaskID: "task-a"}
+		target := indexstore.TaskKey{Repository: "repo", TaskID: "task-b"}
+		edge := protocol.TaskDependency{EdgeID: "edge-1", Source: source.TaskID, Target: target.TaskID, Type: "tracks", Metadata: json.RawMessage(`{}`)}
+		edgeJSON, err := json.Marshal(edge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceRecord := indexstore.TaskRecord{
+			Key: source, ProjectionGeneration: generation.GenerationID,
+			CheckpointJSON: json.RawMessage(`{"task":"a"}`), ReplayBasisJSON: json.RawMessage(`{"version":"v1"}`),
+			Dependencies: []indexstore.DependencyRecord{{
+				Source: source, EdgeID: edge.EdgeID, TargetTaskID: edge.Target, Type: edge.Type, CanonicalJSON: edgeJSON,
+			}},
+			MaterializerCompleteness: indexstore.CompletenessComplete,
+			ProtocolVersion:          "v3", MaterializerVersion: "m1",
+		}
+		targetRecord := indexstore.TaskRecord{
+			Key: target, ProjectionGeneration: generation.GenerationID,
+			CheckpointJSON: json.RawMessage(`{"task":"b"}`), ReplayBasisJSON: json.RawMessage(`{"version":"v1"}`),
+			MaterializerCompleteness: indexstore.CompletenessComplete,
+			ProtocolVersion:          "v3", MaterializerVersion: "m1",
+		}
+		if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+			if err := tx.CreateGeneration(ctx, generation); err != nil {
+				return err
+			}
+			if _, err := tx.ReplaceTaskProjection(ctx, targetRecord, 0); err != nil {
+				return err
+			}
+			_, err := tx.ReplaceTaskProjection(ctx, sourceRecord, 0)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			snapshot, err := tx.RepositoryProjectionSnapshot(ctx, "repo", generation.GenerationID)
+			if err != nil {
+				return err
+			}
+			if snapshot.Repository != "repo" || snapshot.GenerationID != generation.GenerationID ||
+				len(snapshot.Tasks) != 2 || snapshot.Tasks[0].Key.TaskID != "task-a" ||
+				len(snapshot.Dependencies) != 1 || snapshot.Dependencies[0].EdgeID != edge.EdgeID {
+				return fmt.Errorf("repository projection snapshot: %#v", snapshot)
+			}
+			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}

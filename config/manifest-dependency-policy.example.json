@@ -1,0 +1,21 @@
+{
+  "schema": "manifest.dependency-policy.v1",
+  "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+  "relations": [
+    {"relation":"blocked-by","acyclic":true,"affects_readiness":true,"missing_target_behavior":"blocking","allowed_gate_modes":["all-child","any-child","none"]},
+    {"relation":"blocks","acyclic":true,"affects_readiness":true,"missing_target_behavior":"blocking","allowed_gate_modes":["all-child","any-child","none"]},
+    {"relation":"caused-by","acyclic":false,"affects_readiness":false,"missing_target_behavior":"advisory","allowed_gate_modes":["none"]},
+    {"relation":"discovered-from","acyclic":false,"affects_readiness":false,"missing_target_behavior":"advisory","allowed_gate_modes":["none"]},
+    {"relation":"parent-child","acyclic":true,"affects_readiness":false,"missing_target_behavior":"advisory","allowed_gate_modes":["all-child","any-child","none"]},
+    {"relation":"related","acyclic":false,"affects_readiness":false,"missing_target_behavior":"advisory","allowed_gate_modes":["none"]},
+    {"relation":"supersedes","acyclic":true,"affects_readiness":false,"missing_target_behavior":"advisory","allowed_gate_modes":["none"]},
+    {"relation":"tracks","acyclic":false,"affects_readiness":false,"missing_target_behavior":"advisory","allowed_gate_modes":["none"]},
+    {"relation":"until","acyclic":false,"affects_readiness":true,"missing_target_behavior":"blocking","allowed_gate_modes":["ci","cross-project","forge","human","none","timer"]},
+    {"relation":"validates","acyclic":false,"affects_readiness":true,"missing_target_behavior":"blocking","allowed_gate_modes":["ci","cross-project","forge","human","none"]}
+  ],
+  "ready_status_categories": ["backlog", "started", "triage", "unstarted"],
+  "canceled_target_satisfies": false,
+  "require_review_gate": true,
+  "require_quality_gate": true,
+  "require_claim_resolver": true
+}

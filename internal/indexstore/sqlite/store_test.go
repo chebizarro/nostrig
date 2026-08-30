@@ -2,10 +2,13 @@ package sqlite
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/indexstore/storetest"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 func TestStoreConformance(t *testing.T) {
@@ -27,6 +30,48 @@ func TestIntegrityCheck(t *testing.T) {
 	defer store.Close()
 	if err := store.CheckIntegrity(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRepositoryProjectionSnapshotRejectsMismatchedEdgeJSON(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, t.TempDir()+"/index.db", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	generation := indexstore.GenerationRecord{
+		Repository: "repo", GenerationID: "generation-1", Status: indexstore.GenerationStaging,
+		Mode: indexstore.RebuildFullHistory, InputSetDigest: indexstore.DigestBytes([]byte("inputs")),
+	}
+	key := indexstore.TaskKey{Repository: "repo", TaskID: "task-1"}
+	edge := protocol.TaskDependency{EdgeID: "edge-1", Source: key.TaskID, Target: "task-2", Type: "tracks", Metadata: json.RawMessage(`{}`)}
+	edgeJSON, err := json.Marshal(edge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := minimalTask(key, generation.GenerationID, "value")
+	record.Dependencies = []indexstore.DependencyRecord{{
+		Source: key, EdgeID: edge.EdgeID, TargetTaskID: edge.Target, Type: edge.Type, CanonicalJSON: edgeJSON,
+	}}
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+		if err := tx.CreateGeneration(ctx, generation); err != nil {
+			return err
+		}
+		_, err := tx.ReplaceTaskProjection(ctx, record, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE task_dependencies SET edge_json=? WHERE edge_id=?`, []byte(`{"edge_id":"edge-1","source":"task-1","target":"other","type":"tracks"}`), edge.EdgeID); err != nil {
+		t.Fatal(err)
+	}
+	err = store.View(ctx, func(tx indexstore.ReadTx) error {
+		_, err := tx.RepositoryProjectionSnapshot(ctx, "repo", generation.GenerationID)
+		return err
+	})
+	if !errors.Is(err, indexstore.ErrIntegrityViolation) {
+		t.Fatalf("snapshot error = %v, want integrity violation", err)
 	}
 }
 

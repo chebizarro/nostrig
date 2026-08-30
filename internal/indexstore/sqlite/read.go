@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 func decodeRecord[T any](body []byte, label string) (T, error) {
@@ -100,6 +102,141 @@ func (r *readTx) Task(ctx context.Context, key indexstore.TaskKey, generation st
 	record, err := decodeRecord[indexstore.TaskRecord](body, "task projection")
 	return record, err == nil, err
 }
+
+func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, generationID string) (indexstore.RepositoryProjectionSnapshot, error) {
+	result := indexstore.RepositoryProjectionSnapshot{
+		Repository: repository, GenerationID: generationID,
+		Tasks: []indexstore.TaskRecord{}, Dependencies: []indexstore.DependencyRecord{},
+	}
+	rows, err := r.q.QueryContext(ctx, `SELECT task_id, record_json FROM task_projections
+		WHERE repository=? AND generation_id=? ORDER BY task_id`, repository, generationID)
+	if err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	embedded := make(map[string][]byte)
+	for rows.Next() {
+		var taskID string
+		var body []byte
+		if err := rows.Scan(&taskID, &body); err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, err
+		}
+		record, err := decodeRecord[indexstore.TaskRecord](body, "repository task projection")
+		if err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, err
+		}
+		if record.Key.Repository != repository || record.Key.TaskID != taskID || record.ProjectionGeneration != generationID {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: task projection identity disagrees with row key", indexstore.ErrIntegrityViolation)
+		}
+		canonical, err := indexstore.CanonicalTaskRecord(record)
+		if err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: canonicalize task %s: %v", indexstore.ErrIntegrityViolation, taskID, err)
+		}
+		if canonical.SnapshotDigest != record.SnapshotDigest || canonical.ReplayBasisDigest != record.ReplayBasisDigest ||
+			canonical.FrontierDigest != record.FrontierDigest || canonical.ConflictsDigest != record.ConflictsDigest ||
+			canonical.DependenciesDigest != record.DependenciesDigest || canonical.PendingDigest != record.PendingDigest ||
+			canonical.ProjectionRevision != record.ProjectionRevision || canonical.PendingCount != record.PendingCount {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: task projection digests disagree for %s", indexstore.ErrIntegrityViolation, taskID)
+		}
+		for _, dependency := range canonical.Dependencies {
+			key := dependencyKey(dependency.Source.TaskID, dependency.EdgeID)
+			if _, duplicate := embedded[key]; duplicate {
+				rows.Close()
+				return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: duplicate embedded dependency %s", indexstore.ErrIntegrityViolation, dependency.EdgeID)
+			}
+			encoded, err := json.Marshal(dependency)
+			if err != nil {
+				rows.Close()
+				return indexstore.RepositoryProjectionSnapshot{}, err
+			}
+			embedded[key] = encoded
+		}
+		result.Tasks = append(result.Tasks, canonical)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	if err := rows.Close(); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+
+	rows, err = r.q.QueryContext(ctx, `SELECT source_task_id, edge_id, target_task_id,
+		dependency_type, edge_json, record_json FROM task_dependencies
+		WHERE repository=? AND generation_id=? ORDER BY source_task_id, edge_id`, repository, generationID)
+	if err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	for rows.Next() {
+		var sourceTaskID, edgeID, targetTaskID, dependencyType string
+		var edgeJSON, body []byte
+		if err := rows.Scan(&sourceTaskID, &edgeID, &targetTaskID, &dependencyType, &edgeJSON, &body); err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, err
+		}
+		record, err := decodeRecord[indexstore.DependencyRecord](body, "repository dependency")
+		if err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, err
+		}
+		canonicalEdge, err := indexstore.CanonicalJSON(edgeJSON)
+		if err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: dependency edge JSON: %v", indexstore.ErrIntegrityViolation, err)
+		}
+		canonicalRecordEdge, err := indexstore.CanonicalJSON(record.CanonicalJSON)
+		if err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: dependency record JSON: %v", indexstore.ErrIntegrityViolation, err)
+		}
+		if !bytes.Equal(canonicalEdge, canonicalRecordEdge) || record.Source.Repository != repository ||
+			record.Source.TaskID != sourceTaskID || record.EdgeID != edgeID ||
+			record.TargetTaskID != targetTaskID || record.Type != dependencyType {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: dependency row disagrees with canonical record for %s", indexstore.ErrIntegrityViolation, edgeID)
+		}
+		var edge protocol.TaskDependency
+		if err := json.Unmarshal(canonicalEdge, &edge); err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: decode dependency edge %s: %v", indexstore.ErrIntegrityViolation, edgeID, err)
+		}
+		if edge.EdgeID != edgeID || edge.Source != sourceTaskID || edge.Target != targetTaskID || edge.Type != dependencyType {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: flattened dependency columns disagree with edge JSON for %s", indexstore.ErrIntegrityViolation, edgeID)
+		}
+		record.CanonicalJSON = canonicalRecordEdge
+		encoded, err := json.Marshal(record)
+		if err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, err
+		}
+		key := dependencyKey(sourceTaskID, edgeID)
+		embeddedJSON, ok := embedded[key]
+		if !ok || !bytes.Equal(encoded, embeddedJSON) {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: dependency child row disagrees with task projection for %s", indexstore.ErrIntegrityViolation, edgeID)
+		}
+		delete(embedded, key)
+		result.Dependencies = append(result.Dependencies, record)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	if err := rows.Close(); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	if len(embedded) != 0 {
+		return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: task projection dependency has no child row", indexstore.ErrIntegrityViolation)
+	}
+	return result, nil
+}
+
+func dependencyKey(sourceTaskID, edgeID string) string { return sourceTaskID + "\x00" + edgeID }
 
 func (r *readTx) ListReplayInputs(ctx context.Context, query indexstore.ReplayQuery) ([]indexstore.ReplayInput, error) {
 	statement := `SELECT v.record_json, a.record_json, d.record_json

@@ -34,38 +34,8 @@ func (i *Indexer) Coverage(ctx context.Context, repository string) (RepositoryCo
 	if err != nil {
 		return RepositoryCoverage{}, err
 	}
-	result.State, result.Reason = aggregateCoverage(result.Records, result.OpenGaps)
+	result.State, result.Reason = indexstore.AggregateCoverage(result.Records, result.OpenGaps)
 	return result, nil
-}
-
-func aggregateCoverage(records []indexstore.Coverage, gaps []indexstore.CoverageGap) (indexstore.Completeness, indexstore.ReasonCode) {
-	state := indexstore.CompletenessComplete
-	if len(records) == 0 {
-		state = indexstore.CompletenessStale
-	}
-	var reason indexstore.ReasonCode
-	consider := func(candidate indexstore.Completeness, candidateReason indexstore.ReasonCode) {
-		if coverageRank(candidate) > coverageRank(state) {
-			state, reason = candidate, candidateReason
-		} else if candidate == state && reason == "" {
-			reason = candidateReason
-		}
-	}
-	for _, record := range records {
-		consider(record.NetworkState, record.Reason)
-		consider(record.SemanticState, record.Reason)
-	}
-	for _, gap := range gaps {
-		switch gap.Reason {
-		case indexstore.ReasonMissingParent:
-			consider(indexstore.CompletenessPendingParents, gap.Reason)
-		case indexstore.ReasonSubscriptionLost, indexstore.ReasonFilterChanged:
-			consider(indexstore.CompletenessStale, gap.Reason)
-		default:
-			consider(indexstore.CompletenessBoundedIncomplete, gap.Reason)
-		}
-	}
-	return state, reason
 }
 
 func coverageRank(value indexstore.Completeness) int {

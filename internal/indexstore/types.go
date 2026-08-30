@@ -281,6 +281,15 @@ type TaskRecord struct {
 	RowRevision              uint64             `json:"row_revision"`
 }
 
+// RepositoryProjectionSnapshot is a deterministic repository-wide view of one
+// projection generation. Both slices are caller-owned and sorted canonically.
+type RepositoryProjectionSnapshot struct {
+	Repository   string             `json:"repository"`
+	GenerationID string             `json:"generation_id"`
+	Tasks        []TaskRecord       `json:"tasks"`
+	Dependencies []DependencyRecord `json:"dependencies"`
+}
+
 // CheckpointCandidate preserves every authorized, structurally valid checkpoint.
 type CheckpointCandidate struct {
 	EventID               string          `json:"event_id"`
