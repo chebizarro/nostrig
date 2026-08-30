@@ -8,6 +8,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/materializer"
 )
 
 // SourceEnvelope preserves relay and raw-representation provenance.
@@ -49,8 +50,9 @@ type IngestResult struct {
 
 // Options contains only local resource bounds owned by the indexer.
 type Options struct {
-	MaxRawBytes            int64 `json:"max_raw_bytes"`
-	MaxRejectedAuditBytes  int64 `json:"max_rejected_audit_bytes"`
-	SubscriptionBufferSize int   `json:"subscription_buffer_size"`
-	MaxBackfillEvents      int   `json:"max_backfill_events"`
+	MaxRawBytes            int64               `json:"max_raw_bytes"`
+	MaxRejectedAuditBytes  int64               `json:"max_rejected_audit_bytes"`
+	SubscriptionBufferSize int                 `json:"subscription_buffer_size"`
+	MaxBackfillEvents      int                 `json:"max_backfill_events"`
+	Materializer           materializer.Config `json:"materializer"`
 }

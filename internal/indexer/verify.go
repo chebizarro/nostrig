@@ -1,0 +1,208 @@
+package indexer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
+
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/protocol"
+)
+
+// Ingest verifies and routes one source event in trust-boundary order.
+func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResult, error) {
+	if i == nil {
+		return IngestResult{}, fmt.Errorf("indexer is nil")
+	}
+	raw, encoding, err := sourceBytes(source)
+	if err != nil {
+		return IngestResult{}, err
+	}
+	digest := indexstore.DigestBytes(raw)
+	if int64(len(raw)) > i.options.MaxRawBytes {
+		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageRawBounds, indexstore.ReasonRawTooLarge)
+	}
+	if source.Event == nil {
+		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageNIP01ID, indexstore.ReasonInvalidEventID)
+	}
+	if !source.Event.CheckID() {
+		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageNIP01ID, indexstore.ReasonInvalidEventID)
+	}
+	// This is the repository's required NIP-01 ID/signature verification seam.
+	if !casnostr.VerifyEvent((*casnostr.Event)(source.Event)) {
+		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageNIP01Signature, indexstore.ReasonInvalidSignature)
+	}
+	decoded, err := protocol.DecodeEvent(source.Event)
+	if err != nil {
+		stage := indexstore.RejectStageProtocolStructure
+		reason := indexstore.ReasonMalformedProtocol
+		if errors.Is(err, protocol.ErrUnsupportedKind) {
+			reason = indexstore.ReasonUnsupportedKind
+		}
+		if errors.Is(err, protocol.ErrUnsupportedSchema) {
+			stage = indexstore.RejectStageProtocolVersion
+			reason = indexstore.ReasonVersionIncompatible
+		}
+		return i.rejectRaw(ctx, source, raw, encoding, digest, stage, reason)
+	}
+	if int(source.Event.Kind) == protocol.KindPresence {
+		return IngestResult{Status: IngestIgnoredEphemeral, EventID: source.Event.ID.Hex(), RawDigest: digest}, nil
+	}
+
+	var repository, taskID string
+	var selector protocol.OperationName
+	switch body := decoded.(type) {
+	case *protocol.Operation:
+		repository, taskID, selector = body.Repository, body.TaskID, body.Op
+	case *protocol.TaskCheckpointV3:
+		repository, taskID = body.Repository, body.Task.ID
+	default:
+		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonUnsupportedKind)
+	}
+	record := indexstore.ValidEventRecord{
+		EventID: source.Event.ID.Hex(), Kind: int(source.Event.Kind), PubKey: source.Event.PubKey.Hex(),
+		CreatedAt: int64(source.Event.CreatedAt), Repository: repository, TaskID: taskID,
+		OperationSelector: selector, Raw: append([]byte(nil), raw...), RawDigest: digest,
+		Encoding: encoding, InputSequence: i.nextInputSequence(), FirstSeenAt: receivedAt(source),
+	}
+
+	effective, quarantined, err := i.existingAuthorization(ctx, record.EventID)
+	if err != nil {
+		return IngestResult{}, err
+	}
+	if effective || quarantined {
+		if err := i.observeExisting(ctx, record, source); err != nil {
+			return IngestResult{}, err
+		}
+		status := IngestDuplicate
+		if quarantined && !effective {
+			status = IngestQuarantined
+		}
+		return IngestResult{
+			Status: status, EventID: record.EventID, RawDigest: record.RawDigest,
+			Task: indexstore.TaskKey{Repository: repository, TaskID: taskID},
+		}, nil
+	}
+
+	switch body := decoded.(type) {
+	case *protocol.Operation:
+		return i.processOperation(ctx, source, record, *body, 1)
+	case *protocol.TaskCheckpointV3:
+		return i.processCheckpoint(ctx, source, record, *body, 1)
+	default:
+		panic("validated event dispatch changed")
+	}
+}
+
+func sourceBytes(source SourceEnvelope) ([]byte, indexstore.RawEncoding, error) {
+	encoding := source.Encoding
+	if len(source.Raw) != 0 {
+		if encoding == "" {
+			encoding = indexstore.RawEncodingExactRelayWire
+		}
+		return append([]byte(nil), source.Raw...), encoding, nil
+	}
+	if source.Event == nil {
+		if encoding == "" {
+			encoding = indexstore.RawEncodingCanonicalNostrJSON
+		}
+		return []byte("null"), encoding, nil
+	}
+	raw, err := json.Marshal(source.Event)
+	if err != nil {
+		return nil, "", fmt.Errorf("canonicalize Nostr event: %w", err)
+	}
+	return raw, indexstore.RawEncodingCanonicalNostrJSON, nil
+}
+
+func receivedAt(source SourceEnvelope) time.Time {
+	if !source.ReceivedAt.IsZero() {
+		return source.ReceivedAt.UTC()
+	}
+	return time.Now().UTC()
+}
+
+func sourceStream(source SourceEnvelope) indexstore.RelayStream {
+	if source.Stream == indexstore.RelayStreamCheckpoints {
+		return source.Stream
+	}
+	return indexstore.RelayStreamOperations
+}
+
+func (i *Indexer) rejectRaw(ctx context.Context, source SourceEnvelope, raw []byte, encoding indexstore.RawEncoding, digest string, stage indexstore.RejectStage, reason indexstore.ReasonCode) (IngestResult, error) {
+	record := indexstore.RejectedInputRecord{
+		RawDigest: digest, RawLength: int64(len(raw)), Stage: stage, Reason: reason,
+		Encoding: encoding, FirstSeen: receivedAt(source),
+	}
+	if source.Event != nil {
+		record.ClaimedID = source.Event.ID.Hex()
+	}
+	if int64(len(raw)) > i.options.MaxRejectedAuditBytes {
+		record.Truncated = true
+		prefixLength := i.options.MaxRejectedAuditBytes
+		if prefixLength < 0 {
+			prefixLength = 0
+		}
+		record.RawPrefix = append([]byte(nil), raw[:prefixLength]...)
+	} else {
+		record.Raw = append([]byte(nil), raw...)
+	}
+	err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		if _, err := tx.PutRejectedInput(ctx, record); err != nil {
+			return err
+		}
+		if source.Relay == "" {
+			return nil
+		}
+		return tx.ObserveRejectedInput(ctx, indexstore.RejectedInputObservation{
+			RawDigest: digest, Relay: source.Relay, Stream: sourceStream(source),
+			FilterDigest: source.FilterDigest, ScanGeneration: source.ScanGeneration,
+			FirstSeenAt: receivedAt(source), LastSeenAt: receivedAt(source), ObservationCount: 1,
+		})
+	})
+	return IngestResult{Status: IngestRejected, RawDigest: digest, Reason: reason}, err
+}
+
+func (i *Indexer) existingAuthorization(ctx context.Context, eventID string) (effective, quarantined bool, err error) {
+	err = i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		_, found, readErr := tx.ValidEvent(ctx, eventID)
+		if readErr != nil || !found {
+			return readErr
+		}
+		evidence, readErr := tx.AuthorizationEvidence(ctx, eventID)
+		if readErr != nil {
+			return readErr
+		}
+		for _, candidate := range evidence {
+			if candidate.Effective {
+				effective = true
+				break
+			}
+		}
+		_, quarantined, readErr = tx.Quarantine(ctx, eventID)
+		return readErr
+	})
+	return
+}
+
+func (i *Indexer) observeExisting(ctx context.Context, record indexstore.ValidEventRecord, source SourceEnvelope) error {
+	if source.Relay == "" {
+		return nil
+	}
+	return i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		return tx.ObserveValidEvent(ctx, validObservation(record, source))
+	})
+}
+
+func validObservation(record indexstore.ValidEventRecord, source SourceEnvelope) indexstore.ValidEventObservation {
+	seen := receivedAt(source)
+	return indexstore.ValidEventObservation{
+		EventID: record.EventID, Relay: source.Relay, RawDigest: record.RawDigest,
+		Stream: sourceStream(source), FilterDigest: source.FilterDigest,
+		ScanGeneration: source.ScanGeneration, FirstSeenAt: seen, LastSeenAt: seen, ObservationCount: 1,
+	}
+}

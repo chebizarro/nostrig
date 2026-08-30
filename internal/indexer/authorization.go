@@ -1,0 +1,176 @@
+package indexer
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	gonostr "fiatjaf.com/nostr"
+
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/materializer"
+	"github.com/chebizarro/nostrig/internal/protocol"
+)
+
+func (i *Indexer) decideOperation(ctx context.Context, event AuthorizedEvent, operation protocol.Operation) AuthorizationResult {
+	if i.authorizer == nil {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("authorization resolver is unavailable"))
+	}
+	result, err := i.authorizer.DecideOperation(ctx, event, operation)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideCheckpoint(ctx context.Context, event AuthorizedEvent, checkpoint protocol.TaskCheckpointV3) AuthorizationResult {
+	if i.authorizer == nil {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("authorization resolver is unavailable"))
+	}
+	result, err := i.authorizer.DecideCheckpoint(ctx, event, checkpoint)
+	return FailClosedAuthorization(result, err)
+}
+
+func authorizationEvent(record indexstore.ValidEventRecord, source SourceEnvelope) AuthorizedEvent {
+	return AuthorizedEvent{
+		EventID: record.EventID, PubKey: record.PubKey, CreatedAt: record.CreatedAt, Kind: record.Kind,
+		Repository: record.Repository, TaskID: record.TaskID, RawDigest: record.RawDigest, Relay: source.Relay,
+	}
+}
+
+func authorizationEvidence(record indexstore.ValidEventRecord, attempt uint64, result AuthorizationResult) (indexstore.AuthorizationEvidence, error) {
+	_, digest, err := indexstore.CanonicalAuthorizationDecision(result.Decision)
+	if err != nil {
+		return indexstore.AuthorizationEvidence{}, err
+	}
+	return indexstore.AuthorizationEvidence{
+		EventID: record.EventID, AttemptSequence: attempt, Resolution: result.Resolution,
+		Decision: result.Decision, DecisionDigest: digest,
+		CapabilityReference: result.CapabilityReference, PolicyRevision: result.PolicyRevision,
+		Reason: result.Reason, Effective: result.Resolution != indexstore.AuthorizationUnresolved,
+		DecidedAt: record.FirstSeenAt,
+	}, nil
+}
+
+func (i *Indexer) processCheckpoint(ctx context.Context, source SourceEnvelope, record indexstore.ValidEventRecord, checkpoint protocol.TaskCheckpointV3, attempt uint64) (IngestResult, error) {
+	decision := i.decideCheckpoint(ctx, authorizationEvent(record, source), checkpoint)
+	return i.persistNonMaterialized(ctx, source, record, decision, attempt, true)
+}
+
+func (i *Indexer) persistNonMaterialized(ctx context.Context, source SourceEnvelope, record indexstore.ValidEventRecord, decision AuthorizationResult, attempt uint64, checkpoint bool) (IngestResult, error) {
+	generation, err := i.ensureActiveGeneration(ctx, record.Repository)
+	if err != nil {
+		return IngestResult{}, err
+	}
+	evidence, err := authorizationEvidence(record, attempt, decision)
+	if err != nil {
+		return IngestResult{}, err
+	}
+	disposition := indexstore.DispositionCheckpointRetained
+	status := IngestCheckpointRetained
+	reason := indexstore.ReasonCode("")
+	if decision.Resolution == indexstore.AuthorizationUnresolved {
+		disposition = indexstore.DispositionAuthorizationPending
+		status = IngestQuarantined
+		reason = indexstore.ReasonAuthorizationUnresolved
+	} else if decision.Resolution == indexstore.AuthorizationDenied {
+		disposition = indexstore.DispositionRejectedAuthorization
+		status = IngestRejected
+		reason = indexstore.ReasonAuthorizationDenied
+	} else if !checkpoint {
+		disposition = indexstore.DispositionRejectedMaterializer
+		status = IngestRejected
+		reason = indexstore.ReasonMaterializerRejected
+	}
+	key := indexstore.TaskKey{Repository: record.Repository, TaskID: record.TaskID}
+	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		if _, err := tx.PutValidEvent(ctx, record); err != nil {
+			return err
+		}
+		if source.Relay != "" {
+			if err := tx.ObserveValidEvent(ctx, validObservation(record, source)); err != nil {
+				return err
+			}
+		}
+		if err := tx.PutAuthorizationEvidence(ctx, evidence); err != nil {
+			return err
+		}
+		if decision.Resolution == indexstore.AuthorizationUnresolved {
+			if err := tx.SetQuarantine(ctx, indexstore.QuarantineRecord{
+				EventID: record.EventID, Reason: reason, AttemptCount: attempt,
+				UpdatedAt: record.FirstSeenAt, LastError: decision.Reason,
+			}); err != nil {
+				return err
+			}
+			if err := tx.OpenGap(ctx, eventGap(record.EventID, "authorization", record.Repository, source, reason, decision.Reason)); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.ClearQuarantine(ctx, record.EventID); err != nil {
+				return err
+			}
+		}
+		return tx.SetDisposition(ctx, indexstore.DispositionRecord{
+			Repository: record.Repository, GenerationID: generation, EventID: record.EventID,
+			Task: key, Disposition: disposition, Reason: reason, AppliedAt: record.FirstSeenAt,
+		})
+	})
+	if err != nil {
+		return IngestResult{}, err
+	}
+	if decision.Resolution != indexstore.AuthorizationUnresolved {
+		_ = i.closeGap(ctx, eventGapID(record.EventID, "authorization"))
+	}
+	return IngestResult{
+		Status: status, EventID: record.EventID, RawDigest: record.RawDigest,
+		Task: key, Disposition: disposition, Reason: reason,
+	}, nil
+}
+
+// RetryAuthorization retries a quarantined, already verified event by stored ID.
+func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (IngestResult, error) {
+	var record indexstore.ValidEventRecord
+	var evidence []indexstore.AuthorizationEvidence
+	var found bool
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		var err error
+		record, found, err = tx.ValidEvent(ctx, eventID)
+		if err != nil || !found {
+			return err
+		}
+		evidence, err = tx.AuthorizationEvidence(ctx, eventID)
+		return err
+	}); err != nil {
+		return IngestResult{}, err
+	}
+	if !found {
+		return IngestResult{}, fmt.Errorf("verified event %s not found", eventID)
+	}
+	for _, candidate := range evidence {
+		if candidate.Effective {
+			return IngestResult{Status: IngestDuplicate, EventID: eventID, RawDigest: record.RawDigest}, nil
+		}
+	}
+	var event gonostr.Event
+	if err := json.Unmarshal(record.Raw, &event); err != nil {
+		return IngestResult{}, fmt.Errorf("%w: decode verified event %s: %v", indexstore.ErrCorruptCanonicalJSON, eventID, err)
+	}
+	decoded, err := protocol.DecodeEvent(&event)
+	if err != nil {
+		return IngestResult{}, fmt.Errorf("%w: revalidate stored event %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+	}
+	source := SourceEnvelope{Event: &event, Raw: record.Raw, Encoding: record.Encoding, ReceivedAt: record.FirstSeenAt}
+	attempt := uint64(len(evidence) + 1)
+	switch body := decoded.(type) {
+	case *protocol.Operation:
+		return i.processOperation(ctx, source, record, *body, attempt)
+	case *protocol.TaskCheckpointV3:
+		return i.processCheckpoint(ctx, source, record, *body, attempt)
+	default:
+		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)
+	}
+}
+
+func allowMutationDecision() materializer.AuthorizationDecision {
+	return materializer.AuthorizationDecision{
+		Outcome:      materializer.AuthorizationAllow,
+		Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation},
+	}
+}

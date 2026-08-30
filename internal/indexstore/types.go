@@ -62,6 +62,7 @@ const (
 	ReasonAuthorizationDenied     ReasonCode = "authorization_denied"
 	ReasonMissingParent           ReasonCode = "missing_parent"
 	ReasonMaterializerRejected    ReasonCode = "materializer_rejected"
+	ReasonProjectionUnavailable   ReasonCode = "projection_unavailable"
 	ReasonInferiorCheckpointSeed  ReasonCode = "inferior_checkpoint_seed"
 	ReasonMissingSeedProvenance   ReasonCode = "missing_seed_provenance"
 	ReasonPageLimit               ReasonCode = "page_limit"
