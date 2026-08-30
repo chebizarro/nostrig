@@ -45,6 +45,15 @@ func RestoreTask(config Config, checkpointEvent *gonostr.Event, basis *ReplayBas
 	if err := restoreExactBasis(m, *basis); err != nil {
 		return nil, err
 	}
+	checkpointCount := int32(0)
+	if checkpoint.Task.CommentCount != nil {
+		checkpointCount = *checkpoint.Task.CommentCount
+	}
+	derivedCount := liveCommentCount(m.comments)
+	if checkpointCount < derivedCount {
+		return nil, materializerError(CodeInvalidValue, "replay basis derives more live comments than its paired checkpoint")
+	}
+	m.legacyCommentBaseline = checkpointCount - derivedCount
 	rebuilt, err := m.Snapshot()
 	if err != nil {
 		return nil, err
@@ -63,6 +72,9 @@ func restoreCheckpointOnly(m *TaskMaterializer, checkpoint *protocol.TaskCheckpo
 		return nil, materializerError(CodeInvalidValue, err.Error())
 	}
 	m.baseTask = &base
+	if checkpoint.Task.CommentCount != nil {
+		m.legacyCommentBaseline = *checkpoint.Task.CommentCount
+	}
 	m.baseConflicts = cloneProtocolConflicts(checkpoint.Conflicts)
 	m.frontier = append([]string(nil), checkpoint.Frontier...)
 	m.seedAnchors = make(map[string]struct{}, len(checkpoint.Frontier))
@@ -133,7 +145,7 @@ func restoreExactBasis(m *TaskMaterializer, basis ReplayBasis) error {
 			return compareVersion(versionRef(ready[i].Context), versionRef(ready[j].Context)) < 0
 		})
 		for _, record := range ready {
-			if rejection := m.applyPrepared(record.Context, record.Fingerprint); rejection != nil {
+			if rejection := m.applyPrepared(record.Context, record.Fingerprint, AuthorizationDecision{}, true); rejection != nil {
 				return materializerError(rejection.Code, fmt.Sprintf("restore operation %s: %s", record.Context.EventID, rejection.Message))
 			}
 			delete(remaining, record.Context.EventID)

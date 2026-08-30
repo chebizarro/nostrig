@@ -9,10 +9,12 @@ import (
 )
 
 type operationNode struct {
-	context     OperationContext
-	fingerprint string
-	parents     []string
-	ancestors   map[string]struct{}
+	context       OperationContext
+	fingerprint   string
+	parents       []string
+	ancestors     map[string]struct{}
+	authority     AuthorizationDecision
+	trustedReplay bool
 }
 
 type pendingRecord struct {
@@ -27,7 +29,7 @@ type rejectedRecord struct {
 	rejection   Rejection
 }
 
-func (m *TaskMaterializer) newNode(context OperationContext, fingerprint string) *operationNode {
+func (m *TaskMaterializer) newNode(context OperationContext, fingerprint string, authority AuthorizationDecision, trustedReplay bool) *operationNode {
 	ancestors := make(map[string]struct{})
 	for _, parentID := range context.Operation.Parents {
 		ancestors[parentID] = struct{}{}
@@ -38,10 +40,9 @@ func (m *TaskMaterializer) newNode(context OperationContext, fingerprint string)
 		}
 	}
 	return &operationNode{
-		context:     cloneContext(context),
-		fingerprint: fingerprint,
-		parents:     append([]string(nil), context.Operation.Parents...),
-		ancestors:   ancestors,
+		context: cloneContext(context), fingerprint: fingerprint,
+		parents: append([]string(nil), context.Operation.Parents...), ancestors: ancestors,
+		authority: cloneAuthorization(authority), trustedReplay: trustedReplay,
 	}
 }
 
@@ -81,6 +82,17 @@ func (m *TaskMaterializer) validateSeedProvenance(operation protocol.Operation) 
 			if m.nodes[dot] == nil {
 				rejection := reject(CodeMissingSeedProvenance, true, "set add dot %s predates the checkpoint replay basis", dot)
 				return &rejection
+			}
+		}
+	}
+	if operation.Op == protocol.OpCommentAppend {
+		payload, _, err := protocol.CanonicalCommentAppendPayload(&operation)
+		if err == nil {
+			for _, commentID := range []string{payload.CommentID, payload.ParentID} {
+				if commentID != "" && m.comments[commentID] == nil {
+					rejection := reject(CodeMissingSeedProvenance, true, "comment create %s predates the checkpoint replay basis", commentID)
+					return &rejection
+				}
 			}
 		}
 	}

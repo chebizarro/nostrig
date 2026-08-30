@@ -107,6 +107,7 @@ const (
 	CapabilityReview              AuthorityCapability = "review"
 	CapabilityGate                AuthorityCapability = "gate"
 	CapabilityPurge               AuthorityCapability = "purge"
+	CapabilityCommentModeration   AuthorityCapability = "comment-moderation"
 )
 
 // AuthorizationDecision is resolved outside the materializer. Capabilities

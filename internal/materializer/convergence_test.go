@@ -18,6 +18,8 @@ type convergenceView struct {
 	snapshot  []byte
 	conflicts []byte
 	streams   []byte
+	comments  []byte
+	histories []byte
 	pending   []byte
 	frontier  []string
 	state     StateInfo
@@ -26,6 +28,11 @@ type convergenceView struct {
 type convergenceStream struct {
 	Kind    StreamKind    `json:"kind"`
 	Entries []AppendEntry `json:"entries,omitempty"`
+}
+
+type convergenceCommentHistory struct {
+	CommentID string            `json:"comment_id"`
+	Revisions []CommentRevision `json:"revisions"`
 }
 
 var convergenceStreams = []StreamKind{
@@ -83,10 +90,11 @@ func replayView(t *testing.T, events []*gonostr.Event, duplicateEvery int) conve
 	for _, stream := range convergenceStreams {
 		streamView = append(streamView, convergenceStream{Kind: stream, Entries: m.AppendEntries(stream)})
 	}
+	comments, histories := convergenceComments(t, m)
 	return convergenceView{
 		snapshot: mustMarshal(t, snapshot), conflicts: mustMarshal(t, m.Conflicts()),
-		streams: mustMarshal(t, streamView), pending: mustMarshal(t, m.Pending()),
-		frontier: m.Frontier(), state: m.StateInfo(),
+		streams: mustMarshal(t, streamView), comments: comments, histories: histories,
+		pending: mustMarshal(t, m.Pending()), frontier: m.Frontier(), state: m.StateInfo(),
 	}
 }
 
@@ -102,12 +110,13 @@ func mustMarshal(t *testing.T, value any) []byte {
 func requireEquivalentView(t *testing.T, want, got convergenceView, context string) {
 	t.Helper()
 	if !bytes.Equal(want.snapshot, got.snapshot) || !bytes.Equal(want.conflicts, got.conflicts) ||
-		!bytes.Equal(want.streams, got.streams) || !bytes.Equal(want.pending, got.pending) ||
+		!bytes.Equal(want.streams, got.streams) || !bytes.Equal(want.comments, got.comments) ||
+		!bytes.Equal(want.histories, got.histories) || !bytes.Equal(want.pending, got.pending) ||
 		!reflect.DeepEqual(want.frontier, got.frontier) || want.state != got.state {
-		t.Fatalf("materialization diverged (%s)\nsnapshot=%s\nwant=%s\nconflicts=%s\nwant=%s\nstreams=%s\nwant=%s\npending=%s\nwant=%s\nfrontier=%v want=%v\nstate=%#v want=%#v",
+		t.Fatalf("materialization diverged (%s)\nsnapshot=%s\nwant=%s\nconflicts=%s\nwant=%s\nstreams=%s\nwant=%s\ncomments=%s\nwant=%s\nhistories=%s\nwant=%s\npending=%s\nwant=%s\nfrontier=%v want=%v\nstate=%#v want=%#v",
 			context, got.snapshot, want.snapshot, got.conflicts, want.conflicts,
-			got.streams, want.streams, got.pending, want.pending,
-			got.frontier, want.frontier, got.state, want.state)
+			got.streams, want.streams, got.comments, want.comments, got.histories, want.histories,
+			got.pending, want.pending, got.frontier, want.frontier, got.state, want.state)
 	}
 }
 
@@ -119,7 +128,7 @@ func TestExhaustiveSmallDAGPermutationConvergence(t *testing.T) {
 		left := scalarSetEvent(t, "x-title-left", 30, "title", `"left"`, lifecycle.ID.Hex())
 		right := scalarSetEvent(t, "x-title-right", 30, "title", `"right"`, lifecycle.ID.Hex())
 		comment := payloadEvent(t, "x-comment", 31, protocol.DomainComment, protocol.OpCommentAppend,
-			CommentAppendPayload{Body: "append"}, lifecycle.ID.Hex())
+			protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "append"}, lifecycle.ID.Hex())
 		recoverUntil := int64(32)
 		softDelete := payloadEvent(t, "x-delete", 25, protocol.DomainTask, protocol.OpDeleteSoft,
 			DeleteSoftPayload{Reason: "retention", RecoverUntil: &recoverUntil}, lifecycle.ID.Hex())
@@ -153,7 +162,7 @@ func TestExhaustiveSmallDAGPermutationConvergence(t *testing.T) {
 		}, lifecycle.ID.Hex())
 		remove := dependencyRemoveEvent(t, "d-remove", 40, "edge", add.ID.Hex())
 		comment := payloadEvent(t, "d-comment", 30, protocol.DomainComment, protocol.OpCommentAppend,
-			CommentAppendPayload{Body: "parallel append"}, lifecycle.ID.Hex())
+			protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "parallel append"}, lifecycle.ID.Hex())
 		assertEveryPermutationConverges(t, []*gonostr.Event{title, lifecycle, add, remove, comment})
 	})
 }
@@ -216,7 +225,7 @@ func randomizedDAG(t *testing.T, rng *rand.Rand, count int) []*gonostr.Event {
 			events = append(events, dependencyAddEvent(t, name, createdAt, edge, parents...))
 		case 3:
 			events = append(events, payloadEvent(t, name, createdAt, protocol.DomainComment, protocol.OpCommentAppend,
-				CommentAppendPayload{Body: fmt.Sprintf("comment-%d", i)}, parents...))
+				protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: fmt.Sprintf("comment-%d", i)}, parents...))
 		}
 	}
 	return events
@@ -246,7 +255,7 @@ func TestPartitionMergeConvergence(t *testing.T) {
 		ID: "partition-edge", Source: testCoordinate(t).TaskID, Target: "task-b", Type: "blocks",
 	}, lifecycle.ID.Hex())
 	comment := payloadEvent(t, "p-comment", 40, protocol.DomainComment, protocol.OpCommentAppend,
-		CommentAppendPayload{Body: "partition-b"}, edge.ID.Hex())
+		protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "partition-b"}, edge.ID.Hex())
 	join := dependencyRemoveEvent(t, "p-join", 50, "partition-edge", label.ID.Hex(), comment.ID.Hex())
 
 	partitionA := []*gonostr.Event{description, label}
@@ -329,11 +338,22 @@ func viewOfMaterializer(t *testing.T, m *TaskMaterializer) convergenceView {
 	for _, stream := range convergenceStreams {
 		streams = append(streams, convergenceStream{Kind: stream, Entries: m.AppendEntries(stream)})
 	}
+	comments, histories := convergenceComments(t, m)
 	return convergenceView{
 		snapshot: mustMarshal(t, snapshot), conflicts: mustMarshal(t, m.Conflicts()),
-		streams: mustMarshal(t, streams), pending: mustMarshal(t, m.Pending()),
-		frontier: m.Frontier(), state: m.StateInfo(),
+		streams: mustMarshal(t, streams), comments: comments, histories: histories,
+		pending: mustMarshal(t, m.Pending()), frontier: m.Frontier(), state: m.StateInfo(),
 	}
+}
+
+func convergenceComments(t *testing.T, m *TaskMaterializer) ([]byte, []byte) {
+	t.Helper()
+	comments := m.Comments()
+	histories := make([]convergenceCommentHistory, 0, len(comments))
+	for _, comment := range comments {
+		histories = append(histories, convergenceCommentHistory{CommentID: comment.ID, Revisions: m.CommentHistory(comment.ID)})
+	}
+	return mustMarshal(t, comments), mustMarshal(t, histories)
 }
 
 func TestCheckpointBootstrapPropertyAgainstFullHistory(t *testing.T) {
@@ -376,7 +396,7 @@ func randomizedLaterOperations(t *testing.T, rng *rand.Rand, frontier []string, 
 		ID: "after-edge", Source: testCoordinate(t).TaskID, Target: fmt.Sprintf("task-%d", rng.Intn(10)), Type: "blocks",
 	}, first.ID.Hex())
 	fourth := payloadEvent(t, fmt.Sprintf("b-%d-comment", trial), 102, protocol.DomainComment, protocol.OpCommentAppend,
-		CommentAppendPayload{Body: "after"}, second.ID.Hex(), third.ID.Hex())
+		protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "after"}, second.ID.Hex(), third.ID.Hex())
 	fifth := scalarSetEvent(t, fmt.Sprintf("b-%d-owner", trial), 103, "owner", `"worker"`, fourth.ID.Hex())
 	return []*gonostr.Event{first, second, third, fourth, fifth}
 }

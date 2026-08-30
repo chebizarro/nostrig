@@ -1,0 +1,15 @@
+{
+  "id": "0000000000000000000000000000000000000000000000000000000000000000",
+  "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "created_at": 1,
+  "kind": 1900,
+  "tags": [
+    ["s", "manifest.operation.v1"],
+    ["t", "manifest:comment"],
+    ["o", "comment/append"],
+    ["a", "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig"],
+    ["a", "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:current"]
+  ],
+  "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"comment\",\"op\":\"comment/append\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig\",\"task_id\":\"nostrig-b93\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:current\",\"policy_event_id\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"value\":{\"action\":\"create\",\"mode\":\"comment\",\"body\":\"typed comment\"}}",
+  "sig": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

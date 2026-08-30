@@ -172,6 +172,34 @@ The operation family is the component before `/`. Unknown domains, operations, o
 
 Comment, memory, health, and checkpoint operations are append-oriented. A correction is another immutable operation; it does not mutate the earlier event.
 
+### 4.3 Typed comment append values
+
+`comment/append` uses one closed typed value for creates and immutable corrections. The create operation's outer event ID is the stable comment or note ID; edit and delete outer event IDs are revision IDs. Actor identity and operation time come exclusively from the outer signer and outer `created_at`. Payload assertions never confer authority.
+
+| Value field | Type | Requirement |
+|---|---|---|
+| `action` | `create\|edit\|delete` | REQUIRED |
+| `mode` | `comment\|note` | REQUIRED |
+| `comment_id` | lowercase event ID | required only for edit/delete; identifies the create event |
+| `parent_id` | lowercase event ID | optional only for comment create; identifies a parent comment create |
+| `body` | string | required and non-whitespace for create/edit; forbidden for delete; preserved byte-for-byte |
+| `format` | `plain\|markdown` | optional for create/edit and defaults to `plain`; forbidden for delete |
+| `evidence` | task-artifact array | optional for create/edit, maximum 32 valid artifact references; forbidden for delete |
+| `asserted_author` | string | optional only for imported creates |
+| `asserted_created_at` | positive Unix seconds | optional only for imported creates |
+
+The allowed shapes are fail-closed:
+
+- `create,comment` forbids `comment_id` and may name one `parent_id`;
+- `create,note` forbids both `comment_id` and `parent_id`;
+- `edit,comment` requires `comment_id` and forbids `parent_id`;
+- `delete,comment` requires `comment_id` and forbids body, format, evidence, parent, and asserted identity fields; and
+- edit or delete with `mode=note` is invalid. Notes are immutable create-only progress records.
+
+Every `comment_id` or `parent_id` MUST also occur directly in the operation's sorted `parents`. Missing targets therefore use the ordinary pending-parent quarantine and cannot partially mutate comment state. Stateful materialization additionally requires the target or parent to be a create event for a comment in the same task. Imported asserted identity requires envelope `import` metadata with a non-empty `source_id`; the full `batch_id`, `source`, `source_id`, migration signer, and outer time remain provenance. Duplicate `(source, source_id)` identities within one task fail closed.
+
+A comment edit or delete is authorized only for the original create signer or for an authorization decision carrying the fixed `comment-moderation` capability. Moderation is retained on the immutable revision audit record. Policy/runtime role mapping for that capability is outside this signature-agnostic structural layer.
+
 Notifications use no dedicated kind. A private notification is an inner kind-1900 `t=manifest:notification`, `o=notification/deliver` event wrapped using existing NIP-59 kind `1059` delivery.
 
 ## 5. Collaboration entities: kind 30910
@@ -275,7 +303,7 @@ A durable operation causally descends from every event ID in its `parents` array
 
 An operation with any missing parent is quarantined as `pending-parent` and MUST NOT partially mutate state. When all parents arrive, it is validated and applied exactly once. A permanently missing parent leaves explicit incomplete state rather than causing an arbitrary winner.
 
-Authorized checkpoints allow bootstrap without retaining all historical operations locally. An indexer rebuilds from an authorized checkpoint plus causally later operations. It MUST preserve whether its view is `complete`, `stale`, `pending_parents`, or `bounded_incomplete`.
+Authorized checkpoints allow bootstrap without retaining all historical operations locally. An indexer rebuilds from an authorized checkpoint plus causally later operations. It MUST preserve whether its view is `complete`, `stale`, `pending_parents`, or `bounded_incomplete`. An exact replay basis reconstructs comment current state and full revision history. Checkpoint-only restoration preserves the aggregate `comment_count` but exposes no fabricated comment records or history and remains `bounded_incomplete`. Exact restoration treats any checkpoint count beyond replay-derived live V3 comments as a residual legacy baseline; a replay-derived count greater than the checkpoint count is corrupt.
 
 ### 8.2 Merge rules
 
@@ -283,7 +311,7 @@ Authorized checkpoints allow bootstrap without retaining all historical operatio
 2. **Scalars use causal last-writer semantics.** A causal descendant wins over its ancestor. Concurrent writes use the greater `(created_at, event_id)` tuple; event ID is compared lexicographically. The loser is retained in a conflict/audit record. Policy timestamp-skew checks remain mandatory for security-sensitive operations.
 3. **Sets use observed-remove semantics.** Each add event ID is a unique dot. A remove eliminates only the add dots named in `observed_adds`; unseen concurrent adds survive.
 4. **Dependencies are stable edge records.** Add creates the complete edge; remove addresses `edge_id`, never just the target.
-5. **Append streams remain append-oriented.** Comments, notes, health updates, and checkpoint append operations are ordered by causality and the deterministic concurrent tuple without destructive replacement.
+5. **Append streams remain append-oriented.** Comments, notes, health updates, and checkpoint append operations are ordered by causality and the deterministic concurrent tuple without destructive replacement. Comment history retains every accepted create/edit/delete revision. The current comment body is the causally maximal create/edit, with concurrent maxima resolved by the greater `(created_at, event_id)` tuple. Any accepted delete makes the current record monotonically soft-deleted; a causal edit after a delete is invalid, while a concurrent edit remains audit-visible and cannot restore the body. `comment_count` is the number of live `mode=comment` creates only; notes and deleted comments do not count.
 6. **Critical state is coordination-controlled.** Claim grants, display-number allocation, destructive purge markers, membership changes, and protected workflow transitions require the policy-declared coordination authority or threshold. Review and quality operations require policy-declared roles.
 
 ### 8.3 Claim semantics

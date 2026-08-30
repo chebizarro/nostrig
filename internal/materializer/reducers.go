@@ -14,6 +14,7 @@ type reducerState struct {
 	sets         map[string]*orSet
 	dependencies map[string]*dependencyRegister
 	streams      appendStreams
+	comments     map[string]*commentState
 }
 
 func (m *TaskMaterializer) reduceOperation(node *operationNode, state *reducerState) *Rejection {
@@ -360,16 +361,6 @@ func (m *TaskMaterializer) reduceDelete(node *operationNode, state *reducerState
 		applyRegisterEffects(state.registers, node, purgeEffects(node))
 	}
 	addStreamEntry(state.streams, StreamDelete, node, canonical)
-	return nil
-}
-
-func reduceComment(node *operationNode, state *reducerState) *Rejection {
-	var payload CommentAppendPayload
-	canonical, err := canonicalPayload(node.context.Operation.Value, &payload)
-	if err != nil || strings.TrimSpace(payload.Body) == "" {
-		return rejectionForPayload(node, err, "comment requires body")
-	}
-	addStreamEntry(state.streams, StreamComment, node, canonical)
 	return nil
 }
 

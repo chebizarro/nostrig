@@ -23,9 +23,9 @@ func payloadEvent(t *testing.T, name string, createdAt int64, domain protocol.Op
 
 func TestAppendStreamUsesCausalTopologicalOrderAndConcurrentTuple(t *testing.T) {
 	m := newTestMaterializer(t)
-	lateRoot := payloadEvent(t, "comment-late-root", 100, protocol.DomainComment, protocol.OpCommentAppend, CommentAppendPayload{Body: "late root"})
-	earlyRoot := payloadEvent(t, "comment-early-root", 20, protocol.DomainComment, protocol.OpCommentAppend, CommentAppendPayload{Body: "early root"})
-	descendant := payloadEvent(t, "comment-descendant", 1, protocol.DomainComment, protocol.OpCommentAppend, CommentAppendPayload{Body: "descendant"}, lateRoot.ID.Hex())
+	lateRoot := payloadEvent(t, "comment-late-root", 100, protocol.DomainComment, protocol.OpCommentAppend, protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "late root"})
+	earlyRoot := payloadEvent(t, "comment-early-root", 20, protocol.DomainComment, protocol.OpCommentAppend, protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "early root"})
+	descendant := payloadEvent(t, "comment-descendant", 1, protocol.DomainComment, protocol.OpCommentAppend, protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "descendant"}, lateRoot.ID.Hex())
 	for _, event := range []*gonostr.Event{descendant, lateRoot, earlyRoot} {
 		result := m.Apply(event, allowMutation())
 		if result.Status != StatusApplied && result.Status != StatusPendingParent {
@@ -65,13 +65,13 @@ func TestCheckpointAndNoteStreamsProjectWithoutLosingAudit(t *testing.T) {
 
 func TestAppendEntriesAreDefensiveCopies(t *testing.T) {
 	m := newTestMaterializer(t)
-	event := payloadEvent(t, "copy-comment", 1, protocol.DomainComment, protocol.OpCommentAppend, CommentAppendPayload{Body: "body"})
+	event := payloadEvent(t, "copy-comment", 1, protocol.DomainComment, protocol.OpCommentAppend, protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "body"})
 	m.Apply(event, allowMutation())
 	entries := m.AppendEntries(StreamComment)
 	entries[0].Value[0] = 'x'
 	entries[0].Parents = append(entries[0].Parents, "mutated")
 	fresh := m.AppendEntries(StreamComment)
-	if string(fresh[0].Value) != `{"body":"body"}` || len(fresh[0].Parents) != 0 {
+	if string(fresh[0].Value) != `{"action":"create","mode":"comment","body":"body","format":"plain"}` || len(fresh[0].Parents) != 0 {
 		t.Fatalf("stream aliases internal state: %#v", fresh)
 	}
 }
@@ -91,7 +91,7 @@ func TestAppendPayloadUnknownFieldsFailClosedAtomically(t *testing.T) {
 		Domain: protocol.DomainComment, Op: protocol.OpCommentAppend,
 		Value: json.RawMessage(`{"body":"x","future":true}`),
 	})
-	requireCode(t, m.Apply(event, allowMutation()), CodeInvalidValue)
+	requireCode(t, m.Apply(event, allowMutation()), CodeInvalidEvent)
 	if len(m.AppendEntries(StreamComment)) != 0 || m.StateInfo().AppliedCount != 0 {
 		t.Fatal("malformed append partially mutated state")
 	}

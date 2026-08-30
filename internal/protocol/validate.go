@@ -352,6 +352,12 @@ func validateOperationShape(body *Operation) error {
 		if body.EdgeID == "" {
 			return invalid("dependency/remove requires edge_id")
 		}
+	case OpCommentAppend:
+		_, canonical, err := CanonicalCommentAppendPayload(body)
+		if err != nil {
+			return invalid("comment/append value: %v", err)
+		}
+		body.Value = canonical
 	default:
 		if !hasValue {
 			return invalid("operation %q requires value", body.Op)

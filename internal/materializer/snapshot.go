@@ -73,6 +73,9 @@ func (m *TaskMaterializer) materializedTask() (protocol.TaskStateV3, error) {
 	if err := projectStreams(&task, m.streams, m.nodes); err != nil {
 		return protocol.TaskStateV3{}, err
 	}
+	if err := projectCommentCount(&task, m.comments, m.legacyCommentBaseline); err != nil {
+		return protocol.TaskStateV3{}, err
+	}
 	return canonicalTaskState(task)
 }
 

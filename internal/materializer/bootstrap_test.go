@@ -20,7 +20,7 @@ func publishableHistory(t *testing.T) (*TaskMaterializer, *gonostr.Event, *gonos
 		LifecycleTransitionPayload{Status: "open", StatusCategory: protocol.StatusUnstarted}, title.ID.Hex())
 	label := setAddEvent(t, "basis-label", 30, "labels", "bug", `"bug"`, lifecycle.ID.Hex())
 	comment := payloadEvent(t, "basis-comment", 40, protocol.DomainComment, protocol.OpCommentAppend,
-		CommentAppendPayload{Body: "hello"}, lifecycle.ID.Hex())
+		protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "hello"}, lifecycle.ID.Hex())
 	for _, event := range []*gonostr.Event{title, lifecycle, label, comment} {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}

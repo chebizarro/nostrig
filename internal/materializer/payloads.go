@@ -20,14 +20,6 @@ type CheckpointAppendPayload struct {
 	Evidence []protocol.TaskArtifact `json:"evidence,omitempty"`
 }
 
-// CommentAppendPayload appends a comment. Actor and timestamp come from the
-// outer signed event.
-type CommentAppendPayload struct {
-	Body     string `json:"body"`
-	ParentID string `json:"parent_id,omitempty"`
-	Format   string `json:"format,omitempty"`
-}
-
 // LifecycleAction identifies one closed lifecycle transition variant.
 type LifecycleAction string
 

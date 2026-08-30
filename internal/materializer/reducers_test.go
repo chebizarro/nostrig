@@ -167,7 +167,7 @@ func TestMixedWorkItem2ReducersConvergeAcrossEveryPermutation(t *testing.T) {
 	right := setAddEvent(t, "mixed-right", 20, "labels", "color", `"blue"`)
 	removeLeft := setRemoveEvent(t, "mixed-remove", 30, "labels", "color", []string{left.ID.Hex()}, []string{left.ID.Hex()})
 	edge := dependencyAddEvent(t, "mixed-edge", 15, protocol.DependencyEdge{ID: "edge", Source: "task-1", Target: "task-2", Type: "blocks"})
-	comment := payloadEvent(t, "mixed-comment", 25, protocol.DomainComment, protocol.OpCommentAppend, CommentAppendPayload{Body: "comment"})
+	comment := payloadEvent(t, "mixed-comment", 25, protocol.DomainComment, protocol.OpCommentAppend, protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "comment"})
 	events := []*gonostr.Event{left, right, removeLeft, edge, comment}
 
 	var baselineSnapshot, baselineConflicts, baselineComments []byte

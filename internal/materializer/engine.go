@@ -23,6 +23,11 @@ type TaskMaterializer struct {
 	sets         map[string]*orSet
 	dependencies map[string]*dependencyRegister
 	streams      appendStreams
+	comments     map[string]*commentState
+
+	// legacyCommentBaseline is the checkpoint count not represented by replayed
+	// V3 comment creates. Checkpoint-only restores retain the whole count here.
+	legacyCommentBaseline int32
 
 	// checkpoint-only restore state. Exact replay bases reconstruct reducer
 	// provenance and leave baseTask nil.
@@ -53,6 +58,7 @@ func NewTask(coordinate TaskCoordinate, config Config) (*TaskMaterializer, error
 		sets:         make(map[string]*orSet),
 		dependencies: make(map[string]*dependencyRegister),
 		streams:      make(appendStreams),
+		comments:     make(map[string]*commentState),
 	}, nil
 }
 
@@ -145,7 +151,7 @@ func (m *TaskMaterializer) Apply(event *gonostr.Event, authority AuthorizationDe
 		}
 	}
 
-	if rejection := m.applyPrepared(context, fingerprint); rejection != nil {
+	if rejection := m.applyPrepared(context, fingerprint, authority, false); rejection != nil {
 		return m.rejectTerminal(context, fingerprint, *rejection)
 	}
 	cascade := m.releasePending()
@@ -155,8 +161,8 @@ func (m *TaskMaterializer) Apply(event *gonostr.Event, authority AuthorizationDe
 	}
 }
 
-func (m *TaskMaterializer) applyPrepared(context OperationContext, fingerprint string) *Rejection {
-	node := m.newNode(context, fingerprint)
+func (m *TaskMaterializer) applyPrepared(context OperationContext, fingerprint string, authority AuthorizationDecision, trustedReplay bool) *Rejection {
+	node := m.newNode(context, fingerprint, authority, trustedReplay)
 	if rejection := m.validateSeedCoverage(node); rejection != nil {
 		return rejection
 	}
@@ -165,6 +171,7 @@ func (m *TaskMaterializer) applyPrepared(context OperationContext, fingerprint s
 		sets:         cloneORSets(m.sets),
 		dependencies: cloneDependencies(m.dependencies),
 		streams:      cloneStreams(m.streams),
+		comments:     cloneComments(m.comments),
 	}
 	if rejection := m.reduceOperation(node, &state); rejection != nil {
 		return rejection
@@ -174,6 +181,7 @@ func (m *TaskMaterializer) applyPrepared(context OperationContext, fingerprint s
 	m.sets = state.sets
 	m.dependencies = state.dependencies
 	m.streams = state.streams
+	m.comments = state.comments
 	m.nodes[context.EventID] = node
 	m.updateFrontier(node)
 	return nil
@@ -228,7 +236,7 @@ func (m *TaskMaterializer) releasePending() []CascadeResult {
 				continue
 			}
 			delete(m.pending, pending.context.EventID)
-			if rejection := m.applyPrepared(pending.context, pending.fingerprint); rejection != nil {
+			if rejection := m.applyPrepared(pending.context, pending.fingerprint, pending.authority, false); rejection != nil {
 				m.rejected[pending.context.EventID] = rejectedRecord{fingerprint: pending.fingerprint, rejection: *rejection}
 				cascade = append(cascade, CascadeResult{Status: StatusRejected, EventID: pending.context.EventID, Rejection: cloneRejection(rejection)})
 			} else {
@@ -387,7 +395,7 @@ func validateAuthorization(operation *protocol.Operation, decision Authorization
 func validCapability(capability AuthorityCapability) bool {
 	switch capability {
 	case CapabilityMutation, CapabilityCoordination, CapabilityProtectedTransition,
-		CapabilityReview, CapabilityGate, CapabilityPurge:
+		CapabilityReview, CapabilityGate, CapabilityPurge, CapabilityCommentModeration:
 		return true
 	default:
 		return false
