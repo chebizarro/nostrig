@@ -1236,7 +1236,7 @@ func addMutationFlags(cmd *cobra.Command, opts *mutationOptions) {
 	cmd.Flags().StringSliceVar(&opts.relays, "relay", nil, "Relay WebSocket URL (repeatable; defaults to NOSTR_RELAY(S))")
 	cmd.Flags().DurationVar(&opts.timeout, "response-timeout", opts.timeout, "Bound for publish and the correlated response")
 	cmd.Flags().BoolVar(&opts.noWait, "no-wait", false, "Return after relay acceptance instead of waiting for the correlated authoritative response")
-	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Print the unsigned command plan without signing or publishing")
+	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Print the command plan without publishing; memory operations are signed locally")
 }
 
 func requireTaskRevision(cmd *cobra.Command, taskID, baseEventID string) error {

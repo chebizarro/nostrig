@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -43,14 +45,46 @@ type MemoryLookup struct {
 	IncludeDeleted bool                 `json:"include_deleted,omitempty"`
 }
 
+// PrimeRequest selects and packs authorized memories. Exactly one budget must
+// be positive. At is captured by the caller when a larger request needs one
+// stable evaluation instant; a zero value uses QueryService.Now.
 type PrimeRequest struct {
-	Query indexstore.MemoryQuery `json:"query"`
-	Limit int                    `json:"limit,omitempty"`
+	Repository string                 `json:"repository"`
+	Query      string                 `json:"query,omitempty"`
+	Scopes     []protocol.MemoryScope `json:"scopes,omitempty"`
+	ScopeRef   string                 `json:"scope_ref,omitempty"`
+	Owner      string                 `json:"owner,omitempty"`
+	Tags       []string               `json:"tags,omitempty"`
+	MaxBytes   int                    `json:"max_bytes,omitempty"`
+	MaxTokens  int                    `json:"max_tokens,omitempty"`
+	At         time.Time              `json:"at,omitempty"`
 }
 
-type PrimeResult struct{ MemoryQueryResult }
+type PrimeEntry struct {
+	MemoryID string `json:"memory_id"`
+	Key      string `json:"key"`
+	Title    string `json:"title,omitempty"`
+	Body     string `json:"body,omitempty"`
+	Bytes    int    `json:"bytes"`
+	Tokens   int    `json:"tokens"`
+}
+
+type PrimeResult struct {
+	Repository     string       `json:"repository"`
+	GenerationID   string       `json:"generation_id"`
+	EvaluationTime time.Time    `json:"evaluation_time"`
+	BudgetKind     string       `json:"budget_kind"`
+	Budget         int          `json:"budget"`
+	Used           int          `json:"used"`
+	Entries        []PrimeEntry `json:"entries"`
+	Text           string       `json:"text"`
+}
 
 func (s *QueryService) List(ctx context.Context, principal ReadPrincipal, query indexstore.MemoryQuery) (MemoryQueryResult, error) {
+	return s.listAt(ctx, principal, query, s.now(), false)
+}
+
+func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, query indexstore.MemoryQuery, at time.Time, strict bool) (MemoryQueryResult, error) {
 	if s == nil || s.Store == nil {
 		return MemoryQueryResult{}, fmt.Errorf("memory query store is unavailable")
 	}
@@ -68,17 +102,34 @@ func (s *QueryService) List(ctx context.Context, principal ReadPrincipal, query 
 		if err != nil {
 			return err
 		}
-		now := s.now().Unix()
+		now := at.UTC().Unix()
 		for _, record := range records {
-			if !memoryReadableAt(record, query.IncludeDeleted, now) {
+			if record.Snapshot.Deleted && !query.IncludeDeleted {
+				continue
+			}
+			if record.Snapshot.ExpiresAt != nil && *record.Snapshot.ExpiresAt <= now {
 				continue
 			}
 			allowed, err := s.Access.CanReadMemory(ctx, principal, record)
 			if err != nil {
 				return err
 			}
-			if allowed {
+			if !allowed {
+				continue
+			}
+			if !record.Snapshot.Sensitivity.SupportedPlaintext() {
+				if strict {
+					return fmt.Errorf("memory %s has unsupported sensitivity %q", record.Key.MemoryID, record.Snapshot.Sensitivity)
+				}
+				continue
+			}
+			switch record.Completeness {
+			case indexstore.CompletenessComplete, indexstore.CompletenessPendingParents, indexstore.CompletenessBoundedIncomplete:
 				result.Memories = append(result.Memories, record)
+			default:
+				if strict {
+					return fmt.Errorf("memory %s has incomplete state %q", record.Key.MemoryID, record.Completeness)
+				}
 			}
 		}
 		return nil
@@ -99,29 +150,174 @@ func (s *QueryService) Recall(ctx context.Context, principal ReadPrincipal, look
 	return result, nil
 }
 
+// NormalizeQueryTokens returns sorted, unique lowercase maximal Unicode
+// non-whitespace spans. It is exported so rank vectors can be tested without a
+// store backend.
+func NormalizeQueryTokens(query string) []string {
+	fields := strings.FieldsFunc(strings.ToLower(strings.TrimSpace(query)), unicode.IsSpace)
+	if len(fields) == 0 {
+		return nil
+	}
+	sort.Strings(fields)
+	out := fields[:0]
+	for _, field := range fields {
+		if field == "" || len(out) > 0 && out[len(out)-1] == field {
+			continue
+		}
+		out = append(out, field)
+	}
+	return append([]string(nil), out...)
+}
+
+type PrimeRank struct {
+	Exact        bool
+	KeyMatches   int
+	TitleMatches int
+	TagMatches   int
+	BodyMatches  int
+	UpdatedAt    int64
+	Key          string
+	MemoryID     string
+}
+
+// RankMemory calculates the frozen lexical prime rank tuple.
+func RankMemory(record indexstore.MemoryRecord, query string) PrimeRank {
+	normalized := strings.ToLower(strings.TrimSpace(query))
+	tokens := NormalizeQueryTokens(query)
+	contains := func(text string) int {
+		text = strings.ToLower(text)
+		count := 0
+		for _, token := range tokens {
+			if strings.Contains(text, token) {
+				count++
+			}
+		}
+		return count
+	}
+	tagText := strings.Join(record.Snapshot.Tags, " ")
+	return PrimeRank{
+		Exact:      normalized != "" && (normalized == strings.ToLower(record.Snapshot.Key) || normalized == strings.ToLower(record.Key.MemoryID)),
+		KeyMatches: contains(record.Snapshot.Key), TitleMatches: contains(record.Snapshot.Title),
+		TagMatches: contains(tagText), BodyMatches: contains(record.Snapshot.Body),
+		UpdatedAt: record.Snapshot.UpdatedAt, Key: record.Snapshot.Key, MemoryID: record.Key.MemoryID,
+	}
+}
+
+func (rank PrimeRank) matched() bool {
+	return rank.Exact || rank.KeyMatches+rank.TitleMatches+rank.TagMatches+rank.BodyMatches > 0
+}
+
+func betterPrimeRank(left, right PrimeRank) bool {
+	if left.Exact != right.Exact {
+		return left.Exact
+	}
+	if left.KeyMatches != right.KeyMatches {
+		return left.KeyMatches > right.KeyMatches
+	}
+	if left.TitleMatches != right.TitleMatches {
+		return left.TitleMatches > right.TitleMatches
+	}
+	if left.TagMatches != right.TagMatches {
+		return left.TagMatches > right.TagMatches
+	}
+	if left.BodyMatches != right.BodyMatches {
+		return left.BodyMatches > right.BodyMatches
+	}
+	if left.UpdatedAt != right.UpdatedAt {
+		return left.UpdatedAt > right.UpdatedAt
+	}
+	if left.Key != right.Key {
+		return left.Key < right.Key
+	}
+	return left.MemoryID < right.MemoryID
+}
+
+// RenderPrimeEntry returns the atomic text representation and both frozen budget
+// units. Tokens are maximal non-whitespace UTF-8 text spans.
+func RenderPrimeEntry(record indexstore.MemoryRecord) (PrimeEntry, string) {
+	text := record.Snapshot.Key
+	if record.Snapshot.Title != "" {
+		text += "\t" + record.Snapshot.Title
+	}
+	text += "\n" + record.Snapshot.Body + "\n"
+	return PrimeEntry{MemoryID: record.Key.MemoryID, Key: record.Snapshot.Key, Title: record.Snapshot.Title,
+		Body: record.Snapshot.Body, Bytes: len([]byte(text)), Tokens: len(strings.Fields(text))}, text
+}
+
 func (s *QueryService) Prime(ctx context.Context, principal ReadPrincipal, request PrimeRequest) (PrimeResult, error) {
-	result, err := s.List(ctx, principal, request.Query)
+	if (request.MaxBytes > 0) == (request.MaxTokens > 0) {
+		return PrimeResult{}, fmt.Errorf("exactly one of max_bytes or max_tokens is required")
+	}
+	at := request.At.UTC()
+	if at.IsZero() {
+		at = s.now()
+	}
+	at = at.Truncate(time.Second)
+	query := indexstore.MemoryQuery{Repository: request.Repository, Scopes: append([]protocol.MemoryScope(nil), request.Scopes...),
+		ScopeRef: request.ScopeRef, Owner: strings.ToLower(strings.TrimSpace(request.Owner)), Tags: append([]string(nil), request.Tags...)}
+	result, err := s.listAt(ctx, principal, query, at, true)
 	if err != nil {
 		return PrimeResult{}, err
 	}
-	// Backend-independent deterministic ranking: newest state first, then identity.
-	sort.SliceStable(result.Memories, func(i, j int) bool {
-		if result.Memories[i].Snapshot.UpdatedAt != result.Memories[j].Snapshot.UpdatedAt {
-			return result.Memories[i].Snapshot.UpdatedAt > result.Memories[j].Snapshot.UpdatedAt
-		}
-		return result.Memories[i].Key.MemoryID < result.Memories[j].Key.MemoryID
-	})
-	if request.Limit > 0 && len(result.Memories) > request.Limit {
-		result.Memories = result.Memories[:request.Limit]
+	return PackPrime(result.Memories, request, result.GenerationID, at)
+}
+
+// PackPrime deterministically ranks and atomically packs an already authorized
+// candidate set. Its result is independent of input row order.
+func PackPrime(records []indexstore.MemoryRecord, request PrimeRequest, generationID string, at time.Time) (PrimeResult, error) {
+	if (request.MaxBytes > 0) == (request.MaxTokens > 0) {
+		return PrimeResult{}, fmt.Errorf("exactly one of max_bytes or max_tokens is required")
 	}
-	return PrimeResult{MemoryQueryResult: result}, nil
+	for _, record := range records {
+		if !record.Snapshot.Sensitivity.SupportedPlaintext() {
+			return PrimeResult{}, fmt.Errorf("memory %s has unsupported sensitivity %q", record.Key.MemoryID, record.Snapshot.Sensitivity)
+		}
+		if record.Completeness != indexstore.CompletenessComplete || record.MissingSeedProvenance {
+			return PrimeResult{}, fmt.Errorf("memory %s is incomplete", record.Key.MemoryID)
+		}
+	}
+	type candidate struct {
+		record indexstore.MemoryRecord
+		rank   PrimeRank
+	}
+	candidates := make([]candidate, 0, len(records))
+	for _, record := range records {
+		rank := RankMemory(record, request.Query)
+		if strings.TrimSpace(request.Query) != "" && !rank.matched() {
+			continue
+		}
+		candidates = append(candidates, candidate{record: record, rank: rank})
+	}
+	sort.Slice(candidates, func(i, j int) bool { return betterPrimeRank(candidates[i].rank, candidates[j].rank) })
+	prime := PrimeResult{Repository: request.Repository, GenerationID: generationID, EvaluationTime: at.UTC().Truncate(time.Second), Entries: []PrimeEntry{}}
+	if request.MaxBytes > 0 {
+		prime.BudgetKind, prime.Budget = "bytes", request.MaxBytes
+	} else {
+		prime.BudgetKind, prime.Budget = "tokens", request.MaxTokens
+	}
+	var text strings.Builder
+	for _, candidate := range candidates {
+		entry, rendered := RenderPrimeEntry(candidate.record)
+		cost := entry.Bytes
+		if prime.BudgetKind == "tokens" {
+			cost = entry.Tokens
+		}
+		if prime.Used+cost > prime.Budget {
+			continue
+		}
+		prime.Entries = append(prime.Entries, entry)
+		prime.Used += cost
+		text.WriteString(rendered)
+	}
+	prime.Text = text.String()
+	return prime, nil
 }
 
 func (s *QueryService) now() time.Time {
-	if s.Now != nil {
-		return s.Now().UTC()
+	if s != nil && s.Now != nil {
+		return s.Now().UTC().Truncate(time.Second)
 	}
-	return time.Now().UTC()
+	return time.Now().UTC().Truncate(time.Second)
 }
 
 func memoryReadableAt(record indexstore.MemoryRecord, includeDeleted bool, now int64) bool {

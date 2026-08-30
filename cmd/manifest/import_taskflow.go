@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	beadscompat "github.com/chebizarro/nostrig/internal/beads"
+	"github.com/chebizarro/nostrig/internal/envutil"
 	taskflowimport "github.com/chebizarro/nostrig/internal/taskflow"
 	"github.com/spf13/cobra"
 )
@@ -16,7 +19,81 @@ func newImportCmd() *cobra.Command {
 		Use:   "import",
 		Short: "Run one-time imports into the canonical Nostrig ledger",
 	}
-	cmd.AddCommand(newTaskFlowImportCmd())
+	cmd.PersistentFlags().Bool("json", false, "Emit stable machine-readable JSON output")
+	cmd.AddCommand(newTaskFlowImportCmd(), newMemoryJSONLImportCmd())
+	return cmd
+}
+
+func newMemoryJSONLImportCmd() *cobra.Command {
+	var source, batchID, repoAddr, policy, policyEventID, owner string
+	opts := defaultMutationOptions()
+	repoAddr = strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+	cmd := &cobra.Command{
+		Use: "memories", Short: "Import frozen Beads memory records through durable ContextVM mutations",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(batchID) == "" || strings.TrimSpace(repoAddr) == "" || strings.TrimSpace(policy) == "" || strings.TrimSpace(policyEventID) == "" {
+				return exitError(exitUsage, fmt.Errorf("--batch-id, --repo-addr, --policy, and --policy-event-id are required"))
+			}
+			path := strings.TrimSpace(source)
+			if info, err := os.Stat(path); err == nil && info.IsDir() {
+				path = filepath.Join(path, ".beads", "issues.jsonl")
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			importOwner := strings.ToLower(strings.TrimSpace(owner))
+			if importOwner == "" {
+				parts := strings.SplitN(repoAddr, ":", 3)
+				if len(parts) != 3 {
+					return exitError(exitUsage, fmt.Errorf("--owner is required when repository author cannot be derived"))
+				}
+				importOwner = strings.ToLower(parts[1])
+			}
+			scanner := bufio.NewScanner(file)
+			line := 0
+			for scanner.Scan() {
+				line++
+				raw := append(json.RawMessage(nil), scanner.Bytes()...)
+				if len(strings.TrimSpace(string(raw))) == 0 {
+					continue
+				}
+				var discriminator struct {
+					RecordType string `json:"_type"`
+				}
+				if err := json.Unmarshal(raw, &discriminator); err != nil {
+					return fmt.Errorf("decode %s line %d: %w", path, line, err)
+				}
+				if discriminator.RecordType != "memory" {
+					continue
+				}
+				document, err := beadscompat.ParseMemoryDocument(raw)
+				if err != nil {
+					return fmt.Errorf("decode %s line %d: %w", path, line, err)
+				}
+				context := beadscompat.MemoryImportContext{Repository: repoAddr, Owner: importOwner, Policy: policy, PolicyEventID: policyEventID, BatchID: batchID}
+				payload, err := beadscompat.MemoryImportIntent(document, context)
+				if err != nil {
+					return fmt.Errorf("prepare %s line %d: %w", path, line, err)
+				}
+				metadata, _ := context.ImportMetadata(document.Key)
+				remember := memoryRememberOptions{key: payload.Key, scope: string(payload.Scope), owner: payload.Owner,
+					sensitivity: string(payload.Sensitivity), repoAddr: repoAddr, policy: policy, policyEventID: policyEventID, mutation: opts}
+				if err := runMemoryRemember(cmd, remember, document.Value, metadata); err != nil {
+					return fmt.Errorf("import memory %s: %w", document.Key, err)
+				}
+			}
+			return scanner.Err()
+		},
+	}
+	cmd.Flags().StringVar(&source, "source", ".", "Beads directory or issues.jsonl path")
+	cmd.Flags().StringVar(&batchID, "batch-id", "", "Stable import batch identifier")
+	cmd.Flags().StringVar(&repoAddr, "repo-addr", repoAddr, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().StringVar(&policy, "policy", "", "Current repository policy coordinate")
+	cmd.Flags().StringVar(&policyEventID, "policy-event-id", "", "Current signed policy event ID")
+	cmd.Flags().StringVar(&owner, "owner", "", "Repository memory owner; defaults to repository coordinate author")
+	addMutationFlags(cmd, &opts)
 	return cmd
 }
 

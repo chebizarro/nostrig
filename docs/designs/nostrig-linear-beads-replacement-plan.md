@@ -476,7 +476,9 @@ A memory owns:
 - Expiration and sensitivity.
 - Embedding/version metadata as a derived index property, not canonical truth.
 
-`prime` returns deterministic, policy-filtered memories within a token/byte budget. Private memories use the same encrypted-team model as private tasks. Phase 1 identity, typed operation/snapshot, deterministic reduction, plaintext-sensitivity, and snapshot-provenance rules are frozen in [`memory-runtime-contract.md`](memory-runtime-contract.md); encrypted/private support remains deferred to Phase 2.
+`prime` returns deterministic, policy-filtered memories under exactly one explicit byte or non-whitespace-token budget. Ranking and atomic packing are independent of SQLite row order; no memory is truncated. Native reads use the active generation and fail closed on unsupported sensitivity, while list alone can explicitly qualify incomplete state.
+
+Beads interchange keeps the exact `_type:"memory", key, value` record. Rich fields are intentionally lossy; title/body flattening, scope-key collision suffixes, deletion/expiry omission, deterministic import provenance, and the signed journaled import path are frozen in [`memory-runtime-contract.md`](memory-runtime-contract.md). Phase 1 supports only plaintext `public` and `internal`; encrypted/private memory remains deferred to Phase 2.
 
 ### Formulas and molecules
 
@@ -809,7 +811,7 @@ threshold/elected coordination, and cross-host exclusion remain later work.
 | Comments and notes | L | Threaded comments, append-only notes, edit/delete audit, JSONL projection | Comment operations |
 | History/query/diff | L | Search, count, issue timeline, field diff, actor audit | Indexer |
 | Duplicate detection | L | Exact and optional semantic duplicate detection | Search; embeddings optional |
-| Memory | L | Remember/recall/forget/prime, scope and private memory | Policy/encryption |
+| Memory | L | Remember/recall/forget/prime, scoped plaintext memory, Beads interchange | Policy/indexer; private encryption deferred |
 | Formulas/molecules/wisps | XL | Declarative formulas, runs, gates, cook/pour/bond/distill | Dependency/gate engine |
 | Hierarchy/swarm | L | Hierarchical display IDs, rollups, close eligibility, swarm runs | Dependency, molecules |
 | Hygiene | L | Stale/orphan/lint/doctor/stats/preflight/GC reports | Indexer/history |

@@ -282,7 +282,7 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "memory/prime", CLIOperation: "memory-prime", Handler: handleMemoryQuery,
 		Resource: ResourceMemory, Revision: RevisionNone,
-		Parameters: ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "scope_ref", "owner", "tags", "search", "max_bytes", "max_tokens"}}, AllowedRoles: memoryReadRoles(),
+		Parameters: ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "scope_ref", "owner", "tags", "query", "max_bytes", "max_tokens"}}, AllowedRoles: memoryReadRoles(),
 	},
 }
 

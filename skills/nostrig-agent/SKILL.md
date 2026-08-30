@@ -171,6 +171,31 @@ manifest task update --json --task-id "$TASK_ID" \
 The handoff must be sufficient for another agent to resume without relying on
 the prior session transcript.
 
+## Policy-scoped memory
+
+Use native memory commands for durable context rather than task notes when the content is not part of one task's audit trail:
+
+```bash
+manifest memory remember --json --key build/cache \
+  --scope repository --title "Build cache policy" \
+  --tag build --tag cache --repo-addr "$MANIFEST_REPO_ADDR" \
+  --policy "$MEMORY_POLICY" --policy-event-id "$MEMORY_POLICY_EVENT_ID" \
+  "Cache artifacts by toolchain and lockfile digest"
+manifest memory list --json --scope repository --tag build --search cache
+manifest memory recall --json build/cache --scope repository \
+  --scope-ref "$MANIFEST_REPO_ADDR"
+manifest memory prime --max-tokens 400 --scope repository --query "build cache"
+manifest memory forget --json build/cache --scope repository \
+  --scope-ref "$MANIFEST_REPO_ADDR" --repo-addr "$MANIFEST_REPO_ADDR" \
+  --policy "$MEMORY_POLICY" --policy-event-id "$MEMORY_POLICY_EVENT_ID"
+```
+
+An explicit `--key` updates one stable memory identity; omitting it creates a deterministic content-derived key. Key recall/forget can conflict across scopes, so provide `--scope` and `--scope-ref` rather than guessing. Tags on list/prime use AND semantics. Prime requires exactly one `--max-bytes` or `--max-tokens` budget and never returns partial entries.
+
+Personal and agent memories are readable/writable only by their owner. Repository scope requires current policy authorization and appropriate local roles; team scope requires an explicit team-policy decision. Phase 1 supports plaintext `public` and `internal` only. Never submit private, secret, credential, token, key, or encrypted-required material: encrypted memory and private team memory are Phase 2 work.
+
+Beads memory export/import is intentionally lossy and retains only key/value. Use it for compatibility, not backup of scope, owner, title structure, tags, source references, expiry, sensitivity, or causal history.
+
 ## NIP-29 discussion rule
 
 Use NIP-29 rooms for coordination, questions, and concise notifications. Every
@@ -180,8 +205,7 @@ never assigns, claims, blocks, accepts, or closes work by itself.
 
 ## Safety and failure behavior
 
-- Use `--dry-run --json` to inspect an unsigned command without signing,
-  publishing, or waiting for a response.
+- Use `--dry-run --json` to inspect a command without publishing or waiting for a response. Task dry-runs remain unsigned; memory dry-runs require the configured signer and sign the embedded operation locally so owner, memory ID, and operation ID are final.
 - Do not use `--no-wait` when a subsequent action depends on authoritative state.
 - Exit `3` means revision/claim conflict: reload and retry from current state.
 - Exit `4` means not found; exit `5` timeout; exit `6` remote rejection; exit `7`

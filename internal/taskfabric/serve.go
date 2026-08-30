@@ -609,6 +609,7 @@ func (h *Handler) dispatchMemoryQuery(ctx context.Context, descriptor MethodDesc
 		query.Scopes = []protocol.MemoryScope{scope}
 	}
 	var result memorysvc.MemoryQueryResult
+	var primeResult *memorysvc.PrimeResult
 	switch descriptor.Name {
 	case "memory/list":
 		var err error
@@ -646,15 +647,26 @@ func (h *Handler) dispatchMemoryQuery(ctx context.Context, descriptor MethodDesc
 		if bytesPresent == tokensPresent {
 			return nil, fmt.Errorf("exactly one of max_bytes or max_tokens is required")
 		}
-		prime, err := service.Prime(ctx, principal, memorysvc.PrimeRequest{Query: query})
+		prime, err := service.Prime(ctx, principal, memorysvc.PrimeRequest{
+			Repository: query.Repository, Query: stringParam(params, "query"), Scopes: query.Scopes,
+			ScopeRef: query.ScopeRef, Owner: query.Owner, Tags: query.Tags,
+			MaxBytes: maxBytes, MaxTokens: maxTokens, At: now,
+		})
 		if err != nil {
 			return nil, err
 		}
-		result = prime.MemoryQueryResult
-		_ = maxBytes
-		_ = maxTokens
+		primeResult = &prime
+		result = memorysvc.MemoryQueryResult{Repository: prime.Repository, GenerationID: prime.GenerationID}
 	default:
 		return nil, fmt.Errorf("unsupported memory query %q", descriptor.Name)
+	}
+	if primeResult != nil {
+		return map[string]any{
+			"schema": "nostrig.memory-prime.v1", "repository": primeResult.Repository, "generation_id": primeResult.GenerationID,
+			"evaluated_at": primeResult.EvaluationTime, "completeness": indexstore.CompletenessComplete,
+			"missing_seed_provenance": false, "budget_kind": primeResult.BudgetKind, "budget": primeResult.Budget,
+			"used": primeResult.Used, "entries": primeResult.Entries, "text": primeResult.Text,
+		}, nil
 	}
 	completeness, missing := memoryResultQualification(result)
 	return map[string]any{

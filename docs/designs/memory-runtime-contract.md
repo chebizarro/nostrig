@@ -1,6 +1,6 @@
 # Manifest Memory Runtime Contract
 
-Status: Phase 1 Item 1 protocol and reducer contract. Storage, indexing, publication/RPC, CLI, and Beads interchange are specified by later items and are not implemented by this document.
+Status: Phase 1 memory workstream contract (Items 1–4 implemented). This document covers protocol, reduction, indexed reads/rebuild, crash-safe publication, native CLI, deterministic prime, and Beads JSONL interchange.
 
 ## 1. Canonical truth and repository anchor
 
@@ -119,6 +119,28 @@ The later policy layer must fail closed with this matrix:
 
 No body content should enter authorization audit logs.
 
-## 7. Deferred work
+## 7. Query, CLI, and deterministic prime
 
-Phase 2 owns encryption/team keys, private/secret memory, and delegated signing. Later work owns embeddings and semantic retrieval, the `cmd/bd` shim, automatic OpenClaw injection, storage/indexer integration, durable operation-to-snapshot publication, native CLI, and Beads JSONL interchange. Embedding/version metadata is derived index state and is never canonical memory truth.
+`manifest memory remember|list|recall|forget|prime` is the native Phase 1 surface. Remember obtains the signer before identity construction, signs the kind-1900 operation locally, and uses that same identity for the NIP-59 ContextVM command. Supplying `--key` keeps the stable semantic identity while replacing full memory content; omitting it derives a content key. Forget first recalls the current authorized identity and frontier, then appends a causal tombstone. It never guesses after a missing, ambiguous, or incomplete lookup.
+
+List/search and recall read only the active repository generation and apply authorization before returning records. Tags have AND semantics. Exact memory IDs are unambiguous; a key visible in multiple semantic scopes is a conflict until `--scope` and, when applicable, `--scope-ref` disambiguate it. Incomplete results require explicit `--allow-incomplete` for list only. Unsupported sensitivities never appear.
+
+Prime captures one UTC whole-second evaluation time. After scope, owner, tag, authorization, deletion, expiration, sensitivity, and completeness filtering, it ranks by exact key/ID match; distinct normalized query-token matches in key, title, tags, and body; updated time descending; key ascending; and memory ID ascending. Exactly one positive byte or token budget is required. Tokens are maximal non-whitespace UTF-8 spans. Each entry is `key`, optional tab/title, newline, body, and trailing newline. Entries are atomic: an oversized entry is skipped so later smaller entries can fit; no content is truncated. Identical state, principal, time, query, and budget produce byte-identical output independent of SQLite row order.
+
+## 8. Beads JSONL interchange
+
+The frozen compatibility record remains exactly:
+
+```json
+{"_type":"memory","key":"...","value":"..."}
+```
+
+Export writes existing issue records in their existing order followed by memory records sorted by final key and memory ID, using an atomic temporary-file rename. Deleted and expired records are omitted; incomplete or unsupported-sensitivity records fail the export. Value is body when title is empty, otherwise `title + "\n\n" + body`.
+
+A unique canonical key exports unchanged. When the same key exists across semantic scopes, every colliding record exports as `<key>~<first-16-hex-of-memory-id>`; a suffix collision fails closed. Import preserves canonical key and value bytes, defaults to repository scope, repository owner, empty title, body=value, and plaintext `internal`, and records deterministic provenance `{source:"beads.v1.0.3", batch_id:<supplied>, source_id:<key>}`. Imports traverse the same signed ContextVM journal/outbox path as native remember and never write SQLite projections directly.
+
+The frozen shape is deliberately lossy: scope, owner, title structure, tags, source references, expiry, sensitivity, causal history, and tombstone provenance cannot round-trip through Beads. No protobuf changes are made.
+
+## 9. Deferred work
+
+Phase 2 owns encryption/team keys, private/secret memory, and delegated signing. Later work owns embeddings and semantic retrieval, the `cmd/bd` shim, and automatic OpenClaw injection. Embedding/version metadata is derived index state and is never canonical memory truth.
