@@ -38,6 +38,7 @@ func TestV3ProjectionCoversRepresentableFieldsAndBuildsV2Event(t *testing.T) {
 			{EdgeID: "local", Source: "task-1", Target: "task-2", Type: "blocks", CreatedAt: &stamp, CreatedBy: "creator"},
 			{EdgeID: "unsupported", Source: "task-1", Target: "task-3", Type: "requires-capability"},
 			{EdgeID: "external", Source: "task-1", Target: "task:" + strings.Repeat("b", 64) + ":remote", Type: "blocks"},
+			{EdgeID: "capability", Source: "task-1", Target: "external:project:capability", Type: "blocks"},
 		},
 		Checkpoints:       []protocol.TaskCheckpointRecord{{ID: "cp", Actor: "agent", Status: "ok", Summary: "checkpoint", CreatedAt: &stamp}},
 		Patches:           []protocol.TaskArtifact{{Kind: "patch", URL: "https://blob.example/" + hash, SHA256: hash}},
@@ -73,6 +74,35 @@ func TestV3ProjectionCoversRepresentableFieldsAndBuildsV2Event(t *testing.T) {
 	}
 	if _, err := nostr.BuildTaskStateEvent(issue, pubKeyFor("canonical").Hex(), time.Unix(stamp, 0)); err != nil {
 		t.Fatalf("existing kind-30900 builder rejected projection: %v", err)
+	}
+}
+
+func TestV3OnlyDependenciesDoNotChangeV2CompatibilityRevision(t *testing.T) {
+	state := protocol.TaskStateV3{
+		ID: "task-v3-only", Title: "compatibility stable", Status: "open",
+		StatusCategory: protocol.StatusUnstarted, Repository: testCoordinate(t).Repository,
+	}
+	before, err := V2CompatibilityRevision(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Dependencies = []protocol.TaskDependency{
+		{EdgeID: "tracks", Source: state.ID, Target: "task-b", Type: "tracks"},
+		{EdgeID: "external", Source: state.ID, Target: "external:project:capability", Type: "blocks"},
+	}
+	after, err := V2CompatibilityRevision(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != after {
+		t.Fatalf("V3-only dependencies changed V2 revision: %s != %s", before, after)
+	}
+	issue, err := ProjectV3ToV2(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issue.Dependencies) != 0 {
+		t.Fatalf("V3-only dependencies leaked into V2: %#v", issue.Dependencies)
 	}
 }
 

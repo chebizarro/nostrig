@@ -11,6 +11,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -48,21 +49,22 @@ type BundleEvent struct {
 // MutationBundle is an immutable, fully signed task mutation plan. Publication
 // progress is intentionally absent; A2 adds it to the journal/outbox.
 type MutationBundle struct {
-	BundleID               string                    `json:"bundle_id"`
-	Repository             string                    `json:"repository"`
-	TaskID                 string                    `json:"task_id"`
-	Unchanged              bool                      `json:"unchanged,omitempty"`
-	Operations             []PreparedOperation       `json:"operations,omitempty"`
-	CheckpointEvent        *gonostr.Event            `json:"checkpoint_event,omitempty"`
-	CompatibilityEvent     *gonostr.Event            `json:"compatibility_event,omitempty"`
-	AuxiliaryEvents        []BundleEvent             `json:"auxiliary_events,omitempty"`
-	ResultCheckpoint       protocol.TaskCheckpointV3 `json:"result_checkpoint"`
-	ResultReplayBasis      materializer.ReplayBasis  `json:"result_replay_basis"`
-	ResultIssue            *beadspb.Issue            `json:"result_issue,omitempty"`
-	ExpectedFrontier       []string                  `json:"expected_frontier"`
-	ExpectedSnapshotDigest string                    `json:"expected_snapshot_digest"`
-	CompatibilityRevision  string                    `json:"compatibility_revision"`
-	LegacyResult           json.RawMessage           `json:"legacy_result,omitempty"`
+	BundleID               string                     `json:"bundle_id"`
+	Repository             string                     `json:"repository"`
+	TaskID                 string                     `json:"task_id"`
+	Unchanged              bool                       `json:"unchanged,omitempty"`
+	Operations             []PreparedOperation        `json:"operations,omitempty"`
+	CheckpointEvent        *gonostr.Event             `json:"checkpoint_event,omitempty"`
+	CompatibilityEvent     *gonostr.Event             `json:"compatibility_event,omitempty"`
+	AuxiliaryEvents        []BundleEvent              `json:"auxiliary_events,omitempty"`
+	ResultCheckpoint       protocol.TaskCheckpointV3  `json:"result_checkpoint"`
+	ResultReplayBasis      materializer.ReplayBasis   `json:"result_replay_basis"`
+	ResultIssue            *beadspb.Issue             `json:"result_issue,omitempty"`
+	ExpectedFrontier       []string                   `json:"expected_frontier"`
+	ExpectedSnapshotDigest string                     `json:"expected_snapshot_digest"`
+	CompatibilityRevision  string                     `json:"compatibility_revision"`
+	LegacyResult           json.RawMessage            `json:"legacy_result,omitempty"`
+	DependencyValidation   *dependency.ValidatedDelta `json:"dependency_validation,omitempty"`
 }
 
 // TaskMutationPlanRequest supplies all deterministic inputs required to sign and
@@ -127,6 +129,24 @@ func PlanTaskMutation(ctx context.Context, request TaskMutationPlanRequest) (*Mu
 	bundle := &MutationBundle{
 		BundleID:   stableMutationID("bundle", intent.CommandID, intent.Repository, intent.Desired.Id),
 		Repository: intent.Repository, TaskID: intent.Desired.Id,
+	}
+	if intent.DependencyDelta != nil {
+		if !intent.DependencyDelta.Empty() && (strings.TrimSpace(intent.DependencySnapshotToken) == "" || strings.TrimSpace(intent.DependencyPolicyRevision) == "") {
+			return nil, fmt.Errorf("dependency delta requires validated snapshot and policy evidence")
+		}
+		expectedFrontier := ""
+		if request.CurrentCheckpointEvent != nil {
+			checkpoint, validateErr := protocol.ValidateTaskCheckpointEvent(request.CurrentCheckpointEvent)
+			if validateErr != nil {
+				return nil, validateErr
+			}
+			expectedFrontier = checkpoint.FrontierDigest
+		}
+		bundle.DependencyValidation = &dependency.ValidatedDelta{
+			Repository: intent.Repository, SourceTaskID: intent.Desired.Id,
+			ExpectedFrontierDigest: expectedFrontier, Delta: *intent.DependencyDelta,
+			SnapshotToken: intent.DependencySnapshotToken, PolicyRevision: intent.DependencyPolicyRevision,
+		}
 	}
 	if len(operations) == 0 && request.CurrentCheckpointEvent != nil {
 		checkpoint, validateErr := protocol.ValidateTaskCheckpointEvent(request.CurrentCheckpointEvent)

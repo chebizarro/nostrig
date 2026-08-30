@@ -288,6 +288,46 @@ func (j *CommandJournal) Begin(source, command *gonostr.Event, wrapped bool, now
 	return cloneCommandRecord(record), true, nil
 }
 
+// DependencyBundleBarrier is the newest repository dependency bundle whose
+// publication/index visibility must serialize a following dependency mutation.
+type DependencyBundleBarrier struct {
+	EventID string
+	Phase   CommandPhase
+	Bundle  *MutationBundle
+}
+
+// LatestDependencyBundle returns the newest persisted dependency-changing
+// bundle for a repository, excluding the caller's command identity.
+func (j *CommandJournal) LatestDependencyBundle(repository, excludeEventID string) (*DependencyBundleBarrier, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	unlock, err := j.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := j.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	var selected *CommandRecord
+	for _, record := range disk.Commands {
+		if record == nil || record.EventID == excludeEventID || record.MutationBundle == nil ||
+			record.MutationBundle.Repository != repository || record.MutationBundle.DependencyValidation == nil ||
+			record.MutationBundle.DependencyValidation.Delta.Empty() {
+			continue
+		}
+		if selected == nil || record.PreparedAt.After(selected.PreparedAt) ||
+			(record.PreparedAt.Equal(selected.PreparedAt) && record.EventID > selected.EventID) {
+			selected = record
+		}
+	}
+	if selected == nil {
+		return nil, nil
+	}
+	return &DependencyBundleBarrier{EventID: selected.EventID, Phase: selected.Phase, Bundle: cloneMutationBundle(selected.MutationBundle)}, nil
+}
+
 // SaveBundle persists the fully signed immutable plan before any publication.
 // Repeating the exact bundle is idempotent; changing it is a stable conflict.
 func (j *CommandJournal) SaveBundle(eventID string, bundle *MutationBundle, now time.Time) (*CommandRecord, error) {

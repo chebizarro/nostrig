@@ -82,7 +82,7 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceTaskCreate, Revision: RevisionNone,
 		Parameters: ParameterExpectations{
 			Required: []string{"repo_addr", "task_id", "title"},
-			Optional: []string{"description", "status", "priority", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies"},
+			Optional: []string{"description", "status", "priority", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids"},
 		},
 		AllowedRoles: allWriteRoles(),
 	},
@@ -110,11 +110,11 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{
 			Required: []string{"task_id", "base_event_id"},
-			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "epic", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status"},
+			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "epic", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids"},
 		},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
 		FieldAuthorization: []FieldAuthorization{
-			{Role: RoleWorker, RequireAssignee: true, DeniedFields: []string{"assignee", "priority", "title", "epic", "feature_id", "nip34_event_id", "nip34_kind", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "status:closed"}},
+			{Role: RoleWorker, RequireAssignee: true, DeniedFields: []string{"assignee", "priority", "title", "epic", "feature_id", "nip34_event_id", "nip34_kind", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "add_edges", "remove_edge_ids", "status:closed"}},
 			{Role: RoleDispatcher, AllowedFields: []string{"task_id", "repo_addr", "priority"}},
 		},
 	},

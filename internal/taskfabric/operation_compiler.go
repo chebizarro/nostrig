@@ -11,6 +11,7 @@ import (
 	"time"
 
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -27,17 +28,20 @@ type PolicyReference struct {
 // exact frozen-materializer snapshot paired with ReplayBasis; an empty Current
 // is used only for a new task or a deterministic legacy seed.
 type TaskMutationIntent struct {
-	CommandID    string
-	Repository   string
-	Current      protocol.TaskStateV3
-	ReplayBasis  *materializer.ReplayBasis
-	Desired      *beadspb.Issue
-	Policy       PolicyReference
-	At           time.Time
-	Delete       bool
-	DeleteReason string
-	RecoverUntil *int64
-	Import       *protocol.ImportMetadata
+	CommandID                string
+	Repository               string
+	Current                  protocol.TaskStateV3
+	ReplayBasis              *materializer.ReplayBasis
+	Desired                  *beadspb.Issue
+	Policy                   PolicyReference
+	At                       time.Time
+	Delete                   bool
+	DeleteReason             string
+	RecoverUntil             *int64
+	Import                   *protocol.ImportMetadata
+	DependencyDelta          *dependency.EdgeDelta
+	DependencySnapshotToken  string
+	DependencyPolicyRevision string
 }
 
 // CompileTaskMutation translates a V2 mutation result into the closed V3
@@ -194,11 +198,23 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 		}
 	}
 
-	dependencyOps, err := compileDependencies(base, intent.CommandID, intent.Current.Dependencies, intent.Desired.Dependencies)
-	if err != nil {
-		return nil, err
+	delta := intent.DependencyDelta
+	if delta == nil && intent.Current.ID == "" {
+		// New/import seeds deliberately translate their representable V2 input;
+		// ordinary mutations never infer removals from the lossy projection.
+		seed, err := legacyDependencyDelta(intent.CommandID, intent.Desired.Id, nil, intent.Desired.Dependencies)
+		if err != nil {
+			return nil, err
+		}
+		delta = &seed
 	}
-	operations = append(operations, dependencyOps...)
+	if delta != nil {
+		dependencyOps, err := compileDependencyDelta(base, *delta)
+		if err != nil {
+			return nil, err
+		}
+		operations = append(operations, dependencyOps...)
+	}
 
 	checkpointOps, err := compileCheckpoints(base, intent.Current.Checkpoints, intent.Desired.Checkpoints)
 	if err != nil {
@@ -441,30 +457,60 @@ func observedSetAdds(adds []liveSetAdd, field, value string) []liveSetAdd {
 	return out
 }
 
-func compileDependencies(base func(protocol.OperationName) protocol.Operation, commandID string, current []protocol.TaskDependency, desired []*beadspb.Dependency) ([]protocol.Operation, error) {
+func compileDependencyDelta(base func(protocol.OperationName) protocol.Operation, delta dependency.EdgeDelta) ([]protocol.Operation, error) {
+	canonical, err := dependency.NormalizeDelta(dependency.MutationRequest{
+		SourceTaskID: base(protocol.OpDependencyAdd).TaskID, CommandID: "already-assigned", Delta: delta,
+	})
+	if err != nil {
+		return nil, err
+	}
+	operations := make([]protocol.Operation, 0, len(canonical.Removes)+len(canonical.Adds))
+	for _, edgeID := range canonical.Removes {
+		op := base(protocol.OpDependencyRemove)
+		op.EdgeID = edgeID
+		operations = append(operations, op)
+	}
+	for _, edge := range canonical.Adds {
+		op := base(protocol.OpDependencyAdd)
+		copy := edge
+		copy.Metadata = append(json.RawMessage(nil), edge.Metadata...)
+		op.Edge = &copy
+		operations = append(operations, op)
+	}
+	return operations, nil
+}
+
+// legacyDependencyDelta resolves the four-type V2 compatibility mutation
+// against exact live V3 edges. It ignores every V3-only relation/target and
+// rejects ambiguous shorthand removals.
+func legacyDependencyDelta(commandID, taskID string, current []protocol.TaskDependency, desired []*beadspb.Dependency) (dependency.EdgeDelta, error) {
 	type desiredEdge struct {
-		key, source, target, typ string
-		metadata                 json.RawMessage
+		source, target, typ string
+		metadata            json.RawMessage
 	}
 	wanted := map[string]desiredEdge{}
-	for _, dependency := range desired {
-		if dependency == nil {
+	for _, item := range desired {
+		if item == nil || !v2DependencyRelation(item.Type) || !localDependencyTarget(item.DependsOnId) {
 			continue
 		}
-		key := dependency.DependsOnId + "\x00" + dependency.Type
+		key := item.DependsOnId + "\x00" + item.Type
 		metadata := json.RawMessage(nil)
-		if strings.TrimSpace(dependency.Metadata) != "" {
+		if strings.TrimSpace(item.Metadata) != "" {
 			var value map[string]any
-			if err := json.Unmarshal([]byte(dependency.Metadata), &value); err != nil {
-				return nil, fmt.Errorf("dependency %q metadata must be a JSON object: %w", key, err)
+			if err := json.Unmarshal([]byte(item.Metadata), &value); err != nil || value == nil {
+				return dependency.EdgeDelta{}, fmt.Errorf("dependency %q metadata must be a JSON object", key)
 			}
 			metadata, _ = json.Marshal(value)
 		}
-		wanted[key] = desiredEdge{key: key, source: dependency.IssueId, target: dependency.DependsOnId, typ: dependency.Type, metadata: metadata}
+		wanted[key] = desiredEdge{source: item.IssueId, target: item.DependsOnId, typ: item.Type, metadata: metadata}
 	}
-	existing := map[string]protocol.TaskDependency{}
-	for _, dependency := range current {
-		existing[dependency.Target+"\x00"+dependency.Type] = dependency
+	existing := map[string][]protocol.TaskDependency{}
+	for _, item := range current {
+		if !v2DependencyRelation(item.Type) || !localDependencyTarget(item.Target) {
+			continue
+		}
+		key := item.Target + "\x00" + item.Type
+		existing[key] = append(existing[key], item)
 	}
 	keys := make([]string, 0, len(existing)+len(wanted))
 	seen := map[string]struct{}{}
@@ -478,35 +524,59 @@ func compileDependencies(base func(protocol.OperationName) protocol.Operation, c
 		}
 	}
 	sort.Strings(keys)
-	var operations []protocol.Operation
+	delta := dependency.EdgeDelta{}
 	for _, key := range keys {
-		currentEdge, hasCurrent := existing[key]
+		live := existing[key]
 		desiredEdge, hasDesired := wanted[key]
-		currentMetadata := currentEdge.Metadata
-		if len(currentMetadata) != 0 {
-			var value map[string]any
-			if json.Unmarshal(currentMetadata, &value) == nil {
-				currentMetadata, _ = json.Marshal(value)
+		var currentMetadata json.RawMessage
+		allSame := len(live) != 0
+		for index, edge := range live {
+			metadata := edge.Metadata
+			if len(metadata) != 0 {
+				var value map[string]any
+				if json.Unmarshal(metadata, &value) == nil {
+					metadata, _ = json.Marshal(value)
+				}
+			}
+			if index == 0 {
+				currentMetadata = metadata
+			} else if string(currentMetadata) != string(metadata) {
+				allSame = false
 			}
 		}
-		same := hasCurrent && hasDesired && string(currentMetadata) == string(desiredEdge.metadata)
-		if hasCurrent && (!hasDesired || !same) {
-			op := base(protocol.OpDependencyRemove)
-			op.EdgeID = currentEdge.EdgeID
-			operations = append(operations, op)
+		if len(live) > 1 && (!hasDesired || !allSame || string(currentMetadata) != string(desiredEdge.metadata)) {
+			return dependency.EdgeDelta{}, fmt.Errorf("dependency %q resolves to multiple live edges; use remove_edge_ids", key)
 		}
-		if hasDesired && (!hasCurrent || !same) {
+		same := len(live) != 0 && hasDesired && allSame && string(currentMetadata) == string(desiredEdge.metadata)
+		if len(live) == 1 && (!hasDesired || !same) {
+			delta.Removes = append(delta.Removes, live[0].EdgeID)
+		}
+		if hasDesired && !same {
 			source := desiredEdge.source
 			if source == "" {
-				source = base(protocol.OpDependencyAdd).TaskID
+				source = taskID
 			}
-			edgeID := stableMutationID("edge", commandID, key)
-			op := base(protocol.OpDependencyAdd)
-			op.Edge = &protocol.DependencyEdge{ID: edgeID, Source: source, Target: desiredEdge.target, Type: desiredEdge.typ, Metadata: desiredEdge.metadata}
-			operations = append(operations, op)
+			delta.Adds = append(delta.Adds, protocol.DependencyEdge{
+				ID: stableMutationID("edge", commandID, key), Source: source, Target: desiredEdge.target,
+				Type: desiredEdge.typ, Metadata: desiredEdge.metadata,
+			})
 		}
 	}
-	return operations, nil
+	return dependency.NormalizeDelta(dependency.MutationRequest{SourceTaskID: taskID, CommandID: commandID, Delta: delta})
+}
+
+func v2DependencyRelation(value string) bool {
+	switch value {
+	case "blocks", "blocked-by", "parent-child", "discovered-from":
+		return true
+	default:
+		return false
+	}
+}
+
+func localDependencyTarget(value string) bool {
+	target, err := dependency.NormalizeTarget(value)
+	return err == nil && target.Kind == dependency.TargetLocalTask
 }
 
 func compileCheckpoints(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskCheckpointRecord, desired []*beadspb.Checkpoint) ([]protocol.Operation, error) {

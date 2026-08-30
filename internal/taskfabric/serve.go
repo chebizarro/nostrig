@@ -143,6 +143,16 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	if err := h.authorize(ctx, ev, method, p, caller, now); err != nil {
 		return nil, err
 	}
+	if _, addEdges := p["add_edges"]; addEdges {
+		if _, preparing := h.Ledger.(*preparationLedger); !preparing {
+			return nil, fmt.Errorf("add_edges requires dual-write dependency validation")
+		}
+	}
+	if _, removeEdges := p["remove_edge_ids"]; removeEdges {
+		if _, preparing := h.Ledger.(*preparationLedger); !preparing {
+			return nil, fmt.Errorf("remove_edge_ids requires dual-write dependency validation")
+		}
+	}
 	if descriptor.Resource == ResourceTaskCreate || descriptor.Resource == ResourceTask {
 		if err := h.authorizeRepo(ctx, descriptor.Resource, get("task_id"), get("repo_addr")); err != nil {
 			return nil, err

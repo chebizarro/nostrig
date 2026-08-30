@@ -10,6 +10,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -59,12 +60,13 @@ type QueueMutation func(current *QueueRecord) (QueueMutationResult, error)
 // TaskMutationRequest supplies immutable command and policy inputs to task
 // preparation. No publication or local-state mutation occurs during preparation.
 type TaskMutationRequest struct {
-	CommandID    string
-	Repository   string
-	TaskID       string
-	At           time.Time
-	Policy       PolicyReference
-	DeleteReason string
+	CommandID               string
+	Repository              string
+	TaskID                  string
+	At                      time.Time
+	Policy                  PolicyReference
+	DeleteReason            string
+	ExplicitDependencyDelta *dependency.EdgeDelta
 }
 
 // QueueMutationRequest supplies immutable inputs for a recoverable queue plan.
@@ -136,16 +138,19 @@ type Ledger interface {
 
 // ConflictError is serialized as a structured JSON-RPC conflict response.
 type ConflictError struct {
-	Resource        string `json:"resource"`
-	Reason          string `json:"reason"`
-	ExpectedEventID string `json:"expected_event_id,omitempty"`
-	ActualEventID   string `json:"actual_event_id,omitempty"`
-	Assignee        string `json:"assignee,omitempty"`
-	Status          string `json:"status,omitempty"`
-	GrantEventID    string `json:"grant_event_id,omitempty"`
-	Worker          string `json:"worker,omitempty"`
-	LeaseID         string `json:"lease_id,omitempty"`
-	ExpiresAt       string `json:"expires_at,omitempty"`
+	Resource        string   `json:"resource"`
+	Reason          string   `json:"reason"`
+	ExpectedEventID string   `json:"expected_event_id,omitempty"`
+	ActualEventID   string   `json:"actual_event_id,omitempty"`
+	Assignee        string   `json:"assignee,omitempty"`
+	Status          string   `json:"status,omitempty"`
+	GrantEventID    string   `json:"grant_event_id,omitempty"`
+	Worker          string   `json:"worker,omitempty"`
+	LeaseID         string   `json:"lease_id,omitempty"`
+	ExpiresAt       string   `json:"expires_at,omitempty"`
+	EdgeID          string   `json:"edge_id,omitempty"`
+	Relation        string   `json:"relation,omitempty"`
+	Path            []string `json:"path,omitempty"`
 }
 
 func (e *ConflictError) Error() string {

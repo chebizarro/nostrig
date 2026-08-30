@@ -11,6 +11,8 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
+	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
@@ -62,6 +64,52 @@ func TestMutationMethodRegistryClassifiesEveryExistingMutation(t *testing.T) {
 		if !ok || descriptor.Mutation != MutationNone {
 			t.Fatalf("read method %s routed as mutation %q", method, descriptor.Mutation)
 		}
+	}
+}
+
+func TestCommandJournalDependencyBarrierAndIndexObservation(t *testing.T) {
+	bundle, _, _ := testPlannedMutationBundle(t)
+	bundle.DependencyValidation = &dependency.ValidatedDelta{
+		Repository: bundle.Repository, SourceTaskID: bundle.TaskID,
+		Delta: dependency.EdgeDelta{Removes: []string{"edge-old"}}, SnapshotToken: "snapshot", PolicyRevision: "policy",
+	}
+	journal, err := OpenCommandJournal(filepath.Join(t.TempDir(), "commands.json"), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	command := testMutationCommand(t, now)
+	record, _, err := journal.Begin(command, command, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := journal.SaveBundle(record.EventID, bundle, now); err != nil {
+		t.Fatal(err)
+	}
+	barrier, err := journal.LatestDependencyBundle(bundle.Repository, "different-command")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if barrier == nil || barrier.Phase != CommandBundlePrepared || barrier.Bundle.DependencyValidation == nil {
+		t.Fatalf("dependency barrier was not recovered: %#v", barrier)
+	}
+	snapshot := dependency.GraphSnapshot{Tasks: []dependency.GraphTask{{
+		TaskID: bundle.TaskID, FrontierDigest: bundle.ResultCheckpoint.FrontierDigest, Completeness: indexstore.CompletenessComplete,
+	}}}
+	if !dependencyBundleIndexed(snapshot, barrier.Bundle) {
+		t.Fatal("matching active task frontier did not satisfy barrier")
+	}
+	snapshot.Tasks[0].FrontierDigest = "stale"
+	if dependencyBundleIndexed(snapshot, barrier.Bundle) {
+		t.Fatal("stale active task frontier satisfied barrier")
+	}
+}
+
+func TestDependencyConflictMapping(t *testing.T) {
+	err := dependencyConflict(&dependency.CycleError{EdgeID: "edge", Relation: dependency.RelationBlocks, Path: []string{"a", "b", "a"}})
+	conflict, ok := err.(*ConflictError)
+	if !ok || conflict.Reason != "dependency_cycle" || conflict.EdgeID != "edge" || !reflect.DeepEqual(conflict.Path, []string{"a", "b", "a"}) {
+		t.Fatalf("cycle conflict mapping=%#v", err)
 	}
 }
 

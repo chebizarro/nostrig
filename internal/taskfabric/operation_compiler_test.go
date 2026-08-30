@@ -10,6 +10,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -61,25 +62,89 @@ func TestCompileTaskMutationUsesObservedDotsAndStableEdgeIDs(t *testing.T) {
 	intent := compilerIntent(issue)
 	intent.Current = protocol.TaskStateV3{ID: issue.Id, Repository: intent.Repository, Title: issue.Title, Status: "open", StatusCategory: protocol.StatusUnstarted, Labels: []string{"bug"}}
 	intent.ReplayBasis = basis
+	edgeID := stableMutationID("edge", intent.CommandID, "task-b\x00blocks")
+	intent.DependencyDelta = &dependency.EdgeDelta{Adds: []protocol.DependencyEdge{{ID: edgeID, Source: issue.Id, Target: "task-b", Type: "blocks"}}}
 	operations, err := CompileTaskMutation(intent)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var remove *protocol.Operation
-	var edgeID string
+	var compiledEdgeID string
 	for i := range operations {
 		if operations[i].Op == protocol.OpSetRemove {
 			remove = &operations[i]
 		}
 		if operations[i].Op == protocol.OpDependencyAdd {
-			edgeID = operations[i].Edge.ID
+			compiledEdgeID = operations[i].Edge.ID
 		}
 	}
 	if remove == nil || remove.ElementID != "label-bug" || !reflect.DeepEqual(remove.ObservedAdds, []string{dot}) {
 		t.Fatalf("remove did not preserve observed dots: %#v", remove)
 	}
-	if edgeID == "" || edgeID != stableMutationID("edge", intent.CommandID, "task-b\x00blocks") {
-		t.Fatalf("dependency edge ID is not stable: %q", edgeID)
+	if compiledEdgeID == "" || compiledEdgeID != edgeID {
+		t.Fatalf("dependency edge ID is not stable: %q", compiledEdgeID)
+	}
+}
+
+func TestCompileTaskMutationUsesOnlyExplicitDependencyDelta(t *testing.T) {
+	issue := compilerTestIssue()
+	intent := compilerIntent(issue)
+	intent.Current = protocol.TaskStateV3{
+		ID: issue.Id, Repository: intent.Repository, Title: issue.Title,
+		Status: "open", StatusCategory: protocol.StatusUnstarted,
+		Dependencies: []protocol.TaskDependency{{EdgeID: "v3-only", Source: issue.Id, Target: "task-z", Type: "tracks"}},
+	}
+	operations, err := CompileTaskMutation(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, operation := range operations {
+		if operation.Op == protocol.OpDependencyRemove || operation.Op == protocol.OpDependencyAdd {
+			t.Fatalf("unrelated V2 update inferred dependency operation: %#v", operation)
+		}
+	}
+
+	metadata := json.RawMessage(`{"gate":"proof"}`)
+	intent.DependencyDelta = &dependency.EdgeDelta{
+		Adds:    []protocol.DependencyEdge{{ID: "edge-expanded", Source: issue.Id, Target: "external:project:capability", Type: "tracks", GateMode: "human", Metadata: metadata}},
+		Removes: []string{"v3-only"},
+	}
+	operations, err = CompileTaskMutation(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var add, remove *protocol.Operation
+	for index := range operations {
+		switch operations[index].Op {
+		case protocol.OpDependencyAdd:
+			add = &operations[index]
+		case protocol.OpDependencyRemove:
+			remove = &operations[index]
+		}
+	}
+	if remove == nil || remove.EdgeID != "v3-only" {
+		t.Fatalf("stable remove was not compiled exactly: %#v", remove)
+	}
+	if add == nil || add.Edge == nil || add.Edge.ID != "edge-expanded" || add.Edge.Source != issue.Id ||
+		add.Edge.Target != "external:project:capability" || add.Edge.Type != "tracks" || add.Edge.GateMode != "human" || string(add.Edge.Metadata) != string(metadata) {
+		t.Fatalf("expanded edge data was not preserved: %#v", add)
+	}
+}
+
+func TestProtocolDependencyDeltaIsStrictAndDerivesStableIDs(t *testing.T) {
+	params := map[string]any{
+		"add_edges":       []any{map[string]any{"target": "task-b", "type": "tracks", "gate_mode": "human", "metadata": map[string]any{"z": float64(1), "a": "x"}}},
+		"remove_edge_ids": []any{"old-edge"},
+	}
+	delta, present, err := protocolDependencyDelta(params, "task-a", "command")
+	if err != nil || !present {
+		t.Fatalf("parse delta present=%v err=%v", present, err)
+	}
+	if len(delta.Adds) != 1 || delta.Adds[0].ID == "" || delta.Adds[0].Source != "task-a" || string(delta.Adds[0].Metadata) != `{"a":"x","z":1}` {
+		t.Fatalf("delta was not canonical: %#v", delta)
+	}
+	if _, _, err := protocolDependencyDelta(map[string]any{"add_edges": []any{map[string]any{"target": "b", "type": "tracks", "extra": true}}}, "task-a", "command"); err == nil {
+		t.Fatal("unknown expanded edge field was accepted")
 	}
 }
 
@@ -126,6 +191,46 @@ func TestPlanTaskMutationProducesDeterministicSignedCausalBundle(t *testing.T) {
 	}
 	if first.CompatibilityRevision != first.ResultCheckpoint.CompatibilityRevision || !reflect.DeepEqual(first.ExpectedFrontier, first.ResultCheckpoint.Frontier) {
 		t.Fatalf("bundle revisions/frontier disagree with checkpoint")
+	}
+}
+
+func TestPlanTaskMutationV3OnlyEdgesKeepCompatibilityRevision(t *testing.T) {
+	secret := gonostr.Generate()
+	signer, err := nip34.NewPrivateKeySigner(secret.Hex())
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := materializer.Config{ProtocolVersion: "3", MaterializerVersion: "dependency-test"}
+	base, err := PlanTaskMutation(context.Background(), TaskMutationPlanRequest{
+		Intent: compilerIntent(compilerTestIssue()), Config: config, Signer: signer, Authorization: allowA1Mutation(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := compilerIntent(base.ResultIssue)
+	intent.Import = nil
+	intent.ReplayBasis = &base.ResultReplayBasis
+	intent.DependencyDelta = &dependency.EdgeDelta{Adds: []protocol.DependencyEdge{
+		{ID: "edge-tracks", Source: base.TaskID, Target: "task-b", Type: "tracks"},
+		{ID: "edge-external", Source: base.TaskID, Target: "external:project:capability", Type: "blocks"},
+	}}
+	intent.DependencySnapshotToken = "snapshot"
+	intent.DependencyPolicyRevision = "policy"
+	continued, err := PlanTaskMutation(context.Background(), TaskMutationPlanRequest{
+		Intent: intent, Config: config, Signer: signer, Authorization: allowA1Mutation(),
+		CurrentCheckpointEvent: base.CheckpointEvent, CurrentCheckpointAuthorization: allowA1Mutation(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(continued.Operations) != 2 {
+		t.Fatalf("expanded dependency operations=%d, want 2", len(continued.Operations))
+	}
+	if continued.CompatibilityRevision != base.CompatibilityRevision || len(continued.ResultIssue.Dependencies) != 0 {
+		t.Fatalf("V3-only edges changed compatibility projection: revision %s -> %s dependencies=%#v", base.CompatibilityRevision, continued.CompatibilityRevision, continued.ResultIssue.Dependencies)
+	}
+	if continued.DependencyValidation == nil || continued.DependencyValidation.SnapshotToken != "snapshot" {
+		t.Fatalf("validation evidence was not carried into bundle: %#v", continued.DependencyValidation)
 	}
 }
 

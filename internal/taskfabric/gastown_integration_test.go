@@ -82,6 +82,27 @@ func TestGastownTypedDependencyMutationRoundTripsCanonicalState(t *testing.T) {
 	}
 }
 
+func TestExpandedEdgesNeverDegradeToLegacyV2Write(t *testing.T) {
+	ledger := &memoryLedger{
+		tasks: map[string]*beadspb.Issue{"task-1": {
+			Id: "task-1", Title: "expanded dependency", Status: beadspb.Status_STATUS_OPEN,
+			Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": gastownTestRepo}},
+		}},
+		taskEventIDs: map[string]string{"task-1": testID(12).Hex()}, queues: map[string][]string{},
+	}
+	h := testHandler(ledger)
+	response := gastownCommand(t, h, "task/update", map[string]any{
+		"task_id": "task-1", "base_event_id": ledger.taskRevision("task-1"),
+		"add_edges": []any{map[string]any{"target": "task-b", "type": "tracks"}},
+	}, 1, 13, time.Unix(13, 0))
+	if !strings.Contains(response.Content, "requires dual-write dependency validation") {
+		t.Fatalf("expanded edge did not fail closed: %s", response.Content)
+	}
+	if len(ledger.tasks["task-1"].Dependencies) != 0 {
+		t.Fatalf("expanded edge leaked into V2 state: %#v", ledger.tasks["task-1"].Dependencies)
+	}
+}
+
 func TestGastownContextVMDispatchCompletionAndPerTaskCloseGates(t *testing.T) {
 	ledger := &memoryLedger{
 		tasks: map[string]*beadspb.Issue{"task-1": {

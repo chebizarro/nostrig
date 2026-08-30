@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
@@ -127,7 +129,7 @@ func (l *preparationLedger) MutateTask(ctx context.Context, id string, mutate Ta
 		return nil, err
 	}
 	l.bundle = cloneMutationBundle(bundle)
-	if decision.Unchanged {
+	if decision.Unchanged && (bundle == nil || bundle.DependencyValidation == nil) {
 		return cloneTaskRecord(current), nil
 	}
 	if decision.Delete {
@@ -199,6 +201,19 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, err
 		}
 	}
+	var explicitDependencyDelta *dependency.EdgeDelta
+	if descriptor.Mutation == MutationTask {
+		delta, present, parseErr := protocolDependencyDelta(params, stringParam(params, "task_id"), event.ID.Hex())
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		if present {
+			if h.DualWrite == nil || !h.DualWrite.Enabled {
+				return nil, fmt.Errorf("add_edges and remove_edge_ids require dual-write dependency validation")
+			}
+			explicitDependencyDelta = &delta
+		}
+	}
 	if descriptor.Handler == handleClaim || descriptor.Handler == handleTaskRelease {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
@@ -246,7 +261,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	adapter := &preparationLedger{PreparingLedger: preparer, ctx: ctx}
 	adapter.taskRequest = TaskMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository, TaskID: stringParam(params, "task_id"),
-		At: now.UTC(), Policy: policy, DeleteReason: "task/delete",
+		At: now.UTC(), Policy: policy, DeleteReason: "task/delete", ExplicitDependencyDelta: explicitDependencyDelta,
 	}
 	adapter.queueRequest = QueueMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository, Queue: queueName(stringParam(params, "queue")), At: now.UTC(),
@@ -308,14 +323,15 @@ type OrderedBundlePublisher interface {
 // MutationExecutor drives one journaled mutation through publication,
 // materialization, compatibility projection, and ACK readiness.
 type MutationExecutor struct {
-	Journal       *CommandJournal
-	Publisher     OrderedBundlePublisher
-	State         MaterializerStateRepository
-	Handler       *Handler
-	Config        materializer.Config
-	Authorization materializer.AuthorizationDecision
-	Now           func() time.Time
-	PhaseHook     func(CommandPhase)
+	Journal             *CommandJournal
+	Publisher           OrderedBundlePublisher
+	State               MaterializerStateRepository
+	Handler             *Handler
+	Config              materializer.Config
+	Authorization       materializer.AuthorizationDecision
+	Now                 func() time.Time
+	PhaseHook           func(CommandPhase)
+	DependencyValidator *dependency.Validator
 }
 
 type ReconciliationRequiredError struct{ Reason string }
@@ -324,10 +340,34 @@ func (e *ReconciliationRequiredError) Error() string {
 	return reconciliationRequiredCode + ": " + e.Reason
 }
 
+func dependencyConflict(err error) error {
+	var cycle *dependency.CycleError
+	if errors.As(err, &cycle) {
+		return &ConflictError{Resource: "dependency", Reason: "dependency_cycle", EdgeID: cycle.EdgeID, Relation: string(cycle.Relation), Path: append([]string(nil), cycle.Path...)}
+	}
+	switch {
+	case errors.Is(err, dependency.ErrGraphIncomplete):
+		return &ConflictError{Resource: "dependency", Reason: "dependency_graph_incomplete"}
+	case errors.Is(err, dependency.ErrPolicyUnresolved), errors.Is(err, dependency.ErrPolicyChanged):
+		return &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
+	case errors.Is(err, dependency.ErrSnapshotChanged), errors.Is(err, dependency.ErrFrontierMismatch):
+		return &ConflictError{Resource: "dependency", Reason: "dependency_graph_stale"}
+	default:
+		return err
+	}
+}
+
 func (e *MutationExecutor) hook(phase CommandPhase) {
 	if e.PhaseHook != nil {
 		e.PhaseHook(phase)
 	}
+}
+
+var dependencyMutationGates sync.Map
+
+func dependencyMutationGate(repository string) *sync.Mutex {
+	lock, _ := dependencyMutationGates.LoadOrStore(repository, &sync.Mutex{})
+	return lock.(*sync.Mutex)
 }
 
 func (e *MutationExecutor) now() time.Time {
@@ -335,6 +375,100 @@ func (e *MutationExecutor) now() time.Time {
 		return e.Now().UTC()
 	}
 	return time.Now().UTC()
+}
+
+func (e *MutationExecutor) prepareAndPersist(ctx context.Context, current *CommandRecord) (*CommandRecord, error) {
+	repository, dependencyRequest, err := e.dependencyRequestRepository(ctx, &current.Command)
+	if err != nil {
+		return nil, err
+	}
+	if dependencyRequest {
+		gate := dependencyMutationGate(repository)
+		gate.Lock()
+		defer gate.Unlock()
+		if e.DependencyValidator == nil {
+			return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
+		}
+		barrier, barrierErr := e.Journal.LatestDependencyBundle(repository, current.EventID)
+		if barrierErr != nil {
+			return nil, barrierErr
+		}
+		if barrier != nil {
+			if barrier.Phase != CommandComplete {
+				return nil, &ConflictError{Resource: "dependency", Reason: "dependency_graph_stale"}
+			}
+			snapshot, loadErr := e.DependencyValidator.LoadSnapshot(ctx, repository)
+			if loadErr != nil {
+				return nil, dependencyConflict(loadErr)
+			}
+			if !dependencyBundleIndexed(snapshot, barrier.Bundle) {
+				return nil, &ConflictError{Resource: "dependency", Reason: "dependency_graph_stale"}
+			}
+		}
+	}
+	prepared, err := e.Handler.PrepareIntent(ctx, &current.Command, e.now())
+	if err != nil {
+		return nil, err
+	}
+	if prepared.Bundle.DependencyValidation != nil {
+		if e.DependencyValidator == nil {
+			return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
+		}
+		if err := e.DependencyValidator.Revalidate(ctx, *prepared.Bundle.DependencyValidation); err != nil {
+			return nil, dependencyConflict(err)
+		}
+	}
+	return e.Journal.SaveBundle(current.EventID, prepared.Bundle, e.now())
+}
+
+func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, event *gonostr.Event) (string, bool, error) {
+	if event == nil {
+		return "", false, fmt.Errorf("command event is required")
+	}
+	var request cascontextvm.Request
+	if err := json.Unmarshal([]byte(event.Content), &request); err != nil {
+		return "", false, err
+	}
+	if strings.TrimSpace(request.Method) == "" {
+		request.Method, _ = nip34.TagFirst(event, "method")
+	}
+	descriptor, ok := methodDescriptor(request.Method)
+	if !ok || descriptor.Mutation != MutationTask {
+		return "", false, nil
+	}
+	params := map[string]any{}
+	if len(request.Params) != 0 {
+		if err := json.Unmarshal(request.Params, &params); err != nil {
+			return "", false, err
+		}
+	}
+	dependencyRequest := false
+	for _, key := range []string{
+		"add_edges", "remove_edge_ids", "add_dependencies", "remove_dependencies",
+		"add_typed_dependencies", "remove_typed_dependencies", "dependencies", "depends_on",
+	} {
+		if _, present := params[key]; present {
+			dependencyRequest = true
+			break
+		}
+	}
+	if !dependencyRequest {
+		return "", false, nil
+	}
+	repository, _, err := e.Handler.resolveAuthorizationRepo(ctx, request.Method, params)
+	return repository, true, err
+}
+
+func dependencyBundleIndexed(snapshot dependency.GraphSnapshot, bundle *MutationBundle) bool {
+	if bundle == nil || bundle.ResultCheckpoint.FrontierDigest == "" {
+		return false
+	}
+	for _, task := range snapshot.Tasks {
+		if task.TaskID == bundle.TaskID && task.FrontierDigest == bundle.ResultCheckpoint.FrontierDigest {
+			return true
+		}
+	}
+	return false
 }
 
 // Run advances until the response can be signed and persisted by the command
@@ -347,14 +481,11 @@ func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*Com
 	for {
 		switch current.Phase {
 		case CommandReceived:
-			prepared, err := e.Handler.PrepareIntent(ctx, &current.Command, e.now())
+			preparedRecord, err := e.prepareAndPersist(ctx, current)
 			if err != nil {
 				return current, nil, err
 			}
-			current, err = e.Journal.SaveBundle(current.EventID, prepared.Bundle, e.now())
-			if err != nil {
-				return current, nil, err
-			}
+			current = preparedRecord
 			e.hook(CommandBundlePrepared)
 		case CommandBundlePrepared:
 			progress := current.BundleProgress

@@ -16,6 +16,7 @@ import (
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -37,6 +38,7 @@ type RelayLedger struct {
 	PolicyReferences        map[string]PolicyReference
 	MigrationAuthorization  materializer.AuthorizationDecision
 	StrictShadowEquivalence bool
+	DependencyValidator     *dependency.Validator
 
 	claimTaskLoader  func(context.Context, string) (*TaskRecord, error)
 	claimQueueLoader func(context.Context, string, string) (*QueueRecord, error)
@@ -202,12 +204,15 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 	if strings.TrimSpace(policy.Coordinate) == "" || strings.TrimSpace(policy.EventID) == "" {
 		return nil, fmt.Errorf("policy reference is required for repository %s", repository)
 	}
-	if decision.Unchanged {
+	if decision.Unchanged && (request.ExplicitDependencyDelta == nil || request.ExplicitDependencyDelta.Empty()) {
 		// Preserve legacy no-op semantics exactly: retries keep the current V2
 		// revision and do not manufacture a migration-only publication.
 		return &MutationBundle{BundleID: stableMutationID("bundle", request.CommandID, repository, id), Repository: repository, TaskID: id, Unchanged: true}, nil
 	}
 	desired := cloneIssue(decision.Issue)
+	if desired == nil && current != nil {
+		desired = cloneIssue(current.Issue)
+	}
 	if decision.Delete {
 		if current == nil || current.Issue == nil {
 			return &MutationBundle{BundleID: stableMutationID("bundle", request.CommandID, repository, id), Repository: repository, TaskID: id, Unchanged: true}, nil
@@ -232,6 +237,20 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 	if stored != nil && stored.CompatibilityEventID != "" && current != nil && current.EventID != stored.CompatibilityEventID {
 		return nil, fmt.Errorf("local materializer state is stale relative to compatibility event %s", current.EventID)
 	}
+	var currentV3 protocol.TaskStateV3
+	expectedFrontierDigest := ""
+	if stored != nil {
+		fold, restoreErr := stored.Restore()
+		if restoreErr != nil {
+			return nil, restoreErr
+		}
+		checkpoint, snapshotErr := fold.Snapshot()
+		if snapshotErr != nil {
+			return nil, snapshotErr
+		}
+		currentV3 = checkpoint.Task
+		expectedFrontierDigest = checkpoint.FrontierDigest
+	}
 	at := nextTaskReplaceableTime(request.At, current)
 	if stored != nil {
 		checkpointTime := time.Unix(int64(stored.CheckpointEvent.CreatedAt), 0).UTC()
@@ -239,9 +258,47 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 			at = time.Unix(checkpointTime.Unix()+1, 0).UTC()
 		}
 	}
+	legacyDelta, err := legacyDependencyDelta(request.CommandID, id, currentV3.Dependencies, desired.Dependencies)
+	if err != nil {
+		return nil, err
+	}
+	combinedDelta, err := mergeDependencyDeltas(id, request.CommandID, legacyDelta, request.ExplicitDependencyDelta)
+	if err != nil {
+		return nil, err
+	}
+	if request.ExplicitDependencyDelta != nil {
+		desired, err = applyExplicitDependencyCompatibility(desired, currentV3.Dependencies, *request.ExplicitDependencyDelta, l.CanonicalAuthor, at)
+		if err != nil {
+			return nil, err
+		}
+		// Dependency operations do not mutate the V3 updated_at scalar. Keep the
+		// compatibility document bound to that same protocol-native state.
+		if current != nil && current.Issue != nil {
+			desired.Updated = cloneIssue(current.Issue).Updated
+		}
+	}
+	var validated *dependency.ValidatedDelta
+	if !combinedDelta.Empty() {
+		if l.DependencyValidator == nil {
+			return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
+		}
+		proof, validateErr := l.DependencyValidator.ValidateMutation(ctx, dependency.MutationRequest{
+			Repository: repository, SourceTaskID: id, CommandID: request.CommandID,
+			ExpectedFrontierDigest: expectedFrontierDigest, Delta: combinedDelta,
+		})
+		if validateErr != nil {
+			return nil, dependencyConflict(validateErr)
+		}
+		validated = &proof
+	}
 	intent := TaskMutationIntent{
 		CommandID: request.CommandID, Repository: repository, Desired: desired, Policy: policy, At: at,
 		Delete: decision.Delete, DeleteReason: request.DeleteReason,
+	}
+	if validated != nil {
+		intent.DependencyDelta = &validated.Delta
+		intent.DependencySnapshotToken = validated.SnapshotToken
+		intent.DependencyPolicyRevision = validated.PolicyRevision
 	}
 	if stored == nil && current != nil {
 		intent.Import = &protocol.ImportMetadata{BatchID: stableMutationID("legacy-import", request.CommandID, current.EventID), Source: "kind-30900", SourceID: current.EventID}
@@ -261,7 +318,7 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 		return nil, err
 	}
 	if !decision.Delete {
-		if err := assertV2ShadowEquivalent(decision.Issue, bundle); err != nil {
+		if err := assertV2ShadowEquivalent(desired, bundle); err != nil {
 			return nil, err
 		}
 	} else if bundle.CompatibilityEvent != nil {
@@ -744,6 +801,7 @@ type ServeOptions struct {
 	PolicyCacheDuration      time.Duration
 	CoordinationClock        func() time.Time
 	ClaimCoordinator         ClaimCoordinatorService
+	DependencyValidator      *dependency.Validator
 
 	subscribe         serveSubscriber
 	backfill          serveBackfill
@@ -884,6 +942,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		Relays: requiredRelays, Signer: opts.Signer, Publisher: eventPublisher, CanonicalAuthor: strings.ToLower(pubkey), SyncNIP34Status: opts.SyncNIP34Status,
 		MaterializerState: materializerState, MaterializerConfig: opts.DualWrite.materializerConfig(), PolicyReferences: opts.DualWrite.PolicyReferences,
 		MigrationAuthorization: opts.DualWrite.MigrationAuthorization, StrictShadowEquivalence: opts.DualWrite.StrictShadowEquivalence,
+		DependencyValidator: opts.DependencyValidator,
 	}
 	var ledger Ledger = relayLedger
 	if opts.ledger != nil {
@@ -1030,6 +1089,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		executor = &MutationExecutor{
 			Journal: journal, Publisher: reliablePublisher, State: materializerState, Handler: handler,
 			Config: opts.DualWrite.materializerConfig(), Authorization: opts.DualWrite.MigrationAuthorization, Now: opts.now,
+			DependencyValidator: opts.DependencyValidator,
 		}
 	}
 	processor := &commandProcessor{

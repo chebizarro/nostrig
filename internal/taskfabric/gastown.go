@@ -1,12 +1,15 @@
 package taskfabric
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -130,6 +133,148 @@ func typedDependencyParams(params map[string]any, key string, allowMetadata bool
 		out = append(out, typedDependencyMutation{TaskID: id, Type: typ, Metadata: mapString(m, "metadata")})
 	}
 	return out, nil
+}
+
+// protocolDependencyDelta parses the strict V3-only request vocabulary. It
+// never mutates the compatibility issue; callers must carry the returned delta
+// through validation and operation compilation.
+func protocolDependencyDelta(params map[string]any, taskID, commandID string) (dependency.EdgeDelta, bool, error) {
+	_, hasAdds := params["add_edges"]
+	_, hasRemoves := params["remove_edge_ids"]
+	if !hasAdds && !hasRemoves {
+		return dependency.EdgeDelta{}, false, nil
+	}
+	delta := dependency.EdgeDelta{}
+	if hasAdds {
+		raw := params["add_edges"]
+		items, ok := raw.([]any)
+		if !ok {
+			return dependency.EdgeDelta{}, true, fmt.Errorf("add_edges must be an array")
+		}
+		for _, item := range items {
+			values, ok := item.(map[string]any)
+			if !ok {
+				return dependency.EdgeDelta{}, true, fmt.Errorf("add_edges entries must be objects")
+			}
+			for field := range values {
+				switch field {
+				case "edge_id", "target", "type", "gate_mode", "metadata":
+				default:
+					return dependency.EdgeDelta{}, true, fmt.Errorf("unknown add_edges field %q", field)
+				}
+			}
+			edge := protocol.DependencyEdge{Source: strings.TrimPrefix(strings.TrimSpace(taskID), "task:")}
+			for field, destination := range map[string]*string{"edge_id": &edge.ID, "target": &edge.Target, "type": &edge.Type, "gate_mode": &edge.GateMode} {
+				value, present := values[field]
+				if !present {
+					continue
+				}
+				text, ok := value.(string)
+				if !ok {
+					return dependency.EdgeDelta{}, true, fmt.Errorf("add_edges field %s must be a string", field)
+				}
+				*destination = text
+			}
+			if edge.Target == "" || edge.Type == "" {
+				return dependency.EdgeDelta{}, true, fmt.Errorf("add_edges entries require target and type")
+			}
+			if metadata, present := values["metadata"]; present {
+				object, ok := metadata.(map[string]any)
+				if !ok || object == nil {
+					return dependency.EdgeDelta{}, true, fmt.Errorf("add_edges metadata must be an object")
+				}
+				edge.Metadata, _ = json.Marshal(object)
+			}
+			delta.Adds = append(delta.Adds, edge)
+		}
+	}
+	if hasRemoves {
+		items, ok := params["remove_edge_ids"].([]any)
+		if !ok {
+			return dependency.EdgeDelta{}, true, fmt.Errorf("remove_edge_ids must be an array")
+		}
+		for _, item := range items {
+			id, ok := item.(string)
+			if !ok {
+				return dependency.EdgeDelta{}, true, fmt.Errorf("remove_edge_ids entries must be strings")
+			}
+			delta.Removes = append(delta.Removes, id)
+		}
+	}
+	canonical, err := dependency.NormalizeDelta(dependency.MutationRequest{
+		SourceTaskID: taskID, CommandID: commandID, Delta: delta,
+	})
+	if err != nil {
+		return dependency.EdgeDelta{}, true, err
+	}
+	return canonical, true, nil
+}
+
+func mergeDependencyDeltas(taskID, commandID string, legacy dependency.EdgeDelta, explicit *dependency.EdgeDelta) (dependency.EdgeDelta, error) {
+	combined := dependency.EdgeDelta{Adds: append([]protocol.DependencyEdge(nil), legacy.Adds...), Removes: append([]string(nil), legacy.Removes...)}
+	if explicit != nil {
+		combined.Adds = append(combined.Adds, explicit.Adds...)
+		combined.Removes = append(combined.Removes, explicit.Removes...)
+	}
+	return dependency.NormalizeDelta(dependency.MutationRequest{SourceTaskID: taskID, CommandID: commandID, Delta: combined})
+}
+
+// applyExplicitDependencyCompatibility mirrors only the four representable
+// local relation types into the desired V2 document. Expanded relations, gates,
+// and external targets remain exclusively V3.
+func applyExplicitDependencyCompatibility(issue *beadspb.Issue, current []protocol.TaskDependency, delta dependency.EdgeDelta, actor string, at time.Time) (*beadspb.Issue, error) {
+	out := cloneIssue(issue)
+	if out == nil {
+		return nil, fmt.Errorf("desired issue is required")
+	}
+	removed := map[string]struct{}{}
+	for _, id := range delta.Removes {
+		removed[id] = struct{}{}
+	}
+	remainingKeys := map[string]struct{}{}
+	removedKeys := map[string]struct{}{}
+	for _, edge := range current {
+		if !v2DependencyRelation(edge.Type) || !localDependencyTarget(edge.Target) {
+			continue
+		}
+		key := dependencyKey(edge.Target, edge.Type)
+		if _, drop := removed[edge.EdgeID]; drop {
+			removedKeys[key] = struct{}{}
+		} else {
+			remainingKeys[key] = struct{}{}
+		}
+	}
+	kept := out.Dependencies[:0]
+	seen := map[string]struct{}{}
+	for _, item := range out.Dependencies {
+		if item == nil {
+			continue
+		}
+		key := dependencyKey(item.DependsOnId, item.Type)
+		_, wasRemoved := removedKeys[key]
+		_, stillLive := remainingKeys[key]
+		if wasRemoved && !stillLive {
+			continue
+		}
+		kept = append(kept, item)
+		seen[key] = struct{}{}
+	}
+	out.Dependencies = kept
+	for _, edge := range delta.Adds {
+		if !v2DependencyRelation(edge.Type) || !localDependencyTarget(edge.Target) {
+			continue
+		}
+		key := dependencyKey(edge.Target, edge.Type)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		out.Dependencies = append(out.Dependencies, &beadspb.Dependency{
+			IssueId: out.Id, DependsOnId: edge.Target, Type: edge.Type,
+			CreatedAt: timestamppb.New(at.UTC()), CreatedBy: actor, Metadata: string(edge.Metadata),
+		})
+		seen[key] = struct{}{}
+	}
+	return normalizeTaskIssue(out)
 }
 
 func mapString(values map[string]any, key string) string {

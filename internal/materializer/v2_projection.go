@@ -72,7 +72,17 @@ func projectV3Document(state protocol.TaskStateV3) (*taskmodel.IssueDocument, er
 			Metadata: string(dependency.Metadata),
 		})
 	}
-	if len(state.Dependencies) == 0 {
+	if len(state.Dependencies) != 0 {
+		// V3 aggregate counts include relations and external targets that V2
+		// deliberately cannot represent. Derive the compatibility count only
+		// from the edges that survived projection.
+		if len(doc.Dependencies) == 0 {
+			doc.DependencyCount = nil
+		} else {
+			count := int32(len(doc.Dependencies))
+			doc.DependencyCount = &count
+		}
+	} else {
 		for _, target := range canonicalStrings(state.DependsOn) {
 			if localV2Target(target) {
 				doc.Dependencies = append(doc.Dependencies, taskmodel.DependencyDocument{
@@ -160,6 +170,9 @@ func v2DependencyType(value string) bool {
 }
 
 func localV2Target(target string) bool {
+	if strings.HasPrefix(target, "external:") {
+		return false
+	}
 	parts := strings.SplitN(target, ":", 3)
 	return !(len(parts) == 3 && len(parts[1]) == 64)
 }
