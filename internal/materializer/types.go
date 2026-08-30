@@ -111,8 +111,7 @@ type StateInfo struct {
 	RejectedCount int          `json:"rejected_count"`
 }
 
-// ConflictKind distinguishes merge conflict families. Work item 1 emits only
-// scalar conflicts; later reducers reuse this stable representation.
+// ConflictKind distinguishes scalar, set-element, and stable-edge conflicts.
 type ConflictKind string
 
 const (
@@ -138,4 +137,29 @@ type Conflict struct {
 	Loser       VersionRef      `json:"loser"`
 	WinnerValue json.RawMessage `json:"winner_value,omitempty"`
 	LoserValue  json.RawMessage `json:"loser_value,omitempty"`
+}
+
+// StreamKind identifies one immutable task-affecting append stream.
+type StreamKind string
+
+const (
+	StreamCheckpoint StreamKind = "checkpoint"
+	StreamComment    StreamKind = "comment"
+	StreamNote       StreamKind = "note"
+	StreamLifecycle  StreamKind = "lifecycle"
+	StreamClaim      StreamKind = "claim"
+	StreamReview     StreamKind = "review"
+	StreamEvidence   StreamKind = "evidence"
+	StreamExecution  StreamKind = "execution"
+	StreamDelete     StreamKind = "delete"
+	StreamGate       StreamKind = "gate"
+)
+
+// AppendEntry is an immutable, defensively copied stream entry. Value is
+// canonical JSON and ordering is a deterministic causal linear extension.
+type AppendEntry struct {
+	Stream  StreamKind      `json:"stream"`
+	Version VersionRef      `json:"version"`
+	Parents []string        `json:"parents,omitempty"`
+	Value   json.RawMessage `json:"value"`
 }

@@ -2,7 +2,9 @@ package materializer
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
@@ -32,7 +34,10 @@ func cloneRegisters(input map[string]*scalarRegister) map[string]*scalarRegister
 }
 
 func addScalarVersion(registers map[string]*scalarRegister, node *operationNode, value json.RawMessage, clear bool) {
-	field := node.context.Operation.Field
+	addRegisterVersion(registers, node.context.Operation.Field, node, value, clear)
+}
+
+func addRegisterVersion(registers map[string]*scalarRegister, field string, node *operationNode, value json.RawMessage, clear bool) {
 	register := registers[field]
 	if register == nil {
 		register = &scalarRegister{candidates: make(map[string]scalarVersion)}
@@ -77,11 +82,98 @@ func materializeScalars(coordinate TaskCoordinate, registers map[string]*scalarR
 	sort.Strings(fields)
 	for _, field := range fields {
 		winner := registerWinner(registers[field])
-		if err := applyScalarValue(&task, field, winner.value, winner.clear); err != nil {
+		if err := applyRegisterValue(&task, field, winner.value, winner.clear); err != nil {
 			return protocol.TaskStateV3{}, err
 		}
 	}
 	return task, nil
+}
+
+func applyRegisterValue(task *protocol.TaskStateV3, field string, raw json.RawMessage, clear bool) error {
+	if _, direct := scalarFields[field]; direct || strings.HasPrefix(field, "metadata/") {
+		return applyScalarValue(task, field, raw, clear)
+	}
+	if clear {
+		switch field {
+		case "status":
+			task.Status = ""
+		case "status_category":
+			task.StatusCategory = ""
+		case "workflow_state_id":
+			task.WorkflowStateID = ""
+		case "status_reason":
+			task.StatusReason = ""
+		case "close_reason":
+			task.CloseReason = ""
+		case "started_at":
+			task.StartedAt = nil
+		case "claimed_at":
+			task.ClaimedAt = nil
+		case "blocked_at":
+			task.BlockedAt = nil
+		case "reviewed_at":
+			task.ReviewedAt = nil
+		case "closed_at":
+			task.ClosedAt = nil
+		case "deleted_at":
+			task.DeletedAt = nil
+		case "review":
+			task.Review = nil
+		case "quality_gate":
+			task.QualityGate = nil
+		default:
+			return fmt.Errorf("unknown internal register %q", field)
+		}
+		return nil
+	}
+	switch field {
+	case "status":
+		return json.Unmarshal(raw, &task.Status)
+	case "status_category":
+		return json.Unmarshal(raw, &task.StatusCategory)
+	case "workflow_state_id":
+		return json.Unmarshal(raw, &task.WorkflowStateID)
+	case "status_reason":
+		return json.Unmarshal(raw, &task.StatusReason)
+	case "close_reason":
+		return json.Unmarshal(raw, &task.CloseReason)
+	case "started_at":
+		return json.Unmarshal(raw, &task.StartedAt)
+	case "claimed_at":
+		return json.Unmarshal(raw, &task.ClaimedAt)
+	case "blocked_at":
+		return json.Unmarshal(raw, &task.BlockedAt)
+	case "reviewed_at":
+		return json.Unmarshal(raw, &task.ReviewedAt)
+	case "closed_at":
+		return json.Unmarshal(raw, &task.ClosedAt)
+	case "deleted_at":
+		return json.Unmarshal(raw, &task.DeletedAt)
+	case "review":
+		var value protocol.TaskReview
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return err
+		}
+		task.Review = &value
+		return nil
+	case "quality_gate":
+		var value protocol.TaskQualityGate
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return err
+		}
+		task.QualityGate = &value
+		return nil
+	default:
+		if strings.HasPrefix(field, "execution_attempts/") {
+			var value protocol.TaskExecution
+			if err := json.Unmarshal(raw, &value); err != nil {
+				return err
+			}
+			task.ExecutionAttempts = append(task.ExecutionAttempts, value)
+			return nil
+		}
+		return fmt.Errorf("unknown internal register %q", field)
+	}
 }
 
 func scalarConflicts(registers map[string]*scalarRegister) []Conflict {
@@ -105,6 +197,11 @@ func scalarConflicts(registers map[string]*scalarRegister) []Conflict {
 			})
 		}
 	}
+	sortConflicts(conflicts)
+	return conflicts
+}
+
+func sortConflicts(conflicts []Conflict) {
 	sort.Slice(conflicts, func(i, j int) bool {
 		if conflicts[i].Kind != conflicts[j].Kind {
 			return conflicts[i].Kind < conflicts[j].Kind
@@ -117,7 +214,6 @@ func scalarConflicts(registers map[string]*scalarRegister) []Conflict {
 		}
 		return conflicts[i].Loser.EventID < conflicts[j].Loser.EventID
 	})
-	return conflicts
 }
 
 func cloneConflicts(input []Conflict) []Conflict {

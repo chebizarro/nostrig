@@ -15,11 +15,14 @@ type TaskMaterializer struct {
 	coordinate TaskCoordinate
 	config     Config
 
-	nodes     map[string]*operationNode
-	pending   map[string]*pendingRecord
-	rejected  map[string]rejectedRecord
-	frontier  []string
-	registers map[string]*scalarRegister
+	nodes        map[string]*operationNode
+	pending      map[string]*pendingRecord
+	rejected     map[string]rejectedRecord
+	frontier     []string
+	registers    map[string]*scalarRegister
+	sets         map[string]*orSet
+	dependencies map[string]*dependencyRegister
+	streams      appendStreams
 }
 
 // NewTask constructs an empty per-task materializer.
@@ -31,13 +34,16 @@ func NewTask(coordinate TaskCoordinate, config Config) (*TaskMaterializer, error
 		return nil, &Error{Code: CodeInvalidValue, Message: "protocol and materializer versions are required"}
 	}
 	return &TaskMaterializer{
-		coordinate: coordinate,
-		config:     config,
-		nodes:      make(map[string]*operationNode),
-		pending:    make(map[string]*pendingRecord),
-		rejected:   make(map[string]rejectedRecord),
-		frontier:   make([]string, 0),
-		registers:  make(map[string]*scalarRegister),
+		coordinate:   coordinate,
+		config:       config,
+		nodes:        make(map[string]*operationNode),
+		pending:      make(map[string]*pendingRecord),
+		rejected:     make(map[string]rejectedRecord),
+		frontier:     make([]string, 0),
+		registers:    make(map[string]*scalarRegister),
+		sets:         make(map[string]*orSet),
+		dependencies: make(map[string]*dependencyRegister),
+		streams:      make(appendStreams),
 	}, nil
 }
 
@@ -86,7 +92,7 @@ func (m *TaskMaterializer) Apply(event *gonostr.Event, authority AuthorizationDe
 		}
 		return ApplyResult{
 			Status: StatusPendingParent, EventID: eventID, Duplicate: true,
-			MissingParents: m.missingParents(pending.context.Operation.Parents), Frontier: m.Frontier(),
+			MissingParents: m.missingReferences(pending.context.Operation), Frontier: m.Frontier(),
 		}
 	}
 	if previous, exists := m.rejected[eventID]; exists {
@@ -107,7 +113,7 @@ func (m *TaskMaterializer) Apply(event *gonostr.Event, authority AuthorizationDe
 		}
 		return m.rejectTerminal(context, fingerprint, *rejection)
 	}
-	if parentID, rejected := m.rejectedParent(operation.Parents); rejected {
+	if parentID, rejected := m.rejectedReference(*operation); rejected {
 		rejection := reject(CodeParentRejected, false, "parent %s was rejected", parentID)
 		return m.rejectTerminal(context, fingerprint, rejection)
 	}
@@ -115,7 +121,7 @@ func (m *TaskMaterializer) Apply(event *gonostr.Event, authority AuthorizationDe
 		rejection := reject(CodeInvalidCausalReference, false, "operation parents form a cycle")
 		return m.rejectTerminal(context, fingerprint, rejection)
 	}
-	missing := m.missingParents(operation.Parents)
+	missing := m.missingReferences(*operation)
 	if len(missing) != 0 {
 		m.pending[eventID] = &pendingRecord{
 			event: cloneEvent(event), context: cloneContext(context),
@@ -139,21 +145,20 @@ func (m *TaskMaterializer) Apply(event *gonostr.Event, authority AuthorizationDe
 
 func (m *TaskMaterializer) applyPrepared(context OperationContext, fingerprint string) *Rejection {
 	node := m.newNode(context, fingerprint)
-	registers := cloneRegisters(m.registers)
-	operation := context.Operation
-	switch operation.Op {
-	case protocol.OpFieldSet, protocol.OpFieldClear:
-		value, clear, rejection := normalizeScalar(operation.Field, operation.Value, operation.Op == protocol.OpFieldClear)
-		if rejection.Code != "" {
-			return &rejection
-		}
-		addScalarVersion(registers, node, value, clear)
-	default:
-		rejection := reject(CodeIllegalTransition, false, "operation %q is outside the scalar work-item reducer", operation.Op)
-		return &rejection
+	state := reducerState{
+		registers:    cloneRegisters(m.registers),
+		sets:         cloneORSets(m.sets),
+		dependencies: cloneDependencies(m.dependencies),
+		streams:      cloneStreams(m.streams),
+	}
+	if rejection := m.reduceOperation(node, &state); rejection != nil {
+		return rejection
 	}
 
-	m.registers = registers
+	m.registers = state.registers
+	m.sets = state.sets
+	m.dependencies = state.dependencies
+	m.streams = state.streams
 	m.nodes[context.EventID] = node
 	m.updateFrontier(node)
 	return nil
@@ -179,7 +184,7 @@ func (m *TaskMaterializer) releasePending() []CascadeResult {
 
 		var parentRejected []*pendingRecord
 		for _, pending := range m.pending {
-			if _, rejected := m.rejectedParent(pending.context.Operation.Parents); rejected {
+			if _, rejected := m.rejectedReference(pending.context.Operation); rejected {
 				parentRejected = append(parentRejected, pending)
 			}
 		}
@@ -188,7 +193,7 @@ func (m *TaskMaterializer) releasePending() []CascadeResult {
 			if m.pending[pending.context.EventID] == nil {
 				continue
 			}
-			parentID, _ := m.rejectedParent(pending.context.Operation.Parents)
+			parentID, _ := m.rejectedReference(pending.context.Operation)
 			rejection := reject(CodeParentRejected, false, "parent %s was rejected", parentID)
 			delete(m.pending, pending.context.EventID)
 			m.rejected[pending.context.EventID] = rejectedRecord{fingerprint: pending.fingerprint, rejection: rejection}
@@ -198,7 +203,7 @@ func (m *TaskMaterializer) releasePending() []CascadeResult {
 
 		var ready []*pendingRecord
 		for _, pending := range m.pending {
-			if len(m.missingParents(pending.context.Operation.Parents)) == 0 {
+			if len(m.missingReferences(pending.context.Operation)) == 0 {
 				ready = append(ready, pending)
 			}
 		}
@@ -223,7 +228,7 @@ func (m *TaskMaterializer) releasePending() []CascadeResult {
 	return cascade
 }
 
-// Snapshot returns a defensive protocol-native view of the scalar fold. Until
+// Snapshot returns a defensive protocol-native view of the current fold. Until
 // the checkpoint/projection work item lands, CompatibilityRevision is empty and
 // callers must not publish this value as a kind-30911 event.
 func (m *TaskMaterializer) Snapshot() (protocol.TaskCheckpointV3, error) {
@@ -232,6 +237,13 @@ func (m *TaskMaterializer) Snapshot() (protocol.TaskCheckpointV3, error) {
 	}
 	task, err := materializeScalars(m.coordinate, m.registers)
 	if err != nil {
+		return protocol.TaskCheckpointV3{}, &Error{Code: CodeInvalidValue, Message: err.Error()}
+	}
+	if err := projectSets(&task, m.sets, m.nodes); err != nil {
+		return protocol.TaskCheckpointV3{}, &Error{Code: CodeInvalidValue, Message: err.Error()}
+	}
+	projectDependencies(&task, m.dependencies, m.nodes)
+	if err := projectStreams(&task, m.streams, m.nodes); err != nil {
 		return protocol.TaskCheckpointV3{}, &Error{Code: CodeInvalidValue, Message: err.Error()}
 	}
 	frontier := m.Frontier()
@@ -276,7 +288,11 @@ func (m *TaskMaterializer) Conflicts() []Conflict {
 	if m == nil {
 		return nil
 	}
-	return cloneConflicts(scalarConflicts(m.registers))
+	conflicts := scalarConflicts(m.registers)
+	conflicts = append(conflicts, setConflicts(m.sets, m.nodes)...)
+	conflicts = append(conflicts, dependencyConflicts(m.dependencies, m.nodes)...)
+	sortConflicts(conflicts)
+	return cloneConflicts(conflicts)
 }
 
 // Pending returns quarantined operations ordered by (created_at,event_id).
@@ -294,7 +310,7 @@ func (m *TaskMaterializer) Pending() []PendingOperation {
 		output[i] = PendingOperation{
 			Context:        cloneContext(record.context),
 			Parents:        append([]string(nil), record.context.Operation.Parents...),
-			MissingParents: sortedCopy(m.missingParents(record.context.Operation.Parents)),
+			MissingParents: sortedCopy(m.missingReferences(record.context.Operation)),
 		}
 	}
 	return output

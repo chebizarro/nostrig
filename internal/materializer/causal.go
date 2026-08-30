@@ -4,6 +4,8 @@ import (
 	"sort"
 
 	gonostr "fiatjaf.com/nostr"
+
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 type operationNode struct {
@@ -60,6 +62,29 @@ func (m *TaskMaterializer) rejectedParent(parents []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func causalReferences(operation protocol.Operation) []string {
+	references := append([]string(nil), operation.Parents...)
+	if operation.Op == protocol.OpSetRemove {
+		references = append(references, operation.ObservedAdds...)
+	}
+	sort.Strings(references)
+	output := references[:0]
+	for _, reference := range references {
+		if len(output) == 0 || output[len(output)-1] != reference {
+			output = append(output, reference)
+		}
+	}
+	return output
+}
+
+func (m *TaskMaterializer) missingReferences(operation protocol.Operation) []string {
+	return m.missingParents(causalReferences(operation))
+}
+
+func (m *TaskMaterializer) rejectedReference(operation protocol.Operation) (string, bool) {
+	return m.rejectedParent(causalReferences(operation))
 }
 
 func (m *TaskMaterializer) updateFrontier(node *operationNode) {
