@@ -119,6 +119,13 @@ func (l *RelayLedger) MutateTask(ctx context.Context, id string, mutate TaskMuta
 	if err != nil {
 		return nil, err
 	}
+	normalizedDelta, err := normalizeTaskProtocolDelta(decision.ProtocolDelta)
+	if err != nil {
+		return nil, err
+	}
+	if normalizedDelta != nil {
+		return nil, fmt.Errorf("protocol-native task mutation requires the dual-write preparation path")
+	}
 	if decision.Unchanged {
 		return cloneTaskRecord(current), nil
 	}
@@ -190,6 +197,10 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 	if err != nil {
 		return nil, err
 	}
+	decision.ProtocolDelta, err = normalizeTaskProtocolDelta(decision.ProtocolDelta)
+	if err != nil {
+		return nil, err
+	}
 	repository := strings.TrimSpace(request.Repository)
 	if repository == "" && current != nil && current.Issue != nil {
 		repository = strings.TrimSpace(current.Issue.GetMetadata().GetCustom()["nip34.repo_addr"])
@@ -204,7 +215,7 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 	if strings.TrimSpace(policy.Coordinate) == "" || strings.TrimSpace(policy.EventID) == "" {
 		return nil, fmt.Errorf("policy reference is required for repository %s", repository)
 	}
-	if decision.Unchanged && (request.ExplicitDependencyDelta == nil || request.ExplicitDependencyDelta.Empty()) {
+	if decision.Unchanged && decision.ProtocolDelta == nil && (request.ExplicitDependencyDelta == nil || request.ExplicitDependencyDelta.Empty()) {
 		// Preserve legacy no-op semantics exactly: retries keep the current V2
 		// revision and do not manufacture a migration-only publication.
 		return &MutationBundle{BundleID: stableMutationID("bundle", request.CommandID, repository, id), Repository: repository, TaskID: id, Unchanged: true}, nil
@@ -292,7 +303,8 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 		validated = &proof
 	}
 	intent := TaskMutationIntent{
-		CommandID: request.CommandID, Repository: repository, Desired: desired, Policy: policy, At: at,
+		CommandID: request.CommandID, Repository: repository, Desired: desired,
+		ProtocolDelta: cloneTaskProtocolDelta(decision.ProtocolDelta), Policy: policy, At: at,
 		Delete: decision.Delete, DeleteReason: request.DeleteReason,
 	}
 	if validated != nil {

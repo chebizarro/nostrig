@@ -46,6 +46,10 @@ func projectV3Document(state protocol.TaskStateV3) (*taskmodel.IssueDocument, er
 			return nil, fmt.Errorf("priority %d is not representable in V2", *state.Priority)
 		}
 	}
+	// Rich V3-only planning and lifecycle fields (estimates, deadlines,
+	// deferral/archive/delete metadata, design, skills/spec IDs, duplicate and
+	// supersede targets, pin/hook flags, and workflow category details) are
+	// intentionally omitted. The legacy status vocabulary is projected below.
 	doc := &taskmodel.IssueDocument{
 		ID: state.ID, Title: state.Title, Description: state.Description,
 		Status: v2Status(state.Status, state.StatusCategory), Priority: priority,

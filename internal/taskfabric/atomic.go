@@ -44,9 +44,10 @@ type QueueRecord struct {
 }
 
 type TaskMutationResult struct {
-	Issue     *beadspb.Issue
-	Delete    bool
-	Unchanged bool
+	Issue         *beadspb.Issue
+	ProtocolDelta *TaskProtocolDelta
+	Delete        bool
+	Unchanged     bool
 }
 
 type QueueMutationResult struct {

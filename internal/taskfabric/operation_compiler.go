@@ -33,6 +33,7 @@ type TaskMutationIntent struct {
 	Current                  protocol.TaskStateV3
 	ReplayBasis              *materializer.ReplayBasis
 	Desired                  *beadspb.Issue
+	ProtocolDelta            *TaskProtocolDelta
 	Policy                   PolicyReference
 	At                       time.Time
 	Delete                   bool
@@ -67,6 +68,10 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	}
 	if intent.Desired.Repository != "" && intent.Desired.Repository != intent.Repository {
 		return nil, fmt.Errorf("desired task repository differs from mutation repository")
+	}
+	protocolDelta, err := normalizeTaskProtocolDelta(intent.ProtocolDelta)
+	if err != nil {
+		return nil, fmt.Errorf("normalize protocol delta: %w", err)
 	}
 
 	base := func(name protocol.OperationName) protocol.Operation {
@@ -110,13 +115,16 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	if err != nil {
 		return nil, err
 	}
-	if intent.Current.Status != desiredStatus || intent.Current.StatusCategory != desiredCategory || intent.Current.StatusReason != intent.Desired.StatusReason {
-		payload, _ := json.Marshal(materializer.LifecycleTransitionPayload{
-			Status: desiredStatus, StatusCategory: desiredCategory, Reason: intent.Desired.StatusReason,
-		})
-		op := base(protocol.OpLifecycleTransition)
-		op.Value = payload
-		operations = append(operations, op)
+	suppressV2Lifecycle := protocolDelta != nil && (protocolDelta.Lifecycle != nil || protocolDelta.Delete != nil && protocolDelta.Delete.Action == TaskDeletePurge)
+	if !suppressV2Lifecycle {
+		if intent.Current.Status != desiredStatus || intent.Current.StatusCategory != desiredCategory || intent.Current.StatusReason != intent.Desired.StatusReason {
+			payload, _ := json.Marshal(materializer.LifecycleTransitionPayload{
+				Status: desiredStatus, StatusCategory: desiredCategory, Reason: intent.Desired.StatusReason,
+			})
+			op := base(protocol.OpLifecycleTransition)
+			op.Value = payload
+			operations = append(operations, op)
+		}
 	}
 
 	for _, scalar := range []struct {
@@ -167,6 +175,11 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	}
 
 	liveAdds := liveSetAdds(intent.ReplayBasis)
+	richPlan, err := compileRichOperationPlan(intent, protocolDelta, base, liveAdds)
+	if err != nil {
+		return nil, err
+	}
+	operations = append(operations, richPlan.scalars...)
 	for _, set := range []struct {
 		field   string
 		current []string
@@ -196,6 +209,11 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 				operations = append(operations, op)
 			}
 		}
+	}
+	operations = append(operations, richPlan.removes...)
+	operations = append(operations, richPlan.adds...)
+	if richPlan.lifecycle != nil {
+		operations = append(operations, *richPlan.lifecycle)
 	}
 
 	delta := intent.DependencyDelta
@@ -246,11 +264,8 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	}
 	operations = append(operations, executionOps...)
 
-	if intent.Delete {
-		payload, _ := json.Marshal(materializer.DeleteSoftPayload{Reason: intent.DeleteReason, RecoverUntil: intent.RecoverUntil})
-		op := base(protocol.OpDeleteSoft)
-		op.Value = payload
-		operations = append(operations, op)
+	if richPlan.delete != nil {
+		operations = append(operations, *richPlan.delete)
 	}
 	return operations, nil
 }

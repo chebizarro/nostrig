@@ -129,7 +129,7 @@ func (l *preparationLedger) MutateTask(ctx context.Context, id string, mutate Ta
 		return nil, err
 	}
 	l.bundle = cloneMutationBundle(bundle)
-	if decision.Unchanged && (bundle == nil || bundle.DependencyValidation == nil) {
+	if bundle != nil && bundle.Unchanged && bundle.DependencyValidation == nil {
 		return cloneTaskRecord(current), nil
 	}
 	if decision.Delete {
