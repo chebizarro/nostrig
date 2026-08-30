@@ -123,12 +123,8 @@ func validRole(role Role) bool {
 }
 
 func supportedMethod(method string) bool {
-	switch method {
-	case "task/create", "task/claim", "task/assign", "task/update", "task/close", "task/delete", "task/quality-status", "queue/enqueue", "queue/dequeue", "queue/list":
-		return true
-	default:
-		return false
-	}
+	_, ok := methodDescriptor(method)
+	return ok
 }
 
 type AuthzAuditRecord struct {
@@ -274,12 +270,17 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 }
 
 func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p map[string]any) (string, *beadIssue, error) {
+	descriptor, ok := methodDescriptor(method)
+	if !ok {
+		return "", nil, fmt.Errorf("unsupported method %q", method)
+	}
 	requestedRepo := stringParam(p, "repo_addr")
-	if strings.HasPrefix(method, "queue/") {
+	switch descriptor.Resource {
+	case ResourceQueue, ResourceQueueTask:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")
 		}
-		if method == "queue/enqueue" {
+		if descriptor.Resource == ResourceQueueTask {
 			issue, err := h.lookupAuthzTask(ctx, stringParam(p, "task_id"))
 			if err != nil {
 				return "", nil, err
@@ -289,14 +290,12 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
-	}
-	if method == "task/create" {
+	case ResourceTaskCreate:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")
 		}
 		return requestedRepo, nil, nil
-	}
-	if method == "task/quality-status" {
+	case ResourceTaskSet:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")
 		}
@@ -311,15 +310,18 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceTask:
+		issue, err := h.lookupAuthzTask(ctx, stringParam(p, "task_id"))
+		if err != nil {
+			return "", nil, err
+		}
+		if requestedRepo != "" && requestedRepo != issue.RepoAddr {
+			return "", nil, fmt.Errorf("task repository mismatch")
+		}
+		return issue.RepoAddr, issue, nil
+	default:
+		return "", nil, fmt.Errorf("method resource is not configured")
 	}
-	issue, err := h.lookupAuthzTask(ctx, stringParam(p, "task_id"))
-	if err != nil {
-		return "", nil, err
-	}
-	if requestedRepo != "" && requestedRepo != issue.RepoAddr {
-		return "", nil, fmt.Errorf("task repository mismatch")
-	}
-	return issue.RepoAddr, issue, nil
 }
 
 func (h *Handler) lookupAuthzTask(ctx context.Context, id string) (*beadIssue, error) {
@@ -369,69 +371,49 @@ func allowedRole(roles []Role, method string) (Role, bool) {
 }
 
 func roleAllows(role Role, method string) bool {
-	switch role {
-	case RoleAdmin, RoleOperator:
-		return true
-	case RoleMaintainer:
-		return true
-	case RoleDispatcher:
-		switch method {
-		case "task/create", "task/claim", "task/assign", "task/update", "task/close", "task/delete", "task/quality-status", "queue/enqueue", "queue/dequeue", "queue/list":
-			return true
-		}
-	case RoleWorker:
-		switch method {
-		case "task/claim", "task/update", "task/close", "task/quality-status", "queue/dequeue", "queue/list":
-			return true
-		}
-	case RoleReviewer:
-		return method == "task/quality-status" || method == "task/close" || method == "queue/list"
-	case RoleReadOnly:
-		return method == "task/quality-status" || method == "queue/list"
-	}
-	return false
+	descriptor, ok := methodDescriptor(method)
+	return ok && containsRole(descriptor.AllowedRoles, role)
 }
 
 func authorizeFields(role Role, policy CallerPolicy, method string, p map[string]any, issue *beadIssue, caller string) string {
-	if role == RoleAdmin || role == RoleOperator || role == RoleMaintainer {
+	descriptor, ok := methodDescriptor(method)
+	if !ok {
+		return "field_denied"
+	}
+	authorization, constrained := fieldAuthorizationFor(descriptor, role)
+	if !constrained {
 		return ""
 	}
 	self := strings.TrimSpace(policy.WorkerID)
 	if self == "" {
 		self = caller
 	}
-	if role == RoleWorker {
-		switch method {
-		case "task/claim":
-			if claimer := stringParam(p, "claimer"); claimer != "" && claimer != self && claimer != caller {
-				return "worker_identity_mismatch"
-			}
-			if issue != nil && issue.Assignee != "" && issue.Assignee != self && issue.Assignee != caller {
-				return "worker_not_assignee"
-			}
-		case "task/update":
-			if issue == nil || (issue.Assignee != self && issue.Assignee != caller) {
-				return "worker_not_assignee"
-			}
-			for _, field := range []string{"assignee", "priority", "title", "epic", "feature_id", "nip34_event_id", "nip34_kind", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies"} {
-				if _, ok := p[field]; ok {
-					return "field_denied"
-				}
-			}
-			if strings.EqualFold(stringParam(p, "status"), "closed") {
+	if authorization.EnforceWorkerIdentity {
+		if claimer := stringParam(p, "claimer"); claimer != "" && claimer != self && claimer != caller {
+			return "worker_identity_mismatch"
+		}
+	}
+	if authorization.RequireAssignee {
+		if issue == nil || ((!authorization.AllowUnassigned || issue.Assignee != "") && issue.Assignee != self && issue.Assignee != caller) {
+			return "worker_not_assignee"
+		}
+	}
+	if len(authorization.AllowedFields) > 0 {
+		for field := range p {
+			if !contains(authorization.AllowedFields, field) {
 				return "field_denied"
-			}
-		case "task/close":
-			if issue == nil || (issue.Assignee != self && issue.Assignee != caller) {
-				return "worker_not_assignee"
 			}
 		}
 	}
-	if role == RoleDispatcher && method == "task/update" {
-		for field := range p {
-			if field != "task_id" && field != "repo_addr" && field != "priority" {
+	for _, field := range authorization.DeniedFields {
+		if field == "status:closed" {
+			if strings.EqualFold(stringParam(p, "status"), "closed") {
 				return "field_denied"
 			}
+			continue
+		}
+		if _, present := p[field]; present {
+			return "field_denied"
 		}
 	}
 	return ""

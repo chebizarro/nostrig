@@ -84,18 +84,22 @@ func newContextVMResponseEvent(ev *gonostr.Event, req cascontextvm.Request, resp
 func (h *Handler) registry(ev *gonostr.Event, now time.Time) *cascontextvm.Registry {
 	caller := ev.PubKey.Hex()
 	r := cascontextvm.NewRegistry()
-	for _, method := range []string{"task/create", "task/claim", "task/assign", "task/update", "task/close", "task/delete", "task/quality-status", "queue/enqueue", "queue/dequeue", "queue/list"} {
-		parts := strings.Split(method, "/")
+	for _, descriptor := range MethodDescriptors() {
+		parts := strings.Split(descriptor.Name, "/")
 		r.Register(parts[0], parts[1], func(method string) cascontextvm.Handler {
 			return func(ctx context.Context, req cascontextvm.Request) (any, error) {
 				return h.dispatch(ctx, ev, method, req.Params, caller, now)
 			}
-		}(method))
+		}(descriptor.Name))
 	}
 	return r
 }
 
 func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string, raw json.RawMessage, caller string, now time.Time) (any, error) {
+	descriptor, ok := methodDescriptor(method)
+	if !ok {
+		return nil, fmt.Errorf("unsupported method %q", method)
+	}
 	var p map[string]any
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
@@ -111,13 +115,13 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	if err := h.authorize(ctx, ev, method, p, caller, now); err != nil {
 		return nil, err
 	}
-	if strings.HasPrefix(method, "task/") && method != "task/quality-status" {
-		if err := h.authorizeRepo(ctx, method, get("task_id"), get("repo_addr")); err != nil {
+	if descriptor.Resource == ResourceTaskCreate || descriptor.Resource == ResourceTask {
+		if err := h.authorizeRepo(ctx, descriptor.Resource, get("task_id"), get("repo_addr")); err != nil {
 			return nil, err
 		}
 	}
-	switch method {
-	case "task/create":
+	switch descriptor.Handler {
+	case handleTaskCreate:
 		id, title := strings.TrimPrefix(get("task_id"), "task:"), get("title")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
@@ -200,7 +204,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
-	case "task/claim":
+	case handleTaskClaim:
 		id, claimer := strings.TrimPrefix(get("task_id"), "task:"), get("claimer")
 		if policy, ok := h.ACL[strings.ToLower(strings.TrimSpace(caller))]; ok && containsRole(policy.Roles, RoleWorker) {
 			claimer = strings.TrimSpace(policy.WorkerID)
@@ -248,7 +252,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
-	case "task/assign":
+	case handleTaskAssign:
 		id, assignee := strings.TrimPrefix(get("task_id"), "task:"), get("assignee")
 		if assignee == "" {
 			return nil, fmt.Errorf("assignee is required")
@@ -281,7 +285,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
-	case "task/update":
+	case handleTaskUpdate:
 		id := strings.TrimPrefix(get("task_id"), "task:")
 		base, err := requireBaseParam(p)
 		if err != nil {
@@ -400,7 +404,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
-	case "task/close":
+	case handleTaskClose:
 		id := strings.TrimPrefix(get("task_id"), "task:")
 		base, err := requireBaseParam(p)
 		if err != nil {
@@ -438,7 +442,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
-	case "task/delete":
+	case handleTaskDelete:
 		id := strings.TrimPrefix(get("task_id"), "task:")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
@@ -464,7 +468,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			r["event_id"] = record.EventID
 		}
 		return r, nil
-	case "task/quality-status":
+	case handleTaskQualityStatus:
 		ids := paramList(p, "task_ids")
 		if id := get("task_id"); id != "" {
 			ids = append(ids, id)
@@ -491,7 +495,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			}
 		}
 		return map[string]any{"quality": quality}, nil
-	case "queue/enqueue":
+	case handleQueueEnqueue:
 		repo, q, id := get("repo_addr"), queueName(get("queue")), get("task_id")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
@@ -519,7 +523,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := queueResult(q, record, now)
 		r["repo_addr"] = repo
 		return r, nil
-	case "queue/dequeue":
+	case handleQueueDequeue:
 		repo, q := get("repo_addr"), queueName(get("queue"))
 		base, err := requireBaseParam(p)
 		if err != nil {
@@ -570,7 +574,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			r["lease_expires_at"] = reservation.ExpiresAt.UTC().Format(time.RFC3339Nano)
 		}
 		return r, nil
-	case "queue/list":
+	case handleQueueList:
 		repo, q := get("repo_addr"), queueName(get("queue"))
 		record, err := h.Ledger.GetQueue(ctx, repo, q)
 		if err != nil {
@@ -769,7 +773,7 @@ func artifactEvidenceIDs(issue *beadspb.Issue) []string {
 	return cleanStrings(ids)
 }
 
-func (h *Handler) authorizeRepo(ctx context.Context, method, taskID, repoAddr string) error {
+func (h *Handler) authorizeRepo(ctx context.Context, resource ResourceExpectation, taskID, repoAddr string) error {
 	allowed := cleanStrings(h.RepoAddrs)
 	if len(allowed) == 0 {
 		return nil
@@ -783,7 +787,7 @@ func (h *Handler) authorizeRepo(ctx context.Context, method, taskID, repoAddr st
 		}
 		return false
 	}
-	if method == "task/create" {
+	if resource == ResourceTaskCreate {
 		if !isAllowed(repoAddr) {
 			return fmt.Errorf("repo_addr is not served by this instance")
 		}

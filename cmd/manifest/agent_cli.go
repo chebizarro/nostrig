@@ -360,7 +360,7 @@ func newTaskCreateCmd() *cobra.Command {
 		if values := cleanStrings(dependencies); len(values) > 0 {
 			params["depends_on"] = values
 		}
-		event, err := buildAgentCommand("task/create", opts, params)
+		event, err := buildAgentCommand("task-create", opts, params)
 		if err != nil {
 			return err
 		}
@@ -396,7 +396,7 @@ func newTaskAssignCmd() *cobra.Command {
 				params[key] = strings.TrimSpace(value)
 			}
 		}
-		event, err := buildAgentCommand("task/assign", opts, params)
+		event, err := buildAgentCommand("task-assign", opts, params)
 		if err != nil {
 			return err
 		}
@@ -425,7 +425,7 @@ func newTaskClaimCmd() *cobra.Command {
 				params[key] = strings.TrimSpace(value)
 			}
 		}
-		event, err := buildAgentCommand("task/claim", opts, params)
+		event, err := buildAgentCommand("task-claim", opts, params)
 		if err != nil {
 			return err
 		}
@@ -461,7 +461,7 @@ func newTaskUpdateCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		event, err := buildAgentCommand("task/update", opts, params)
+		event, err := buildAgentCommand("task-update", opts, params)
 		if err != nil {
 			return err
 		}
@@ -495,7 +495,7 @@ func newTaskBlockCmd() *cobra.Command {
 			"blocker_description": reason, "evidence_ids": evidence, "checkpoint_summary": checkpoint,
 			"checkpoint_status": "blocked", "checkpoint_evidence_ids": evidence,
 		}
-		event, err := buildAgentCommand("task/update", opts, params)
+		event, err := buildAgentCommand("task-update", opts, params)
 		if err != nil {
 			return err
 		}
@@ -525,7 +525,7 @@ func newTaskCloseCmd() *cobra.Command {
 		if len(evidence) > 0 {
 			params["acceptance_evidence_ids"] = evidence
 		}
-		event, err := buildAgentCommand("task/close", opts, params)
+		event, err := buildAgentCommand("task-close", opts, params)
 		if err != nil {
 			return err
 		}
@@ -545,7 +545,7 @@ func newAgentQueueListCmd() *cobra.Command {
 		if strings.TrimSpace(repoAddr) == "" {
 			return exitError(exitUsage, fmt.Errorf("--repo-addr is required"))
 		}
-		event, err := buildAgentCommand("queue/list", opts, map[string]any{"repo_addr": repoAddr, "queue": queue})
+		event, err := buildAgentCommand("queue-list", opts, map[string]any{"repo_addr": repoAddr, "queue": queue})
 		if err != nil {
 			return err
 		}
@@ -575,7 +575,7 @@ func newQueueClaimNextCmd() *cobra.Command {
 			return exitError(exitUsage, fmt.Errorf("--lease-seconds must be between 1 and 3600"))
 		}
 		params := map[string]any{"repo_addr": repoAddr, "queue": queue, "base_event_id": baseEventID, "lease_seconds": int(leaseSeconds)}
-		event, err := buildAgentCommand("queue/dequeue", opts, params)
+		event, err := buildAgentCommand("queue-dequeue", opts, params)
 		if err != nil {
 			return err
 		}
@@ -918,7 +918,7 @@ func typedDependencyCLIParams(values []string) ([]map[string]any, error) {
 	return out, nil
 }
 
-func buildAgentCommand(method string, opts mutationOptions, params map[string]any) (*gonostr.Event, error) {
+func buildAgentCommand(operation string, opts mutationOptions, params map[string]any) (*gonostr.Event, error) {
 	recipient := strings.ToLower(strings.TrimSpace(opts.recipient))
 	if recipient == "" {
 		return nil, exitError(exitUsage, fmt.Errorf("--recipient or MANIFEST_RECIPIENT is required"))
@@ -927,7 +927,7 @@ func buildAgentCommand(method string, opts mutationOptions, params map[string]an
 	if err != nil {
 		return nil, exitError(exitUsage, fmt.Errorf("invalid ContextVM recipient pubkey: %w", err))
 	}
-	return nip34.BuildContextVMCommand(method, pubkey.Hex(), params, time.Now().UTC())
+	return buildCLIContextVMCommand(operation, pubkey.Hex(), params, time.Now().UTC())
 }
 
 func runAgentCommand(cmd *cobra.Command, operation string, event *gonostr.Event, opts mutationOptions, evidenceIDs []string) error {

@@ -676,12 +676,7 @@ func allowedMethod(ev *gonostr.Event) bool {
 		_ = json.Unmarshal([]byte(ev.Content), &req)
 		method = req.Method
 	}
-	switch method {
-	case "task/create", "task/claim", "task/assign", "task/update", "task/close", "task/delete", "task/quality-status", "queue/enqueue", "queue/dequeue", "queue/list":
-		return true
-	default:
-		return false
-	}
+	return supportedMethod(method)
 }
 
 func serveRelayEvent(ctx context.Context, relays []string, signer nip34.Signer, contextSigner casnostr.Signer, handler *Handler, unwrap serveUnwrapper, wrap serveWrapper, publishWrapped serveWrappedPublisher, responsePublisher EventPublisher, reportError serveErrorReporter, verify serveVerifier, event *gonostr.Event) error {

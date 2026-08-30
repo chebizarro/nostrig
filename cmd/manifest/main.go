@@ -46,6 +46,14 @@ func rootCommandForInvocation(argv0 string) *cobra.Command {
 	}
 }
 
+func buildCLIContextVMCommand(operation, recipient string, params any, now time.Time) (*gonostr.Event, error) {
+	method, ok := taskfabric.MethodNameForCLIOperation(operation)
+	if !ok {
+		return nil, fmt.Errorf("unknown CLI operation %q", operation)
+	}
+	return nip34.BuildContextVMCommand(method, recipient, params, now)
+}
+
 func newRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "manifest",
@@ -315,7 +323,7 @@ func newCreateCmd() *cobra.Command {
 			if values := cleanStrings(dependsOn); len(values) > 0 {
 				params["depends_on"] = values
 			}
-			event, err := nip34.BuildContextVMCommand("task/create", recipient, params, time.Now().UTC())
+			event, err := buildCLIContextVMCommand("task-create", recipient, params, time.Now().UTC())
 			if err != nil {
 				return err
 			}
@@ -378,7 +386,7 @@ func newClaimCmd() *cobra.Command {
 				return fmt.Errorf("--claimer is required when no signer public key is available")
 			}
 
-			event, err := nip34.BuildClaimDispatchAtRevision(taskID, claimer, baseEventID, recipient, time.Now().UTC())
+			event, err := buildCLIContextVMCommand("task-claim", recipient, map[string]string{"task_id": taskID, "claimer": claimer, "base_event_id": baseEventID, "dispatch": "fleet-worker"}, time.Now().UTC())
 			if err != nil {
 				return err
 			}
@@ -446,7 +454,7 @@ func newAssignCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			event, err := nip34.BuildAssignCommandAtRevision(taskID, assignee, baseEventID, recipient, time.Now().UTC())
+			event, err := buildCLIContextVMCommand("task-assign", recipient, map[string]string{"task_id": taskID, "assignee": assignee, "base_event_id": baseEventID}, time.Now().UTC())
 			if err != nil {
 				return err
 			}
@@ -557,7 +565,7 @@ func newUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			event, err := nip34.BuildContextVMCommand("task/update", recipient, params, time.Now().UTC())
+			event, err := buildCLIContextVMCommand("task-update", recipient, params, time.Now().UTC())
 			if err != nil {
 				return err
 			}
@@ -625,7 +633,7 @@ func newCloseCmd() *cobra.Command {
 			if !cmd.Flags().Changed("base-event-id") {
 				return fmt.Errorf("--base-event-id is required")
 			}
-			event, err := nip34.BuildCloseCommandAtRevision(taskID, baseEventID, recipient, time.Now().UTC())
+			event, err := buildCLIContextVMCommand("task-close", recipient, map[string]string{"task_id": taskID, "base_event_id": baseEventID}, time.Now().UTC())
 			if err != nil {
 				return err
 			}
@@ -659,7 +667,7 @@ func newDeleteCmd() *cobra.Command {
 			if !cmd.Flags().Changed("base-event-id") {
 				return fmt.Errorf("--base-event-id is required")
 			}
-			event, err := nip34.BuildContextVMCommand("task/delete", recipient, map[string]any{"task_id": strings.TrimSpace(taskID), "base_event_id": baseEventID}, time.Now().UTC())
+			event, err := buildCLIContextVMCommand("task-delete", recipient, map[string]any{"task_id": strings.TrimSpace(taskID), "base_event_id": baseEventID}, time.Now().UTC())
 			if err != nil {
 				return err
 			}
@@ -699,7 +707,7 @@ func newQueueEnqueueCmd() *cobra.Command {
 		if !cmd.Flags().Changed("base-event-id") {
 			return fmt.Errorf("--base-event-id is required")
 		}
-		ev, err := nip34.BuildQueueEnqueueCommandAtRevision(repoAddr, queue, taskID, baseEventID, recipient, time.Now().UTC())
+		ev, err := buildCLIContextVMCommand("queue-enqueue", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue, "task_id": taskID, "base_event_id": baseEventID}, time.Now().UTC())
 		if err != nil {
 			return err
 		}
@@ -731,7 +739,7 @@ func newQueueDequeueCmd() *cobra.Command {
 		if !cmd.Flags().Changed("base-event-id") {
 			return fmt.Errorf("--base-event-id is required")
 		}
-		ev, err := nip34.BuildQueueDequeueCommandAtRevision(repoAddr, queue, baseEventID, recipient, time.Now().UTC())
+		ev, err := buildCLIContextVMCommand("queue-dequeue", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue, "base_event_id": baseEventID}, time.Now().UTC())
 		if err != nil {
 			return err
 		}
@@ -759,7 +767,7 @@ func newQueueListCmd() *cobra.Command {
 		if strings.TrimSpace(repoAddr) == "" {
 			return fmt.Errorf("--repo-addr is required")
 		}
-		ev, err := nip34.BuildQueueListCommandForRepo(repoAddr, queue, recipient, time.Now().UTC())
+		ev, err := buildCLIContextVMCommand("queue-list", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue}, time.Now().UTC())
 		if err != nil {
 			return err
 		}
