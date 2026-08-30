@@ -211,7 +211,7 @@ func (r *readTx) ListComments(ctx context.Context, key indexstore.TaskKey, gener
 func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, generationID string) (indexstore.RepositoryProjectionSnapshot, error) {
 	result := indexstore.RepositoryProjectionSnapshot{
 		Repository: repository, GenerationID: generationID,
-		Tasks: []indexstore.TaskRecord{}, Dependencies: []indexstore.DependencyRecord{},
+		Tasks: []indexstore.TaskRecord{}, Memories: []indexstore.MemoryRecord{}, Dependencies: []indexstore.DependencyRecord{},
 	}
 	rows, err := r.q.QueryContext(ctx, `SELECT task_id, record_json FROM task_projections
 		WHERE repository=? AND generation_id=? ORDER BY task_id`, repository, generationID)
@@ -339,6 +339,10 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	if len(embedded) != 0 {
 		return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: task projection dependency has no child row", indexstore.ErrIntegrityViolation)
 	}
+	result.Memories, err = r.ListMemories(ctx, generationID, indexstore.MemoryQuery{Repository: repository, IncludeDeleted: true})
+	if err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
 	return result, nil
 }
 
@@ -356,6 +360,10 @@ func (r *readTx) ListReplayInputs(ctx context.Context, query indexstore.ReplayQu
 	if query.Task != nil {
 		statement += ` AND v.task_id=?`
 		args = append(args, query.Task.TaskID)
+	}
+	if query.Memory != nil {
+		statement += ` AND v.memory_id=?`
+		args = append(args, query.Memory.MemoryID)
 	}
 	if query.AfterInputSequence != 0 {
 		statement += ` AND v.input_sequence>?`

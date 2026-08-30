@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 const liveGenerationID = "live-v1"
@@ -21,10 +22,12 @@ type Indexer struct {
 	options    Options
 	sequence   atomic.Uint64
 	tasks      sync.Map // map[indexstore.TaskKey]*taskOwner
+	memories   sync.Map // map[indexstore.MemoryKey]*memoryOwner
 	repos      sync.Map // map[string]*sync.RWMutex
 }
 
 type taskOwner struct{ mu sync.Mutex }
+type memoryOwner struct{ mu sync.Mutex }
 
 // New constructs an indexer. A nil authorizer is permitted but always resolves
 // fail-closed to retryable quarantine. Relay methods require a non-nil source.
@@ -68,6 +71,11 @@ func (i *Indexer) nextInputSequence() uint64 {
 func (i *Indexer) taskOwner(key indexstore.TaskKey) *taskOwner {
 	value, _ := i.tasks.LoadOrStore(key, &taskOwner{})
 	return value.(*taskOwner)
+}
+
+func (i *Indexer) memoryOwner(key indexstore.MemoryKey) *memoryOwner {
+	value, _ := i.memories.LoadOrStore(key, &memoryOwner{})
+	return value.(*memoryOwner)
 }
 
 func (i *Indexer) repositoryGate(repository string) *sync.RWMutex {
@@ -127,6 +135,47 @@ func (i *Indexer) Task(ctx context.Context, key indexstore.TaskKey) (indexstore.
 		return err
 	})
 	return record, found, err
+}
+
+// Memory reads one memory from the repository's active generation.
+func (i *Indexer) Memory(ctx context.Context, key indexstore.MemoryKey) (indexstore.MemoryRecord, bool, error) {
+	var record indexstore.MemoryRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, err := tx.ActiveGeneration(ctx, key.Repository)
+		if err != nil || !ok {
+			return err
+		}
+		record, found, err = tx.Memory(ctx, key, generation)
+		return err
+	})
+	return record, found, err
+}
+
+// Memories lists/searches memory projections in the active generation.
+func (i *Indexer) Memories(ctx context.Context, query indexstore.MemoryQuery) ([]indexstore.MemoryRecord, error) {
+	var output []indexstore.MemoryRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, err := tx.ActiveGeneration(ctx, query.Repository)
+		if err != nil || !ok {
+			return err
+		}
+		output, err = tx.ListMemories(ctx, generation, query)
+		return err
+	})
+	return output, err
+}
+
+// RecallMemory resolves a canonical key within scope and owner in the active generation.
+func (i *Indexer) RecallMemory(ctx context.Context, repository, key string, scope protocol.MemoryScope, scopeRef, owner string) (indexstore.MemoryRecord, bool, error) {
+	records, err := i.Memories(ctx, indexstore.MemoryQuery{Repository: repository, Key: key, Scopes: []protocol.MemoryScope{scope}, ScopeRef: scopeRef, Owner: owner})
+	if err != nil || len(records) == 0 {
+		return indexstore.MemoryRecord{}, false, err
+	}
+	if len(records) != 1 {
+		return indexstore.MemoryRecord{}, false, fmt.Errorf("%w: memory key resolved to %d active records", indexstore.ErrIntegrityViolation, len(records))
+	}
+	return records[0], true, nil
 }
 
 // Pending returns persisted pending operations from the active generation.

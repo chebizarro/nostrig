@@ -142,6 +142,28 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration) (er
 	if err = applyMigrationBackfill(ctx, conn, candidate.version); err != nil {
 		return fmt.Errorf("backfill migration %d (%s): %w", candidate.version, candidate.name, err)
 	}
+	if candidate.version == 4 {
+		rows, checkErr := conn.QueryContext(ctx, `PRAGMA foreign_key_check`)
+		if checkErr != nil {
+			return fmt.Errorf("foreign-key check migration 4: %w", checkErr)
+		}
+		if rows.Next() {
+			var table string
+			var rowID any
+			var parent string
+			var foreignKey int
+			_ = rows.Scan(&table, &rowID, &parent, &foreignKey)
+			rows.Close()
+			return fmt.Errorf("%w: migration 4 foreign-key violation in %s", indexstore.ErrIntegrityViolation, table)
+		}
+		if checkErr = rows.Err(); checkErr != nil {
+			rows.Close()
+			return checkErr
+		}
+		if checkErr = rows.Close(); checkErr != nil {
+			return checkErr
+		}
+	}
 	if _, err = conn.ExecContext(ctx,
 		`INSERT INTO schema_migrations(version, checksum, applied_at_ns) VALUES (?, ?, ?)`,
 		candidate.version, candidate.checksum, time.Now().UTC().UnixNano()); err != nil {

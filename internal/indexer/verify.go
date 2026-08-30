@@ -53,20 +53,34 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		return IngestResult{Status: IngestIgnoredEphemeral, EventID: source.Event.ID.Hex(), RawDigest: digest}, nil
 	}
 
-	var repository, taskID string
+	var repository, taskID, memoryID string
 	var selector protocol.OperationName
+	var entityType protocol.EntityType
 	switch body := decoded.(type) {
 	case *protocol.Operation:
 		repository, taskID, selector = body.Repository, body.TaskID, body.Op
+		if body.Domain == protocol.DomainMemory && body.Op == protocol.OpMemoryAppend {
+			payload, _, payloadErr := protocol.CanonicalMemoryAppendPayload(body, source.Event.PubKey.Hex())
+			if payloadErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			memoryID = payload.MemoryID
+		}
 	case *protocol.TaskCheckpointV3:
 		repository, taskID = body.Repository, body.Task.ID
+	case *protocol.CollaborationEntity:
+		snapshot, snapshotErr := protocol.DecodeMemorySnapshot(*body)
+		if snapshotErr != nil {
+			return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+		}
+		repository, memoryID, entityType = snapshot.Repository, snapshot.MemoryID, body.Type
 	default:
 		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonUnsupportedKind)
 	}
 	record := indexstore.ValidEventRecord{
 		EventID: source.Event.ID.Hex(), Kind: int(source.Event.Kind), PubKey: source.Event.PubKey.Hex(),
 		CreatedAt: int64(source.Event.CreatedAt), Repository: repository, TaskID: taskID,
-		OperationSelector: selector, Raw: append([]byte(nil), raw...), RawDigest: digest,
+		MemoryID: memoryID, EntityType: entityType, OperationSelector: selector, Raw: append([]byte(nil), raw...), RawDigest: digest,
 		Encoding: encoding, InputSequence: i.nextInputSequence(), FirstSeenAt: receivedAt(source),
 	}
 
@@ -84,7 +98,8 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		}
 		return IngestResult{
 			Status: status, EventID: record.EventID, RawDigest: record.RawDigest,
-			Task: indexstore.TaskKey{Repository: repository, TaskID: taskID},
+			Task:   indexstore.TaskKey{Repository: repository, TaskID: taskID},
+			Memory: indexstore.MemoryKey{Repository: repository, MemoryID: memoryID},
 		}, nil
 	}
 
@@ -93,6 +108,12 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		return i.processOperation(ctx, source, record, *body, 1)
 	case *protocol.TaskCheckpointV3:
 		return i.processCheckpoint(ctx, source, record, *body, 1)
+	case *protocol.CollaborationEntity:
+		snapshot, snapshotErr := protocol.DecodeMemorySnapshot(*body)
+		if snapshotErr != nil {
+			panic("validated memory snapshot dispatch changed")
+		}
+		return i.processMemorySnapshot(ctx, source, record, snapshot, 1)
 	default:
 		panic("validated event dispatch changed")
 	}
@@ -127,10 +148,12 @@ func receivedAt(source SourceEnvelope) time.Time {
 }
 
 func sourceStream(source SourceEnvelope) indexstore.RelayStream {
-	if source.Stream == indexstore.RelayStreamCheckpoints {
+	switch source.Stream {
+	case indexstore.RelayStreamCheckpoints, indexstore.RelayStreamEntities:
 		return source.Stream
+	default:
+		return indexstore.RelayStreamOperations
 	}
-	return indexstore.RelayStreamOperations
 }
 
 func (i *Indexer) rejectRaw(ctx context.Context, source SourceEnvelope, raw []byte, encoding indexstore.RawEncoding, digest string, stage indexstore.RejectStage, reason indexstore.ReasonCode) (IngestResult, error) {

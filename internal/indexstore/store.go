@@ -21,10 +21,13 @@ type ReadTx interface {
 	AuthorizationEvidence(context.Context, string) ([]AuthorizationEvidence, error)
 	Quarantine(context.Context, string) (QuarantineRecord, bool, error)
 	Task(context.Context, TaskKey, string) (TaskRecord, bool, error)
+	Memory(context.Context, MemoryKey, string) (MemoryRecord, bool, error)
+	ListMemories(context.Context, string, MemoryQuery) ([]MemoryRecord, error)
 	ListComments(context.Context, TaskKey, string, CommentQuery) ([]CommentProjection, error)
 	RepositoryProjectionSnapshot(context.Context, string, string) (RepositoryProjectionSnapshot, error)
 	ListReplayInputs(context.Context, ReplayQuery) ([]ReplayInput, error)
 	ListCheckpointCandidates(context.Context, TaskKey) ([]CheckpointCandidate, error)
+	ListMemorySnapshotCandidates(context.Context, MemoryKey) ([]MemorySnapshotCandidate, error)
 	Pending(context.Context, TaskKey, string) ([]PendingRecord, error)
 	Coverage(context.Context, string) ([]Coverage, error)
 	OpenGaps(context.Context, string) ([]CoverageGap, error)
@@ -43,10 +46,14 @@ type WriteTx interface {
 	SetQuarantine(context.Context, QuarantineRecord) error
 	ClearQuarantine(context.Context, string) error
 	PutCheckpointCandidate(context.Context, CheckpointCandidate) error
+	PutMemorySnapshotCandidate(context.Context, MemorySnapshotCandidate) error
+	PutMemoryDerivedMetadata(context.Context, MemoryDerivedMetadata) error
 
 	// ReplaceTaskProjection is the only task-projection mutation. It replaces
 	// the task row and all frontier, conflict, dependency, and pending children.
 	ReplaceTaskProjection(context.Context, TaskRecord, uint64) (uint64, error)
+	// ReplaceMemoryProjection atomically replaces the projection and all child indexes.
+	ReplaceMemoryProjection(context.Context, MemoryRecord, uint64) (uint64, error)
 
 	PutCoverage(context.Context, Coverage) error
 	OpenGap(context.Context, CoverageGap) error

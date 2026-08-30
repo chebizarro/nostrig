@@ -20,8 +20,8 @@ func TestOperationFiltersExactProtocolProfile(t *testing.T) {
 	if set.Stream != indexstore.RelayStreamOperations || set.Digest == "" {
 		t.Fatalf("unexpected filter identity: %#v", set)
 	}
-	if len(set.Filters) != 3 {
-		t.Fatalf("got %d domain filters, want 3", len(set.Filters))
+	if len(set.Filters) != 4 {
+		t.Fatalf("got %d domain filters, want 4", len(set.Filters))
 	}
 
 	var selectors []string
@@ -42,19 +42,37 @@ func TestOperationFiltersExactProtocolProfile(t *testing.T) {
 		seenTopics[filter.Tags[protocol.TagTopic][0]] = true
 		selectors = append(selectors, filter.Tags[protocol.TagOp]...)
 	}
-	for _, topic := range []string{protocol.DomainTask.Topic(), protocol.DomainComment.Topic(), protocol.DomainGate.Topic()} {
+	for _, topic := range []string{protocol.DomainTask.Topic(), protocol.DomainComment.Topic(), protocol.DomainGate.Topic(), protocol.DomainMemory.Topic()} {
 		if !seenTopics[topic] {
 			t.Errorf("missing topic %q", topic)
 		}
 	}
 	sort.Strings(selectors)
-	wantSelectors := MaterializedOperationSelectors()
+	wantSelectors := append(MaterializedOperationSelectors(), protocol.OpMemoryAppend)
+	sort.Slice(wantSelectors, func(i, j int) bool { return wantSelectors[i] < wantSelectors[j] })
 	want := make([]string, len(wantSelectors))
 	for i := range wantSelectors {
 		want[i] = string(wantSelectors[i])
 	}
 	if !reflect.DeepEqual(selectors, want) {
 		t.Fatalf("selectors = %#v, want %#v", selectors, want)
+	}
+}
+
+func TestMemoryEntityFiltersExactProtocolProfile(t *testing.T) {
+	const repository = "30617:owner:repo"
+	set, err := MemoryEntityFilters(repository, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Stream != indexstore.RelayStreamEntities || len(set.Filters) != 1 {
+		t.Fatalf("unexpected entity filter set: %#v", set)
+	}
+	filter := set.Filters[0]
+	if !reflect.DeepEqual(filter.Kinds, []gonostr.Kind{gonostr.Kind(protocol.KindCollaborationEntity)}) ||
+		!reflect.DeepEqual(filter.Tags[protocol.TagAddress], []string{repository}) ||
+		!reflect.DeepEqual(filter.Tags[protocol.TagTopic], []string{"manifest:memory-snapshot"}) {
+		t.Fatalf("unexpected memory entity filter: %#v", filter)
 	}
 }
 

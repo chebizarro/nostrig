@@ -111,6 +111,32 @@ are retained, empty comment digests and projection revisions are backfilled in t
 migration transaction, and durable corpus/evidence is untouched. Rebuild uses the
 same materializer fold and compares both comment digests before activation.
 
+## Additive memory/entity projection extension (Phase 1)
+
+Memory operations are verified kind-1900 `memory/append` inputs on the operations
+stream. Authorized kind-30910 `memory-snapshot` entities use the separate
+`entities` stream. Other collaboration entities remain fail-closed. The optional
+`MemoryAuthorizer` extension is unresolved when absent; it does not weaken or
+change the frozen task `Authorizer` seam.
+
+Memory projections are disposable and generation-scoped. `ReplaceMemoryProjection`
+is the sole mutation seam and atomically replaces canonical state, tag, frontier,
+and pending-parent rows under row-revision CAS. Snapshot candidates remain durable.
+Exact locally reproduced bases outrank snapshot-only candidates, and a bounded
+snapshot never replaces complete operation-derived state. Derived embedding
+metadata is local-only and excluded from canonical state and rebuild digests.
+
+`Memory`, `ListMemories`, and the caller-aware memory query service resolve one
+active generation per read snapshot. Store filters use lexical normalized-text
+matching and AND tag semantics; authorization, deletion, expiry, sensitivity, and
+completeness qualification are applied uniformly by the query service.
+
+Repository rebuilds fold task and memory inputs into the same staging generation.
+Comparison evidence uses `nostrig.rebuild-comparison.v2` and includes deterministic
+memory state, tombstone, frontier, replay-basis, pending, projection, completeness,
+and provenance values while excluding row revisions and derived metadata. Any
+memory build or parity failure prevents generation activation.
+
 ## Stable exclusions and future hooks
 
 - Publication and checkpoint/V2 dual-write consume projections but do not alter ingestion or rebuild semantics.

@@ -41,6 +41,7 @@ type IngestResult struct {
 	EventID            string                      `json:"event_id,omitempty"`
 	RawDigest          string                      `json:"raw_digest,omitempty"`
 	Task               indexstore.TaskKey          `json:"task"`
+	Memory             indexstore.MemoryKey        `json:"memory"`
 	Disposition        indexstore.EventDisposition `json:"disposition,omitempty"`
 	Reason             indexstore.ReasonCode       `json:"reason,omitempty"`
 	ProjectionRevision string                      `json:"projection_revision,omitempty"`
@@ -65,13 +66,14 @@ type RebuildOptions struct {
 
 // RebuildResult identifies the immutable staging evidence and atomic activation.
 type RebuildResult struct {
-	Repository         string                  `json:"repository"`
-	PreviousGeneration string                  `json:"previous_generation"`
-	Generation         string                  `json:"generation"`
-	Mode               indexstore.RebuildMode  `json:"mode"`
-	InputWatermark     uint64                  `json:"input_watermark"`
-	InputSetDigest     string                  `json:"input_set_digest"`
-	Comparisons        []TaskRebuildComparison `json:"comparisons"`
-	Scans              []ScanResult            `json:"scans,omitempty"`
-	Activated          bool                    `json:"activated"`
+	Repository         string                    `json:"repository"`
+	PreviousGeneration string                    `json:"previous_generation"`
+	Generation         string                    `json:"generation"`
+	Mode               indexstore.RebuildMode    `json:"mode"`
+	InputWatermark     uint64                    `json:"input_watermark"`
+	InputSetDigest     string                    `json:"input_set_digest"`
+	Comparisons        []TaskRebuildComparison   `json:"comparisons"`
+	MemoryComparisons  []MemoryRebuildComparison `json:"memory_comparisons"`
+	Scans              []ScanResult              `json:"scans,omitempty"`
+	Activated          bool                      `json:"activated"`
 }

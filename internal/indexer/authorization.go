@@ -20,6 +20,24 @@ func (i *Indexer) decideOperation(ctx context.Context, event AuthorizedEvent, op
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideMemoryOperation(ctx context.Context, event AuthorizedEvent, payload protocol.MemoryAppendPayload) AuthorizationResult {
+	authorizer, ok := i.authorizer.(MemoryAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("memory authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideMemoryOperation(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideMemorySnapshot(ctx context.Context, event AuthorizedEvent, snapshot protocol.MemorySnapshotV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(MemoryAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("memory authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideMemorySnapshot(ctx, event, snapshot)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideCheckpoint(ctx context.Context, event AuthorizedEvent, checkpoint protocol.TaskCheckpointV3) AuthorizationResult {
 	if i.authorizer == nil {
 		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("authorization resolver is unavailable"))
@@ -31,7 +49,7 @@ func (i *Indexer) decideCheckpoint(ctx context.Context, event AuthorizedEvent, c
 func authorizationEvent(record indexstore.ValidEventRecord, source SourceEnvelope) AuthorizedEvent {
 	return AuthorizedEvent{
 		EventID: record.EventID, PubKey: record.PubKey, CreatedAt: record.CreatedAt, Kind: record.Kind,
-		Repository: record.Repository, TaskID: record.TaskID, RawDigest: record.RawDigest, Relay: source.Relay,
+		Repository: record.Repository, TaskID: record.TaskID, MemoryID: record.MemoryID, RawDigest: record.RawDigest, Relay: source.Relay,
 	}
 }
 
@@ -158,6 +176,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 		return i.processOperation(ctx, source, record, *body, attempt)
 	case *protocol.TaskCheckpointV3:
 		return i.processCheckpoint(ctx, source, record, *body, attempt)
+	case *protocol.CollaborationEntity:
+		snapshot, err := protocol.DecodeMemorySnapshot(*body)
+		if err != nil {
+			return IngestResult{}, fmt.Errorf("%w: revalidate stored memory snapshot %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+		}
+		return i.processMemorySnapshot(ctx, source, record, snapshot, attempt)
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)
 	}

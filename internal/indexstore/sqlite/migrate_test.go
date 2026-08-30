@@ -8,12 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 )
 
-func TestFreshMigrationToVersionThree(t *testing.T) {
+func TestFreshMigrationToVersionFour(t *testing.T) {
 	store, err := Open(context.Background(), t.TempDir()+"/index.db", Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -23,12 +24,12 @@ func TestFreshMigrationToVersionThree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("schema version = %d, want 3", version)
+	if version != 4 {
+		t.Fatalf("schema version = %d, want 4", version)
 	}
 }
 
-func TestMigrationVersionOneToThree(t *testing.T) {
+func TestMigrationVersionOneToFour(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -50,8 +51,61 @@ func TestMigrationVersionOneToThree(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if version, err := store.SchemaVersion(ctx); err != nil || version != 3 {
+	if version, err := store.SchemaVersion(ctx); err != nil || version != 4 {
 		t.Fatalf("upgraded schema: version=%d err=%v", version, err)
+	}
+}
+
+func TestMigrationVersionThreeToFourPreservesPopulatedStreams(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/index.db"
+	db := openRawDatabase(t, path)
+	migrations, err := compiledMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigrations(ctx, db, migrations[:3]); err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.Repeat("d", 64)
+	if _, err := db.ExecContext(ctx, `INSERT INTO valid_events(event_id,kind,pubkey,created_at,repository,raw,raw_digest,encoding,input_sequence,first_seen_ns,record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, strings.Repeat("a", 64), 1900, strings.Repeat("b", 64), 1, "repo", []byte("{}"), digest, "canonical_nostr_json", 1, 1, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO event_relay_observations VALUES (?,?,?,?,?,?,?,?,?)`, strings.Repeat("a", 64), "wss://relay", digest, "operations", "filter", "scan", 1, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO rejected_inputs(raw_digest,raw,raw_length,truncated,reject_stage,reason,encoding,first_seen_ns,record_json) VALUES (?,?,?,0,'raw_bounds','raw_too_large','canonical_nostr_json',1,?)`, strings.Repeat("e", 64), []byte("x"), 1, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO rejected_relay_observations VALUES (?,?,?,?,?,?,?,?)`, strings.Repeat("e", 64), "wss://relay", "operations", "filter", "scan", 1, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO relay_cursors VALUES ('repo','wss://relay','operations','filter',1,'[]','scan',0,1,1,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO coverage VALUES ('repo','wss://relay','operations','filter','complete','complete','','scan',0,1,1,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO coverage_gaps VALUES ('gap','repo','wss://relay','operations','filter','page_limit','{}','scan',1,NULL,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, table := range []string{"event_relay_observations", "rejected_relay_observations", "relay_cursors", "coverage", "coverage_gaps"} {
+		var count int
+		if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("%s count=%d err=%v", table, count, err)
+		}
+	}
+	var violations int
+	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&violations); err != nil || violations != 0 {
+		t.Fatalf("foreign-key violations=%d err=%v", violations, err)
 	}
 }
 

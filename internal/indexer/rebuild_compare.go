@@ -7,8 +7,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 )
 
-// ProjectionComparison is the operational-metadata-free deterministic view of
-// one task projection.
+// ProjectionComparison is the operational-metadata-free deterministic view of one task projection.
 type ProjectionComparison struct {
 	Present                bool                    `json:"present"`
 	SnapshotDigest         string                  `json:"snapshot_digest,omitempty"`
@@ -24,7 +23,6 @@ type ProjectionComparison struct {
 	MissingSeedProvenance  bool                    `json:"missing_seed_provenance,omitempty"`
 }
 
-// TaskRebuildComparison compares active and staging deterministic projections.
 type TaskRebuildComparison struct {
 	Task       indexstore.TaskKey   `json:"task"`
 	Active     ProjectionComparison `json:"active"`
@@ -32,24 +30,59 @@ type TaskRebuildComparison struct {
 	Equivalent bool                 `json:"equivalent"`
 }
 
+type MemoryProjectionComparison struct {
+	Present               bool                    `json:"present"`
+	SnapshotDigest        string                  `json:"snapshot_digest,omitempty"`
+	FrontierDigest        string                  `json:"frontier_digest,omitempty"`
+	ReplayBasisDigest     string                  `json:"replay_basis_digest,omitempty"`
+	PendingDigest         string                  `json:"pending_digest,omitempty"`
+	ProjectionDigest      string                  `json:"projection_digest,omitempty"`
+	Deleted               bool                    `json:"deleted,omitempty"`
+	StateDigest           string                  `json:"state_digest,omitempty"`
+	Completeness          indexstore.Completeness `json:"completeness,omitempty"`
+	MissingSeedProvenance bool                    `json:"missing_seed_provenance,omitempty"`
+}
+
+type MemoryRebuildComparison struct {
+	Memory     indexstore.MemoryKey       `json:"memory"`
+	Active     MemoryProjectionComparison `json:"active"`
+	Staging    MemoryProjectionComparison `json:"staging"`
+	Equivalent bool                       `json:"equivalent"`
+}
+
 func projectionComparison(record indexstore.TaskRecord, present bool) ProjectionComparison {
 	if !present {
 		return ProjectionComparison{}
 	}
-	return ProjectionComparison{
-		Present: true, SnapshotDigest: record.SnapshotDigest,
-		ConflictsDigest: record.ConflictsDigest, FrontierDigest: record.FrontierDigest,
-		ReplayBasisDigest: record.ReplayBasisDigest, DependenciesDigest: record.DependenciesDigest,
-		PendingDigest: record.PendingDigest, CommentsDigest: record.CommentsDigest,
-		CommentRevisionsDigest: record.CommentRevisionsDigest, ProjectionRevision: record.ProjectionRevision,
-		Completeness: record.MaterializerCompleteness, MissingSeedProvenance: record.MissingSeedProvenance,
+	return ProjectionComparison{Present: true, SnapshotDigest: record.SnapshotDigest, ConflictsDigest: record.ConflictsDigest,
+		FrontierDigest: record.FrontierDigest, ReplayBasisDigest: record.ReplayBasisDigest,
+		DependenciesDigest: record.DependenciesDigest, PendingDigest: record.PendingDigest,
+		CommentsDigest: record.CommentsDigest, CommentRevisionsDigest: record.CommentRevisionsDigest,
+		ProjectionRevision: record.ProjectionRevision, Completeness: record.MaterializerCompleteness,
+		MissingSeedProvenance: record.MissingSeedProvenance}
+}
+
+func memoryProjectionComparison(record indexstore.MemoryRecord, present bool) MemoryProjectionComparison {
+	if !present {
+		return MemoryProjectionComparison{}
 	}
+	return MemoryProjectionComparison{Present: true, SnapshotDigest: record.SnapshotDigest,
+		FrontierDigest: record.FrontierDigest, ReplayBasisDigest: record.ReplayBasisDigest,
+		PendingDigest: record.PendingDigest, ProjectionDigest: record.ProjectionDigest,
+		Deleted: record.Snapshot.Deleted, StateDigest: record.Snapshot.StateDigest,
+		Completeness: record.Completeness, MissingSeedProvenance: record.MissingSeedProvenance}
 }
 
 func compareTaskProjection(key indexstore.TaskKey, active indexstore.TaskRecord, activeFound bool, staging indexstore.TaskRecord, stagingFound bool) TaskRebuildComparison {
-	left := projectionComparison(active, activeFound)
-	right := projectionComparison(staging, stagingFound)
+	left, right := projectionComparison(active, activeFound), projectionComparison(staging, stagingFound)
 	leftJSON, _ := json.Marshal(left)
 	rightJSON, _ := json.Marshal(right)
 	return TaskRebuildComparison{Task: key, Active: left, Staging: right, Equivalent: bytes.Equal(leftJSON, rightJSON)}
+}
+
+func compareMemoryProjection(key indexstore.MemoryKey, active indexstore.MemoryRecord, activeFound bool, staging indexstore.MemoryRecord, stagingFound bool) MemoryRebuildComparison {
+	left, right := memoryProjectionComparison(active, activeFound), memoryProjectionComparison(staging, stagingFound)
+	leftJSON, _ := json.Marshal(left)
+	rightJSON, _ := json.Marshal(right)
+	return MemoryRebuildComparison{Memory: key, Active: left, Staging: right, Equivalent: bytes.Equal(leftJSON, rightJSON)}
 }

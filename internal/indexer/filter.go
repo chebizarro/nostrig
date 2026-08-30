@@ -71,8 +71,25 @@ func OperationFilters(repository string, bounds QueryBounds) (FilterSet, error) 
 		operationFilter(repository, protocol.DomainTask, taskSelectors, bounds),
 		operationFilter(repository, protocol.DomainComment, []protocol.OperationName{protocol.OpCommentAppend}, bounds),
 		operationFilter(repository, protocol.DomainGate, []protocol.OperationName{protocol.OpGateRespond}, bounds),
+		operationFilter(repository, protocol.DomainMemory, []protocol.OperationName{protocol.OpMemoryAppend}, bounds),
 	}
 	return NewFilterSet(indexstore.RelayStreamOperations, filters)
+}
+
+// MemoryEntityFilters builds the exact durable memory-snapshot kind-30910 query.
+func MemoryEntityFilters(repository string, bounds QueryBounds) (FilterSet, error) {
+	if repository == "" {
+		return FilterSet{}, fmt.Errorf("repository coordinate is required")
+	}
+	filter := gonostr.Filter{
+		Kinds: []gonostr.Kind{gonostr.Kind(protocol.KindCollaborationEntity)},
+		Tags: gonostr.TagMap{
+			protocol.TagAddress: {repository},
+			protocol.TagTopic:   {protocol.EntityMemorySnapshot.Topic()},
+		},
+	}
+	applyBounds(&filter, bounds)
+	return NewFilterSet(indexstore.RelayStreamEntities, []gonostr.Filter{filter})
 }
 
 // CheckpointFilters builds the exact durable kind-30911 bootstrap query.
@@ -123,7 +140,7 @@ func applyBounds(filter *gonostr.Filter, bounds QueryBounds) {
 
 // NewFilterSet defensively copies filters and computes a permutation-stable digest.
 func NewFilterSet(stream indexstore.RelayStream, filters []gonostr.Filter) (FilterSet, error) {
-	if stream != indexstore.RelayStreamOperations && stream != indexstore.RelayStreamCheckpoints {
+	if stream != indexstore.RelayStreamOperations && stream != indexstore.RelayStreamCheckpoints && stream != indexstore.RelayStreamEntities {
 		return FilterSet{}, fmt.Errorf("unsupported relay stream %q", stream)
 	}
 	copies := make([]gonostr.Filter, len(filters))

@@ -45,6 +45,12 @@ func (a *testAuthorizer) DecideOperation(context.Context, AuthorizedEvent, proto
 func (a *testAuthorizer) DecideCheckpoint(context.Context, AuthorizedEvent, protocol.TaskCheckpointV3) (AuthorizationResult, error) {
 	return a.decide()
 }
+func (a *testAuthorizer) DecideMemoryOperation(context.Context, AuthorizedEvent, protocol.MemoryAppendPayload) (AuthorizationResult, error) {
+	return a.decide()
+}
+func (a *testAuthorizer) DecideMemorySnapshot(context.Context, AuthorizedEvent, protocol.MemorySnapshotV1) (AuthorizationResult, error) {
+	return a.decide()
+}
 
 func allowAuthorization() AuthorizationResult {
 	return AuthorizationResult{

@@ -64,11 +64,11 @@ func (w *writeTx) PutValidEvent(ctx context.Context, record indexstore.ValidEven
 		return false, err
 	}
 	result, err := w.q.ExecContext(ctx, `INSERT OR IGNORE INTO valid_events(
-		event_id, kind, pubkey, created_at, repository, task_id, operation_selector,
+		event_id, kind, pubkey, created_at, repository, task_id, memory_id, entity_type, operation_selector,
 		raw, raw_digest, encoding, input_sequence, first_seen_ns, record_json
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.EventID, record.Kind, record.PubKey, record.CreatedAt, record.Repository,
-		record.TaskID, record.OperationSelector, record.Raw, record.RawDigest, record.Encoding,
+		record.TaskID, record.MemoryID, record.EntityType, record.OperationSelector, record.Raw, record.RawDigest, record.Encoding,
 		record.InputSequence, record.FirstSeenAt.UnixNano(), body)
 	if err != nil {
 		return false, mapSQLError(err)
@@ -151,12 +151,12 @@ func (w *writeTx) SetDisposition(ctx context.Context, record indexstore.Disposit
 		return err
 	}
 	_, err = w.q.ExecContext(ctx, `INSERT INTO event_generation_dispositions(
-		repository, generation_id, event_id, task_id, disposition, reason, applied_at_ns, record_json
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		repository, generation_id, event_id, task_id, memory_id, disposition, reason, applied_at_ns, record_json
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(repository, generation_id, event_id) DO UPDATE SET
-		task_id=excluded.task_id, disposition=excluded.disposition, reason=excluded.reason,
+		task_id=excluded.task_id, memory_id=excluded.memory_id, disposition=excluded.disposition, reason=excluded.reason,
 		applied_at_ns=excluded.applied_at_ns, record_json=excluded.record_json`,
-		record.Repository, record.GenerationID, record.EventID, record.Task.TaskID,
+		record.Repository, record.GenerationID, record.EventID, record.Task.TaskID, record.Memory.MemoryID,
 		record.Disposition, record.Reason, record.AppliedAt.UnixNano(), body)
 	return mapSQLError(err)
 }
@@ -524,7 +524,7 @@ func (w *writeTx) ResetGeneration(ctx context.Context, repository, generationID 
 	if active == generationID {
 		return fmt.Errorf("%w: cannot reset active generation %s/%s", indexstore.ErrGenerationChanged, repository, generationID)
 	}
-	for _, table := range []string{"rebuild_runs", "event_generation_dispositions", "task_projections"} {
+	for _, table := range []string{"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections"} {
 		column := "generation_id"
 		if table == "rebuild_runs" {
 			column = "staging_generation"

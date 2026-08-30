@@ -18,6 +18,7 @@ type AuthorizedEvent struct {
 	Kind       int    `json:"kind"`
 	Repository string `json:"repository"`
 	TaskID     string `json:"task_id,omitempty"`
+	MemoryID   string `json:"memory_id,omitempty"`
 	RawDigest  string `json:"raw_digest"`
 	Relay      string `json:"relay"`
 }
@@ -35,6 +36,12 @@ type AuthorizationResult struct {
 type Authorizer interface {
 	DecideOperation(context.Context, AuthorizedEvent, protocol.Operation) (AuthorizationResult, error)
 	DecideCheckpoint(context.Context, AuthorizedEvent, protocol.TaskCheckpointV3) (AuthorizationResult, error)
+}
+
+// MemoryAuthorizer is an optional fail-closed extension for the first non-task domain.
+type MemoryAuthorizer interface {
+	DecideMemoryOperation(context.Context, AuthorizedEvent, protocol.MemoryAppendPayload) (AuthorizationResult, error)
+	DecideMemorySnapshot(context.Context, AuthorizedEvent, protocol.MemorySnapshotV1) (AuthorizationResult, error)
 }
 
 // FailClosedAuthorization converts missing, erroneous, or inconsistent policy

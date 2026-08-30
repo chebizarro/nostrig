@@ -17,6 +17,13 @@ import (
 )
 
 func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, record indexstore.ValidEventRecord, operation protocol.Operation, attempt uint64) (IngestResult, error) {
+	if operation.Domain == protocol.DomainMemory && operation.Op == protocol.OpMemoryAppend {
+		payload, _, err := protocol.CanonicalMemoryAppendPayload(&operation, record.PubKey)
+		if err != nil {
+			return IngestResult{}, err
+		}
+		return i.processMemoryOperation(ctx, source, record, operation, payload, attempt)
+	}
 	decision := i.decideOperation(ctx, authorizationEvent(record, source), operation)
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, record, decision, attempt, false)

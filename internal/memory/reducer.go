@@ -59,6 +59,12 @@ type ReplayBasis struct {
 	Digest     string            `json:"digest"`
 }
 
+// PendingOperation exposes reducer-pending state for durable child indexes.
+type PendingOperation struct {
+	Operation      OperationRecord `json:"operation"`
+	MissingParents []string        `json:"missing_parents"`
+}
+
 type operationNode struct {
 	record      OperationRecord
 	fingerprint string
@@ -303,6 +309,30 @@ func (r *Reducer) ExportReplayBasis() (ReplayBasis, error) {
 		basis.Operations = append(basis.Operations, cloneRecord(node.record))
 	}
 	return canonicalReplayBasis(basis)
+}
+
+// PendingOperations returns a canonical defensive copy of operations awaiting parents.
+func (r *Reducer) PendingOperations() []PendingOperation {
+	if r == nil {
+		return nil
+	}
+	output := make([]PendingOperation, 0, len(r.pending))
+	for _, node := range r.pending {
+		output = append(output, PendingOperation{
+			Operation:      cloneRecord(node.record),
+			MissingParents: r.missingParents(node.record.Parents),
+		})
+	}
+	sort.Slice(output, func(i, j int) bool { return recordLess(output[i].Operation, output[j].Operation) })
+	return output
+}
+
+// WinnerEventID returns the current deterministic winner identity.
+func (r *Reducer) WinnerEventID() string {
+	if r == nil {
+		return ""
+	}
+	return r.winner
 }
 
 // Frontier returns a defensive, sorted copy of the current causal frontier.

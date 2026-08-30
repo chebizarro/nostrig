@@ -98,6 +98,7 @@ type RelayStream string
 const (
 	RelayStreamOperations  RelayStream = "operations"
 	RelayStreamCheckpoints RelayStream = "checkpoints"
+	RelayStreamEntities    RelayStream = "entities"
 )
 
 // AuthorizationResolution records whether external policy resolution completed.
@@ -144,6 +145,8 @@ type ValidEventRecord struct {
 	CreatedAt         int64                  `json:"created_at"`
 	Repository        string                 `json:"repository"`
 	TaskID            string                 `json:"task_id,omitempty"`
+	MemoryID          string                 `json:"memory_id,omitempty"`
+	EntityType        protocol.EntityType    `json:"entity_type,omitempty"`
 	OperationSelector protocol.OperationName `json:"operation_selector,omitempty"`
 	Raw               []byte                 `json:"raw"`
 	RawDigest         string                 `json:"raw_digest"`
@@ -214,6 +217,7 @@ type DispositionRecord struct {
 	GenerationID string           `json:"generation_id"`
 	EventID      string           `json:"event_id"`
 	Task         TaskKey          `json:"task"`
+	Memory       MemoryKey        `json:"memory"`
 	Disposition  EventDisposition `json:"disposition"`
 	Reason       ReasonCode       `json:"reason,omitempty"`
 	AppliedAt    time.Time        `json:"applied_at"`
@@ -291,6 +295,7 @@ type RepositoryProjectionSnapshot struct {
 	Repository   string             `json:"repository"`
 	GenerationID string             `json:"generation_id"`
 	Tasks        []TaskRecord       `json:"tasks"`
+	Memories     []MemoryRecord     `json:"memories"`
 	Dependencies []DependencyRecord `json:"dependencies"`
 }
 
@@ -377,10 +382,11 @@ type ReplayInput struct {
 
 // ReplayQuery describes a store ordering request, never causal semantics.
 type ReplayQuery struct {
-	Repository           string   `json:"repository"`
-	Task                 *TaskKey `json:"task,omitempty"`
-	AfterInputSequence   uint64   `json:"after_input_sequence,omitempty"`
-	ThroughInputSequence uint64   `json:"through_input_sequence,omitempty"`
+	Repository           string     `json:"repository"`
+	Task                 *TaskKey   `json:"task,omitempty"`
+	Memory               *MemoryKey `json:"memory,omitempty"`
+	AfterInputSequence   uint64     `json:"after_input_sequence,omitempty"`
+	ThroughInputSequence uint64     `json:"through_input_sequence,omitempty"`
 }
 
 // CanonicalJSON returns deterministic JSON with recursively sorted object keys.

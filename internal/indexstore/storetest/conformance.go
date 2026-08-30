@@ -21,6 +21,7 @@ type Factory func(testing.TB) indexstore.Store
 // Run executes the backend-neutral indexstore behavioral contract.
 func Run(t *testing.T, factory Factory) {
 	t.Helper()
+	runMemoryContract(t, factory)
 	t.Run("schema-version", func(t *testing.T) {
 		store := fresh(t, factory)
 		version, err := store.SchemaVersion(context.Background())

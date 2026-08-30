@@ -16,11 +16,13 @@ import (
 )
 
 type rebuildCorpus struct {
-	inputs     []indexstore.ReplayInput
-	candidates map[indexstore.TaskKey][]indexstore.CheckpointCandidate
-	keys       []indexstore.TaskKey
-	watermark  uint64
-	digest     string
+	inputs           []indexstore.ReplayInput
+	candidates       map[indexstore.TaskKey][]indexstore.CheckpointCandidate
+	keys             []indexstore.TaskKey
+	memoryCandidates map[indexstore.MemoryKey][]indexstore.MemorySnapshotCandidate
+	memoryKeys       []indexstore.MemoryKey
+	watermark        uint64
+	digest           string
 }
 
 // RebuildRepository builds disposable projections in a staging generation and
@@ -110,6 +112,12 @@ func (i *Indexer) RebuildRepository(ctx context.Context, repository string, opti
 		return result, errors.Join(scanErr, err)
 	}
 	result.Comparisons = comparisons
+	memoryComparisons, err := i.compareMemoryGenerations(ctx, repository, oldActive, generation, finalCorpus.memoryKeys)
+	if err != nil {
+		i.failGeneration(ctx, repository, generation, err)
+		return result, errors.Join(scanErr, err)
+	}
+	result.MemoryComparisons = memoryComparisons
 	if activeInputDigest == finalCorpus.digest {
 		for _, comparison := range comparisons {
 			if !comparison.Equivalent {
@@ -118,8 +126,19 @@ func (i *Indexer) RebuildRepository(ctx context.Context, repository string, opti
 				return result, errors.Join(scanErr, err)
 			}
 		}
+		for _, comparison := range memoryComparisons {
+			if !comparison.Equivalent {
+				err := fmt.Errorf("%w: identical input set produced different memory projection for %s", indexstore.ErrIntegrityViolation, comparison.Memory.MemoryID)
+				i.failGeneration(ctx, repository, generation, err)
+				return result, errors.Join(scanErr, err)
+			}
+		}
 	}
-	comparisonJSON, err := json.Marshal(comparisons)
+	comparisonJSON, err := json.Marshal(struct {
+		Schema   string                    `json:"schema"`
+		Tasks    []TaskRebuildComparison   `json:"tasks"`
+		Memories []MemoryRebuildComparison `json:"memories"`
+	}{"nostrig.rebuild-comparison.v2", comparisons, memoryComparisons})
 	if err != nil {
 		return result, errors.Join(scanErr, err)
 	}
@@ -156,7 +175,7 @@ func validRebuildMode(mode indexstore.RebuildMode) bool {
 }
 
 func (i *Indexer) loadRebuildCorpus(ctx context.Context, repository string) (rebuildCorpus, error) {
-	corpus := rebuildCorpus{candidates: make(map[indexstore.TaskKey][]indexstore.CheckpointCandidate)}
+	corpus := rebuildCorpus{candidates: make(map[indexstore.TaskKey][]indexstore.CheckpointCandidate), memoryCandidates: make(map[indexstore.MemoryKey][]indexstore.MemorySnapshotCandidate)}
 	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
 		var err error
 		corpus.inputs, err = tx.ListReplayInputs(ctx, indexstore.ReplayQuery{Repository: repository})
@@ -164,12 +183,14 @@ func (i *Indexer) loadRebuildCorpus(ctx context.Context, repository string) (reb
 			return err
 		}
 		keySet := make(map[indexstore.TaskKey]struct{})
+		memoryKeySet := make(map[indexstore.MemoryKey]struct{})
 		for _, input := range corpus.inputs {
-			if input.Event.TaskID == "" {
-				continue
+			if input.Event.TaskID != "" {
+				keySet[indexstore.TaskKey{Repository: repository, TaskID: input.Event.TaskID}] = struct{}{}
 			}
-			key := indexstore.TaskKey{Repository: repository, TaskID: input.Event.TaskID}
-			keySet[key] = struct{}{}
+			if input.Event.MemoryID != "" {
+				memoryKeySet[indexstore.MemoryKey{Repository: repository, MemoryID: input.Event.MemoryID}] = struct{}{}
+			}
 			if input.Event.InputSequence > corpus.watermark {
 				corpus.watermark = input.Event.InputSequence
 			}
@@ -182,12 +203,23 @@ func (i *Indexer) loadRebuildCorpus(ctx context.Context, repository string) (reb
 			corpus.candidates[key] = candidates
 			corpus.keys = append(corpus.keys, key)
 		}
+		for key := range memoryKeySet {
+			candidates, err := tx.ListMemorySnapshotCandidates(ctx, key)
+			if err != nil {
+				return err
+			}
+			corpus.memoryCandidates[key] = candidates
+			corpus.memoryKeys = append(corpus.memoryKeys, key)
+		}
 		return nil
 	})
 	if err != nil {
 		return rebuildCorpus{}, err
 	}
 	sort.Slice(corpus.keys, func(left, right int) bool { return corpus.keys[left].TaskID < corpus.keys[right].TaskID })
+	sort.Slice(corpus.memoryKeys, func(left, right int) bool {
+		return corpus.memoryKeys[left].MemoryID < corpus.memoryKeys[right].MemoryID
+	})
 	corpus.digest = rebuildInputDigest(corpus, i.options.Materializer)
 	return corpus, nil
 }
@@ -205,6 +237,13 @@ func rebuildInputDigest(corpus rebuildCorpus, config materializer.Config) string
 		candidate := checkpointCandidateByID(corpus.candidates[key], winner)
 		tokens = append(tokens, fmt.Sprintf("seed=%s:%s:%s:%s", winner, candidate.SeedQuality, candidate.CheckpointDigest, candidate.ReplayBasisDigest))
 	}
+	for _, key := range corpus.memoryKeys {
+		winner := selectMemorySnapshotCandidate(corpus.memoryCandidates[key])
+		if winner.EventID == "" {
+			continue
+		}
+		tokens = append(tokens, fmt.Sprintf("memory-seed=%s:%s:%s:%s", winner.EventID, winner.SeedQuality, winner.SnapshotDigest, winner.ReplayBasisDigest))
+	}
 	sort.Strings(tokens)
 	raw, _ := json.Marshal(tokens)
 	return indexstore.DigestBytes(raw)
@@ -212,12 +251,18 @@ func rebuildInputDigest(corpus rebuildCorpus, config materializer.Config) string
 
 func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode indexstore.RebuildMode, corpus rebuildCorpus) error {
 	operations := make(map[indexstore.TaskKey][]indexstore.ReplayInput)
+	memoryOperations := make(map[indexstore.MemoryKey][]indexstore.ReplayInput)
 	for _, input := range corpus.inputs {
 		if input.Event.Kind != protocol.KindOperation || input.Authorization.Resolution != indexstore.AuthorizationAllowed || input.Authorization.Decision.Outcome != materializer.AuthorizationAllow {
 			continue
 		}
-		key := indexstore.TaskKey{Repository: input.Event.Repository, TaskID: input.Event.TaskID}
-		operations[key] = append(operations[key], input)
+		if input.Event.MemoryID != "" {
+			key := indexstore.MemoryKey{Repository: input.Event.Repository, MemoryID: input.Event.MemoryID}
+			memoryOperations[key] = append(memoryOperations[key], input)
+		} else if input.Event.TaskID != "" {
+			key := indexstore.TaskKey{Repository: input.Event.Repository, TaskID: input.Event.TaskID}
+			operations[key] = append(operations[key], input)
+		}
 	}
 	for _, key := range corpus.keys {
 		record, available, dispositions, err := i.rebuildTask(key, generation, mode, operations[key], corpus.candidates[key])
@@ -249,6 +294,39 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 					Repository: key.Repository, GenerationID: generation, EventID: candidate.EventID,
 					Task: key, Disposition: disposition, Reason: reason, AppliedAt: time.Now().UTC(),
 				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	for _, key := range corpus.memoryKeys {
+		record, available, dispositions, err := i.rebuildMemory(key, generation, mode, memoryOperations[key], corpus.memoryCandidates[key])
+		if err != nil {
+			return err
+		}
+		if !available {
+			continue
+		}
+		err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			if _, err := tx.ReplaceMemoryProjection(ctx, record, 0); err != nil {
+				return err
+			}
+			for eventID, disposition := range dispositions {
+				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{Repository: key.Repository, GenerationID: generation, EventID: eventID, Memory: key, Disposition: disposition.Disposition, Reason: disposition.Reason, AppliedAt: time.Now().UTC()}); err != nil {
+					return err
+				}
+			}
+			winner := selectMemorySnapshotCandidate(corpus.memoryCandidates[key])
+			for _, candidate := range corpus.memoryCandidates[key] {
+				disposition := indexstore.DispositionCheckpointRetained
+				if candidate.EventID == winner.EventID {
+					disposition = indexstore.DispositionCheckpointSelected
+				}
+				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{Repository: key.Repository, GenerationID: generation, EventID: candidate.EventID, Memory: key, Disposition: disposition, AppliedAt: time.Now().UTC()}); err != nil {
 					return err
 				}
 			}
@@ -395,6 +473,25 @@ func (i *Indexer) compareGenerations(ctx context.Context, repository, active, st
 		return nil
 	})
 	return comparisons, activeDigest, err
+}
+
+func (i *Indexer) compareMemoryGenerations(ctx context.Context, repository, active, staging string, keys []indexstore.MemoryKey) ([]MemoryRebuildComparison, error) {
+	comparisons := make([]MemoryRebuildComparison, 0, len(keys))
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		for _, key := range keys {
+			left, leftFound, err := tx.Memory(ctx, key, active)
+			if err != nil {
+				return err
+			}
+			right, rightFound, err := tx.Memory(ctx, key, staging)
+			if err != nil {
+				return err
+			}
+			comparisons = append(comparisons, compareMemoryProjection(key, left, leftFound, right, rightFound))
+		}
+		return nil
+	})
+	return comparisons, err
 }
 
 func (i *Indexer) failGeneration(ctx context.Context, repository, generation string, cause error) {
