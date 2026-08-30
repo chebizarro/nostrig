@@ -11,6 +11,28 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+func TestNormalizeCommentDocumentsOrdersAndDefensivelyCopies(t *testing.T) {
+	input := []CommentDocument{
+		{ID: "later", IssueID: "task-1", Text: "later", Created: "2026-01-02T00:00:00-08:00"},
+		{ID: "missing", Text: "missing"},
+		{ID: "earlier", Text: "earlier", Created: "2026-01-01T00:00:00Z"},
+	}
+	got, err := NormalizeCommentDocuments("task-1", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].ID != "missing" || got[1].ID != "earlier" || got[2].ID != "later" || got[2].Created != "2026-01-02T08:00:00Z" {
+		t.Fatalf("normalized comments=%#v", got)
+	}
+	got[0].Text = "changed"
+	if input[1].Text != "missing" {
+		t.Fatal("normalization returned aliased input")
+	}
+	if _, err := NormalizeCommentDocuments("task-1", []CommentDocument{{ID: "same"}, {ID: "same"}}); err == nil {
+		t.Fatal("duplicate comment IDs were accepted")
+	}
+}
+
 func TestBeadsV103FixtureDecodesLosslessly(t *testing.T) {
 	fixture := []byte(`{
 		"_type":"issue","id":"nostrig-2mv","title":"Complete task model",

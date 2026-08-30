@@ -454,6 +454,12 @@ bd note
 - Notes are immutable, append-only comment operations with `mode=note`.
 - Imported embedded comments retain asserted original author/time but clearly identify the migration signer and source event.
 
+The frozen Beads JSONL shape is a deliberately lossy compatibility projection. `RenderExport` remains the embedded-v2-only path; application composition that has an active index generation uses `RenderExportWithComments` to join legacy embedded comments with live V3 projections. Joined export fails closed when the projection is absent, incomplete, or lacks seed provenance unless the caller explicitly allows incomplete output. Deleted comments are omitted. Notes are emitted once as ordinary Beads comments, so their `mode=note` distinction is not represented in JSONL; threading, edit/moderation history, evidence, deletion provenance, and migration signer/source remain available only through the rich V3 query.
+
+Collision and order are deterministic: comments deduplicate by normalized task/comment ID with native V3 over imported V3 over legacy embedded precedence, then sort by effective creation time (missing first), exported ID, and canonical V3 ID. Native comments export their create-event ID, creator signer, outer creation time, and current body. Imported comments export their source ID and asserted author/time when present, falling back to the migration signer and outer event time.
+
+Legacy cutover is gated by provenance. Each embedded V2 comment becomes an internal V3 create with import source `cascadia.task-state.v2`, stable batch/source IDs, and asserted identity/time. A body-free compatibility replacement is allowed only after every embedded comment is proven accepted as such an import or the legacy export remains separately readable. Kind-30900/V2 events carry only `comment_count`; V3 comment or note bodies never enter compatibility events or checkpoints.
+
 ### Memory
 
 New commands:

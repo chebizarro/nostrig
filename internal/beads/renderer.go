@@ -1,6 +1,7 @@
 package beads
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 
 	pb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -21,6 +23,34 @@ func NewRenderer(outputDir string) *Renderer {
 	return &Renderer{
 		outputDir: outputDir,
 	}
+}
+
+// RenderExportWithComments clones an export, joins legacy embedded and active
+// V3 comment projections, then renders the existing frozen Beads JSONL shape.
+func (r *Renderer) RenderExportWithComments(ctx context.Context, export *pb.Export, source CommentProjectionSource, options CommentExportOptions) error {
+	if ctx == nil || export == nil {
+		return fmt.Errorf("context and export are required")
+	}
+	joined := proto.Clone(export).(*pb.Export)
+	for index, issue := range joined.Issues {
+		if issue == nil {
+			continue
+		}
+		comments, err := joinedCommentDocuments(ctx, issue, source, options)
+		if err != nil {
+			return fmt.Errorf("join comments for issue %s: %w", issue.Id, err)
+		}
+		document, err := taskmodel.FromProto(issue)
+		if err != nil {
+			return fmt.Errorf("convert issue %s: %w", issue.Id, err)
+		}
+		document.Comments = comments
+		joined.Issues[index], err = taskmodel.ToProto(document)
+		if err != nil {
+			return fmt.Errorf("encode joined issue %s: %w", issue.Id, err)
+		}
+	}
+	return r.RenderExport(joined)
 }
 
 // RenderExport renders a beads export to JSONL files.

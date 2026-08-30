@@ -52,6 +52,7 @@ suite. `make race`, `make check`, and `make test-full` use this form.
 | Live disposable relay plus Signet | `test/acceptance/compose.yaml`, `live_test.go`, and its README provide the tagged/manual harness. CI compiles it but does not count a skip as a live pass. |
 | Three-agent end to end | `contracts/three-agent-v1.json` records all twelve required milestones and `TestThreeAgentAcceptanceContract` validates the scaffold. The live ceremony belongs to bead `nostrig-crm` and is intentionally not run here. |
 | Gastown round trips | `TestGastownTypedDependencyMutationRoundTripsCanonicalState`, `TestGastownContextVMDispatchCompletionAndPerTaskCloseGates`, and invalid-update/reassignment coverage. |
+| Comment migration and Beads interchange | `TestCommentsMigrationExportAndRebuildAcceptance` covers deterministic embedded-v2 import planning, native threaded comment and note creation, concurrent signer edit plus moderator delete, active-generation indexing, rebuild digest/JSONL parity, asserted migration provenance, deletion audit, lossy note export, and proof that kind-30900/checkpoint content contains counts but no bodies. Renderer unit tests cover native/imported/legacy collision precedence, stable ordering under row permutation, caller immutability, and strict refusal of missing or incomplete projections. |
 
 ## Live harness boundary
 

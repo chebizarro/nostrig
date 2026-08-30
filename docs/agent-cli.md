@@ -151,6 +151,8 @@ Any authorized writer role may create comments or notes. A comment edit/delete i
 
 `task comment list` and `task note list` read only the active SQLite index generation configured by `--index-db`/`MANIFEST_INDEX_DB`; they never fall back to lossy V2 state. JSON uses `nostrig.comments.v1`. Text is deterministic and threaded; deleted bodies render as `[deleted]`. Incomplete or missing-seed projections fail with exit code 7 unless `--allow-incomplete` is explicit; `--include-deleted` retains tombstoned comment projections and their revision histories.
 
+The separate Beads JSONL compatibility export is intentionally less expressive: a live V3 note is emitted once as an ordinary Beads comment, and its note mode is lost. Thread parents, revision/moderation history, evidence, deletion state, and migration provenance are not added as private JSONL fields; use `task comment list --json` or `task note list --json` for those contracts. Deleted V3 comments are excluded from Beads JSONL, while their audit revisions remain queryable.
+
 ## Exit codes
 
 | Code | Meaning |

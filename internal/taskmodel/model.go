@@ -154,6 +154,51 @@ type CommentDocument struct {
 	Created string `json:"created_at,omitempty"`
 }
 
+// NormalizeCommentDocuments validates and deterministically orders a frozen
+// Beads comment projection. Missing creation times sort before populated times;
+// callers must resolve cross-source ID collisions before invoking this helper.
+func NormalizeCommentDocuments(issueID string, input []CommentDocument) ([]CommentDocument, error) {
+	issueID = strings.TrimSpace(issueID)
+	if issueID == "" {
+		return nil, fmt.Errorf("comment issue ID is required")
+	}
+	output := append([]CommentDocument(nil), input...)
+	seen := make(map[string]struct{}, len(output))
+	for index := range output {
+		comment := &output[index]
+		comment.ID = strings.TrimSpace(comment.ID)
+		comment.IssueID = strings.TrimSpace(comment.IssueID)
+		if comment.IssueID == "" {
+			comment.IssueID = issueID
+		}
+		if comment.ID == "" || comment.IssueID != issueID {
+			return nil, fmt.Errorf("invalid comment for task %s", issueID)
+		}
+		if _, ok := seen[comment.ID]; ok {
+			return nil, fmt.Errorf("duplicate comment id %q", comment.ID)
+		}
+		seen[comment.ID] = struct{}{}
+		var err error
+		comment.Created, err = normalizeTime(comment.Created)
+		if err != nil {
+			return nil, fmt.Errorf("comment created_at: %w", err)
+		}
+	}
+	sort.SliceStable(output, func(i, j int) bool {
+		if output[i].Created != output[j].Created {
+			if output[i].Created == "" {
+				return true
+			}
+			if output[j].Created == "" {
+				return false
+			}
+			return output[i].Created < output[j].Created
+		}
+		return output[i].ID < output[j].ID
+	})
+	return output, nil
+}
+
 type ArtifactDocument struct {
 	Kind      string `json:"kind,omitempty"`
 	URL       string `json:"url"`

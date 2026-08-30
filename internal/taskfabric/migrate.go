@@ -14,6 +14,8 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/taskmodel"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -24,11 +26,19 @@ type MigrateOptions struct {
 	Signer          nip34.Signer
 	Publisher       EventPublisher
 	DryRun          bool
+	At              time.Time
+
+	// CommentImportBatchID opts into deterministic internal V3 import plans.
+	// Application composition executes these through the durable comment bundle
+	// path before replacing any compatibility event that omits embedded bodies.
+	CommentImportBatchID string
+	CommentPolicies      map[string]PolicyReference
 }
 
 type MigrateResult struct {
 	Export         *beadspb.Export
 	Events         []*gonostr.Event
+	CommentImports []CommentMutationRequest
 	PublishedCount int
 }
 
@@ -56,11 +66,21 @@ func Migrate(ctx context.Context, opts MigrateOptions) (*MigrateResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	events, err := nip34.BuildCanonicalEvents(export, opts.CanonicalAuthor, time.Now().UTC())
+	at := opts.At.UTC()
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	events, err := nip34.BuildCanonicalEvents(export, opts.CanonicalAuthor, at)
 	if err != nil {
 		return nil, err
 	}
 	result := &MigrateResult{Export: export, Events: events}
+	if strings.TrimSpace(opts.CommentImportBatchID) != "" {
+		result.CommentImports, err = BuildLegacyCommentImportRequests(export, opts.CommentImportBatchID, at, opts.CommentPolicies)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if opts.DryRun || len(events) == 0 {
 		return result, nil
 	}
@@ -80,6 +100,124 @@ func Migrate(ctx context.Context, opts MigrateOptions) (*MigrateResult, error) {
 	}
 	result.PublishedCount = len(events)
 	return result, nil
+}
+
+const LegacyCommentImportSource = "cascadia.task-state.v2"
+
+// BuildLegacyCommentImportRequests translates frozen embedded V2 comments into
+// deterministic internal-only V3 creates. BaseEventID is intentionally left for
+// the durable sequential migration runner, because every accepted import
+// advances the compatibility event used by the next request.
+func BuildLegacyCommentImportRequests(export *beadspb.Export, batchID string, at time.Time, policies map[string]PolicyReference) ([]CommentMutationRequest, error) {
+	batchID = strings.TrimSpace(batchID)
+	if export == nil || batchID == "" || at.IsZero() {
+		return nil, fmt.Errorf("export, comment import batch ID, and timestamp are required")
+	}
+	var requests []CommentMutationRequest
+	for _, issue := range export.Issues {
+		if issue == nil || len(issue.Comments) == 0 {
+			continue
+		}
+		document, err := taskmodel.FromProto(issue)
+		if err != nil {
+			return nil, fmt.Errorf("normalize legacy task %s comments: %w", issue.Id, err)
+		}
+		repository := strings.TrimSpace(issue.Repository)
+		if repository == "" && issue.Metadata != nil {
+			repository = strings.TrimSpace(issue.Metadata.Custom["nip34.repo_addr"])
+		}
+		policy := policies[repository]
+		if repository == "" || strings.TrimSpace(policy.Coordinate) == "" || strings.TrimSpace(policy.EventID) == "" {
+			return nil, fmt.Errorf("comment import policy is required for task %s repository %s", issue.Id, repository)
+		}
+		for _, comment := range document.Comments {
+			if strings.TrimSpace(comment.Text) == "" {
+				return nil, fmt.Errorf("legacy comment %s on task %s has an empty body", comment.ID, issue.Id)
+			}
+			payload := protocol.CommentAppendPayload{
+				Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment,
+				Body: comment.Text, AssertedAuthor: strings.TrimSpace(comment.Author),
+			}
+			if strings.TrimSpace(comment.Created) != "" {
+				created, err := time.Parse(time.RFC3339Nano, comment.Created)
+				if err != nil || created.Unix() <= 0 {
+					return nil, fmt.Errorf("legacy comment %s on task %s has invalid created_at", comment.ID, issue.Id)
+				}
+				seconds := created.Unix()
+				payload.AssertedCreatedAt = &seconds
+			}
+			request := CommentMutationRequest{
+				CommandID:  stableMutationID("comment-import", batchID, issue.Id, comment.ID),
+				Repository: repository, TaskID: issue.Id, At: at, Policy: policy, Payload: payload,
+				Import: &protocol.ImportMetadata{BatchID: batchID, Source: LegacyCommentImportSource, SourceID: comment.ID},
+			}
+			if _, err := CompileCommentMutation(request); err != nil {
+				return nil, fmt.Errorf("compile legacy comment %s on task %s: %w", comment.ID, issue.Id, err)
+			}
+			requests = append(requests, request)
+		}
+	}
+	sort.SliceStable(requests, func(i, j int) bool {
+		left, right := requests[i], requests[j]
+		leftAt, rightAt := left.Payload.AssertedCreatedAt, right.Payload.AssertedCreatedAt
+		if (leftAt == nil) != (rightAt == nil) {
+			return leftAt == nil
+		}
+		if leftAt != nil && *leftAt != *rightAt {
+			return *leftAt < *rightAt
+		}
+		if left.Import.SourceID != right.Import.SourceID {
+			return left.Import.SourceID < right.Import.SourceID
+		}
+		return left.TaskID < right.TaskID
+	})
+	return requests, nil
+}
+
+// AcceptedLegacyCommentImport is the rich-projection identity required before a
+// migration may replace a V2 event while omitting its embedded comment bodies.
+type AcceptedLegacyCommentImport struct {
+	TaskID   string
+	Source   string
+	SourceID string
+}
+
+// ValidateLegacyCommentCutover proves that every embedded comment remains
+// readable through an accepted V3 import or an explicitly retained legacy
+// export source.
+func ValidateLegacyCommentCutover(export *beadspb.Export, accepted []AcceptedLegacyCommentImport, retainLegacyExport bool) error {
+	if export == nil {
+		return fmt.Errorf("export is required")
+	}
+	if retainLegacyExport {
+		return nil
+	}
+	available := make(map[string]struct{}, len(accepted))
+	for _, identity := range accepted {
+		if strings.TrimSpace(identity.Source) != LegacyCommentImportSource || strings.TrimSpace(identity.TaskID) == "" || strings.TrimSpace(identity.SourceID) == "" {
+			return fmt.Errorf("invalid accepted legacy comment import identity")
+		}
+		key := strings.TrimSpace(identity.TaskID) + "\x00" + strings.TrimSpace(identity.SourceID)
+		if _, duplicate := available[key]; duplicate {
+			return fmt.Errorf("duplicate accepted legacy comment import %s/%s", identity.TaskID, identity.SourceID)
+		}
+		available[key] = struct{}{}
+	}
+	for _, issue := range export.Issues {
+		if issue == nil {
+			continue
+		}
+		for _, comment := range issue.Comments {
+			if comment == nil {
+				continue
+			}
+			key := strings.TrimSpace(issue.Id) + "\x00" + strings.TrimSpace(comment.Id)
+			if _, ok := available[key]; !ok {
+				return fmt.Errorf("legacy comment %s on task %s is not covered by an accepted V3 import", comment.Id, issue.Id)
+			}
+		}
+	}
+	return nil
 }
 
 func loadLocalEpics(outDir string) ([]*beadspb.Epic, error) {
