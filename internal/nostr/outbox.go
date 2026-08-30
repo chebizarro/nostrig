@@ -2,6 +2,9 @@ package nostr
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -18,7 +21,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/durable"
 )
 
-const outboxVersion = 1
+const outboxVersion = 2
 
 type OutboxState string
 
@@ -26,6 +29,66 @@ const (
 	OutboxPending    OutboxState = "pending"
 	OutboxDeadLetter OutboxState = "dead_letter"
 )
+
+// PublicationStage is the fixed durable publication sequence for a mutation
+// bundle. Auxiliary events share one stage and are ordered by ordinal.
+type PublicationStage string
+
+const (
+	PublicationStageOperation     PublicationStage = "operation"
+	PublicationStageCheckpoint    PublicationStage = "checkpoint"
+	PublicationStageCompatibility PublicationStage = "compatibility"
+	PublicationStageAuxiliary     PublicationStage = "auxiliary"
+)
+
+// SignedPublication is one immutable slot in a signed publication bundle.
+type SignedPublication struct {
+	Stage          PublicationStage `json:"stage"`
+	Ordinal        int              `json:"ordinal"`
+	DependsOnStage PublicationStage `json:"depends_on_stage,omitempty"`
+	Event          gonostr.Event    `json:"event"`
+}
+
+// SignedBundleEvent is retained as the descriptive alias used by callers that
+// assemble slots before constructing a SignedPublicationBundle.
+type SignedBundleEvent = SignedPublication
+
+// SignedPublicationBundle is atomically enqueued as one immutable unit.
+type SignedPublicationBundle struct {
+	BundleID string              `json:"bundle_id"`
+	Events   []SignedPublication `json:"events"`
+}
+
+// BundleSlotReceipt survives removal of a fully delivered queue entry, allowing
+// journal recovery to observe quorum without republishing the event.
+type BundleSlotReceipt struct {
+	Stage          PublicationStage `json:"stage"`
+	Ordinal        int              `json:"ordinal"`
+	DependsOnStage PublicationStage `json:"depends_on_stage,omitempty"`
+	EventID        string           `json:"event_id"`
+	EventDigest    string           `json:"event_digest"`
+	QuorumReached  bool             `json:"quorum_reached"`
+	FullyDelivered bool             `json:"fully_delivered,omitempty"`
+}
+
+// OutboxBundle is the durable receipt and immutable slot manifest for a bundle.
+type OutboxBundle struct {
+	BundleID  string              `json:"bundle_id"`
+	Slots     []BundleSlotReceipt `json:"slots"`
+	CreatedAt time.Time           `json:"created_at"`
+	UpdatedAt time.Time           `json:"updated_at"`
+}
+
+// BundleReport summarizes the retained quorum state for one bundle.
+type BundleReport struct {
+	BundleID             string              `json:"bundle_id"`
+	Slots                []BundleSlotReceipt `json:"slots"`
+	OperationsQuorum     bool                `json:"operations_quorum"`
+	CheckpointQuorum     bool                `json:"checkpoint_quorum"`
+	CompatibilityQuorum  bool                `json:"compatibility_quorum"`
+	AuxiliaryQuorum      bool                `json:"auxiliary_quorum"`
+	RequiredStagesQuorum bool                `json:"required_stages_quorum"`
+}
 
 // RelayDelivery is the durable state for one event/relay pair.
 type RelayDelivery struct {
@@ -42,19 +105,25 @@ type RelayDelivery struct {
 // OutboxEntry contains one signed Nostr event. Retrying the same signed event
 // preserves its event ID, so relay recovery cannot create another logical mutation.
 type OutboxEntry struct {
-	ID            string          `json:"id"`
-	Event         gonostr.Event   `json:"event"`
-	Quorum        int             `json:"quorum"`
-	QuorumReached bool            `json:"quorum_reached"`
-	State         OutboxState     `json:"state"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at"`
-	Deliveries    []RelayDelivery `json:"deliveries"`
+	ID             string           `json:"id"`
+	BundleID       string           `json:"bundle_id,omitempty"`
+	Stage          PublicationStage `json:"stage,omitempty"`
+	Ordinal        int              `json:"ordinal,omitempty"`
+	DependsOnStage PublicationStage `json:"depends_on_stage,omitempty"`
+	EventDigest    string           `json:"event_digest,omitempty"`
+	Event          gonostr.Event    `json:"event"`
+	Quorum         int              `json:"quorum"`
+	QuorumReached  bool             `json:"quorum_reached"`
+	State          OutboxState      `json:"state"`
+	CreatedAt      time.Time        `json:"created_at"`
+	UpdatedAt      time.Time        `json:"updated_at"`
+	Deliveries     []RelayDelivery  `json:"deliveries"`
 }
 
 type outboxDisk struct {
-	Version int            `json:"version"`
-	Entries []*OutboxEntry `json:"entries"`
+	Version int             `json:"version"`
+	Entries []*OutboxEntry  `json:"entries"`
+	Bundles []*OutboxBundle `json:"bundles,omitempty"`
 }
 
 // OutboxStore is a versioned durable spool. The containing state directory is
@@ -70,7 +139,7 @@ func OpenOutbox(path string) (*OutboxStore, error) {
 		return nil, fmt.Errorf("outbox path is required")
 	}
 	s := &OutboxStore{file: durable.JSONFile[outboxDisk]{Path: path, New: func() outboxDisk {
-		return outboxDisk{Version: outboxVersion, Entries: []*OutboxEntry{}}
+		return outboxDisk{Version: outboxVersion, Entries: []*OutboxEntry{}, Bundles: []*OutboxBundle{}}
 	}}}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -97,11 +166,24 @@ func (s *OutboxStore) loadLocked() (outboxDisk, error) {
 	if disk.Version == 0 {
 		disk.Version = outboxVersion
 	}
+	if disk.Version == 1 {
+		// V1 entries had no ordering metadata. Preserve their relay attempts and
+		// acknowledgements as independent singleton publications.
+		for _, entry := range disk.Entries {
+			if entry.EventDigest == "" {
+				entry.EventDigest = signedEventDigest(entry.Event)
+			}
+		}
+		disk.Version = outboxVersion
+	}
 	if disk.Version != outboxVersion {
 		return outboxDisk{}, fmt.Errorf("unsupported outbox version %d", disk.Version)
 	}
 	if disk.Entries == nil {
 		disk.Entries = []*OutboxEntry{}
+	}
+	if disk.Bundles == nil {
+		disk.Bundles = []*OutboxBundle{}
 	}
 	return disk, nil
 }
@@ -146,6 +228,44 @@ func (s *OutboxStore) List() ([]*OutboxEntry, error) {
 		return out[i].CreatedAt.Before(out[j].CreatedAt)
 	})
 	return out, nil
+}
+
+// ListBundles returns retained bundle receipts ordered by creation time and ID.
+func (s *OutboxStore) ListBundles() ([]*OutboxBundle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := s.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := s.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	out := cloneBundles(disk.Bundles)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].BundleID < out[j].BundleID
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+// BundleStatus returns the retained receipt without attempting delivery.
+func (s *OutboxStore) BundleStatus(bundleID string) (*BundleReport, error) {
+	bundle, err := s.bundle(strings.TrimSpace(bundleID))
+	if err != nil {
+		return nil, err
+	}
+	report := bundleReport(bundle)
+	return &report, nil
+}
+
+// ReleaseBundle removes a completed receipt while preserving mirror retries.
+func (s *OutboxStore) ReleaseBundle(bundleID string) error {
+	return s.releaseBundle(strings.TrimSpace(bundleID))
 }
 
 func (s *OutboxStore) DeadLetters() ([]*OutboxEntry, error) {
@@ -230,6 +350,15 @@ func (s *OutboxStore) enqueue(entry *OutboxEntry) (*OutboxEntry, error) {
 	}
 	for _, existing := range disk.Entries {
 		if existing.ID == entry.ID {
+			if existing.EventDigest == "" {
+				existing.EventDigest = signedEventDigest(existing.Event)
+			}
+			if entry.EventDigest == "" {
+				entry.EventDigest = signedEventDigest(entry.Event)
+			}
+			if existing.EventDigest != entry.EventDigest {
+				return nil, fmt.Errorf("outbox event ID %s reused with different signed event digest", entry.ID)
+			}
 			return cloneEntry(existing), nil
 		}
 	}
@@ -282,6 +411,209 @@ func (s *OutboxStore) remove(id string) error {
 	return nil
 }
 
+func (s *OutboxStore) enqueueBundle(bundle *OutboxBundle, entries []*OutboxEntry) (*OutboxBundle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := s.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := s.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	for _, existingBundle := range disk.Bundles {
+		if existingBundle.BundleID != bundle.BundleID {
+			continue
+		}
+		if !sameBundleManifest(existingBundle, bundle) {
+			return nil, fmt.Errorf("outbox bundle %s conflicts with its durable slot manifest", bundle.BundleID)
+		}
+		return cloneBundles([]*OutboxBundle{existingBundle})[0], nil
+	}
+	for _, incoming := range entries {
+		for _, existing := range disk.Entries {
+			if existing.ID != incoming.ID {
+				continue
+			}
+			if durableEntryDigest(existing) != incoming.EventDigest {
+				return nil, fmt.Errorf("outbox event ID %s reused with different signed event digest", incoming.ID)
+			}
+			return nil, fmt.Errorf("outbox event ID %s already belongs to another durable publication", incoming.ID)
+		}
+		for _, existingBundle := range disk.Bundles {
+			for _, slot := range existingBundle.Slots {
+				if slot.EventID != incoming.ID {
+					continue
+				}
+				if slot.EventDigest != incoming.EventDigest {
+					return nil, fmt.Errorf("outbox event ID %s reused with different signed event digest", incoming.ID)
+				}
+				return nil, fmt.Errorf("outbox event ID %s already belongs to bundle %s", incoming.ID, existingBundle.BundleID)
+			}
+		}
+	}
+	disk.Bundles = append(disk.Bundles, cloneBundles([]*OutboxBundle{bundle})[0])
+	for _, entry := range entries {
+		disk.Entries = append(disk.Entries, cloneEntry(entry))
+	}
+	if err := s.file.Store(disk); err != nil {
+		return nil, err
+	}
+	return cloneBundles([]*OutboxBundle{bundle})[0], nil
+}
+
+func (s *OutboxStore) bundle(bundleID string) (*OutboxBundle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := s.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := s.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	for _, bundle := range disk.Bundles {
+		if bundle.BundleID == bundleID {
+			return cloneBundles([]*OutboxBundle{bundle})[0], nil
+		}
+	}
+	return nil, fmt.Errorf("outbox bundle %s not found", bundleID)
+}
+
+// saveDelivered atomically records the queue entry and its retained bundle
+// receipt. This is the durable boundary used to reconcile an outbox that is
+// ahead of the command journal after a crash.
+func (s *OutboxStore) saveDelivered(entry *OutboxEntry, fullyDelivered bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := s.lockFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	disk, err := s.loadLocked()
+	if err != nil {
+		return err
+	}
+	found := false
+	for i, existing := range disk.Entries {
+		if existing.ID != entry.ID {
+			continue
+		}
+		found = true
+		if fullyDelivered {
+			disk.Entries = append(disk.Entries[:i], disk.Entries[i+1:]...)
+		} else {
+			disk.Entries[i] = cloneEntry(entry)
+		}
+		break
+	}
+	if !found && !fullyDelivered {
+		return fmt.Errorf("outbox event %s not found", entry.ID)
+	}
+	if entry.BundleID != "" {
+		bundleFound, slotFound := false, false
+		for _, bundle := range disk.Bundles {
+			if bundle.BundleID != entry.BundleID {
+				continue
+			}
+			bundleFound = true
+			for i := range bundle.Slots {
+				slot := &bundle.Slots[i]
+				if slot.Stage == entry.Stage && slot.Ordinal == entry.Ordinal {
+					if slot.EventID != entry.ID || slot.EventDigest != entry.EventDigest {
+						return fmt.Errorf("outbox bundle %s slot changed during delivery", entry.BundleID)
+					}
+					slot.QuorumReached = entry.QuorumReached
+					slot.FullyDelivered = fullyDelivered
+					bundle.UpdatedAt = entry.UpdatedAt
+					slotFound = true
+					break
+				}
+			}
+			break
+		}
+		if !bundleFound || !slotFound {
+			return fmt.Errorf("outbox bundle %s receipt slot not found", entry.BundleID)
+		}
+	}
+	return s.file.Store(disk)
+}
+
+func (s *OutboxStore) releaseBundle(bundleID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := s.lockFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	disk, err := s.loadLocked()
+	if err != nil {
+		return err
+	}
+	index := -1
+	for i, bundle := range disk.Bundles {
+		if bundle.BundleID != bundleID {
+			continue
+		}
+		if !bundleReport(bundle).RequiredStagesQuorum {
+			return fmt.Errorf("outbox bundle %s has not reached required quorum", bundleID)
+		}
+		index = i
+		break
+	}
+	if index < 0 {
+		return nil
+	}
+	disk.Bundles = append(disk.Bundles[:index], disk.Bundles[index+1:]...)
+	// Any entries retained solely for mirror recovery become independent after
+	// the journal has completed and releases the durable quorum receipt.
+	for _, entry := range disk.Entries {
+		if entry.BundleID == bundleID {
+			entry.BundleID, entry.Stage, entry.DependsOnStage, entry.Ordinal = "", "", "", 0
+		}
+	}
+	return s.file.Store(disk)
+}
+
+func durableEntryDigest(entry *OutboxEntry) string {
+	if entry.EventDigest != "" {
+		return entry.EventDigest
+	}
+	return signedEventDigest(entry.Event)
+}
+
+func sameBundleManifest(left, right *OutboxBundle) bool {
+	if left == nil || right == nil || left.BundleID != right.BundleID || len(left.Slots) != len(right.Slots) {
+		return false
+	}
+	for i := range left.Slots {
+		a, b := left.Slots[i], right.Slots[i]
+		if a.Stage != b.Stage || a.Ordinal != b.Ordinal || a.DependsOnStage != b.DependsOnStage || a.EventID != b.EventID || a.EventDigest != b.EventDigest {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneBundles(bundles []*OutboxBundle) []*OutboxBundle {
+	out := make([]*OutboxBundle, 0, len(bundles))
+	for _, bundle := range bundles {
+		if bundle == nil {
+			continue
+		}
+		copy := *bundle
+		copy.Slots = append([]BundleSlotReceipt(nil), bundle.Slots...)
+		out = append(out, &copy)
+	}
+	return out
+}
+
 func cloneEntries(entries []*OutboxEntry) []*OutboxEntry {
 	out := make([]*OutboxEntry, 0, len(entries))
 	for _, entry := range entries {
@@ -296,8 +628,17 @@ func cloneEntry(entry *OutboxEntry) *OutboxEntry {
 	}
 	copy := *entry
 	copy.Event.Tags = append(gonostr.Tags(nil), entry.Event.Tags...)
+	for i := range copy.Event.Tags {
+		copy.Event.Tags[i] = append(gonostr.Tag(nil), copy.Event.Tags[i]...)
+	}
 	copy.Deliveries = append([]RelayDelivery(nil), entry.Deliveries...)
 	return &copy
+}
+
+func signedEventDigest(event gonostr.Event) string {
+	raw, _ := json.Marshal(event)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // RelayResult reports the latest durable state for one relay target.
@@ -555,6 +896,237 @@ func (p *ReliablePublisher) PublishSigned(ctx context.Context, events ...*gonost
 	return p.publishSigned(ctx, events)
 }
 
+// EnqueueSignedBundle durably writes every immutable slot in one file
+// replacement, then advances only the next eligible publication(s).
+func (p *ReliablePublisher) EnqueueSignedBundle(ctx context.Context, input SignedPublicationBundle) (*BundleReport, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	p.deliveryMu.Lock()
+	defer p.deliveryMu.Unlock()
+	now := p.opts.now()
+	bundle, entries, err := p.prepareBundle(input, now)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := p.store.enqueueBundle(bundle, entries)
+	if err != nil {
+		return nil, err
+	}
+	if !sameBundleManifest(stored, bundle) {
+		return nil, fmt.Errorf("outbox bundle %s changed during enqueue", bundle.BundleID)
+	}
+	return p.advanceBundleLocked(ctx, bundle.BundleID)
+}
+
+// AdvanceBundle resumes the fixed publication sequence from its durable quorum
+// receipt. Already acknowledged relays and completed slots are not retried.
+func (p *ReliablePublisher) AdvanceBundle(ctx context.Context, bundleID string) (*BundleReport, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	p.deliveryMu.Lock()
+	defer p.deliveryMu.Unlock()
+	return p.advanceBundleLocked(ctx, strings.TrimSpace(bundleID))
+}
+
+func (p *ReliablePublisher) BundleStatus(bundleID string) (*BundleReport, error) {
+	bundle, err := p.store.bundle(strings.TrimSpace(bundleID))
+	if err != nil {
+		return nil, err
+	}
+	report := bundleReport(bundle)
+	return &report, nil
+}
+
+// ReleaseBundle discards the retained quorum receipt after the command journal
+// is complete. Mirror-only queue work is preserved as independent delivery.
+func (p *ReliablePublisher) ReleaseBundle(bundleID string) error {
+	p.deliveryMu.Lock()
+	defer p.deliveryMu.Unlock()
+	return p.store.releaseBundle(strings.TrimSpace(bundleID))
+}
+
+func (p *ReliablePublisher) prepareBundle(input SignedPublicationBundle, now time.Time) (*OutboxBundle, []*OutboxEntry, error) {
+	input.BundleID = strings.TrimSpace(input.BundleID)
+	if input.BundleID == "" {
+		return nil, nil, fmt.Errorf("publication bundle ID is required")
+	}
+	events := append([]SignedPublication(nil), input.Events...)
+	if err := validateAndSortPublications(events); err != nil {
+		return nil, nil, err
+	}
+	bundle := &OutboxBundle{BundleID: input.BundleID, CreatedAt: now, UpdatedAt: now}
+	entries := make([]*OutboxEntry, 0, len(events))
+	for _, publication := range events {
+		event := publication.Event
+		if event.ID == gonostr.ZeroID {
+			event.ID = event.GetID()
+		}
+		id := event.ID.Hex()
+		digest := signedEventDigest(event)
+		entry := &OutboxEntry{
+			ID: id, BundleID: input.BundleID, Stage: publication.Stage, Ordinal: publication.Ordinal,
+			DependsOnStage: publication.DependsOnStage, EventDigest: digest, Event: event,
+			Quorum: p.opts.AckQuorum, State: OutboxPending, CreatedAt: now, UpdatedAt: now,
+		}
+		for _, url := range p.opts.RequiredRelays {
+			entry.Deliveries = append(entry.Deliveries, RelayDelivery{URL: url, Required: true, NextAttempt: now})
+		}
+		for _, url := range p.opts.MirrorRelays {
+			entry.Deliveries = append(entry.Deliveries, RelayDelivery{URL: url, NextAttempt: now})
+		}
+		bundle.Slots = append(bundle.Slots, BundleSlotReceipt{
+			Stage: publication.Stage, Ordinal: publication.Ordinal, DependsOnStage: publication.DependsOnStage,
+			EventID: id, EventDigest: digest,
+		})
+		entries = append(entries, entry)
+	}
+	return bundle, entries, nil
+}
+
+func validateAndSortPublications(events []SignedPublication) error {
+	stageRank := func(stage PublicationStage) int {
+		switch stage {
+		case PublicationStageOperation:
+			return 0
+		case PublicationStageCheckpoint:
+			return 1
+		case PublicationStageCompatibility:
+			return 2
+		case PublicationStageAuxiliary:
+			return 3
+		default:
+			return -1
+		}
+	}
+	sort.Slice(events, func(i, j int) bool {
+		ri, rj := stageRank(events[i].Stage), stageRank(events[j].Stage)
+		if ri != rj {
+			return ri < rj
+		}
+		return events[i].Ordinal < events[j].Ordinal
+	})
+	counts := map[PublicationStage]int{}
+	seenIDs := map[string]struct{}{}
+	for _, publication := range events {
+		if stageRank(publication.Stage) < 0 || publication.Ordinal < 0 {
+			return fmt.Errorf("invalid publication bundle stage %q ordinal %d", publication.Stage, publication.Ordinal)
+		}
+		if publication.Ordinal != counts[publication.Stage] {
+			return fmt.Errorf("publication stage %s ordinals must be contiguous from zero", publication.Stage)
+		}
+		counts[publication.Stage]++
+		wantDependency := PublicationStage("")
+		switch publication.Stage {
+		case PublicationStageCheckpoint:
+			wantDependency = PublicationStageOperation
+		case PublicationStageCompatibility:
+			wantDependency = PublicationStageCheckpoint
+		case PublicationStageAuxiliary:
+			wantDependency = PublicationStageCompatibility
+		}
+		if publication.DependsOnStage != wantDependency {
+			return fmt.Errorf("publication stage %s must depend on %s", publication.Stage, wantDependency)
+		}
+		id := publication.Event.ID
+		if id == gonostr.ZeroID {
+			id = publication.Event.GetID()
+		}
+		if _, exists := seenIDs[id.Hex()]; exists {
+			return fmt.Errorf("publication bundle reuses event ID %s", id.Hex())
+		}
+		seenIDs[id.Hex()] = struct{}{}
+	}
+	if counts[PublicationStageOperation] == 0 || counts[PublicationStageCheckpoint] != 1 || counts[PublicationStageCompatibility] != 1 {
+		return fmt.Errorf("publication bundle requires operations and exactly one checkpoint and compatibility event")
+	}
+	return nil
+}
+
+func (p *ReliablePublisher) advanceBundleLocked(ctx context.Context, bundleID string) (*BundleReport, error) {
+	if bundleID == "" {
+		return nil, fmt.Errorf("publication bundle ID is required")
+	}
+	for {
+		bundle, err := p.store.bundle(bundleID)
+		if err != nil {
+			return nil, err
+		}
+		var next *BundleSlotReceipt
+		for i := range bundle.Slots {
+			if !bundle.Slots[i].QuorumReached {
+				next = &bundle.Slots[i]
+				break
+			}
+		}
+		if next == nil {
+			report := bundleReport(bundle)
+			return &report, nil
+		}
+		entries, err := p.store.List()
+		if err != nil {
+			return nil, err
+		}
+		var entry *OutboxEntry
+		for _, candidate := range entries {
+			if candidate.BundleID == bundleID && candidate.Stage == next.Stage && candidate.Ordinal == next.Ordinal {
+				entry = candidate
+				break
+			}
+		}
+		if entry == nil {
+			return nil, fmt.Errorf("outbox bundle %s is missing pending slot %s/%d", bundleID, next.Stage, next.Ordinal)
+		}
+		if _, err := p.deliverEntry(ctx, entry); err != nil {
+			return nil, err
+		}
+		status, err := p.store.bundle(bundleID)
+		if err != nil {
+			return nil, err
+		}
+		index := slotIndex(status, next.Stage, next.Ordinal)
+		if index < 0 {
+			return nil, fmt.Errorf("outbox bundle %s lost receipt slot %s/%d", bundleID, next.Stage, next.Ordinal)
+		}
+		if !status.Slots[index].QuorumReached {
+			report := bundleReport(status)
+			return &report, nil
+		}
+	}
+}
+
+func slotIndex(bundle *OutboxBundle, stage PublicationStage, ordinal int) int {
+	for i := range bundle.Slots {
+		if bundle.Slots[i].Stage == stage && bundle.Slots[i].Ordinal == ordinal {
+			return i
+		}
+	}
+	return -1
+}
+
+func bundleReport(bundle *OutboxBundle) BundleReport {
+	report := BundleReport{BundleID: bundle.BundleID, Slots: append([]BundleSlotReceipt(nil), bundle.Slots...), AuxiliaryQuorum: true}
+	hasOperation := false
+	report.OperationsQuorum, report.CheckpointQuorum, report.CompatibilityQuorum = true, true, true
+	for _, slot := range bundle.Slots {
+		switch slot.Stage {
+		case PublicationStageOperation:
+			hasOperation = true
+			report.OperationsQuorum = report.OperationsQuorum && slot.QuorumReached
+		case PublicationStageCheckpoint:
+			report.CheckpointQuorum = report.CheckpointQuorum && slot.QuorumReached
+		case PublicationStageCompatibility:
+			report.CompatibilityQuorum = report.CompatibilityQuorum && slot.QuorumReached
+		case PublicationStageAuxiliary:
+			report.AuxiliaryQuorum = report.AuxiliaryQuorum && slot.QuorumReached
+		}
+	}
+	report.OperationsQuorum = hasOperation && report.OperationsQuorum
+	report.RequiredStagesQuorum = report.OperationsQuorum && report.CheckpointQuorum && report.CompatibilityQuorum && report.AuxiliaryQuorum
+	return report
+}
+
 func (p *ReliablePublisher) publishSigned(ctx context.Context, events []*gonostr.Event) ([]PublicationReport, error) {
 	p.deliveryMu.Lock()
 	defer p.deliveryMu.Unlock()
@@ -567,7 +1139,7 @@ func (p *ReliablePublisher) publishSigned(ctx context.Context, events []*gonostr
 			event.ID = event.GetID()
 		}
 		now := p.opts.now()
-		entry := &OutboxEntry{ID: event.ID.Hex(), Event: *event, Quorum: p.opts.AckQuorum, State: OutboxPending, CreatedAt: now, UpdatedAt: now}
+		entry := &OutboxEntry{ID: event.ID.Hex(), EventDigest: signedEventDigest(*event), Event: *event, Quorum: p.opts.AckQuorum, State: OutboxPending, CreatedAt: now, UpdatedAt: now}
 		for _, url := range p.opts.RequiredRelays {
 			entry.Deliveries = append(entry.Deliveries, RelayDelivery{URL: url, Required: true, NextAttempt: now})
 		}
@@ -592,7 +1164,7 @@ func (p *ReliablePublisher) publishSigned(ctx context.Context, events []*gonostr
 	return reports, nil
 }
 
-// DrainOnce attempts every due, non-dead-letter delivery in the durable spool.
+// DrainOnce attempts due deliveries without crossing a bundle stage boundary.
 func (p *ReliablePublisher) DrainOnce(ctx context.Context) ([]PublicationReport, error) {
 	p.deliveryMu.Lock()
 	defer p.deliveryMu.Unlock()
@@ -601,7 +1173,36 @@ func (p *ReliablePublisher) DrainOnce(ctx context.Context) ([]PublicationReport,
 		return nil, err
 	}
 	reports := make([]PublicationReport, 0, len(entries))
+	// Legacy and released mirror entries have no ordering dependency.
 	for _, entry := range entries {
+		if entry.BundleID != "" {
+			continue
+		}
+		report, err := p.deliverEntry(ctx, entry)
+		if err != nil {
+			return reports, err
+		}
+		reports = append(reports, report)
+	}
+	bundles, err := p.store.ListBundles()
+	if err != nil {
+		return reports, err
+	}
+	for _, bundle := range bundles {
+		if _, err := p.advanceBundleLocked(ctx, bundle.BundleID); err != nil {
+			return reports, err
+		}
+	}
+	// Required quorum never waits on mirrors. Once a slot is at quorum, retry
+	// any remaining mirror delivery independently of later-stage progression.
+	entries, err = p.store.List()
+	if err != nil {
+		return reports, err
+	}
+	for _, entry := range entries {
+		if entry.BundleID == "" || !entry.QuorumReached {
+			continue
+		}
 		report, err := p.deliverEntry(ctx, entry)
 		if err != nil {
 			return reports, err
@@ -683,6 +1284,12 @@ func (p *ReliablePublisher) deliverEntry(ctx context.Context, entry *OutboxEntry
 			return PublicationReport{}, err
 		}
 		results = append(results, result)
+		// Ordered bundles cross their next stage boundary as soon as required
+		// quorum is durable. Remaining authoritative and mirror deliveries are
+		// retried independently and never gate later stages.
+		if entry.BundleID != "" && requiredAcks(entry) >= entry.Quorum {
+			break
+		}
 	}
 	entry.QuorumReached = requiredAcks(entry) >= entry.Quorum
 	if entry.QuorumReached && !wasQuorumReached {
@@ -699,13 +1306,13 @@ func (p *ReliablePublisher) deliverEntry(ctx context.Context, entry *OutboxEntry
 	}
 	report := reportFor(entry, results)
 	if allAcked {
-		if err := p.store.remove(entry.ID); err != nil {
+		if err := p.store.saveDelivered(entry, true); err != nil {
 			return PublicationReport{}, err
 		}
 		report.Queued = false
 		return report, nil
 	}
-	if err := p.store.put(entry); err != nil {
+	if err := p.store.saveDelivered(entry, false); err != nil {
 		return PublicationReport{}, err
 	}
 	return report, nil

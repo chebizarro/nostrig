@@ -10,6 +10,29 @@ import (
 	gonostr "fiatjaf.com/nostr"
 )
 
+func TestOrderedBundleMirrorNeverGatesStageQuorum(t *testing.T) {
+	now := time.Unix(590, 0).UTC()
+	transport := &outboxTestTransport{failures: map[string]error{
+		"wss://relay-2": errors.New("required relay down"),
+		"wss://mirror":  errors.New("mirror down"),
+	}}
+	publisher := newTestReliablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"), &now, transport,
+		[]string{"wss://relay-1", "wss://relay-2", "wss://relay-3"}, []string{"wss://mirror"}, 2)
+	report, err := publisher.EnqueueSignedBundle(context.Background(), testSignedBundle())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.RequiredStagesQuorum {
+		t.Fatalf("mirror blocked bundle quorum: %#v", report)
+	}
+	if got := transport.callCount("wss://mirror"); got != 0 {
+		t.Fatalf("mirror was attempted before required stages completed: %d", got)
+	}
+	if entries, err := publisher.store.List(); err != nil || len(entries) != len(testSignedBundle().Events) {
+		t.Fatalf("mirror recovery entries missing: entries=%d err=%v", len(entries), err)
+	}
+}
+
 func TestThreeRelayPublisherQuorumAndRecoveryMatrix(t *testing.T) {
 	const (
 		relay1 = "wss://relay-1"

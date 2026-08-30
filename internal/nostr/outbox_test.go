@@ -3,8 +3,12 @@ package nostr
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -240,6 +244,224 @@ func TestReliablePublisherTimeoutDeadLettersAndOperatorRetryResetsState(t *testi
 	if err != nil || len(entries) != 1 || entries[0].State != OutboxPending || entries[0].Deliveries[0].Attempts != 0 || entries[0].Deliveries[0].DeadLetter {
 		t.Fatalf("retry did not reset dead letter: entries=%#v err=%v", entries, err)
 	}
+}
+
+type orderedBundleTransport struct {
+	mu       sync.Mutex
+	failures map[string]error
+	calls    []string
+}
+
+func (t *orderedBundleTransport) Publish(_ context.Context, _ string, event gonostr.Event) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	id := event.ID.Hex()
+	t.calls = append(t.calls, id)
+	return t.failures[id]
+}
+
+func (t *orderedBundleTransport) setFailure(id string, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.failures == nil {
+		t.failures = map[string]error{}
+	}
+	t.failures[id] = err
+}
+
+func (t *orderedBundleTransport) eventCalls() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]string(nil), t.calls...)
+}
+
+func testSignedBundle() SignedPublicationBundle {
+	event := func(id int) gonostr.Event {
+		return gonostr.Event{ID: numberedID(id), Kind: 30900, CreatedAt: 700, Content: strconv.Itoa(id)}
+	}
+	return SignedPublicationBundle{BundleID: "bundle-1", Events: []SignedPublication{
+		{Stage: PublicationStageAuxiliary, Ordinal: 0, DependsOnStage: PublicationStageCompatibility, Event: event(704)},
+		{Stage: PublicationStageCompatibility, Ordinal: 0, DependsOnStage: PublicationStageCheckpoint, Event: event(703)},
+		{Stage: PublicationStageOperation, Ordinal: 1, Event: event(701)},
+		{Stage: PublicationStageCheckpoint, Ordinal: 0, DependsOnStage: PublicationStageOperation, Event: event(702)},
+		{Stage: PublicationStageOperation, Ordinal: 0, Event: event(700)},
+	}}
+}
+
+func TestOrderedBundleRestartResumesAtFirstMissingQuorum(t *testing.T) {
+	now := time.Unix(700, 0).UTC()
+	path := filepath.Join(t.TempDir(), "outbox.json")
+	bundle := testSignedBundle()
+	blockedID := numberedID(701).Hex()
+	firstTransport := &orderedBundleTransport{failures: map[string]error{blockedID: errors.New("operation blocked")}}
+	first := newTestReliablePublisher(t, path, &now, firstTransport, []string{"wss://ledger"}, nil, 1)
+	report, err := first.EnqueueSignedBundle(context.Background(), bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.OperationsQuorum || report.CheckpointQuorum {
+		t.Fatalf("later stage crossed failed operation: %#v", report)
+	}
+	if got, want := firstTransport.eventCalls(), []string{numberedID(700).Hex(), blockedID}; !slices.Equal(got, want) {
+		t.Fatalf("initial order=%v want %v", got, want)
+	}
+	first.Close()
+
+	now = now.Add(2 * time.Second)
+	secondTransport := &orderedBundleTransport{failures: map[string]error{}}
+	second := newTestReliablePublisher(t, path, &now, secondTransport, []string{"wss://ledger"}, nil, 1)
+	report, err = second.AdvanceBundle(context.Background(), bundle.BundleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.RequiredStagesQuorum {
+		t.Fatalf("bundle did not complete after restart: %#v", report)
+	}
+	if got, want := secondTransport.eventCalls(), []string{blockedID, numberedID(702).Hex(), numberedID(703).Hex(), numberedID(704).Hex()}; !slices.Equal(got, want) {
+		t.Fatalf("restart order=%v want %v", got, want)
+	}
+	if entries, err := second.store.List(); err != nil || len(entries) != 0 {
+		t.Fatalf("fully delivered entries remained: entries=%v err=%v", entries, err)
+	}
+	status, err := second.BundleStatus(bundle.BundleID)
+	if err != nil || !status.RequiredStagesQuorum || len(status.Slots) != 5 {
+		t.Fatalf("retained receipt missing: status=%#v err=%v", status, err)
+	}
+	if err := second.ReleaseBundle(bundle.BundleID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.BundleStatus(bundle.BundleID); err == nil {
+		t.Fatal("released bundle receipt still exists")
+	}
+}
+
+func TestOrderedBundleRestartAtEveryPublicationBoundary(t *testing.T) {
+	orderedIDs := []string{numberedID(700).Hex(), numberedID(701).Hex(), numberedID(702).Hex(), numberedID(703).Hex(), numberedID(704).Hex()}
+	for blockedAt, blockedID := range orderedIDs {
+		t.Run(strconv.Itoa(blockedAt), func(t *testing.T) {
+			now := time.Unix(750, 0).UTC()
+			path := filepath.Join(t.TempDir(), "outbox.json")
+			firstTransport := &orderedBundleTransport{failures: map[string]error{blockedID: errors.New("crash boundary")}}
+			first := newTestReliablePublisher(t, path, &now, firstTransport, []string{"wss://ledger"}, nil, 1)
+			if _, err := first.EnqueueSignedBundle(context.Background(), testSignedBundle()); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := firstTransport.eventCalls(), orderedIDs[:blockedAt+1]; !slices.Equal(got, want) {
+				t.Fatalf("before restart=%v want %v", got, want)
+			}
+			first.Close()
+			now = now.Add(2 * time.Second)
+			secondTransport := &orderedBundleTransport{failures: map[string]error{}}
+			second := newTestReliablePublisher(t, path, &now, secondTransport, []string{"wss://ledger"}, nil, 1)
+			report, err := second.AdvanceBundle(context.Background(), "bundle-1")
+			if err != nil || !report.RequiredStagesQuorum {
+				t.Fatalf("restart status=%#v err=%v", report, err)
+			}
+			if got, want := secondTransport.eventCalls(), orderedIDs[blockedAt:]; !slices.Equal(got, want) {
+				t.Fatalf("after restart=%v want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestOrderedBundleDeadLetterRetryPreservesStageOrder(t *testing.T) {
+	now := time.Now().UTC()
+	path := filepath.Join(t.TempDir(), "outbox.json")
+	blockedID := numberedID(700).Hex()
+	transport := &orderedBundleTransport{failures: map[string]error{blockedID: errors.New("down")}}
+	publisher, err := NewReliablePublisher(ReliablePublisherOptions{
+		RequiredRelays: []string{"wss://ledger"}, AckQuorum: 1, OutboxPath: path,
+		PublishTimeout: time.Second, BaseBackoff: time.Second, MaxBackoff: time.Second, MaxAttempts: 1,
+		CircuitFailureLimit: 10, transport: transport, now: func() time.Time { return now }, jitter: func() float64 { return 1 },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(publisher.Close)
+	if _, err := publisher.EnqueueSignedBundle(context.Background(), testSignedBundle()); err != nil {
+		t.Fatal(err)
+	}
+	dead, err := publisher.store.DeadLetters()
+	if err != nil || len(dead) != 1 || dead[0].ID != blockedID {
+		t.Fatalf("operation was not dead-lettered: dead=%#v err=%v", dead, err)
+	}
+	if got := transport.eventCalls(); !slices.Equal(got, []string{blockedID}) {
+		t.Fatalf("later stage crossed dead letter: %v", got)
+	}
+	transport.setFailure(blockedID, nil)
+	if count, err := publisher.store.Retry(blockedID); err != nil || count != 1 {
+		t.Fatalf("retry: count=%d err=%v", count, err)
+	}
+	now = now.Add(2 * time.Second)
+	report, err := publisher.AdvanceBundle(context.Background(), "bundle-1")
+	if err != nil || !report.RequiredStagesQuorum {
+		t.Fatalf("recovery: status=%#v err=%v", report, err)
+	}
+	if got, want := transport.eventCalls(), []string{blockedID, blockedID, numberedID(701).Hex(), numberedID(702).Hex(), numberedID(703).Hex(), numberedID(704).Hex()}; !slices.Equal(got, want) {
+		t.Fatalf("retry order=%v want %v", got, want)
+	}
+}
+
+func TestOrderedBundleRejectsGraphAndIdentityCollisions(t *testing.T) {
+	now := time.Unix(800, 0).UTC()
+	publisher := newTestReliablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"), &now, &orderedBundleTransport{}, []string{"wss://ledger"}, nil, 1)
+	invalid := testSignedBundle()
+	invalid.BundleID = "invalid"
+	invalid.Events[0].DependsOnStage = PublicationStageCheckpoint
+	if _, err := publisher.EnqueueSignedBundle(context.Background(), invalid); err == nil {
+		t.Fatal("invalid dependency graph was accepted")
+	}
+
+	transport := &orderedBundleTransport{failures: map[string]error{numberedID(700).Hex(): errors.New("hold")}}
+	publisher.transport = transport
+	bundle := testSignedBundle()
+	if _, err := publisher.EnqueueSignedBundle(context.Background(), bundle); err != nil {
+		t.Fatal(err)
+	}
+	changedSlot := testSignedBundle()
+	changedSlot.Events[4].Event.Content = "different signed bytes"
+	if _, err := publisher.EnqueueSignedBundle(context.Background(), changedSlot); err == nil {
+		t.Fatal("duplicate bundle slot with different bytes was accepted")
+	}
+	other := testSignedBundle()
+	other.BundleID = "bundle-2"
+	other.Events[4].Event.Content = "different signed bytes"
+	if _, err := publisher.EnqueueSignedBundle(context.Background(), other); err == nil || !strings.Contains(err.Error(), "event ID") {
+		t.Fatalf("event ID digest collision was accepted: %v", err)
+	}
+}
+
+func TestOutboxV1MigratesEntriesWithoutLosingDeliveryState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outbox.json")
+	now := time.Unix(900, 0).UTC()
+	event := gonostr.Event{ID: numberedID(900), Kind: 30900, CreatedAt: 900}
+	raw := fmt.Sprintf(`{"version":1,"entries":[{"id":%q,"event":%s,"quorum":2,"state":"pending","created_at":%q,"updated_at":%q,"deliveries":[{"url":"wss://one","required":true,"acknowledged":true,"attempts":2},{"url":"wss://two","required":true,"attempts":1}]}]}`,
+		event.ID.Hex(), mustJSON(t, event), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenOutbox(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.List()
+	if err != nil || len(entries) != 1 || entries[0].BundleID != "" || entries[0].Deliveries[0].Attempts != 2 || !entries[0].Deliveries[0].Acknowledged || entries[0].EventDigest == "" {
+		t.Fatalf("v1 migration lost state: entries=%#v err=%v", entries, err)
+	}
+	var disk map[string]any
+	data, _ := os.ReadFile(path)
+	if json.Unmarshal(data, &disk) != nil || disk["version"] != float64(2) {
+		t.Fatalf("outbox version was not migrated: %s", data)
+	}
+}
+
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func TestReliablePublisherCircuitBreakerSkipsUnhealthyRelayUntilCooldown(t *testing.T) {
