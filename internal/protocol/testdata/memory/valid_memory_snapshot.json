@@ -1,0 +1,12 @@
+{
+  "kind": 30910,
+  "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "created_at": 10,
+  "tags": [
+    ["s", "manifest.collaboration-entity.v1"],
+    ["d", "memory:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:mem-b4e8fb23549efed3bbdb98b08294a328edabb672c26546f63086d53515d98489"],
+    ["t", "manifest:memory-snapshot"],
+    ["a", "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig"]
+  ],
+  "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"memory-snapshot\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig\",\"id\":\"mem-b4e8fb23549efed3bbdb98b08294a328edabb672c26546f63086d53515d98489\",\"data\":{\"body\":\"Remember this\",\"completeness\":\"complete\",\"created_at\":10,\"deleted\":false,\"frontier\":[\"4444444444444444444444444444444444444444444444444444444444444444\"],\"frontier_digest\":\"e9f0b10b3a011ec6c6d06fbe1c3a45db8342f95fbdba8e488676e9291e99d099\",\"key\":\"facts\",\"memory_id\":\"mem-b4e8fb23549efed3bbdb98b08294a328edabb672c26546f63086d53515d98489\",\"missing_seed_provenance\":false,\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:current\",\"policy_event_id\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig\",\"schema\":\"manifest.memory-snapshot.v1\",\"scope\":\"personal\",\"sensitivity\":\"internal\",\"state_digest\":\"39f9ccad41b9141e3e06b1992902ad88b212b4a566385efd3b3c96f7cd4de3cf\",\"tags\":[\"fact\"],\"title\":\"Facts\",\"updated_at\":10,\"winner_event_id\":\"4444444444444444444444444444444444444444444444444444444444444444\"}}"
+}

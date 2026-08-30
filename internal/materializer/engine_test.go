@@ -166,9 +166,33 @@ func TestApplyRejectsInvalidScopeAndCoordinate(t *testing.T) {
 	wrongTask.Content = string(content)
 	requireCode(t, m.Apply(wrongTask, allowMutation()), CodeCoordinateMismatch)
 
+	memoryPayload := protocol.MemoryAppendPayload{
+		Schema: protocol.SchemaMemoryAppendV1, Action: protocol.MemoryActionRemember,
+		Key: "scope-test", Scope: protocol.MemoryScopePersonal, Owner: pubKeyFor("signer").Hex(),
+		Body: "x", Sensitivity: protocol.MemorySensitivityInternal,
+	}
+	memoryID, err := protocol.MemoryID(testCoordinate(t).Repository, memoryPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memoryPayload.MemoryID = memoryID
+	memoryValue, err := json.Marshal(memoryPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
 	memory := testEvent(t, "memory", 1, protocol.Operation{
-		Domain: protocol.DomainMemory, Op: protocol.OpMemoryAppend, TaskID: "", Value: json.RawMessage(`{"text":"x"}`),
+		Domain: protocol.DomainMemory, Op: protocol.OpMemoryAppend, Value: memoryValue,
 	})
+	var memoryOperation protocol.Operation
+	if err := json.Unmarshal([]byte(memory.Content), &memoryOperation); err != nil {
+		t.Fatal(err)
+	}
+	memoryOperation.TaskID = ""
+	memoryContent, err := json.Marshal(memoryOperation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory.Content = string(memoryContent)
 	requireCode(t, m.Apply(memory, allowMutation()), CodeWrongMaterializerScope)
 }
 

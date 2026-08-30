@@ -20,6 +20,13 @@ func BuildManifestOperationEvent(operation protocol.Operation, at time.Time) (*g
 	operation.Parents = sortedStrings(operation.Parents)
 	operation.ObservedAdds = sortedStrings(operation.ObservedAdds)
 	operation.Targets = sortedStrings(operation.Targets)
+	if operation.Op == protocol.OpMemoryAppend {
+		_, canonical, err := protocol.CanonicalMemoryAppendPayload(&operation, "")
+		if err != nil {
+			return nil, fmt.Errorf("canonicalize memory operation value: %w", err)
+		}
+		operation.Value = canonical
+	}
 	if len(operation.Value) != 0 {
 		canonical, err := canonicalManifestJSON(operation.Value)
 		if err != nil {
@@ -58,6 +65,50 @@ func BuildManifestOperationEvent(operation protocol.Operation, at time.Time) (*g
 		return nil, fmt.Errorf("validate manifest operation event: %w", err)
 	}
 	return event, nil
+}
+
+// BuildManifestCollaborationEntityEvent constructs an unsigned, structurally
+// valid kind-30910 event. Entity-specific typed data is validated by protocol.
+func BuildManifestCollaborationEntityEvent(entity protocol.CollaborationEntity, at time.Time) (*gonostr.Event, error) {
+	if len(entity.Data) != 0 {
+		canonical, err := canonicalManifestJSON(entity.Data)
+		if err != nil {
+			return nil, fmt.Errorf("canonicalize collaboration entity data: %w", err)
+		}
+		entity.Data = canonical
+	}
+	content, err := json.Marshal(entity)
+	if err != nil {
+		return nil, fmt.Errorf("encode manifest collaboration entity: %w", err)
+	}
+	d, err := protocol.EntityDValue(entity.Type, entity.Scope, entity.ID)
+	if err != nil {
+		return nil, fmt.Errorf("build collaboration entity coordinate: %w", err)
+	}
+	event := &gonostr.Event{
+		Kind:      gonostr.Kind(protocol.KindCollaborationEntity),
+		CreatedAt: gonostr.Timestamp(at.UTC().Unix()),
+		Tags: gonostr.Tags{
+			{protocol.TagSchema, entity.Schema},
+			{protocol.TagD, d},
+			{protocol.TagTopic, entity.Type.Topic()},
+			{protocol.TagAddress, entity.Scope},
+		},
+		Content: string(content),
+	}
+	if _, err := protocol.ValidateCollaborationEntityEvent(event); err != nil {
+		return nil, fmt.Errorf("validate manifest collaboration entity event: %w", err)
+	}
+	return event, nil
+}
+
+// BuildMemorySnapshotEvent constructs an unsigned kind-30910 memory snapshot.
+func BuildMemorySnapshotEvent(snapshot protocol.MemorySnapshotV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildMemorySnapshotEntity(snapshot)
+	if err != nil {
+		return nil, fmt.Errorf("build memory snapshot entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
 // BuildManifestCheckpointEvent constructs an unsigned, structurally valid

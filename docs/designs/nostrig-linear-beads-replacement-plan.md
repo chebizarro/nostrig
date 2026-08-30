@@ -476,7 +476,7 @@ A memory owns:
 - Expiration and sensitivity.
 - Embedding/version metadata as a derived index property, not canonical truth.
 
-`prime` returns deterministic, policy-filtered memories within a token/byte budget. Private memories use the same encrypted-team model as private tasks.
+`prime` returns deterministic, policy-filtered memories within a token/byte budget. Private memories use the same encrypted-team model as private tasks. Phase 1 identity, typed operation/snapshot, deterministic reduction, plaintext-sensitivity, and snapshot-provenance rules are frozen in [`memory-runtime-contract.md`](memory-runtime-contract.md); encrypted/private support remains deferred to Phase 2.
 
 ### Formulas and molecules
 

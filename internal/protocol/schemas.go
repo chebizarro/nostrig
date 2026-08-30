@@ -47,7 +47,9 @@ type ImportMetadata struct {
 	SourceID string `json:"source_id,omitempty"`
 }
 
-// CollaborationEntity is the content schema for kind 30910 entities.
+// CollaborationEntity is the content schema for kind 30910 entities. Closed
+// typed entity data such as memory snapshots is defined beside its domain
+// validator rather than weakening this generic envelope.
 type CollaborationEntity struct {
 	Schema string          `json:"schema"`
 	Type   EntityType      `json:"type"`

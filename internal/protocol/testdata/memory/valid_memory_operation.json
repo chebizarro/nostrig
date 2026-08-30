@@ -1,0 +1,13 @@
+{
+  "kind": 1900,
+  "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "created_at": 10,
+  "tags": [
+    ["s", "manifest.operation.v1"],
+    ["t", "manifest:memory"],
+    ["o", "memory/append"],
+    ["a", "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig"],
+    ["a", "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:current"]
+  ],
+  "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"memory\",\"op\":\"memory/append\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:nostrig\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Anostrig:current\",\"policy_event_id\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"value\":{\"action\":\"remember\",\"body\":\"Remember this\",\"key\":\"facts\",\"memory_id\":\"mem-b4e8fb23549efed3bbdb98b08294a328edabb672c26546f63086d53515d98489\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"schema\":\"manifest.memory-append.v1\",\"scope\":\"personal\",\"sensitivity\":\"internal\",\"tags\":[\"fact\"],\"title\":\"Facts\"}}"
+}

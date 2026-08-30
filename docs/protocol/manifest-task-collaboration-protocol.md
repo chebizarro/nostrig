@@ -200,6 +200,14 @@ Every `comment_id` or `parent_id` MUST also occur directly in the operation's so
 
 A comment edit or delete is authorized only for the original create signer or for an authorization decision carrying the fixed `comment-moderation` capability. Moderation is retained on the immutable revision audit record. Policy/runtime role mapping for that capability is outside this signature-agnostic structural layer.
 
+### 4.4 Typed memory append values
+
+`memory/append` carries `manifest.memory-append.v1` with action `remember` or `forget`. Every action carries a canonical key, deterministic `mem-<full-sha256>` memory ID, semantic scope (`personal`, `agent`, `team`, or `repository`), scope reference when required, and a lowercase public-key owner. Actor and operation time come only from the outer event. Personal and agent owners MUST equal the outer signer.
+
+Explicit keys are trimmed/lowercased ASCII matching `[a-z0-9][a-z0-9._/-]*`. The memory ID is the full SHA-256 over canonical JSON of repository, semantic scope, scope reference, owner, and key. Content-derived auto keys use the full SHA-256 over those identity fields plus title, body, and sorted tags/source references. The authoritative identity/reducer formulas and scope-reference rules are frozen in [the memory runtime contract](../designs/memory-runtime-contract.md).
+
+A remember is full state, requires non-whitespace title or body, sorted unique bounded collections, and plaintext sensitivity `public` or `internal`. Reserved `private`, `secret`, and `encrypted-required` values fail closed in Phase 1. A forget retains identity and forbids content, collections, expiration, and sensitivity. Unknown parents remain pending. Concurrent ready remembers resolve by `(created_at,event_id)` after causal descendants eliminate ancestors; a tombstone can be recreated only by a remember causally descending from the winning forget.
+
 Notifications use no dedicated kind. A private notification is an inner kind-1900 `t=manifest:notification`, `o=notification/deliver` event wrapped using existing NIP-59 kind `1059` delivery.
 
 ## 5. Collaboration entities: kind 30910
@@ -234,6 +242,8 @@ Content contains `schema`, `type`, `scope`, `id`, and `data`. `data` MUST be a J
 | inbox state | `manifest:inbox-state` | `inbox` |
 
 A policy entity MUST use ID `current`; policy history remains available by event ID and relay history. Replaceability is only `(kind, author, d)`, so implementations MUST NOT omit the encoded scope or assume author alone provides tenancy. The single scope `a` tag MUST exactly equal content `scope`.
+
+A `memory-snapshot` entity always uses the repository coordinate as generic `scope`, the deterministic memory ID as generic `id`, and `d=memory:<encoded-repository>:<memory-id>`. Its `data` is the closed `manifest.memory-snapshot.v1` schema. It carries current identity/content or a content-free tombstone, outer-event-derived times, winner, sorted frontier, frontier/state digests, and `complete` or `bounded_incomplete` provenance. Both digests are recomputed on decode. Complete operation history remains authoritative over every replaceable snapshot.
 
 ## 6. TaskCheckpointV3: kind 30911
 

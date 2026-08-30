@@ -123,7 +123,7 @@ func ValidateOperationEvent(event *gonostr.Event) (*Operation, error) {
 	if body.Import != nil && (body.Import.BatchID == "" || body.Import.Source == "") {
 		return nil, invalid("import metadata requires batch_id and source")
 	}
-	if err := validateOperationShape(&body); err != nil {
+	if err := validateOperationShape(&body, event.PubKey.Hex()); err != nil {
 		return nil, err
 	}
 	if err := requireSingleTag(event, TagSchema, body.Schema); err != nil {
@@ -183,6 +183,11 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	}
 	if err := requireTagSet(event, TagAddress, []string{body.Scope}); err != nil {
 		return nil, err
+	}
+	if body.Type == EntityMemorySnapshot {
+		if _, err := DecodeMemorySnapshot(body); err != nil {
+			return nil, invalid("memory snapshot data: %v", err)
+		}
 	}
 	return &body, nil
 }
@@ -322,7 +327,7 @@ func ValidatePresenceEvent(event *gonostr.Event) (*Presence, error) {
 	return &body, nil
 }
 
-func validateOperationShape(body *Operation) error {
+func validateOperationShape(body *Operation, signerPubKey string) error {
 	hasValue := len(body.Value) != 0
 	if hasValue && !json.Valid(body.Value) {
 		return invalid("operation value is invalid JSON")
@@ -356,6 +361,16 @@ func validateOperationShape(body *Operation) error {
 		_, canonical, err := CanonicalCommentAppendPayload(body)
 		if err != nil {
 			return invalid("comment/append value: %v", err)
+		}
+		body.Value = canonical
+	case OpMemoryAppend:
+		if body.TaskID != "" || body.BaseCheckpoint != "" || body.Field != "" || body.ElementID != "" ||
+			len(body.ObservedAdds) != 0 || body.EdgeID != "" || body.Edge != nil {
+			return invalid("memory/append forbids task-only selectors")
+		}
+		_, canonical, err := CanonicalMemoryAppendPayload(body, signerPubKey)
+		if err != nil {
+			return invalid("memory/append value: %v", err)
 		}
 		body.Value = canonical
 	default:
