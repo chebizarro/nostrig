@@ -215,9 +215,37 @@ func projectSets(task *protocol.TaskStateV3, sets map[string]*orSet, nodes map[s
 			seen[value] = struct{}{}
 			values = append(values, value)
 		}
-		setTaskStrings(task, field, values)
+		values = append(taskStrings(task, field), values...)
+		setTaskStrings(task, field, canonicalStrings(values))
 	}
 	return nil
+}
+
+func taskStrings(task *protocol.TaskStateV3, field string) []string {
+	switch field {
+	case "skills":
+		return append([]string(nil), task.Skills...)
+	case "spec_ids":
+		return append([]string(nil), task.SpecIDs...)
+	case "project_ids":
+		return append([]string(nil), task.ProjectIDs...)
+	case "label_ids":
+		return append([]string(nil), task.LabelIDs...)
+	case "labels":
+		return append([]string(nil), task.Labels...)
+	case "commits":
+		return append([]string(nil), task.Commits...)
+	case "pull_requests":
+		return append([]string(nil), task.PullRequests...)
+	case "customer_request_refs":
+		return append([]string(nil), task.CustomerRequestRefs...)
+	case "intake_request_refs":
+		return append([]string(nil), task.IntakeRequestRefs...)
+	case "aliases":
+		return append([]string(nil), task.Aliases...)
+	default:
+		return nil
+	}
 }
 
 func setTaskStrings(task *protocol.TaskStateV3, field string, values []string) {

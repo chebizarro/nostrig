@@ -18,6 +18,46 @@ type Config struct {
 	MaterializerVersion string `json:"materializer_version"`
 }
 
+// ReplayBasisVersion is the current stable serialization format emitted by
+// ExportReplayBasis.
+const ReplayBasisVersion = "manifest.replay-basis.v1"
+
+// ReplayBasis is a canonical, locally persisted exact-replay companion for a
+// TaskCheckpointV3. Slices are sorted and maps are deliberately excluded from
+// its public wire shape.
+type ReplayBasis struct {
+	Version               string           `json:"version"`
+	Coordinate            TaskCoordinate   `json:"coordinate"`
+	CheckpointFrontier    []string         `json:"checkpoint_frontier"`
+	CheckpointDigest      string           `json:"checkpoint_digest"`
+	CompatibilityRevision string           `json:"compatibility_revision"`
+	Nodes                 []ReplayNode     `json:"nodes,omitempty"`
+	Pending               []ReplayPending  `json:"pending,omitempty"`
+	Rejected              []ReplayRejected `json:"rejected,omitempty"`
+	Digest                string           `json:"digest"`
+}
+
+// ReplayNode is one applied operation and its original canonical fingerprint.
+type ReplayNode struct {
+	Context     OperationContext `json:"context"`
+	Fingerprint string           `json:"fingerprint"`
+}
+
+// ReplayPending retains an event quarantined on missing causal references.
+type ReplayPending struct {
+	Event         json.RawMessage       `json:"event"`
+	Context       OperationContext      `json:"context"`
+	Authorization AuthorizationDecision `json:"authorization"`
+	Fingerprint   string                `json:"fingerprint"`
+}
+
+// ReplayRejected retains terminal rejection identity/collision information.
+type ReplayRejected struct {
+	EventID     string    `json:"event_id"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	Rejection   Rejection `json:"rejection"`
+}
+
 // ApplyStatus is the closed outcome vocabulary for Apply.
 type ApplyStatus string
 

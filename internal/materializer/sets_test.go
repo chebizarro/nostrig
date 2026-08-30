@@ -36,7 +36,7 @@ func TestObservedRemoveMasksOnlyNamedAddDots(t *testing.T) {
 	for _, event := range []*gonostr.Event{left, right, removeLeft} {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if got, want := snapshot.Task.Labels, []string{"right"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("labels = %v, want %v", got, want)
 	}
@@ -60,7 +60,7 @@ func TestSetRemoveWaitsForUnseenDotThenValidatesCausality(t *testing.T) {
 		result.Cascade[0].Rejection == nil || result.Cascade[0].Rejection.Code != CodeInvalidCausalReference {
 		t.Fatalf("cascade = %#v", result.Cascade)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if got, want := snapshot.Task.Skills, []string{"go"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("skills = %v, want %v", got, want)
 	}
@@ -72,7 +72,7 @@ func TestSetElementConflictUsesCausalLWWAndRetainsDifferentLoser(t *testing.T) {
 	newer := setAddEvent(t, "set-conflict-new", 20, "labels", "color", `"blue"`)
 	requireStatus(t, m.Apply(newer, allowMutation()), StatusApplied)
 	requireStatus(t, m.Apply(older, allowMutation()), StatusApplied)
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if got, want := snapshot.Task.Labels, []string{"blue"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("labels = %v, want %v", got, want)
 	}
@@ -105,7 +105,7 @@ func TestSetCollectionsProjectByStableElementID(t *testing.T) {
 		event := setAddEvent(t, "collection-"+test.field, int64(i+1), test.field, "element-"+test.field, mustJSON(test.taskValue))
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if !reflect.DeepEqual(snapshot.Task.Skills, []string{"go"}) || !reflect.DeepEqual(snapshot.Task.SpecIDs, []string{"spec-1"}) ||
 		!reflect.DeepEqual(snapshot.Task.LabelIDs, []string{"label-1"}) || !reflect.DeepEqual(snapshot.Task.Commits, []string{"abc123"}) ||
 		!reflect.DeepEqual(snapshot.Task.PullRequests, []string{"https://example.test/pr/1"}) {
@@ -119,14 +119,14 @@ func TestEvidenceUsesEventDotAndCanBeObservedRemoved(t *testing.T) {
 	raw, _ := json.Marshal(artifact)
 	attach := testEvent(t, "evidence-attach", 1, protocol.Operation{Op: protocol.OpEvidenceAttach, Value: raw})
 	requireStatus(t, m.Apply(attach, allowMutation()), StatusApplied)
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if len(snapshot.Task.Evidence) != 1 || snapshot.Task.Evidence[0].SHA256 != artifact.SHA256 {
 		t.Fatalf("evidence = %#v", snapshot.Task.Evidence)
 	}
 	remove := setRemoveEvent(t, "evidence-remove", 2, "evidence", attach.ID.Hex(),
 		[]string{attach.ID.Hex()}, []string{attach.ID.Hex()})
 	requireStatus(t, m.Apply(remove, allowMutation()), StatusApplied)
-	snapshot, _ = m.Snapshot()
+	snapshot, _ = snapshotForReducerTest(m)
 	if snapshot.Task.Evidence != nil {
 		t.Fatalf("evidence survived observed remove: %#v", snapshot.Task.Evidence)
 	}

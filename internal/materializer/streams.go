@@ -114,9 +114,12 @@ func projectStreams(task *protocol.TaskStateV3, streams appendStreams, nodes map
 		}
 		task.Checkpoints = append(task.Checkpoints, record)
 	}
-	comments := len(streams[StreamComment])
+	comments := int32(len(streams[StreamComment]))
+	if task.CommentCount != nil {
+		comments += *task.CommentCount
+	}
 	if comments != 0 {
-		count := int32(comments)
+		count := comments
 		task.CommentCount = &count
 	}
 	return nil

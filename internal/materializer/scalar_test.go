@@ -15,7 +15,7 @@ func TestIndependentScalarFieldsMerge(t *testing.T) {
 	description := scalarSetEvent(t, "independent-description", 20, "description", `"description"`)
 	requireStatus(t, m.Apply(description, allowMutation()), StatusApplied)
 	requireStatus(t, m.Apply(title, allowMutation()), StatusApplied)
-	snapshot, err := m.Snapshot()
+	snapshot, err := snapshotForReducerTest(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestCausalScalarWriteSupersedesAncestorWithoutConflict(t *testing.T) {
 	descendant := scalarSetEvent(t, "scalar-descendant", 1, "title", `"descendant"`, ancestor.ID.Hex())
 	requireStatus(t, m.Apply(ancestor, allowMutation()), StatusApplied)
 	requireStatus(t, m.Apply(descendant, allowMutation()), StatusApplied)
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if snapshot.Task.Title != "descendant" {
 		t.Fatalf("title = %q, want descendant", snapshot.Task.Title)
 	}
@@ -49,7 +49,7 @@ func TestConcurrentScalarWinnerUsesTimestampThenEventID(t *testing.T) {
 		newer := scalarSetEvent(t, "timestamp-newer", 20, "title", `"newer"`)
 		requireStatus(t, m.Apply(newer, allowMutation()), StatusApplied)
 		requireStatus(t, m.Apply(older, allowMutation()), StatusApplied)
-		snapshot, _ := m.Snapshot()
+		snapshot, _ := snapshotForReducerTest(m)
 		if snapshot.Task.Title != "newer" {
 			t.Fatalf("title = %q, want newer", snapshot.Task.Title)
 		}
@@ -66,7 +66,7 @@ func TestConcurrentScalarWinnerUsesTimestampThenEventID(t *testing.T) {
 		if left.ID.Hex() > right.ID.Hex() {
 			winner, loser, wantTitle = left, right, "left"
 		}
-		snapshot, _ := m.Snapshot()
+		snapshot, _ := snapshotForReducerTest(m)
 		if snapshot.Task.Title != wantTitle {
 			t.Fatalf("title = %q, want %q", snapshot.Task.Title, wantTitle)
 		}
@@ -83,7 +83,7 @@ func TestScalarConflictResolutionRequiresDescentFromEveryCandidate(t *testing.T)
 		for _, event := range []*gonostr.Event{left, right, resolved} {
 			requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 		}
-		snapshot, _ := m.Snapshot()
+		snapshot, _ := snapshotForReducerTest(m)
 		if snapshot.Task.Title != "resolved" || len(m.Conflicts()) != 0 {
 			t.Fatalf("snapshot=%#v conflicts=%#v", snapshot.Task, m.Conflicts())
 		}
@@ -97,7 +97,7 @@ func TestScalarConflictResolutionRequiresDescentFromEveryCandidate(t *testing.T)
 		for _, event := range []*gonostr.Event{left, right, descendant} {
 			requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 		}
-		snapshot, _ := m.Snapshot()
+		snapshot, _ := snapshotForReducerTest(m)
 		if snapshot.Task.Title != "descendant" {
 			t.Fatalf("title = %q", snapshot.Task.Title)
 		}
@@ -118,7 +118,7 @@ func TestScalarRegistryTypesAndClearSemantics(t *testing.T) {
 	for _, event := range events {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if snapshot.Task.Priority == nil || *snapshot.Task.Priority != 4 ||
 		snapshot.Task.EstimatePoints == nil || *snapshot.Task.EstimatePoints != 8 ||
 		snapshot.Task.DueAt == nil || *snapshot.Task.DueAt != 12345 ||
@@ -130,7 +130,7 @@ func TestScalarRegistryTypesAndClearSemantics(t *testing.T) {
 	clearMetadata := scalarClearEvent(t, "clear-metadata", 11, "metadata/source", events[5].ID.Hex())
 	requireStatus(t, m.Apply(clearPriority, allowMutation()), StatusApplied)
 	requireStatus(t, m.Apply(clearMetadata, allowMutation()), StatusApplied)
-	snapshot, _ = m.Snapshot()
+	snapshot, _ = snapshotForReducerTest(m)
 	if snapshot.Task.Priority != nil || snapshot.Task.Metadata != nil {
 		t.Fatalf("clear task = %#v", snapshot.Task)
 	}
@@ -183,7 +183,7 @@ func TestScalarDAGConvergesAcrossEveryPermutation(t *testing.T) {
 		if info := m.StateInfo(); info.PendingCount != 0 || info.AppliedCount != len(events) {
 			t.Fatalf("incomplete permutation state: %#v", info)
 		}
-		snapshot, err := m.Snapshot()
+		snapshot, err := snapshotForReducerTest(m)
 		if err != nil {
 			t.Fatal(err)
 		}

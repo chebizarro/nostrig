@@ -29,14 +29,14 @@ func TestDependencyStableEdgeAddAndRemove(t *testing.T) {
 	edge := protocol.DependencyEdge{ID: "edge-1", Source: "task-1", Target: "task-2", Type: "blocks", Metadata: json.RawMessage(`{"z":1,"a":2}`)}
 	add := dependencyAddEvent(t, "dependency-add", 10, edge)
 	requireStatus(t, m.Apply(add, allowMutation()), StatusApplied)
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if len(snapshot.Task.Dependencies) != 1 || snapshot.Task.Dependencies[0].EdgeID != "edge-1" ||
 		!reflect.DeepEqual(snapshot.Task.DependsOn, []string{"task-2"}) || string(snapshot.Task.Dependencies[0].Metadata) != `{"a":2,"z":1}` {
 		t.Fatalf("dependencies = %#v depends_on=%v", snapshot.Task.Dependencies, snapshot.Task.DependsOn)
 	}
 	remove := dependencyRemoveEvent(t, "dependency-remove", 20, "edge-1", add.ID.Hex())
 	requireStatus(t, m.Apply(remove, allowMutation()), StatusApplied)
-	snapshot, _ = m.Snapshot()
+	snapshot, _ = snapshotForReducerTest(m)
 	if snapshot.Task.Dependencies != nil || snapshot.Task.DependsOn != nil || snapshot.Task.DependencyCount != nil {
 		t.Fatalf("dependency survived remove: %#v", snapshot.Task)
 	}
@@ -50,7 +50,7 @@ func TestDependencyRemovePreservesConcurrentAdd(t *testing.T) {
 	for _, event := range []*gonostr.Event{left, right, removeLeft} {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if len(snapshot.Task.Dependencies) != 1 || snapshot.Task.Dependencies[0].Target != "right" {
 		t.Fatalf("dependencies = %#v", snapshot.Task.Dependencies)
 	}
@@ -65,7 +65,7 @@ func TestConcurrentDependencyVersionsUseCausalLWWAndConflict(t *testing.T) {
 	newer := dependencyAddEvent(t, "edge-conflict-new", 20, protocol.DependencyEdge{ID: "edge", Source: "task-1", Target: "new", Type: "related"})
 	m.Apply(newer, allowMutation())
 	m.Apply(older, allowMutation())
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if len(snapshot.Task.Dependencies) != 1 || snapshot.Task.Dependencies[0].Target != "new" {
 		t.Fatalf("dependencies = %#v", snapshot.Task.Dependencies)
 	}
@@ -87,7 +87,7 @@ func TestDependencyProjectionOrderingAndExternalOmission(t *testing.T) {
 	for _, event := range events {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if got, want := []string{snapshot.Task.Dependencies[0].EdgeID, snapshot.Task.Dependencies[1].EdgeID, snapshot.Task.Dependencies[2].EdgeID}, []string{"a", "external", "z"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("edge order = %v, want %v", got, want)
 	}

@@ -23,6 +23,15 @@ type TaskMaterializer struct {
 	sets         map[string]*orSet
 	dependencies map[string]*dependencyRegister
 	streams      appendStreams
+
+	// checkpoint-only restore state. Exact replay bases reconstruct reducer
+	// provenance and leave baseTask nil.
+	baseTask       *protocol.TaskStateV3
+	baseConflicts  []protocol.FieldConflict
+	basePolicy     string
+	basePolicyID   string
+	seedAnchors    map[string]struct{}
+	boundedRestore bool
 }
 
 // NewTask constructs an empty per-task materializer.
@@ -121,6 +130,9 @@ func (m *TaskMaterializer) Apply(event *gonostr.Event, authority AuthorizationDe
 		rejection := reject(CodeInvalidCausalReference, false, "operation parents form a cycle")
 		return m.rejectTerminal(context, fingerprint, rejection)
 	}
+	if rejection := m.validateSeedProvenance(*operation); rejection != nil {
+		return m.rejectTerminal(context, fingerprint, *rejection)
+	}
 	missing := m.missingReferences(*operation)
 	if len(missing) != 0 {
 		m.pending[eventID] = &pendingRecord{
@@ -145,6 +157,9 @@ func (m *TaskMaterializer) Apply(event *gonostr.Event, authority AuthorizationDe
 
 func (m *TaskMaterializer) applyPrepared(context OperationContext, fingerprint string) *Rejection {
 	node := m.newNode(context, fingerprint)
+	if rejection := m.validateSeedCoverage(node); rejection != nil {
+		return rejection
+	}
 	state := reducerState{
 		registers:    cloneRegisters(m.registers),
 		sets:         cloneORSets(m.sets),
@@ -228,40 +243,6 @@ func (m *TaskMaterializer) releasePending() []CascadeResult {
 	return cascade
 }
 
-// Snapshot returns a defensive protocol-native view of the current fold. Until
-// the checkpoint/projection work item lands, CompatibilityRevision is empty and
-// callers must not publish this value as a kind-30911 event.
-func (m *TaskMaterializer) Snapshot() (protocol.TaskCheckpointV3, error) {
-	if m == nil {
-		return protocol.TaskCheckpointV3{}, &Error{Code: CodeInvalidEvent, Message: "materializer is nil"}
-	}
-	task, err := materializeScalars(m.coordinate, m.registers)
-	if err != nil {
-		return protocol.TaskCheckpointV3{}, &Error{Code: CodeInvalidValue, Message: err.Error()}
-	}
-	if err := projectSets(&task, m.sets, m.nodes); err != nil {
-		return protocol.TaskCheckpointV3{}, &Error{Code: CodeInvalidValue, Message: err.Error()}
-	}
-	projectDependencies(&task, m.dependencies, m.nodes)
-	if err := projectStreams(&task, m.streams, m.nodes); err != nil {
-		return protocol.TaskCheckpointV3{}, &Error{Code: CodeInvalidValue, Message: err.Error()}
-	}
-	frontier := m.Frontier()
-	policy, policyEventID := m.policyReference()
-	conflicts := m.Conflicts()
-	return protocol.TaskCheckpointV3{
-		Schema:     protocol.SchemaTaskCheckpointV3,
-		Repository: m.coordinate.Repository,
-		Policy:     policy, PolicyEventID: policyEventID,
-		ProtocolVersion:     m.config.ProtocolVersion,
-		MaterializerVersion: m.config.MaterializerVersion,
-		Frontier:            frontier,
-		FrontierDigest:      protocol.FrontierDigest(frontier),
-		Task:                task,
-		Conflicts:           protocolConflicts(conflicts),
-	}, nil
-}
-
 func (m *TaskMaterializer) policyReference() (string, string) {
 	var selected *operationNode
 	for _, eventID := range m.frontier {
@@ -274,7 +255,7 @@ func (m *TaskMaterializer) policyReference() (string, string) {
 		}
 	}
 	if selected == nil {
-		return "", ""
+		return m.basePolicy, m.basePolicyID
 	}
 	return selected.context.Operation.Policy, selected.context.Operation.PolicyEventID
 }
@@ -288,7 +269,15 @@ func (m *TaskMaterializer) Conflicts() []Conflict {
 	if m == nil {
 		return nil
 	}
-	conflicts := scalarConflicts(m.registers)
+	conflicts := make([]Conflict, 0, len(m.baseConflicts))
+	for _, inherited := range m.baseConflicts {
+		conflicts = append(conflicts, Conflict{
+			Kind: ConflictScalar, Field: inherited.Field,
+			Winner: VersionRef{EventID: inherited.WinnerEventID}, Loser: VersionRef{EventID: inherited.LoserEventID},
+			WinnerValue: cloneRaw(inherited.WinnerValue), LoserValue: cloneRaw(inherited.LoserValue),
+		})
+	}
+	conflicts = append(conflicts, scalarConflicts(m.registers)...)
 	conflicts = append(conflicts, setConflicts(m.sets, m.nodes)...)
 	conflicts = append(conflicts, dependencyConflicts(m.dependencies, m.nodes)...)
 	sortConflicts(conflicts)
@@ -330,7 +319,9 @@ func (m *TaskMaterializer) StateInfo() StateInfo {
 		return StateInfo{Completeness: CompletenessBoundedIncomplete}
 	}
 	completeness := CompletenessComplete
-	if len(m.pending) != 0 {
+	if m.boundedRestore {
+		completeness = CompletenessBoundedIncomplete
+	} else if len(m.pending) != 0 {
 		completeness = CompletenessPendingParents
 	}
 	return StateInfo{

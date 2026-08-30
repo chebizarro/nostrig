@@ -73,8 +73,17 @@ func registerWinner(register *scalarRegister) scalarVersion {
 	return winner
 }
 
-func materializeScalars(coordinate TaskCoordinate, registers map[string]*scalarRegister) (protocol.TaskStateV3, error) {
+func materializeScalars(coordinate TaskCoordinate, base *protocol.TaskStateV3, registers map[string]*scalarRegister) (protocol.TaskStateV3, error) {
 	task := protocol.TaskStateV3{ID: coordinate.TaskID, Repository: coordinate.Repository}
+	if base != nil {
+		cloned, err := cloneTaskState(*base)
+		if err != nil {
+			return protocol.TaskStateV3{}, err
+		}
+		task = cloned
+		task.ID = coordinate.TaskID
+		task.Repository = coordinate.Repository
+	}
 	fields := make([]string, 0, len(registers))
 	for field := range registers {
 		fields = append(fields, field)

@@ -86,7 +86,7 @@ func TestRejectedParentRejectsPendingDescendantsWithoutMutation(t *testing.T) {
 	if info := m.StateInfo(); info.AppliedCount != 0 || info.PendingCount != 0 || info.RejectedCount != 2 {
 		t.Fatalf("state info = %#v", info)
 	}
-	snapshot, err := m.Snapshot()
+	snapshot, err := snapshotForReducerTest(m)
 	if err != nil {
 		t.Fatal(err)
 	}

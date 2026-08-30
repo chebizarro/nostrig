@@ -36,7 +36,7 @@ func TestAppendStreamUsesCausalTopologicalOrderAndConcurrentTuple(t *testing.T) 
 	if got, want := entryIDs(entries), []string{earlyRoot.ID.Hex(), lateRoot.ID.Hex(), descendant.ID.Hex()}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("stream = %v, want %v", got, want)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if snapshot.Task.CommentCount == nil || *snapshot.Task.CommentCount != 3 {
 		t.Fatalf("comment count = %#v", snapshot.Task.CommentCount)
 	}
@@ -54,7 +54,7 @@ func TestCheckpointAndNoteStreamsProjectWithoutLosingAudit(t *testing.T) {
 	for _, event := range []*gonostr.Event{checkpoint, noteOne, noteTwo} {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if len(snapshot.Task.Checkpoints) != 1 || snapshot.Task.Checkpoints[0].ID != "cp-1" || snapshot.Task.Checkpoints[0].Actor == "" {
 		t.Fatalf("checkpoints = %#v", snapshot.Task.Checkpoints)
 	}

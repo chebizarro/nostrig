@@ -33,7 +33,7 @@ func TestLifecycleReducerUpdatesFieldsAtomicallyAndEnforcesProtection(t *testing
 	allowed := allowCapabilities(CapabilityMutation, CapabilityProtectedTransition)
 	allowed.ProtectedTransition = true
 	requireStatus(t, m.Apply(transition, allowed), StatusApplied)
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if snapshot.Task.Status != "in_progress" || snapshot.Task.StatusCategory != protocol.StatusStarted ||
 		snapshot.Task.WorkflowStateID != "started" || snapshot.Task.StartedAt == nil || *snapshot.Task.StartedAt != 100 {
 		t.Fatalf("lifecycle task = %#v", snapshot.Task)
@@ -51,14 +51,14 @@ func TestClaimRequestGrantReleaseRequiresCoordination(t *testing.T) {
 	m = newTestMaterializer(t)
 	requireStatus(t, m.Apply(request, allowMutation()), StatusApplied)
 	requireStatus(t, m.Apply(grant, allowCapabilities(CapabilityCoordination, CapabilityMutation)), StatusApplied)
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if snapshot.Task.Assignee != "agent" || snapshot.Task.ClaimedAt == nil || *snapshot.Task.ClaimedAt != 20 {
 		t.Fatalf("claim task = %#v", snapshot.Task)
 	}
 	release := payloadEvent(t, "claim-release", 30, protocol.DomainTask, protocol.OpClaimRelease,
 		ClaimReleasePayload{Worker: "agent", LeaseID: "lease-1"}, grant.ID.Hex())
 	requireStatus(t, m.Apply(release, allowMutation()), StatusApplied)
-	snapshot, _ = m.Snapshot()
+	snapshot, _ = snapshotForReducerTest(m)
 	if snapshot.Task.Assignee != "" || snapshot.Task.ClaimedAt != nil || len(m.AppendEntries(StreamClaim)) != 3 {
 		t.Fatalf("released task = %#v stream=%#v", snapshot.Task, m.AppendEntries(StreamClaim))
 	}
@@ -76,7 +76,7 @@ func TestReviewAndGateReducersRequireCapabilities(t *testing.T) {
 	m = newTestMaterializer(t)
 	m.Apply(request, allowMutation())
 	requireStatus(t, m.Apply(approve, allowCapabilities(CapabilityMutation, CapabilityReview)), StatusApplied)
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if snapshot.Task.Review == nil || snapshot.Task.Review.State != "approved" || snapshot.Task.Review.Reviewer != "reviewer" {
 		t.Fatalf("review = %#v", snapshot.Task.Review)
 	}
@@ -88,7 +88,7 @@ func TestReviewAndGateReducersRequireCapabilities(t *testing.T) {
 	// Gate events need no lifecycle predecessor; use a fresh root.
 	gate = payloadEvent(t, "gate-root", 30, protocol.DomainGate, protocol.OpGateRespond, GateRespondPayload{State: "passed", Source: "ci"})
 	requireStatus(t, m.Apply(gate, allowCapabilities(CapabilityGate, CapabilityMutation)), StatusApplied)
-	snapshot, _ = m.Snapshot()
+	snapshot, _ = snapshotForReducerTest(m)
 	if snapshot.Task.QualityGate == nil || snapshot.Task.QualityGate.State != "passed" || snapshot.Task.QualityGate.CheckedAt == nil {
 		t.Fatalf("quality gate = %#v", snapshot.Task.QualityGate)
 	}
@@ -105,7 +105,7 @@ func TestExecutionReducersRequireCausalStartAndDeriveTimes(t *testing.T) {
 	for _, event := range []*gonostr.Event{start, update, end} {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if len(snapshot.Task.ExecutionAttempts) != 1 {
 		t.Fatalf("attempts = %#v", snapshot.Task.ExecutionAttempts)
 	}
@@ -126,13 +126,13 @@ func TestDeleteRestoreAndPurgeMarkerAreAuditPreserving(t *testing.T) {
 	soft := payloadEvent(t, "delete-soft", 10, protocol.DomainTask, protocol.OpDeleteSoft,
 		DeleteSoftPayload{Reason: "cleanup", RecoverUntil: &recoverUntil})
 	requireStatus(t, m.Apply(soft, allowMutation()), StatusApplied)
-	snapshot, _ := m.Snapshot()
+	snapshot, _ := snapshotForReducerTest(m)
 	if snapshot.Task.DeletedAt == nil || *snapshot.Task.DeletedAt != 10 || snapshot.Task.RecoverUntil == nil || *snapshot.Task.RecoverUntil != 100 {
 		t.Fatalf("deleted task = %#v", snapshot.Task)
 	}
 	restore := payloadEvent(t, "delete-restore", 20, protocol.DomainTask, protocol.OpDeleteRestore, DeleteRestorePayload{Reason: "needed"}, soft.ID.Hex())
 	requireStatus(t, m.Apply(restore, allowMutation()), StatusApplied)
-	snapshot, _ = m.Snapshot()
+	snapshot, _ = snapshotForReducerTest(m)
 	if snapshot.Task.DeletedAt != nil || snapshot.Task.RecoverUntil != nil {
 		t.Fatalf("restored task = %#v", snapshot.Task)
 	}
@@ -176,7 +176,7 @@ func TestMixedWorkItem2ReducersConvergeAcrossEveryPermutation(t *testing.T) {
 				t.Fatalf("mixed permutation rejected %s: %#v", event.ID.Hex(), result.Rejection)
 			}
 		}
-		snapshot, err := m.Snapshot()
+		snapshot, err := snapshotForReducerTest(m)
 		if err != nil {
 			t.Fatal(err)
 		}

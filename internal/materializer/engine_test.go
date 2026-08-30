@@ -105,6 +105,22 @@ func pubKeyFor(value string) gonostr.PubKey {
 	return gonostr.PubKey(digest)
 }
 
+func snapshotForReducerTest(m *TaskMaterializer) (protocol.TaskCheckpointV3, error) {
+	task, err := m.materializedTask()
+	if err != nil {
+		return protocol.TaskCheckpointV3{}, err
+	}
+	frontier := m.Frontier()
+	policy, policyEventID := m.policyReference()
+	return protocol.TaskCheckpointV3{
+		Schema: protocol.SchemaTaskCheckpointV3, Repository: m.coordinate.Repository,
+		Policy: policy, PolicyEventID: policyEventID,
+		ProtocolVersion: m.config.ProtocolVersion, MaterializerVersion: m.config.MaterializerVersion,
+		Frontier: frontier, FrontierDigest: protocol.FrontierDigest(frontier),
+		Task: task, Conflicts: m.checkpointConflicts(),
+	}, nil
+}
+
 func requireStatus(t *testing.T, result ApplyResult, status ApplyStatus) {
 	t.Helper()
 	if result.Status != status {
@@ -215,7 +231,7 @@ func TestViewsAreDefensiveCopies(t *testing.T) {
 	pending[0].Context.Operation.Parents[0] = strings.Repeat("d", 64)
 	conflicts := m.Conflicts()
 	conflicts[0].WinnerValue[0] = 'x'
-	snapshot, err := m.Snapshot()
+	snapshot, err := snapshotForReducerTest(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +239,7 @@ func TestViewsAreDefensiveCopies(t *testing.T) {
 	snapshot.Frontier[0] = strings.Repeat("c", 64)
 	snapshot.Conflicts[0].WinnerValue[0] = 'y'
 
-	fresh, err := m.Snapshot()
+	fresh, err := snapshotForReducerTest(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,8 +266,11 @@ func TestSignatureVerificationIsAnUpstreamContract(t *testing.T) {
 
 func TestSnapshotCarriesDeterministicVersionsAndPolicyReference(t *testing.T) {
 	m := newTestMaterializer(t)
-	event := scalarSetEvent(t, "snapshot", 9, "title", `"task"`)
-	requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
+	title := scalarSetEvent(t, "snapshot", 9, "title", `"task"`)
+	requireStatus(t, m.Apply(title, allowMutation()), StatusApplied)
+	lifecycle := payloadEvent(t, "snapshot-status", 10, protocol.DomainTask, protocol.OpLifecycleTransition,
+		LifecycleTransitionPayload{Status: "open", StatusCategory: protocol.StatusUnstarted}, title.ID.Hex())
+	requireStatus(t, m.Apply(lifecycle, allowMutation()), StatusApplied)
 	snapshot, err := m.Snapshot()
 	if err != nil {
 		t.Fatal(err)
@@ -263,8 +282,11 @@ func TestSnapshotCarriesDeterministicVersionsAndPolicyReference(t *testing.T) {
 	if snapshot.FrontierDigest != protocol.FrontierDigest(snapshot.Frontier) {
 		t.Fatal("frontier digest mismatch")
 	}
-	if snapshot.CompatibilityRevision != "" {
-		t.Fatalf("work item 1 compatibility revision = %q, want empty", snapshot.CompatibilityRevision)
+	if snapshot.CompatibilityRevision == "" {
+		t.Fatal("compatibility revision is empty")
+	}
+	if _, err := protocol.ValidateTaskCheckpointEvent(checkpointValidationEvent(snapshot)); err != nil {
+		t.Fatalf("snapshot is not publishable: %v", err)
 	}
 }
 

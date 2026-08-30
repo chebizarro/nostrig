@@ -1,0 +1,124 @@
+package materializer
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/taskmodel"
+)
+
+func TestSnapshotRejectsIncompleteIdentity(t *testing.T) {
+	m := newTestMaterializer(t)
+	if _, err := m.Snapshot(); err == nil {
+		t.Fatal("Snapshot accepted a task without title/status/category")
+	}
+}
+
+func TestV3ProjectionCoversRepresentableFieldsAndBuildsV2Event(t *testing.T) {
+	stamp := int64(1_700_000_000)
+	priority := int32(4)
+	count := int32(2)
+	hash := strings.Repeat("a", 64)
+	state := protocol.TaskStateV3{
+		ID: "task-1", Title: "Projection", Description: "body", Status: "custom-started",
+		StatusCategory: protocol.StatusStarted, Priority: &priority, IssueType: "task",
+		Assignee: "agent", Owner: "owner", CreatedAt: &stamp, CreatedBy: "creator", UpdatedAt: &stamp,
+		StartedAt: &stamp, ClaimedAt: &stamp, BlockedAt: &stamp, ReviewedAt: &stamp, ClosedAt: &stamp,
+		CloseReason: "done", StatusReason: "reason", BlockerDescription: "blocked", AcceptanceCriteria: "tests",
+		Notes: "notes", Labels: []string{"b", "a"}, DependencyCount: &count, DependentCount: &count,
+		CommentCount: &count, Branch: "main", Commits: []string{"c2", "c1"}, PullRequests: []string{"2", "1"},
+		Project: "project", Epic: "epic", Queue: "queue", Repository: testCoordinate(t).Repository,
+		Metadata: map[string]string{"z": "last", "a": "first"},
+		Dependencies: []protocol.TaskDependency{
+			{EdgeID: "local", Source: "task-1", Target: "task-2", Type: "blocks", CreatedAt: &stamp, CreatedBy: "creator"},
+			{EdgeID: "unsupported", Source: "task-1", Target: "task-3", Type: "requires-capability"},
+			{EdgeID: "external", Source: "task-1", Target: "task:" + strings.Repeat("b", 64) + ":remote", Type: "blocks"},
+		},
+		Checkpoints:       []protocol.TaskCheckpointRecord{{ID: "cp", Actor: "agent", Status: "ok", Summary: "checkpoint", CreatedAt: &stamp}},
+		Patches:           []protocol.TaskArtifact{{Kind: "patch", URL: "https://blob.example/" + hash, SHA256: hash}},
+		Evidence:          []protocol.TaskArtifact{{Kind: "log", URL: "https://blob.example/" + hash, SHA256: hash}},
+		Review:            &protocol.TaskReview{Required: true, Requirements: []string{"review"}, Reviewer: "r", State: "approved"},
+		QualityGate:       &protocol.TaskQualityGate{Required: true, State: "passed", Source: "ci", CheckedAt: &stamp},
+		ExecutionAttempts: []protocol.TaskExecution{{ID: "exec", Agent: "agent", Status: "done", StartedAt: &stamp, EndedAt: &stamp}},
+		AgentSessions:     []protocol.TaskAgentSession{{ID: "session", Agent: "agent", Status: "done", StartedAt: &stamp, EndedAt: &stamp}},
+	}
+	issue, err := ProjectV3ToV2(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issue.Status.String() != "STATUS_IN_PROGRESS" || issue.Priority.String() != "PRIORITY_P4" {
+		t.Fatalf("status/priority = %s/%s", issue.Status, issue.Priority)
+	}
+	if issue.Created == nil || issue.Created.AsTime().Unix() != stamp || len(issue.Dependencies) != 1 || issue.Dependencies[0].DependsOnId != "task-2" {
+		t.Fatalf("projection mismatch: %#v", issue)
+	}
+	if state.Metadata["nip34.repo_addr"] != "" {
+		t.Fatal("projection aliased source metadata")
+	}
+	doc, err := taskmodel.FromProto(issue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTrip, err := taskmodel.ToProto(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(issue, roundTrip) {
+		t.Fatalf("V2 taskmodel round trip changed projection\nfirst=%#v\nsecond=%#v", issue, roundTrip)
+	}
+	if _, err := nostr.BuildTaskStateEvent(issue, pubKeyFor("canonical").Hex(), time.Unix(stamp, 0)); err != nil {
+		t.Fatalf("existing kind-30900 builder rejected projection: %v", err)
+	}
+}
+
+func TestV2ProjectionStatusCategoriesAndPriorities(t *testing.T) {
+	for _, test := range []struct {
+		category protocol.StatusCategory
+		want     string
+	}{
+		{protocol.StatusTriage, "STATUS_OPEN"}, {protocol.StatusBacklog, "STATUS_OPEN"},
+		{protocol.StatusUnstarted, "STATUS_OPEN"}, {protocol.StatusStarted, "STATUS_IN_PROGRESS"},
+		{protocol.StatusCompleted, "STATUS_CLOSED"}, {protocol.StatusCanceled, "STATUS_CLOSED"},
+	} {
+		state := protocol.TaskStateV3{ID: "task-1", Title: "task", Status: "custom", StatusCategory: test.category}
+		issue, err := ProjectV3ToV2(state)
+		if err != nil || issue.Status.String() != test.want {
+			t.Fatalf("category %q projected to %v/%v, want %s", test.category, issue, err, test.want)
+		}
+	}
+	for _, value := range []int32{0, 1, 2, 3, 4, 9} {
+		state := protocol.TaskStateV3{ID: "task-1", Title: "task", Status: "open", StatusCategory: protocol.StatusUnstarted, Priority: &value}
+		issue, err := ProjectV3ToV2(state)
+		if err != nil || issue.Priority.String() != "PRIORITY_P"+fmt.Sprint(value) {
+			t.Fatalf("priority %d projected to %v/%v", value, issue, err)
+		}
+	}
+}
+
+func TestV2CompatibilityRevisionStableAcrossMetadataOrderAndPriorityValidation(t *testing.T) {
+	left := protocol.TaskStateV3{ID: "task-1", Title: "task", Status: "open", StatusCategory: protocol.StatusUnstarted,
+		Metadata: map[string]string{"a": "1", "b": "2"}}
+	right := left
+	right.Metadata = map[string]string{"b": "2", "a": "1"}
+	leftRevision, err := V2CompatibilityRevision(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rightRevision, err := V2CompatibilityRevision(right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leftRevision == "" || leftRevision != rightRevision {
+		t.Fatalf("revisions = %q/%q", leftRevision, rightRevision)
+	}
+	unsupported := int32(5)
+	left.Priority = &unsupported
+	if _, err := ProjectV3ToV2(left); err == nil {
+		t.Fatal("unsupported V2 priority was accepted")
+	}
+}

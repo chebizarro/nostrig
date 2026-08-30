@@ -48,11 +48,57 @@ func (m *TaskMaterializer) newNode(context OperationContext, fingerprint string)
 func (m *TaskMaterializer) missingParents(parents []string) []string {
 	missing := make([]string, 0)
 	for _, parentID := range parents {
-		if _, exists := m.nodes[parentID]; !exists {
-			missing = append(missing, parentID)
+		if _, exists := m.nodes[parentID]; exists {
+			continue
 		}
+		if _, seed := m.seedAnchors[parentID]; seed {
+			continue
+		}
+		missing = append(missing, parentID)
 	}
 	return missing
+}
+
+func (m *TaskMaterializer) validateSeedCoverage(node *operationNode) *Rejection {
+	if !m.boundedRestore || len(m.seedAnchors) == 0 {
+		return nil
+	}
+	for seed := range m.seedAnchors {
+		if _, covered := node.ancestors[seed]; !covered {
+			rejection := reject(CodeInvalidCausalReference, false, "operation does not cover checkpoint frontier member %s", seed)
+			return &rejection
+		}
+	}
+	return nil
+}
+
+func (m *TaskMaterializer) validateSeedProvenance(operation protocol.Operation) *Rejection {
+	if !m.boundedRestore {
+		return nil
+	}
+	if operation.Op == protocol.OpSetRemove {
+		for _, dot := range operation.ObservedAdds {
+			if m.nodes[dot] == nil {
+				rejection := reject(CodeMissingSeedProvenance, true, "set add dot %s predates the checkpoint replay basis", dot)
+				return &rejection
+			}
+		}
+	}
+	if operation.Op == protocol.OpDependencyRemove || operation.Op == protocol.OpDependencyAdd {
+		edgeID := operation.EdgeID
+		if operation.Edge != nil {
+			edgeID = operation.Edge.ID
+		}
+		if m.dependencies[edgeID] == nil {
+			for _, dependency := range m.baseTask.Dependencies {
+				if dependency.EdgeID == edgeID {
+					rejection := reject(CodeMissingSeedProvenance, true, "dependency edge %s predates the checkpoint replay basis", edgeID)
+					return &rejection
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (m *TaskMaterializer) rejectedParent(parents []string) (string, bool) {
