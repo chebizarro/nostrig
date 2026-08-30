@@ -10,6 +10,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	pb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/gitea"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/reconcile"
@@ -307,7 +308,7 @@ func latestTaskEventIDs(events []*gonostr.Event) map[string]string {
 func loadGiteaToken(flag string) (string, error) {
 	path := strings.TrimSpace(flag)
 	if path == "" {
-		path = strings.TrimSpace(os.Getenv("NOSTRIG_GITEA_TOKEN_FILE"))
+		path = strings.TrimSpace(envutil.Get("MANIFEST_GITEA_TOKEN_FILE"))
 	}
 	if path != "" {
 		raw, err := os.ReadFile(path)
@@ -316,9 +317,9 @@ func loadGiteaToken(flag string) (string, error) {
 		}
 		return strings.TrimSpace(string(raw)), nil
 	}
-	token := strings.TrimSpace(os.Getenv("NOSTRIG_GITEA_TOKEN"))
-	if token != "" && strings.EqualFold(strings.TrimSpace(os.Getenv("NOSTRIG_ENV")), "production") {
-		return "", fmt.Errorf("NOSTRIG_GITEA_TOKEN is forbidden in production; use --gitea-token-file")
+	token := strings.TrimSpace(envutil.Get("MANIFEST_GITEA_TOKEN"))
+	if token != "" && strings.EqualFold(strings.TrimSpace(envutil.Get("MANIFEST_ENV")), "production") {
+		return "", fmt.Errorf("MANIFEST_GITEA_TOKEN is forbidden in production; use --gitea-token-file")
 	}
 	return token, nil
 }

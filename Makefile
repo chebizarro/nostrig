@@ -1,5 +1,6 @@
-BINARY_NAME := nostrig
-CMD_DIR := ./cmd/nostrig
+BINARY_NAME := manifest
+LEGACY_BINARY_NAME := nostrig
+CMD_DIR := ./cmd/manifest
 BIN_DIR := ./bin
 BUILD_DIR ?= ./build
 
@@ -12,9 +13,9 @@ GO_TOOLCHAIN ?= go1.25.12
 GO_CMD := GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO)
 FUZZ_SMOKE_COUNT ?= 100x
 
-IMAGE_NAME ?= nostrig:local
+IMAGE_NAME ?= manifest:local
 OCI_PLATFORM ?= linux/amd64
-OCI_ARCHIVE ?= $(BUILD_DIR)/nostrig.oci.tar
+OCI_ARCHIVE ?= $(BUILD_DIR)/manifest.oci.tar
 IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
@@ -27,9 +28,13 @@ proto:
 build:
 	@mkdir -p $(BIN_DIR)
 	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(BINARY_NAME) $(CMD_DIR)
+	@ln -sfn $(BINARY_NAME) $(BIN_DIR)/$(LEGACY_BINARY_NAME)
 
 install:
 	$(GO_CMD) install -mod=readonly $(CMD_DIR)
+	@bin_dir="$$(GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) env GOBIN)"; \
+	if [ -z "$$bin_dir" ]; then bin_dir="$$(GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) env GOPATH)/bin"; fi; \
+	ln -sfn $(BINARY_NAME) "$$bin_dir/$(LEGACY_BINARY_NAME)"
 
 test:
 	$(GO_CMD) test -mod=readonly ./...
@@ -52,13 +57,13 @@ acceptance-contract:
 # Compile and execute the tagged package; live tests skip unless their explicit
 # environment is present. This is not a live acceptance result.
 acceptance-smoke: deployment-check
-	$(GO_CMD) test -mod=readonly -tags=nostrig_acceptance -run='^TestLive' ./test/acceptance
+	$(GO_CMD) test -mod=readonly -tags=manifest_acceptance -run='^TestLive' ./test/acceptance
 
 acceptance-live:
-	@test -n "$$NOSTRIG_ACCEPTANCE_RELAYS" || (echo "NOSTRIG_ACCEPTANCE_RELAYS is required" >&2; exit 2)
-	@test -n "$$NOSTRIG_ACCEPTANCE_BUNKER_URL" || (echo "NOSTRIG_ACCEPTANCE_BUNKER_URL is required" >&2; exit 2)
-	@test -n "$$NOSTRIG_ACCEPTANCE_CLIENT_SECRET" || (echo "NOSTRIG_ACCEPTANCE_CLIENT_SECRET is required" >&2; exit 2)
-	$(GO_CMD) test -mod=readonly -tags=nostrig_acceptance -run='^TestLive' -v ./test/acceptance
+	@test -n "$${MANIFEST_ACCEPTANCE_RELAYS:-$${NOSTRIG_ACCEPTANCE_RELAYS:-}}" || (echo "MANIFEST_ACCEPTANCE_RELAYS is required" >&2; exit 2)
+	@test -n "$${MANIFEST_ACCEPTANCE_BUNKER_URL:-$${NOSTRIG_ACCEPTANCE_BUNKER_URL:-}}" || (echo "MANIFEST_ACCEPTANCE_BUNKER_URL is required" >&2; exit 2)
+	@test -n "$${MANIFEST_ACCEPTANCE_CLIENT_SECRET:-$${NOSTRIG_ACCEPTANCE_CLIENT_SECRET:-}}" || (echo "MANIFEST_ACCEPTANCE_CLIENT_SECRET is required" >&2; exit 2)
+	$(GO_CMD) test -mod=readonly -tags=manifest_acceptance -run='^TestLive' -v ./test/acceptance
 
 acceptance-signet-disposable:
 	./scripts/run-disposable-signet-acceptance.sh
@@ -71,8 +76,10 @@ deployment-check:
 # test signers, which keeps the final scenario unattended and disposable.
 acceptance-three-agent:
 	@set -eu; \
-	compose="$${NOSTRIG_ACCEPTANCE_COMPOSE_FILE:-$(CURDIR)/test/acceptance/compose.yaml}"; \
-	log="$${NOSTRIG_ACCEPTANCE_LOG:-$(CURDIR)/build/nostrig-crm-acceptance.log}"; \
+	if [ -z "$${MANIFEST_ACCEPTANCE_COMPOSE_FILE:-}" ] && [ -n "$${NOSTRIG_ACCEPTANCE_COMPOSE_FILE:-}" ]; then echo "warning: NOSTRIG_ACCEPTANCE_COMPOSE_FILE is deprecated; use MANIFEST_ACCEPTANCE_COMPOSE_FILE instead" >&2; fi; \
+	if [ -z "$${MANIFEST_ACCEPTANCE_LOG:-}" ] && [ -n "$${NOSTRIG_ACCEPTANCE_LOG:-}" ]; then echo "warning: NOSTRIG_ACCEPTANCE_LOG is deprecated; use MANIFEST_ACCEPTANCE_LOG instead" >&2; fi; \
+	compose="$${MANIFEST_ACCEPTANCE_COMPOSE_FILE:-$${NOSTRIG_ACCEPTANCE_COMPOSE_FILE:-$(CURDIR)/test/acceptance/compose.yaml}}"; \
+	log="$${MANIFEST_ACCEPTANCE_LOG:-$${NOSTRIG_ACCEPTANCE_LOG:-$(CURDIR)/build/manifest-crm-acceptance.log}}"; \
 	export SIGNET_DB_KEY="$${SIGNET_DB_KEY:-0000000000000000000000000000000000000000000000000000000000000000}"; \
 	export SIGNET_BUNKER_NSEC="$${SIGNET_BUNKER_NSEC:-unused-by-three-agent-acceptance}"; \
 	mkdir -p "$$(dirname "$$log")"; \
@@ -80,10 +87,10 @@ acceptance-three-agent:
 	cleanup() { docker compose -f "$$compose" down -v --remove-orphans >/dev/null 2>&1 || true; }; \
 	trap cleanup EXIT INT TERM; \
 	docker compose -f "$$compose" up -d relay-1 relay-2 relay-3; \
-	if NOSTRIG_ACCEPTANCE_CONTROL_DOCKER=1 \
-		NOSTRIG_ACCEPTANCE_RELAYS="ws://127.0.0.1:17001,ws://127.0.0.1:17002,ws://127.0.0.1:17003" \
-		NOSTRIG_ACCEPTANCE_COMPOSE_FILE="$$compose" \
-		$(GO_CMD) test -mod=readonly -count=1 -tags=nostrig_acceptance \
+	if MANIFEST_ACCEPTANCE_CONTROL_DOCKER=1 \
+		MANIFEST_ACCEPTANCE_RELAYS="ws://127.0.0.1:17001,ws://127.0.0.1:17002,ws://127.0.0.1:17003" \
+		MANIFEST_ACCEPTANCE_COMPOSE_FILE="$$compose" \
+		$(GO_CMD) test -mod=readonly -count=1 -tags=manifest_acceptance \
 			-run='^TestFinalThreeAgentLiveAcceptance$$' -v ./test/acceptance >"$$log" 2>&1; then \
 		cat "$$log"; \
 	else \

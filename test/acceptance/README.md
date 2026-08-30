@@ -1,4 +1,4 @@
-# Nostrig live acceptance harness
+# Manifest live acceptance harness
 
 This directory contains two deliberately separate artifacts:
 
@@ -27,26 +27,28 @@ docker compose -f test/acceptance/compose.yaml up -d --build
 ```
 
 Use Signet's documented ContextVM provisioning flow to adopt or provision a
-throwaway Nostrig identity, grant kinds 1 and 30900 plus signing capability, and
+throwaway Manifest identity, grant kinds 1 and 30900 plus signing capability, and
 capture its `bunker://` URI. The live ceremony remains operator-controlled
 because provisioning is a security boundary, not test fixture setup.
 
 ## Run live relay and signer checks
 
 ```sh
-export NOSTRIG_ACCEPTANCE_RELAYS="ws://127.0.0.1:17001,ws://127.0.0.1:17002,ws://127.0.0.1:17003"
-export NOSTRIG_ACCEPTANCE_BUNKER_URL="<provisioned bunker:// URI>"
-export NOSTRIG_ACCEPTANCE_CLIENT_SECRET="<stable 64-character NIP-46 client secret>"
-export NOSTRIG_ACCEPTANCE_COMPOSE_FILE="$PWD/test/acceptance/compose.yaml"
+export MANIFEST_ACCEPTANCE_RELAYS="ws://127.0.0.1:17001,ws://127.0.0.1:17002,ws://127.0.0.1:17003"
+export MANIFEST_ACCEPTANCE_BUNKER_URL="<provisioned bunker:// URI>"
+export MANIFEST_ACCEPTANCE_CLIENT_SECRET="<stable 64-character NIP-46 client secret>"
+export MANIFEST_ACCEPTANCE_COMPOSE_FILE="$PWD/test/acceptance/compose.yaml"
 
 make acceptance-live
 ```
+
+Matching `NOSTRIG_ACCEPTANCE_*` names remain deprecated fallbacks.
 
 This runs real two- and three-relay publication plus a partial-relay-failure
 case. Signet outage control is opt-in because it stops a compose service:
 
 ```sh
-export NOSTRIG_ACCEPTANCE_CONTROL_SIGNET=1
+export MANIFEST_ACCEPTANCE_CONTROL_SIGNET=1
 make acceptance-live
 ```
 
@@ -59,7 +61,7 @@ acceptance pass.
 ## Run the unattended final three-agent ceremony
 
 The final acceptance owns a clean three-relay lifecycle and uses four
-throwaway, in-memory local test signers: one canonical Nostrig service identity
+throwaway, in-memory local test signers: one canonical Manifest service identity
 plus Stew, Netward, and Gus. It runs the real service loop, relay ledger,
 two-of-three reliable publisher/outbox, durable command journal, ACL/audit
 policy, and trusted PSTF relay projection. It intentionally does not start
@@ -73,8 +75,8 @@ The target starts only `relay-1`, `relay-2`, and `relay-3`, restarts the
 service in-process, stops and restarts `relay-3` mid-flow, rewinds the durable
 journal cursor to replay every original signed command, and removes the
 containers and volumes on exit. Verbose evidence is retained at
-`build/nostrig-crm-acceptance.log` (override with
-`NOSTRIG_ACCEPTANCE_LOG`).
+`build/manifest-crm-acceptance.log` (override with
+`MANIFEST_ACCEPTANCE_LOG`).
 
 Cleanup for the manually managed Signet harness:
 

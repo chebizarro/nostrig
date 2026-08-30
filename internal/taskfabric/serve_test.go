@@ -458,7 +458,7 @@ func TestServeTrustedQualityAuthorRequiresProjectScope(t *testing.T) {
 }
 
 func TestServeRequiresRepoAddrInProduction(t *testing.T) {
-	t.Setenv("NOSTRIG_ENV", "production")
+	t.Setenv("MANIFEST_ENV", "production")
 	err := Serve(context.Background(), ServeOptions{Relays: []string{"wss://relay.example"}})
 	if err == nil || err.Error() != "at least one repo addr is required in production serve mode" {
 		t.Fatalf("expected production repo-addr guard, got %v", err)

@@ -26,7 +26,7 @@ func acquireInstanceLock(path string) (*instanceLock, error) {
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = file.Close()
-		return nil, fmt.Errorf("another nostrig instance holds %s: %w", path, err)
+		return nil, fmt.Errorf("another manifest instance holds %s: %w", path, err)
 	}
 	return &instanceLock{file: file}, nil
 }

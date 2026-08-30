@@ -1,8 +1,8 @@
-# nostrig
+# Manifest
 
-`nostrig` bridges NIP-34 (git-related) Nostr events and linked Gitea work items with **beads-compatible JSONL projections** for a single repository.
+`Manifest` bridges NIP-34 (git-related) Nostr events and linked Gitea work items with **beads-compatible JSONL projections** for a single repository.
 
-`nostrig` may also be deployed as an **optional single-writer arbiter** for contested queues under NIP-CAS-0006 ("Multi-Writer Task State"). In that opt-in mode, it publishes canonical kind `30900` task state and may use ContextVM kind `25910` for commands. Peer mode is the fleet default and requires no `nostrig` daemon or ContextVM command service.
+`Manifest` may also be deployed as an **optional single-writer arbiter** for contested queues under NIP-CAS-0006 ("Multi-Writer Task State"). In that opt-in mode, it publishes canonical kind `30900` task state and may use ContextVM kind `25910` for commands. Peer mode is the fleet default and requires no `Manifest` daemon or ContextVM command service.
 
 It gives you a unified local view of work items for a repo:
 - Repositories (NIP-34 kind `30617`) → **beads Epics**
@@ -15,7 +15,7 @@ Output is written to:
 
 in the directory you pass via `--out`.
 
-## What nostrig does
+## What Manifest does
 
 For a target repo (identified by its NIP-34 repository announcement `d` tag):
 
@@ -40,7 +40,7 @@ For a target repo (identified by its NIP-34 repository announcement `d` tag):
 git clone https://github.com/chebizarro/nostrig
 cd nostrig
 make build
-./bin/nostrig --help
+./bin/manifest --help
 ```
 
 ### Install from a checkout
@@ -51,9 +51,11 @@ or install from a checkout:
 ```bash
 git clone https://github.com/chebizarro/nostrig
 cd nostrig
-go install ./cmd/nostrig
-nostrig --help
+go install ./cmd/manifest
+manifest --help
 ```
+
+`make install` also installs a deprecated `nostrig` symlink that dispatches to the same binary and command tree.
 
 `go install ...@latest` is not supported while the canonical Cascadia module is
 available only from the authenticated ShareGap host. See
@@ -65,13 +67,13 @@ release-image artifacts.
 Fetch a repo by `d` tag (repo-id). You can optionally specify the repo owner pubkey to disambiguate:
 
 ```bash
-nostrig fetch --repo-id my-repo --owner <hexpubkey> --out .
+manifest fetch --repo-id my-repo --owner <hexpubkey> --out .
 ```
 
 Add relay(s) explicitly (repeat `--relay` as needed):
 
 ```bash
-nostrig fetch \
+manifest fetch \
   --repo-id my-repo \
   --owner <hexpubkey> \
   --relay wss://relay.damus.io \
@@ -79,46 +81,46 @@ nostrig fetch \
   --out .
 ```
 
-If no `--relay` flags are provided, `nostrig` uses a small default set and merges them with any `relays` tags found in the repo announcement event.
+If no `--relay` flags are provided, `Manifest` uses a small default set and merges them with any `relays` tags found in the repo announcement event.
 
 ### Publish canonical task fabric events
 
-`publish` is an explicit bootstrap/import command: it reuses the NIP-34 fetch/conversion pipeline, then publishes initial canonical task-fabric events to the selected relays. It is not a worker mutation path; in a nostrig-managed single-writer deployment, ongoing changes use ContextVM task commands. That mandatory-daemon posture is one deployment mode, not the fleet default described by NIP-CAS-0006. Production deployments should use Signet/NIP-46 signing:
+`publish` is an explicit bootstrap/import command: it reuses the NIP-34 fetch/conversion pipeline, then publishes initial canonical task-fabric events to the selected relays. It is not a worker mutation path; in a Manifest-managed single-writer deployment, ongoing changes use ContextVM task commands. That mandatory-daemon posture is one deployment mode, not the fleet default described by NIP-CAS-0006. Production deployments should use Signet/NIP-46 signing:
 
 ```bash
-NOSTRIG_ENV=production nostrig publish \
+MANIFEST_ENV=production manifest publish \
   --repo-id my-repo \
   --owner <hexpubkey> \
   --relay wss://relay.example \
   --signer-bunker-url 'bunker://<signer-pubkey>?relay=wss://relay.example&secret=<optional-secret>'
 ```
 
-The NIP-46 client secret key can be supplied with `--signer-client-secret-key` or `NOSTRIG_SIGNER_CLIENT_SECRET_KEY`; if omitted, nostrig generates an ephemeral client key for the session. Raw `--private-key`/`NOSTR_PRIVATE_KEY` remains available only as an explicit local-development fallback and is rejected when `NOSTRIG_ENV=production`.
+The NIP-46 client secret key can be supplied with `--signer-client-secret-key` or `MANIFEST_SIGNER_CLIENT_SECRET_KEY`; if omitted, Manifest generates an ephemeral client key for the session. Raw `--private-key`/`NOSTR_PRIVATE_KEY` remains available only as an explicit local-development fallback and is rejected when `MANIFEST_ENV=production`.
 
 Use `--dry-run` to print generated events as JSONL instead of sending them to relays. If a signer is supplied during dry-run, events are signed before printing:
 
 ```bash
-nostrig publish --repo-id my-repo --owner <hexpubkey> --dry-run
+manifest publish --repo-id my-repo --owner <hexpubkey> --dry-run
 ```
 
 ### Sync canonical task state back to beads
 
-`sync` pulls canonical `30900` task-state events into a durable nostrig cache, merges them with the current local `.beads/issues.jsonl` projection, and then renders the resolved view back to `.beads/issues.jsonl`:
+`sync` pulls canonical `30900` task-state events into a durable Manifest cache, merges them with the current local `.beads/issues.jsonl` projection, and then renders the resolved view back to `.beads/issues.jsonl`:
 
 ```bash
-nostrig sync \
+manifest sync \
   --repo-addr 30617:<owner-pubkey>:my-repo \
   --relay wss://relay.example \
   --out .
 ```
 
-By default, the durable projection cache is written to `./.nostrig/task-cache.jsonl` (override with `--cache`). The relay ledger is the sole source of truth: sync always renders relay state, removes local-only tasks from the rendered projection, and records local divergence as `local_projection_drift` metadata for diagnosis. Local `.beads` edits are never published; the deprecated `sync --push` path returns an error. Use ContextVM task commands for mutations and `migrate` only for an explicit one-time import. Use `--fail-on-conflict` when automation should stop on detected projection drift.
+By default, the durable projection cache is written to `./.manifest/task-cache.jsonl` (override with `--cache`). If that file does not exist but `./.nostrig/task-cache.jsonl` does, Manifest reuses the legacy cache in place for deployment continuity. The relay ledger is the sole source of truth: sync always renders relay state, removes local-only tasks from the rendered projection, and records local divergence as `local_projection_drift` metadata for diagnosis. Local `.beads` edits are never published; the deprecated `sync --push` path returns an error. Use ContextVM task commands for mutations and `migrate` only for an explicit one-time import. Use `--fail-on-conflict` when automation should stop on detected projection drift.
 
 You can also derive the repo address from `--repo-id` and `--owner`, or sync exact tasks with repeated `--task-id`. To avoid broad relay scans, `sync` requires either `--repo-addr` (or `--repo-id` + `--owner`) or at least one `--task-id`. `--relay` falls back to `NOSTR_RELAY`/`NOSTR_RELAYS` for `sync`, `claim`, and `update`. The Gastown projection/dispatch contract is documented in [docs/gastown-integration.md](./docs/gastown-integration.md).
 
 ### Reconcile NIP-34 and Gitea state
 
-`nostrig nip34 reconcile` reports drift among canonical tasks, trusted NIP-34
+`manifest nip34 reconcile` reports drift among canonical tasks, trusted NIP-34
 status, and explicitly linked Gitea issues. Add `--repair` to apply the documented
 field-authority policy. Stable links use
 `--gitea-repo owner/repo --link task-id=issue-number`; the command never
@@ -132,7 +134,7 @@ revision, echo-suppression, repair, and field-authority contracts.
 `claim` publishes a ContextVM intent event (`kind 25910`, method `task/claim`) to dispatch a claim request to a worker or fleet agent:
 
 ```bash
-nostrig claim \
+manifest claim \
   --task-id repo-abc12345 \
   --recipient <contextvm-recipient-pubkey> \
   --relay wss://relay.example \
@@ -146,7 +148,7 @@ If `--claimer` is omitted and the configured signer can provide a public key, th
 `assign` publishes a ContextVM intent event (`kind 25910`, method `task/assign`) for assignee changes:
 
 ```bash
-nostrig assign --task-id repo-abc12345 --assignee agent-pubkey --recipient coordinator-pubkey --relay wss://relay.sharegap.net --wait-response
+manifest assign --task-id repo-abc12345 --assignee agent-pubkey --recipient coordinator-pubkey --relay wss://relay.sharegap.net --wait-response
 ```
 
 ### Update a task through ContextVM
@@ -154,7 +156,7 @@ nostrig assign --task-id repo-abc12345 --assignee agent-pubkey --recipient coord
 `update` publishes a ContextVM intent event (`kind 25910`, method `task/update`) for status/assignee/title/description changes:
 
 ```bash
-nostrig update \
+manifest update \
   --task-id repo-abc12345 \
   --recipient <contextvm-recipient-pubkey> \
   --status in_progress \
@@ -165,11 +167,13 @@ nostrig update \
 
 ### Signing posture
 
-Production task fabric deployments should set `NOSTRIG_ENV=production` and configure Signet/NIP-46 with `--signer-bunker-url` or `NOSTRIG_SIGNER_BUNKER_URL`. Raw Nostr private keys are accepted only as an explicit local-development fallback via `--private-key` or `NOSTR_PRIVATE_KEY` (hex or `nsec`) and are rejected in production mode.
+Production task fabric deployments should set `MANIFEST_ENV=production` and configure Signet/NIP-46 with `--signer-bunker-url` or `MANIFEST_SIGNER_BUNKER_URL`. Raw Nostr private keys are accepted only as an explicit local-development fallback via `--private-key` or `NOSTR_PRIVATE_KEY` (hex or `nsec`) and are rejected in production mode.
+
+Every `MANIFEST_*` setting still accepts the matching `NOSTRIG_*` name as a deprecated fallback and emits a one-time warning to stderr. Relay settings remain `NOSTR_RELAY`/`NOSTR_RELAYS` and are unchanged.
 
 ### Identifier options
 
-By default, `nostrig` emits **spec-compliant** beads IDs (see [IDENTIFIERS.md](./IDENTIFIERS.md)).
+By default, `Manifest` emits **spec-compliant** beads IDs (see [IDENTIFIERS.md](./IDENTIFIERS.md)).
 
 - `--id-format legacy|spec` (default: `spec`)
   - `spec` emits IDs in `<prefix><suffix>` form (prefix includes a trailing `-`).
@@ -189,7 +193,7 @@ Each JSONL file is newline-delimited JSON objects.
 
 ## Identifier formats
 
-`nostrig` supports two ID modes:
+`Manifest` supports two ID modes:
 
 - `spec` (default): spec-compliant `<prefix><suffix>` IDs for epics and issues.
 - `legacy` (deprecated): preserves older IDs (epic `repo-<slug>`, issue raw Nostr event id hex) for compatibility and migration.
@@ -239,7 +243,7 @@ NIP-34 status events are mapped as:
 - `1632` (Closed) → beads `closed`
 - `1633` (Draft) → beads `open` + add label `draft`
 
-`nostrig` uses deterministic latest-status semantics among events signed by the
+`Manifest` uses deterministic latest-status semantics among events signed by the
 repository owner or an announced maintainer. Non-maintainer and invalidly signed
 status events never affect task state.
 
@@ -300,7 +304,7 @@ The pinned `fiatjaf.com/nostr` dependency ships an optimized `unsafe`-based
 event serializer that is not checkptr-compatible. Because the race detector
 enables checkptr by default, a plain `go test -race ./...` crashes inside that
 serializer with a `checkptr` fatal error — this is an upstream
-pointer-arithmetic pattern, **not** a data race in nostrig.
+pointer-arithmetic pattern, **not** a data race in Manifest.
 
 Run race tests with checkptr disabled (race instrumentation itself stays fully
 enabled), which is what `make race` does:

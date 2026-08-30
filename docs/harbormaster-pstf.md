@@ -1,18 +1,18 @@
 # Harbormaster and PSTF integration contract
 
-Harbormaster lives in the PSTF repository at `pstf/harbormaster-watch`. Nostrig
+Harbormaster lives in the PSTF repository at `pstf/harbormaster-watch`. Manifest
 is the authoritative task ledger; PSTF evaluates quality; Harbormaster projects
 both into the human work-and-quality console.
 
 ## Task and queue read model
 
-Harbormaster should consume the bounded, canonical Nostrig read APIs rather
+Harbormaster should consume the bounded, canonical Manifest read APIs rather
 than an unbounded relay query:
 
 ```text
-nostrig task list --repo-addr <30617:owner:repo> --author <nostrig-pubkey> --json
-nostrig task watch --repo-addr <30617:owner:repo> --author <nostrig-pubkey> --json
-nostrig queue list --repo-addr <30617:owner:repo> --queue backlog --json
+manifest task list --repo-addr <30617:owner:repo> --author <manifest-pubkey> --json
+manifest task watch --repo-addr <30617:owner:repo> --author <manifest-pubkey> --json
+manifest queue list --repo-addr <30617:owner:repo> --queue backlog --json
 ```
 
 `nostrig.task-list.v1` and the snapshot/upsert records in
@@ -59,8 +59,8 @@ disagrees with that content.
 ## Trusted quality projection
 
 Configure trusted PSTF/Harbormaster signing identities with repeatable
-`--quality-author` flags or `NOSTRIG_QUALITY_AUTHORS`, and bind them to exactly
-one project with `--quality-project` or `NOSTRIG_QUALITY_PROJECT`. The project is
+`--quality-author` flags or `MANIFEST_QUALITY_AUTHORS`, and bind them to exactly
+one project with `--quality-project` or `MANIFEST_QUALITY_PROJECT`. The project is
 required whenever trusted authors are enabled and becomes the relay selector and
 content/tag scope for every accepted decision.
 
@@ -95,9 +95,9 @@ The caller ACL file controls enforcement:
 }
 ```
 
-When `require_quality` is false, quality remains advisory. When true, Nostrig
+When `require_quality` is false, quality remains advisory. When true, Manifest
 refuses to start without at least one trusted quality author and its bound
 quality project, and rejects `task/close` unless the trusted projection is `passing` and
 `blocks_merge` is false. Harbormaster should use the same condition for its
-merge-ready control. Nostrig's optional NIP-34 status writeback does not bypass
+merge-ready control. Manifest's optional NIP-34 status writeback does not bypass
 this close gate.

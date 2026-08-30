@@ -1,23 +1,23 @@
 # NIP-34 and Gitea reconciliation
 
-`nostrig nip34 reconcile` compares the canonical Nostrig task ledger with
+`manifest nip34 reconcile` compares the canonical Manifest task ledger with
 trusted NIP-34 status events and explicitly linked Gitea issues. The command is
 report-only unless `--repair` is supplied.
 
 ```bash
-nostrig nip34 reconcile \
+manifest nip34 reconcile \
   --repo-addr 30617:<owner>:repo \
   --author <canonical-task-author> \
   --relay wss://relay.example \
   --gitea-url https://gitea.example \
   --gitea-token-file /run/secrets/gitea-token
 
-nostrig nip34 reconcile ... --repair \
+manifest nip34 reconcile ... --repair \
   --signer-bunker-url 'bunker://<maintainer>?relay=wss://relay.example'
 ```
 
 A stable Gitea link is established explicitly with
-`--gitea-repo owner/repo --link task-id=issue-number`. Nostrig never matches
+`--gitea-repo owner/repo --link task-id=issue-number`. Manifest never matches
 issues by title, ordering, or fuzzy text, and it does not create Gitea issues.
 
 ## Trust
@@ -43,7 +43,7 @@ Canonical task events index the link with
 `["r", "<issue-url>", "", "gitea-issue"]` and reject tags that disagree with
 the canonical JSON content.
 
-The task metadata records deterministic source and last-synchronized revisions
+The task metadata retains the legacy `sync.nostrig.*` compatibility keys and records deterministic source and last-synchronized revisions
 for `nostrig`, `nip34`, and `gitea`, plus `sync.origin` and
 `sync.origin_revision`. `sync.*` keys are excluded from material task
 revision calculation, so recording a checkpoint cannot itself trigger another
@@ -55,11 +55,11 @@ is never rewritten even if origin tags are absent.
 
 | Fields | Authority | Repair direction |
 |---|---|---|
-| Task ID and NIP-34 root/repository identity | Nostrig link / original NIP-34 root | Never inferred or rewritten |
-| Title and description on a Gitea-linked task | Gitea | Gitea to Nostrig |
-| Open/closed state | Nostrig | Nostrig to Gitea and NIP-34 |
-| In-progress, blocked, deferred detail | Nostrig | Projects externally as open |
-| Priority, dependencies, assignment, queue, review, quality, evidence | Nostrig | Not synchronized |
+| Task ID and NIP-34 root/repository identity | Manifest link / original NIP-34 root | Never inferred or rewritten |
+| Title and description on a Gitea-linked task | Gitea | Gitea to Manifest |
+| Open/closed state | Manifest | Manifest to Gitea and NIP-34 |
+| In-progress, blocked, deferred detail | Manifest | Projects externally as open |
+| Priority, dependencies, assignment, queue, review, quality, evidence | Manifest | Not synchronized |
 | Labels, comments, milestones | Local to each system | Not synchronized |
 
 Repair uses a canonical task event-ID precondition before publishing updated

@@ -76,7 +76,7 @@ func newTaskFlowImportCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&source, "source", ".", "TaskFlow directory containing PROJECTS.md and tasks/")
-	cmd.Flags().StringVar(&statePath, "state", "", "Idempotency state file (default: <source>/.nostrig/taskflow-import-state.json)")
+	cmd.Flags().StringVar(&statePath, "state", "", "Idempotency state file (default: <source>/.manifest/taskflow-import-state.json; existing .nostrig state is reused)")
 	cmd.Flags().StringVar(&reportPath, "report", "", "Also write the migration report JSON to this path")
 	cmd.Flags().StringVar(&canonicalAuthor, "canonical-author", "", "Canonical ledger author pubkey; defaults to signer pubkey")
 	cmd.Flags().StringSliceVar(&relays, "relay", nil, "Relay websocket URL(s) to publish to (repeatable); falls back to NOSTR_RELAY/NOSTR_RELAYS")

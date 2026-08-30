@@ -43,7 +43,7 @@ func TestTaskFlowImportDryRunReportsMigration(t *testing.T) {
 	if _, err := os.Stat(reportPath); err != nil {
 		t.Fatalf("report file: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".nostrig", "taskflow-import-state.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, ".manifest", "taskflow-import-state.json")); !os.IsNotExist(err) {
 		t.Fatalf("dry-run wrote state: %v", err)
 	}
 }

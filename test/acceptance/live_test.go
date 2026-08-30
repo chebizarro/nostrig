@@ -1,11 +1,10 @@
-//go:build nostrig_acceptance
+//go:build manifest_acceptance || nostrig_acceptance
 
 package acceptance
 
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -13,7 +12,8 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
-	nostrigNostr "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/envutil"
+	manifestNostr "github.com/chebizarro/nostrig/internal/nostr"
 )
 
 type liveAcceptanceConfig struct {
@@ -26,16 +26,16 @@ type liveAcceptanceConfig struct {
 func loadLiveAcceptanceConfig(t *testing.T) liveAcceptanceConfig {
 	t.Helper()
 	var relays []string
-	for _, relay := range strings.Split(os.Getenv("NOSTRIG_ACCEPTANCE_RELAYS"), ",") {
+	for _, relay := range strings.Split(envutil.Get("MANIFEST_ACCEPTANCE_RELAYS"), ",") {
 		if relay = strings.TrimSpace(relay); relay != "" {
 			relays = append(relays, relay)
 		}
 	}
 	cfg := liveAcceptanceConfig{
 		relays:       relays,
-		bunkerURL:    strings.TrimSpace(os.Getenv("NOSTRIG_ACCEPTANCE_BUNKER_URL")),
-		clientSecret: strings.TrimSpace(os.Getenv("NOSTRIG_ACCEPTANCE_CLIENT_SECRET")),
-		composeFile:  strings.TrimSpace(os.Getenv("NOSTRIG_ACCEPTANCE_COMPOSE_FILE")),
+		bunkerURL:    strings.TrimSpace(envutil.Get("MANIFEST_ACCEPTANCE_BUNKER_URL")),
+		clientSecret: strings.TrimSpace(envutil.Get("MANIFEST_ACCEPTANCE_CLIENT_SECRET")),
+		composeFile:  strings.TrimSpace(envutil.Get("MANIFEST_ACCEPTANCE_COMPOSE_FILE")),
 	}
 	if len(cfg.relays) < 3 || cfg.bunkerURL == "" || cfg.clientSecret == "" {
 		t.Skip("live acceptance requires three relay URLs, a provisioned Signet bunker URL, and a stable NIP-46 client secret")
@@ -43,14 +43,14 @@ func loadLiveAcceptanceConfig(t *testing.T) liveAcceptanceConfig {
 	return cfg
 }
 
-func connectLiveSigner(t *testing.T, cfg liveAcceptanceConfig) *nostrigNostr.NIP46Signer {
+func connectLiveSigner(t *testing.T, cfg liveAcceptanceConfig) *manifestNostr.NIP46Signer {
 	t.Helper()
 	// The context passed to ConnectBunker owns the client's long-lived response
 	// subscription. Keep it alive for the test instead of canceling it as soon
 	// as the initial connect RPC returns.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
-	signer, err := nostrigNostr.ConnectNIP46Signer(ctx, cfg.bunkerURL, cfg.clientSecret)
+	signer, err := manifestNostr.ConnectNIP46Signer(ctx, cfg.bunkerURL, cfg.clientSecret)
 	if err != nil {
 		t.Fatalf("connect Signet: %v", err)
 	}
@@ -97,8 +97,8 @@ func TestLiveDisposableRelaysAndSignetAcceptance(t *testing.T) {
 
 func TestLiveSignetDisconnectReconnect(t *testing.T) {
 	cfg := loadLiveAcceptanceConfig(t)
-	if os.Getenv("NOSTRIG_ACCEPTANCE_CONTROL_SIGNET") != "1" || cfg.composeFile == "" {
-		t.Skip("set NOSTRIG_ACCEPTANCE_CONTROL_SIGNET=1 and compose file to permit the destructive Signet restart check")
+	if envutil.Get("MANIFEST_ACCEPTANCE_CONTROL_SIGNET") != "1" || cfg.composeFile == "" {
+		t.Skip("set MANIFEST_ACCEPTANCE_CONTROL_SIGNET=1 and compose file to permit the destructive Signet restart check")
 	}
 	signer := connectLiveSigner(t, cfg)
 	before := &gonostr.Event{Kind: 1, CreatedAt: gonostr.Timestamp(time.Now().Unix()), Content: "before restart"}
@@ -130,7 +130,7 @@ func TestLiveSignetDisconnectReconnect(t *testing.T) {
 		// The connection context also owns the response listener; keep it alive
 		// through the post-restart signing probe.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		reconnected, connectErr := nostrigNostr.ConnectNIP46Signer(ctx, cfg.bunkerURL, cfg.clientSecret)
+		reconnected, connectErr := manifestNostr.ConnectNIP46Signer(ctx, cfg.bunkerURL, cfg.clientSecret)
 		if connectErr == nil {
 			event := &gonostr.Event{Kind: 1, CreatedAt: gonostr.Timestamp(time.Now().Unix()), Content: "after restart"}
 			signErr := reconnected.SignEvent(ctx, event)
@@ -148,9 +148,9 @@ func TestLiveSignetDisconnectReconnect(t *testing.T) {
 	}
 }
 
-func liveReliablePublisher(t *testing.T, relays []string, quorum int) *nostrigNostr.ReliablePublisher {
+func liveReliablePublisher(t *testing.T, relays []string, quorum int) *manifestNostr.ReliablePublisher {
 	t.Helper()
-	publisher, err := nostrigNostr.NewReliablePublisher(nostrigNostr.ReliablePublisherOptions{
+	publisher, err := manifestNostr.NewReliablePublisher(manifestNostr.ReliablePublisherOptions{
 		RequiredRelays:      relays,
 		AckQuorum:           quorum,
 		OutboxPath:          filepath.Join(t.TempDir(), "outbox.json"),

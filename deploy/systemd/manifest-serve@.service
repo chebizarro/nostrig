@@ -1,0 +1,43 @@
+[Unit]
+Description=Manifest task-fabric recipient (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+Environment=MANIFEST_ENV=production
+Environment=NOSTR_RELAY=wss://relay.sharegap.net
+Environment=MANIFEST_ACL_FILE=%d/manifest_acl
+Environment=MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE=%d/manifest_signer_client_secret_key
+EnvironmentFile=/etc/manifest/%i.env
+LoadCredential=manifest_acl:/etc/manifest/%i.acl.json
+LoadCredential=manifest_signer_client_secret_key:/etc/manifest/%i.signer-client-secret
+RuntimeDirectory=manifest-%i
+RuntimeDirectoryMode=0700
+StateDirectory=manifest-%i
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/manifest serve --observability-addr 127.0.0.1:8092 --outbox-path /var/lib/manifest-%i/outbox.json --instance-lock /var/lib/manifest-%i/instance.lock
+ExecStartPost=/usr/bin/curl --fail --silent --show-error --retry 120 --retry-delay 1 --retry-connrefused --retry-all-errors --connect-timeout 2 --max-time 180 http://127.0.0.1:8092/readyz
+KillSignal=SIGTERM
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

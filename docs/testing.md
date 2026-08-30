@@ -20,7 +20,7 @@ harness so a skipped ceremony is never reported as a pass.
 
 The pinned `fiatjaf.com/nostr` optimized serializer is not checkptr-compatible
 when the race runtime instruments it. Plain `go test -race ./...` can therefore
-crash inside the dependency rather than report a Nostrig race. The supported
+crash inside the dependency rather than report a Manifest race. The supported
 race command is:
 
 ```sh
@@ -46,7 +46,7 @@ suite. `make race`, `make check`, and `make test-full` use this form.
 | Two-relay behavior | Existing reliable-publisher quorum, partial-failure, and restart tests use two required relays. |
 | Three-relay behavior | `TestThreeRelayPublisherQuorumAndRecoveryMatrix` covers quorum with one failure, sub-quorum with two failures, durability, and recovery without retrying acknowledgements. |
 | Partial relay failure | Existing mirror/sub-quorum tests plus the three-relay matrix; the tagged live harness repeats it against disposable WebSocket relays. |
-| Signer disconnect/reconnect | `TestLiveSignetDisconnectReconnect` in the `nostrig_acceptance` build-tag lane stops Signet, proves outage failure, restarts, reconnects the same client identity, and signs again. It only runs with explicit outage-control permission. |
+| Signer disconnect/reconnect | `TestLiveSignetDisconnectReconnect` in the `manifest_acceptance` build-tag lane (the legacy `nostrig_acceptance` tag remains accepted) stops Signet, proves outage failure, restarts, reconnects the same client identity, and signs again. It only runs with explicit outage-control permission. |
 | Malformed and hostile events | `TestMalformedAndHostileContextVMEventCorpus` runs the checked-in corpus on every ordinary test invocation and proves unsigned hostile responses never authenticate. |
 | Pagination above 500 tasks | `TestFetchManyPaginatedReturnsMoreThanFiveHundredEvents` and `TestRelayBackendLoadExportReturnsMoreThanFiveHundredTasks`. |
 | Live disposable relay plus Signet | `test/acceptance/compose.yaml`, `live_test.go`, and its README provide the tagged/manual harness. CI compiles it but does not count a skip as a live pass. |

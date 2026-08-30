@@ -1,6 +1,6 @@
-# nostrig Identifiers (beads IDs)
+# Manifest Identifiers (beads IDs)
 
-`nostrig` emits **spec-compliant IDs** for beads artifacts so downstream tools can rely on stable, human-manageable identifier shapes while still preserving a lossless mapping back to the original Nostr events.
+`Manifest` emits **spec-compliant IDs** for beads artifacts so downstream tools can rely on stable, human-manageable identifier shapes while still preserving a lossless mapping back to the original Nostr events.
 
 Two identifier formats are supported:
 
@@ -28,7 +28,7 @@ Canonical shape:
 
 `<prefix>-<suffix>`
 
-`nostrig` currently emits a single `-` delimiter between prefix and suffix by ensuring the prefix ends with exactly one trailing dash.
+`Manifest` currently emits a single `-` delimiter between prefix and suffix by ensuring the prefix ends with exactly one trailing dash.
 
 ## Prefix rules (spec)
 
@@ -46,7 +46,7 @@ Prefix normalization rules:
 If normalization fails, prefix is considered invalid.
 
 ### Default prefix derivation
-If you do not pass `--id-prefix`, `nostrig` derives a default:
+If you do not pass `--id-prefix`, `Manifest` derives a default:
 
 1. Candidate from `SanitizeSlug(repoID)` where `repoID` is the repository announcement `d` tag.
 2. If that is empty, use the first 8 characters of the repository owner pubkey hex (when available).
@@ -90,7 +90,7 @@ Downstream systems **must treat metadata (`nostr.id`, repo address fields, etc.)
 
 ## Metadata keys for syncing and reconciliation
 
-In addition to the rendered beads IDs, `nostrig` emits metadata fields that allow downstream tools to map artifacts back to their Nostr sources and to migrate between formats safely.
+In addition to the rendered beads IDs, `Manifest` emits metadata fields that allow downstream tools to map artifacts back to their Nostr sources and to migrate between formats safely.
 
 Common keys:
 
@@ -124,7 +124,7 @@ Downstream guidance:
 
 ## Selecting the format (CLI)
 
-`nostrig fetch` supports:
+`manifest fetch` supports:
 
 - `--id-format legacy|spec`
   - default: `spec`
@@ -135,7 +135,7 @@ Downstream guidance:
 Example:
 
 ```bash
-nostrig fetch --repo-id my-repo --owner <hexpubkey> --out . --id-format spec --id-prefix myrepo
+manifest fetch --repo-id my-repo --owner <hexpubkey> --out . --id-format spec --id-prefix myrepo
 ```
 
 ## Migration guidance (legacy → spec)

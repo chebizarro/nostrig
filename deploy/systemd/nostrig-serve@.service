@@ -1,5 +1,6 @@
+# Deprecated compatibility unit. New deployments should use manifest-serve@.service.
 [Unit]
-Description=nostrig task-fabric recipient (%i)
+Description=nostrig task-fabric recipient (%i) (deprecated compatibility alias)
 After=network-online.target
 Wants=network-online.target
 

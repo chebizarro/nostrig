@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -16,6 +17,7 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	"github.com/chebizarro/nostrig/internal/converter"
+	"github.com/chebizarro/nostrig/internal/envutil"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/spf13/cobra"
@@ -24,7 +26,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := newRootCmd().ExecuteContext(ctx); err != nil {
+	if err := rootCommandForInvocation(os.Args[0]).ExecuteContext(ctx); err != nil {
 		if !errors.Is(err, context.Canceled) {
 			fmt.Fprintln(os.Stderr, err.Error())
 		}
@@ -32,10 +34,22 @@ func main() {
 	}
 }
 
+// rootCommandForInvocation normalizes both installed names to the canonical
+// Manifest command surface. The nostrig symlink therefore dispatches through
+// exactly the same Cobra tree and usage text as manifest.
+func rootCommandForInvocation(argv0 string) *cobra.Command {
+	switch filepath.Base(argv0) {
+	case "manifest", "nostrig":
+		return newRootCmd()
+	default:
+		return newRootCmd()
+	}
+}
+
 func newRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:           "nostrig",
-		Short:         "Relay-backed NIP-34 to beads task-fabric bridge",
+		Use:           "manifest",
+		Short:         "Manifest relay-backed task-fabric bridge",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -194,7 +208,7 @@ func newSyncCmd() *cobra.Command {
 	syncCmd.Flags().StringSliceVar(&authors, "author", nil, "Optional canonical task-state event author pubkey filter (repeatable)")
 	syncCmd.Flags().StringSliceVar(&taskIDs, "task-id", nil, "Task id(s) to sync by exact d tag (repeatable)")
 	syncCmd.Flags().StringVar(&outDir, "out", ".", "Output directory (writes <out>/.beads/issues.jsonl)")
-	syncCmd.Flags().StringVar(&cachePath, "cache", "", "Durable nostrig task cache path (default: <out>/.nostrig/task-cache.jsonl)")
+	syncCmd.Flags().StringVar(&cachePath, "cache", "", "Durable Manifest task cache path (default: <out>/.manifest/task-cache.jsonl; existing .nostrig cache is reused)")
 	syncCmd.Flags().BoolVar(&failOnConflict, "fail-on-conflict", false, "Exit non-zero when local and relay changes conflict")
 	syncCmd.Flags().BoolVar(&push, "push", false, "Deprecated: local .beads is projection-only; use ContextVM task commands")
 	syncCmd.Flags().BoolVar(&syncNIP34Status, "sync-nip34-status", false, "Deprecated with sync write-back; NIP-34 is import/linkage only")
@@ -797,10 +811,10 @@ func newServeCmd() *cobra.Command {
 		}
 		path := strings.TrimSpace(aclFile)
 		if path == "" {
-			path = strings.TrimSpace(os.Getenv("NOSTRIG_ACL_FILE"))
+			path = strings.TrimSpace(envutil.Get("MANIFEST_ACL_FILE"))
 		}
 		if path == "" {
-			return fmt.Errorf("--acl-file or NOSTRIG_ACL_FILE is required")
+			return fmt.Errorf("--acl-file or MANIFEST_ACL_FILE is required")
 		}
 		authz, err := taskfabric.LoadAuthorizationConfig(path)
 		if err != nil {
@@ -808,19 +822,19 @@ func newServeCmd() *cobra.Command {
 		}
 		required := cleanStrings(ledgerRelays)
 		if len(required) == 0 {
-			required = append(required, splitEnvList(os.Getenv("NOSTRIG_LEDGER_RELAYS"))...)
+			required = append(required, splitEnvList(envutil.Get("MANIFEST_LEDGER_RELAYS"))...)
 		}
 		if len(required) == 0 {
 			required = relaysWithEnv(relays)
 		}
-		mirrors := cleanStrings(append(append([]string(nil), mirrorRelays...), splitEnvList(os.Getenv("NOSTRIG_MIRROR_RELAYS"))...))
+		mirrors := cleanStrings(append(append([]string(nil), mirrorRelays...), splitEnvList(envutil.Get("MANIFEST_MIRROR_RELAYS"))...))
 		trustedQualityAuthors := cleanStrings(qualityAuthors)
 		if len(trustedQualityAuthors) == 0 {
-			trustedQualityAuthors = cleanStrings(splitEnvList(os.Getenv("NOSTRIG_QUALITY_AUTHORS")))
+			trustedQualityAuthors = cleanStrings(splitEnvList(envutil.Get("MANIFEST_QUALITY_AUTHORS")))
 		}
 		resolvedQualityProject := strings.TrimSpace(qualityProject)
 		if resolvedQualityProject == "" {
-			resolvedQualityProject = strings.TrimSpace(os.Getenv("NOSTRIG_QUALITY_PROJECT"))
+			resolvedQualityProject = strings.TrimSpace(envutil.Get("MANIFEST_QUALITY_PROJECT"))
 		}
 		publication := nip34.ReliablePublisherOptions{
 			RequiredRelays: required, MirrorRelays: mirrors, AckQuorum: ackQuorum, OutboxPath: outboxPath,
@@ -840,21 +854,21 @@ func newServeCmd() *cobra.Command {
 		})
 	}}
 	cmd.Flags().StringSliceVar(&relays, "relay", nil, "Relay websocket URL(s) to subscribe/publish to (repeatable); falls back to NOSTR_RELAY/NOSTR_RELAYS")
-	cmd.Flags().StringSliceVar(&ledgerRelays, "ledger-relay", nil, "Required ledger relay(s), repeatable; defaults to --relay or NOSTRIG_LEDGER_RELAYS")
-	cmd.Flags().StringSliceVar(&mirrorRelays, "mirror-relay", nil, "Optional mirror relay(s), repeatable; also reads NOSTRIG_MIRROR_RELAYS")
-	cmd.Flags().StringSliceVar(&repoAddrs, "repo-addr", nil, "Allowed canonical repository address(es), repeatable; falls back to NOSTRIG_REPO_ADDR/NOSTRIG_REPO_ADDRS")
+	cmd.Flags().StringSliceVar(&ledgerRelays, "ledger-relay", nil, "Required ledger relay(s), repeatable; defaults to --relay or MANIFEST_LEDGER_RELAYS")
+	cmd.Flags().StringSliceVar(&mirrorRelays, "mirror-relay", nil, "Optional mirror relay(s), repeatable; also reads MANIFEST_MIRROR_RELAYS")
+	cmd.Flags().StringSliceVar(&repoAddrs, "repo-addr", nil, "Allowed canonical repository address(es), repeatable; falls back to MANIFEST_REPO_ADDR/MANIFEST_REPO_ADDRS")
 	cmd.Flags().StringVar(&pubkey, "pubkey", "", "Server recipient pubkey; defaults to signer pubkey when available")
 	cmd.Flags().BoolVar(&syncNIP34Status, "sync-nip34-status", false, "Opt-in: publish NIP-34 issue status events when linked tasks change")
-	cmd.Flags().StringVar(&qualityProject, "quality-project", "", "PSTF project used to scope quality events; required with trusted authors, defaults to NOSTRIG_QUALITY_PROJECT")
-	cmd.Flags().StringSliceVar(&qualityAuthors, "quality-author", nil, "Trusted PSTF/Harbormaster quality signer pubkey (repeatable; defaults to NOSTRIG_QUALITY_AUTHORS)")
+	cmd.Flags().StringVar(&qualityProject, "quality-project", "", "PSTF project used to scope quality events; required with trusted authors, defaults to MANIFEST_QUALITY_PROJECT")
+	cmd.Flags().StringSliceVar(&qualityAuthors, "quality-author", nil, "Trusted PSTF/Harbormaster quality signer pubkey (repeatable; defaults to MANIFEST_QUALITY_AUTHORS)")
 	cmd.Flags().StringVar(&observabilityAddr, "observability-addr", "127.0.0.1:8080", "HTTP address for /livez, /readyz, /metrics, and redacted /diagnostics")
 	cmd.Flags().IntVar(&outboxCriticalThreshold, "outbox-critical-threshold", 1000, "Readiness fails at or above this durable outbox depth")
-	cmd.Flags().StringVar(&aclFile, "acl-file", "", "Caller ACL JSON file; defaults to NOSTRIG_ACL_FILE")
+	cmd.Flags().StringVar(&aclFile, "acl-file", "", "Caller ACL JSON file; defaults to MANIFEST_ACL_FILE")
 	cmd.Flags().IntVar(&ackQuorum, "relay-ack-quorum", 0, "Required-relay acknowledgements needed; 0 means all required relays")
-	cmd.Flags().StringVar(&outboxPath, "outbox-path", outboxPath, "Durable outbound spool; defaults to NOSTRIG_OUTBOX_PATH")
-	cmd.Flags().StringVar(&commandJournalPath, "command-journal-path", strings.TrimSpace(os.Getenv("NOSTRIG_COMMAND_JOURNAL_PATH")), "Durable command ledger; defaults beside the outbox")
+	cmd.Flags().StringVar(&outboxPath, "outbox-path", outboxPath, "Durable outbound spool; defaults to MANIFEST_OUTBOX_PATH")
+	cmd.Flags().StringVar(&commandJournalPath, "command-journal-path", strings.TrimSpace(envutil.Get("MANIFEST_COMMAND_JOURNAL_PATH")), "Durable command ledger; defaults beside the outbox")
 	cmd.Flags().DurationVar(&commandRetention, "command-retention", 30*24*time.Hour, "Completed-command response retention and replay age limit")
-	cmd.Flags().StringVar(&instanceLockPath, "instance-lock", strings.TrimSpace(os.Getenv("NOSTRIG_INSTANCE_LOCK")), "Exclusive local lock file preventing duplicate active instances")
+	cmd.Flags().StringVar(&instanceLockPath, "instance-lock", strings.TrimSpace(envutil.Get("MANIFEST_INSTANCE_LOCK")), "Exclusive local lock file preventing duplicate active instances")
 	cmd.Flags().DurationVar(&publishTimeout, "relay-publish-timeout", 10*time.Second, "Per-relay publication timeout")
 	cmd.Flags().DurationVar(&retryBaseBackoff, "relay-retry-base", time.Second, "Initial relay retry backoff")
 	cmd.Flags().DurationVar(&retryMaxBackoff, "relay-retry-max", time.Minute, "Maximum relay retry backoff")
@@ -946,9 +960,9 @@ type responseOptions struct {
 }
 
 func addSigningFlags(cmd *cobra.Command, opts *signingOptions) {
-	cmd.Flags().StringVar(&opts.bunkerURL, "signer-bunker-url", "", "Signet/NIP-46 bunker URL; defaults to NOSTRIG_SIGNER_BUNKER_URL")
-	cmd.Flags().StringVar(&opts.clientSecretKey, "signer-client-secret-key", "", "NIP-46 client secret key (hex); defaults to NOSTRIG_SIGNER_CLIENT_SECRET_KEY and may be ephemeral if omitted")
-	cmd.Flags().StringVar(&opts.privateKey, "private-key", "", "Local-dev Nostr private key (hex); defaults to NOSTR_PRIVATE_KEY and is forbidden when NOSTRIG_ENV=production")
+	cmd.Flags().StringVar(&opts.bunkerURL, "signer-bunker-url", "", "Signet/NIP-46 bunker URL; defaults to MANIFEST_SIGNER_BUNKER_URL")
+	cmd.Flags().StringVar(&opts.clientSecretKey, "signer-client-secret-key", "", "NIP-46 client secret key (hex); defaults to MANIFEST_SIGNER_CLIENT_SECRET_KEY and may be ephemeral if omitted")
+	cmd.Flags().StringVar(&opts.privateKey, "private-key", "", "Local-dev Nostr private key (hex); defaults to NOSTR_PRIVATE_KEY and is forbidden when MANIFEST_ENV=production")
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Print generated events as JSONL instead of publishing")
 }
 
@@ -1008,17 +1022,17 @@ func resolvePrivateKey(privateKey string) (string, error) {
 func resolveClientSecretKey(clientSecretKey string) (string, error) {
 	key := strings.TrimSpace(clientSecretKey)
 	if key == "" {
-		key = strings.TrimSpace(os.Getenv("NOSTRIG_SIGNER_CLIENT_SECRET_KEY"))
+		key = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CLIENT_SECRET_KEY"))
 	}
 	if key == "" {
-		key = strings.TrimSpace(os.Getenv("NOSTRIG_SIGNER_SECRET_KEY"))
+		key = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_SECRET_KEY"))
 	}
 	if key == "" {
-		path := strings.TrimSpace(os.Getenv("NOSTRIG_SIGNER_CLIENT_SECRET_KEY_FILE"))
+		path := strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE"))
 		if path != "" {
 			contents, err := os.ReadFile(path)
 			if err != nil {
-				return "", fmt.Errorf("read NOSTRIG_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err)
+				return "", fmt.Errorf("read MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err)
 			}
 			key = strings.TrimSpace(string(contents))
 		}
@@ -1033,7 +1047,7 @@ func normalizeSecretKey(key string) (string, error) {
 func signerFromOptions(ctx context.Context, opts signingOptions, required bool) (nip34.Signer, bool, error) {
 	bunkerURL := strings.TrimSpace(opts.bunkerURL)
 	if bunkerURL == "" {
-		bunkerURL = strings.TrimSpace(os.Getenv("NOSTRIG_SIGNER_BUNKER_URL"))
+		bunkerURL = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_BUNKER_URL"))
 	}
 	key, err := resolvePrivateKey(opts.privateKey)
 	if err != nil {
@@ -1045,7 +1059,7 @@ func signerFromOptions(ctx context.Context, opts signingOptions, required bool) 
 	}
 	if key != "" {
 		if production {
-			return nil, false, fmt.Errorf("raw --private-key/NOSTR_PRIVATE_KEY is forbidden when NOSTRIG_ENV=production; use --signer-bunker-url")
+			return nil, false, fmt.Errorf("raw --private-key/NOSTR_PRIVATE_KEY is forbidden when MANIFEST_ENV=production; use --signer-bunker-url")
 		}
 		signer, err := nip34.NewPrivateKeySigner(key)
 		if err != nil {
@@ -1066,15 +1080,15 @@ func signerFromOptions(ctx context.Context, opts signingOptions, required bool) 
 	}
 	if required {
 		if production {
-			return nil, false, fmt.Errorf("production signing requires --signer-bunker-url or NOSTRIG_SIGNER_BUNKER_URL")
+			return nil, false, fmt.Errorf("production signing requires --signer-bunker-url or MANIFEST_SIGNER_BUNKER_URL")
 		}
-		return nil, false, fmt.Errorf("signing requires --signer-bunker-url/NOSTRIG_SIGNER_BUNKER_URL or local-dev --private-key/NOSTR_PRIVATE_KEY")
+		return nil, false, fmt.Errorf("signing requires --signer-bunker-url/MANIFEST_SIGNER_BUNKER_URL or local-dev --private-key/NOSTR_PRIVATE_KEY")
 	}
 	return nil, false, nil
 }
 
 func isProductionEnv() bool {
-	env := strings.ToLower(strings.TrimSpace(os.Getenv("NOSTRIG_ENV")))
+	env := strings.ToLower(strings.TrimSpace(envutil.Get("MANIFEST_ENV")))
 	return env == "production" || env == "prod"
 }
 
@@ -1142,8 +1156,8 @@ func relaysWithEnv(relays []string) []string {
 func repoAddrsWithEnv(repoAddrs []string) []string {
 	out := append([]string(nil), repoAddrs...)
 	if len(cleanStrings(out)) == 0 {
-		out = append(out, splitEnvList(os.Getenv("NOSTRIG_REPO_ADDRS"))...)
-		out = append(out, splitEnvList(os.Getenv("NOSTRIG_REPO_ADDR"))...)
+		out = append(out, splitEnvList(envutil.Get("MANIFEST_REPO_ADDRS"))...)
+		out = append(out, splitEnvList(envutil.Get("MANIFEST_REPO_ADDR"))...)
 	}
 	return cleanStrings(out)
 }

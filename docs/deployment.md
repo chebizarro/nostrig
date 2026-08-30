@@ -1,6 +1,6 @@
-# Deploying `nostrig serve`
+# Deploying `manifest serve`
 
-`nostrig serve` consumes ContextVM kind `25910` task intents addressed to its signer and materializes canonical kind `30900` task state. Production mode requires Signet/NIP-46 bunker signing and rejects raw Nostr private keys.
+`manifest serve` consumes ContextVM kind `25910` task intents addressed to its signer and materializes canonical kind `30900` task state. Production mode requires Signet/NIP-46 bunker signing and rejects raw Nostr private keys.
 
 ## Fleet placement
 
@@ -10,7 +10,7 @@ The default relay is `wss://relay.sharegap.net`. Scope each instance to one or m
 
 ## Signet provisioning
 
-Use `signetctl` and the Signet operations documentation to provision a dedicated `nostrig-serve` identity, authorize its NIP-46 operations, and obtain its bunker URL. This runbook intentionally does not duplicate the Signet enrollment procedure.
+Use `signetctl` and the Signet operations documentation to provision a dedicated `manifest-serve` identity, authorize its NIP-46 operations, and obtain its bunker URL. This runbook intentionally does not duplicate the Signet enrollment procedure.
 
 Signet's identity policy must use a persistent, writable policy file on its
 durable data volume (for example `policy_file = /data/policies.ini`). A policy
@@ -21,22 +21,22 @@ declaring the bunker production-ready.
 
 Store only these deployment values:
 
-- `NOSTRIG_SIGNER_BUNKER_URL`: the provisioned `bunker://...` URL.
-- A stable NIP-46 **client** secret key, either in `NOSTRIG_SIGNER_CLIENT_SECRET_KEY` or in a file named by `NOSTRIG_SIGNER_CLIENT_SECRET_KEY_FILE`.
+- `MANIFEST_SIGNER_BUNKER_URL`: the provisioned `bunker://...` URL.
+- A stable NIP-46 **client** secret key, either in `MANIFEST_SIGNER_CLIENT_SECRET_KEY` or in a file named by `MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE`.
 
-Never provision `NOSTR_PRIVATE_KEY` in production. `NOSTRIG_ENV=production` rejects it.
+Never provision `NOSTR_PRIVATE_KEY` in production. `MANIFEST_ENV=production` rejects it.
 
 Create a fail-closed caller ACL before starting the service. The file is required
 in every environment; there is no permissive production default. Start from
-`config/nostrig-acl.example.json`, replace every placeholder pubkey and repository
+`config/manifest-acl.example.json`, replace every placeholder pubkey and repository
 address, and validate that each worker, dispatcher, maintainer, and reviewer has
 only the methods and repositories it needs. Do not grant a wildcard administrator
 role to an agent identity.
 
 Quality projection is fail-closed. Configure the PSTF/Harbormaster signer
-pubkeys with `NOSTRIG_QUALITY_AUTHORS` (comma-separated) or repeatable
+pubkeys with `MANIFEST_QUALITY_AUTHORS` (comma-separated) or repeatable
 `--quality-author` flags and bind them to one project with
-`NOSTRIG_QUALITY_PROJECT` or `--quality-project`. Only valid
+`MANIFEST_QUALITY_PROJECT` or `--quality-project`. Only valid
 `pstf.status.gate.v1` kind 30315 and
 `pstf.audit.gate_decision.v1` kind 4903 events signed by those identities are
 accepted. If the ACL sets `close_policy.require_quality`, startup fails without
@@ -49,39 +49,41 @@ Create the configuration and client-secret file on edge-01:
 ```bash
 cat > .env <<'EOF'
 NOSTR_RELAY=wss://relay.sharegap.net
-NOSTRIG_REPO_ADDRS=30617:<owner-hex>:<repo-id>
-NOSTRIG_QUALITY_AUTHORS=<pstf-signer-pubkey-hex>
-NOSTRIG_QUALITY_PROJECT=<pstf-project>
-NOSTRIG_SIGNER_BUNKER_URL=bunker://<signer-pubkey>?relay=wss://relay.sharegap.net
-NOSTRIG_SIGNER_CLIENT_SECRET_FILE=./secrets/nostrig_signer_client_secret_key
-NOSTRIG_ACL_FILE=./config/nostrig-acl.json
+MANIFEST_REPO_ADDRS=30617:<owner-hex>:<repo-id>
+MANIFEST_QUALITY_AUTHORS=<pstf-signer-pubkey-hex>
+MANIFEST_QUALITY_PROJECT=<pstf-project>
+MANIFEST_SIGNER_BUNKER_URL=bunker://<signer-pubkey>?relay=wss://relay.sharegap.net
+MANIFEST_SIGNER_CLIENT_SECRET_FILE=./secrets/manifest_signer_client_secret_key
+MANIFEST_ACL_FILE=./config/manifest-acl.json
 EOF
 
 install -d -m 0700 secrets
 umask 077
-printf '%s\n' '<nip46-client-secret-hex>' > secrets/nostrig_signer_client_secret_key
-sudo chown 65532:65532 secrets/nostrig_signer_client_secret_key
-sudo chmod 0400 secrets/nostrig_signer_client_secret_key
+printf '%s\n' '<nip46-client-secret-hex>' > secrets/manifest_signer_client_secret_key
+sudo chown 65532:65532 secrets/manifest_signer_client_secret_key
+sudo chmod 0400 secrets/manifest_signer_client_secret_key
 install -d -m 0700 config
-install -m 0400 /path/to/reviewed/nostrig-acl.json config/nostrig-acl.json
-sudo chown 65532:65532 config/nostrig-acl.json
+install -m 0400 /path/to/reviewed/manifest-acl.json config/manifest-acl.json
+sudo chown 65532:65532 config/manifest-acl.json
 
 docker compose config
-test "$(stat -c '%u:%g %a' config/nostrig-acl.json)" = "65532:65532 400"
-docker compose run --rm --no-deps --entrypoint /bin/sh nostrig-serve -c 'test -r "$NOSTRIG_ACL_FILE"'
+test "$(stat -c '%u:%g %a' config/manifest-acl.json)" = "65532:65532 400"
+docker compose run --rm --no-deps --entrypoint /bin/sh manifest-serve -c 'test -r "$MANIFEST_ACL_FILE"'
 docker compose up -d --build
 docker compose ps
 ```
 
-`docker-compose.yml` sets `NOSTRIG_ENV=production`, runs as UID/GID 65532 with no capabilities and a read-only root filesystem, mounts the caller ACL and client key mode `0400`, persists state and the instance lock in the `nostrig-state` volume, and gates container health on the authoritative `/readyz` endpoint. Multiple repository addresses may be comma-separated in `NOSTRIG_REPO_ADDRS`.
+`docker-compose.yml` sets `MANIFEST_ENV=production`, runs as UID/GID 65532 with no capabilities and a read-only root filesystem, mounts the caller ACL and client key mode `0400`, persists state and the instance lock in the `nostrig-state` volume, and gates container health on the authoritative `/readyz` endpoint. The legacy volume name is intentionally retained so upgrades preserve existing state. Multiple repository addresses may be comma-separated in `MANIFEST_REPO_ADDRS`.
+
+All `MANIFEST_*` variables accept their matching `NOSTRIG_*` names as deprecated fallbacks with a one-time stderr warning. `NOSTR_RELAY` and `NOSTR_RELAYS` are unchanged.
 
 Useful checks:
 
 ```bash
-docker compose logs -f nostrig-serve
-docker compose exec nostrig-serve wget -q -O - http://127.0.0.1:8080/livez
-docker compose exec nostrig-serve wget -q -O - http://127.0.0.1:8080/readyz
-docker compose exec nostrig-serve wget -q -O - http://127.0.0.1:8080/diagnostics
+docker compose logs -f manifest-serve
+docker compose exec manifest-serve wget -q -O - http://127.0.0.1:8080/livez
+docker compose exec manifest-serve wget -q -O - http://127.0.0.1:8080/readyz
+docker compose exec manifest-serve wget -q -O - http://127.0.0.1:8080/diagnostics
 ```
 
 ## systemd template (bare metal)
@@ -89,32 +91,34 @@ docker compose exec nostrig-serve wget -q -O - http://127.0.0.1:8080/diagnostics
 Install the binary and template, then create an instance named `fleet`:
 
 ```bash
-sudo install -m 0755 ./nostrig /usr/local/bin/nostrig
-sudo install -m 0644 deploy/systemd/nostrig-serve@.service /etc/systemd/system/nostrig-serve@.service
-sudo install -d -m 0750 /etc/nostrig
-sudo sh -c 'cat > /etc/nostrig/fleet.env' <<'EOF'
-NOSTRIG_REPO_ADDRS=30617:<owner-hex>:<repo-id>
-NOSTRIG_QUALITY_AUTHORS=<pstf-signer-pubkey-hex>
-NOSTRIG_QUALITY_PROJECT=<pstf-project>
-NOSTRIG_SIGNER_BUNKER_URL=bunker://<signer-pubkey>?relay=wss://relay.sharegap.net
+sudo install -m 0755 ./manifest /usr/local/bin/manifest
+sudo install -m 0644 deploy/systemd/manifest-serve@.service /etc/systemd/system/manifest-serve@.service
+sudo install -d -m 0750 /etc/manifest
+sudo sh -c 'cat > /etc/manifest/fleet.env' <<'EOF'
+MANIFEST_REPO_ADDRS=30617:<owner-hex>:<repo-id>
+MANIFEST_QUALITY_AUTHORS=<pstf-signer-pubkey-hex>
+MANIFEST_QUALITY_PROJECT=<pstf-project>
+MANIFEST_SIGNER_BUNKER_URL=bunker://<signer-pubkey>?relay=wss://relay.sharegap.net
 EOF
-sudo chmod 0600 /etc/nostrig/fleet.env
-sudo install -m 0600 /path/from/signet/nostrig-client-secret /etc/nostrig/fleet.signer-client-secret
-sudo install -m 0600 /path/to/reviewed/nostrig-acl.json /etc/nostrig/fleet.acl.json
+sudo chmod 0600 /etc/manifest/fleet.env
+sudo install -m 0600 /path/from/signet/manifest-client-secret /etc/manifest/fleet.signer-client-secret
+sudo install -m 0600 /path/to/reviewed/manifest-acl.json /etc/manifest/fleet.acl.json
 sudo systemctl daemon-reload
-sudo systemctl enable --now nostrig-serve@fleet
+sudo systemctl enable --now manifest-serve@fleet
 ```
+
+`deploy/systemd/nostrig-serve@.service` remains as a deprecated compatibility unit for existing installations; new deployments must use `manifest-serve@.service`.
 
 The unit defaults `NOSTR_RELAY` to the fleet relay, loads both the reviewed ACL
 and client key through systemd credentials from their root-only files under
-`/etc/nostrig`,
+`/etc/manifest`,
 restarts on failure, persists the signed-event outbox in
-`/var/lib/nostrig-fleet/outbox.json`, and waits for authoritative readiness at
-`http://127.0.0.1:8080/readyz` before startup completes.
+`/var/lib/manifest-fleet/outbox.json`, and waits for authoritative readiness at
+`http://127.0.0.1:8092/readyz` before startup completes.
 
 ```bash
-systemctl status nostrig-serve@fleet
-journalctl -u nostrig-serve@fleet -f
+systemctl status manifest-serve@fleet
+journalctl -u manifest-serve@fleet -f
 curl --fail http://127.0.0.1:8092/livez
 curl --fail http://127.0.0.1:8092/readyz
 ```
@@ -135,13 +139,13 @@ below `--outbox-critical-threshold`.
 
 Use `--ledger-relay` for authoritative relays and `--mirror-relay` for optional copies. `--relay-ack-quorum` counts only ledger-relay acknowledgements; when it is zero, every configured ledger relay is required. Mirror failures never turn an otherwise quorate write into a command failure, but the signed event remains queued until every target acknowledges it or reaches `--relay-retry-attempts`.
 
-The outbox drains immediately when `nostrig serve` restarts. Each retry republishes the original signed event ID and skips relays that already acknowledged it. Inspect pending and dead-lettered entries, then return selected or all dead letters to the retry queue with:
+The outbox drains immediately when `manifest serve` restarts. Each retry republishes the original signed event ID and skips relays that already acknowledged it. Inspect pending and dead-lettered entries, then return selected or all dead letters to the retry queue with:
 
 ```bash
-nostrig outbox list --path /var/lib/nostrig-fleet/outbox.json
-nostrig outbox dlq --path /var/lib/nostrig-fleet/outbox.json
-nostrig outbox retry --path /var/lib/nostrig-fleet/outbox.json <event-id>
-nostrig outbox retry --path /var/lib/nostrig-fleet/outbox.json # retry all DLQ entries
+manifest outbox list --path /var/lib/manifest-fleet/outbox.json
+manifest outbox dlq --path /var/lib/manifest-fleet/outbox.json
+manifest outbox retry --path /var/lib/manifest-fleet/outbox.json <event-id>
+manifest outbox retry --path /var/lib/manifest-fleet/outbox.json # retry all DLQ entries
 ```
 
 The service publishes each relay attempt with a bounded timeout, exponential backoff with jitter, and a per-relay circuit breaker. Configure these with the `serve --help` retry, timeout, and circuit flags.
@@ -178,47 +182,47 @@ The lock is not a cross-host lease. Until the compare-and-set work provides a sa
 
 ## State inventory, backup, and restore
 
-Keep all host state under one protected state directory. The current server writes `outbox.json`; command-journal and cursor files should use `command-journal.json` and `cursor.json` when those stores are enabled. A sync cache should be placed at `task-cache.jsonl` (pass `nostrig sync --cache <state-dir>/task-cache.jsonl`). Back up the whole directory so journal, cursor, cache, outbox, and instance-lock metadata cannot be accidentally split across generations. The lock file itself has no recovery value.
+Keep all host state under one protected state directory. The current server writes `outbox.json`; command-journal and cursor files should use `command-journal.json` and `cursor.json` when those stores are enabled. A sync cache should be placed at `task-cache.jsonl` (pass `manifest sync --cache <state-dir>/task-cache.jsonl`). Back up the whole directory so journal, cursor, cache, outbox, and instance-lock metadata cannot be accidentally split across generations. The lock file itself has no recovery value.
 
 Create a cold Compose backup on the active host:
 
 ```bash
 set -eu
-CONTAINER=$(docker compose ps -q nostrig-serve)
-STATE=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/nostrig"}}{{.Source}}{{end}}{{end}}' "$CONTAINER")
-docker compose stop -t 30 nostrig-serve
+CONTAINER=$(docker compose ps -q manifest-serve)
+STATE=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/manifest"}}{{.Source}}{{end}}{{end}}' "$CONTAINER")
+docker compose stop -t 30 manifest-serve
 sudo tar --numeric-owner -C "$STATE" \
-  --exclude=instance.lock -czf "nostrig-state-$(date -u +%Y%m%dT%H%M%SZ).tgz" .
-sha256sum nostrig-state-*.tgz
-docker compose up -d nostrig-serve
+  --exclude=instance.lock -czf "manifest-state-$(date -u +%Y%m%dT%H%M%SZ).tgz" .
+sha256sum manifest-state-*.tgz
+docker compose up -d manifest-serve
 ```
 
-For systemd, stop `nostrig-serve@fleet`, archive `/var/lib/nostrig-fleet` with the same `tar --numeric-owner` pattern, hash the archive, and restart the unit. Store backups encrypted with the fleet backup service; the state files contain task data but must never contain the Signet client secret. Back up after deployment changes and at least daily. Retain the last seven daily and four weekly archives.
+For systemd, stop `manifest-serve@fleet`, archive `/var/lib/manifest-fleet` with the same `tar --numeric-owner` pattern, hash the archive, and restart the unit. Store backups encrypted with the fleet backup service; the state files contain task data but must never contain the Signet client secret. Back up after deployment changes and at least daily. Retain the last seven daily and four weekly archives.
 
 Restore only while the target is stopped:
 
 ```bash
 # Compose: derive STATE as above before stopping.
-docker compose stop -t 30 nostrig-serve
+docker compose stop -t 30 manifest-serve
 sudo find "$STATE" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-sudo tar --numeric-owner -C "$STATE" -xzf nostrig-state-<timestamp>.tgz
+sudo tar --numeric-owner -C "$STATE" -xzf manifest-state-<timestamp>.tgz
 sudo chown -R 65532:65532 "$STATE"
 sudo chmod 0700 "$STATE"
 sudo find "$STATE" -type f -exec chmod 0600 {} +
 test ! -e "$STATE/instance.lock" || sudo rm -f "$STATE/instance.lock"
-nostrig outbox list --path "$STATE/outbox.json"
-docker compose up -d nostrig-serve
+manifest outbox list --path "$STATE/outbox.json"
+docker compose up -d manifest-serve
 ```
 
-For systemd use `/var/lib/nostrig-fleet`, preserve root ownership (the unit's `StateDirectory` ACL/ownership is managed by systemd), then start `nostrig-serve@fleet`. Validate JSON files with `jq empty`, validate each cache JSONL record with `jq -e .`, inspect the outbox, and confirm relay state before accepting commands. If a journal or cursor is absent because that store has not yet been enabled, record that fact in the drill log rather than creating an empty placeholder.
+For systemd use `/var/lib/manifest-fleet`, preserve root ownership (the unit's `StateDirectory` ACL/ownership is managed by systemd), then start `manifest-serve@fleet`. Validate JSON files with `jq empty`, validate each cache JSONL record with `jq -e .`, inspect the outbox, and confirm relay state before accepting commands. If a journal or cursor is absent because that store has not yet been enabled, record that fact in the drill log rather than creating an empty placeholder.
 
 ## edge-01 primary and max recovery
 
 Normal state:
 
-- edge-01: `nostrig-serve@fleet` enabled and active, owns the production Signet identity.
+- edge-01: `manifest-serve@fleet` enabled and active, owns the production Signet identity.
 - max: identical binary digest and non-secret configuration installed, unit disabled and stopped.
-- Both hosts: root-owned `/etc/nostrig/fleet.env` mode `0600`; independently provisioned copy of the same Signet client credential at `/etc/nostrig/fleet.signer-client-secret` mode `0600`.
+- Both hosts: root-owned `/etc/manifest/fleet.env` mode `0600`; independently provisioned copy of the same Signet client credential at `/etc/manifest/fleet.signer-client-secret` mode `0600`.
 - Backup archive and its SHA-256 digest available to both hosts through encrypted fleet backup storage.
 
 Planned failover to max:
@@ -227,7 +231,7 @@ Planned failover to max:
 2. Confirm edge-01 no longer has a relay subscription and record the last handled event/cursor and outbox status.
 3. Take and hash a final cold backup; transfer it over the approved encrypted channel.
 4. On max, verify the deployed image signature/digest, restore state, validate all state files, and confirm the unit is disabled before the restore.
-5. Start (do not yet enable) `nostrig-serve@fleet` on max. Confirm the local instance lock is held, Signet connects, the outbox drains, and expected relay state is readable.
+5. Start (do not yet enable) `manifest-serve@fleet` on max. Confirm the local instance lock is held, Signet connects, the outbox drains, and expected relay state is readable.
 6. Exercise one reversible canary command. If successful, enable the max unit and record max as temporary primary in Bahia.
 7. Keep edge-01 stopped until failback completes.
 
@@ -250,11 +254,11 @@ Run a controlled edge-01 to max failover and failback quarterly using the proced
 
 Register with Bahia's signer-first ContextVM convention. `deploy/bahia/service-create.json` is the JSON-RPC content template; publish it as kind `25910`, addressed to the Bahia service pubkey, with `method=service/create`, `service=nostrig`, and an idempotent `d=service-create:nostrig` tag. Require relay `OK` and the correlated success result, then verify the service through Bahia's read model.
 
-After creation, record the edge-01 Compose project or `nostrig-serve@fleet` unit as the active runtime and max as the cold recovery target. Runtime metadata must include the immutable image digest, relay/repository selectors, restart/stop commands, state directory, liveness/readiness endpoint checks, and Signet credential owner. Bahia may reference `/etc/nostrig/fleet.signer-client-secret` as host-managed metadata but must never ingest or render its value.
+After creation, record the edge-01 Compose project or `manifest-serve@fleet` unit as the active runtime and max as the cold recovery target. Runtime metadata must include the immutable image digest, relay/repository selectors, restart/stop commands, state directory, liveness/readiness endpoint checks, and Signet credential owner. Bahia may reference `/etc/manifest/fleet.signer-client-secret` as host-managed metadata but must never ingest or render its value.
 
 ## Local smoke test
 
-Use a disposable local Nostr relay (the commands below assume `ws://127.0.0.1:7777`), two disposable development keys, and a Nostr inspection CLI such as `nak`. Raw keys are permitted only because `NOSTRIG_ENV` is not production.
+Use a disposable local Nostr relay (the commands below assume `ws://127.0.0.1:7777`), two disposable development keys, and a Nostr inspection CLI such as `nak`. Raw keys are permitted only because `MANIFEST_ENV` is not production.
 
 ```bash
 export RELAY=ws://127.0.0.1:7777
@@ -262,15 +266,15 @@ export SERVER_SK=<64-character-hex-development-key>
 export CLIENT_SK=<different-64-character-hex-development-key>
 export SERVER_PK=$(nak key public "$SERVER_SK")
 
-go build -o ./nostrig ./cmd/nostrig
+go build -o ./manifest ./cmd/manifest
 NOSTR_RELAY="$RELAY" NOSTR_PRIVATE_KEY="$SERVER_SK" \
-  ./nostrig serve --repo-addr 30617:local-owner:smoke --observability-addr 127.0.0.1:8080 &
+  ./manifest serve --repo-addr 30617:local-owner:smoke --observability-addr 127.0.0.1:8080 &
 SERVE_PID=$!
 
-NOSTR_RELAY="$RELAY" NOSTR_PRIVATE_KEY="$CLIENT_SK" ./nostrig create \
+NOSTR_RELAY="$RELAY" NOSTR_PRIVATE_KEY="$CLIENT_SK" ./manifest create \
   --task-id smoke-1 --title 'Smoke task' \
   --repo-addr 30617:local-owner:smoke --recipient "$SERVER_PK"
-NOSTR_RELAY="$RELAY" NOSTR_PRIVATE_KEY="$CLIENT_SK" ./nostrig update \
+NOSTR_RELAY="$RELAY" NOSTR_PRIVATE_KEY="$CLIENT_SK" ./manifest update \
   --task-id smoke-1 --status in_progress --priority P1 --recipient "$SERVER_PK"
 
 nak req -k 30900 -d task:smoke-1 "$RELAY"

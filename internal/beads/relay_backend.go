@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Store is the storage seam nostrig uses for beads-compatible state.
+// Store is the storage seam Manifest uses for beads-compatible state.
 // JSONL rendering is one implementation; RelayBackend makes 30900 task:* events
 // the canonical, append-only store and leaves local .beads files as projections.
 type Store interface {

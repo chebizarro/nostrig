@@ -1,29 +1,30 @@
 ---
 name: nostrig-agent
-description: Execute authoritative fleet tasks through Nostrig. Use whenever an OpenClaw agent starts a work session, selects or claims fleet work, publishes progress or handoff checkpoints, records blockers and evidence, requests validation, or closes accepted work.
-compatibility: Requires the nostrig CLI, configured relay/repository/author environment, and an environment- or file-backed NIP-46 signer for mutations.
-allowed-tools: Bash(nostrig:*)
+description: Execute authoritative fleet tasks through Manifest. Use whenever an OpenClaw agent starts a work session, selects or claims fleet work, publishes progress or handoff checkpoints, records blockers and evidence, requests validation, or closes accepted work.
+compatibility: Requires the manifest CLI, configured relay/repository/author environment, and an environment- or file-backed NIP-46 signer for mutations.
+allowed-tools: Bash(manifest:*)
 metadata:
   version: "1.0.0"
   owner: "fleet-operations"
 ---
 
-# Nostrig Agent Workflow
+# Manifest Agent Workflow
 
-Nostrig's canonical task event is authoritative. Local Beads files, chat messages,
+Manifest's canonical task event is authoritative. Local Beads files, chat messages,
 and dashboards are projections or discussion surfaces. Never edit before an
 authoritative claim succeeds.
 
 ## Required configuration
 
-Configure these outside argv:
+Configure these outside argv (the matching `NOSTRIG_*` names remain deprecated fallbacks and emit a one-time warning):
 
-- `NOSTRIG_REPO_ADDR`
-- `NOSTRIG_CANONICAL_AUTHORS`
+- `MANIFEST_AGENT_ID`
+- `MANIFEST_REPO_ADDR`
+- `MANIFEST_CANONICAL_AUTHORS`
 - `NOSTR_RELAYS` or `NOSTR_RELAY`
-- `NOSTRIG_RECIPIENT`
-- `NOSTRIG_SIGNER_BUNKER_URL`
-- `NOSTRIG_SIGNER_CLIENT_SECRET_KEY_FILE` (preferred) or the corresponding
+- `MANIFEST_RECIPIENT`
+- `MANIFEST_SIGNER_BUNKER_URL`
+- `MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE` (preferred) or the corresponding
   secret environment variable
 
 Do not place private keys, client secrets, or secret-bearing bunker URLs in
@@ -34,18 +35,24 @@ NIP-29 messages.
 
 ### 1. Load assigned and ready work at session start
 
-Run both commands before selecting work:
+Run both commands before selecting work. Resolve the agent identity once so the legacy name remains a warned compatibility fallback rather than expanding to an empty assignee:
 
 ```bash
-nostrig task list --json --assignee "$NOSTRIG_AGENT_ID" \
+if [ -z "${MANIFEST_AGENT_ID:-}" ] && [ -n "${NOSTRIG_AGENT_ID:-}" ]; then
+  printf '%s\n' 'warning: NOSTRIG_AGENT_ID is deprecated; use MANIFEST_AGENT_ID instead' >&2
+  export MANIFEST_AGENT_ID="$NOSTRIG_AGENT_ID"
+fi
+: "${MANIFEST_AGENT_ID:?MANIFEST_AGENT_ID is required}"
+
+manifest task list --json --assignee "$MANIFEST_AGENT_ID" \
   --status open --status in_progress --status blocked
-nostrig task ready --json
+manifest task ready --json
 ```
 
 For dispatcher-managed queues, also run:
 
 ```bash
-nostrig queue list --json --queue backlog
+manifest queue list --json --queue backlog
 ```
 
 Treat `revision`/`event_id` from the response as the only valid precondition for
@@ -57,7 +64,7 @@ Claim selected ready work using the exact revision returned by `get`, `list`,
 `ready`, or the queue workflow:
 
 ```bash
-nostrig task claim --json --task-id "$TASK_ID" \
+manifest task claim --json --task-id "$TASK_ID" \
   --base-event-id "$TASK_REVISION" \
   --execution-attempt-id "$ATTEMPT_ID" \
   --agent-session-id "$CONTEXTVM_SESSION_ID" --branch "$BRANCH"
@@ -69,10 +76,10 @@ After a queue reservation, fetch the returned task and claim its current task
 revision before editing:
 
 ```bash
-nostrig queue claim-next --json --queue backlog \
+manifest queue claim-next --json --queue backlog \
   --base-event-id "$QUEUE_REVISION"
-nostrig task get --json "$TASK_ID"
-nostrig task claim --json --task-id "$TASK_ID" \
+manifest task get --json "$TASK_ID"
+manifest task claim --json --task-id "$TASK_ID" \
   --base-event-id "$TASK_REVISION" \
   --execution-attempt-id "$ATTEMPT_ID" \
   --agent-session-id "$CONTEXTVM_SESSION_ID" --branch "$BRANCH"
@@ -85,7 +92,7 @@ steps. Reload after every accepted mutation because the ACK returns a new
 revision.
 
 ```bash
-nostrig task update --json --task-id "$TASK_ID" \
+manifest task update --json --task-id "$TASK_ID" \
   --base-event-id "$TASK_REVISION" \
   --checkpoint "Implemented parser and focused tests pass" \
   --evidence-id "commit:$COMMIT_SHA"
@@ -101,7 +108,7 @@ Do not leave a blocked task merely described in chat. Record the blocker and at
 least one authoritative evidence ID:
 
 ```bash
-nostrig task block --json --task-id "$TASK_ID" \
+manifest task block --json --task-id "$TASK_ID" \
   --base-event-id "$TASK_REVISION" \
   --reason "Required relay rejects the signed event" \
   --evidence-id "nostr:$EVENT_ID"
@@ -116,7 +123,7 @@ After implementation and quality gates, complete the durable attempt. Completion
 requests review but does not close the task:
 
 ```bash
-nostrig task update --json --task-id "$TASK_ID" \
+manifest task update --json --task-id "$TASK_ID" \
   --base-event-id "$TASK_REVISION" \
   --execution-attempt-id "$ATTEMPT_ID" --attempt-status completed \
   --attempt-commit "$COMMIT_SHA" --attempt-evidence-id "test:$TEST_EVENT_ID"
@@ -126,7 +133,7 @@ Reload the returned revision, then publish a checkpoint and set review to
 requested. Do not treat your own test run as acceptance.
 
 ```bash
-nostrig task update --json --task-id "$TASK_ID" \
+manifest task update --json --task-id "$TASK_ID" \
   --base-event-id "$TASK_REVISION" \
   --checkpoint "Implementation complete; requesting validation" \
   --request-validation --reviewer "$REVIEWER" \
@@ -141,7 +148,7 @@ the required reviewer or acceptance workflow has approved it, and reference the
 acceptance evidence:
 
 ```bash
-nostrig task close --json --task-id "$TASK_ID" \
+manifest task close --json --task-id "$TASK_ID" \
   --base-event-id "$TASK_REVISION" \
   --reason "Accepted by reviewer" \
   --acceptance-evidence-id "nostr:$ACCEPTANCE_EVENT_ID"
@@ -154,7 +161,7 @@ If acceptance is absent, leave the task in review/requested state.
 If the task is not closed, record a handoff checkpoint before ending the session:
 
 ```bash
-nostrig task update --json --task-id "$TASK_ID" \
+manifest task update --json --task-id "$TASK_ID" \
   --base-event-id "$TASK_REVISION" --handoff \
   --checkpoint "Handoff: current state, verification run, next exact step, risks" \
   --notes "Branch/commit references and any required environment context" \
@@ -167,7 +174,7 @@ the prior session transcript.
 ## NIP-29 discussion rule
 
 Use NIP-29 rooms for coordination, questions, and concise notifications. Every
-task-related room message must reference the authoritative Nostrig task ID and,
+task-related room message must reference the authoritative Manifest task ID and,
 when discussing a mutation or state, its task/response event ID. A room message
 never assigns, claims, blocks, accepts, or closes work by itself.
 

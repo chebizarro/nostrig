@@ -52,12 +52,12 @@ jobs:
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
 
       - name: Build OCI image, SBOM, provenance, and digest
-        run: make release-image IMAGE_NAME=nostrig:${{ github.sha }}
+        run: make release-image IMAGE_NAME=manifest:${{ github.sha }}
 
       - name: Scan OCI image for high and critical vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
-          input: build/nostrig.oci.tar
+          input: build/manifest.oci.tar
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
@@ -65,9 +65,9 @@ jobs:
       - name: Upload release build metadata
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: nostrig-${{ github.sha }}
+          name: manifest-${{ github.sha }}
           path: |
-            build/nostrig.oci.tar
+            build/manifest.oci.tar
             build/image-metadata.json
             build/image-digest.txt
           if-no-files-found: error

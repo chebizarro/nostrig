@@ -14,6 +14,7 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/envutil"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
 
@@ -476,7 +477,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	relayConnected := opts.relayConnected
 	if subscribe == nil {
 		pool := gonostr.NewPool()
-		defer pool.Close("nostrig serve complete")
+		defer pool.Close("manifest serve complete")
 		subscribe = func(ctx context.Context, relays []string, filter gonostr.Filter) <-chan gonostr.RelayEvent {
 			return pool.SubscribeMany(ctx, relays, filter, gonostr.SubscriptionOptions{})
 		}
@@ -635,7 +636,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	}
 	durablePaths := cleanStrings([]string{opts.Publication.OutboxPath, opts.CommandJournalPath})
 	observer.startMonitor(ctx, contextSigner, relayConnected, durablePaths, reliablePublisher)
-	logger.Info("nostrig serve started", "required_relay_quorum", observer.requiredQuorum)
+	logger.Info("manifest serve started", "required_relay_quorum", observer.requiredQuorum)
 	for {
 		select {
 		case <-ctx.Done():
@@ -808,6 +809,6 @@ func contextVMSigner(s nip34.Signer) (casnostr.Signer, error) {
 }
 
 func serveProductionMode() bool {
-	env := strings.ToLower(strings.TrimSpace(os.Getenv("NOSTRIG_ENV")))
+	env := strings.ToLower(strings.TrimSpace(envutil.Get("MANIFEST_ENV")))
 	return env == "production" || env == "prod"
 }

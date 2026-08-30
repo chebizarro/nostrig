@@ -28,7 +28,7 @@ func CheckWritable(paths ...string) error {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fmt.Errorf("create durable state directory: %w", err)
 		}
-		probe, err := os.CreateTemp(dir, ".nostrig-write-probe-*")
+		probe, err := os.CreateTemp(dir, ".manifest-write-probe-*")
 		if err != nil {
 			return fmt.Errorf("create durable state write probe: %w", err)
 		}
@@ -86,7 +86,7 @@ func (f JSONFile[T]) Store(value T) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create durable state directory: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, ".nostrig-state-*")
+	tmp, err := os.CreateTemp(dir, ".manifest-state-*")
 	if err != nil {
 		return fmt.Errorf("create durable state temp file: %w", err)
 	}

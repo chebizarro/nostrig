@@ -1,10 +1,10 @@
 # Agent-facing CLI contract
 
-The stable agent workflow is rooted at `nostrig task` and `nostrig queue`:
+The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 
 ```text
-nostrig task get|list|ready|create|assign|claim|update|block|close|watch
-nostrig queue list|claim-next
+manifest task get|list|ready|create|assign|claim|update|block|close|watch
+manifest queue list|claim-next
 ```
 
 Every command exposes `--json`. Query commands default to a 30-second bound;
@@ -13,6 +13,8 @@ correlated-response bound. Pagination has explicit page/event safety limits and
 returns an error instead of a partial success.
 
 ## Stable JSON schemas
+
+The versioned `nostrig.*.v1` envelope identifiers are retained as external compatibility contracts; only the CLI application name changes.
 
 - `nostrig.task.v1`: one task, its canonical `event_id`/`revision`, and evidence IDs.
 - `nostrig.task-list.v1`: sorted proven-complete task list and count.
@@ -78,15 +80,16 @@ The agent-facing commands intentionally do not define private-key, NIP-46 client
 secret, or bunker URL flags. Configure signing outside argv with:
 
 ```text
-NOSTRIG_SIGNER_BUNKER_URL
-NOSTRIG_SIGNER_CLIENT_SECRET_KEY_FILE
-NOSTRIG_SIGNER_CLIENT_SECRET_KEY
+MANIFEST_SIGNER_BUNKER_URL
+MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE
+MANIFEST_SIGNER_CLIENT_SECRET_KEY
 ```
 
 Local development may use `NOSTR_PRIVATE_KEY` outside production. Production
 continues to require NIP-46. Repository, relay, author, and recipient defaults are
-read from `NOSTRIG_REPO_ADDR`, `NOSTR_RELAY(S)`,
-`NOSTRIG_CANONICAL_AUTHORS`, and `NOSTRIG_RECIPIENT`.
+read from `MANIFEST_REPO_ADDR`, `NOSTR_RELAY(S)`,
+`MANIFEST_CANONICAL_AUTHORS`, and `MANIFEST_RECIPIENT`. Matching `NOSTRIG_*`
+names remain deprecated fallbacks and produce a one-time stderr warning.
 
 Harbormaster/PSTF consumers use these list/watch schemas together with the
 ContextVM `queue/list` and `task/quality-status` results. The linkage and trusted

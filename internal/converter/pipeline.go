@@ -13,7 +13,7 @@ import (
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
 
-// FetchOptions configure a single `nostrig fetch` run for one repository.
+// FetchOptions configure a single `manifest fetch` run for one repository.
 type FetchOptions struct {
 	RepoID string
 	Owner  string   // optional hex pubkey (filters 30617/30618 authors when provided)

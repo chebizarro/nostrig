@@ -14,7 +14,7 @@ func TestCheckWritableProbesStateDirectoryWithoutChangingDocuments(t *testing.T)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("write probe created durable document: %v", err)
 	}
-	matches, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".nostrig-write-probe-*"))
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".manifest-write-probe-*"))
 	if err != nil || len(matches) != 0 {
 		t.Fatalf("write probe leaked temporary files: matches=%v err=%v", matches, err)
 	}

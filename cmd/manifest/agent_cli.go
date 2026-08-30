@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/envutil"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
@@ -373,7 +373,7 @@ func newTaskCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&priority, "priority", "", "Priority P0-P4 or P9")
 	cmd.Flags().StringVar(&epic, "epic", "", "Parent epic ID")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "Initial assignee")
-	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(os.Getenv("NOSTRIG_REPO_ADDR")), "Canonical repository address")
+	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), "Canonical repository address")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "Label (repeatable)")
 	cmd.Flags().StringSliceVar(&dependencies, "depends-on", nil, "Dependency task ID (repeatable)")
 	addMutationFlags(cmd, &opts)
@@ -551,7 +551,7 @@ func newAgentQueueListCmd() *cobra.Command {
 		}
 		return runAgentCommand(cmd, "queue.list", event, opts, nil)
 	}}
-	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(os.Getenv("NOSTRIG_REPO_ADDR")), "Canonical repository address (required)")
+	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), "Canonical repository address (required)")
 	cmd.Flags().StringVar(&queue, "queue", "backlog", "Queue name")
 	cmd.Flags().Bool("json", false, "Emit the stable machine-readable JSON schema")
 	addMutationFlags(cmd, &opts)
@@ -581,7 +581,7 @@ func newQueueClaimNextCmd() *cobra.Command {
 		}
 		return runAgentCommand(cmd, "queue.claim-next", event, opts, nil)
 	}}
-	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(os.Getenv("NOSTRIG_REPO_ADDR")), "Canonical repository address (required)")
+	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), "Canonical repository address (required)")
 	cmd.Flags().StringVar(&queue, "queue", "backlog", "Queue name")
 	cmd.Flags().StringVar(&baseEventID, "base-event-id", "", "Current queue event ID (required; pass an explicit empty value for an absent queue)")
 	cmd.Flags().IntVar(&leaseSeconds, "lease-seconds", 300, "Reservation lease duration in seconds (1-3600)")
@@ -595,8 +595,8 @@ func defaultTaskQueryOptions() taskQueryOptions {
 }
 
 func addTaskQueryFlags(cmd *cobra.Command, opts *taskQueryOptions) {
-	cmd.Flags().StringVar(&opts.repoAddr, "repo-addr", strings.TrimSpace(os.Getenv("NOSTRIG_REPO_ADDR")), "Canonical repository selector; defaults to NOSTRIG_REPO_ADDR")
-	cmd.Flags().StringSliceVar(&opts.authors, "author", nil, "Trusted canonical author pubkey (repeatable; defaults to NOSTRIG_CANONICAL_AUTHORS)")
+	cmd.Flags().StringVar(&opts.repoAddr, "repo-addr", strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), "Canonical repository selector; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().StringSliceVar(&opts.authors, "author", nil, "Trusted canonical author pubkey (repeatable; defaults to MANIFEST_CANONICAL_AUTHORS)")
 	cmd.Flags().StringSliceVar(&opts.relays, "relay", nil, "Relay WebSocket URL (repeatable; defaults to NOSTR_RELAY(S))")
 	cmd.Flags().IntVar(&opts.pageSize, "page-size", opts.pageSize, "Relay pagination page size")
 	cmd.Flags().IntVar(&opts.maxPages, "max-pages", opts.maxPages, "Maximum pages before an explicit incomplete-query error")
@@ -615,7 +615,7 @@ func resolveTaskQueryOptions(opts taskQueryOptions) (taskQueryOptions, error) {
 	opts.repoAddr = strings.TrimSpace(opts.repoAddr)
 	opts.relays = relaysWithEnv(opts.relays)
 	if len(opts.authors) == 0 {
-		opts.authors = splitEnvList(os.Getenv("NOSTRIG_CANONICAL_AUTHORS"))
+		opts.authors = splitEnvList(envutil.Get("MANIFEST_CANONICAL_AUTHORS"))
 	}
 	opts.authors = cleanStrings(opts.authors)
 	opts.taskIDs = cleanStrings(opts.taskIDs)
@@ -626,7 +626,7 @@ func resolveTaskQueryOptions(opts taskQueryOptions) (taskQueryOptions, error) {
 		return opts, fmt.Errorf("at least one --relay or NOSTR_RELAY is required")
 	}
 	if len(opts.authors) == 0 {
-		return opts, fmt.Errorf("at least one --author or NOSTRIG_CANONICAL_AUTHORS is required")
+		return opts, fmt.Errorf("at least one --author or MANIFEST_CANONICAL_AUTHORS is required")
 	}
 	if opts.pageSize <= 0 || opts.maxPages <= 0 || opts.maxEvents <= 0 || opts.timeout <= 0 {
 		return opts, fmt.Errorf("query bounds and --timeout must be positive")
@@ -776,7 +776,7 @@ func blockingDependencyIDs(issue *beadspb.Issue) []string {
 func defaultMutationOptions() mutationOptions { return mutationOptions{timeout: 30 * time.Second} }
 
 func addMutationFlags(cmd *cobra.Command, opts *mutationOptions) {
-	cmd.Flags().StringVar(&opts.recipient, "recipient", strings.TrimSpace(os.Getenv("NOSTRIG_RECIPIENT")), "ContextVM server pubkey; defaults to NOSTRIG_RECIPIENT")
+	cmd.Flags().StringVar(&opts.recipient, "recipient", strings.TrimSpace(envutil.Get("MANIFEST_RECIPIENT")), "ContextVM server pubkey; defaults to MANIFEST_RECIPIENT")
 	cmd.Flags().StringSliceVar(&opts.relays, "relay", nil, "Relay WebSocket URL (repeatable; defaults to NOSTR_RELAY(S))")
 	cmd.Flags().DurationVar(&opts.timeout, "response-timeout", opts.timeout, "Bound for publish and the correlated response")
 	cmd.Flags().BoolVar(&opts.noWait, "no-wait", false, "Return after relay acceptance instead of waiting for the correlated authoritative response")
@@ -921,7 +921,7 @@ func typedDependencyCLIParams(values []string) ([]map[string]any, error) {
 func buildAgentCommand(method string, opts mutationOptions, params map[string]any) (*gonostr.Event, error) {
 	recipient := strings.ToLower(strings.TrimSpace(opts.recipient))
 	if recipient == "" {
-		return nil, exitError(exitUsage, fmt.Errorf("--recipient or NOSTRIG_RECIPIENT is required"))
+		return nil, exitError(exitUsage, fmt.Errorf("--recipient or MANIFEST_RECIPIENT is required"))
 	}
 	pubkey, err := gonostr.PubKeyFromHex(recipient)
 	if err != nil {

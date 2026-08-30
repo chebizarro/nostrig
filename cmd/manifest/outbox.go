@@ -2,11 +2,12 @@ package main
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/chebizarro/nostrig/internal/envutil"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/statepath"
 	"github.com/spf13/cobra"
 )
 
@@ -36,7 +37,7 @@ func newOutboxListCmd(deadLetters bool) *cobra.Command {
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(entries)
 	}}
-	cmd.Flags().StringVar(&path, "path", path, "Outbox state file; defaults to NOSTRIG_OUTBOX_PATH")
+	cmd.Flags().StringVar(&path, "path", path, "Outbox state file; defaults to MANIFEST_OUTBOX_PATH")
 	return cmd
 }
 
@@ -58,19 +59,19 @@ func newOutboxRetryCmd() *cobra.Command {
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"scheduled": count, "event_ids": ids})
 		},
 	}
-	cmd.Flags().StringVar(&path, "path", path, "Outbox state file; defaults to NOSTRIG_OUTBOX_PATH")
+	cmd.Flags().StringVar(&path, "path", path, "Outbox state file; defaults to MANIFEST_OUTBOX_PATH")
 	return cmd
 }
 
 func defaultOutboxPath() string {
-	if path := strings.TrimSpace(os.Getenv("NOSTRIG_OUTBOX_PATH")); path != "" {
+	if path := strings.TrimSpace(envutil.Get("MANIFEST_OUTBOX_PATH")); path != "" {
 		return path
 	}
-	return ".nostrig/outbox.json"
+	return statepath.PreferredFile(".", "outbox.json")
 }
 
 func defaultCommandJournalPath(outboxPath string) string {
-	if path := strings.TrimSpace(os.Getenv("NOSTRIG_COMMAND_JOURNAL_PATH")); path != "" {
+	if path := strings.TrimSpace(envutil.Get("MANIFEST_COMMAND_JOURNAL_PATH")); path != "" {
 		return path
 	}
 	return filepath.Join(filepath.Dir(outboxPath), "commands.json")

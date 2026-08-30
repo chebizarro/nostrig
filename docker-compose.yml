@@ -1,32 +1,37 @@
 services:
-  nostrig-serve:
+  manifest-serve:
     build:
       context: .
-    image: nostrig:local
-    command: ["serve", "--observability-addr", "127.0.0.1:8080", "--outbox-path", "/var/lib/nostrig/outbox.json", "--instance-lock", "/var/lib/nostrig/instance.lock"]
+    image: manifest:local
+    command: ["serve", "--observability-addr", "127.0.0.1:8080", "--outbox-path", "/var/lib/manifest/outbox.json", "--instance-lock", "/var/lib/manifest/instance.lock"]
     environment:
-      NOSTRIG_ENV: production
-      NOSTR_RELAY: ${NOSTR_RELAY:-wss://relay.sharegap.net}
-      NOSTRIG_REPO_ADDRS: ${NOSTRIG_REPO_ADDRS:?set one or more canonical 30617 repo addresses}
-      NOSTRIG_QUALITY_AUTHORS: ${NOSTRIG_QUALITY_AUTHORS:-}
-      NOSTRIG_QUALITY_PROJECT: ${NOSTRIG_QUALITY_PROJECT:-}
-      NOSTRIG_ACL_FILE: /run/configs/nostrig_acl.json
-      NOSTRIG_SIGNER_BUNKER_URL: ${NOSTRIG_SIGNER_BUNKER_URL:?set the Signet/NIP-46 bunker URL}
-      NOSTRIG_SIGNER_CLIENT_SECRET_KEY_FILE: /run/secrets/nostrig_signer_client_secret_key
+      - MANIFEST_ENV=production
+      - NOSTR_RELAY=${NOSTR_RELAY:-wss://relay.sharegap.net}
+      - MANIFEST_REPO_ADDRS
+      - NOSTRIG_REPO_ADDRS
+      - MANIFEST_QUALITY_AUTHORS
+      - NOSTRIG_QUALITY_AUTHORS
+      - MANIFEST_QUALITY_PROJECT
+      - NOSTRIG_QUALITY_PROJECT
+      - MANIFEST_ACL_FILE=/run/configs/manifest_acl.json
+      - MANIFEST_SIGNER_BUNKER_URL
+      - NOSTRIG_SIGNER_BUNKER_URL
+      - MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE=/run/secrets/manifest_signer_client_secret_key
     configs:
-      - source: nostrig_acl
-        target: /run/configs/nostrig_acl.json
+      - source: manifest_acl
+        target: /run/configs/manifest_acl.json
         uid: "65532"
         gid: "65532"
         mode: 0400
     secrets:
-      - source: nostrig_signer_client_secret_key
-        target: nostrig_signer_client_secret_key
+      - source: manifest_signer_client_secret_key
+        target: manifest_signer_client_secret_key
         uid: "65532"
         gid: "65532"
         mode: 0400
     volumes:
-      - nostrig-state:/var/lib/nostrig
+      # Retain the legacy volume name so existing Compose deployments keep state.
+      - nostrig-state:/var/lib/manifest
     read_only: true
     user: "65532:65532"
     cap_drop:
@@ -44,12 +49,12 @@ services:
       start_period: 60s
 
 secrets:
-  nostrig_signer_client_secret_key:
-    file: ${NOSTRIG_SIGNER_CLIENT_SECRET_FILE:-./secrets/nostrig_signer_client_secret_key}
+  manifest_signer_client_secret_key:
+    file: ${MANIFEST_SIGNER_CLIENT_SECRET_FILE:-${NOSTRIG_SIGNER_CLIENT_SECRET_FILE:-./secrets/manifest_signer_client_secret_key}}
 
 configs:
-  nostrig_acl:
-    file: ${NOSTRIG_ACL_FILE:-./config/nostrig-acl.json}
+  manifest_acl:
+    file: ${MANIFEST_ACL_FILE:-${NOSTRIG_ACL_FILE:-./config/manifest-acl.json}}
 
 volumes:
   nostrig-state:

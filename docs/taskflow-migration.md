@@ -7,7 +7,7 @@ parser is therefore covered by format fixtures.
 Preview the migration:
 
 ```bash
-nostrig import taskflow \
+manifest import taskflow \
   --source /path/to/taskflow \
   --canonical-author <hex-pubkey> \
   --dry-run \
@@ -17,7 +17,7 @@ nostrig import taskflow \
 Publish the migration with the production signer and relay configuration:
 
 ```bash
-nostrig import taskflow \
+manifest import taskflow \
   --source /path/to/taskflow \
   --relay wss://relay.example \
   --signer-bunker-url 'bunker://...'
@@ -33,9 +33,9 @@ task-model-v2 checkpoints.
 Task and child-record IDs are deterministic. After a successful publish, the
 import state file records content hashes; unchanged re-runs are skipped and
 changed records publish replacements at the same canonical coordinates.
-`--dry-run` never writes this state.
+`--dry-run` never writes this state. The default location is `.manifest/taskflow-import-state.json`; an existing `.nostrig/taskflow-import-state.json` is reused as a compatibility fallback.
 
-After the migration report has been reviewed and the publish succeeds, **Nostrig
+After the migration report has been reviewed and the publish succeeds, **Manifest
 is authoritative**. The TaskFlow files must be made read-only or retired for
 fleet work. This command is not a synchronization service and must not be used
-to create permanent TaskFlow/Beads/Nostrig three-way synchronization.
+to create permanent TaskFlow/Beads/Manifest three-way synchronization.

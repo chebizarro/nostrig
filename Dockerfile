@@ -12,14 +12,15 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -trimpath \
     -buildvcs=false \
     -ldflags="-s -w -buildid=" \
-    -o /out/nostrig ./cmd/nostrig
+    -o /out/manifest ./cmd/manifest
 
 FROM alpine:3.22.5@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
-RUN addgroup -S -g 65532 nostrig \
-    && adduser -S -D -H -u 65532 -G nostrig nostrig \
-    && install -d -m 0700 -o nostrig -g nostrig /tmp/nostrig /var/lib/nostrig
+RUN addgroup -S -g 65532 manifest \
+    && adduser -S -D -H -u 65532 -G manifest manifest \
+    && install -d -m 0700 -o manifest -g manifest /tmp/manifest /var/lib/manifest
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=build /out/nostrig /usr/local/bin/nostrig
+COPY --from=build /out/manifest /usr/local/bin/manifest
+RUN ln -s manifest /usr/local/bin/nostrig
 USER 65532:65532
-ENTRYPOINT ["/usr/local/bin/nostrig"]
-CMD ["serve", "--observability-addr", "127.0.0.1:8080", "--outbox-path", "/var/lib/nostrig/outbox.json", "--instance-lock", "/var/lib/nostrig/instance.lock"]
+ENTRYPOINT ["/usr/local/bin/manifest"]
+CMD ["serve", "--observability-addr", "127.0.0.1:8080", "--outbox-path", "/var/lib/manifest/outbox.json", "--instance-lock", "/var/lib/manifest/instance.lock"]

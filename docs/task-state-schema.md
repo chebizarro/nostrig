@@ -1,6 +1,6 @@
 # Canonical task-state schema
 
-Nostrig stores authoritative task state as parameterized replaceable kind `30900`
+Manifest stores authoritative task state as parameterized replaceable kind `30900`
 events with `d=task:<beads-id>`.
 
 ## Versions
@@ -41,7 +41,7 @@ dependencies, comments and counts, acceptance criteria, notes, labels,
 project/epic/queue/repository, review and quality state, checkpoints, source
 control references, execution attempts, and agent sessions.
 
-The reader also accepts historical Nostrig aliases (`created`, `updated`,
+The reader also accepts historical Nostrig aliases retained for pre-rename compatibility (`created`, `updated`,
 `dependsOn`, and string `P<n>` priorities), but the renderer emits only the
 current snake_case Beads shape.
 
@@ -55,7 +55,7 @@ index the latter with a marked `r`/`gitea-issue` tag; the parser rejects
 content/tag disagreement.
 
 `sync.<side>.source_revision` and `sync.<side>.last_sync_revision` record
-the last reconciled Nostrig, NIP-34, and Gitea semantic revisions.
+the last reconciled Manifest, NIP-34, and Gitea semantic revisions.
 `sync.origin` and `sync.origin_revision` record the last material import.
 All `sync.*` keys are excluded from material task revision calculation to
 prevent checkpoint-only update loops. See

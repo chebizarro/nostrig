@@ -1,4 +1,4 @@
-//go:build nostrig_acceptance
+//go:build manifest_acceptance || nostrig_acceptance
 
 package acceptance
 
@@ -22,7 +22,8 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
-	nostrigNostr "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/envutil"
+	manifestNostr "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 )
@@ -36,13 +37,13 @@ const (
 type acceptanceActor struct {
 	name   string
 	pubkey string
-	signer *nostrigNostr.PrivateKeySigner
+	signer *manifestNostr.PrivateKeySigner
 }
 
 func newAcceptanceActor(t *testing.T, name string) acceptanceActor {
 	t.Helper()
 	secret := gonostr.Generate()
-	signer, err := nostrigNostr.NewPrivateKeySigner(secret.Hex())
+	signer, err := manifestNostr.NewPrivateKeySigner(secret.Hex())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,7 @@ func waitAcceptanceReady(t *testing.T, service *runningAcceptanceService, addr s
 	t.Fatalf("Nostrig service did not become ready at %s", url)
 }
 
-func waitAcceptanceRelay(t *testing.T, relayURL string, signer nostrigNostr.Signer, timeout time.Duration) {
+func waitAcceptanceRelay(t *testing.T, relayURL string, signer manifestNostr.Signer, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	var lastErr error
@@ -137,7 +138,7 @@ func waitAcceptanceRelay(t *testing.T, relayURL string, signer nostrigNostr.Sign
 			Kind: gonostr.Kind(1), CreatedAt: gonostr.Timestamp(time.Now().Unix()),
 			Content: "nostrig-crm relay readiness probe",
 		}
-		lastErr = nostrigNostr.NewPublisher().Publish(ctx, []string{relayURL}, signer, []*gonostr.Event{probe})
+		lastErr = manifestNostr.NewPublisher().Publish(ctx, []string{relayURL}, signer, []*gonostr.Event{probe})
 		cancel()
 		if lastErr == nil {
 			return
@@ -164,7 +165,7 @@ type acceptanceCommand struct {
 	step          string
 	actor         string
 	method        string
-	signer        nostrigNostr.Signer
+	signer        manifestNostr.Signer
 	event         *gonostr.Event
 	response      *taskfabric.ContextVMResponse
 	responseEvent string
@@ -174,7 +175,7 @@ type acceptanceCommandRunner struct {
 	t             *testing.T
 	serverPubkey  string
 	allRelays     []string
-	publisher     *nostrigNostr.Publisher
+	publisher     *manifestNostr.Publisher
 	journalPath   string
 	commands      []acceptanceCommand
 	lastTimestamp int64
@@ -197,7 +198,7 @@ func (r *acceptanceCommandRunner) run(step string, actor acceptanceActor, method
 	if len(relays) == 0 {
 		relays = r.allRelays
 	}
-	command, err := nostrigNostr.BuildContextVMCommand(method, r.serverPubkey, params, r.nextTime())
+	command, err := manifestNostr.BuildContextVMCommand(method, r.serverPubkey, params, r.nextTime())
 	if err != nil {
 		r.t.Fatalf("%s build %s: %v", step, method, err)
 	}
@@ -261,7 +262,7 @@ type agentTaskView struct {
 
 func fetchAgentTaskView(t *testing.T, actor string, relays []string, serverPubkey, taskID string) agentTaskView {
 	t.Helper()
-	client := nostrigNostr.NewClient()
+	client := manifestNostr.NewClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	events, err := taskfabric.FetchTaskStateEvents(ctx, client, taskfabric.SyncOptions{
@@ -279,10 +280,10 @@ func fetchAgentTaskView(t *testing.T, actor string, relays []string, serverPubke
 	}
 	var latest *gonostr.Event
 	for _, event := range events {
-		if event == nil || event.Kind != gonostr.Kind(nostrigNostr.KindCanonicalState) {
+		if event == nil || event.Kind != gonostr.Kind(manifestNostr.KindCanonicalState) {
 			continue
 		}
-		d, _ := nostrigNostr.TagD(event)
+		d, _ := manifestNostr.TagD(event)
 		if d != "task:"+taskID {
 			continue
 		}
@@ -471,13 +472,13 @@ func artifactIDs(issue *beadspb.Issue) []string {
 }
 
 func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
-	if os.Getenv("NOSTRIG_ACCEPTANCE_CONTROL_DOCKER") != "1" {
-		t.Skip("set NOSTRIG_ACCEPTANCE_CONTROL_DOCKER=1 to permit the disposable relay restart")
+	if envutil.Get("MANIFEST_ACCEPTANCE_CONTROL_DOCKER") != "1" {
+		t.Skip("set MANIFEST_ACCEPTANCE_CONTROL_DOCKER=1 to permit the disposable relay restart")
 	}
-	relays := cleanAcceptanceRelays(os.Getenv("NOSTRIG_ACCEPTANCE_RELAYS"))
-	composeFile := strings.TrimSpace(os.Getenv("NOSTRIG_ACCEPTANCE_COMPOSE_FILE"))
+	relays := cleanAcceptanceRelays(envutil.Get("MANIFEST_ACCEPTANCE_RELAYS"))
+	composeFile := strings.TrimSpace(envutil.Get("MANIFEST_ACCEPTANCE_COMPOSE_FILE"))
 	if len(relays) < 3 || composeFile == "" {
-		t.Skip("three-agent acceptance requires three relay URLs and NOSTRIG_ACCEPTANCE_COMPOSE_FILE")
+		t.Skip("three-agent acceptance requires three relay URLs and MANIFEST_ACCEPTANCE_COMPOSE_FILE")
 	}
 	relays = relays[:3]
 
@@ -513,7 +514,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 			ClosePolicy: taskfabric.ClosePolicy{RequireQuality: true, RequireReviewer: true},
 		},
 		Audit: audit,
-		Publication: nostrigNostr.ReliablePublisherOptions{
+		Publication: manifestNostr.ReliablePublisherOptions{
 			RequiredRelays:      relays,
 			AckQuorum:           2,
 			OutboxPath:          outboxPath,
@@ -536,7 +537,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 
 	runner := &acceptanceCommandRunner{
 		t: t, serverPubkey: server.pubkey, allRelays: relays,
-		publisher: nostrigNostr.NewPublisher(), journalPath: journalPath,
+		publisher: manifestNostr.NewPublisher(), journalPath: journalPath,
 	}
 	t.Logf("infrastructure relays=%s compose=%s signer_mode=ephemeral-local-test service=in-process journal=%s outbox=%s", strings.Join(relays, ","), composeFile, journalPath, outboxPath)
 
@@ -640,7 +641,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	waitAcceptanceReady(t, service, readyAddr, 45*time.Second)
 	// The agent publisher intentionally observed a severed socket. Rotate that
 	// disposable client pool; the service retains and drains its durable outbox.
-	runner.publisher = nostrigNostr.NewPublisher()
+	runner.publisher = manifestNostr.NewPublisher()
 	t.Log("step-12 relay-3 restarted and service returned to ready")
 
 	resumed := runner.run("step-6-resume", netward, "task/update", map[string]any{

@@ -1,11 +1,11 @@
-# nostrig-crm final three-agent acceptance
+# Manifest (`nostrig-crm`) final three-agent acceptance
 
 **Status:** PASS
 
 **Executed:** 2026-07-21 (America/Los_Angeles)
 
 **Command:** `make acceptance-three-agent`
-**Automated test:** `TestFinalThreeAgentLiveAcceptance` (build tag `nostrig_acceptance`)
+**Automated test:** `TestFinalThreeAgentLiveAcceptance` (build tag `manifest_acceptance`; legacy `nostrig_acceptance` also supported)
 
 ## Infrastructure
 
@@ -14,10 +14,10 @@ The run used the disposable harness from `test/acceptance/compose.yaml`:
 - three clean `scsibug/nostr-rs-relay:0.9.0` containers at
   `ws://127.0.0.1:17001`, `:17002`, and `:17003`;
 - clean Docker relay volumes for every run;
-- Nostrig `taskfabric.Serve` running in-process with a durable temporary command
+- Manifest `taskfabric.Serve` running in-process with a durable temporary command
   journal and outbox;
 - a required publish acknowledgement quorum of two of three relays;
-- four ephemeral local `PrivateKeySigner` identities: the Nostrig service,
+- four ephemeral local `PrivateKeySigner` identities: the Manifest service,
   Stew, Netward, and Gus.
 
 The final unattended scenario did not start Signet. The engineering brief explicitly
@@ -43,9 +43,9 @@ The automated test executed all 14 contract steps:
 10. Gus's authorized close passed reviewer and quality gates.
 11. Fresh Stew, Netward, and Gus list projections returned the same revision and
     normalized task digest.
-12. Nostrig was restarted with its journal/outbox, and relay 3 was stopped and
+12. Manifest was restarted with its journal/outbox, and relay 3 was stopped and
     restarted mid-flow while two-relay quorum continued.
-13. After another Nostrig restart and cursor rewind, every one of the 14 original
+13. After another Manifest restart and cursor rewind, every one of the 14 original
     signed ephemeral commands was republished. Subscribe-before-replay observers
     received the identical durable cached response event for every command.
 14. Final canonical state, history, queue, responses, journal, authorization
@@ -58,7 +58,7 @@ PASS nostrig-crm task=nostrig-crm-1784693566459503000 revision=7b55497798424c8e8
 ```
 
 The complete console transcript is written locally to
-`build/nostrig-crm-acceptance.log` on each run; `build/` is intentionally
+`build/manifest-crm-acceptance.log` on each run; `build/` is intentionally
 ignored because IDs and temporary paths are regenerated.
 
 ## Quality gates

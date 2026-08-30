@@ -13,7 +13,7 @@ import (
 )
 
 func TestRenderer_RenderExport_WritesJSONL(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "nostrig-render-*")
+	tmpDir, err := os.MkdirTemp("", "manifest-render-*")
 	if err != nil {
 		t.Fatalf("MkdirTemp error: %v", err)
 	}

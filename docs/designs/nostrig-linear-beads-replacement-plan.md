@@ -11,7 +11,7 @@ As part of this evolution the application is renamed from **nostrig** to **Manif
 - **Env compatibility**: `MANIFEST_*` env vars become canonical; `NOSTRIG_*` equivalents (`NOSTRIG_REPO_ADDR`, `NOSTRIG_CANONICAL_AUTHORS`, `NOSTR_RELAY` untouched) remain accepted as deprecated aliases with a startup warning — the cascadia fleet sets them in live deployments.
 - **Binary compatibility**: the `manifest` binary ships with a `nostrig` alias (symlink or argv[0] dispatch) so existing scripts, the OpenClaw skill, and gastown integration keep working through a deprecation window.
 - **Protocol namespace**: new protocol tags use `manifest:<domain>` / `manifest:<entity-type>`; legacy kind-30900 `cascadia.task-state.v2` schema identifiers are unchanged (compatibility projection).
-- References to `cmd/nostrig/...`, `config/nostrig-acl...`, `skills/nostrig-agent`, `.nostrig/` cache paths, and the existing `nostrig task` CLI below describe the **current** codebase and remain accurate until the code rename lands.
+- Canonical references now use `cmd/manifest/...`, `config/manifest-acl...`, `.manifest/` cache paths, and the `manifest task` CLI. The externally referenced `skills/nostrig-agent` path, the `nostrig` binary alias, matching `NOSTRIG_*` fallbacks, and existing `.nostrig/` state remain compatibility surfaces.
 
 # Summary
 
@@ -45,7 +45,7 @@ Manifest currently has four principal layers:
    - `command_processor.go` and `journal.go` provide request deduplication, replay, cached responses, and crash recovery.
 
 4. **Projection and integration**
-   - `sync.go` pulls canonical relay state into `.nostrig/task-cache.jsonl` and renders `.beads/issues.jsonl`.
+   - `sync.go` pulls canonical relay state into `.manifest/task-cache.jsonl` and renders `.beads/issues.jsonl`.
    - Local Beads state is diagnostic only; `sync --push` is rejected.
    - `reconcile/reconcile.go` compares canonical tasks, trusted NIP-34 status, and explicitly linked Gitea issues.
    - Gitea owns linked title/description; Manifest owns open/closed state.
@@ -833,7 +833,7 @@ bd export|import|setup|onboard
 - Conflicting same-field writes remain auditable and deterministically resolved.
 - Two coordinators cannot be configured for one coordination epoch without an explicit threshold/election policy.
 - Local mode functions with the network disconnected for reads and safe queued operations.
-- Existing `nostrig task` and v2 projection contracts remain supported.
+- Existing `manifest task` (including the `nostrig` binary alias) and v2 projection contracts remain supported.
 
 ## Phase 2 — Team collaboration
 
@@ -989,12 +989,12 @@ The eventual implementation affects the following files and components.
 | `internal/taskfabric/journal.go` | Store operation/checkpoint/compatibility publication phases | Ordered publication |
 | `internal/reconcile/reconcile.go` | Adapter-based field authority, comments/labels/milestones, continuous mode | Integration framework |
 | `internal/gitea/client.go` | Extend only for selected supported fields and webhook reconciliation | Reconcile adapter |
-| `cmd/nostrig/main.go` | Register native project/cycle/view/team/memory/formula/API commands | Domain services |
-| `cmd/nostrig/agent_cli.go` | Return v3 revision/frontier/conflict state while keeping v1 envelopes compatible | Materializer |
-| `cmd/nostrig/nip34_cli.go` | Generalized reconciliation and daemon mode | Adapter framework |
-| `cmd/nostrig/import_taskflow.go` | Emit import-batch operations rather than direct snapshots | V3 operations |
-| `cmd/nostrig/outbox.go` | Inspect ordered operation/checkpoint delivery state | New outbox phases |
-| `config/nostrig-acl.example.json` | Document transition from static ACL to signed policy plus local restrictions | Team policy |
+| `cmd/manifest/main.go` | Register native project/cycle/view/team/memory/formula/API commands | Domain services |
+| `cmd/manifest/agent_cli.go` | Return v3 revision/frontier/conflict state while keeping v1 envelopes compatible | Materializer |
+| `cmd/manifest/nip34_cli.go` | Generalized reconciliation and daemon mode | Adapter framework |
+| `cmd/manifest/import_taskflow.go` | Emit import-batch operations rather than direct snapshots | V3 operations |
+| `cmd/manifest/outbox.go` | Inspect ordered operation/checkpoint delivery state | New outbox phases |
+| `config/manifest-acl.example.json` | Document transition from static ACL to signed policy plus local restrictions | Team policy |
 | `README.md` | Update architecture and operational modes | Each phase |
 | `IDENTIFIERS.md` | Canonical IDs, display aliases, hierarchical aliases | Phase 1 |
 | `docs/task-state-schema.md` | V2 compatibility and v3 checkpoint/operation contracts | Protocol |

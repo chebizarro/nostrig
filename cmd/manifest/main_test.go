@@ -9,6 +9,15 @@ import (
 	"testing"
 )
 
+func TestRootCommandUsesManifestForBothInvocations(t *testing.T) {
+	for _, argv0 := range []string{"manifest", "/usr/local/bin/nostrig"} {
+		cmd := rootCommandForInvocation(argv0)
+		if cmd.Use != "manifest" {
+			t.Fatalf("rootCommandForInvocation(%q).Use = %q, want manifest", argv0, cmd.Use)
+		}
+	}
+}
+
 func TestOutboxListCommandShowsEmptyDurableSpool(t *testing.T) {
 	cmd := newRootCmd()
 	cmd.SetArgs([]string{"outbox", "list", "--path", filepath.Join(t.TempDir(), "outbox.json")})
@@ -113,7 +122,7 @@ func TestDeleteDryRunPrintsTaskDeleteEvent(t *testing.T) {
 }
 
 func TestSignerFromOptionsProductionForbidsRawKey(t *testing.T) {
-	t.Setenv("NOSTRIG_ENV", "production")
+	t.Setenv("MANIFEST_ENV", "production")
 	_, _, err := signerFromOptions(context.Background(), signingOptions{privateKey: "abc123"}, true)
 	if err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Fatalf("expected raw key forbidden error, got %v", err)
@@ -121,7 +130,7 @@ func TestSignerFromOptionsProductionForbidsRawKey(t *testing.T) {
 }
 
 func TestSignerFromOptionsProductionRequiresBunker(t *testing.T) {
-	t.Setenv("NOSTRIG_ENV", "production")
+	t.Setenv("MANIFEST_ENV", "production")
 	_, _, err := signerFromOptions(context.Background(), signingOptions{}, true)
 	if err == nil || !strings.Contains(err.Error(), "--signer-bunker-url") {
 		t.Fatalf("expected signer bunker requirement, got %v", err)

@@ -6,7 +6,14 @@ compose_file="$repo_root/test/acceptance/compose.yaml"
 signet_source=${SIGNET_SOURCE_CONTEXT:?set SIGNET_SOURCE_CONTEXT to a disposable nostrc checkout}
 nak_bin=${NAK:-nak}
 health_port=${SIGNET_HEALTH_HOST_PORT:-18081}
-acceptance_run=${NOSTRIG_ACCEPTANCE_RUN:-^TestLive}
+if [ -n "${MANIFEST_ACCEPTANCE_RUN:-}" ]; then
+  acceptance_run=$MANIFEST_ACCEPTANCE_RUN
+elif [ -n "${NOSTRIG_ACCEPTANCE_RUN:-}" ]; then
+  printf '%s\n' 'warning: NOSTRIG_ACCEPTANCE_RUN is deprecated; use MANIFEST_ACCEPTANCE_RUN instead' >&2
+  acceptance_run=$NOSTRIG_ACCEPTANCE_RUN
+else
+  acceptance_run=^TestLive
+fi
 work_dir=$(mktemp -d)
 
 db_key=$(openssl rand -hex 32)
@@ -62,7 +69,7 @@ sleep 11
 if ! docker compose -f "$compose_file" exec -T \
   -e SIGNET_PROVISIONER_NSEC="$provisioner_nsec" \
   -e SIGNET_BUNKER_PUBKEY="$bunker_pk" \
-  signetd signetctl -c /etc/signet/signet.conf provision nostrig-cutover \
+  signetd signetctl -c /etc/signet/signet.conf provision manifest-cutover \
   >"$work_dir/provision.out"; then
   docker compose -f "$compose_file" logs --no-color signetd | tail -80
   exit 1
@@ -79,7 +86,7 @@ test -n "$bunker_url"
 docker compose -f "$compose_file" exec -T \
   -e SIGNET_PROVISIONER_NSEC="$provisioner_nsec" \
   -e SIGNET_BUNKER_PUBKEY="$bunker_pk" \
-  signetd signetctl -c /etc/signet/signet.conf set-policy nostrig-cutover \
+  signetd signetctl -c /etc/signet/signet.conf set-policy manifest-cutover \
   '{"default":"deny","allow_clients":["*"],"allow_methods":["connect","sign_event"],"allow_kinds":[1,30900]}' \
   >"$work_dir/policy.out"
 
@@ -98,12 +105,12 @@ umask 077
   printf 'SIGNET_BUNKER_NSEC=%s\n' "$bunker_nsec"
   printf 'SIGNET_PROVISIONER_PUBKEYS=%s\n' "$provisioner_pk"
   printf 'SIGNET_HEALTH_HOST_PORT=%s\n' "$health_port"
-  printf 'NOSTRIG_ACCEPTANCE_RELAYS=ws://127.0.0.1:17001,ws://127.0.0.1:17002,ws://127.0.0.1:17003\n'
-  printf 'NOSTRIG_ACCEPTANCE_BUNKER_URL=%s\n' "$bunker_url"
-  printf 'NOSTRIG_ACCEPTANCE_CLIENT_SECRET=%s\n' "$client_secret"
-  printf 'NOSTRIG_ACCEPTANCE_COMPOSE_FILE=/src/test/acceptance/compose.yaml\n'
-  printf 'NOSTRIG_ACCEPTANCE_CONTROL_SIGNET=1\n'
-  printf 'NOSTRIG_ACCEPTANCE_RUN=%s\n' "$acceptance_run"
+  printf 'MANIFEST_ACCEPTANCE_RELAYS=ws://127.0.0.1:17001,ws://127.0.0.1:17002,ws://127.0.0.1:17003\n'
+  printf 'MANIFEST_ACCEPTANCE_BUNKER_URL=%s\n' "$bunker_url"
+  printf 'MANIFEST_ACCEPTANCE_CLIENT_SECRET=%s\n' "$client_secret"
+  printf 'MANIFEST_ACCEPTANCE_COMPOSE_FILE=/src/test/acceptance/compose.yaml\n'
+  printf 'MANIFEST_ACCEPTANCE_CONTROL_SIGNET=1\n'
+  printf 'MANIFEST_ACCEPTANCE_RUN=%s\n' "$acceptance_run"
 } >"$work_dir/test.env"
 
 if ! docker run --rm --network host \
@@ -113,7 +120,7 @@ if ! docker run --rm --network host \
   -w /src \
   --env-file "$work_dir/test.env" \
   golang:1.25.12-alpine3.24 sh -c \
-    'apk add --no-cache docker-cli-compose gcc musl-dev >/dev/null && timeout 5m env GOTOOLCHAIN=local go test -mod=readonly -count=1 -tags=nostrig_acceptance -run="$NOSTRIG_ACCEPTANCE_RUN" -v ./test/acceptance'; then
+    'apk add --no-cache docker-cli-compose gcc musl-dev >/dev/null && timeout 5m env GOTOOLCHAIN=local go test -mod=readonly -count=1 -tags=manifest_acceptance -run="$MANIFEST_ACCEPTANCE_RUN" -v ./test/acceptance'; then
   docker compose -f "$compose_file" logs --no-color signetd | tail -100
   exit 1
 fi

@@ -12,11 +12,12 @@ import (
 	"time"
 
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/statepath"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 )
 
 const (
-	DefaultCacheRelPath = ".nostrig/task-cache.jsonl"
+	DefaultCacheRelPath = ".manifest/task-cache.jsonl"
 
 	ResolutionClean      = "clean"
 	ResolutionRelayOnly  = "relay_only"
@@ -85,7 +86,7 @@ func DefaultCachePath(outDir string) string {
 	if outDir == "" {
 		outDir = "."
 	}
-	return filepath.Join(outDir, DefaultCacheRelPath)
+	return statepath.PreferredFile(outDir, "task-cache.jsonl")
 }
 
 func LoadCache(path string) ([]*CacheRecord, error) {

@@ -17,6 +17,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/statepath"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 )
 
@@ -79,7 +80,7 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 	}
 	statePath := strings.TrimSpace(opts.StatePath)
 	if statePath == "" {
-		statePath = filepath.Join(source, ".nostrig", "taskflow-import-state.json")
+		statePath = statepath.PreferredFile(source, "taskflow-import-state.json")
 	}
 	state, err := loadState(statePath)
 	if err != nil {

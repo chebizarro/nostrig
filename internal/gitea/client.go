@@ -112,7 +112,7 @@ func (c *Client) do(ctx context.Context, method string, key IssueKey, etag strin
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "nostrig")
+	request.Header.Set("User-Agent", "manifest")
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
