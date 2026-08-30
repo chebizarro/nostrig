@@ -40,8 +40,9 @@ var scalarFields = map[string]scalarKind{
 	"estimate_points": scalarNonNegativeInt32,
 
 	"created_at": scalarUnixSeconds, "due_at": scalarUnixSeconds,
-	"defer_until": scalarUnixSeconds, "recover_until": scalarUnixSeconds,
-	"expires_at": scalarUnixSeconds, "next_occurrence": scalarUnixSeconds,
+	"defer_until": scalarUnixSeconds, "archived_at": scalarUnixSeconds,
+	"recover_until": scalarUnixSeconds, "expires_at": scalarUnixSeconds,
+	"next_occurrence": scalarUnixSeconds,
 
 	"pinned": scalarBool, "hooked": scalarBool,
 }
@@ -256,6 +257,8 @@ func setTimeField(task *protocol.TaskStateV3, field string, value *int64) {
 		task.DueAt = value
 	case "defer_until":
 		task.DeferUntil = value
+	case "archived_at":
+		task.ArchivedAt = value
 	case "recover_until":
 		task.RecoverUntil = value
 	case "expires_at":

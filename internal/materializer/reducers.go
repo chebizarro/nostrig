@@ -18,6 +18,19 @@ type reducerState struct {
 
 func (m *TaskMaterializer) reduceOperation(node *operationNode, state *reducerState) *Rejection {
 	operation := node.context.Operation
+	current, err := m.causalLifecycleState(node)
+	if err != nil {
+		rejection := reject(CodeInvalidValue, false, "derive causal lifecycle state: %v", err)
+		return &rejection
+	}
+	if current.purged {
+		rejection := reject(CodeIllegalTransition, false, "purged task is terminal")
+		return &rejection
+	}
+	if current.deletedAt != nil && operation.Op != protocol.OpDeleteRestore && operation.Op != protocol.OpDeletePurgeMarker {
+		rejection := reject(CodeIllegalTransition, false, "deleted task only accepts restore or purge-marker operations")
+		return &rejection
+	}
 	switch operation.Op {
 	case protocol.OpFieldSet, protocol.OpFieldClear:
 		value, clear, rejection := normalizeScalar(operation.Field, operation.Value, operation.Op == protocol.OpFieldClear)
@@ -50,7 +63,7 @@ func (m *TaskMaterializer) reduceOperation(node *operationNode, state *reducerSt
 	case protocol.OpCheckpointAppend:
 		return reduceCheckpoint(node, state)
 	case protocol.OpLifecycleTransition:
-		return reduceLifecycle(node, state)
+		return m.reduceLifecycle(node, state)
 	case protocol.OpClaimRequest, protocol.OpClaimGrant, protocol.OpClaimRelease:
 		return m.reduceClaim(node, state)
 	case protocol.OpReviewRequest, protocol.OpReviewApprove, protocol.OpReviewReject:
@@ -60,7 +73,7 @@ func (m *TaskMaterializer) reduceOperation(node *operationNode, state *reducerSt
 	case protocol.OpExecutionStart, protocol.OpExecutionUpdate, protocol.OpExecutionEnd:
 		return reduceExecution(node, state)
 	case protocol.OpDeleteSoft, protocol.OpDeleteRestore, protocol.OpDeletePurgeMarker:
-		return reduceDelete(node, state)
+		return m.reduceDelete(node, state)
 	case protocol.OpCommentAppend:
 		return reduceComment(node, state)
 	case protocol.OpGateRespond:
@@ -84,30 +97,25 @@ func reduceCheckpoint(node *operationNode, state *reducerState) *Rejection {
 	return nil
 }
 
-func reduceLifecycle(node *operationNode, state *reducerState) *Rejection {
+func (m *TaskMaterializer) reduceLifecycle(node *operationNode, state *reducerState) *Rejection {
 	var payload LifecycleTransitionPayload
 	canonical, err := canonicalPayload(node.context.Operation.Value, &payload)
-	if err != nil || strings.TrimSpace(payload.Status) == "" || !payload.StatusCategory.Valid() {
-		return rejectionForPayload(node, err, "lifecycle transition requires status and valid status_category")
+	if err != nil {
+		return rejectionForPayload(node, err, "invalid lifecycle transition")
 	}
-	addJSONRegister(state.registers, "status", node, payload.Status, false)
-	addJSONRegister(state.registers, "status_category", node, payload.StatusCategory, false)
-	addJSONRegister(state.registers, "workflow_state_id", node, payload.WorkflowStateID, false)
-	addJSONRegister(state.registers, "status_reason", node, payload.Reason, false)
-	createdAt := node.context.CreatedAt
-	switch payload.StatusCategory {
-	case protocol.StatusStarted:
-		addJSONRegister(state.registers, "started_at", node, createdAt, false)
-	case protocol.StatusCompleted, protocol.StatusCanceled:
-		addJSONRegister(state.registers, "closed_at", node, createdAt, false)
-		addJSONRegister(state.registers, "close_reason", node, payload.Reason, false)
-	default:
-		addJSONRegister(state.registers, "closed_at", node, nil, true)
-		addJSONRegister(state.registers, "close_reason", node, nil, true)
+	action, err := normalizeLifecycleAction(payload)
+	if err != nil {
+		return rejectionForPayload(node, err, "invalid lifecycle transition")
 	}
-	if strings.EqualFold(payload.Status, "blocked") {
-		addJSONRegister(state.registers, "blocked_at", node, createdAt, false)
+	current, err := m.causalLifecycleState(node)
+	if err != nil {
+		return rejectionForPayload(node, err, "derive causal lifecycle state")
 	}
+	if err := validateLifecycleTransition(current, payload, node.context.CreatedAt); err != nil {
+		rejection := reject(CodeIllegalTransition, false, "%s payload: %v", node.context.Operation.Op, err)
+		return &rejection
+	}
+	applyRegisterEffects(state.registers, node, lifecycleEffects(node, payload, action))
 	addStreamEntry(state.streams, StreamLifecycle, node, canonical)
 	return nil
 }
@@ -296,12 +304,15 @@ func mergeExecution(execution *protocol.TaskExecution, payload ExecutionPayload)
 	}
 }
 
-func reduceDelete(node *operationNode, state *reducerState) *Rejection {
+func (m *TaskMaterializer) reduceDelete(node *operationNode, state *reducerState) *Rejection {
 	var canonical json.RawMessage
+	current, err := m.causalLifecycleState(node)
+	if err != nil {
+		return rejectionForPayload(node, err, "derive causal delete state")
+	}
 	switch node.context.Operation.Op {
 	case protocol.OpDeleteSoft:
 		var payload DeleteSoftPayload
-		var err error
 		canonical, err = canonicalPayload(node.context.Operation.Value, &payload)
 		if err != nil || (payload.RecoverUntil != nil && *payload.RecoverUntil <= node.context.CreatedAt) {
 			return rejectionForPayload(node, err, "delete recovery deadline must be in the future")
@@ -309,28 +320,44 @@ func reduceDelete(node *operationNode, state *reducerState) *Rejection {
 		addJSONRegister(state.registers, "deleted_at", node, node.context.CreatedAt, false)
 		if payload.RecoverUntil != nil {
 			addJSONRegister(state.registers, "recover_until", node, *payload.RecoverUntil, false)
+		} else {
+			addJSONRegister(state.registers, "recover_until", node, nil, true)
 		}
 	case protocol.OpDeleteRestore:
 		var payload DeleteRestorePayload
-		var err error
 		canonical, err = canonicalPayload(node.context.Operation.Value, &payload)
 		if err != nil {
 			return rejectionForPayload(node, err, "invalid delete restore payload")
 		}
-		deleted, ok := causalRegisterWinner(state.registers["deleted_at"], node)
-		if !ok || deleted.clear {
+		if current.deletedAt == nil {
 			rejection := reject(CodeIllegalTransition, false, "delete/restore requires an active causal delete/soft")
+			return &rejection
+		}
+		if current.recoverUntil != nil && node.context.CreatedAt >= *current.recoverUntil {
+			rejection := reject(CodeIllegalTransition, false, "delete recovery deadline has elapsed")
 			return &rejection
 		}
 		addRegisterVersion(state.registers, "deleted_at", node, json.RawMessage("null"), true)
 		addRegisterVersion(state.registers, "recover_until", node, json.RawMessage("null"), true)
 	case protocol.OpDeletePurgeMarker:
 		var payload PurgeMarkerPayload
-		var err error
 		canonical, err = canonicalPayload(node.context.Operation.Value, &payload)
 		if err != nil || strings.TrimSpace(payload.Reason) == "" {
 			return rejectionForPayload(node, err, "purge marker requires reason")
 		}
+		if current.deletedAt == nil {
+			rejection := reject(CodeIllegalTransition, false, "purge marker requires an active causal delete/soft")
+			return &rejection
+		}
+		if current.recoverUntil == nil {
+			rejection := reject(CodeIllegalTransition, false, "purge marker requires a recovery deadline")
+			return &rejection
+		}
+		if node.context.CreatedAt < *current.recoverUntil {
+			rejection := reject(CodeIllegalTransition, false, "purge marker recovery period has not elapsed")
+			return &rejection
+		}
+		applyRegisterEffects(state.registers, node, purgeEffects(node))
 	}
 	addStreamEntry(state.streams, StreamDelete, node, canonical)
 	return nil

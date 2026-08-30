@@ -116,14 +116,16 @@ func TestExhaustiveSmallDAGPermutationConvergence(t *testing.T) {
 		title := scalarSetEvent(t, "x-title", 10, "title", `"task"`)
 		lifecycle := payloadEvent(t, "x-lifecycle", 20, protocol.DomainTask, protocol.OpLifecycleTransition,
 			LifecycleTransitionPayload{Status: "open", StatusCategory: protocol.StatusUnstarted}, title.ID.Hex())
-		description := scalarSetEvent(t, "x-description", 20, "description", `"body"`, title.ID.Hex())
 		left := scalarSetEvent(t, "x-title-left", 30, "title", `"left"`, lifecycle.ID.Hex())
 		right := scalarSetEvent(t, "x-title-right", 30, "title", `"right"`, lifecycle.ID.Hex())
 		comment := payloadEvent(t, "x-comment", 31, protocol.DomainComment, protocol.OpCommentAppend,
-			CommentAppendPayload{Body: "append"}, description.ID.Hex())
+			CommentAppendPayload{Body: "append"}, lifecycle.ID.Hex())
+		recoverUntil := int64(32)
+		softDelete := payloadEvent(t, "x-delete", 25, protocol.DomainTask, protocol.OpDeleteSoft,
+			DeleteSoftPayload{Reason: "retention", RecoverUntil: &recoverUntil}, lifecycle.ID.Hex())
 		purge := payloadEvent(t, "x-purge", 32, protocol.DomainTask, protocol.OpDeletePurgeMarker,
-			PurgeMarkerPayload{Reason: "retention"}, lifecycle.ID.Hex())
-		assertEveryPermutationConverges(t, []*gonostr.Event{title, lifecycle, description, left, right, comment, purge})
+			PurgeMarkerPayload{Reason: "retention"}, softDelete.ID.Hex())
+		assertEveryPermutationConverges(t, []*gonostr.Event{title, lifecycle, left, right, comment, softDelete, purge})
 	})
 
 	t.Run("or-set-and-same-edge-conflict", func(t *testing.T) {

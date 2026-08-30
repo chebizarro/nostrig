@@ -364,7 +364,14 @@ func validateAuthorization(operation *protocol.Operation, decision Authorization
 	case protocol.OpGateRespond:
 		required = append(required, CapabilityGate)
 	case protocol.OpLifecycleTransition:
-		if decision.ProtectedTransition {
+		protected := decision.ProtectedTransition
+		var payload LifecycleTransitionPayload
+		if decodePayload(operation.Value, &payload) == nil {
+			if action, err := normalizeLifecycleAction(payload); err == nil && protectedLifecycleAction(action) {
+				protected = true
+			}
+		}
+		if protected {
 			required = append(required, CapabilityProtectedTransition)
 		}
 	}

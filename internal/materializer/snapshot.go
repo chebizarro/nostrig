@@ -21,6 +21,10 @@ func (m *TaskMaterializer) Snapshot() (protocol.TaskCheckpointV3, error) {
 	if err != nil {
 		return protocol.TaskCheckpointV3{}, materializerError(CodeInvalidValue, err.Error())
 	}
+	purged := isPurgedTask(task)
+	if purged {
+		task = redactPurgedTask(task)
+	}
 	if strings.TrimSpace(task.Title) == "" || strings.TrimSpace(task.Status) == "" || !task.StatusCategory.Valid() {
 		return protocol.TaskCheckpointV3{}, materializerError(CodeInvalidValue, "task title, status, and status_category are required")
 	}
@@ -30,6 +34,10 @@ func (m *TaskMaterializer) Snapshot() (protocol.TaskCheckpointV3, error) {
 	}
 	frontier := m.Frontier()
 	policy, policyEventID := m.policyReference()
+	conflicts := m.checkpointConflicts()
+	if purged {
+		conflicts = nil
+	}
 	checkpoint := protocol.TaskCheckpointV3{
 		Schema:                protocol.SchemaTaskCheckpointV3,
 		Repository:            m.coordinate.Repository,
@@ -41,7 +49,7 @@ func (m *TaskMaterializer) Snapshot() (protocol.TaskCheckpointV3, error) {
 		FrontierDigest:        protocol.FrontierDigest(frontier),
 		CompatibilityRevision: compatibilityRevision,
 		Task:                  task,
-		Conflicts:             m.checkpointConflicts(),
+		Conflicts:             conflicts,
 	}
 	if _, err := protocol.ValidateTaskCheckpointEvent(checkpointValidationEvent(checkpoint)); err != nil {
 		code := CodeInvalidValue

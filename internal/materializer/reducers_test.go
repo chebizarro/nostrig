@@ -137,11 +137,15 @@ func TestDeleteRestoreAndPurgeMarkerAreAuditPreserving(t *testing.T) {
 		t.Fatalf("restored task = %#v", snapshot.Task)
 	}
 
-	purge := payloadEvent(t, "purge-denied", 30, protocol.DomainTask, protocol.OpDeletePurgeMarker, PurgeMarkerPayload{Reason: "policy"}, restore.ID.Hex())
+	recoverAgainUntil := int64(40)
+	softAgain := payloadEvent(t, "delete-soft-again", 30, protocol.DomainTask, protocol.OpDeleteSoft,
+		DeleteSoftPayload{Reason: "cleanup", RecoverUntil: &recoverAgainUntil}, restore.ID.Hex())
+	requireStatus(t, m.Apply(softAgain, allowMutation()), StatusApplied)
+	purge := payloadEvent(t, "purge-denied", 40, protocol.DomainTask, protocol.OpDeletePurgeMarker, PurgeMarkerPayload{Reason: "policy"}, softAgain.ID.Hex())
 	requireCode(t, m.Apply(purge, allowCapabilities(CapabilityMutation, CapabilityPurge)), CodeAuthorityMissing)
-	purge = payloadEvent(t, "purge-allowed", 31, protocol.DomainTask, protocol.OpDeletePurgeMarker, PurgeMarkerPayload{Reason: "policy"}, restore.ID.Hex())
+	purge = payloadEvent(t, "purge-allowed", 40, protocol.DomainTask, protocol.OpDeletePurgeMarker, PurgeMarkerPayload{Reason: "policy"}, softAgain.ID.Hex())
 	requireStatus(t, m.Apply(purge, allowCapabilities(CapabilityCoordination, CapabilityMutation, CapabilityPurge)), StatusApplied)
-	if len(m.AppendEntries(StreamDelete)) != 3 {
+	if len(m.AppendEntries(StreamDelete)) != 4 {
 		t.Fatalf("delete stream = %#v", m.AppendEntries(StreamDelete))
 	}
 }

@@ -28,12 +28,30 @@ type CommentAppendPayload struct {
 	Format   string `json:"format,omitempty"`
 }
 
-// LifecycleTransitionPayload atomically updates lifecycle fields.
+// LifecycleAction identifies one closed lifecycle transition variant.
+type LifecycleAction string
+
+const (
+	LifecycleActionTransition     LifecycleAction = "transition"
+	LifecycleActionDefer          LifecycleAction = "defer"
+	LifecycleActionUndefer        LifecycleAction = "undefer"
+	LifecycleActionReopen         LifecycleAction = "reopen"
+	LifecycleActionArchive        LifecycleAction = "archive"
+	LifecycleActionUnarchive      LifecycleAction = "unarchive"
+	LifecycleActionDuplicateMerge LifecycleAction = "duplicate-merge"
+	LifecycleActionSupersede      LifecycleAction = "supersede"
+)
+
+// LifecycleTransitionPayload atomically updates lifecycle fields. Action is
+// optional for compatibility with the original transition payload.
 type LifecycleTransitionPayload struct {
-	Status          string                  `json:"status"`
-	StatusCategory  protocol.StatusCategory `json:"status_category"`
+	Action          LifecycleAction         `json:"action,omitempty"`
+	Status          string                  `json:"status,omitempty"`
+	StatusCategory  protocol.StatusCategory `json:"status_category,omitempty"`
 	WorkflowStateID string                  `json:"workflow_state_id,omitempty"`
 	Reason          string                  `json:"reason,omitempty"`
+	DeferUntil      *int64                  `json:"defer_until,omitempty"`
+	RelatedTaskID   string                  `json:"related_task_id,omitempty"`
 }
 
 // ClaimRequestPayload records a worker's non-authoritative claim request.

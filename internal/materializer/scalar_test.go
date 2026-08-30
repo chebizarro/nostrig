@@ -112,8 +112,9 @@ func TestScalarRegistryTypesAndClearSemantics(t *testing.T) {
 		scalarSetEvent(t, "types-priority", 2, "priority", `4`),
 		scalarSetEvent(t, "types-estimate", 3, "estimate_points", `8`),
 		scalarSetEvent(t, "types-due", 4, "due_at", `12345`),
-		scalarSetEvent(t, "types-pinned", 5, "pinned", `true`),
-		scalarSetEvent(t, "types-metadata", 6, "metadata/source", `"test"`),
+		scalarSetEvent(t, "types-archived", 5, "archived_at", `12346`),
+		scalarSetEvent(t, "types-pinned", 6, "pinned", `true`),
+		scalarSetEvent(t, "types-metadata", 7, "metadata/source", `"test"`),
 	}
 	for _, event := range events {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
@@ -122,16 +123,19 @@ func TestScalarRegistryTypesAndClearSemantics(t *testing.T) {
 	if snapshot.Task.Priority == nil || *snapshot.Task.Priority != 4 ||
 		snapshot.Task.EstimatePoints == nil || *snapshot.Task.EstimatePoints != 8 ||
 		snapshot.Task.DueAt == nil || *snapshot.Task.DueAt != 12345 ||
+		snapshot.Task.ArchivedAt == nil || *snapshot.Task.ArchivedAt != 12346 ||
 		!snapshot.Task.Pinned || snapshot.Task.Metadata["source"] != "test" {
 		t.Fatalf("typed task = %#v", snapshot.Task)
 	}
 
 	clearPriority := scalarClearEvent(t, "clear-priority", 10, "priority", events[1].ID.Hex())
-	clearMetadata := scalarClearEvent(t, "clear-metadata", 11, "metadata/source", events[5].ID.Hex())
+	clearArchived := scalarClearEvent(t, "clear-archived", 11, "archived_at", events[4].ID.Hex())
+	clearMetadata := scalarClearEvent(t, "clear-metadata", 12, "metadata/source", events[6].ID.Hex())
 	requireStatus(t, m.Apply(clearPriority, allowMutation()), StatusApplied)
+	requireStatus(t, m.Apply(clearArchived, allowMutation()), StatusApplied)
 	requireStatus(t, m.Apply(clearMetadata, allowMutation()), StatusApplied)
 	snapshot, _ = snapshotForReducerTest(m)
-	if snapshot.Task.Priority != nil || snapshot.Task.Metadata != nil {
+	if snapshot.Task.Priority != nil || snapshot.Task.ArchivedAt != nil || snapshot.Task.Metadata != nil {
 		t.Fatalf("clear task = %#v", snapshot.Task)
 	}
 }
