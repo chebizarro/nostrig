@@ -31,6 +31,27 @@ provide additive proof for V3-aware clients. Canonical V2 fields in the ACK,
 parsed kind-30900 event, and V3 projection must be equal after every successful
 mutation.
 
+### Claim operation stream
+
+Claims use the closed kind-1900 operation family `claim/request`, `claim/grant`,
+and `claim/release`. A request carries the proposed worker. A coordinated grant
+is signed by an authority in the operation's exact pinned policy revision and
+carries worker, deterministic lease ID, expiration, request event ID, and the
+pre-request frontier. Release identifies the worker/lease and records either an
+explicit release or expiration before any replacement grant.
+
+`task/claim`, `queue/claim-next`, and the `queue/dequeue` alias all produce this
+same task operation stream. Claim-next additionally publishes a queue projection
+whose lease tuple exactly matches the grant. The operation, checkpoint,
+kind-30900 projection, queue projection, and ACK are one recoverable ordered
+bundle. A confirmed projection sets the V2 assignee/lifecycle only from the
+applied grant.
+
+Eventual mode emits requests but no grant, queue lease, or safe V2 assignee.
+Requests converge by `(created_at,event_id)` and remain explicitly unsafe.
+Unresolved policy emits nothing. See the frozen
+[V3 coordination contract](./designs/v3-coordination-contract.md).
+
 See [the dual-write runtime contract](./designs/dual-write-runtime-contract.md)
 for crash recovery, operator repair, rollout, rollback, and V3-authoritative
 cutover rules.

@@ -13,6 +13,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 type responseCapture struct {
@@ -78,6 +79,50 @@ func buildJournalCommand(t *testing.T, method string, params any, created time.T
 	}
 	command.ID, command.PubKey = testID(id), testPubKey(1)
 	return command
+}
+
+func TestClaimJournalPinsPolicyRevisionAcrossRestart(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+	handler := b3ClaimHandler(fixture)
+	command := buildAcceptanceClaimCommand(t, "task/claim", 140, fixture.secret.Public(), fixture, "journal-pinned-policy")
+	prepared, err := handler.PrepareIntent(context.Background(), command, fixture.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "commands.json")
+	journal := openTestJournal(t, path, 100*365*24*time.Hour)
+	record, created, err := journal.Begin(command, command, false, fixture.now)
+	if err != nil || !created {
+		t.Fatalf("begin claim created=%v err=%v", created, err)
+	}
+	record, err = journal.SaveBundle(record.EventID, prepared.Bundle, fixture.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := record.BundleFingerprint
+	firstOperation, err := protocol.ValidateOperationEvent(&record.MutationBundle.Operations[0].Event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinnedRevision := firstOperation.PolicyEventID
+
+	fixture.resolver.resolved.EventID = fmt.Sprintf("%064x", 141)
+	fixture.resolver.resolved.Policy.Coordination.Mode = protocol.CoordinationEventual
+	fixture.resolver.resolved.Policy.Coordination.Authorities = []string{}
+	reopened := openTestJournal(t, path, 100*365*24*time.Hour)
+	record, created, err = reopened.Begin(command, command, false, fixture.now.Add(time.Second))
+	if err != nil || created || record.Phase != CommandBundlePrepared || record.BundleFingerprint != fingerprint {
+		t.Fatalf("reopened claim record=%#v created=%v err=%v", record, created, err)
+	}
+	for _, preparedOperation := range record.MutationBundle.Operations {
+		operation, err := protocol.ValidateOperationEvent(&preparedOperation.Event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if operation.PolicyEventID != pinnedRevision {
+			t.Fatalf("journal changed pinned revision %s to %s", pinnedRevision, operation.PolicyEventID)
+		}
+	}
 }
 
 func TestCompletedMutationRemainsRecoverableUntilBundleReleaseIsRecorded(t *testing.T) {

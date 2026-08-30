@@ -781,6 +781,16 @@ This phase is a prerequisite for credible parity and must precede broad new prod
 | Manifest rename | M | `manifest` binary + `nostrig` alias, `MANIFEST_*` env with `NOSTRIG_*` fallback + deprecation warning, docs/deploy-unit/skill updates; module path deferred to repo rename | None | Fleet runs unmodified with legacy env/binary names; new names documented and preferred |
 | Coordination authority | XL | Atomic claim grants and queue+claim bundle | Policy, materializer | Three-agent race yields exactly one confirmed claim |
 
+The Phase 0 runtime semantics are now frozen in four composable contracts:
+[V3 materializer](./v3-materializer-contract.md),
+[V3 indexer/storage](./v3-indexer-storage-contract.md),
+[dual-write runtime](./dual-write-runtime-contract.md), and
+[V3 coordination](./v3-coordination-contract.md). The coordination acceptance
+covers direct, queue, and mixed three-worker races; request/grant restart
+boundaries; expired re-grant; current-policy transitions with pinned historical
+replay; and deterministic unsafe eventual mode. General policy roles,
+threshold/elected coordination, and cross-host exclusion remain later work.
+
 ## Phase 1 — Beads parity
 
 ### Workstreams

@@ -116,6 +116,21 @@ func TestQueueClaimCannotReachLegacyQueueMutationWithoutCoordinator(t *testing.T
 	}
 }
 
+func TestConfirmedClaimConflictDataNamesWinner(t *testing.T) {
+	winner := &ConflictError{
+		Resource: "task", Reason: "active_claim", GrantEventID: testID(40).Hex(),
+		Worker: "worker-1", LeaseID: testID(41).Hex(), ExpiresAt: time.Unix(100, 0).UTC().Format(time.RFC3339Nano),
+	}
+	var roundTrip ConflictError
+	if err := json.Unmarshal(winner.responseData(), &roundTrip); err != nil {
+		t.Fatal(err)
+	}
+	if roundTrip.Resource != winner.Resource || roundTrip.Reason != winner.Reason || roundTrip.GrantEventID != winner.GrantEventID ||
+		roundTrip.Worker != winner.Worker || roundTrip.LeaseID != winner.LeaseID || roundTrip.ExpiresAt != winner.ExpiresAt {
+		t.Fatalf("structured claim conflict lost winner evidence: %#v", roundTrip)
+	}
+}
+
 func TestEventAfterUsesEventIDForEqualTimestamp(t *testing.T) {
 	at := gonostr.Timestamp(time.Unix(10, 0).Unix())
 	first := &gonostr.Event{ID: testID(1), CreatedAt: at}

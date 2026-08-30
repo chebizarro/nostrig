@@ -180,6 +180,33 @@ replays accepted operations, and regenerates V2; it never restores V2 alone.
 The complete gate, rollback matrix, canary list, and evidence checklist are in
 [the dual-write runtime contract](./designs/dual-write-runtime-contract.md).
 
+## Coordination policy and authority rotation
+
+Configure policy relays for every served repository and publish a strict,
+owner-signed kind-30910 `RepositoryPolicy` entity. A coordinated repository must
+list the service signer in `coordination.authorities`; startup fails closed when
+a configured coordinated repository names another authority. The local ACL
+remains a deny/worker-identity overlay and cannot grant coordination authority.
+An eventual repository lists no authorities and returns only unsafe candidates.
+A missing, malformed, partially queried, or expired-current policy is unresolved
+and publishes nothing.
+
+Operate one active coordinator for a repository/authority identity. The host
+instance lock prevents overlap only on one filesystem; it is not cross-host
+leader election. Fence the old host before failover. Before adding, changing, or
+removing an authority, inspect `manifest outbox status`, `bundles`, and `journal`.
+Pending claim bundles retain the policy revision recorded at preparation and
+must complete with their original signed event IDs. Only subsequent claims use
+the newer current policy. Do not delete a quorate request/grant or restore V2
+alone during rollback.
+
+After rotation, run a three-worker canary against one disposable task: exactly
+one caller must receive a confirmed grant and both losers must name that same
+grant/lease in structured conflicts. Verify restart recovery with no second
+grant, then release or allow the canary lease to expire. Full invariants and the
+transition/rollback contract are frozen in the
+[V3 coordination contract](./designs/v3-coordination-contract.md).
+
 ## Image promotion and verification
 
 CI builds an OCI image with SBOM and provenance, scans both the archive and the pushed digest for unfixed high/critical vulnerabilities, and only publishes from `master`. Published images use the commit SHA tag and are signed keylessly with GitHub OIDC:

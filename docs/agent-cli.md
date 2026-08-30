@@ -3,7 +3,7 @@
 The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 
 ```text
-manifest task get|list|ready|create|assign|claim|update|block|close|watch
+manifest task get|list|ready|create|assign|claim|release|update|block|close|watch
 manifest queue list|claim-next
 ```
 
@@ -43,6 +43,30 @@ checkpoint, kind-30900 compatibility projection, and all auxiliary stages have
 completed. Old clients may ignore the additive proof fields and continue using
 `event_id`, `revision`, and `task`; those V2 fields are canonically equivalent to
 the acknowledged compatibility event.
+
+## Coordinated claims
+
+`manifest task claim` and `manifest queue claim-next` use the same coordinated
+claim transaction. `queue/dequeue` remains an RPC compatibility alias, but new
+clients emit `queue/claim-next`. A confirmed response includes `confirmed=true`,
+`claim_status="confirmed"`, `worker`, `lease_id`, `lease_expires_at`,
+`request_event_id`, `grant_event_id`, and `grant_frontier` alongside the V3 proof
+fields above. The queue result and task checkpoint derive from the same grant;
+there is no separate queue reservation window.
+
+A losing concurrent caller receives exit code 3 and structured conflict data
+naming the winning worker, lease, grant event, and expiration. Treat that winner
+as authoritative and refetch instead of retrying with a new request identity.
+Retrying the identical request after response loss returns the exact cached ACK.
+At lease expiration, a later claim explicitly releases the expired lease before
+issuing a new one. Use `task release --lease-id ...` for an early release.
+
+Repositories whose signed policy declares `eventual` never return a safe claim.
+Their response has `confirmed=false`,
+`claim_status="unsafe_until_confirmed"`, and candidate request/worker fields,
+but no grant/lease, queue reservation, or confirmed V2 assignee. Missing or
+unverifiable policy is an error, not eventual mode. See the frozen
+[V3 coordination contract](./designs/v3-coordination-contract.md).
 
 Dry runs emit `nostrig.mutation.v1` with `dry_run: true` and the unsigned intent
 event. They do not load signing material, sign, publish, or wait. If publication

@@ -33,6 +33,61 @@ func TestOrderedBundleMirrorNeverGatesStageQuorum(t *testing.T) {
 	}
 }
 
+func TestClaimRequestGrantRelayRecoverySkipsAlreadyAcknowledgedCopies(t *testing.T) {
+	const (
+		relay1 = "wss://relay-1"
+		relay2 = "wss://relay-2"
+		relay3 = "wss://relay-3"
+	)
+	now := time.Unix(595, 0).UTC()
+	path := filepath.Join(t.TempDir(), "outbox.json")
+	bundle := claimRelayBundle()
+	firstTransport := &outboxTestTransport{failures: map[string]error{relay2: errors.New("down")}}
+	first := newTestReliablePublisher(t, path, &now, firstTransport, []string{relay1, relay2, relay3}, nil, 2)
+	report, err := first.EnqueueSignedBundle(context.Background(), bundle)
+	if err != nil || !report.OperationsQuorum {
+		t.Fatalf("claim operation quorum report=%#v err=%v", report, err)
+	}
+	for _, relay := range []string{relay1, relay2, relay3} {
+		if got := firstTransport.callCount(relay); got != 2 {
+			t.Fatalf("initial request/grant calls to %s=%d want=2", relay, got)
+		}
+	}
+	first.Close()
+
+	now = now.Add(2 * time.Second)
+	secondTransport := &outboxTestTransport{failures: map[string]error{}}
+	second := newTestReliablePublisher(t, path, &now, secondTransport, []string{relay1, relay2, relay3}, nil, 2)
+	if _, err := second.DrainOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := secondTransport.callCount(relay1); got != 0 {
+		t.Fatalf("request/grant duplicated on acknowledged relay 1: %d", got)
+	}
+	if got := secondTransport.callCount(relay2); got != 2 {
+		t.Fatalf("missing relay did not receive exact request/grant pair: %d", got)
+	}
+	if got := secondTransport.callCount(relay3); got != 0 {
+		t.Fatalf("request/grant duplicated on acknowledged relay 3: %d", got)
+	}
+	report, err = second.BundleStatus(bundle.BundleID)
+	if err != nil || !report.OperationsQuorum {
+		t.Fatalf("claim receipt lost operation quorum: %#v err=%v", report, err)
+	}
+}
+
+func claimRelayBundle() SignedPublicationBundle {
+	event := func(id int, kind int) gonostr.Event {
+		return gonostr.Event{ID: numberedID(id), Kind: gonostr.Kind(kind), CreatedAt: 595}
+	}
+	return SignedPublicationBundle{BundleID: "claim-bundle", Events: []SignedPublication{
+		{Stage: PublicationStageOperation, Ordinal: 0, Event: event(21_000, 1900)},
+		{Stage: PublicationStageOperation, Ordinal: 1, Event: event(21_001, 1900)},
+		{Stage: PublicationStageCheckpoint, Ordinal: 0, DependsOnStage: PublicationStageOperation, Event: event(21_002, 30911)},
+		{Stage: PublicationStageCompatibility, Ordinal: 0, DependsOnStage: PublicationStageCheckpoint, Event: event(21_003, 30900)},
+	}}
+}
+
 func TestThreeRelayPublisherQuorumAndRecoveryMatrix(t *testing.T) {
 	const (
 		relay1 = "wss://relay-1"
