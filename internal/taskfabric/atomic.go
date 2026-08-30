@@ -9,6 +9,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/coordination"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -74,6 +75,47 @@ type QueueMutationRequest struct {
 	At         time.Time
 }
 
+// ClaimMutationRequest identifies both resources participating in an atomic
+// claim plan. Queue is empty for direct task claims; TaskID is empty for
+// claim-next selection.
+type ClaimMutationRequest struct {
+	Repository        string
+	Queue             string
+	TaskID            string
+	Worker            string
+	RequestedDuration time.Duration
+	CommandEventID    string
+	CallerPubKey      string
+	At                time.Time
+}
+
+// ClaimResources is one exact planning snapshot acquired under repository,
+// optional queue, then task locks in that order.
+type ClaimResources struct {
+	Queue            *QueueRecord
+	Task             *TaskRecord
+	StoredState      *StoredMaterializerState
+	Frontier         []string
+	ActiveGrant      *coordination.ClaimGrant
+	EventualRequests []coordination.EventualClaimRequest
+	PendingBundleID  string
+}
+
+// ClaimMutationResult couples the canonical task bundle and its optional queue
+// compatibility projection. Both are derived from the same locked snapshot.
+type ClaimMutationResult struct {
+	Bundle *MutationBundle
+	Queue  *QueueRecord
+}
+
+type ClaimMutation func(ClaimResources) (ClaimMutationResult, error)
+
+// ClaimPreparingLedger is the B2-only two-resource preparation seam. B3 wires
+// handlers to it; legacy Ledger implementations are intentionally unaffected.
+type ClaimPreparingLedger interface {
+	PrepareClaimMutation(context.Context, ClaimMutationRequest, ClaimMutation) (*MutationBundle, error)
+}
+
 // PreparingLedger extends the legacy read/mutation surface with dry-run signed
 // plans. Production dual-write execution requires this interface; HandleIntent
 // retains the legacy methods only as a journal-disabled compatibility wrapper.
@@ -100,6 +142,10 @@ type ConflictError struct {
 	ActualEventID   string `json:"actual_event_id,omitempty"`
 	Assignee        string `json:"assignee,omitempty"`
 	Status          string `json:"status,omitempty"`
+	GrantEventID    string `json:"grant_event_id,omitempty"`
+	Worker          string `json:"worker,omitempty"`
+	LeaseID         string `json:"lease_id,omitempty"`
+	ExpiresAt       string `json:"expires_at,omitempty"`
 }
 
 func (e *ConflictError) Error() string {
@@ -167,6 +213,26 @@ func cloneTaskRecord(record *TaskRecord) *TaskRecord {
 		out.event = &copied
 	}
 	return &out
+}
+
+func cloneClaimResources(resources ClaimResources) ClaimResources {
+	resources.Queue = cloneQueueRecord(resources.Queue)
+	resources.Task = cloneTaskRecord(resources.Task)
+	if resources.StoredState != nil {
+		stored := *resources.StoredState
+		stored.CheckpointEvent = cloneBundleEvent(stored.CheckpointEvent)
+		stored.CheckpointJSON = append([]byte(nil), stored.CheckpointJSON...)
+		stored.ReplayBasisJSON = append([]byte(nil), stored.ReplayBasisJSON...)
+		resources.StoredState = &stored
+	}
+	resources.Frontier = append([]string(nil), resources.Frontier...)
+	if resources.ActiveGrant != nil {
+		grant := *resources.ActiveGrant
+		grant.Frontier = append([]string(nil), grant.Frontier...)
+		resources.ActiveGrant = &grant
+	}
+	resources.EventualRequests = append([]coordination.EventualClaimRequest(nil), resources.EventualRequests...)
+	return resources
 }
 
 func cloneQueueRecord(record *QueueRecord) *QueueRecord {

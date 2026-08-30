@@ -15,6 +15,7 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -36,6 +37,9 @@ type RelayLedger struct {
 	PolicyReferences        map[string]PolicyReference
 	MigrationAuthorization  materializer.AuthorizationDecision
 	StrictShadowEquivalence bool
+
+	claimTaskLoader  func(context.Context, string) (*TaskRecord, error)
+	claimQueueLoader func(context.Context, string, string) (*QueueRecord, error)
 }
 
 var relayMutationLocks sync.Map
@@ -331,6 +335,215 @@ func (l *RelayLedger) PrepareQueueMutation(ctx context.Context, request QueueMut
 	}
 	bundle.AuxiliaryEvents = []BundleEvent{{Stage: BundleStageQueueProjection, Ordinal: 0, Event: cloneBundleEvent(*event)}}
 	return bundle, nil
+}
+
+// PrepareClaimMutation derives the task claim and optional queue reservation
+// from one locked resource snapshot. Lock order is repository coordination,
+// queue (when present), then selected task; callbacks never acquire locks.
+func (l *RelayLedger) PrepareClaimMutation(ctx context.Context, request ClaimMutationRequest, mutate ClaimMutation) (*MutationBundle, error) {
+	repository := strings.TrimSpace(request.Repository)
+	queue := ""
+	if strings.TrimSpace(request.Queue) != "" {
+		queue = queueName(request.Queue)
+	}
+	taskID := strings.TrimPrefix(strings.TrimSpace(request.TaskID), "task:")
+	if repository == "" || strings.TrimSpace(request.Worker) == "" || strings.TrimSpace(request.CommandEventID) == "" || mutate == nil {
+		return nil, fmt.Errorf("claim repository, worker, command event ID, and mutation are required")
+	}
+	if request.At.IsZero() || request.RequestedDuration <= 0 {
+		return nil, fmt.Errorf("claim timestamp and positive duration are required")
+	}
+	if queue == "" && taskID == "" {
+		return nil, fmt.Errorf("direct claim task ID or claim-next queue is required")
+	}
+	if l.MaterializerState == nil {
+		return nil, fmt.Errorf("materializer state repository is required")
+	}
+	if l.Signer == nil {
+		return nil, fmt.Errorf("signer is required")
+	}
+	author := strings.ToLower(strings.TrimSpace(l.CanonicalAuthor))
+	repositoryLock := relayMutationLock(author + "|coordination|" + repository)
+	repositoryLock.Lock()
+	defer repositoryLock.Unlock()
+
+	var queueLock *sync.Mutex
+	var currentQueue *QueueRecord
+	if queue != "" {
+		queueLock = relayMutationLock(author + "|queue|" + repository + "|" + queue)
+		queueLock.Lock()
+		defer queueLock.Unlock()
+		var err error
+		currentQueue, err = l.loadClaimQueue(ctx, repository, queue)
+		if err != nil {
+			return nil, err
+		}
+		if currentQueue == nil {
+			return nil, &ConflictError{Resource: "queue", Reason: "queue_not_found"}
+		}
+		planningQueue := cloneQueueRecord(currentQueue)
+		planningQueue.Leases = activeQueueLeases(planningQueue, request.At)
+		for _, lease := range planningQueue.Leases {
+			if lease.Worker == request.Worker {
+				taskID = lease.TaskID
+				break
+			}
+		}
+		if taskID == "" {
+			available := availableQueueIDs(planningQueue, request.At)
+			if len(available) == 0 {
+				return nil, &ConflictError{Resource: "queue", Reason: "no_available_task"}
+			}
+			taskID = available[0]
+		}
+		currentQueue = planningQueue
+	}
+
+	taskLock := relayMutationLock(author + "|task|" + taskID)
+	taskLock.Lock()
+	defer taskLock.Unlock()
+	currentTask, err := l.loadClaimTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if currentTask == nil || currentTask.Issue == nil {
+		return nil, &ConflictError{Resource: "task", Reason: "task_not_found"}
+	}
+	taskRepository := strings.TrimSpace(currentTask.Issue.Repository)
+	if taskRepository == "" {
+		taskRepository = strings.TrimSpace(currentTask.Issue.GetMetadata().GetCustom()["nip34.repo_addr"])
+	}
+	if taskRepository != "" && taskRepository != repository {
+		return nil, &ConflictError{Resource: "task", Reason: "repository_mismatch"}
+	}
+	stored, err := l.MaterializerState.Load(ctx, repository, taskID)
+	if err != nil {
+		if errors.Is(err, ErrMaterializerStateNotFound) {
+			return nil, fmt.Errorf("exact local materializer state is required for claim planning")
+		}
+		return nil, err
+	}
+	fold, err := stored.Restore()
+	if err != nil {
+		return nil, err
+	}
+	checkpoint, err := fold.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	var basis materializer.ReplayBasis
+	if err := json.Unmarshal(stored.ReplayBasisJSON, &basis); err != nil {
+		return nil, fmt.Errorf("decode exact claim replay basis: %w", err)
+	}
+	grant, foundGrant, err := coordination.CurrentClaimGrant(basis, checkpoint.Task)
+	if err != nil {
+		return nil, err
+	}
+	requests, err := coordination.EventualRequestsFromReplay(basis, request.RequestedDuration)
+	if err != nil {
+		return nil, err
+	}
+	resources := ClaimResources{
+		Queue: currentQueue, Task: currentTask, StoredState: stored,
+		Frontier: append([]string(nil), checkpoint.Frontier...), EventualRequests: requests,
+		PendingBundleID: stableMutationID("bundle", request.CommandEventID, repository, taskID),
+	}
+	if foundGrant {
+		resources.ActiveGrant = &grant
+	}
+	result, err := mutate(cloneClaimResources(resources))
+	if err != nil {
+		return nil, err
+	}
+	if result.Bundle == nil || result.Bundle.Repository != repository || result.Bundle.TaskID != taskID || result.Bundle.BundleID != resources.PendingBundleID {
+		return nil, fmt.Errorf("claim mutation returned an invalid bundle")
+	}
+	if queue == "" && result.Queue != nil {
+		return nil, fmt.Errorf("direct claim mutation returned queue state")
+	}
+	if queue != "" {
+		if result.Queue != nil {
+			if err := validateClaimQueueCoupling(result.Bundle, result.Queue, taskID); err != nil {
+				return nil, err
+			}
+			reservations := make([]nip34.QueueReservation, 0, len(result.Queue.Leases))
+			for _, lease := range result.Queue.Leases {
+				reservations = append(reservations, nip34.QueueReservation{TaskID: lease.TaskID, Worker: lease.Worker, LeaseID: lease.LeaseID, ExpiresAt: lease.ExpiresAt})
+			}
+			at := nextQueueReplaceableTime(request.At, currentQueue)
+			event := nip34.BuildQueueCollectionEventWithReservations(repository, queue, result.Queue.TaskIDs, reservations, l.CanonicalAuthor, at)
+			if err := l.Signer.SignEvent(ctx, event); err != nil {
+				return nil, fmt.Errorf("sign atomic claim queue projection: %w", err)
+			}
+			result.Bundle.AuxiliaryEvents = append(result.Bundle.AuxiliaryEvents, BundleEvent{
+				Stage: BundleStageQueueProjection, Ordinal: len(result.Bundle.AuxiliaryEvents), Event: cloneBundleEvent(*event),
+			})
+		}
+	}
+	return cloneMutationBundle(result.Bundle), nil
+}
+
+func (l *RelayLedger) loadClaimTask(ctx context.Context, taskID string) (*TaskRecord, error) {
+	if l.claimTaskLoader != nil {
+		return l.claimTaskLoader(ctx, taskID)
+	}
+	return l.getTaskRecord(ctx, taskID)
+}
+
+func (l *RelayLedger) loadClaimQueue(ctx context.Context, repository, queue string) (*QueueRecord, error) {
+	if l.claimQueueLoader != nil {
+		return l.claimQueueLoader(ctx, repository, queue)
+	}
+	return l.GetQueue(ctx, repository, queue)
+}
+
+func validateClaimQueueCoupling(bundle *MutationBundle, queue *QueueRecord, taskID string) error {
+	if bundle == nil || queue == nil {
+		return fmt.Errorf("claim bundle and queue state are required")
+	}
+	var grant *materializer.ClaimGrantPayload
+	var release *materializer.ClaimReleasePayload
+	for index := range bundle.Operations {
+		operation, err := protocol.ValidateOperationEvent(&bundle.Operations[index].Event)
+		if err != nil {
+			return err
+		}
+		switch operation.Op {
+		case protocol.OpClaimGrant:
+			var payload materializer.ClaimGrantPayload
+			if err := json.Unmarshal(operation.Value, &payload); err != nil {
+				return err
+			}
+			grant = &payload
+		case protocol.OpClaimRelease:
+			var payload materializer.ClaimReleasePayload
+			if err := json.Unmarshal(operation.Value, &payload); err != nil {
+				return err
+			}
+			release = &payload
+		}
+	}
+	if grant != nil {
+		matches := 0
+		for _, lease := range queue.Leases {
+			if lease.TaskID == taskID && lease.Worker == grant.Worker && lease.LeaseID == grant.LeaseID && lease.ExpiresAt.Unix() == grant.ExpiresAt {
+				matches++
+			}
+		}
+		if matches != 1 {
+			return fmt.Errorf("claim grant and queue reservation must describe the same single lease")
+		}
+		return nil
+	}
+	if release != nil {
+		for _, lease := range queue.Leases {
+			if lease.TaskID == taskID && lease.LeaseID == release.LeaseID {
+				return fmt.Errorf("released claim lease remains reserved in queue")
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("queue mutation requires a claim grant or release")
 }
 
 func (l *RelayLedger) authorizeNIP34Writeback(ctx context.Context, issue *beadspb.Issue) error {
