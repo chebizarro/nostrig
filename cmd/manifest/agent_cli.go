@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -14,7 +15,11 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
@@ -122,6 +127,40 @@ type taskListEnvelope struct {
 	Tasks  []taskRecordJSON `json:"tasks"`
 }
 
+type taskReadyExplainEnvelope struct {
+	Schema         string                    `json:"schema"`
+	Repository     string                    `json:"repository"`
+	GenerationID   string                    `json:"generation_id"`
+	SnapshotToken  string                    `json:"snapshot_token"`
+	PolicyRevision string                    `json:"policy_revision"`
+	EvaluatedAt    time.Time                 `json:"evaluated_at"`
+	Completeness   indexstore.Completeness   `json:"completeness"`
+	ReadyCount     int                       `json:"ready_count"`
+	ExcludedCount  int                       `json:"excluded_count"`
+	Ready          []taskRecordJSON          `json:"ready"`
+	Excluded       []dependency.ExcludedTask `json:"excluded"`
+	Gaps           []dependency.ReadinessGap `json:"gaps"`
+}
+
+type taskReadyOptions struct {
+	explain          bool
+	indexDB          string
+	dependencyPolicy string
+	at               string
+}
+
+type fixedDependencyPolicy struct{ policy dependency.Policy }
+
+func (p fixedDependencyPolicy) ResolveDependencyPolicy(context.Context, string) (dependency.Policy, error) {
+	return p.policy, nil
+}
+
+type fixedDependencySnapshot struct{ snapshot dependency.GraphSnapshot }
+
+func (s fixedDependencySnapshot) Load(context.Context, string) (dependency.GraphSnapshot, error) {
+	return s.snapshot, nil
+}
+
 type taskWatchEnvelope struct {
 	Schema    string           `json:"schema"`
 	Type      string           `json:"type"`
@@ -226,10 +265,20 @@ func newTaskListCmd() *cobra.Command {
 func newTaskReadyCmd() *cobra.Command {
 	opts := defaultTaskQueryOptions()
 	var filters taskFilterOptions
+	readyOpts := taskReadyOptions{
+		indexDB:          strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")),
+		dependencyPolicy: strings.TrimSpace(envutil.Get("MANIFEST_DEPENDENCY_POLICY")),
+	}
 	cmd := &cobra.Command{
 		Use:   "ready",
-		Short: "List open, unblocked tasks whose dependencies are closed",
+		Short: "List tasks ready under legacy or proven dependency evidence",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(readyOpts.indexDB) != "" {
+				return runIndexedTaskReady(cmd, opts, filters, readyOpts)
+			}
+			if readyOpts.explain {
+				return exitError(exitIncomplete, fmt.Errorf("legacy relay V2 state cannot prove full V3 readiness; configure --index-db and --dependency-policy"))
+			}
 			export, err := listTaskSnapshot(cmd.Context(), opts)
 			if err != nil {
 				return err
@@ -242,6 +291,10 @@ func newTaskReadyCmd() *cobra.Command {
 	addTaskQueryFlags(cmd, &opts)
 	cmd.Flags().StringSliceVar(&filters.labels, "label", nil, "Required label (repeatable)")
 	cmd.Flags().StringVar(&filters.queue, "queue", "", "Only tasks in this queue")
+	cmd.Flags().BoolVar(&readyOpts.explain, "explain", false, "Emit deterministic readiness exclusions and evidence")
+	cmd.Flags().StringVar(&readyOpts.indexDB, "index-db", readyOpts.indexDB, "SQLite index path; defaults to MANIFEST_INDEX_DB")
+	cmd.Flags().StringVar(&readyOpts.dependencyPolicy, "dependency-policy", readyOpts.dependencyPolicy, "Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY")
+	cmd.Flags().StringVar(&readyOpts.at, "at", "", "Evaluation time in RFC3339; defaults to command start time")
 	return cmd
 }
 
@@ -342,7 +395,7 @@ func newTaskWatchCmd() *cobra.Command {
 
 func newTaskCreateCmd() *cobra.Command {
 	var taskID, title, description, status, priority, epic, assignee, repoAddr string
-	var labels, dependencies []string
+	var labels, dependencies, addEdges, removeEdges []string
 	opts := defaultMutationOptions()
 	cmd := &cobra.Command{Use: "create", Short: "Create a task and wait for its correlated authoritative ACK", RunE: func(cmd *cobra.Command, args []string) error {
 		if strings.TrimSpace(taskID) == "" || strings.TrimSpace(title) == "" {
@@ -360,6 +413,16 @@ func newTaskCreateCmd() *cobra.Command {
 		if values := cleanStrings(dependencies); len(values) > 0 {
 			params["depends_on"] = values
 		}
+		if cmd.Flags().Changed("add-edge") {
+			edges, err := edgeCLIParams(addEdges)
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+			params["add_edges"] = edges
+		}
+		if cmd.Flags().Changed("remove-edge") {
+			params["remove_edge_ids"] = cleanStrings(removeEdges)
+		}
 		event, err := buildAgentCommand("task-create", opts, params)
 		if err != nil {
 			return err
@@ -376,6 +439,8 @@ func newTaskCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), "Canonical repository address")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "Label (repeatable)")
 	cmd.Flags().StringSliceVar(&dependencies, "depends-on", nil, "Dependency task ID (repeatable)")
+	cmd.Flags().StringArrayVar(&addEdges, "add-edge", nil, "Add a protocol-native dependency edge JSON object (repeatable)")
+	cmd.Flags().StringSliceVar(&removeEdges, "remove-edge", nil, "Remove a protocol-native dependency edge ID (repeatable)")
 	addMutationFlags(cmd, &opts)
 	return cmd
 }
@@ -452,7 +517,7 @@ type taskUpdateFlags struct {
 	executionAttemptID, attemptStatus, attemptStatusReason, attemptBranch     string
 	agentSessionStatus                                                        string
 	setLabels, addLabels, removeLabels, addDeps, removeDeps                   []string
-	addTypedDeps, removeTypedDeps                                             []string
+	addTypedDeps, removeTypedDeps, addEdges, removeEdges                      []string
 	evidenceIDs, reviewRequirements                                           []string
 	attemptCommits, attemptPullRequests, attemptEvidenceIDs                   []string
 	requestValidation, handoff                                                bool
@@ -737,6 +802,141 @@ func emitTaskList(cmd *cobra.Command, issues []*beadspb.Issue, schema string) er
 	return nil
 }
 
+func runIndexedTaskReady(cmd *cobra.Command, opts taskQueryOptions, filters taskFilterOptions, readyOpts taskReadyOptions) error {
+	evaluatedAt, err := readinessEvaluationTime(readyOpts.at)
+	if err != nil {
+		return exitError(exitUsage, err)
+	}
+	repository := strings.TrimSpace(opts.repoAddr)
+	if repository == "" {
+		return exitError(exitUsage, fmt.Errorf("--repo-addr is required for index-backed readiness"))
+	}
+	policyPath := strings.TrimSpace(readyOpts.dependencyPolicy)
+	if policyPath == "" {
+		return exitError(exitIncomplete, fmt.Errorf("--dependency-policy or MANIFEST_DEPENDENCY_POLICY is required for index-backed readiness"))
+	}
+	if opts.timeout <= 0 {
+		return exitError(exitUsage, fmt.Errorf("--timeout must be positive"))
+	}
+	body, err := os.ReadFile(policyPath)
+	if err != nil {
+		return exitError(exitIncomplete, fmt.Errorf("read dependency policy: %w", err))
+	}
+	policy, err := dependency.DecodePolicy(body)
+	if err != nil {
+		return exitError(exitIncomplete, fmt.Errorf("load dependency policy: %w", err))
+	}
+	if policy.Repository != repository {
+		return exitError(exitIncomplete, fmt.Errorf("dependency policy repository %q does not match %q", policy.Repository, repository))
+	}
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), opts.timeout)
+	defer cancel()
+	store, err := indexsqlite.OpenReadOnly(ctx, strings.TrimSpace(readyOpts.indexDB), indexsqlite.Options{})
+	if err != nil {
+		return exitError(exitIncomplete, fmt.Errorf("open readiness index: %w", err))
+	}
+	defer store.Close()
+	provider := fixedDependencyPolicy{policy: policy}
+	source := dependency.NewIndexStoreSource(store, provider)
+	snapshot, err := source.Load(ctx, repository)
+	if err != nil {
+		return exitError(exitIncomplete, fmt.Errorf("load readiness graph: %w", err))
+	}
+	engine := dependency.Engine{Source: fixedDependencySnapshot{snapshot: snapshot}, Policies: provider}
+	result, err := engine.Evaluate(ctx, dependency.ReadinessRequest{Repository: repository, At: evaluatedAt})
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return exitError(exitIncomplete, fmt.Errorf("evaluate readiness: %w", err))
+	}
+	records, err := indexedReadyRecords(snapshot, result, filters)
+	if err != nil {
+		return exitError(exitIncomplete, err)
+	}
+	if !readyOpts.explain {
+		if agentJSON(cmd) {
+			return writeJSON(cmd.OutOrStdout(), taskListEnvelope{Schema: "nostrig.task-ready.v1", Count: len(records), Tasks: records})
+		}
+		return emitTaskRecordsText(cmd.OutOrStdout(), records)
+	}
+	envelope := taskReadyExplainEnvelope{
+		Schema: "nostrig.task-ready-explain.v1", Repository: result.Repository,
+		GenerationID: result.GenerationID, SnapshotToken: result.SnapshotToken, PolicyRevision: result.PolicyRevision,
+		EvaluatedAt: result.EvaluatedAt, Completeness: result.Completeness,
+		ReadyCount: len(records), ExcludedCount: len(result.Excluded),
+		Ready: records, Excluded: result.Excluded, Gaps: result.Gaps,
+	}
+	if agentJSON(cmd) {
+		return writeJSON(cmd.OutOrStdout(), envelope)
+	}
+	if err := emitTaskRecordsText(cmd.OutOrStdout(), records); err != nil {
+		return err
+	}
+	for _, excluded := range result.Excluded {
+		for _, reason := range excluded.Reasons {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "excluded\t%s\t%s\t%s\t%s\t%s\t%s\n",
+				excluded.TaskID, reason.Code, reason.Relation, reason.EdgeID, reason.Target, reason.Detail); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func readinessEvaluationTime(value string) (time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Now().UTC(), nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid --at RFC3339 timestamp: %w", err)
+	}
+	return parsed.UTC(), nil
+}
+
+func indexedReadyRecords(snapshot dependency.GraphSnapshot, result dependency.ReadinessResult, filters taskFilterOptions) ([]taskRecordJSON, error) {
+	tasks := make(map[string]dependency.GraphTask, len(snapshot.Tasks))
+	for _, task := range snapshot.Tasks {
+		tasks[task.TaskID] = task
+	}
+	records := make([]taskRecordJSON, 0, len(result.Ready))
+	for _, ready := range result.Ready {
+		task, found := tasks[ready.TaskID]
+		if !found {
+			return nil, fmt.Errorf("ready task %s is absent from the graph snapshot", ready.TaskID)
+		}
+		issue, err := materializer.ProjectV3ToV2(task.State)
+		if err != nil {
+			return nil, fmt.Errorf("project ready task %s: %w", ready.TaskID, err)
+		}
+		if len(filterIssues([]*beadspb.Issue{issue}, filters)) == 0 {
+			continue
+		}
+		doc, err := taskmodel.FromProto(issue)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, taskRecordJSON{
+			EventID: "", Revision: task.ProjectionRevision,
+			EvidenceIDs: issueEvidenceIDs(issue), Task: doc,
+		})
+	}
+	sort.Slice(records, func(i, j int) bool { return records[i].Task.ID < records[j].Task.ID })
+	return records, nil
+}
+
+func emitTaskRecordsText(w io.Writer, records []taskRecordJSON) error {
+	for _, record := range records {
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", record.Task.ID, record.Task.Status, record.Revision, record.Task.Title); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func filterIssues(issues []*beadspb.Issue, filters taskFilterOptions) []*beadspb.Issue {
 	statuses, labels := cleanStrings(filters.statuses), cleanStrings(filters.labels)
 	out := make([]*beadspb.Issue, 0, len(issues))
@@ -853,6 +1053,8 @@ func addTaskUpdateFlags(cmd *cobra.Command, f *taskUpdateFlags) {
 	cmd.Flags().StringSliceVar(&f.removeDeps, "remove-dep", nil, "Remove blocks dependency task ID (repeatable)")
 	cmd.Flags().StringSliceVar(&f.addTypedDeps, "add-typed-dep", nil, "Add typed dependency as TYPE:TASK_ID (repeatable)")
 	cmd.Flags().StringSliceVar(&f.removeTypedDeps, "remove-typed-dep", nil, "Remove typed dependency as TYPE:TASK_ID (repeatable)")
+	cmd.Flags().StringArrayVar(&f.addEdges, "add-edge", nil, "Add a protocol-native dependency edge JSON object (repeatable)")
+	cmd.Flags().StringSliceVar(&f.removeEdges, "remove-edge", nil, "Remove a protocol-native dependency edge ID (repeatable)")
 	cmd.Flags().StringVar(&f.checkpoint, "checkpoint", "", "Append a durable checkpoint summary")
 	cmd.Flags().StringVar(&f.checkpointID, "checkpoint-id", "", "Checkpoint ID; server derives one from the command event when omitted")
 	cmd.Flags().StringVar(&f.checkpointStatus, "checkpoint-status", "progress", "Checkpoint status")
@@ -885,12 +1087,19 @@ func updateParams(cmd *cobra.Command, f taskUpdateFlags) (map[string]any, []stri
 	}
 	for flag, key := range map[string]string{
 		"set-label": "set_labels", "add-label": "add_labels", "remove-label": "remove_labels", "add-dep": "add_dependencies", "remove-dep": "remove_dependencies",
-		"attempt-commit": "attempt_commits", "attempt-pr": "attempt_pull_requests", "attempt-evidence-id": "attempt_evidence_ids",
+		"remove-edge": "remove_edge_ids", "attempt-commit": "attempt_commits", "attempt-pr": "attempt_pull_requests", "attempt-evidence-id": "attempt_evidence_ids",
 	} {
 		if cmd.Flags().Changed(flag) {
 			values, _ := cmd.Flags().GetStringSlice(flag)
 			params[key] = cleanStrings(values)
 		}
+	}
+	if cmd.Flags().Changed("add-edge") {
+		edges, err := edgeCLIParams(f.addEdges)
+		if err != nil {
+			return nil, nil, exitError(exitUsage, err)
+		}
+		params["add_edges"] = edges
 	}
 	for flag, key := range map[string]string{"add-typed-dep": "add_typed_dependencies", "remove-typed-dep": "remove_typed_dependencies"} {
 		if !cmd.Flags().Changed(flag) {
@@ -946,6 +1155,83 @@ func typedDependencyCLIParams(values []string) ([]map[string]any, error) {
 			return nil, fmt.Errorf("typed dependency %q must use TYPE:TASK_ID", value)
 		}
 		out = append(out, map[string]any{"type": strings.ToLower(strings.TrimSpace(parts[0])), "task_id": strings.TrimPrefix(strings.TrimSpace(parts[1]), "task:")})
+	}
+	return out, nil
+}
+
+func edgeCLIParams(values []string) ([]map[string]any, error) {
+	out := make([]map[string]any, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(value), &raw); err != nil || raw == nil {
+			return nil, fmt.Errorf("edge %q must be a JSON object", value)
+		}
+		for field := range raw {
+			switch field {
+			case "edge_id", "target", "type", "gate_mode", "metadata":
+			default:
+				return nil, fmt.Errorf("unknown edge field %q", field)
+			}
+		}
+		readString := func(field string, required bool) (string, error) {
+			encoded, present := raw[field]
+			if !present {
+				if required {
+					return "", fmt.Errorf("edge requires %s", field)
+				}
+				return "", nil
+			}
+			var text string
+			if err := json.Unmarshal(encoded, &text); err != nil || text != strings.TrimSpace(text) || (required && text == "") {
+				return "", fmt.Errorf("edge %s must be a canonical string", field)
+			}
+			return text, nil
+		}
+		targetText, err := readString("target", true)
+		if err != nil {
+			return nil, err
+		}
+		target, err := dependency.NormalizeTarget(targetText)
+		if err != nil {
+			return nil, err
+		}
+		relationText, err := readString("type", true)
+		if err != nil {
+			return nil, err
+		}
+		relation, err := dependency.NormalizeRelation(relationText)
+		if err != nil {
+			return nil, err
+		}
+		gateText, err := readString("gate_mode", false)
+		if err != nil {
+			return nil, err
+		}
+		gate, err := dependency.NormalizeGateMode(gateText)
+		if err != nil {
+			return nil, err
+		}
+		edge := map[string]any{"target": target.Canonical, "type": string(relation)}
+		if edgeID, err := readString("edge_id", false); err != nil {
+			return nil, err
+		} else if edgeID != "" {
+			edge["edge_id"] = edgeID
+		}
+		if gate != dependency.GateNone {
+			edge["gate_mode"] = string(gate)
+		}
+		if encoded, present := raw["metadata"]; present {
+			var metadata map[string]any
+			if err := json.Unmarshal(encoded, &metadata); err != nil || metadata == nil {
+				return nil, fmt.Errorf("edge metadata must be a JSON object")
+			}
+			edge["metadata"] = metadata
+		}
+		out = append(out, edge)
 	}
 	return out, nil
 }

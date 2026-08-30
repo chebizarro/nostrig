@@ -18,7 +18,8 @@ The versioned `nostrig.*.v1` envelope identifiers are retained as external compa
 
 - `nostrig.task.v1`: one task, its canonical `event_id`/`revision`, and evidence IDs.
 - `nostrig.task-list.v1`: sorted proven-complete task list and count.
-- `nostrig.task-ready.v1`: sorted open/unassigned tasks with all dependencies closed.
+- `nostrig.task-ready.v1`: the unchanged ready-task list envelope. Without an index it retains the legacy relay/V2 definition; with an index it contains engine-proven ready tasks projected for display.
+- `nostrig.task-ready-explain.v1`: generation, snapshot token, policy revision, evaluation time, completeness, projected ready records, structured exclusions, and coverage gaps. All collections are present as arrays.
 - `nostrig.task-watch.v1`: JSONL snapshot, then `upsert`/`delete` records.
   The task payload is the complete v2 model, including assignee, queue, blockers,
   typed dependencies, PSTF feature/NIP-34 references, review, and quality-gate state.
@@ -43,6 +44,18 @@ checkpoint, kind-30900 compatibility projection, and all auxiliary stages have
 completed. Old clients may ignore the additive proof fields and continue using
 `event_id`, `revision`, and `task`; those V2 fields are canonically equivalent to
 the acknowledged compatibility event.
+
+## Proven readiness
+
+`manifest task ready` retains its relay-backed behavior and four-column text output when no index is configured. That compatibility path emits the existing `nostrig.task-ready.v1` JSON and does not claim to evaluate V3-only relations or gates.
+
+Configure `--index-db`/`MANIFEST_INDEX_DB` and `--dependency-policy`/`MANIFEST_DEPENDENCY_POLICY` to evaluate the active, generation-consistent index snapshot with the strict repository dependency policy. `--at RFC3339` supplies the sole evaluation time; otherwise command start time is captured once. Invalid database, policy, or coverage evidence fails closed and never falls back to relays.
+
+`--explain` requires the index-backed path. JSON uses `nostrig.task-ready-explain.v1`; text prints ready task lines first and then deterministic `excluded` lines for every blocking reason. Explain output includes every evaluated task exactly once as ready or excluded. A legacy-only `--explain` returns exit code 7 because kind-30900 state cannot prove full V3 readiness.
+
+Index-backed display records are produced with `ProjectV3ToV2`. Their `revision` is the index `ProjectionRevision`, not a legacy kind-30900 `base_event_id`; `event_id` is empty unless a checkpoint event identity is actually available. Do not pass this projection revision to legacy mutation commands as `--base-event-id`.
+
+See the frozen [V3 dependency engine contract](./designs/v3-dependency-engine-contract.md).
 
 ## Coordinated claims
 
@@ -92,9 +105,9 @@ review-required close must come from the designated reviewer (or an
 administrative role), include acceptance evidence, and pass the trusted quality
 gates.
 
-Typed dependency mutations use repeatable `--add-typed-dep TYPE:TASK_ID` and
-`--remove-typed-dep TYPE:TASK_ID`. Legacy `--add-dep`/`--remove-dep` mutate only
-`blocks` relations.
+Legacy typed dependency mutations use repeatable `--add-typed-dep TYPE:TASK_ID` and `--remove-typed-dep TYPE:TASK_ID` for the four V2 relations. `--add-dep`/`--remove-dep` mutate only `blocks` relations.
+
+Protocol-native V3 edges use repeatable `--add-edge '<JSON-object>'` and `--remove-edge EDGE_ID` on `task create` and `task update`. The object accepts `edge_id` (optional), `target`, `type`, `gate_mode`, and object-valued `metadata`. It supports the closed expanded relation vocabulary and local, `external:<project>:<capability>`, or addressable-coordinate targets. These flags populate additive `add_edges` and `remove_edge_ids` ContextVM parameters while dry-run output remains `nostrig.mutation.v1`.
 
 ## Exit codes
 
@@ -124,7 +137,7 @@ MANIFEST_SIGNER_CLIENT_SECRET_KEY
 Local development may use `NOSTR_PRIVATE_KEY` outside production. Production
 continues to require NIP-46. Repository, relay, author, and recipient defaults are
 read from `MANIFEST_REPO_ADDR`, `NOSTR_RELAY(S)`,
-`MANIFEST_CANONICAL_AUTHORS`, and `MANIFEST_RECIPIENT`. Matching `NOSTRIG_*`
+`MANIFEST_CANONICAL_AUTHORS`, and `MANIFEST_RECIPIENT`. Proven readiness additionally uses `MANIFEST_INDEX_DB` and `MANIFEST_DEPENDENCY_POLICY`. Matching `NOSTRIG_*`
 names remain deprecated fallbacks and produce a one-time stderr warning.
 
 Harbormaster/PSTF consumers use these list/watch schemas together with the

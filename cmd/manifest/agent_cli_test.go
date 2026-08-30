@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,6 +16,10 @@ import (
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -275,6 +280,278 @@ func TestCommandErrorExitCodesAreStable(t *testing.T) {
 	if got := commandErrorExitCode(assertError("task x not found")); got != exitNotFound {
 		t.Fatalf("not-found exit=%d", got)
 	}
+}
+
+func TestTaskReadyExplainRequiresProvenIndexEvidence(t *testing.T) {
+	t.Setenv("MANIFEST_INDEX_DB", "")
+	t.Setenv("MANIFEST_DEPENDENCY_POLICY", "")
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"task", "ready", "--json", "--explain"})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	err := cmd.Execute()
+	if err == nil || commandErrorExitCode(err) != exitIncomplete || !strings.Contains(err.Error(), "legacy relay V2 state cannot prove full V3 readiness") {
+		t.Fatalf("err=%v exit=%d", err, commandErrorExitCode(err))
+	}
+	if out.Len() != 0 {
+		t.Fatalf("legacy explain emitted output: %s", out.String())
+	}
+}
+
+func TestTaskExpandedEdgeFlagsUseProtocolNativeContextVMParams(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{
+		"task", "update", "--json", "--task-id", "task-1", "--base-event-id", fmt.Sprintf("%064x", 1),
+		"--add-edge", `{"target":"external:forge:build","type":"until","gate_mode":"timer","metadata":{"not_before":100}}`,
+		"--remove-edge", "edge-old", "--recipient", fmt.Sprintf("%064x", 2), "--dry-run",
+	})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var envelope mutationEnvelope
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Params map[string]any `json:"params"`
+	}
+	if envelope.Event == nil || json.Unmarshal([]byte(envelope.Event.Content), &request) != nil {
+		t.Fatalf("missing request event: %#v", envelope)
+	}
+	adds, ok := request.Params["add_edges"].([]any)
+	if !ok || len(adds) != 1 {
+		t.Fatalf("add_edges=%#v", request.Params["add_edges"])
+	}
+	edge, ok := adds[0].(map[string]any)
+	if !ok || edge["target"] != "external:forge:build" || edge["type"] != "until" || edge["gate_mode"] != "timer" {
+		t.Fatalf("edge=%#v", adds[0])
+	}
+	metadata, ok := edge["metadata"].(map[string]any)
+	if !ok || metadata["not_before"] != float64(100) {
+		t.Fatalf("metadata=%#v", edge["metadata"])
+	}
+	removes, ok := request.Params["remove_edge_ids"].([]any)
+	if !ok || len(removes) != 1 || removes[0] != "edge-old" {
+		t.Fatalf("remove_edge_ids=%#v", request.Params["remove_edge_ids"])
+	}
+}
+
+func TestTaskCreateExpandedEdgeFlagUsesSameAddEdgesShape(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{
+		"task", "create", "--json", "--task-id", "task-new", "--title", "new",
+		"--repo-addr", cliDependencyRepository,
+		"--add-edge", `{"edge_id":"edge-1","target":"task-existing","type":"tracks","metadata":{}}`,
+		"--recipient", fmt.Sprintf("%064x", 2), "--dry-run",
+	})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var envelope mutationEnvelope
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Params map[string]any `json:"params"`
+	}
+	if envelope.Event == nil || json.Unmarshal([]byte(envelope.Event.Content), &request) != nil {
+		t.Fatal("missing create request")
+	}
+	adds, ok := request.Params["add_edges"].([]any)
+	if !ok || len(adds) != 1 || adds[0].(map[string]any)["edge_id"] != "edge-1" {
+		t.Fatalf("create add_edges=%#v", request.Params["add_edges"])
+	}
+}
+
+func TestIndexBackedTaskReadyExplainIsDeterministicAndProofBound(t *testing.T) {
+	policyPath := writeCLIDependencyPolicy(t)
+	at := "2026-08-30T12:00:00Z"
+	var expected string
+	for _, reverse := range []bool{false, true} {
+		database := filepath.Join(t.TempDir(), "index.db")
+		seedCLIReadinessIndex(t, database, reverse, false)
+		output := runCLIReadyExplain(t, database, policyPath, at)
+		var envelope taskReadyExplainEnvelope
+		if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+			t.Fatalf("decode explain: %v\n%s", err, output)
+		}
+		if envelope.Schema != "nostrig.task-ready-explain.v1" || envelope.Repository != cliDependencyRepository ||
+			envelope.GenerationID != "generation-1" || envelope.SnapshotToken == "" || envelope.PolicyRevision == "" ||
+			envelope.EvaluatedAt.Format(time.RFC3339) != at || envelope.Completeness != indexstore.CompletenessComplete {
+			t.Fatalf("proof envelope=%#v", envelope)
+		}
+		if envelope.ReadyCount != 1 || len(envelope.Ready) != 1 || envelope.Ready[0].Task.ID != "ready" || envelope.Ready[0].Revision == "" || envelope.Ready[0].EventID != "" {
+			t.Fatalf("ready records=%#v", envelope.Ready)
+		}
+		if envelope.ExcludedCount != 2 || len(envelope.Excluded) != 2 {
+			t.Fatalf("excluded=%#v", envelope.Excluded)
+		}
+		for _, excluded := range envelope.Excluded {
+			if len(excluded.Reasons) == 0 {
+				t.Fatalf("excluded task lacks reason: %#v", excluded)
+			}
+		}
+		if expected == "" {
+			expected = output
+		} else if output != expected {
+			t.Fatalf("insertion permutation changed explain bytes\n%s\n%s", expected, output)
+		}
+	}
+}
+
+func TestIndexBackedTaskReadyPreservesV1EnvelopeWithoutExplain(t *testing.T) {
+	policyPath := writeCLIDependencyPolicy(t)
+	database := filepath.Join(t.TempDir(), "index.db")
+	seedCLIReadinessIndex(t, database, false, false)
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"task", "ready", "--json", "--repo-addr", cliDependencyRepository, "--index-db", database, "--dependency-policy", policyPath, "--at", "2026-08-30T12:00:00Z"})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var envelope taskListEnvelope
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Schema != "nostrig.task-ready.v1" || envelope.Count != 1 || len(envelope.Tasks) != 1 || envelope.Tasks[0].Revision == "" || envelope.Tasks[0].EventID != "" {
+		t.Fatalf("V1 envelope changed: %#v", envelope)
+	}
+}
+
+func TestTaskReadyExplainEmptyCollectionsAreArrays(t *testing.T) {
+	policyPath := writeCLIDependencyPolicy(t)
+	database := filepath.Join(t.TempDir(), "index.db")
+	seedCLIReadinessIndex(t, database, false, true)
+	output := runCLIReadyExplain(t, database, policyPath, "2026-08-30T12:00:00Z")
+	for _, field := range []string{`"ready":[]`, `"excluded":[]`, `"gaps":[]`} {
+		if !strings.Contains(output, field) {
+			t.Fatalf("empty collection %s is unstable: %s", field, output)
+		}
+	}
+}
+
+const cliDependencyRepository = "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+
+func writeCLIDependencyPolicy(t testing.TB) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "dependency-policy.json")
+	body := `{
+	"schema":"manifest.dependency-policy.v1",
+	"repository":"` + cliDependencyRepository + `",
+	"relations":[{"relation":"blocks","acyclic":true,"affects_readiness":true,"missing_target_behavior":"blocking","allowed_gate_modes":["none"]}],
+	"ready_status_categories":["backlog","started","triage","unstarted"],
+	"canceled_target_satisfies":false,
+	"require_review_gate":false,
+	"require_quality_gate":false,
+	"require_claim_resolver":false
+}`
+	if _, err := dependency.DecodePolicy([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func runCLIReadyExplain(t testing.TB, database, policyPath, at string) string {
+	t.Helper()
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"task", "ready", "--json", "--explain", "--repo-addr", cliDependencyRepository, "--index-db", database, "--dependency-policy", policyPath, "--at", at})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+func seedCLIReadinessIndex(t testing.TB, path string, reverse, empty bool) {
+	t.Helper()
+	store, err := indexsqlite.Open(context.Background(), path, indexsqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	records := []indexstore.TaskRecord{}
+	if !empty {
+		records = []indexstore.TaskRecord{
+			cliTaskRecord(t, "ready", "Ready task", protocol.StatusUnstarted, "", nil),
+			cliTaskRecord(t, "blocked", "Blocked task", protocol.StatusUnstarted, "", []protocol.TaskDependency{{EdgeID: "edge-block", Source: "blocked", Target: "target", Type: "blocks"}}),
+			cliTaskRecord(t, "target", "Open target", protocol.StatusStarted, "worker", nil),
+		}
+		if reverse {
+			for left, right := 0, len(records)-1; left < right; left, right = left+1, right-1 {
+				records[left], records[right] = records[right], records[left]
+			}
+		}
+	}
+	ctx := context.Background()
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+		if err := tx.CreateGeneration(ctx, indexstore.GenerationRecord{
+			Repository: cliDependencyRepository, GenerationID: "generation-1", Status: indexstore.GenerationStaging,
+			Mode: indexstore.RebuildFullHistory, InputSetDigest: indexstore.DigestBytes([]byte("input")), StartedAt: time.Unix(100, 0).UTC(),
+		}); err != nil {
+			return err
+		}
+		for _, record := range records {
+			if _, err := tx.ReplaceTaskProjection(ctx, record, 0); err != nil {
+				return err
+			}
+		}
+		key := indexstore.CursorKey{Repository: cliDependencyRepository, Relay: "wss://relay.example", Stream: indexstore.RelayStreamOperations, FilterDigest: indexstore.DigestBytes([]byte("filter"))}
+		if err := tx.PutCoverage(ctx, indexstore.Coverage{
+			Key: key, NetworkState: indexstore.CompletenessComplete, SemanticState: indexstore.CompletenessComplete,
+			ScanGeneration: "scan-1", Cursor: indexstore.RelayCursor{Key: key}, ObservedAt: time.Unix(100, 0).UTC(),
+		}); err != nil {
+			return err
+		}
+		return tx.ActivateGeneration(ctx, cliDependencyRepository, "generation-1", "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func cliTaskRecord(t testing.TB, taskID, title string, category protocol.StatusCategory, assignee string, edges []protocol.TaskDependency) indexstore.TaskRecord {
+	t.Helper()
+	frontier := []string{}
+	checkpoint := protocol.TaskCheckpointV3{
+		Schema: protocol.SchemaTaskCheckpointV3, Repository: cliDependencyRepository,
+		Policy: "policy", PolicyEventID: "policy-event", ProtocolVersion: "v3", MaterializerVersion: "m1",
+		Frontier: frontier, FrontierDigest: protocol.FrontierDigest(frontier), CompatibilityRevision: "compatibility",
+		Task: protocol.TaskStateV3{
+			ID: taskID, Title: title, Status: "custom-status", StatusCategory: category,
+			Assignee: assignee, Repository: cliDependencyRepository, Dependencies: edges,
+		},
+	}
+	checkpointJSON, err := json.Marshal(checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := indexstore.TaskKey{Repository: cliDependencyRepository, TaskID: taskID}
+	dependencies := make([]indexstore.DependencyRecord, 0, len(edges))
+	for _, edge := range edges {
+		edgeJSON, err := json.Marshal(edge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dependencies = append(dependencies, indexstore.DependencyRecord{Source: key, EdgeID: edge.EdgeID, TargetTaskID: edge.Target, Type: edge.Type, CanonicalJSON: edgeJSON})
+	}
+	record, err := indexstore.CanonicalTaskRecord(indexstore.TaskRecord{
+		Key: key, ProjectionGeneration: "generation-1", CheckpointJSON: checkpointJSON,
+		ReplayBasisJSON: json.RawMessage(`{"version":"v1"}`), Frontier: frontier, Dependencies: dependencies,
+		MaterializerCompleteness: indexstore.CompletenessComplete, ProtocolVersion: "v3", MaterializerVersion: "m1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
 }
 
 type assertError string

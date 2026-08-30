@@ -57,6 +57,8 @@ must use `task close`, include acceptance evidence for review-required tasks,
 and is accepted only from the designated reviewer (or an administrative role)
 after the trusted PSTF quality hooks pass.
 
-Typed dependency mutations use `--add-typed-dep TYPE:TASK_ID` and
-`--remove-typed-dep TYPE:TASK_ID`. The compatibility `--add-dep` and
-`--remove-dep` flags affect only the `blocks` relation.
+Compatibility dependency mutations use `--add-typed-dep TYPE:TASK_ID` and `--remove-typed-dep TYPE:TASK_ID`; `--add-dep` and `--remove-dep` affect only `blocks`. Expanded relations, gates, stable edge IDs, and external capability targets use `--add-edge '<JSON-object>'` and `--remove-edge EDGE_ID`.
+
+The task-fabric dual-write prepare path validates the complete protocol-native delta against the active index snapshot and strict dependency policy. A policy-forbidden cycle, incomplete graph, stale snapshot/frontier, or unresolved policy is a structured conflict before journal persistence, outbox allocation, signing, or relay publication. Gastown must refetch and retry stale conflicts; it must not bypass this boundary with V2 edits.
+
+Readiness uses `manifest task ready --index-db ... --dependency-policy ...`; add `--explain` for deterministic exclusion reasons. Human and timer gates are built in. CI, forge, cross-project, claim, and external-target evidence enter only through configured resolver interfaces and never default to success when missing or failing.

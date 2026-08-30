@@ -31,6 +31,14 @@ provide additive proof for V3-aware clients. Canonical V2 fields in the ACK,
 parsed kind-30900 event, and V3 projection must be equal after every successful
 mutation.
 
+### Dependency graph and V2 omission
+
+V3 checkpoints retain stable dependency edge IDs and the closed relations `blocks`, `blocked-by`, `tracks`, `related`, `parent-child`, `discovered-from`, `until`, `caused-by`, `validates`, and `supersedes`. Targets are local task IDs, explicit `external:<project>:<capability>` values, or valid addressable coordinates. Gate mode and canonical object metadata remain protocol-native edge state.
+
+The V2 projection remains intentionally lossy. Only `blocks`, `blocked-by`, `parent-child`, and `discovered-from` with local targets are representable. Expanded relations and every external target are omitted, including an external `blocks` edge. Consequently adding or removing only V3-exclusive edges does not change the kind-30900 material document or `V2CompatibilityRevision`; old clients continue parsing the same fields and counts.
+
+Authoritative expanded-edge mutation uses stable IDs through `add_edges`/`remove_edge_ids` and is validated against the generation-consistent graph before any journal bundle or publication is created. See the frozen [V3 dependency engine contract](./designs/v3-dependency-engine-contract.md).
+
 ### Claim operation stream
 
 Claims use the closed kind-1900 operation family `claim/request`, `claim/grant`,

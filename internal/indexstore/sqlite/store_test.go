@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/indexstore/storetest"
@@ -20,6 +23,42 @@ func TestStoreConformance(t *testing.T) {
 		}
 		return store
 	})
+}
+
+func TestOpenReadOnlyRequiresExistingDatabaseAndRejectsWrites(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "index.db")
+	writer, err := Open(ctx, path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenReadOnly(ctx, path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = reader.Write(ctx, func(tx indexstore.WriteTx) error {
+		return tx.CreateGeneration(ctx, indexstore.GenerationRecord{
+			Repository: "repo", GenerationID: "generation", Status: indexstore.GenerationStaging,
+			Mode: indexstore.RebuildFullHistory, InputSetDigest: indexstore.DigestBytes([]byte("input")), StartedAt: time.Unix(1, 0).UTC(),
+		})
+	})
+	if err == nil {
+		t.Fatal("read-only store accepted a write")
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing.db")
+	if store, err := OpenReadOnly(ctx, missing, Options{}); err == nil {
+		store.Close()
+		t.Fatal("read-only open created a missing database")
+	}
+	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing database was created: %v", err)
+	}
 }
 
 func TestIntegrityCheck(t *testing.T) {

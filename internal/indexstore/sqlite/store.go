@@ -134,6 +134,53 @@ func (s *Store) verifyForeignKeys(ctx context.Context) error {
 	return nil
 }
 
+// OpenReadOnly opens an existing migrated index without applying migrations or
+// changing journal settings. All connections are placed in SQLite query-only
+// mode so CLI inspection cannot mutate index state.
+func OpenReadOnly(ctx context.Context, path string, options Options) (*Store, error) {
+	if strings.TrimSpace(path) == "" || path == ":memory:" {
+		return nil, fmt.Errorf("existing sqlite path is required for read-only access")
+	}
+	if options.BusyTimeout <= 0 {
+		options.BusyTimeout = 5 * time.Second
+	}
+	if options.MaxOpenConnections <= 0 {
+		options.MaxOpenConnections = 8
+	}
+	var base string
+	if strings.HasPrefix(path, "file:") {
+		base = path
+	} else {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			absolute = path
+		}
+		base = (&url.URL{Scheme: "file", Path: filepath.ToSlash(absolute)}).String()
+	}
+	separator := "?"
+	if strings.Contains(base, "?") {
+		separator = "&"
+	}
+	dsn := fmt.Sprintf("%s%smode=ro&_pragma=foreign_keys%%281%%29&_pragma=query_only%%281%%29&_pragma=busy_timeout%%28%d%%29",
+		base, separator, options.BusyTimeout.Milliseconds())
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(options.MaxOpenConnections)
+	db.SetMaxIdleConns(options.MaxOpenConnections)
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open read-only sqlite database: %w", err)
+	}
+	store := &Store{db: db}
+	if err := store.verifyForeignKeys(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return store, nil
+}
+
 // Close closes all SQLite connections.
 func (s *Store) Close() error {
 	if s == nil || s.db == nil {
