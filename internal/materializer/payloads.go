@@ -36,11 +36,13 @@ type LifecycleTransitionPayload struct {
 	Reason          string                  `json:"reason,omitempty"`
 }
 
+// ClaimRequestPayload records a worker's non-authoritative claim request.
 type ClaimRequestPayload struct {
 	Worker  string `json:"worker"`
 	LeaseID string `json:"lease_id,omitempty"`
 }
 
+// ClaimGrantPayload records an authority-approved, causally linked claim lease.
 type ClaimGrantPayload struct {
 	Worker         string   `json:"worker"`
 	LeaseID        string   `json:"lease_id"`
@@ -49,24 +51,29 @@ type ClaimGrantPayload struct {
 	Frontier       []string `json:"frontier"`
 }
 
+// ClaimReleasePayload releases the causally current claim lease.
 type ClaimReleasePayload struct {
 	Worker  string `json:"worker"`
 	LeaseID string `json:"lease_id"`
 	Reason  string `json:"reason,omitempty"`
 }
 
+// ReviewRequestPayload opens or replaces the task's review requirements.
 type ReviewRequestPayload struct {
 	Reviewer     string   `json:"reviewer,omitempty"`
 	Requirements []string `json:"requirements"`
 }
 
+// ReviewDecisionPayload records an authority-approved review decision.
 type ReviewDecisionPayload struct {
 	Reviewer string `json:"reviewer"`
 	Reason   string `json:"reason,omitempty"`
 }
 
+// EvidenceAttachPayload attaches one immutable task artifact.
 type EvidenceAttachPayload protocol.TaskArtifact
 
+// ExecutionPayload creates or updates a stable execution-attempt record.
 type ExecutionPayload struct {
 	ID           string                  `json:"id"`
 	Agent        string                  `json:"agent,omitempty"`
@@ -80,19 +87,23 @@ type ExecutionPayload struct {
 	StatusReason string                  `json:"status_reason,omitempty"`
 }
 
+// DeleteSoftPayload marks a task deleted with an optional recovery deadline.
 type DeleteSoftPayload struct {
 	Reason       string `json:"reason,omitempty"`
 	RecoverUntil *int64 `json:"recover_until,omitempty"`
 }
 
+// DeleteRestorePayload restores a causally deleted task.
 type DeleteRestorePayload struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// PurgeMarkerPayload appends an authority-approved purge audit marker.
 type PurgeMarkerPayload struct {
 	Reason string `json:"reason"`
 }
 
+// GateRespondPayload records an authority-approved quality-gate result.
 type GateRespondPayload struct {
 	State    string                  `json:"state"`
 	Source   string                  `json:"source"`

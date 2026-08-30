@@ -76,6 +76,30 @@ func TestV3ProjectionCoversRepresentableFieldsAndBuildsV2Event(t *testing.T) {
 	}
 }
 
+func TestProjectV3ToV2AcceptedByBuildTaskStateEvent(t *testing.T) {
+	priority := int32(2)
+	state := protocol.TaskStateV3{
+		ID: "task-e2e", Title: "compatibility event", Status: "started",
+		StatusCategory: protocol.StatusStarted, Priority: &priority,
+		Labels: []string{"manifest", "compatibility"}, Repository: testCoordinate(t).Repository,
+		Metadata: map[string]string{"source": "materializer"},
+	}
+	issue, err := ProjectV3ToV2(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err := nostr.BuildTaskStateEvent(issue, pubKeyFor("v2-e2e-author").Hex(), time.Unix(1_700_000_001, 0))
+	if err != nil {
+		t.Fatalf("BuildTaskStateEvent rejected ProjectV3ToV2 output: %v", err)
+	}
+	if event.Kind != nostr.KindCanonicalState {
+		t.Fatalf("event kind = %d, want %d", event.Kind, nostr.KindCanonicalState)
+	}
+	if _, err := nostr.ParseTaskStateEvent(event); err != nil {
+		t.Fatalf("generated kind-30900 event did not parse as cascadia.task-state.v2: %v", err)
+	}
+}
+
 func TestV2ProjectionStatusCategoriesAndPriorities(t *testing.T) {
 	for _, test := range []struct {
 		category protocol.StatusCategory

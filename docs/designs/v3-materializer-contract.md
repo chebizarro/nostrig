@@ -1,0 +1,121 @@
+# V3 materializer contract
+
+Status: frozen Phase 0 pure-materializer contract (`nostrig-4zz`).
+
+## Scope
+
+`internal/materializer` is a deterministic, per-task, in-memory causal fold. It
+owns operation validation after signature verification, pending-parent
+quarantine, causal ancestry/frontier maintenance, typed reducers, conflicts,
+canonical TaskCheckpointV3 bodies, exact replay bases, and the pure V3-to-V2
+compatibility projection.
+
+It does not own relay I/O, persistence, subscriptions, policy lookup,
+coordination, signing, publication, or kind-30900/30911 delivery.
+
+## Public API
+
+- `NewTask(TaskCoordinate, Config) (*TaskMaterializer, error)` creates an empty
+  fold for one repository/task coordinate.
+- `(*TaskMaterializer).Apply(*nostr.Event, AuthorizationDecision) ApplyResult`
+  validates and folds one already signature-verified kind-1900 event.
+- `Snapshot() (protocol.TaskCheckpointV3, error)` returns a canonical,
+  protocol-validated checkpoint body; it does not sign an event.
+- `Conflicts() []Conflict`, `AppendEntries(StreamKind) []AppendEntry`,
+  `Pending() []PendingOperation`, `Frontier() []string`, and `StateInfo()` expose
+  deterministic state views.
+- `ExportReplayBasis() (ReplayBasis, error)` exports the versioned exact-replay
+  companion for trusted local persistence.
+- `RestoreTask(Config, checkpointEvent, replayBasis, AuthorizationDecision)`
+  performs exact restore when the basis is present and bounded restore otherwise.
+- `ProjectV3ToV2(protocol.TaskStateV3)` and `V2CompatibilityRevision` provide the
+  pure legacy compatibility seam.
+
+Every returned slice, map, event context, and `json.RawMessage` is defensively
+copied. A `TaskMaterializer` is not goroutine-safe; its owner serializes calls.
+
+## Upstream trust requirements
+
+Before `Apply`, callers verify the NIP-01 event ID and signature and resolve an
+immutable authorization result. Before `RestoreTask`, callers perform the same
+verification for the checkpoint. The materializer consumes, but does not
+resolve, `AuthorizationDecision`.
+
+Every operation requires `mutation`. Additional capabilities are enforced for:
+
+- `claim/grant`: `coordination`
+- protected lifecycle transitions: `protected-transition`
+- review approve/reject: `review`
+- gate responses: `gate`
+- purge markers: `coordination` and `purge`
+
+Unresolved or malformed authorization fails closed.
+
+## Causal and merge rules
+
+Operations form a DAG over explicit parents and operation-specific causal
+references. Missing references quarantine the whole operation without partial
+mutation. Ready descendants release in ascending `(created_at,event_id)` order.
+A rejected parent deterministically rejects its descendants as `parent_rejected`.
+The frontier is the sorted set of maximal applied event IDs.
+
+Scalar registers retain incomparable maximal candidates. A causal descendant
+supersedes its ancestors. Concurrent candidates choose the greatest
+`(created_at,event_id)` tuple, and every unequal losing maximal value remains in
+`Conflicts()` and checkpoint `FieldConflict` output.
+
+Sets are observed-remove sets keyed by field, stable element ID, and add-event
+dot. Removal masks only named, causally observed dots. Dependencies are keyed by
+stable `edge_id`; causal removal masks known versions of that edge. Append
+streams use a deterministic causal linear extension with the same tuple as the
+concurrent ready-order tie-breaker.
+
+The reducer vocabulary is closed. Scalar and set field names come from the
+explicit registry. Dedicated operation families decode the exported typed
+payload structures with unknown JSON members rejected.
+
+## Canonical output
+
+Snapshot output is independent of delivery order and Go map iteration.
+Frontiers, collections, dependency edges, conflict records, and projection
+collections are canonicalized. JSON values are normalized before storage.
+`CompatibilityRevision` is the material revision of the semantic V2 projection,
+not an event ID.
+
+A valid snapshot passes `protocol.ValidateTaskCheckpointEvent` using the exact
+kind-30911 tag/content contract. The package never signs or publishes it.
+
+## Restore modes
+
+An exact restore requires a matching `ReplayBasisVersion`, basis digest,
+coordinate, frontier/digest, compatibility revision, and checkpoint body. It
+reconstructs applied operation ancestry and all scalar, OR-set, dependency,
+append, pending, rejected, and conflict provenance. Exact restore followed by
+later operations must equal full-history replay byte-for-byte.
+
+Without a basis, checkpoint state remains readable and the checkpoint frontier
+becomes seed anchors. `StateInfo` reports `bounded_incomplete`. Every later
+operation must cover the entire seed frontier. Operations needing compacted
+OR-set or dependency provenance reject with retryable
+`missing_seed_provenance`; the materializer never pretends state-only bootstrap
+is an exact CRDT continuation.
+
+## Integration hooks
+
+- `nostrig-jot` owns per-task serialization and persistence of checkpoints,
+  replay bases, pending inputs, and rejected audit state.
+- `nostrig-yol` signs/publishes checkpoint and V2 compatibility events and
+  journals partial dual-write outcomes.
+- `nostrig-3pq` resolves repository policy and coordination authority into
+  immutable `AuthorizationDecision` values.
+
+These workstreams consume this API; none may change reducer ordering or merge
+semantics outside the materializer.
+
+## Acceptance
+
+The fixed exhaustive corpus, seeded randomized DAG suite, partition-order tests,
+duplicate/loss tests, fuzz seeds, and exact-bootstrap tests assert byte-equal
+checkpoint and rich-conflict JSON. Projection tests assert that
+`ProjectV3ToV2` output is accepted by the existing kind-30900
+`nostr.BuildTaskStateEvent` path.
