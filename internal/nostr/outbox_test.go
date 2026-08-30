@@ -288,6 +288,28 @@ func testSignedBundle() SignedPublicationBundle {
 	}}
 }
 
+func advanceBundleToCompletion(t *testing.T, publisher *ReliablePublisher, bundleID string) *BundleReport {
+	t.Helper()
+	for attempt := 0; attempt < 8; attempt++ {
+		report, err := publisher.BundleStatus(bundleID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.RequiredStagesQuorum {
+			return report
+		}
+		report, err = publisher.AdvanceBundle(context.Background(), bundleID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.RequiredStagesQuorum {
+			return report
+		}
+	}
+	t.Fatalf("bundle %s did not complete", bundleID)
+	return nil
+}
+
 func TestOrderedBundleRestartResumesAtFirstMissingQuorum(t *testing.T) {
 	now := time.Unix(700, 0).UTC()
 	path := filepath.Join(t.TempDir(), "outbox.json")
@@ -310,13 +332,7 @@ func TestOrderedBundleRestartResumesAtFirstMissingQuorum(t *testing.T) {
 	now = now.Add(2 * time.Second)
 	secondTransport := &orderedBundleTransport{failures: map[string]error{}}
 	second := newTestReliablePublisher(t, path, &now, secondTransport, []string{"wss://ledger"}, nil, 1)
-	report, err = second.AdvanceBundle(context.Background(), bundle.BundleID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !report.RequiredStagesQuorum {
-		t.Fatalf("bundle did not complete after restart: %#v", report)
-	}
+	report = advanceBundleToCompletion(t, second, bundle.BundleID)
 	if got, want := secondTransport.eventCalls(), []string{blockedID, numberedID(702).Hex(), numberedID(703).Hex(), numberedID(704).Hex()}; !slices.Equal(got, want) {
 		t.Fatalf("restart order=%v want %v", got, want)
 	}
@@ -346,6 +362,11 @@ func TestOrderedBundleRestartAtEveryPublicationBoundary(t *testing.T) {
 			if _, err := first.EnqueueSignedBundle(context.Background(), testSignedBundle()); err != nil {
 				t.Fatal(err)
 			}
+			for len(firstTransport.eventCalls()) <= blockedAt {
+				if _, err := first.AdvanceBundle(context.Background(), "bundle-1"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if got, want := firstTransport.eventCalls(), orderedIDs[:blockedAt+1]; !slices.Equal(got, want) {
 				t.Fatalf("before restart=%v want %v", got, want)
 			}
@@ -353,9 +374,9 @@ func TestOrderedBundleRestartAtEveryPublicationBoundary(t *testing.T) {
 			now = now.Add(2 * time.Second)
 			secondTransport := &orderedBundleTransport{failures: map[string]error{}}
 			second := newTestReliablePublisher(t, path, &now, secondTransport, []string{"wss://ledger"}, nil, 1)
-			report, err := second.AdvanceBundle(context.Background(), "bundle-1")
-			if err != nil || !report.RequiredStagesQuorum {
-				t.Fatalf("restart status=%#v err=%v", report, err)
+			report := advanceBundleToCompletion(t, second, "bundle-1")
+			if !report.RequiredStagesQuorum {
+				t.Fatalf("restart status=%#v", report)
 			}
 			if got, want := secondTransport.eventCalls(), orderedIDs[blockedAt:]; !slices.Equal(got, want) {
 				t.Fatalf("after restart=%v want %v", got, want)
@@ -393,12 +414,57 @@ func TestOrderedBundleDeadLetterRetryPreservesStageOrder(t *testing.T) {
 		t.Fatalf("retry: count=%d err=%v", count, err)
 	}
 	now = now.Add(2 * time.Second)
-	report, err := publisher.AdvanceBundle(context.Background(), "bundle-1")
-	if err != nil || !report.RequiredStagesQuorum {
-		t.Fatalf("recovery: status=%#v err=%v", report, err)
+	report := advanceBundleToCompletion(t, publisher, "bundle-1")
+	if !report.RequiredStagesQuorum {
+		t.Fatalf("recovery: status=%#v", report)
 	}
 	if got, want := transport.eventCalls(), []string{blockedID, blockedID, numberedID(701).Hex(), numberedID(702).Hex(), numberedID(703).Hex(), numberedID(704).Hex()}; !slices.Equal(got, want) {
 		t.Fatalf("retry order=%v want %v", got, want)
+	}
+}
+
+func TestOrderedBundleDrainCannotUnlockMaterializerGatedStages(t *testing.T) {
+	now := time.Unix(790, 0).UTC()
+	transport := &orderedBundleTransport{}
+	publisher := newTestReliablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"), &now, transport, []string{"wss://ledger"}, nil, 1)
+	report, err := publisher.EnqueueSignedBundle(context.Background(), testSignedBundle())
+	if err != nil || !report.OperationsQuorum {
+		t.Fatalf("enqueue report=%#v err=%v", report, err)
+	}
+	for range 3 {
+		if _, err := publisher.DrainOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err = publisher.BundleStatus("bundle-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.EnabledStage != PublicationStageOperation || report.CheckpointQuorum || report.CompatibilityQuorum || report.AuxiliaryQuorum {
+		t.Fatalf("background drain crossed explicit phase gate: %#v", report)
+	}
+	if got, want := transport.eventCalls(), []string{numberedID(700).Hex(), numberedID(701).Hex()}; !slices.Equal(got, want) {
+		t.Fatalf("background calls=%v want=%v", got, want)
+	}
+}
+
+func TestOrderedAuxiliaryOnlyBundleIsDurableAndReleasable(t *testing.T) {
+	now := time.Unix(795, 0).UTC()
+	transport := &orderedBundleTransport{}
+	publisher := newTestReliablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"), &now, transport, []string{"wss://ledger"}, nil, 1)
+	event := gonostr.Event{ID: numberedID(799), Kind: 30001, CreatedAt: 795, Content: "queue"}
+	report, err := publisher.EnqueueSignedBundle(context.Background(), SignedPublicationBundle{BundleID: "queue-bundle", Events: []SignedPublication{{Stage: PublicationStageAuxiliary, Event: event}}})
+	if err != nil || !report.RequiredStagesQuorum || !report.AuxiliaryQuorum {
+		t.Fatalf("auxiliary-only report=%#v err=%v", report, err)
+	}
+	if !report.OperationsQuorum || !report.CheckpointQuorum || !report.CompatibilityQuorum {
+		t.Fatalf("absent stages gated auxiliary-only bundle: %#v", report)
+	}
+	if err := publisher.ReleaseBundle("queue-bundle"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publisher.BundleStatus("queue-bundle"); err == nil {
+		t.Fatal("released auxiliary-only receipt remained")
 	}
 }
 

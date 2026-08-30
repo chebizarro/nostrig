@@ -18,10 +18,10 @@ func TestOrderedBundleMirrorNeverGatesStageQuorum(t *testing.T) {
 	}}
 	publisher := newTestReliablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"), &now, transport,
 		[]string{"wss://relay-1", "wss://relay-2", "wss://relay-3"}, []string{"wss://mirror"}, 2)
-	report, err := publisher.EnqueueSignedBundle(context.Background(), testSignedBundle())
-	if err != nil {
+	if _, err := publisher.EnqueueSignedBundle(context.Background(), testSignedBundle()); err != nil {
 		t.Fatal(err)
 	}
+	report := advanceBundleToCompletion(t, publisher, "bundle-1")
 	if !report.RequiredStagesQuorum {
 		t.Fatalf("mirror blocked bundle quorum: %#v", report)
 	}

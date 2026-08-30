@@ -25,6 +25,7 @@ const (
 type commandProcessor struct {
 	journal        *CommandJournal
 	handler        *Handler
+	executor       *MutationExecutor
 	signer         nip34.Signer
 	contextSigner  casnostr.Signer
 	relays         []string
@@ -159,12 +160,33 @@ func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord)
 			}
 			p.hook(CommandComplete)
 		}
+		if p.executor != nil && record.MutationBundle != nil && !record.MutationBundle.Unchanged {
+			if err := p.executor.Publisher.ReleaseBundle(record.MutationBundle.BundleID); err != nil {
+				return fmt.Errorf("release completed publication bundle: %w", err)
+			}
+		}
 		return nil
 	}
 
-	response, err := p.handler.HandleIntent(ctx, &record.Command, p.timeNow())
+	var response *gonostr.Event
+	var err error
+	if p.executor != nil && p.journal != nil && mutationMethod(&record.Command) {
+		var advanced *CommandRecord
+		advanced, response, err = p.executor.Run(ctx, record)
+		if advanced != nil {
+			record = advanced
+		}
+		if err != nil && record.Phase == CommandReceived {
+			response, err = p.handler.responseForDispatchError(&record.Command, err, p.timeNow())
+		}
+	} else {
+		response, err = p.handler.HandleIntent(ctx, &record.Command, p.timeNow())
+	}
 	if err != nil {
 		p.report("handle_intent", err, &record.Command)
+		if record.Phase != CommandReceived {
+			return err
+		}
 		return nil
 	}
 	if p.responseHook != nil {
@@ -194,8 +216,25 @@ func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord)
 			return fmt.Errorf("complete durable command: %w", err)
 		}
 		p.hook(CommandComplete)
+		if p.executor != nil && record.MutationBundle != nil && !record.MutationBundle.Unchanged {
+			if err := p.executor.Publisher.ReleaseBundle(record.MutationBundle.BundleID); err != nil {
+				return fmt.Errorf("release completed publication bundle: %w", err)
+			}
+		}
 	}
 	return nil
+}
+
+func mutationMethod(command *gonostr.Event) bool {
+	if command == nil {
+		return false
+	}
+	var request cascontextvm.Request
+	if json.Unmarshal([]byte(command.Content), &request) != nil {
+		return false
+	}
+	descriptor, ok := methodDescriptor(request.Method)
+	return ok && descriptor.Mutation != MutationNone
 }
 
 func (p *commandProcessor) prepareResponse(ctx context.Context, wrapped bool, command, response *gonostr.Event) (*gonostr.Event, error) {

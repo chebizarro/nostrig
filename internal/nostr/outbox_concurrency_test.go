@@ -58,8 +58,9 @@ func TestConcurrentOrderedBundleEnqueueAndDrain(t *testing.T) {
 		t.Fatalf("retained bundles=%d want=%d err=%v", len(bundles), bundleCount, err)
 	}
 	for _, bundle := range bundles {
-		if !bundleReport(bundle).RequiredStagesQuorum {
-			t.Fatalf("bundle did not reach quorum: %#v", bundle)
+		report := advanceBundleToCompletion(t, publisher, bundle.BundleID)
+		if !report.RequiredStagesQuorum {
+			t.Fatalf("bundle did not reach quorum: %#v", report)
 		}
 	}
 	if entries, err := publisher.store.List(); err != nil || len(entries) != 0 {

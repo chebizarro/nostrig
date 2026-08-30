@@ -67,6 +67,7 @@ type MutationReceipt struct {
 	AuxiliaryEventIDs     []string        `json:"auxiliary_event_ids,omitempty"`
 	SnapshotDigest        string          `json:"snapshot_digest,omitempty"`
 	CompatibilityRevision string          `json:"compatibility_revision,omitempty"`
+	Frontier              []string        `json:"frontier,omitempty"`
 	ResultJSON            json.RawMessage `json:"result_json,omitempty"`
 }
 
@@ -114,28 +115,35 @@ func (c CommandCursor) Before(event *gonostr.Event) bool {
 	return event.ID.Hex() > c.EventID
 }
 
+type MutationWorkflowError struct {
+	Code      string    `json:"code"`
+	Message   string    `json:"message"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type CommandRecord struct {
-	EventID           string           `json:"event_id"`
-	SourceEventID     string           `json:"source_event_id"`
-	CommandEventIDs   []string         `json:"command_event_ids,omitempty"`
-	SourceEventIDs    []string         `json:"source_event_ids,omitempty"`
-	RequestKey        string           `json:"request_key,omitempty"`
-	RequestID         json.RawMessage  `json:"request_id,omitempty"`
-	Fingerprint       string           `json:"fingerprint"`
-	Wrapped           bool             `json:"wrapped,omitempty"`
-	Source            gonostr.Event    `json:"source"`
-	Command           gonostr.Event    `json:"command"`
-	Response          *gonostr.Event   `json:"response,omitempty"`
-	ResponseJSON      string           `json:"response_json,omitempty"`
-	MutationBundle    *MutationBundle  `json:"mutation_bundle,omitempty"`
-	BundleFingerprint string           `json:"bundle_fingerprint,omitempty"`
-	BundleProgress    BundleProgress   `json:"bundle_progress,omitempty"`
-	MutationReceipt   *MutationReceipt `json:"mutation_receipt,omitempty"`
-	PreparedAt        time.Time        `json:"prepared_at,omitempty"`
-	Phase             CommandPhase     `json:"phase"`
-	ReceivedAt        time.Time        `json:"received_at"`
-	UpdatedAt         time.Time        `json:"updated_at"`
-	CompletedAt       time.Time        `json:"completed_at,omitempty"`
+	EventID           string                 `json:"event_id"`
+	SourceEventID     string                 `json:"source_event_id"`
+	CommandEventIDs   []string               `json:"command_event_ids,omitempty"`
+	SourceEventIDs    []string               `json:"source_event_ids,omitempty"`
+	RequestKey        string                 `json:"request_key,omitempty"`
+	RequestID         json.RawMessage        `json:"request_id,omitempty"`
+	Fingerprint       string                 `json:"fingerprint"`
+	Wrapped           bool                   `json:"wrapped,omitempty"`
+	Source            gonostr.Event          `json:"source"`
+	Command           gonostr.Event          `json:"command"`
+	Response          *gonostr.Event         `json:"response,omitempty"`
+	ResponseJSON      string                 `json:"response_json,omitempty"`
+	MutationBundle    *MutationBundle        `json:"mutation_bundle,omitempty"`
+	BundleFingerprint string                 `json:"bundle_fingerprint,omitempty"`
+	BundleProgress    BundleProgress         `json:"bundle_progress,omitempty"`
+	MutationReceipt   *MutationReceipt       `json:"mutation_receipt,omitempty"`
+	WorkflowError     *MutationWorkflowError `json:"workflow_error,omitempty"`
+	PreparedAt        time.Time              `json:"prepared_at,omitempty"`
+	Phase             CommandPhase           `json:"phase"`
+	ReceivedAt        time.Time              `json:"received_at"`
+	UpdatedAt         time.Time              `json:"updated_at"`
+	CompletedAt       time.Time              `json:"completed_at,omitempty"`
 }
 
 type commandJournalDisk struct {
@@ -398,6 +406,35 @@ func (j *CommandJournal) SaveMutationReceipt(eventID string, receipt *MutationRe
 		return cloneCommandRecord(record), nil
 	}
 	record.MutationReceipt = incoming
+	record.UpdatedAt = now.UTC()
+	if err := j.file.Store(disk); err != nil {
+		return nil, err
+	}
+	return cloneCommandRecord(record), nil
+}
+
+// SaveWorkflowError records a stable recovery stop without advancing phase.
+func (j *CommandJournal) SaveWorkflowError(eventID string, expectedPhase CommandPhase, workflowErr MutationWorkflowError, now time.Time) (*CommandRecord, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	unlock, err := j.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := j.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	record := findCommandRecord(&disk, eventID)
+	if record == nil {
+		return nil, fmt.Errorf("command %s not found", eventID)
+	}
+	if record.Phase != expectedPhase {
+		return nil, &CommandPhaseConflictError{EventID: eventID, Expected: expectedPhase, Actual: record.Phase}
+	}
+	workflowErr.CreatedAt = now.UTC()
+	record.WorkflowError = &workflowErr
 	record.UpdatedAt = now.UTC()
 	if err := j.file.Store(disk); err != nil {
 		return nil, err
@@ -712,6 +749,7 @@ func cloneMutationReceipt(receipt *MutationReceipt) *MutationReceipt {
 	out := *receipt
 	out.OperationEventIDs = append([]string(nil), receipt.OperationEventIDs...)
 	out.AuxiliaryEventIDs = append([]string(nil), receipt.AuxiliaryEventIDs...)
+	out.Frontier = append([]string(nil), receipt.Frontier...)
 	out.ResultJSON = append(json.RawMessage(nil), receipt.ResultJSON...)
 	return &out
 }
@@ -747,6 +785,10 @@ func cloneCommandRecord(record *CommandRecord) *CommandRecord {
 	out.MutationBundle = cloneMutationBundle(record.MutationBundle)
 	out.BundleProgress = cloneBundleProgress(record.BundleProgress)
 	out.MutationReceipt = cloneMutationReceipt(record.MutationReceipt)
+	if record.WorkflowError != nil {
+		workflowError := *record.WorkflowError
+		out.WorkflowError = &workflowError
+	}
 	return &out
 }
 

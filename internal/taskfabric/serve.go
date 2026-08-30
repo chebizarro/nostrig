@@ -25,6 +25,7 @@ type Handler struct {
 	ACL         map[string]CallerPolicy
 	ClosePolicy ClosePolicy
 	Audit       AuthzAuditSink
+	DualWrite   *DualWriteConfig
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -67,6 +68,24 @@ func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.
 		}
 	}
 	return newContextVMResponseEvent(ev, req, resp, now)
+}
+
+func (h *Handler) responseForDispatchError(ev *gonostr.Event, dispatchErr error, now time.Time) (*gonostr.Event, error) {
+	if ev == nil {
+		return nil, fmt.Errorf("intent is required")
+	}
+	var request cascontextvm.Request
+	if err := json.Unmarshal([]byte(ev.Content), &request); err != nil {
+		return nil, err
+	}
+	var response cascontextvm.Response
+	var conflict *ConflictError
+	if errors.As(dispatchErr, &conflict) {
+		response = cascontextvm.Response{JSONRPC: cascontextvm.JSONRPCVersion, ID: request.IDOrNull(), Error: &cascontextvm.Error{Code: conflictErrorCode, Message: conflict.Error(), Data: conflict.responseData()}}
+	} else {
+		response = cascontextvm.NewErrorResponse(request.ID, cascontextvm.InternalErrorCode, dispatchErr.Error())
+	}
+	return newContextVMResponseEvent(ev, request, response, now)
 }
 
 func newContextVMResponseEvent(ev *gonostr.Event, req cascontextvm.Request, resp cascontextvm.Response, now time.Time) (*gonostr.Event, error) {

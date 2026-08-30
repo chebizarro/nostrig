@@ -62,6 +62,7 @@ type MutationBundle struct {
 	ExpectedFrontier       []string                  `json:"expected_frontier"`
 	ExpectedSnapshotDigest string                    `json:"expected_snapshot_digest"`
 	CompatibilityRevision  string                    `json:"compatibility_revision"`
+	LegacyResult           json.RawMessage           `json:"legacy_result,omitempty"`
 }
 
 // TaskMutationPlanRequest supplies all deterministic inputs required to sign and

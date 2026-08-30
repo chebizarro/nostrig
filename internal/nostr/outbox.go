@@ -73,15 +73,17 @@ type BundleSlotReceipt struct {
 
 // OutboxBundle is the durable receipt and immutable slot manifest for a bundle.
 type OutboxBundle struct {
-	BundleID  string              `json:"bundle_id"`
-	Slots     []BundleSlotReceipt `json:"slots"`
-	CreatedAt time.Time           `json:"created_at"`
-	UpdatedAt time.Time           `json:"updated_at"`
+	BundleID     string              `json:"bundle_id"`
+	EnabledStage PublicationStage    `json:"enabled_stage"`
+	Slots        []BundleSlotReceipt `json:"slots"`
+	CreatedAt    time.Time           `json:"created_at"`
+	UpdatedAt    time.Time           `json:"updated_at"`
 }
 
 // BundleReport summarizes the retained quorum state for one bundle.
 type BundleReport struct {
 	BundleID             string              `json:"bundle_id"`
+	EnabledStage         PublicationStage    `json:"enabled_stage"`
 	Slots                []BundleSlotReceipt `json:"slots"`
 	OperationsQuorum     bool                `json:"operations_quorum"`
 	CheckpointQuorum     bool                `json:"checkpoint_quorum"`
@@ -184,6 +186,19 @@ func (s *OutboxStore) loadLocked() (outboxDisk, error) {
 	}
 	if disk.Bundles == nil {
 		disk.Bundles = []*OutboxBundle{}
+	}
+	for _, bundle := range disk.Bundles {
+		if bundle.EnabledStage == "" {
+			for _, slot := range bundle.Slots {
+				if !slot.QuorumReached {
+					bundle.EnabledStage = slot.Stage
+					break
+				}
+			}
+			if bundle.EnabledStage == "" && len(bundle.Slots) > 0 {
+				bundle.EnabledStage = bundle.Slots[len(bundle.Slots)-1].Stage
+			}
+		}
 	}
 	return disk, nil
 }
@@ -462,6 +477,42 @@ func (s *OutboxStore) enqueueBundle(bundle *OutboxBundle, entries []*OutboxEntry
 		return nil, err
 	}
 	return cloneBundles([]*OutboxBundle{bundle})[0], nil
+}
+
+func (s *OutboxStore) enableNextStage(bundleID string) (*OutboxBundle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := s.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := s.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	for _, bundle := range disk.Bundles {
+		if bundle.BundleID != bundleID {
+			continue
+		}
+		for _, slot := range bundle.Slots {
+			if slot.Stage == bundle.EnabledStage && !slot.QuorumReached {
+				return cloneBundles([]*OutboxBundle{bundle})[0], nil
+			}
+		}
+		for _, slot := range bundle.Slots {
+			if !slot.QuorumReached {
+				bundle.EnabledStage = slot.Stage
+				bundle.UpdatedAt = time.Now().UTC()
+				if err := s.file.Store(disk); err != nil {
+					return nil, err
+				}
+				return cloneBundles([]*OutboxBundle{bundle})[0], nil
+			}
+		}
+		return cloneBundles([]*OutboxBundle{bundle})[0], nil
+	}
+	return nil, fmt.Errorf("outbox bundle %s not found", bundleID)
 }
 
 func (s *OutboxStore) bundle(bundleID string) (*OutboxBundle, error) {
@@ -927,7 +978,11 @@ func (p *ReliablePublisher) AdvanceBundle(ctx context.Context, bundleID string) 
 	}
 	p.deliveryMu.Lock()
 	defer p.deliveryMu.Unlock()
-	return p.advanceBundleLocked(ctx, strings.TrimSpace(bundleID))
+	bundleID = strings.TrimSpace(bundleID)
+	if _, err := p.store.enableNextStage(bundleID); err != nil {
+		return nil, err
+	}
+	return p.advanceBundleLocked(ctx, bundleID)
 }
 
 func (p *ReliablePublisher) BundleStatus(bundleID string) (*BundleReport, error) {
@@ -957,6 +1012,9 @@ func (p *ReliablePublisher) prepareBundle(input SignedPublicationBundle, now tim
 		return nil, nil, err
 	}
 	bundle := &OutboxBundle{BundleID: input.BundleID, CreatedAt: now, UpdatedAt: now}
+	if len(events) > 0 {
+		bundle.EnabledStage = events[0].Stage
+	}
 	entries := make([]*OutboxEntry, 0, len(events))
 	for _, publication := range events {
 		event := publication.Event
@@ -1024,7 +1082,9 @@ func validateAndSortPublications(events []SignedPublication) error {
 		case PublicationStageCompatibility:
 			wantDependency = PublicationStageCheckpoint
 		case PublicationStageAuxiliary:
-			wantDependency = PublicationStageCompatibility
+			if counts[PublicationStageOperation] > 0 || counts[PublicationStageCheckpoint] > 0 || counts[PublicationStageCompatibility] > 0 {
+				wantDependency = PublicationStageCompatibility
+			}
 		}
 		if publication.DependsOnStage != wantDependency {
 			return fmt.Errorf("publication stage %s must depend on %s", publication.Stage, wantDependency)
@@ -1038,8 +1098,12 @@ func validateAndSortPublications(events []SignedPublication) error {
 		}
 		seenIDs[id.Hex()] = struct{}{}
 	}
-	if counts[PublicationStageOperation] == 0 || counts[PublicationStageCheckpoint] != 1 || counts[PublicationStageCompatibility] != 1 {
-		return fmt.Errorf("publication bundle requires operations and exactly one checkpoint and compatibility event")
+	if counts[PublicationStageOperation] > 0 {
+		if counts[PublicationStageCheckpoint] != 1 || counts[PublicationStageCompatibility] != 1 {
+			return fmt.Errorf("task publication bundle requires exactly one checkpoint and compatibility event")
+		}
+	} else if counts[PublicationStageCheckpoint] != 0 || counts[PublicationStageCompatibility] != 0 || counts[PublicationStageAuxiliary] == 0 {
+		return fmt.Errorf("publication bundle must be a task sequence or auxiliary-only sequence")
 	}
 	return nil
 }
@@ -1055,7 +1119,7 @@ func (p *ReliablePublisher) advanceBundleLocked(ctx context.Context, bundleID st
 		}
 		var next *BundleSlotReceipt
 		for i := range bundle.Slots {
-			if !bundle.Slots[i].QuorumReached {
+			if bundle.Slots[i].Stage == bundle.EnabledStage && !bundle.Slots[i].QuorumReached {
 				next = &bundle.Slots[i]
 				break
 			}
@@ -1106,13 +1170,11 @@ func slotIndex(bundle *OutboxBundle, stage PublicationStage, ordinal int) int {
 }
 
 func bundleReport(bundle *OutboxBundle) BundleReport {
-	report := BundleReport{BundleID: bundle.BundleID, Slots: append([]BundleSlotReceipt(nil), bundle.Slots...), AuxiliaryQuorum: true}
-	hasOperation := false
+	report := BundleReport{BundleID: bundle.BundleID, EnabledStage: bundle.EnabledStage, Slots: append([]BundleSlotReceipt(nil), bundle.Slots...), AuxiliaryQuorum: true}
 	report.OperationsQuorum, report.CheckpointQuorum, report.CompatibilityQuorum = true, true, true
 	for _, slot := range bundle.Slots {
 		switch slot.Stage {
 		case PublicationStageOperation:
-			hasOperation = true
 			report.OperationsQuorum = report.OperationsQuorum && slot.QuorumReached
 		case PublicationStageCheckpoint:
 			report.CheckpointQuorum = report.CheckpointQuorum && slot.QuorumReached
@@ -1122,8 +1184,10 @@ func bundleReport(bundle *OutboxBundle) BundleReport {
 			report.AuxiliaryQuorum = report.AuxiliaryQuorum && slot.QuorumReached
 		}
 	}
-	report.OperationsQuorum = hasOperation && report.OperationsQuorum
-	report.RequiredStagesQuorum = report.OperationsQuorum && report.CheckpointQuorum && report.CompatibilityQuorum && report.AuxiliaryQuorum
+	report.RequiredStagesQuorum = true
+	for _, slot := range bundle.Slots {
+		report.RequiredStagesQuorum = report.RequiredStagesQuorum && slot.QuorumReached
+	}
 	return report
 }
 
@@ -1189,6 +1253,8 @@ func (p *ReliablePublisher) DrainOnce(ctx context.Context) ([]PublicationReport,
 		return reports, err
 	}
 	for _, bundle := range bundles {
+		// Background recovery retries only the journal-enabled stage. Advancing
+		// to a later stage is an explicit workflow action via AdvanceBundle.
 		if _, err := p.advanceBundleLocked(ctx, bundle.BundleID); err != nil {
 			return reports, err
 		}

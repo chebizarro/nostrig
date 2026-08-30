@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +20,7 @@ import (
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	"github.com/chebizarro/nostrig/internal/converter"
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/spf13/cobra"
@@ -806,6 +809,13 @@ func newServeCmd() *cobra.Command {
 	var instanceLockPath string
 	var commandJournalPath string
 	var commandRetention time.Duration
+	var dualWrite bool
+	var materializerStatePath string
+	var v3ProtocolVersion string
+	var v3MaterializerVersion string
+	var v3PolicyReferences []string
+	var v3MigrationCapabilities []string
+	var strictV2Shadow bool
 	outboxPath := defaultOutboxPath()
 	cmd := &cobra.Command{Use: "serve", Short: "Serve incoming ContextVM task and queue intents", RunE: func(cmd *cobra.Command, args []string) error {
 		instanceLock, err := acquireInstanceLock(instanceLockPath)
@@ -854,11 +864,28 @@ func newServeCmd() *cobra.Command {
 		if journalPath == "" {
 			journalPath = defaultCommandJournalPath(outboxPath)
 		}
+		statePath := strings.TrimSpace(materializerStatePath)
+		if statePath == "" && dualWrite {
+			statePath = filepath.Join(filepath.Dir(outboxPath), "materializer-state.json")
+		}
+		policies, err := parseV3PolicyReferences(append(v3PolicyReferences, splitPolicyReferenceEnv(envutil.Get("MANIFEST_V3_POLICY_REFERENCES"))...))
+		if err != nil {
+			return err
+		}
+		capabilities, err := parseV3MigrationCapabilities(append(v3MigrationCapabilities, splitEnvList(envutil.Get("MANIFEST_V3_MIGRATION_CAPABILITIES"))...))
+		if err != nil {
+			return err
+		}
 		return taskfabric.Serve(cmd.Context(), taskfabric.ServeOptions{
 			Relays: relaysWithEnv(relays), RepoAddrs: repoAddrsWithEnv(repoAddrs), Signer: signer, PubKey: pubkey,
 			SyncNIP34Status: syncNIP34Status, QualityProject: resolvedQualityProject, QualityAuthors: trustedQualityAuthors, ObservabilityAddr: observabilityAddr,
 			OutboxCriticalThreshold: outboxCriticalThreshold, Authorization: authz, Publication: publication,
 			CommandJournalPath: journalPath, CommandRetention: commandRetention,
+			DualWrite: taskfabric.DualWriteConfig{
+				Enabled: dualWrite, MaterializerStatePath: statePath, ProtocolVersion: v3ProtocolVersion, MaterializerVersion: v3MaterializerVersion,
+				PolicyReferences: policies, MigrationAuthorization: materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: capabilities},
+				StrictShadowEquivalence: strictV2Shadow,
+			},
 		})
 	}}
 	cmd.Flags().StringSliceVar(&relays, "relay", nil, "Relay websocket URL(s) to subscribe/publish to (repeatable); falls back to NOSTR_RELAY/NOSTR_RELAYS")
@@ -884,8 +911,85 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().IntVar(&circuitFailureLimit, "relay-circuit-failures", 3, "Consecutive failures before opening a relay circuit")
 	cmd.Flags().DurationVar(&circuitCooldown, "relay-circuit-cooldown", 30*time.Second, "Relay circuit-breaker cooldown")
 	cmd.Flags().DurationVar(&outboxDrainInterval, "outbox-drain-interval", time.Second, "How often to drain due outbox deliveries")
+	cmd.Flags().BoolVar(&dualWrite, "dual-write", envBool("MANIFEST_DUAL_WRITE", false), "Publish task mutations through the durable V3 dual-write workflow")
+	cmd.Flags().StringVar(&materializerStatePath, "materializer-state-path", strings.TrimSpace(envutil.Get("MANIFEST_MATERIALIZER_STATE_PATH")), "Exact V3 materializer state; defaults beside the outbox")
+	cmd.Flags().StringVar(&v3ProtocolVersion, "v3-protocol-version", envDefault("MANIFEST_V3_PROTOCOL_VERSION", "3"), "V3 protocol version persisted in checkpoints")
+	cmd.Flags().StringVar(&v3MaterializerVersion, "v3-materializer-version", envDefault("MANIFEST_V3_MATERIALIZER_VERSION", "nostrig-v3-v1"), "V3 materializer implementation version")
+	cmd.Flags().StringArrayVar(&v3PolicyReferences, "v3-policy-reference", nil, "Repository policy as repo=coordinate,event-id (repeatable; env entries separated by semicolons)")
+	cmd.Flags().StringSliceVar(&v3MigrationCapabilities, "v3-migration-capability", nil, "Migration authority capability (repeatable; defaults to the full fixed capability set)")
+	cmd.Flags().BoolVar(&strictV2Shadow, "strict-v2-shadow", envBool("MANIFEST_STRICT_V2_SHADOW", true), "Require canonical legacy-vs-projected V2 equivalence before publication")
 	addSigningFlags(cmd, &signing)
 	return cmd
+}
+
+func envDefault(name, fallback string) string {
+	if value := strings.TrimSpace(envutil.Get(name)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func envBool(name string, fallback bool) bool {
+	value := strings.TrimSpace(envutil.Get(name))
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+func splitPolicyReferenceEnv(value string) []string {
+	return strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == '\n' })
+}
+
+func parseV3PolicyReferences(values []string) (map[string]taskfabric.PolicyReference, error) {
+	out := make(map[string]taskfabric.PolicyReference, len(values))
+	for _, raw := range values {
+		repository, reference, ok := strings.Cut(strings.TrimSpace(raw), "=")
+		if !ok || strings.TrimSpace(repository) == "" {
+			return nil, fmt.Errorf("invalid V3 policy reference %q; want repo=coordinate,event-id", raw)
+		}
+		coordinate, eventID, ok := strings.Cut(reference, ",")
+		if !ok || strings.TrimSpace(coordinate) == "" || strings.TrimSpace(eventID) == "" {
+			return nil, fmt.Errorf("invalid V3 policy reference %q; want repo=coordinate,event-id", raw)
+		}
+		repository = strings.TrimSpace(repository)
+		if _, exists := out[repository]; exists {
+			return nil, fmt.Errorf("duplicate V3 policy reference for repository %s", repository)
+		}
+		out[repository] = taskfabric.PolicyReference{Coordinate: strings.TrimSpace(coordinate), EventID: strings.TrimSpace(eventID)}
+	}
+	return out, nil
+}
+
+func parseV3MigrationCapabilities(values []string) ([]materializer.AuthorityCapability, error) {
+	if len(cleanStrings(values)) == 0 {
+		values = []string{
+			string(materializer.CapabilityCoordination), string(materializer.CapabilityGate), string(materializer.CapabilityMutation),
+			string(materializer.CapabilityProtectedTransition), string(materializer.CapabilityPurge), string(materializer.CapabilityReview),
+		}
+	}
+	seen := make(map[materializer.AuthorityCapability]struct{}, len(values))
+	out := make([]materializer.AuthorityCapability, 0, len(values))
+	for _, value := range values {
+		capability := materializer.AuthorityCapability(strings.TrimSpace(value))
+		switch capability {
+		case materializer.CapabilityMutation, materializer.CapabilityCoordination, materializer.CapabilityProtectedTransition,
+			materializer.CapabilityReview, materializer.CapabilityGate, materializer.CapabilityPurge:
+		default:
+			return nil, fmt.Errorf("invalid V3 migration capability %q", value)
+		}
+		if _, exists := seen[capability]; exists {
+			return nil, fmt.Errorf("duplicate V3 migration capability %q", capability)
+		}
+		seen[capability] = struct{}{}
+		out = append(out, capability)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
 }
 
 func publishContextVMCommand(cmd *cobra.Command, event *gonostr.Event, relays []string, signing signingOptions, response responseOptions, msg string) error {

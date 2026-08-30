@@ -55,6 +55,34 @@ type QueueMutationResult struct {
 type TaskMutation func(current *TaskRecord) (TaskMutationResult, error)
 type QueueMutation func(current *QueueRecord) (QueueMutationResult, error)
 
+// TaskMutationRequest supplies immutable command and policy inputs to task
+// preparation. No publication or local-state mutation occurs during preparation.
+type TaskMutationRequest struct {
+	CommandID    string
+	Repository   string
+	TaskID       string
+	At           time.Time
+	Policy       PolicyReference
+	DeleteReason string
+}
+
+// QueueMutationRequest supplies immutable inputs for a recoverable queue plan.
+type QueueMutationRequest struct {
+	CommandID  string
+	Repository string
+	Queue      string
+	At         time.Time
+}
+
+// PreparingLedger extends the legacy read/mutation surface with dry-run signed
+// plans. Production dual-write execution requires this interface; HandleIntent
+// retains the legacy methods only as a journal-disabled compatibility wrapper.
+type PreparingLedger interface {
+	Ledger
+	PrepareTaskMutation(ctx context.Context, request TaskMutationRequest, mutate TaskMutation) (*MutationBundle, error)
+	PrepareQueueMutation(ctx context.Context, request QueueMutationRequest, mutate QueueMutation) (*MutationBundle, error)
+}
+
 // Ledger exposes atomic resource mutations. Implementations must invoke the
 // callback and publish/store its result while holding the resource lock.
 type Ledger interface {

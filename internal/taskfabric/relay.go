@@ -3,6 +3,7 @@ package taskfabric
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -15,7 +16,9 @@ import (
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 type RepositoryAnnouncementResolver func(context.Context, *nip34.Client, []string, string) (*nip34.RepoAnnouncement, error)
@@ -28,6 +31,11 @@ type RelayLedger struct {
 	CanonicalAuthor         string
 	SyncNIP34Status         bool
 	ResolveRepoAnnouncement RepositoryAnnouncementResolver
+	MaterializerState       MaterializerStateRepository
+	MaterializerConfig      materializer.Config
+	PolicyReferences        map[string]PolicyReference
+	MigrationAuthorization  materializer.AuthorizationDecision
+	StrictShadowEquivalence bool
 }
 
 var relayMutationLocks sync.Map
@@ -145,6 +153,184 @@ func (l *RelayLedger) MutateTask(ctx context.Context, id string, mutate TaskMuta
 		return nil, err
 	}
 	return &TaskRecord{Issue: cloneIssue(decision.Issue), EventID: eventID(ev), CreatedAt: now, event: ev}, nil
+}
+
+// PrepareTaskMutation holds the existing task lock while deriving the legacy
+// callback result and the complete signed V3/V2 publication plan. It performs no
+// publication and no materializer-state write.
+func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutationRequest, mutate TaskMutation) (*MutationBundle, error) {
+	id := strings.TrimPrefix(strings.TrimSpace(request.TaskID), "task:")
+	if id == "" || mutate == nil {
+		return nil, fmt.Errorf("task id and mutation are required")
+	}
+	if l.MaterializerState == nil {
+		return nil, fmt.Errorf("materializer state repository is required")
+	}
+	if strings.TrimSpace(l.MaterializerConfig.ProtocolVersion) == "" || strings.TrimSpace(l.MaterializerConfig.MaterializerVersion) == "" {
+		return nil, fmt.Errorf("materializer protocol and implementation versions are required")
+	}
+	if l.Signer == nil {
+		return nil, fmt.Errorf("signer is required")
+	}
+	lock := relayMutationLock(strings.ToLower(strings.TrimSpace(l.CanonicalAuthor)) + "|task|" + id)
+	lock.Lock()
+	defer lock.Unlock()
+
+	current, err := l.getTaskRecord(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	decision, err := mutate(cloneTaskRecord(current))
+	if err != nil {
+		return nil, err
+	}
+	repository := strings.TrimSpace(request.Repository)
+	if repository == "" && current != nil && current.Issue != nil {
+		repository = strings.TrimSpace(current.Issue.GetMetadata().GetCustom()["nip34.repo_addr"])
+	}
+	if repository == "" {
+		return nil, fmt.Errorf("task repository is required")
+	}
+	policy := request.Policy
+	if strings.TrimSpace(policy.Coordinate) == "" {
+		policy = l.PolicyReferences[repository]
+	}
+	if strings.TrimSpace(policy.Coordinate) == "" || strings.TrimSpace(policy.EventID) == "" {
+		return nil, fmt.Errorf("policy reference is required for repository %s", repository)
+	}
+	if decision.Unchanged {
+		// Preserve legacy no-op semantics exactly: retries keep the current V2
+		// revision and do not manufacture a migration-only publication.
+		return &MutationBundle{BundleID: stableMutationID("bundle", request.CommandID, repository, id), Repository: repository, TaskID: id, Unchanged: true}, nil
+	}
+	desired := cloneIssue(decision.Issue)
+	if decision.Delete {
+		if current == nil || current.Issue == nil {
+			return &MutationBundle{BundleID: stableMutationID("bundle", request.CommandID, repository, id), Repository: repository, TaskID: id, Unchanged: true}, nil
+		}
+		desired = cloneIssue(current.Issue)
+	}
+	if desired == nil || desired.Id != id {
+		return nil, fmt.Errorf("task mutation returned invalid state")
+	}
+	if desired.Repository == "" {
+		desired.Repository = repository
+	}
+
+	var stored *StoredMaterializerState
+	stored, err = l.MaterializerState.Load(ctx, repository, id)
+	if err != nil && !errors.Is(err, ErrMaterializerStateNotFound) {
+		return nil, err
+	}
+	if errors.Is(err, ErrMaterializerStateNotFound) {
+		stored = nil
+	}
+	if stored != nil && stored.CompatibilityEventID != "" && current != nil && current.EventID != stored.CompatibilityEventID {
+		return nil, fmt.Errorf("local materializer state is stale relative to compatibility event %s", current.EventID)
+	}
+	at := nextTaskReplaceableTime(request.At, current)
+	if stored != nil {
+		checkpointTime := time.Unix(int64(stored.CheckpointEvent.CreatedAt), 0).UTC()
+		if at.Unix() <= checkpointTime.Unix() {
+			at = time.Unix(checkpointTime.Unix()+1, 0).UTC()
+		}
+	}
+	intent := TaskMutationIntent{
+		CommandID: request.CommandID, Repository: repository, Desired: desired, Policy: policy, At: at,
+		Delete: decision.Delete, DeleteReason: request.DeleteReason,
+	}
+	if stored == nil && current != nil {
+		intent.Import = &protocol.ImportMetadata{BatchID: stableMutationID("legacy-import", request.CommandID, current.EventID), Source: "kind-30900", SourceID: current.EventID}
+	}
+	planRequest := TaskMutationPlanRequest{Intent: intent, Config: l.MaterializerConfig, Signer: l.Signer, Authorization: l.MigrationAuthorization}
+	if stored != nil {
+		var basis materializer.ReplayBasis
+		if err := json.Unmarshal(stored.ReplayBasisJSON, &basis); err != nil {
+			return nil, fmt.Errorf("decode exact replay basis: %w", err)
+		}
+		planRequest.Intent.ReplayBasis = &basis
+		planRequest.CurrentCheckpointEvent = &stored.CheckpointEvent
+		planRequest.CurrentCheckpointAuthorization = stored.CheckpointAuthorization
+	}
+	bundle, err := PlanTaskMutation(ctx, planRequest)
+	if err != nil {
+		return nil, err
+	}
+	if !decision.Delete {
+		if err := assertV2ShadowEquivalent(decision.Issue, bundle); err != nil {
+			return nil, err
+		}
+	} else if bundle.CompatibilityEvent != nil {
+		if _, err := nip34.ParseTaskStateEvent(bundle.CompatibilityEvent); err != nil {
+			return nil, fmt.Errorf("parse delete compatibility projection: %w", err)
+		}
+	}
+	ordinal := 0
+	if decision.Delete && current != nil && current.event != nil {
+		tombstone, err := nip34.BuildTaskTombstone(current.event, repository, l.CanonicalAuthor, at)
+		if err != nil {
+			return nil, err
+		}
+		if err := l.Signer.SignEvent(ctx, tombstone); err != nil {
+			return nil, fmt.Errorf("sign legacy delete tombstone: %w", err)
+		}
+		bundle.AuxiliaryEvents = append(bundle.AuxiliaryEvents, BundleEvent{Stage: BundleStageLegacyDelete, Ordinal: ordinal, Event: cloneBundleEvent(*tombstone)})
+		ordinal++
+	}
+	if !decision.Delete && l.SyncNIP34Status && bundle.ResultIssue != nil {
+		if err := l.authorizeNIP34Writeback(ctx, bundle.ResultIssue); err != nil {
+			return nil, err
+		}
+		if status := nip34.BuildNIP34IssueStatusEvent(bundle.ResultIssue, at); status != nil {
+			if err := l.Signer.SignEvent(ctx, status); err != nil {
+				return nil, fmt.Errorf("sign NIP-34 status writeback: %w", err)
+			}
+			bundle.AuxiliaryEvents = append(bundle.AuxiliaryEvents, BundleEvent{Stage: BundleStageNIP34Writeback, Ordinal: ordinal, Event: cloneBundleEvent(*status)})
+		}
+	}
+	return cloneMutationBundle(bundle), nil
+}
+
+// PrepareQueueMutation returns one signed auxiliary-only plan. Queue state has
+// no V3 materializer, but journal persistence still makes its exact signed
+// replaceable event recoverable.
+func (l *RelayLedger) PrepareQueueMutation(ctx context.Context, request QueueMutationRequest, mutate QueueMutation) (*MutationBundle, error) {
+	repository, queue := strings.TrimSpace(request.Repository), queueName(request.Queue)
+	if repository == "" || mutate == nil {
+		return nil, fmt.Errorf("repo addr and queue mutation are required")
+	}
+	if l.Signer == nil {
+		return nil, fmt.Errorf("signer is required")
+	}
+	lock := relayMutationLock(strings.ToLower(strings.TrimSpace(l.CanonicalAuthor)) + "|queue|" + repository + "|" + queue)
+	lock.Lock()
+	defer lock.Unlock()
+	current, err := l.GetQueue(ctx, repository, queue)
+	if err != nil {
+		return nil, err
+	}
+	decision, err := mutate(cloneQueueRecord(current))
+	if err != nil {
+		return nil, err
+	}
+	bundle := &MutationBundle{BundleID: stableMutationID("bundle", request.CommandID, repository, "queue:"+queue), Repository: repository, TaskID: "queue:" + queue, Unchanged: decision.Unchanged}
+	if decision.Unchanged {
+		return bundle, nil
+	}
+	if decision.Queue == nil {
+		return nil, fmt.Errorf("queue mutation returned invalid state")
+	}
+	reservations := make([]nip34.QueueReservation, 0, len(decision.Queue.Leases))
+	for _, lease := range decision.Queue.Leases {
+		reservations = append(reservations, nip34.QueueReservation{TaskID: lease.TaskID, Worker: lease.Worker, LeaseID: lease.LeaseID, ExpiresAt: lease.ExpiresAt})
+	}
+	at := nextQueueReplaceableTime(request.At, current)
+	event := nip34.BuildQueueCollectionEventWithReservations(repository, queue, decision.Queue.TaskIDs, reservations, l.CanonicalAuthor, at)
+	if err := l.Signer.SignEvent(ctx, event); err != nil {
+		return nil, fmt.Errorf("sign queue projection: %w", err)
+	}
+	bundle.AuxiliaryEvents = []BundleEvent{{Stage: BundleStageQueueProjection, Ordinal: 0, Event: cloneBundleEvent(*event)}}
+	return bundle, nil
 }
 
 func (l *RelayLedger) authorizeNIP34Writeback(ctx context.Context, issue *beadspb.Issue) error {
@@ -339,6 +525,7 @@ type ServeOptions struct {
 	Publication             nip34.ReliablePublisherOptions
 	CommandJournalPath      string
 	CommandRetention        time.Duration
+	DualWrite               DualWriteConfig
 
 	subscribe         serveSubscriber
 	backfill          serveBackfill
@@ -366,6 +553,9 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		return fmt.Errorf("at least one relay is required")
 	}
 	repoAddrs := cleanStrings(opts.RepoAddrs)
+	if err := opts.DualWrite.Validate(repoAddrs, opts.Publication.OutboxPath, opts.CommandJournalPath); err != nil {
+		return err
+	}
 	if len(repoAddrs) == 0 && serveProductionMode() {
 		return fmt.Errorf("at least one repo addr is required in production serve mode")
 	}
@@ -461,7 +651,23 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		}()
 	}
 	eventPublisher = observedPublisher{next: eventPublisher, observer: observer}
-	var ledger Ledger = &RelayLedger{Relays: requiredRelays, Signer: opts.Signer, Publisher: eventPublisher, CanonicalAuthor: strings.ToLower(pubkey), SyncNIP34Status: opts.SyncNIP34Status}
+	var materializerState MaterializerStateRepository
+	if opts.DualWrite.Enabled {
+		if reliablePublisher == nil {
+			return fmt.Errorf("dual-write requires reliable ordered publication")
+		}
+		stateRepository, err := OpenJSONMaterializerStateRepository(opts.DualWrite.MaterializerStatePath)
+		if err != nil {
+			return fmt.Errorf("open materializer state: %w", err)
+		}
+		materializerState = stateRepository
+	}
+	relayLedger := &RelayLedger{
+		Relays: requiredRelays, Signer: opts.Signer, Publisher: eventPublisher, CanonicalAuthor: strings.ToLower(pubkey), SyncNIP34Status: opts.SyncNIP34Status,
+		MaterializerState: materializerState, MaterializerConfig: opts.DualWrite.materializerConfig(), PolicyReferences: opts.DualWrite.PolicyReferences,
+		MigrationAuthorization: opts.DualWrite.MigrationAuthorization, StrictShadowEquivalence: opts.DualWrite.StrictShadowEquivalence,
+	}
+	var ledger Ledger = relayLedger
 	if opts.ledger != nil {
 		ledger = opts.ledger
 	}
@@ -472,7 +678,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	if opts.quality != nil {
 		quality = opts.quality
 	}
-	handler := &Handler{Ledger: ledger, Quality: quality, RepoAddrs: repoAddrs, Recipient: pubkey, ACL: opts.Authorization.Callers, ClosePolicy: opts.Authorization.ClosePolicy, Audit: audit}
+	handler := &Handler{Ledger: ledger, Quality: quality, RepoAddrs: repoAddrs, Recipient: pubkey, ACL: opts.Authorization.Callers, ClosePolicy: opts.Authorization.ClosePolicy, Audit: audit, DualWrite: &opts.DualWrite}
 	subscribe := opts.subscribe
 	relayConnected := opts.relayConnected
 	if subscribe == nil {
@@ -562,11 +768,27 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 			return fmt.Errorf("open command journal: %w", err)
 		}
 	}
+	var executor *MutationExecutor
+	if opts.DualWrite.Enabled {
+		if journal == nil {
+			return fmt.Errorf("dual-write requires command journal")
+		}
+		if _, ok := ledger.(PreparingLedger); !ok {
+			return fmt.Errorf("dual-write ledger does not support mutation preparation")
+		}
+		executor = &MutationExecutor{
+			Journal: journal, Publisher: reliablePublisher, State: materializerState, Handler: handler,
+			Config: opts.DualWrite.materializerConfig(), Authorization: opts.DualWrite.MigrationAuthorization, Now: opts.now,
+		}
+	}
 	processor := &commandProcessor{
-		journal: journal, handler: handler, signer: opts.Signer, contextSigner: contextSigner, relays: relays,
+		journal: journal, handler: handler, executor: executor, signer: opts.Signer, contextSigner: contextSigner, relays: relays,
 		unwrap: unwrap, wrap: wrap, publishWrapped: publishWrapped, publishPlain: publishPlain,
 		reportError: reportError, verify: verify, now: opts.now,
 		responseHook: observer.observeResponse, replayHook: observer.recordReplay, processHook: observer.recordProcessed,
+	}
+	if executor != nil {
+		executor.PhaseHook = processor.hook
 	}
 	filter := gonostr.Filter{Kinds: []gonostr.Kind{gonostr.Kind(nip34.KindContextVMIntent), gonostr.Kind(cascadia.NIP59_GIFT_WRAP), gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)}, Tags: gonostr.TagMap{"p": []string{pubkey}}}
 	var storedCommands, ephemeralCommands, ephemeralWrapCommands <-chan gonostr.RelayEvent

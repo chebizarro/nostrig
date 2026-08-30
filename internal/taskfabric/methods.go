@@ -38,6 +38,14 @@ type FieldAuthorization struct {
 	EnforceWorkerIdentity bool
 }
 
+type MutationKind string
+
+const (
+	MutationNone  MutationKind = ""
+	MutationTask  MutationKind = "task"
+	MutationQueue MutationKind = "queue"
+)
+
 type methodHandler uint8
 
 const (
@@ -63,12 +71,13 @@ type MethodDescriptor struct {
 	AllowedRoles       []Role
 	FieldAuthorization []FieldAuthorization
 	Handler            methodHandler
+	Mutation           MutationKind
 	CLIOperation       string
 }
 
 var methodRegistry = []MethodDescriptor{
 	{
-		Name: "task/create", CLIOperation: "task-create", Handler: handleTaskCreate,
+		Name: "task/create", CLIOperation: "task-create", Handler: handleTaskCreate, Mutation: MutationTask,
 		Resource: ResourceTaskCreate, Revision: RevisionNone,
 		Parameters: ParameterExpectations{
 			Required: []string{"repo_addr", "task_id", "title"},
@@ -77,20 +86,20 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/claim", CLIOperation: "task-claim", Handler: handleTaskClaim,
+		Name: "task/claim", CLIOperation: "task-claim", Handler: handleTaskClaim, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "claimer", "dispatch", "execution_attempt_id", "agent_session_id", "branch"}},
 		AllowedRoles:       append(allWriteRoles(), RoleWorker),
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true, AllowUnassigned: true, EnforceWorkerIdentity: true}},
 	},
 	{
-		Name: "task/assign", CLIOperation: "task-assign", Handler: handleTaskAssign,
+		Name: "task/assign", CLIOperation: "task-assign", Handler: handleTaskAssign, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "assignee", "base_event_id"}, Optional: []string{"repo_addr", "execution_attempt_id", "agent_session_id", "branch"}},
 		AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/update", CLIOperation: "task-update", Handler: handleTaskUpdate,
+		Name: "task/update", CLIOperation: "task-update", Handler: handleTaskUpdate, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{
 			Required: []string{"task_id", "base_event_id"},
@@ -103,14 +112,14 @@ var methodRegistry = []MethodDescriptor{
 		},
 	},
 	{
-		Name: "task/close", CLIOperation: "task-close", Handler: handleTaskClose,
+		Name: "task/close", CLIOperation: "task-close", Handler: handleTaskClose, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "close_reason", "acceptance_evidence_ids"}},
 		AllowedRoles:       append(append(allWriteRoles(), RoleWorker), RoleReviewer),
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true}},
 	},
 	{
-		Name: "task/delete", CLIOperation: "task-delete", Handler: handleTaskDelete,
+		Name: "task/delete", CLIOperation: "task-delete", Handler: handleTaskDelete, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}},
 		AllowedRoles: allWriteRoles(),
@@ -122,13 +131,13 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: append(append(append(allWriteRoles(), RoleWorker), RoleReviewer), RoleReadOnly),
 	},
 	{
-		Name: "queue/enqueue", CLIOperation: "queue-enqueue", Handler: handleQueueEnqueue,
+		Name: "queue/enqueue", CLIOperation: "queue-enqueue", Handler: handleQueueEnqueue, Mutation: MutationQueue,
 		Resource: ResourceQueueTask, Revision: RevisionQueue,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "task_id", "base_event_id"}, Optional: []string{"queue"}},
 		AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "queue/dequeue", CLIOperation: "queue-dequeue", Handler: handleQueueDequeue,
+		Name: "queue/dequeue", CLIOperation: "queue-dequeue", Handler: handleQueueDequeue, Mutation: MutationQueue,
 		Resource: ResourceQueue, Revision: RevisionQueue,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "base_event_id"}, Optional: []string{"queue", "lease_seconds"}},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
