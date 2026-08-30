@@ -1,0 +1,264 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/chebizarro/nostrig/internal/indexstore"
+)
+
+func decodeRecord[T any](body []byte, label string) (T, error) {
+	var value T
+	if err := json.Unmarshal(body, &value); err != nil {
+		return value, fmt.Errorf("%w: decode %s: %v", indexstore.ErrCorruptCanonicalJSON, label, err)
+	}
+	return value, nil
+}
+
+func (r *readTx) ActiveGeneration(ctx context.Context, repository string) (string, bool, error) {
+	var generation string
+	err := r.q.QueryRowContext(ctx, `SELECT generation_id FROM active_generations WHERE repository=?`, repository).Scan(&generation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return generation, err == nil, err
+}
+
+func (r *readTx) ValidEvent(ctx context.Context, eventID string) (indexstore.ValidEventRecord, bool, error) {
+	var body []byte
+	err := r.q.QueryRowContext(ctx, `SELECT record_json FROM valid_events WHERE event_id=?`, eventID).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return indexstore.ValidEventRecord{}, false, nil
+	}
+	if err != nil {
+		return indexstore.ValidEventRecord{}, false, err
+	}
+	record, err := decodeRecord[indexstore.ValidEventRecord](body, "valid event")
+	return record, err == nil, err
+}
+
+func (r *readTx) RejectedInput(ctx context.Context, rawDigest string) (indexstore.RejectedInputRecord, bool, error) {
+	var body []byte
+	err := r.q.QueryRowContext(ctx, `SELECT record_json FROM rejected_inputs WHERE raw_digest=?`, rawDigest).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return indexstore.RejectedInputRecord{}, false, nil
+	}
+	if err != nil {
+		return indexstore.RejectedInputRecord{}, false, err
+	}
+	record, err := decodeRecord[indexstore.RejectedInputRecord](body, "rejected input")
+	return record, err == nil, err
+}
+
+func (r *readTx) AuthorizationEvidence(ctx context.Context, eventID string) ([]indexstore.AuthorizationEvidence, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT record_json FROM authorization_evidence WHERE event_id=? ORDER BY attempt_sequence`, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := make([]indexstore.AuthorizationEvidence, 0)
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		record, err := decodeRecord[indexstore.AuthorizationEvidence](body, "authorization evidence")
+		if err != nil {
+			return nil, err
+		}
+		output = append(output, record)
+	}
+	return output, rows.Err()
+}
+
+func (r *readTx) Quarantine(ctx context.Context, eventID string) (indexstore.QuarantineRecord, bool, error) {
+	var body []byte
+	err := r.q.QueryRowContext(ctx, `SELECT record_json FROM event_quarantine WHERE event_id=?`, eventID).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return indexstore.QuarantineRecord{}, false, nil
+	}
+	if err != nil {
+		return indexstore.QuarantineRecord{}, false, err
+	}
+	record, err := decodeRecord[indexstore.QuarantineRecord](body, "quarantine")
+	return record, err == nil, err
+}
+
+func (r *readTx) Task(ctx context.Context, key indexstore.TaskKey, generation string) (indexstore.TaskRecord, bool, error) {
+	var body []byte
+	err := r.q.QueryRowContext(ctx, `SELECT record_json FROM task_projections
+		WHERE repository=? AND generation_id=? AND task_id=?`, key.Repository, generation, key.TaskID).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return indexstore.TaskRecord{}, false, nil
+	}
+	if err != nil {
+		return indexstore.TaskRecord{}, false, err
+	}
+	record, err := decodeRecord[indexstore.TaskRecord](body, "task projection")
+	return record, err == nil, err
+}
+
+func (r *readTx) ListReplayInputs(ctx context.Context, query indexstore.ReplayQuery) ([]indexstore.ReplayInput, error) {
+	statement := `SELECT v.record_json, a.record_json, d.record_json
+		FROM valid_events v
+		JOIN authorization_evidence a ON a.event_id=v.event_id AND a.effective=1
+		LEFT JOIN active_generations g ON g.repository=v.repository
+		LEFT JOIN event_generation_dispositions d
+			ON d.repository=v.repository AND d.generation_id=g.generation_id AND d.event_id=v.event_id
+		WHERE v.repository=?`
+	args := []any{query.Repository}
+	if query.Task != nil {
+		statement += ` AND v.task_id=?`
+		args = append(args, query.Task.TaskID)
+	}
+	if query.AfterInputSequence != 0 {
+		statement += ` AND v.input_sequence>?`
+		args = append(args, query.AfterInputSequence)
+	}
+	if query.ThroughInputSequence != 0 {
+		statement += ` AND v.input_sequence<=?`
+		args = append(args, query.ThroughInputSequence)
+	}
+	statement += ` ORDER BY v.created_at, v.event_id`
+	rows, err := r.q.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := make([]indexstore.ReplayInput, 0)
+	for rows.Next() {
+		var eventBody, authorizationBody []byte
+		var dispositionBody []byte
+		if err := rows.Scan(&eventBody, &authorizationBody, &dispositionBody); err != nil {
+			return nil, err
+		}
+		event, err := decodeRecord[indexstore.ValidEventRecord](eventBody, "replay event")
+		if err != nil {
+			return nil, err
+		}
+		authorization, err := decodeRecord[indexstore.AuthorizationEvidence](authorizationBody, "replay authorization")
+		if err != nil {
+			return nil, err
+		}
+		input := indexstore.ReplayInput{Event: event, Authorization: authorization}
+		if len(dispositionBody) != 0 {
+			disposition, err := decodeRecord[indexstore.DispositionRecord](dispositionBody, "replay disposition")
+			if err != nil {
+				return nil, err
+			}
+			input.Disposition = &disposition
+		}
+		output = append(output, input)
+	}
+	return output, rows.Err()
+}
+
+func (r *readTx) ListCheckpointCandidates(ctx context.Context, key indexstore.TaskKey) ([]indexstore.CheckpointCandidate, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT record_json FROM checkpoint_candidates
+		WHERE repository=? AND task_id=? ORDER BY created_at, event_id`, key.Repository, key.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := make([]indexstore.CheckpointCandidate, 0)
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		record, err := decodeRecord[indexstore.CheckpointCandidate](body, "checkpoint candidate")
+		if err != nil {
+			return nil, err
+		}
+		output = append(output, record)
+	}
+	return output, rows.Err()
+}
+
+func (r *readTx) Pending(ctx context.Context, key indexstore.TaskKey, generation string) ([]indexstore.PendingRecord, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT record_json FROM pending_operations
+		WHERE repository=? AND generation_id=? AND task_id=? ORDER BY event_id`, key.Repository, generation, key.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := make([]indexstore.PendingRecord, 0)
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		record, err := decodeRecord[indexstore.PendingRecord](body, "pending operation")
+		if err != nil {
+			return nil, err
+		}
+		output = append(output, record)
+	}
+	return output, rows.Err()
+}
+
+func (r *readTx) Coverage(ctx context.Context, repository string) ([]indexstore.Coverage, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT record_json FROM coverage
+		WHERE repository=? ORDER BY relay_url, stream, filter_digest`, repository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := make([]indexstore.Coverage, 0)
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		record, err := decodeRecord[indexstore.Coverage](body, "coverage")
+		if err != nil {
+			return nil, err
+		}
+		output = append(output, record)
+	}
+	return output, rows.Err()
+}
+
+func (r *readTx) OpenGaps(ctx context.Context, repository string) ([]indexstore.CoverageGap, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT record_json FROM coverage_gaps
+		WHERE repository=? AND closed_at_ns IS NULL ORDER BY relay_url, stream, opened_at_ns, gap_id`, repository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := make([]indexstore.CoverageGap, 0)
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		record, err := decodeRecord[indexstore.CoverageGap](body, "coverage gap")
+		if err != nil {
+			return nil, err
+		}
+		output = append(output, record)
+	}
+	return output, rows.Err()
+}
+
+func (r *readTx) Cursor(ctx context.Context, key indexstore.CursorKey) (indexstore.RelayCursor, bool, error) {
+	var body []byte
+	err := r.q.QueryRowContext(ctx, `SELECT record_json FROM relay_cursors
+		WHERE repository=? AND relay_url=? AND stream=? AND filter_digest=?`,
+		key.Repository, key.Relay, key.Stream, key.FilterDigest).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return indexstore.RelayCursor{}, false, nil
+	}
+	if err != nil {
+		return indexstore.RelayCursor{}, false, err
+	}
+	record, err := decodeRecord[indexstore.RelayCursor](body, "relay cursor")
+	return record, err == nil, err
+}
+
+func (r *readTx) Generation(ctx context.Context, repository, generationID string) (indexstore.GenerationRecord, bool, error) {
+	return generationRecord(ctx, r.q, repository, generationID)
+}
