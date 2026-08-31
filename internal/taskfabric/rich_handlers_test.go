@@ -1,7 +1,9 @@
 package taskfabric
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +101,10 @@ func TestRichLifecycleMethodsReachHandlerAsTypedDeltas(t *testing.T) {
 		t.Run(test.method, func(t *testing.T) {
 			base := testID(byte(index + 1)).Hex()
 			ledger := &memoryLedger{
-				tasks:        map[string]*beadspb.Issue{"task-1": {Id: "task-1", Title: "task", Status: beadspb.Status_STATUS_OPEN, Repository: "30617:owner:repo"}},
+				tasks: map[string]*beadspb.Issue{
+					"task-1":        {Id: "task-1", Title: "task", Status: beadspb.Status_STATUS_OPEN, Repository: "30617:owner:repo"},
+					"task-original": {Id: "task-original", Title: "original", Status: beadspb.Status_STATUS_OPEN, Repository: "30617:owner:repo"},
+				},
 				taskEventIDs: map[string]string{"task-1": base}, queues: map[string][]string{},
 			}
 			handler := testHandler(ledger)
@@ -117,11 +122,111 @@ func TestRichLifecycleMethodsReachHandlerAsTypedDeltas(t *testing.T) {
 				t.Fatal(err)
 			}
 			event.ID, event.PubKey = testID(byte(index+40)), testPubKey(1)
-			if _, err := handler.HandleIntent(t.Context(), event, now); err != nil {
+			response, err := handler.HandleIntent(t.Context(), event, now)
+			if err != nil {
 				t.Fatal(err)
 			}
 			if ledger.lastProtocolDelta == nil || !test.check(ledger.lastProtocolDelta) {
-				t.Fatalf("handler delta = %#v", ledger.lastProtocolDelta)
+				t.Fatalf("handler delta = %#v response=%s", ledger.lastProtocolDelta, response.Content)
+			}
+		})
+	}
+}
+
+type duplicateStateLedger struct {
+	*memoryLedger
+	states map[string]protocol.TaskStateV3
+}
+
+func (l *duplicateStateLedger) DuplicateTaskState(_ context.Context, _ string, taskID string) (protocol.TaskStateV3, bool, error) {
+	state, found := l.states[taskID]
+	return state, found, nil
+}
+
+func TestDuplicateTargetPreflightRejectsInvalidGraphEdges(t *testing.T) {
+	const repository = "30617:owner:repo"
+	deletedAt := int64(1)
+	for _, test := range []struct {
+		name       string
+		targetID   string
+		targetRepo string
+		state      protocol.TaskStateV3
+		reason     string
+	}{
+		{name: "self", targetID: "source", targetRepo: repository, reason: "duplicate_self_link"},
+		{name: "missing", targetID: "missing", reason: "duplicate_target_not_found"},
+		{name: "repository mismatch", targetID: "target", targetRepo: "30617:owner:other", reason: "duplicate_target_repository_mismatch"},
+		{name: "soft deleted", targetID: "target", targetRepo: repository, state: protocol.TaskStateV3{ID: "target", Repository: repository, DeletedAt: &deletedAt}, reason: "duplicate_target_deleted"},
+		{name: "purged", targetID: "target", targetRepo: repository, state: protocol.TaskStateV3{ID: "target", Repository: repository, Status: "purged"}, reason: "duplicate_target_deleted"},
+		{name: "chain or cycle", targetID: "target", targetRepo: repository, state: protocol.TaskStateV3{ID: "target", Repository: repository, DuplicateOf: "canonical"}, reason: "duplicate_target_not_canonical"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tasks := map[string]*beadspb.Issue{"source": {Id: "source", Repository: repository}}
+			states := map[string]protocol.TaskStateV3{}
+			if test.targetRepo != "" {
+				tasks[test.targetID] = &beadspb.Issue{Id: test.targetID, Repository: test.targetRepo}
+			}
+			if test.state.ID != "" {
+				states[test.targetID] = test.state
+			}
+			ledger := &duplicateStateLedger{memoryLedger: &memoryLedger{tasks: tasks}, states: states}
+			err := preflightDuplicateTarget(t.Context(), ledger, repository, "source", test.targetID)
+			var conflict *ConflictError
+			if !errors.As(err, &conflict) || conflict.Reason != test.reason {
+				t.Fatalf("err=%v conflict=%#v", err, conflict)
+			}
+		})
+	}
+
+	valid := &duplicateStateLedger{memoryLedger: &memoryLedger{tasks: map[string]*beadspb.Issue{
+		"source": {Id: "source", Repository: repository}, "target": {Id: "target", Repository: repository},
+	}}, states: map[string]protocol.TaskStateV3{"target": {ID: "target", Repository: repository, Status: "open"}}}
+	if err := preflightDuplicateTarget(t.Context(), valid, repository, "source", "target"); err != nil {
+		t.Fatalf("valid target err=%v", err)
+	}
+}
+
+type duplicatePreparingLedger struct {
+	*duplicateStateLedger
+	prepareCalls int
+}
+
+func (l *duplicatePreparingLedger) PrepareTaskMutation(context.Context, TaskMutationRequest, TaskMutation) (*MutationBundle, error) {
+	l.prepareCalls++
+	return nil, errors.New("unexpected duplicate mutation preparation")
+}
+
+func (l *duplicatePreparingLedger) PrepareQueueMutation(context.Context, QueueMutationRequest, QueueMutation) (*MutationBundle, error) {
+	return nil, errors.New("unexpected queue mutation preparation")
+}
+
+func TestDuplicateTargetPreflightRunsBeforeMutationPreparation(t *testing.T) {
+	const repository = "30617:owner:repo"
+	for _, method := range []string{"task/duplicate", "task/duplicate-merge"} {
+		t.Run(method, func(t *testing.T) {
+			base := testID(1).Hex()
+			ledger := &duplicatePreparingLedger{duplicateStateLedger: &duplicateStateLedger{
+				memoryLedger: &memoryLedger{tasks: map[string]*beadspb.Issue{
+					"source": {Id: "source", Repository: repository},
+					"target": {Id: "target", Repository: repository},
+				}, taskEventIDs: map[string]string{"source": base}},
+				states: map[string]protocol.TaskStateV3{"target": {ID: "target", Repository: repository, DuplicateOf: "canonical"}},
+			}}
+			handler := testHandler(ledger)
+			event, err := nip34.BuildContextVMCommand(method, "server", map[string]any{
+				"task_id": "source", "base_event_id": base, "duplicate_of": "target", "repo_addr": repository,
+			}, time.Unix(1_700_000_000, 0).UTC())
+			if err != nil {
+				t.Fatal(err)
+			}
+			event.ID, event.PubKey = testID(90), testPubKey(1)
+			_, err = handler.PrepareIntent(t.Context(), event, time.Unix(1_700_000_000, 0).UTC())
+			var conflict *ConflictError
+			if !errors.As(err, &conflict) || conflict.Reason != "duplicate_target_not_canonical" {
+				t.Fatalf("err=%v conflict=%#v", err, conflict)
+			}
+			if ledger.prepareCalls != 0 {
+				t.Fatalf("invalid target crossed preparation boundary: calls=%d", ledger.prepareCalls)
 			}
 		})
 	}

@@ -110,9 +110,21 @@ lifecycle operations cover defer/undefer, reopen, archive/unarchive, duplicate,
 duplicate-merge, supersede, and recoverable delete/restore/purge-marker families.
 Their legality, idempotence, terminal/reopen clearing behavior, and conflicting
 duplicate/supersede targets are reducer semantics and do not depend on delivery
-order. V2 projection retains its old shape: deferred maps to V2 deferred,
-terminal duplicate/supersede/purge states map to closed where representable, and
-all other rich-only fields are omitted.
+order. Same-target duplicate retries remain no-ops and source retargeting remains
+a `duplicate_target_conflict`.
+
+Duplicate candidate detection adds no materializer or protocol operation. Before
+mutation preparation, the application validates that each direct duplicate edge
+has distinct source and target tasks in the same repository, that the target
+exists and is not deleted or purged, and that the target has no `duplicate_of`
+edge of its own. This rejects sequential chains and cycles. Independent
+cross-source mutations cannot atomically exclude a concurrent `A -> B` / `B -> A`
+pair under per-source revision CAS, so materialized duplicate reads expose direct
+edges and do not recursively traverse them.
+
+V2 projection retains its old shape: deferred maps to V2 deferred, terminal
+duplicate/supersede/purge states map to closed where representable, and all other
+rich-only fields are omitted.
 
 ## Integration hooks
 

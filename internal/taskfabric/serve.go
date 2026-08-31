@@ -482,6 +482,15 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if err != nil {
 			return nil, err
 		}
+		if descriptor.Name == "task/duplicate" || descriptor.Name == "task/duplicate-merge" {
+			repository, _, err := h.resolveAuthorizationRepo(ctx, descriptor.Name, p)
+			if err != nil {
+				return nil, err
+			}
+			if err := preflightDuplicateTarget(ctx, h.Ledger, repository, id, delta.Lifecycle.RelatedTaskID); err != nil {
+				return nil, err
+			}
+		}
 		desiredStatus, changesStatus, err := richLifecycleV2Status(descriptor.Name, p)
 		if err != nil {
 			return nil, err

@@ -337,6 +337,66 @@ func TestTaskLifecycleDryRunUsesCanonicalMethods(t *testing.T) {
 	}
 }
 
+func TestTaskDuplicateCLICompatibilitySpellings(t *testing.T) {
+	baseEventID, recipient := fmt.Sprintf("%064x", 1), fmt.Sprintf("%064x", 2)
+	run := func(t *testing.T, name string, args ...string) map[string]any {
+		t.Helper()
+		cmd := newRootCmd()
+		all := append([]string{"task", name}, args...)
+		all = append(all, "--json", "--base-event-id", baseEventID, "--recipient", recipient, "--dry-run")
+		cmd.SetArgs(all)
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		var envelope mutationEnvelope
+		if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		var request struct {
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
+			t.Fatal(err)
+		}
+		if request.Method != "task/"+name || request.Params["task_id"] != "source" || request.Params["duplicate_of"] != "target" {
+			t.Fatalf("request=%#v", request)
+		}
+		return request.Params
+	}
+
+	for _, name := range []string{"duplicate", "duplicate-merge"} {
+		t.Run(name+" preferred", func(t *testing.T) { run(t, name, "source", "--of", "task:target") })
+		t.Run(name+" legacy", func(t *testing.T) { run(t, name, "--task-id", "source", "--duplicate-of", "target") })
+		t.Run(name+" matching aliases", func(t *testing.T) {
+			run(t, name, "source", "--of", "target", "--duplicate-of", "task:target")
+		})
+	}
+
+	for name, args := range map[string][]string{
+		"conflicting targets": {"task", "duplicate", "source", "--of", "target-a", "--duplicate-of", "target-b"},
+		"conflicting sources": {"task", "duplicate", "source-a", "--task-id", "source-b", "--of", "target"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := newRootCmd()
+			cmd.SetArgs(append(args, "--base-event-id", baseEventID, "--recipient", recipient, "--dry-run"))
+			if err := cmd.Execute(); commandErrorExitCode(err) != exitUsage {
+				t.Fatalf("exit=%d err=%v", commandErrorExitCode(err), err)
+			}
+		})
+	}
+
+	cmd, _, err := newRootCmd().Find([]string{"task", "duplicate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flag := cmd.Flags().Lookup("duplicate-of"); flag == nil || !strings.Contains(flag.Usage, "Deprecated") {
+		t.Fatalf("legacy flag is not visibly deprecated: %#v", flag)
+	}
+}
+
 func TestTaskRichUpdateRejectsConflictingFlagsLocally(t *testing.T) {
 	cmd := newRootCmd()
 	cmd.SetArgs([]string{"task", "update", "--task-id", "task-1", "--base-event-id", fmt.Sprintf("%064x", 1), "--set-skill", "go", "--add-skill", "rust", "--recipient", fmt.Sprintf("%064x", 2), "--dry-run"})

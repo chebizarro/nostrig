@@ -413,7 +413,7 @@ func authzIssue(issue *beadspb.Issue) *beadIssue {
 		return nil
 	}
 	return &beadIssue{
-		Id: issue.Id, Assignee: issue.Assignee, RepoAddr: issue.GetMetadata().GetCustom()["nip34.repo_addr"],
+		Id: issue.Id, Assignee: issue.Assignee, RepoAddr: taskRepository(issue),
 		ReviewRequired: issue.GetReview().GetRequired(), Reviewer: issue.GetReview().GetReviewer(), QualityRequired: issue.GetQualityGate().GetRequired(),
 	}
 }

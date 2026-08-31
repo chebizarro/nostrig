@@ -2,6 +2,7 @@ package taskfabric
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -13,6 +14,54 @@ import (
 	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
+
+type duplicateTaskStateReader interface {
+	DuplicateTaskState(context.Context, string, string) (protocol.TaskStateV3, bool, error)
+}
+
+func preflightDuplicateTarget(ctx context.Context, ledger Ledger, repository, sourceTaskID, targetTaskID string) error {
+	repository = strings.TrimSpace(repository)
+	sourceTaskID = strings.TrimPrefix(strings.TrimSpace(sourceTaskID), "task:")
+	targetTaskID = strings.TrimPrefix(strings.TrimSpace(targetTaskID), "task:")
+	if sourceTaskID == targetTaskID {
+		return &ConflictError{Resource: "task", Reason: "duplicate_self_link", Status: targetTaskID}
+	}
+	target, err := ledger.GetTask(ctx, targetTaskID)
+	if err != nil {
+		return err
+	}
+	if target == nil {
+		return &ConflictError{Resource: "task", Reason: "duplicate_target_not_found", Status: targetTaskID}
+	}
+	if targetRepository := taskRepository(target); targetRepository == "" || targetRepository != repository {
+		return &ConflictError{Resource: "task", Reason: "duplicate_target_repository_mismatch", Status: targetRepository}
+	}
+	reader, ok := ledger.(duplicateTaskStateReader)
+	if !ok {
+		return nil
+	}
+	state, found, err := reader.DuplicateTaskState(ctx, repository, targetTaskID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		// A legacy-only target cannot contain a V3 duplicate link or purge marker.
+		return nil
+	}
+	if state.ID != targetTaskID {
+		return &ConflictError{Resource: "task", Reason: "duplicate_target_not_found", Status: targetTaskID}
+	}
+	if state.Repository != "" && state.Repository != repository {
+		return &ConflictError{Resource: "task", Reason: "duplicate_target_repository_mismatch", Status: state.Repository}
+	}
+	if state.DeletedAt != nil || strings.EqualFold(strings.TrimSpace(state.Status), "purged") {
+		return &ConflictError{Resource: "task", Reason: "duplicate_target_deleted", Status: state.Status}
+	}
+	if canonicalTarget := strings.TrimPrefix(strings.TrimSpace(state.DuplicateOf), "task:"); canonicalTarget != "" {
+		return &ConflictError{Resource: "task", Reason: "duplicate_target_not_canonical", Status: canonicalTarget}
+	}
+	return nil
+}
 
 func decodeParamObject(raw json.RawMessage) (map[string]any, error) {
 	params := map[string]any{}

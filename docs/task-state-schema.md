@@ -61,6 +61,26 @@ Readiness excludes future deferrals (the exact deadline is ready), pinned,
 hooked, and purged tasks. Purged is terminal/non-retryable and suppresses the
 ordinary deleted reason. Relay-only legacy readiness remains unchanged.
 
+### Duplicate links and lexical detection
+
+A duplicate mark is a non-terminal `field/set duplicate_of`; duplicate merge is
+the existing protected `lifecycle/transition` to `duplicate/canceled`. No new
+protocol operation or reducer rule is introduced for detection. Native mutation
+preflight rejects absent or cross-repository targets, self-links,
+deleted/purged targets, and targets whose own `duplicate_of` is non-empty.
+Same-target retries are idempotent and retargeting conflicts. Sequential chains
+and cycles are therefore rejected; independently concurrent cross-source cycles
+cannot be excluded atomically by the per-source base revision and remain direct
+edges that readers never recursively traverse.
+
+Migration 0006 flattens `duplicate_of` into the generation-scoped query
+projection. Reverse listing returns direct marks and merges. Repository-wide
+`lexical-duplicate-v1` detection uses canonical search documents, exact-title or
+symmetric weighted-Dice ppm scoring, stable task-ID tie breaks, and hard corpus
+and pair bounds. Purged tasks are always omitted. Coverage and materializer
+evidence qualify every result; the CLI fails closed unless incomplete reads are
+explicitly allowed.
+
 ### Claim operation stream
 
 Claims use the closed kind-1900 operation family `claim/request`, `claim/grant`,

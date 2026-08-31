@@ -715,13 +715,27 @@ func newTaskCloseCmd() *cobra.Command {
 }
 
 func newTaskLifecycleCmd(name string) *cobra.Command {
-	var taskID, baseEventID, status, reason, deferUntil, recoverUntil, duplicateOf, repoAddr string
+	var taskID, baseEventID, status, reason, deferUntil, recoverUntil, duplicateOf, ofTaskID, repoAddr string
 	opts := defaultMutationOptions()
-	cmd := &cobra.Command{Use: name, Short: "Apply the task " + name + " lifecycle mutation at an exact revision", RunE: func(cmd *cobra.Command, args []string) error {
-		if err := requireTaskRevision(cmd, taskID, baseEventID); err != nil {
+	use := name
+	var argsValidator cobra.PositionalArgs
+	if name == "duplicate" || name == "duplicate-merge" {
+		use = name + " [task-id]"
+		argsValidator = cobra.MaximumNArgs(1)
+	}
+	cmd := &cobra.Command{Use: use, Short: "Apply the task " + name + " lifecycle mutation at an exact revision", Args: argsValidator, RunE: func(cmd *cobra.Command, args []string) error {
+		resolvedTaskID := strings.TrimSpace(taskID)
+		if name == "duplicate" || name == "duplicate-merge" {
+			var err error
+			resolvedTaskID, err = taskIDFromArgs(taskID, args)
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+		}
+		if err := requireTaskRevision(cmd, resolvedTaskID, baseEventID); err != nil {
 			return err
 		}
-		params := map[string]any{"task_id": strings.TrimSpace(taskID), "base_event_id": strings.TrimSpace(baseEventID)}
+		params := map[string]any{"task_id": resolvedTaskID, "base_event_id": strings.TrimSpace(baseEventID)}
 		if strings.TrimSpace(repoAddr) != "" {
 			params["repo_addr"] = strings.TrimSpace(repoAddr)
 		}
@@ -747,10 +761,11 @@ func newTaskLifecycleCmd(name string) *cobra.Command {
 				params["status"] = strings.TrimSpace(status)
 			}
 		case "duplicate", "duplicate-merge":
-			if strings.TrimSpace(duplicateOf) == "" {
-				return exitError(exitUsage, fmt.Errorf("--duplicate-of is required"))
+			target, err := duplicateTargetFromFlags(ofTaskID, duplicateOf)
+			if err != nil {
+				return err
 			}
-			params["duplicate_of"] = strings.TrimSpace(duplicateOf)
+			params["duplicate_of"] = target
 		case "delete":
 			if cmd.Flags().Changed("recover-until") {
 				if err := validateRFC3339Flag("--recover-until", recoverUntil); err != nil {
@@ -790,7 +805,8 @@ func newTaskLifecycleCmd(name string) *cobra.Command {
 	case "archive", "unarchive", "restore":
 		cmd.Flags().StringVar(&reason, "reason", "", "Lifecycle reason")
 	case "duplicate", "duplicate-merge":
-		cmd.Flags().StringVar(&duplicateOf, "duplicate-of", "", "Canonical task ID (required)")
+		cmd.Flags().StringVar(&ofTaskID, "of", "", "Canonical duplicate target task ID (preferred)")
+		cmd.Flags().StringVar(&duplicateOf, "duplicate-of", "", "Deprecated compatibility alias for --of")
 		cmd.Flags().StringVar(&reason, "reason", "", "Duplicate reason")
 	case "delete":
 		cmd.Flags().StringVar(&recoverUntil, "recover-until", "", "Optional future RFC3339 recovery deadline")
@@ -800,6 +816,21 @@ func newTaskLifecycleCmd(name string) *cobra.Command {
 	}
 	addMutationFlags(cmd, &opts)
 	return cmd
+}
+
+func duplicateTargetFromFlags(preferred, legacy string) (string, error) {
+	preferred = strings.TrimPrefix(strings.TrimSpace(preferred), "task:")
+	legacy = strings.TrimPrefix(strings.TrimSpace(legacy), "task:")
+	if preferred != "" && legacy != "" && preferred != legacy {
+		return "", exitError(exitUsage, fmt.Errorf("--of and --duplicate-of must identify the same task"))
+	}
+	if preferred != "" {
+		return preferred, nil
+	}
+	if legacy != "" {
+		return legacy, nil
+	}
+	return "", exitError(exitUsage, fmt.Errorf("--of or --duplicate-of is required"))
 }
 
 func newTaskSupersedeCmd() *cobra.Command {

@@ -3,7 +3,7 @@
 The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 
 ```text
-manifest task get|show|history|diff|search|list|ready|create|assign|claim|release|update|block|close|watch
+manifest task get|show|history|diff|search|duplicates|find-duplicates|list|ready|create|assign|claim|release|update|block|close|watch
 manifest task defer|undefer|reopen|archive|unarchive|pin|unpin|hook|unhook
 manifest task duplicate|duplicate-merge|delete|restore|purge|supersede
 manifest task comment add|edit|delete|list
@@ -27,6 +27,8 @@ The versioned `nostrig.*.v1` envelope identifiers are retained as external compa
 - `nostrig.task-history.v1`: deterministic accepted-operation audit entries, revision evidence, coverage-qualified read evidence, and an optional opaque cursor.
 - `nostrig.task-diff.v1`: left/right revision state and evidence, ordered typed field diffs, coverage-qualified read evidence, and optional isolated relay evidence.
 - `nostrig.task-search.v1`: normalized query terms, evidence, stable score/task ordering, matched fields, snippets, V2-compatible task records, and an optional cursor.
+- `nostrig.task-duplicates.v1`: one target, its direct mark/merge sources, evidence, and an optional generation-bound cursor.
+- `nostrig.task-find-duplicates.v1`: scoring version, exact ppm threshold, evidence, deterministic unordered task pairs, and an optional generation/query-bound cursor.
 - `nostrig.task-ready.v1`: the unchanged ready-task list envelope. Without an index it retains the legacy relay/V2 definition; with an index it contains engine-proven ready tasks projected for display.
 - `nostrig.task-ready-explain.v1`: generation, snapshot token, policy revision, evaluation time, completeness, projected ready records, structured exclusions, and coverage gaps. All collections are present as arrays.
 - `nostrig.task-watch.v1`: JSONL snapshot, then `upsert`/`delete` records.
@@ -57,10 +59,11 @@ completed. Old clients may ignore the additive proof fields and continue using
 `event_id`, `revision`, and `task`; those V2 fields are canonically equivalent to
 the acknowledged compatibility event.
 
-## Indexed show, history, diff, list, count, and search
+## Indexed show, history, diff, list, count, search, and duplicates
 
-`task show`, `task history`, `task diff`, and `task search` require
-`--index-db`/`MANIFEST_INDEX_DB` and `--repo-addr`/`MANIFEST_REPO_ADDR`.
+`task show`, `task history`, `task diff`, `task search`, `task duplicates`, and
+`task find-duplicates` require `--index-db`/`MANIFEST_INDEX_DB` and
+`--repo-addr`/`MANIFEST_REPO_ADDR`.
 They open SQLite read-only, bind each service result to the active projection
 generation, and reject incomplete coverage, pending parents, or missing seed
 provenance by default. `--allow-incomplete` permits explicitly qualified output;
@@ -108,6 +111,31 @@ V2 display records reuse `ProjectV3ToV2` and `taskmodel.FromProto`; their
 Lexical FTS5 is acceleration only. The selected SQLite feature mode is recorded
 in the index, while shared deterministic tokenization, scoring, snippets,
 ordering, and cursors keep FTS5 and fallback results identical.
+
+### Duplicate reads
+
+`manifest task duplicates ID` lists direct reverse `duplicate_of` links from one
+active generation. It accepts `--include-deleted`, `--limit`, and `--cursor` plus
+the shared indexed-read flags. Results distinguish non-terminal `mark` from
+terminal `merge`; purged targets are unavailable and purged sources are omitted.
+Text columns are `mode source_task_id target_task_id status projection_revision
+title`.
+
+`manifest task find-duplicates` scans canonical search documents rather than
+using FTS5 for completeness. `--threshold` defaults to exact decimal `0.75`, must
+be in `(0,1]`, and permits at most six fractional digits; conversion to ppm never
+uses floating point. `--include-linked` includes direct links and
+`--include-deleted` includes soft-deleted tasks, but purged tasks are always
+omitted. Scoring is `lexical-duplicate-v1`; exact normalized titles score
+`1000000`, lexical pairs use symmetric weighted Dice, and ordering is score
+descending then canonical left/right task IDs. Text columns are `score_ppm
+classification left_task_id right_task_id left_title right_title`.
+
+Both reads accept `--limit` and opaque `--cursor`, bind cursors to generation and
+query identity, and fail rather than return partial output above 10,000 scanned
+tasks or 250,000 overlapping pairs. Evidence covers the reverse target and
+returned sources, or the complete find corpus. Non-authoritative results exit 7
+unless `--allow-incomplete` is explicit.
 
 ## Proven readiness
 
@@ -182,11 +210,23 @@ explicit `--clear-estimate-points`, `--clear-due-at`, `--clear-expires-at`, and
 `--clear-design`; setting and clearing the same field is rejected locally.
 Timestamps are RFC3339 and estimates are non-negative integers.
 
-Every lifecycle mutation requires `--task-id` and the exact non-empty
-`--base-event-id`. `defer` requires `--defer-until`; `undefer` requires a
-non-terminal `--status`; duplicate commands require `--duplicate-of`; recoverable
-`delete` optionally accepts `--recover-until`; and irreversible `purge` requires
-`--reason` plus server-side mutation, purge, and coordination authority.
+Every lifecycle mutation requires the exact non-empty `--base-event-id`.
+Most retain `--task-id`; duplicate commands prefer the bd-compatible positional
+source and target spelling `manifest task duplicate ID --of TARGET` (and the same
+aliases on `duplicate-merge`). Legacy `--task-id` and `--duplicate-of` remain
+visible compatibility aliases. Matching old/new values are accepted and
+conflicting values fail locally. `defer` requires `--defer-until`; `undefer`
+requires a non-terminal `--status`; recoverable `delete` optionally accepts
+`--recover-until`; and irreversible `purge` requires `--reason` plus server-side
+mutation, purge, and coordination authority.
+
+Native duplicate preflight requires an existing source and target in the same
+repository, rejects self-links and deleted/purged targets, and rejects targeting
+a task whose own `duplicate_of` is non-empty. Same-target retries remain
+idempotent and source retargeting retains `duplicate_target_conflict`. These
+checks precede mutation preparation/signing. Independent concurrent cross-source
+edges cannot be atomically cycle-checked under the per-source revision contract;
+reads therefore expose direct edges only and never recursively traverse chains.
 Protected reopen/archive/unarchive/duplicate-merge and destructive purge remain
 role-gated. Old V2 clients retain the existing response fields; deferred state is
 projected to V2 `deferred` while V3-only fields remain omitted.
@@ -221,7 +261,7 @@ The separate Beads JSONL compatibility export is intentionally less expressive: 
 | 4 | Task/resource or requested revision not found |
 | 5 | Bounded operation timed out |
 | 6 | Remote service rejected the command |
-| 7 | Query/history/relay evidence is incomplete, authorization is unresolved, search is unavailable, or the index schema must be upgraded |
+| 7 | Query/history/relay evidence is incomplete, authorization is unresolved, search is unavailable, a duplicate scan bound is exceeded, or the index schema must be upgraded |
 | 130 | Watch or command interrupted by SIGINT/cancellation |
 
 ## Signing and process-list safety

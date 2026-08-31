@@ -810,7 +810,7 @@ threshold/elected coordination, and cross-host exclusion remain later work.
 | Dependency engine | XL | Full vocabulary, cycles, external capabilities, gate modes, `ready --explain` | Indexer/materializer |
 | Comments and notes | L | Threaded comments, append-only notes, edit/delete audit, JSONL projection | Comment operations |
 | History/query/diff | L | Search, count, issue timeline, field diff, actor audit | Indexer |
-| Duplicate detection | L | Exact and optional semantic duplicate detection | Search; embeddings optional |
+| Duplicate detection | L | Deterministic exact/lexical detection, reverse links, and validated native mark/merge; semantic embeddings deferred | Search/indexer |
 | Memory | L | Remember/recall/forget/prime, scoped plaintext memory, Beads interchange | Policy/indexer; private encryption deferred |
 | Formulas/molecules/wisps | XL | Declarative formulas, runs, gates, cook/pour/bond/distill | Dependency/gate engine |
 | Hierarchy/swarm | L | Hierarchical display IDs, rollups, close eligibility, swarm runs | Dependency, molecules |
@@ -825,8 +825,12 @@ timelines/revisions; generation-scoped typed predicates, count, and lexical
 search own disposable derived state; and relay comparison uses a separate
 in-memory verified index with frozen authorization. Native `manifest task
 show|history|diff|search` plus indexed `task list --count` use versioned
-`nostrig.*.v1` envelopes. The legacy relay/V2 task commands and all mutation,
-publication, journal, protobuf, and ContextVM contracts remain unchanged. See
+`nostrig.*.v1` envelopes. Native `manifest task duplicates|find-duplicates`
+adds direct reverse-link reads and deterministic `lexical-duplicate-v1` scoring
+with complete-corpus evidence; semantic embeddings remain deferred. Duplicate
+mark/merge reuse the existing RPC operations and add pre-publication direct-edge
+validation. The legacy relay/V2 task commands and all publication, journal,
+protobuf, and ContextVM contracts remain unchanged. See
 `v3-indexer-storage-contract.md` and `../agent-cli.md` for the frozen details.
 
 ### Required `bd` surface
@@ -840,7 +844,7 @@ bd ready --explain
 bd dep add|remove|tree|cycles
 bd comment add|list
 bd note
-bd history|diff|duplicates
+bd history|diff|duplicates|find-duplicates
 bd remember|memories|recall|forget|prime
 bd cook
 bd mol pour|show|bond|distill
@@ -1147,8 +1151,8 @@ After v3 authority:
 13. Implement the full dependency engine and `ready --explain`.
 14. Add v3 lifecycle fields and operations.
 15. Add comment/note operations and full Beads interchange.
-16. Build the `cmd/bd` compatibility shell over shared application services.
-17. Add history, diff, search, duplicate detection, hygiene, and local daemon workflows.
+16. Build the `cmd/bd` compatibility shell over shared application services. Native Manifest history, diff, search, and duplicate services land independently; their `bd` spellings remain part of this shell.
+17. Add the remaining hygiene and local daemon workflows, plus deferred semantic duplicate detection.
 18. Add memory, formulas, molecules, gates, hierarchy, and swarm behavior.
 19. Complete Phase 1 golden and multi-agent acceptance suites before declaring Beads parity.
 20. Add signed organization/team policy, delegated keys, and encrypted-team prototypes.

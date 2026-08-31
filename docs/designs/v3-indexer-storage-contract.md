@@ -146,6 +146,34 @@ incomplete; incomplete results are rejected by CLI default. Generation activatio
 remains the only atomic visibility switch for task, query, label, search, and
 optional FTS rows.
 
+### Additive duplicate projection and reads
+
+Migration 0006 adds non-null flattened `duplicate_of` plus the
+`(repository,generation_id,duplicate_of,task_id)` reverse index. Backfill
+re-canonicalizes query documents and refreshes query digests without changing
+row revisions, projection revisions, checkpoint bytes, or the recorded FTS5
+feature decision. `ReplaceTaskProjection` updates the flattened link, canonical
+search document, labels, and optional FTS row atomically. Reset/cascade and
+active-generation activation continue to define visibility; rebuild comparison
+already binds the resulting query digest.
+
+`ListDuplicates` and `ScanDuplicateCandidates` are explicit-generation,
+backend-neutral reads with versioned cursors. Reverse rows order by source task
+ID. Candidate pages join canonical task and search-document state and order by
+task ID. Cursor generation or normalized-filter mismatches fail with
+`ErrInvalidQueryCursor`; flattened/document/record disagreement is an integrity
+error. FTS5 is never used to define duplicate candidate completeness.
+
+The indexer resolves one active generation in one transaction. Reverse results
+classify direct `mark` versus terminal `merge` and qualify evidence over the
+target plus returned sources. Repository detection scans pages of 500, omits
+purged tasks, generates overlapping unordered pairs through a literal-term
+inverted index, and applies `lexical-duplicate-v1` final scoring in Go. More than
+10,000 candidate tasks or 250,000 unique overlapping pairs returns
+`ErrDuplicateScanLimit` with no partial result. Pair result cursors bind scoring
+version, threshold, inclusion flags, generation, and the last score/ID tuple.
+Evidence covers the complete scanned corpus, not only the returned page.
+
 Local-versus-relay diff never writes through the active store. It captures the
 local active task, coverage, and frozen effective authorization in one snapshot,
 then backfills bounded operation/checkpoint streams into a separate in-memory
@@ -156,7 +184,8 @@ authorization. Cancellation or failure closes and discards the transient store.
 
 The stable CLI envelopes are additive `nostrig.task-show.v1`,
 `nostrig.task-history.v1`, `nostrig.task-diff.v1`,
-`nostrig.task-search.v1`, and `nostrig.task-count.v1`. Indexed list retains
+`nostrig.task-search.v1`, `nostrig.task-count.v1`,
+`nostrig.task-duplicates.v1`, and `nostrig.task-find-duplicates.v1`. Indexed list retains
 `nostrig.task-list.v1` and uses the existing V3-to-V2 compatibility renderer.
 The relay-backed V2 get/list/ready/watch paths, mutation RPCs, publication, and
 journals are unchanged.

@@ -59,9 +59,33 @@ func (l *RelayLedger) GetTask(ctx context.Context, id string) (*beadspb.Issue, e
 		return nil, err
 	}
 	if record == nil || record.Issue == nil {
-		return nil, fmt.Errorf("task %s not found", strings.TrimPrefix(strings.TrimSpace(id), "task:"))
+		return nil, nil
 	}
 	return cloneIssue(record.Issue), nil
+}
+
+func (l *RelayLedger) DuplicateTaskState(ctx context.Context, repository, taskID string) (protocol.TaskStateV3, bool, error) {
+	if l.MaterializerState == nil {
+		return protocol.TaskStateV3{}, false, nil
+	}
+	repository = strings.TrimSpace(repository)
+	taskID = strings.TrimPrefix(strings.TrimSpace(taskID), "task:")
+	stored, err := l.MaterializerState.Load(ctx, repository, taskID)
+	if errors.Is(err, ErrMaterializerStateNotFound) {
+		return protocol.TaskStateV3{}, false, nil
+	}
+	if err != nil {
+		return protocol.TaskStateV3{}, false, err
+	}
+	fold, err := stored.Restore()
+	if err != nil {
+		return protocol.TaskStateV3{}, false, err
+	}
+	checkpoint, err := fold.Snapshot()
+	if err != nil {
+		return protocol.TaskStateV3{}, false, err
+	}
+	return checkpoint.Task, true, nil
 }
 
 func (l *RelayLedger) getTaskRecord(ctx context.Context, id string) (*TaskRecord, error) {
