@@ -223,6 +223,9 @@ func compileTaskPredicates(generationID string, query indexstore.TaskQuery) (str
 	appendIn("p.issue_type", query.IssueTypes)
 	appendIn("p.queue", query.Queues)
 	appendIn("p.parent_id", query.ParentIDs)
+	if query.RootOnly {
+		parts = append(parts, `p.parent_id=''`)
+	}
 	if !query.IncludeDeleted {
 		parts = append(parts, `p.deleted=0`)
 	}

@@ -36,6 +36,7 @@ type Handler struct {
 	DualWrite       *DualWriteConfig
 	Coordinator     ClaimCoordinatorService
 	Hierarchy       HierarchyCoordinatorService
+	EpicClose       EpicCloseEligibilityService
 	MemoryPolicy    MemoryPolicyResolver
 	MemoryQueries   *memorysvc.QueryService
 	MemoryMutations MemoryPreparingLedger
@@ -159,13 +160,15 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 	}
 	if descriptor.Resource == ResourceTaskCreate || descriptor.Resource == ResourceTask {
-		if err := h.authorizeRepo(ctx, descriptor.Resource, get("task_id"), get("repo_addr")); err != nil {
+		if err := h.authorizeRepo(ctx, descriptor.Resource, taskResourceID(p), get("repo_addr")); err != nil {
 			return nil, err
 		}
 	}
 	switch descriptor.Handler {
 	case handleMemoryMutation:
 		return nil, fmt.Errorf("memory mutations require durable dual-write execution")
+	case handleEpicCloseEligible:
+		return nil, fmt.Errorf("epic close eligibility requires durable dual-write execution")
 	case handleMemoryQuery:
 		return h.dispatchMemoryQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleCommentMutation:

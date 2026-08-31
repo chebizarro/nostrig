@@ -74,7 +74,8 @@ func commandErrorExitCode(err error) int {
 	if errors.Is(err, indexstore.ErrHistoryIncomplete) || errors.Is(err, indexstore.ErrRevisionUnavailable) ||
 		errors.Is(err, indexstore.ErrSchemaTooNew) || errors.Is(err, indexstore.ErrSchemaMigrationRequired) ||
 		errors.Is(err, indexstore.ErrSchemaChecksumMismatch) || errors.Is(err, indexstore.ErrSearchUnavailable) ||
-		errors.Is(err, indexstore.ErrDuplicateScanLimit) {
+		errors.Is(err, indexstore.ErrDuplicateScanLimit) || errors.Is(err, indexstore.ErrHierarchyDepthLimit) ||
+		errors.Is(err, indexstore.ErrHierarchyNodeLimit) {
 		return exitIncomplete
 	}
 	if errors.Is(err, indexstore.ErrIntegrityViolation) || errors.Is(err, indexstore.ErrCorruptCanonicalJSON) || errors.Is(err, indexstore.ErrCorruptReplayBasis) {
@@ -87,10 +88,13 @@ func commandErrorExitCode(err error) int {
 	switch {
 	case strings.Contains(message, "unknown flag"), strings.Contains(message, "required"), strings.Contains(message, "invalid argument"):
 		return exitUsage
-	case strings.Contains(message, "conflict"), strings.Contains(message, "stale_revision"), strings.Contains(message, "already_claimed"):
+	case strings.Contains(message, "conflict"), strings.Contains(message, "stale_revision"), strings.Contains(message, "already_claimed"),
+		strings.Contains(message, "generation_stale"), strings.Contains(message, "hierarchy_stale"), strings.Contains(message, "projection_stale"):
 		return exitConflict
 	case strings.Contains(message, "not found"):
 		return exitNotFound
+	case strings.Contains(message, "incomplete"):
+		return exitIncomplete
 	case strings.Contains(message, "deadline exceeded"), strings.Contains(message, "timed out"), strings.Contains(message, "timeout"):
 		return exitTimeout
 	default:
@@ -215,7 +219,7 @@ func newTaskCmd() *cobra.Command {
 	}
 	cmd.PersistentFlags().Bool("json", false, "Emit the stable machine-readable JSON schema")
 	cmd.AddCommand(
-		newTaskGetCmd(), newTaskShowCmd(), newTaskHistoryCmd(), newTaskDiffCmd(), newTaskSearchCmd(), newTaskDuplicatesCmd(), newTaskFindDuplicatesCmd(), newTaskListCmd(), newTaskReadyCmd(), newTaskCreateCmd(),
+		newTaskGetCmd(), newTaskShowCmd(), newTaskHistoryCmd(), newTaskDiffCmd(), newTaskSearchCmd(), newTaskDuplicatesCmd(), newTaskFindDuplicatesCmd(), newTaskListCmd(), newTaskChildrenCmd(), newTaskReadyCmd(), newTaskCreateCmd(),
 		newTaskAssignCmd(), newTaskClaimCmd(), newTaskReleaseCmd(), newTaskUpdateCmd(), newTaskBlockCmd(),
 		newTaskCloseCmd(), newTaskLifecycleCmd("defer"), newTaskLifecycleCmd("undefer"), newTaskLifecycleCmd("reopen"),
 		newTaskLifecycleCmd("archive"), newTaskLifecycleCmd("unarchive"), newTaskLifecycleCmd("pin"), newTaskLifecycleCmd("unpin"),
@@ -1762,6 +1766,8 @@ func runAgentCommand(cmd *cobra.Command, operation string, event *gonostr.Event,
 			code = exitConflict
 		} else if strings.Contains(lower, "not found") {
 			code = exitNotFound
+		} else if strings.Contains(lower, "incomplete") {
+			code = exitIncomplete
 		}
 		return exitError(code, fmt.Errorf("remote command rejected: %s", envelope.Error))
 	}

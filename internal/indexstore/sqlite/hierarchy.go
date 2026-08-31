@@ -456,12 +456,16 @@ func (r *readTx) Hierarchy(ctx context.Context, generationID string, input index
 	if len(items) > indexstore.MaxHierarchyNodes {
 		return indexstore.HierarchyPage{}, fmt.Errorf("%w: reached %d nodes", indexstore.ErrHierarchyNodeLimit, len(items))
 	}
+	bounded := false
 	for _, item := range items {
 		if item.cycle {
 			return indexstore.HierarchyPage{}, fmt.Errorf("%w: path %s", indexstore.ErrHierarchyCycle, strings.Join(item.node.Path, " -> "))
 		}
 		if query.Recursive && item.node.Depth == query.MaxDepth && item.hasDeeper {
-			return indexstore.HierarchyPage{}, fmt.Errorf("%w: descendants continue below task %s", indexstore.ErrHierarchyDepthLimit, item.node.Task.Key.TaskID)
+			if !query.AllowIncomplete {
+				return indexstore.HierarchyPage{}, fmt.Errorf("%w: descendants continue below task %s", indexstore.ErrHierarchyDepthLimit, item.node.Task.Key.TaskID)
+			}
+			bounded = true
 		}
 	}
 	sort.Slice(items, func(i, j int) bool {
@@ -477,6 +481,9 @@ func (r *readTx) Hierarchy(ctx context.Context, generationID string, input index
 	proof, err := hierarchyProof(root, allNodes)
 	if err != nil {
 		return indexstore.HierarchyPage{}, err
+	}
+	if bounded {
+		proof.Completeness = indexstore.CompletenessBoundedIncomplete
 	}
 	start := 0
 	if query.Cursor != "" {

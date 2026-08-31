@@ -211,6 +211,9 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	if err != nil {
 		return nil, err
 	}
+	if descriptor.Handler == handleEpicCloseEligible {
+		return h.prepareEpicCloseIntent(ctx, event, request, params, now.UTC())
+	}
 	if descriptor.Handler == handleTaskSupersede {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
@@ -654,7 +657,7 @@ func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, even
 			break
 		}
 	}
-	hierarchyRequest := false
+	hierarchyRequest := descriptor.Handler == handleEpicCloseEligible
 	for _, key := range []string{"parent", "epic", "alias", "provisional_alias", "display_prefix", "allocation_id", "allocate_display_id"} {
 		if _, present := params[key]; present {
 			hierarchyRequest = true

@@ -58,6 +58,7 @@ const (
 	handleTaskAssign
 	handleTaskUpdate
 	handleTaskClose
+	handleEpicCloseEligible
 	handleTaskRichMutation
 	handleTaskSupersede
 	handleTaskQualityStatus
@@ -129,6 +130,16 @@ var methodRegistry = []MethodDescriptor{
 		Name: "task/close", CLIOperation: "task-close", Handler: handleTaskClose, Mutation: MutationTask,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "close_reason", "acceptance_evidence_ids"}},
+		AllowedRoles:       append(append(allWriteRoles(), RoleWorker), RoleReviewer),
+		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true}},
+	},
+	{
+		Name: "epic/close-eligible", CLIOperation: "epic-close-eligible", Handler: handleEpicCloseEligible, Mutation: MutationTask,
+		Resource: ResourceTask, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "epic_task_id", "expected_generation", "expected_hierarchy_digest", "expected_projection_revision"},
+			Optional: []string{"close_reason", "acceptance_evidence_ids"},
+		},
 		AllowedRoles:       append(append(allWriteRoles(), RoleWorker), RoleReviewer),
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true}},
 	},

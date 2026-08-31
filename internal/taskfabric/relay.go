@@ -1163,6 +1163,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	handler := &Handler{Ledger: ledger, Quality: quality, RepoAddrs: repoAddrs, Recipient: pubkey, ACL: opts.Authorization.Callers, ClosePolicy: opts.Authorization.ClosePolicy, Audit: audit, DualWrite: &opts.DualWrite}
 	if hierarchyStore != nil {
 		handler.Hierarchy = IndexStoreHierarchyCoordinator{Store: hierarchyStore}
+		handler.EpicClose = IndexStoreEpicCloseService{Store: hierarchyStore}
 	}
 	coordinator := opts.ClaimCoordinator
 	if coordinator == nil && opts.DualWrite.Enabled {

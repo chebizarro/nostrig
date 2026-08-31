@@ -3,11 +3,12 @@
 The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 
 ```text
-manifest task get|show|history|diff|search|duplicates|find-duplicates|list|ready|create|assign|claim|release|update|block|close|watch
+manifest task get|show|history|diff|search|duplicates|find-duplicates|list|ready|children|create|assign|claim|release|update|block|close|watch
 manifest task defer|undefer|reopen|archive|unarchive|pin|unpin|hook|unhook
 manifest task duplicate|duplicate-merge|delete|restore|purge|supersede
 manifest task comment add|edit|delete|list
 manifest task note add|list
+manifest epic status|close-eligible
 manifest queue list|claim-next
 ```
 
@@ -31,6 +32,9 @@ The versioned `nostrig.*.v1` envelope identifiers are retained as external compa
 - `nostrig.task-find-duplicates.v1`: scoring version, exact ppm threshold, evidence, deterministic unordered task pairs, and an optional generation/query-bound cursor.
 - `nostrig.task-ready.v1`: the unchanged ready-task list envelope. Without an index it retains the legacy relay/V2 definition; with an index it contains engine-proven ready tasks projected for display.
 - `nostrig.task-ready-explain.v1`: generation, snapshot token, policy revision, evaluation time, completeness, projected ready records, structured exclusions, and coverage gaps. All collections are present as arrays.
+- `nostrig.task-children.v1`: one canonical hierarchy root, an ordered direct-child or breadth-first descendant page, generation-bound cursor, hierarchy digest, and coverage-qualified evidence.
+- `nostrig.epic-status.v1`: one canonical epic and its deterministic whole-tree status/progress rollup, blockers, hierarchy digest, and coverage-qualified evidence.
+- `nostrig.epic-close-eligible.v1`: a task-ID-ordered page of live root epics, per-epic closed-set eligibility reasons and exact hierarchy proof, optional close mutation outcomes, and combined page evidence.
 - `nostrig.task-watch.v1`: JSONL snapshot, then `upsert`/`delete` records.
   The task payload is the complete v2 model, including assignee, queue, blockers,
   typed dependencies, PSTF feature/NIP-34 references, review, and quality-gate state.
@@ -136,6 +140,43 @@ query identity, and fail rather than return partial output above 10,000 scanned
 tasks or 250,000 overlapping pairs. Evidence covers the reverse target and
 returned sources, or the complete find corpus. Non-authoritative results exit 7
 unless `--allow-incomplete` is explicit.
+
+## Indexed hierarchy and epic rollups
+
+`manifest task children ID` requires the shared indexed-read configuration and
+uses the active generation's canonical hierarchy projection. The default reads
+direct children; `--recursive` traverses descendants breadth-first and permits
+`--max-depth`. `--include-deleted`, `--limit`, and the opaque generation/query-
+bound `--cursor` qualify the result. Text columns are `task_id parent_id depth
+status title`; JSON uses `nostrig.task-children.v1`. Alias inputs resolve to the
+active canonical task inside the same read transaction.
+
+`manifest epic status ID` traverses the complete descendant tree and emits
+`nostrig.epic-status.v1`. Its explicit rollup contains direct and total
+descendant counts, maximum depth, unstarted/started/completed/canceled status
+counts, deleted/archived counts, sorted blocker IDs, and integer parts-per-million
+progress. The progress denominator contains actionable descendants and excludes
+canceled, deleted, and archived nodes; completed deleted or archived nodes do
+not contribute to the numerator.
+
+`manifest epic close-eligible` pages live root epics in task-ID order and emits
+`nostrig.epic-close-eligible.v1`. Each result is either eligible or carries
+stable, closed-set reason codes covering root type/lifecycle, empty trees, open
+or unavailable descendants, hierarchy bounds/cycles, and incomplete evidence.
+Deleted or archived descendants block close; live completed and canceled
+descendants do not. Normal reads fail closed on incomplete index evidence;
+`--allow-incomplete` permits explicitly qualified diagnostic output but never
+makes it authoritative or closeable.
+
+With `--close`, the CLI submits every eligible epic in deterministic task-ID
+order and records every per-epic `nostrig.mutation.v1` outcome without rollback.
+`--close` rejects `--allow-incomplete`; mutation transport, reason, and acceptance
+evidence flags are invalid without it. The request carries the exact active
+generation, hierarchy digest, and root projection revision. The task-fabric
+service re-evaluates those proofs while holding the repository mutation gate,
+then routes the operation through the existing `task/close` compiler, review,
+acceptance-evidence, and trusted quality-gate policy. A stale generation,
+descendant tree, or root projection is a conflict and publishes no mutation.
 
 ## Proven readiness
 

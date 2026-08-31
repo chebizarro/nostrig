@@ -50,13 +50,14 @@ type DisplayAliasRequest struct {
 // HierarchyQuery selects direct children or bounded descendants beneath one
 // canonical root. Pagination is breadth-first by (depth, task_id).
 type HierarchyQuery struct {
-	Repository     string `json:"repository"`
-	RootTaskID     string `json:"root_task_id"`
-	Recursive      bool   `json:"recursive,omitempty"`
-	IncludeDeleted bool   `json:"include_deleted,omitempty"`
-	MaxDepth       int    `json:"max_depth,omitempty"`
-	Limit          int    `json:"limit,omitempty"`
-	Cursor         string `json:"cursor,omitempty"`
+	Repository      string `json:"repository"`
+	RootTaskID      string `json:"root_task_id"`
+	Recursive       bool   `json:"recursive,omitempty"`
+	IncludeDeleted  bool   `json:"include_deleted,omitempty"`
+	MaxDepth        int    `json:"max_depth,omitempty"`
+	Limit           int    `json:"limit,omitempty"`
+	Cursor          string `json:"cursor,omitempty"`
+	AllowIncomplete bool   `json:"allow_incomplete,omitempty"`
 }
 
 // HierarchyNode couples one canonical projection with its authoritative scalar

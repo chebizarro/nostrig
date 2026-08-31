@@ -48,6 +48,7 @@ type TaskQuery struct {
 	IssueTypes       []string                  `json:"issue_types,omitempty"`
 	Queues           []string                  `json:"queues,omitempty"`
 	ParentIDs        []string                  `json:"parent_ids,omitempty"`
+	RootOnly         bool                      `json:"root_only,omitempty"`
 	Labels           StringSetPredicate        `json:"labels,omitempty"`
 	CreatedAt        Int64Range                `json:"created_at,omitempty"`
 	UpdatedAt        Int64Range                `json:"updated_at,omitempty"`

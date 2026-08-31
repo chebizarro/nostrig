@@ -285,7 +285,8 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 			return deny(reason)
 		}
 	}
-	if method == "task/close" {
+	descriptor, _ := methodDescriptor(method)
+	if descriptor.Handler == handleTaskClose || descriptor.Handler == handleEpicCloseEligible {
 		reviewRequired := h.ClosePolicy.RequireReviewer || (issue != nil && issue.ReviewRequired)
 		if reviewRequired && role != RoleReviewer && role != RoleAdmin && role != RoleOperator {
 			return deny("reviewer_required")
@@ -377,7 +378,7 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceTask:
-		issue, err := h.lookupAuthzTask(ctx, stringParam(p, "task_id"))
+		issue, err := h.lookupAuthzTask(ctx, taskResourceID(p))
 		if err != nil {
 			return "", nil, err
 		}
@@ -388,6 +389,13 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 	default:
 		return "", nil, fmt.Errorf("method resource is not configured")
 	}
+}
+
+func taskResourceID(params map[string]any) string {
+	if id := stringParam(params, "task_id"); id != "" {
+		return id
+	}
+	return stringParam(params, "epic_task_id")
 }
 
 func (h *Handler) lookupAuthzTask(ctx context.Context, id string) (*beadIssue, error) {

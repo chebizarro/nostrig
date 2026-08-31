@@ -14,16 +14,17 @@ import (
 // TaskReadEvidence qualifies an active-generation read with the repository and
 // task completeness facts observed in the same store snapshot.
 type TaskReadEvidence struct {
-	Repository            string                   `json:"repository"`
-	GenerationID          string                   `json:"generation_id"`
-	CoverageState         indexstore.Completeness  `json:"coverage_state"`
-	CoverageReason        indexstore.ReasonCode    `json:"coverage_reason,omitempty"`
-	CoverageRecords       []indexstore.Coverage    `json:"coverage_records"`
-	OpenGaps              []indexstore.CoverageGap `json:"open_gaps"`
-	Completeness          indexstore.Completeness  `json:"completeness"`
-	MissingSeedProvenance bool                     `json:"missing_seed_provenance"`
-	PendingCount          int                      `json:"pending_count"`
-	Authoritative         bool                     `json:"authoritative"`
+	Repository            string                     `json:"repository"`
+	GenerationID          string                     `json:"generation_id"`
+	CoverageState         indexstore.Completeness    `json:"coverage_state"`
+	CoverageReason        indexstore.ReasonCode      `json:"coverage_reason,omitempty"`
+	CoverageRecords       []indexstore.Coverage      `json:"coverage_records"`
+	OpenGaps              []indexstore.CoverageGap   `json:"open_gaps"`
+	Completeness          indexstore.Completeness    `json:"completeness"`
+	MissingSeedProvenance bool                       `json:"missing_seed_provenance"`
+	PendingCount          int                        `json:"pending_count"`
+	HierarchyProof        *indexstore.HierarchyProof `json:"hierarchy_proof,omitempty"`
+	Authoritative         bool                       `json:"authoritative"`
 }
 
 // TaskHistorySummary is a compact audit-corpus summary for task show. Full
@@ -217,6 +218,10 @@ func activeGeneration(ctx context.Context, tx indexstore.ReadTx, repository stri
 }
 
 func taskReadEvidence(ctx context.Context, tx indexstore.ReadTx, repository, generation string, tasks []indexstore.TaskRecord) (TaskReadEvidence, error) {
+	return taskReadEvidenceWithHierarchy(ctx, tx, repository, generation, tasks, nil)
+}
+
+func taskReadEvidenceWithHierarchy(ctx context.Context, tx indexstore.ReadTx, repository, generation string, tasks []indexstore.TaskRecord, proof *indexstore.HierarchyProof) (TaskReadEvidence, error) {
 	records, err := tx.Coverage(ctx, repository)
 	if err != nil {
 		return TaskReadEvidence{}, err
@@ -239,6 +244,15 @@ func taskReadEvidence(ctx context.Context, tx indexstore.ReadTx, repository, gen
 			}
 		}
 		evidence.PendingCount += task.PendingCount
+	}
+	if proof != nil {
+		cloned := *proof
+		evidence.HierarchyProof = &cloned
+		if coverageRank(proof.Completeness) > coverageRank(evidence.Completeness) {
+			evidence.Completeness = proof.Completeness
+		}
+		evidence.MissingSeedProvenance = evidence.MissingSeedProvenance || proof.MissingSeedProvenance
+		evidence.PendingCount += int(proof.PendingCount)
 	}
 	evidence.Authoritative = evidence.CoverageState == indexstore.CompletenessComplete &&
 		evidence.Completeness == indexstore.CompletenessComplete && !evidence.MissingSeedProvenance && evidence.PendingCount == 0
