@@ -73,6 +73,17 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	if err != nil {
 		return nil, fmt.Errorf("normalize protocol delta: %w", err)
 	}
+	if intent.Current.ID == "" && strings.TrimSpace(intent.Desired.Epic) != "" && !taskDeltaHasScalar(protocolDelta, protocol.TaskFieldParentID) {
+		if protocolDelta == nil {
+			protocolDelta = &TaskProtocolDelta{}
+		}
+		parent, _ := json.Marshal(strings.TrimSpace(intent.Desired.Epic))
+		protocolDelta.Scalars = append(protocolDelta.Scalars, protocol.TaskScalarMutation{Field: protocol.TaskFieldParentID, Action: protocol.TaskScalarSet, Value: parent})
+		protocolDelta, err = normalizeTaskProtocolDelta(protocolDelta)
+		if err != nil {
+			return nil, fmt.Errorf("promote legacy epic to parent_id: %w", err)
+		}
+	}
 
 	base := func(name protocol.OperationName) protocol.Operation {
 		domain, _ := name.Domain()
@@ -142,7 +153,6 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 		{"acceptance_criteria", intent.Current.AcceptanceCriteria, intent.Current.AcceptanceCriteria != "", intent.Desired.AcceptanceCriteria, intent.Desired.AcceptanceCriteria != ""},
 		{"notes", intent.Current.Notes, intent.Current.Notes != "", intent.Desired.Notes, intent.Desired.Notes != ""},
 		{"project", intent.Current.Project, intent.Current.Project != "", intent.Desired.Project, intent.Desired.Project != ""},
-		{"epic", intent.Current.Epic, intent.Current.Epic != "", intent.Desired.Epic, intent.Desired.Epic != ""},
 		{"queue", intent.Current.Queue, intent.Current.Queue != "", intent.Desired.Queue, intent.Desired.Queue != ""},
 		{"branch", intent.Current.Branch, intent.Current.Branch != "", intent.Desired.Branch, intent.Desired.Branch != ""},
 	} {
@@ -167,6 +177,9 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	desiredMetadata := issueMetadata(intent.Desired.Metadata)
 	metadataKeys := unionKeys(currentMetadata, desiredMetadata)
 	for _, key := range metadataKeys {
+		if key == protocol.DisplayAliasMetadataKey {
+			continue
+		}
 		currentValue, currentPresent := currentMetadata[key]
 		value, present := desiredMetadata[key]
 		if err := appendScalar("metadata/"+key, currentValue, currentPresent, value, present); err != nil {
@@ -178,6 +191,14 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	richPlan, err := compileRichOperationPlan(intent, protocolDelta, base, liveAdds)
 	if err != nil {
 		return nil, err
+	}
+	currentDisplayAlias, currentDisplayAliasPresent := currentMetadata[protocol.DisplayAliasMetadataKey]
+	desiredDisplayAlias, desiredDisplayAliasPresent := desiredMetadata[protocol.DisplayAliasMetadataKey]
+	if currentDisplayAliasPresent && (!desiredDisplayAliasPresent || desiredDisplayAlias != currentDisplayAlias) {
+		return nil, fmt.Errorf("permanent display alias cannot be changed or cleared")
+	}
+	if desiredDisplayAliasPresent && !richSetContainsAfterDelta(intent.Current.Aliases, protocolDelta, protocol.TaskFieldAliases, desiredDisplayAlias) {
+		return nil, fmt.Errorf("%s must name a surviving alias", protocol.DisplayAliasMetadataKey)
 	}
 	operations = append(operations, richPlan.scalars...)
 	for _, set := range []struct {
@@ -212,6 +233,11 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	}
 	operations = append(operations, richPlan.removes...)
 	operations = append(operations, richPlan.adds...)
+	if desiredDisplayAliasPresent && (!currentDisplayAliasPresent || currentDisplayAlias != desiredDisplayAlias) {
+		if err := appendScalar("metadata/"+protocol.DisplayAliasMetadataKey, currentDisplayAlias, currentDisplayAliasPresent, desiredDisplayAlias, true); err != nil {
+			return nil, err
+		}
+	}
 	if richPlan.lifecycle != nil {
 		operations = append(operations, *richPlan.lifecycle)
 	}
@@ -472,6 +498,40 @@ func observedSetAdds(adds []liveSetAdd, field, value string) []liveSetAdd {
 	return out
 }
 
+func taskDeltaHasScalar(delta *TaskProtocolDelta, field protocol.TaskMutationField) bool {
+	if delta == nil {
+		return false
+	}
+	for _, mutation := range delta.Scalars {
+		if mutation.Field == field {
+			return true
+		}
+	}
+	return false
+}
+
+func richSetContainsAfterDelta(current []string, delta *TaskProtocolDelta, field protocol.TaskMutationField, target string) bool {
+	values := stringSet(current)
+	if delta != nil {
+		for _, mutation := range delta.Sets {
+			if mutation.Field != field {
+				continue
+			}
+			if mutation.Set != nil {
+				values = stringSet(*mutation.Set)
+			}
+			for _, value := range mutation.Removes {
+				delete(values, value)
+			}
+			for _, value := range mutation.Adds {
+				values[value] = struct{}{}
+			}
+		}
+	}
+	_, ok := values[target]
+	return ok
+}
+
 func compileDependencyDelta(base func(protocol.OperationName) protocol.Operation, delta dependency.EdgeDelta) ([]protocol.Operation, error) {
 	canonical, err := dependency.NormalizeDelta(dependency.MutationRequest{
 		SourceTaskID: base(protocol.OpDependencyAdd).TaskID, CommandID: "already-assigned", Delta: delta,
@@ -486,6 +546,9 @@ func compileDependencyDelta(base func(protocol.OperationName) protocol.Operation
 		operations = append(operations, op)
 	}
 	for _, edge := range canonical.Adds {
+		if edge.Type == string(dependency.RelationParentChild) {
+			return nil, fmt.Errorf("parent-child dependencies are derived from parent_id; mutate the parent field instead")
+		}
 		op := base(protocol.OpDependencyAdd)
 		copy := edge
 		copy.Metadata = append(json.RawMessage(nil), edge.Metadata...)

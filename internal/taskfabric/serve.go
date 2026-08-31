@@ -35,6 +35,7 @@ type Handler struct {
 	Audit           AuthzAuditSink
 	DualWrite       *DualWriteConfig
 	Coordinator     ClaimCoordinatorService
+	Hierarchy       HierarchyCoordinatorService
 	MemoryPolicy    MemoryPolicyResolver
 	MemoryQueries   *memorysvc.QueryService
 	MemoryMutations MemoryPreparingLedger
@@ -239,6 +240,13 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if err != nil {
 			return nil, err
 		}
+		richDelta, hierarchyResult, err := prepareHierarchyMutation(ctx, h, p, get("repo_addr"), id, "", ev.ID.Hex(), richDelta)
+		if err != nil {
+			return nil, err
+		}
+		_, parentSpecified := p["parent"]
+		_, epicSpecified := p["epic"]
+		applyHierarchyResult(issue, hierarchyResult, parentSpecified || epicSpecified)
 		normalizedIssue, err := normalizeTaskIssue(issue)
 		if err != nil {
 			return nil, err
@@ -327,6 +335,19 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if err != nil {
 			return nil, err
 		}
+		preflightCurrent, err := h.Ledger.GetTask(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if preflightCurrent == nil {
+			return nil, fmt.Errorf("task %s not found", id)
+		}
+		richDelta, hierarchyResult, err := prepareHierarchyMutation(ctx, h, p, get("repo_addr"), id, preflightCurrent.Epic, ev.ID.Hex(), richDelta)
+		if err != nil {
+			return nil, err
+		}
+		_, parentSpecified := p["parent"]
+		_, epicSpecified := p["epic"]
 		var updatePriority beadspb.Priority
 		if _, ok := p["priority"]; ok {
 			priorityValue := get("priority")
@@ -364,9 +385,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			if _, ok := p["priority"]; ok {
 				issue.Priority = updatePriority
 			}
-			if _, ok := p["epic"]; ok {
-				issue.Epic = get("epic")
-			}
+			applyHierarchyResult(issue, hierarchyResult, parentSpecified || epicSpecified)
 			if _, ok := p["set_labels"]; ok {
 				issue.Labels = cleanStrings(paramList(p, "set_labels"))
 			}

@@ -41,7 +41,9 @@ func (a *PolicyAuthorizer) decideOperationResult(ctx context.Context, event inde
 	if err != nil {
 		return result, err
 	}
-	if operation.Op == protocol.OpClaimGrant {
+	requiresCoordination := operation.Op == protocol.OpClaimGrant ||
+		((operation.Op == protocol.OpFieldSet || operation.Op == protocol.OpFieldClear) && operation.Field == "metadata/"+protocol.DisplayAliasMetadataKey)
+	if requiresCoordination {
 		if contains(resolved.Policy.Coordination.Authorities, event.PubKey) {
 			return allowedResult(resolved, materializer.CapabilityCoordination, materializer.CapabilityMutation), nil
 		}

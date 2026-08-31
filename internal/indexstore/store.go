@@ -28,6 +28,9 @@ type ReadTx interface {
 	ListReplayInputs(context.Context, ReplayQuery) ([]ReplayInput, error)
 	ListTaskAuditInputs(context.Context, TaskKey, string) ([]TaskAuditInput, error)
 	QueryTasks(context.Context, string, TaskQuery) (TaskPage, error)
+	ResolveTaskIdentifier(context.Context, string, string, string) (TaskKey, bool, error)
+	Hierarchy(context.Context, string, HierarchyQuery) (HierarchyPage, error)
+	DisplayAliasReservation(context.Context, string, string) (DisplayAliasReservation, bool, error)
 	CountTasks(context.Context, string, TaskQuery) (uint64, error)
 	SearchTasks(context.Context, string, SearchQuery) (SearchPage, error)
 	ListDuplicates(context.Context, string, DuplicateQuery) (DuplicatePage, error)
@@ -60,6 +63,9 @@ type WriteTx interface {
 	ReplaceTaskProjection(context.Context, TaskRecord, uint64) (uint64, error)
 	// ReplaceMemoryProjection atomically replaces the projection and all child indexes.
 	ReplaceMemoryProjection(context.Context, MemoryRecord, uint64) (uint64, error)
+	// ReserveDisplayAlias atomically serializes root collisions and sibling
+	// ordinals outside disposable projection generations.
+	ReserveDisplayAlias(context.Context, DisplayAliasRequest) (DisplayAliasReservation, error)
 
 	PutCoverage(context.Context, Coverage) error
 	OpenGap(context.Context, CoverageGap) error

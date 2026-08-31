@@ -149,7 +149,7 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration, mod
 	if err = applyMigrationBackfill(ctx, conn, candidate.version, mode); err != nil {
 		return fmt.Errorf("backfill migration %d (%s): %w", candidate.version, candidate.name, err)
 	}
-	if candidate.version == 4 || candidate.version == 5 || candidate.version == 6 {
+	if candidate.version == 4 || candidate.version == 5 || candidate.version == 6 || candidate.version == 7 {
 		rows, checkErr := conn.QueryContext(ctx, `PRAGMA foreign_key_check`)
 		if checkErr != nil {
 			return fmt.Errorf("foreign-key check migration %d: %w", candidate.version, checkErr)
@@ -184,6 +184,9 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration, mod
 }
 
 func applyMigrationBackfill(ctx context.Context, conn *sql.Conn, version int, mode SearchMode) error {
+	if version == 7 {
+		return backfillTaskHierarchyAliases(ctx, conn)
+	}
 	if version == 6 {
 		return backfillTaskDuplicateDetection(ctx, conn)
 	}
@@ -326,6 +329,54 @@ func backfillTaskDuplicateDetection(ctx context.Context, conn *sql.Conn) error {
 		if canonical.ProjectionRevision != record.ProjectionRevision {
 			rows.Close()
 			return fmt.Errorf("%w: duplicate backfill changed projection revision for %s/%s", indexstore.ErrIntegrityViolation, record.Key.Repository, record.Key.TaskID)
+		}
+		canonical.RowRevision = record.RowRevision
+		projections = append(projections, canonical)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, record := range projections {
+		if err := replaceTaskQueryProjectionV6(ctx, conn, record, ftsAvailable); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func backfillTaskHierarchyAliases(ctx context.Context, conn *sql.Conn) error {
+	var ftsAvailable bool
+	if err := conn.QueryRowContext(ctx, `SELECT enabled FROM index_features WHERE name='fts5'`).Scan(&ftsAvailable); err != nil {
+		return err
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT record_json FROM task_projections ORDER BY repository, generation_id, task_id`)
+	if err != nil {
+		return err
+	}
+	projections := make([]indexstore.TaskRecord, 0)
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			rows.Close()
+			return err
+		}
+		var record indexstore.TaskRecord
+		if err := json.Unmarshal(body, &record); err != nil {
+			rows.Close()
+			return fmt.Errorf("decode task projection for hierarchy backfill: %w", err)
+		}
+		canonical, err := indexstore.CanonicalTaskRecord(record)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		if canonical.ProjectionRevision != record.ProjectionRevision {
+			rows.Close()
+			return fmt.Errorf("%w: hierarchy backfill changed projection revision for %s/%s", indexstore.ErrIntegrityViolation, record.Key.Repository, record.Key.TaskID)
 		}
 		canonical.RowRevision = record.RowRevision
 		projections = append(projections, canonical)

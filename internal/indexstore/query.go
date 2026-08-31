@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	lexical "github.com/chebizarro/nostrig/internal/search"
 )
@@ -134,6 +135,8 @@ type TaskQueryDocument struct {
 	Priority       *int32                  `json:"priority,omitempty"`
 	IssueType      string                  `json:"issue_type,omitempty"`
 	ParentID       string                  `json:"parent_id,omitempty"`
+	DisplayAlias   string                  `json:"display_alias,omitempty"`
+	Aliases        []string                `json:"aliases"`
 	Queue          string                  `json:"queue,omitempty"`
 	DuplicateOf    string                  `json:"duplicate_of"`
 	Labels         []string                `json:"labels"`
@@ -178,10 +181,36 @@ func BuildTaskQueryDocument(record TaskRecord) (TaskQueryDocument, error) {
 		return TaskQueryDocument{}, err
 	}
 	labels := SortedUniqueStrings(state.Labels)
+	aliases := SortedUniqueStrings(state.Aliases)
+	for _, alias := range aliases {
+		if alias == "" || strings.TrimSpace(alias) != alias || len(alias) > 256 || strings.ContainsAny(alias, "\x00\r\n") {
+			return TaskQueryDocument{}, fmt.Errorf("invalid task alias %q", alias)
+		}
+	}
+	displayAlias := ""
+	if state.Metadata != nil {
+		displayAlias = state.Metadata[protocol.DisplayAliasMetadataKey]
+	}
+	if displayAlias != "" {
+		if _, err := nip34.ParseDisplayAlias(displayAlias); err != nil {
+			return TaskQueryDocument{}, fmt.Errorf("invalid certified display alias: %w", err)
+		}
+		found := false
+		for _, alias := range aliases {
+			if alias == displayAlias {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return TaskQueryDocument{}, fmt.Errorf("certified display alias is absent from aliases")
+		}
+	}
 	document := TaskQueryDocument{
 		Key: record.Key, Title: state.Title, Status: strings.ToLower(strings.TrimSpace(state.Status)),
 		StatusCategory: state.StatusCategory, Assignee: state.Assignee, Priority: cloneInt32(state.Priority),
-		IssueType: state.IssueType, ParentID: state.ParentID, Queue: state.Queue, DuplicateOf: state.DuplicateOf, Labels: labels,
+		IssueType: state.IssueType, ParentID: state.ParentID, DisplayAlias: displayAlias, Aliases: aliases,
+		Queue: state.Queue, DuplicateOf: state.DuplicateOf, Labels: labels,
 		CreatedAt: cloneQueryInt64(state.CreatedAt), UpdatedAt: cloneQueryInt64(state.UpdatedAt), DueAt: cloneQueryInt64(state.DueAt),
 		Deleted: state.DeletedAt != nil, Search: searchDocument,
 	}
@@ -194,6 +223,7 @@ func CanonicalTaskQueryDocument(record TaskRecord) (TaskQueryDocument, json.RawM
 		return TaskQueryDocument{}, nil, "", err
 	}
 	document.Labels = SortedUniqueStrings(document.Labels)
+	document.Aliases = SortedUniqueStrings(document.Aliases)
 	body, err := json.Marshal(document)
 	if err != nil {
 		return TaskQueryDocument{}, nil, "", err

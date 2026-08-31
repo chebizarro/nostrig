@@ -14,16 +14,22 @@ import (
 // one already-canonical task. Callers run it in the same transaction as the
 // main task projection replacement or migration backfill.
 func replaceTaskQueryProjection(ctx context.Context, q queryer, record indexstore.TaskRecord, ftsAvailable bool) error {
-	return replaceTaskQueryProjectionColumns(ctx, q, record, ftsAvailable, true)
+	return replaceTaskQueryProjectionColumns(ctx, q, record, ftsAvailable, true, true)
 }
 
 // replaceTaskQueryProjectionV5 exists only so migration 0005 can still be
 // applied before migration 0006 adds the duplicate_of column.
 func replaceTaskQueryProjectionV5(ctx context.Context, q queryer, record indexstore.TaskRecord, ftsAvailable bool) error {
-	return replaceTaskQueryProjectionColumns(ctx, q, record, ftsAvailable, false)
+	return replaceTaskQueryProjectionColumns(ctx, q, record, ftsAvailable, false, false)
 }
 
-func replaceTaskQueryProjectionColumns(ctx context.Context, q queryer, record indexstore.TaskRecord, ftsAvailable, includeDuplicate bool) error {
+// replaceTaskQueryProjectionV6 is used while migration 0006 is applied before
+// migration 0007 creates the display-alias columns and tables.
+func replaceTaskQueryProjectionV6(ctx context.Context, q queryer, record indexstore.TaskRecord, ftsAvailable bool) error {
+	return replaceTaskQueryProjectionColumns(ctx, q, record, ftsAvailable, true, false)
+}
+
+func replaceTaskQueryProjectionColumns(ctx context.Context, q queryer, record indexstore.TaskRecord, ftsAvailable, includeDuplicate, includeHierarchy bool) error {
 	document, documentJSON, digest, err := indexstore.CanonicalTaskQueryDocument(record)
 	if err != nil {
 		return err
@@ -36,7 +42,16 @@ func replaceTaskQueryProjectionColumns(ctx context.Context, q queryer, record in
 		return err
 	}
 	var result sql.Result
-	if includeDuplicate {
+	if includeHierarchy {
+		result, err = q.ExecContext(ctx, `UPDATE task_projections SET
+			title=?, status=?, status_category=?, assignee=?, priority=?, issue_type=?, parent_id=?, display_alias=?, queue=?, duplicate_of=?,
+			created_at=?, updated_at=?, due_at=?, deleted=?, query_digest=?, record_json=?
+			WHERE repository=? AND generation_id=? AND task_id=?`,
+			document.Title, document.Status, document.StatusCategory, document.Assignee, nullableInt32(document.Priority),
+			document.IssueType, document.ParentID, document.DisplayAlias, document.Queue, document.DuplicateOf,
+			nullableInt64(document.CreatedAt), nullableInt64(document.UpdatedAt), nullableInt64(document.DueAt), document.Deleted, digest, body,
+			record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID)
+	} else if includeDuplicate {
 		result, err = q.ExecContext(ctx, `UPDATE task_projections SET
 			title=?, status=?, status_category=?, assignee=?, priority=?, issue_type=?, parent_id=?, queue=?, duplicate_of=?,
 			created_at=?, updated_at=?, due_at=?, deleted=?, query_digest=?, record_json=?
@@ -64,6 +79,21 @@ func replaceTaskQueryProjectionColumns(ctx context.Context, q queryer, record in
 	}
 	if rows != 1 {
 		return fmt.Errorf("%w: task projection missing during query refresh", indexstore.ErrIntegrityViolation)
+	}
+	if includeHierarchy {
+		if _, err := q.ExecContext(ctx, `DELETE FROM task_projection_aliases WHERE repository=? AND generation_id=? AND task_id=?`,
+			record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID); err != nil {
+			return mapSQLError(err)
+		}
+		for _, alias := range document.Aliases {
+			if _, err := q.ExecContext(ctx, `INSERT INTO task_projection_aliases(repository, generation_id, task_id, alias, is_display) VALUES (?, ?, ?, ?, ?)`,
+				record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID, alias, alias == document.DisplayAlias); err != nil {
+				return mapSQLError(err)
+			}
+		}
+		if err := synchronizeProjectedDisplayAliases(ctx, q, record.Key.Repository, record.ProjectionGeneration); err != nil {
+			return err
+		}
 	}
 	if _, err := q.ExecContext(ctx, `DELETE FROM task_projection_labels WHERE repository=? AND generation_id=? AND task_id=?`,
 		record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID); err != nil {
@@ -103,22 +133,55 @@ func validateTaskQueryProjection(ctx context.Context, q queryer, record indexsto
 	if err != nil {
 		return err
 	}
-	var title, status, category, assignee, issueType, parentID, queue, duplicateOf, storedDigest string
+	var title, status, category, assignee, issueType, parentID, displayAlias, queue, duplicateOf, storedDigest string
 	var priority, createdAt, updatedAt, dueAt sql.NullInt64
 	var deleted bool
-	if err := q.QueryRowContext(ctx, `SELECT title, status, status_category, assignee, priority, issue_type, parent_id, queue, duplicate_of,
+	if err := q.QueryRowContext(ctx, `SELECT title, status, status_category, assignee, priority, issue_type, parent_id, display_alias, queue, duplicate_of,
 		created_at, updated_at, due_at, deleted, query_digest FROM task_projections
 		WHERE repository=? AND generation_id=? AND task_id=?`, record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID).
-		Scan(&title, &status, &category, &assignee, &priority, &issueType, &parentID, &queue, &duplicateOf, &createdAt, &updatedAt, &dueAt, &deleted, &storedDigest); err != nil {
+		Scan(&title, &status, &category, &assignee, &priority, &issueType, &parentID, &displayAlias, &queue, &duplicateOf, &createdAt, &updatedAt, &dueAt, &deleted, &storedDigest); err != nil {
 		return err
 	}
 	if title != document.Title || status != document.Status || category != string(document.StatusCategory) || assignee != document.Assignee ||
-		!equalNullableInt32(priority, document.Priority) || issueType != document.IssueType || parentID != document.ParentID || queue != document.Queue || duplicateOf != document.DuplicateOf ||
+		!equalNullableInt32(priority, document.Priority) || issueType != document.IssueType || parentID != document.ParentID || displayAlias != document.DisplayAlias || queue != document.Queue || duplicateOf != document.DuplicateOf ||
 		!equalNullableInt64(createdAt, document.CreatedAt) || !equalNullableInt64(updatedAt, document.UpdatedAt) || !equalNullableInt64(dueAt, document.DueAt) ||
 		deleted != document.Deleted || storedDigest != digest || record.QueryDigest != digest {
 		return fmt.Errorf("%w: flattened task query columns disagree for %s", indexstore.ErrIntegrityViolation, record.Key.TaskID)
 	}
-	rows, err := q.QueryContext(ctx, `SELECT label FROM task_projection_labels WHERE repository=? AND generation_id=? AND task_id=? ORDER BY label`, record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID)
+	rows, err := q.QueryContext(ctx, `SELECT alias, is_display FROM task_projection_aliases WHERE repository=? AND generation_id=? AND task_id=? ORDER BY alias`, record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID)
+	if err != nil {
+		return err
+	}
+	aliases := make([]string, 0)
+	for rows.Next() {
+		var alias string
+		var isDisplay bool
+		if err := rows.Scan(&alias, &isDisplay); err != nil {
+			rows.Close()
+			return err
+		}
+		if isDisplay != (alias == document.DisplayAlias) {
+			rows.Close()
+			return fmt.Errorf("%w: task alias display marker disagrees for %s", indexstore.ErrIntegrityViolation, record.Key.TaskID)
+		}
+		aliases = append(aliases, alias)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if len(aliases) != len(document.Aliases) {
+		return fmt.Errorf("%w: task alias rows disagree for %s", indexstore.ErrIntegrityViolation, record.Key.TaskID)
+	}
+	for i := range aliases {
+		if aliases[i] != document.Aliases[i] {
+			return fmt.Errorf("%w: task alias rows disagree for %s", indexstore.ErrIntegrityViolation, record.Key.TaskID)
+		}
+	}
+	rows, err = q.QueryContext(ctx, `SELECT label FROM task_projection_labels WHERE repository=? AND generation_id=? AND task_id=? ORDER BY label`, record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID)
 	if err != nil {
 		return err
 	}

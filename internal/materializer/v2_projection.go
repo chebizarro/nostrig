@@ -53,6 +53,10 @@ func projectV3Document(state protocol.TaskStateV3) (*taskmodel.IssueDocument, er
 	// deferral/archive/delete metadata, design, skills/spec IDs, duplicate and
 	// supersede targets, pin/hook flags, and workflow category details) are
 	// intentionally omitted. The legacy status vocabulary is projected below.
+	parentID := state.ParentID
+	if parentID == "" {
+		parentID = state.Epic
+	}
 	doc := &taskmodel.IssueDocument{
 		ID: state.ID, Title: state.Title, Description: state.Description,
 		Status: v2Status(state.Status, state.StatusCategory), Priority: priority,
@@ -66,7 +70,7 @@ func projectV3Document(state protocol.TaskStateV3) (*taskmodel.IssueDocument, er
 		DependencyCount: cloneInt32(state.DependencyCount), DependentCount: cloneInt32(state.DependentCount),
 		CommentCount: cloneInt32(state.CommentCount), Branch: state.Branch,
 		Commits: append([]string(nil), state.Commits...), PullRequests: append([]string(nil), state.PullRequests...),
-		Project: state.Project, Epic: state.Epic, Queue: state.Queue, Repository: state.Repository,
+		Project: state.Project, Epic: parentID, Queue: state.Queue, Repository: state.Repository,
 		Metadata: cloneStringMap(state.Metadata),
 	}
 	for _, dependency := range state.Dependencies {

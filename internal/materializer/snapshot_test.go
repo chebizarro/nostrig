@@ -102,6 +102,26 @@ func TestV3ProjectionCoversRepresentableFieldsAndBuildsV2Event(t *testing.T) {
 	}
 }
 
+func TestDisplayAliasConsistencyAndParentV2Projection(t *testing.T) {
+	state := protocol.TaskStateV3{
+		ID: "child", Title: "child", Status: "open", StatusCategory: protocol.StatusUnstarted,
+		ParentID: "epic-authority", Epic: "legacy-conflict", Aliases: []string{"bd-a1b2c3d4.1"},
+		Metadata: map[string]string{protocol.DisplayAliasMetadataKey: "bd-a1b2c3d4.1"},
+	}
+	canonical, err := canonicalTaskState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue, err := ProjectV3ToV2(canonical)
+	if err != nil || issue.Epic != "epic-authority" {
+		t.Fatalf("V2 parent projection issue=%#v err=%v", issue, err)
+	}
+	state.Metadata[protocol.DisplayAliasMetadataKey] = "bd-a1b2c3d4.2"
+	if _, err := canonicalTaskState(state); err == nil {
+		t.Fatal("display marker absent from aliases was accepted")
+	}
+}
+
 func TestV3OnlyDependenciesDoNotChangeV2CompatibilityRevision(t *testing.T) {
 	state := protocol.TaskStateV3{
 		ID: "task-v3-only", Title: "compatibility stable", Status: "open",

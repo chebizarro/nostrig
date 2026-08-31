@@ -429,20 +429,27 @@ func newTaskWatchCmd() *cobra.Command {
 }
 
 func newTaskCreateCmd() *cobra.Command {
-	var taskID, title, description, status, priority, epic, assignee, repoAddr string
-	var dueAt, expiresAt, design string
+	var taskID, title, description, status, priority, parent, epic, assignee, repoAddr string
+	var dueAt, expiresAt, design, displayAlias, provisionalAlias, displayPrefix, allocationID string
 	var estimatePoints int32
+	var allocateDisplayID bool
 	var labels, dependencies, addEdges, removeEdges, skills, specIDs []string
 	opts := defaultMutationOptions()
 	cmd := &cobra.Command{Use: "create", Short: "Create a task and wait for its correlated authoritative ACK", RunE: func(cmd *cobra.Command, args []string) error {
 		if strings.TrimSpace(taskID) == "" || strings.TrimSpace(title) == "" {
 			return exitError(exitUsage, fmt.Errorf("--task-id and --title are required"))
 		}
+		if cmd.Flags().Changed("parent") && cmd.Flags().Changed("epic") {
+			return exitError(exitUsage, fmt.Errorf("--parent and deprecated --epic are mutually exclusive"))
+		}
 		params := map[string]any{"task_id": strings.TrimSpace(taskID), "title": strings.TrimSpace(title), "status": strings.TrimSpace(status)}
-		for key, value := range map[string]string{"description": description, "priority": priority, "epic": epic, "assignee": assignee, "repo_addr": repoAddr} {
+		for key, value := range map[string]string{"description": description, "priority": priority, "parent": parent, "epic": epic, "assignee": assignee, "repo_addr": repoAddr, "alias": displayAlias, "provisional_alias": provisionalAlias, "display_prefix": displayPrefix, "allocation_id": allocationID} {
 			if strings.TrimSpace(value) != "" {
 				params[key] = strings.TrimSpace(value)
 			}
+		}
+		if allocateDisplayID {
+			params["allocate_display_id"] = true
 		}
 		if values := cleanStrings(labels); len(values) > 0 {
 			params["labels"] = values
@@ -504,7 +511,13 @@ func newTaskCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "Task description")
 	cmd.Flags().StringVar(&status, "status", "open", "Initial status")
 	cmd.Flags().StringVar(&priority, "priority", "", "Priority P0-P4 or P9")
-	cmd.Flags().StringVar(&epic, "epic", "", "Parent epic ID")
+	cmd.Flags().StringVar(&parent, "parent", "", "Authoritative parent epic task ID or display alias")
+	cmd.Flags().StringVar(&epic, "epic", "", "Deprecated alias of --parent")
+	cmd.Flags().StringVar(&displayAlias, "alias", "", "Preferred permanent root display alias")
+	cmd.Flags().StringVar(&provisionalAlias, "provisional-alias", "", "Imported or provisional generic alias")
+	cmd.Flags().StringVar(&displayPrefix, "display-prefix", "", "Normalized prefix used for generated permanent display aliases")
+	cmd.Flags().StringVar(&allocationID, "allocation-id", "", "Idempotency key for permanent display-alias allocation")
+	cmd.Flags().BoolVar(&allocateDisplayID, "allocate-display-id", false, "Reserve and publish a permanent display alias")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "Initial assignee")
 	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), "Canonical repository address")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "Label (repeatable)")
@@ -588,18 +601,20 @@ func newTaskClaimCmd() *cobra.Command {
 }
 
 type taskUpdateFlags struct {
-	taskID, baseEventID, status, assignee, title, description, priority, epic string
-	statusReason, notes, checkpoint, checkpointID, checkpointStatus, reviewer string
-	executionAttemptID, attemptStatus, attemptStatusReason, attemptBranch     string
-	agentSessionStatus, dueAt, expiresAt, design                              string
-	estimatePoints                                                            int32
-	setLabels, addLabels, removeLabels, addDeps, removeDeps                   []string
-	addTypedDeps, removeTypedDeps, addEdges, removeEdges                      []string
-	setSkills, addSkills, removeSkills, setSpecIDs, addSpecIDs, removeSpecIDs []string
-	evidenceIDs, reviewRequirements                                           []string
-	attemptCommits, attemptPullRequests, attemptEvidenceIDs                   []string
-	requestValidation, handoff                                                bool
-	clearEstimatePoints, clearDueAt, clearExpiresAt, clearDesign              bool
+	taskID, baseEventID, status, assignee, title, description, priority, parent, epic string
+	displayAlias, provisionalAlias, displayPrefix, allocationID                       string
+	statusReason, notes, checkpoint, checkpointID, checkpointStatus, reviewer         string
+	executionAttemptID, attemptStatus, attemptStatusReason, attemptBranch             string
+	agentSessionStatus, dueAt, expiresAt, design                                      string
+	estimatePoints                                                                    int32
+	setLabels, addLabels, removeLabels, addDeps, removeDeps                           []string
+	addTypedDeps, removeTypedDeps, addEdges, removeEdges                              []string
+	setSkills, addSkills, removeSkills, setSpecIDs, addSpecIDs, removeSpecIDs         []string
+	evidenceIDs, reviewRequirements                                                   []string
+	attemptCommits, attemptPullRequests, attemptEvidenceIDs                           []string
+	requestValidation, handoff                                                        bool
+	clearEstimatePoints, clearDueAt, clearExpiresAt, clearDesign                      bool
+	allocateDisplayID                                                                 bool
 }
 
 func newTaskReleaseCmd() *cobra.Command {
@@ -1329,7 +1344,13 @@ func addTaskUpdateFlags(cmd *cobra.Command, f *taskUpdateFlags) {
 	cmd.Flags().StringVar(&f.title, "title", "", "New title")
 	cmd.Flags().StringVar(&f.description, "description", "", "New description")
 	cmd.Flags().StringVar(&f.priority, "priority", "", "New priority")
-	cmd.Flags().StringVar(&f.epic, "epic", "", "New parent epic; empty clears it")
+	cmd.Flags().StringVar(&f.parent, "parent", "", "Authoritative parent epic task ID or display alias; empty clears it")
+	cmd.Flags().StringVar(&f.epic, "epic", "", "Deprecated alias of --parent; empty clears it")
+	cmd.Flags().StringVar(&f.displayAlias, "alias", "", "Preferred permanent root display alias")
+	cmd.Flags().StringVar(&f.provisionalAlias, "provisional-alias", "", "Add an imported or provisional generic alias")
+	cmd.Flags().StringVar(&f.displayPrefix, "display-prefix", "", "Normalized prefix used for generated permanent display aliases")
+	cmd.Flags().StringVar(&f.allocationID, "allocation-id", "", "Idempotency key for permanent display-alias allocation")
+	cmd.Flags().BoolVar(&f.allocateDisplayID, "allocate-display-id", false, "Reserve and publish a permanent display alias")
 	cmd.Flags().StringVar(&f.statusReason, "status-reason", "", "Durable status reason")
 	cmd.Flags().StringVar(&f.notes, "notes", "", "Durable notes or handoff details")
 	cmd.Flags().StringSliceVar(&f.setLabels, "set-label", nil, "Replace labels (repeatable)")
@@ -1374,9 +1395,13 @@ func addTaskUpdateFlags(cmd *cobra.Command, f *taskUpdateFlags) {
 }
 
 func updateParams(cmd *cobra.Command, f taskUpdateFlags) (map[string]any, []string, error) {
+	if cmd.Flags().Changed("parent") && cmd.Flags().Changed("epic") {
+		return nil, nil, exitError(exitUsage, fmt.Errorf("--parent and deprecated --epic are mutually exclusive"))
+	}
 	params := map[string]any{"task_id": f.taskID, "base_event_id": f.baseEventID}
 	for flag, key := range map[string]string{
-		"status": "status", "assignee": "assignee", "title": "title", "description": "description", "priority": "priority", "epic": "epic",
+		"status": "status", "assignee": "assignee", "title": "title", "description": "description", "priority": "priority", "parent": "parent", "epic": "epic",
+		"alias": "alias", "provisional-alias": "provisional_alias", "display-prefix": "display_prefix", "allocation-id": "allocation_id",
 		"status-reason": "status_reason", "notes": "notes", "execution-attempt-id": "execution_attempt_id", "attempt-status": "attempt_status",
 		"attempt-status-reason": "attempt_status_reason", "attempt-branch": "attempt_branch", "agent-session-status": "agent_session_status",
 	} {
@@ -1384,6 +1409,9 @@ func updateParams(cmd *cobra.Command, f taskUpdateFlags) (map[string]any, []stri
 			value, _ := cmd.Flags().GetString(flag)
 			params[key] = value
 		}
+	}
+	if cmd.Flags().Changed("allocate-display-id") {
+		params["allocate_display_id"] = f.allocateDisplayID
 	}
 	for flag, key := range map[string]string{
 		"set-label": "set_labels", "add-label": "add_labels", "remove-label": "remove_labels", "add-dep": "add_dependencies", "remove-dep": "remove_dependencies",

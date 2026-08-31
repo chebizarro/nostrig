@@ -15,7 +15,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
-func TestFreshMigrationToVersionSix(t *testing.T) {
+func TestFreshMigrationToVersionSeven(t *testing.T) {
 	store, err := Open(context.Background(), t.TempDir()+"/index.db", Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -25,12 +25,12 @@ func TestFreshMigrationToVersionSix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 6 {
-		t.Fatalf("schema version = %d, want 6", version)
+	if version != 7 {
+		t.Fatalf("schema version = %d, want 7", version)
 	}
 }
 
-func TestMigrationVersionOneToSix(t *testing.T) {
+func TestMigrationVersionOneToSeven(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -52,12 +52,12 @@ func TestMigrationVersionOneToSix(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if version, err := store.SchemaVersion(ctx); err != nil || version != 6 {
+	if version, err := store.SchemaVersion(ctx); err != nil || version != 7 {
 		t.Fatalf("upgraded schema: version=%d err=%v", version, err)
 	}
 }
 
-func TestMigrationVersionThreeToSixPreservesPopulatedStreams(t *testing.T) {
+func TestMigrationVersionThreeToSevenPreservesPopulatedStreams(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -350,6 +350,51 @@ func insertVersionFiveTask(t *testing.T, ctx context.Context, db *sql.DB, canoni
 		}
 	}
 	return legacyDigest
+}
+
+func TestMigrationVersionSixToSevenBackfillsHierarchyAliases(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/index.db"
+	db := openRawDatabase(t, path)
+	migrations, err := compiledMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigrations(ctx, db, migrations[:6]); err != nil {
+		t.Fatal(err)
+	}
+	generation := testQueryGeneration("generation")
+	generation.Status = indexstore.GenerationActive
+	body, _ := json.Marshal(generation)
+	if _, err := db.ExecContext(ctx, `INSERT INTO repository_generations(repository,generation_id,status,rebuild_mode,input_set_digest,started_at_ns,failure_reason,record_json) VALUES (?,?,?,?,?,1,'',?)`, generation.Repository, generation.GenerationID, generation.Status, generation.Mode, generation.InputSetDigest, body); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO active_generations(repository,generation_id) VALUES ('repo','generation')`); err != nil {
+		t.Fatal(err)
+	}
+	state := hierarchyState("root", "", "epic", "bd-a1b2c3d4", "legacy")
+	insertVersionFiveTask(t, ctx, db, querySearchTask(t, "generation", state, nil), 4)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		key, found, err := tx.ResolveTaskIdentifier(ctx, "generation", "repo", "bd-a1b2c3d4")
+		if err != nil || !found || key.TaskID != "root" {
+			return fmt.Errorf("backfilled alias key=%#v found=%v err=%w", key, found, err)
+		}
+		reservation, found, err := tx.DisplayAliasReservation(ctx, "repo", "root")
+		if err != nil || !found || reservation.Alias != "bd-a1b2c3d4" {
+			return fmt.Errorf("backfilled reservation=%#v found=%v err=%w", reservation, found, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestFailedMigrationRollsBackDDLAndMetadata(t *testing.T) {

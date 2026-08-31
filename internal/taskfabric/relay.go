@@ -19,6 +19,8 @@ import (
 	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -995,6 +997,8 @@ type ServeOptions struct {
 	CoordinationClock        func() time.Time
 	ClaimCoordinator         ClaimCoordinatorService
 	DependencyValidator      *dependency.Validator
+	HierarchyIndexPath       string
+	HierarchyStore           indexstore.Store
 
 	subscribe         serveSubscriber
 	backfill          serveBackfill
@@ -1148,7 +1152,18 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	if opts.quality != nil {
 		quality = opts.quality
 	}
+	hierarchyStore := opts.HierarchyStore
+	if hierarchyStore == nil && strings.TrimSpace(opts.HierarchyIndexPath) != "" {
+		hierarchyStore, err = sqlite.Open(ctx, strings.TrimSpace(opts.HierarchyIndexPath), sqlite.Options{})
+		if err != nil {
+			return fmt.Errorf("open hierarchy index: %w", err)
+		}
+		defer hierarchyStore.Close()
+	}
 	handler := &Handler{Ledger: ledger, Quality: quality, RepoAddrs: repoAddrs, Recipient: pubkey, ACL: opts.Authorization.Callers, ClosePolicy: opts.Authorization.ClosePolicy, Audit: audit, DualWrite: &opts.DualWrite}
+	if hierarchyStore != nil {
+		handler.Hierarchy = IndexStoreHierarchyCoordinator{Store: hierarchyStore}
+	}
 	coordinator := opts.ClaimCoordinator
 	if coordinator == nil && opts.DualWrite.Enabled {
 		claimLedger, ok := ledger.(ClaimPreparingLedger)

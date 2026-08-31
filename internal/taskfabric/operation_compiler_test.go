@@ -51,6 +51,48 @@ func TestCompileTaskMutationIsDeterministicAcrossPermutedCollections(t *testing.
 	}
 }
 
+func TestCompileLegacySeedPromotesEpicToParentID(t *testing.T) {
+	issue := compilerTestIssue()
+	issue.Epic = "epic-legacy"
+	operations, err := CompileTaskMutation(compilerIntent(issue))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, operation := range operations {
+		if operation.Op == protocol.OpFieldSet && operation.Field == string(protocol.TaskFieldParentID) && string(operation.Value) == `"epic-legacy"` {
+			return
+		}
+	}
+	t.Fatalf("legacy epic was not promoted: %#v", operations)
+}
+
+func TestCompileDisplayAliasAssignmentOrdersAliasBeforeMarkerAndRejectsParentEdges(t *testing.T) {
+	issue := compilerTestIssue()
+	issue.Metadata = &beadspb.Metadata{Custom: map[string]string{protocol.DisplayAliasMetadataKey: "bd-a1b2c3d4"}}
+	intent := compilerIntent(issue)
+	intent.ProtocolDelta = &TaskProtocolDelta{Sets: []protocol.TaskStringSetMutation{{Field: protocol.TaskFieldAliases, Adds: []string{"bd-a1b2c3d4"}}}}
+	operations, err := CompileTaskMutation(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliasIndex, markerIndex := -1, -1
+	for i, operation := range operations {
+		if operation.Op == protocol.OpSetAdd && operation.Field == string(protocol.TaskFieldAliases) {
+			aliasIndex = i
+		}
+		if operation.Op == protocol.OpFieldSet && operation.Field == "metadata/"+protocol.DisplayAliasMetadataKey {
+			markerIndex = i
+		}
+	}
+	if aliasIndex < 0 || markerIndex <= aliasIndex {
+		t.Fatalf("alias/marker order alias=%d marker=%d operations=%#v", aliasIndex, markerIndex, operations)
+	}
+	intent.DependencyDelta = &dependency.EdgeDelta{Adds: []protocol.DependencyEdge{{ID: strings.Repeat("a", 64), Source: issue.Id, Target: "child", Type: string(dependency.RelationParentChild)}}}
+	if _, err := CompileTaskMutation(intent); err == nil || !strings.Contains(err.Error(), "parent_id") {
+		t.Fatalf("direct parent-child addition error=%v", err)
+	}
+}
+
 func TestCompileTaskMutationUsesObservedDotsAndStableEdgeIDs(t *testing.T) {
 	issue := compilerTestIssue()
 	issue.Labels = nil

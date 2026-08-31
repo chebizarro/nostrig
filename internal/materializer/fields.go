@@ -228,6 +228,7 @@ func setStringField(task *protocol.TaskStateV3, field, value string) {
 		task.Design = value
 	case "parent_id":
 		task.ParentID = value
+		task.Epic = value
 	case "cycle_id":
 		task.CycleID = value
 	case "duplicate_of":

@@ -363,6 +363,10 @@ func validateAuthorization(operation *protocol.Operation, decision Authorization
 	}
 	required := []AuthorityCapability{CapabilityMutation}
 	switch operation.Op {
+	case protocol.OpFieldSet, protocol.OpFieldClear:
+		if operation.Field == "metadata/"+protocol.DisplayAliasMetadataKey {
+			required = append(required, CapabilityCoordination)
+		}
 	case protocol.OpClaimGrant:
 		required = append(required, CapabilityCoordination)
 	case protocol.OpDeletePurgeMarker:

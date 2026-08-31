@@ -574,14 +574,16 @@ func (e *MutationExecutor) now() time.Time {
 }
 
 func (e *MutationExecutor) prepareAndPersist(ctx context.Context, current *CommandRecord) (*CommandRecord, error) {
-	repository, dependencyRequest, err := e.dependencyRequestRepository(ctx, &current.Command)
+	repository, dependencyRequest, hierarchyRequest, err := e.dependencyRequestRepository(ctx, &current.Command)
 	if err != nil {
 		return nil, err
 	}
-	if dependencyRequest {
+	if dependencyRequest || hierarchyRequest {
 		gate := dependencyMutationGate(repository)
 		gate.Lock()
 		defer gate.Unlock()
+	}
+	if dependencyRequest {
 		if e.DependencyValidator == nil {
 			return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
 		}
@@ -623,24 +625,24 @@ func (e *MutationExecutor) prepareAndPersist(ctx context.Context, current *Comma
 	return e.Journal.SaveBundleGroup(current.EventID, bundles, e.now())
 }
 
-func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, event *gonostr.Event) (string, bool, error) {
+func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, event *gonostr.Event) (string, bool, bool, error) {
 	if event == nil {
-		return "", false, fmt.Errorf("command event is required")
+		return "", false, false, fmt.Errorf("command event is required")
 	}
 	var request cascontextvm.Request
 	if err := json.Unmarshal([]byte(event.Content), &request); err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	if strings.TrimSpace(request.Method) == "" {
 		request.Method, _ = nip34.TagFirst(event, "method")
 	}
 	descriptor, ok := methodDescriptor(request.Method)
 	if !ok || descriptor.Mutation != MutationTask {
-		return "", false, nil
+		return "", false, false, nil
 	}
 	params, err := decodeParamObject(request.Params)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	dependencyRequest := descriptor.Handler == handleTaskSupersede
 	for _, key := range []string{
@@ -652,11 +654,18 @@ func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, even
 			break
 		}
 	}
-	if !dependencyRequest {
-		return "", false, nil
+	hierarchyRequest := false
+	for _, key := range []string{"parent", "epic", "alias", "provisional_alias", "display_prefix", "allocation_id", "allocate_display_id"} {
+		if _, present := params[key]; present {
+			hierarchyRequest = true
+			break
+		}
+	}
+	if !dependencyRequest && !hierarchyRequest {
+		return "", false, false, nil
 	}
 	repository, _, err := e.Handler.resolveAuthorizationRepo(ctx, request.Method, params)
-	return repository, true, err
+	return repository, dependencyRequest, hierarchyRequest, err
 }
 
 func dependencyBundleIndexed(snapshot dependency.GraphSnapshot, bundle *MutationBundle) bool {

@@ -64,6 +64,9 @@ func normalizeSetValue(field string, raw json.RawMessage) (json.RawMessage, Reje
 		if err := json.Unmarshal(canonical, &value); err != nil || value == "" {
 			return nil, reject(CodeInvalidValue, false, "set field %q requires a non-empty string", field)
 		}
+		if field == "aliases" && (strings.TrimSpace(value) != value || len(value) > 256 || strings.ContainsAny(value, "\x00\r\n")) {
+			return nil, reject(CodeInvalidValue, false, "alias must be trimmed and at most 256 bytes")
+		}
 		canonical, _ = json.Marshal(value)
 		return canonical, Rejection{}
 	}

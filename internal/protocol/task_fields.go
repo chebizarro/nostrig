@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // TaskMutationField is the closed rich-field vocabulary accepted by the V3
@@ -12,6 +13,10 @@ import (
 // can describe the complete rich surface, but they are not direct scalar
 // mutation targets.
 type TaskMutationField string
+
+// DisplayAliasMetadataKey certifies which member of TaskStateV3.Aliases is the
+// authority-allocated stable display identifier.
+const DisplayAliasMetadataKey = "manifest.display_alias"
 
 const (
 	TaskFieldEstimatePoints TaskMutationField = "estimate_points"
@@ -24,6 +29,8 @@ const (
 	TaskFieldDesign         TaskMutationField = "design"
 	TaskFieldSkills         TaskMutationField = "skills"
 	TaskFieldSpecIDs        TaskMutationField = "spec_ids"
+	TaskFieldParentID       TaskMutationField = "parent_id"
+	TaskFieldAliases        TaskMutationField = "aliases"
 	TaskFieldDuplicateOf    TaskMutationField = "duplicate_of"
 	TaskFieldSupersededBy   TaskMutationField = "superseded_by"
 	TaskFieldPinned         TaskMutationField = "pinned"
@@ -61,8 +68,9 @@ func (field TaskMutationField) Valid() bool {
 	case TaskFieldEstimatePoints, TaskFieldDueAt, TaskFieldDeferUntil,
 		TaskFieldArchivedAt, TaskFieldDeletedAt, TaskFieldRecoverUntil,
 		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldSkills, TaskFieldSpecIDs,
-		TaskFieldDuplicateOf, TaskFieldSupersededBy, TaskFieldPinned,
-		TaskFieldHooked, TaskFieldStatus, TaskFieldStatusCategory:
+		TaskFieldParentID, TaskFieldAliases, TaskFieldDuplicateOf,
+		TaskFieldSupersededBy, TaskFieldPinned, TaskFieldHooked,
+		TaskFieldStatus, TaskFieldStatusCategory:
 		return true
 	default:
 		return false
@@ -75,7 +83,7 @@ func (field TaskMutationField) Valid() bool {
 func (field TaskMutationField) DirectRichScalar() bool {
 	switch field {
 	case TaskFieldEstimatePoints, TaskFieldDueAt, TaskFieldExpiresAt,
-		TaskFieldDesign, TaskFieldPinned, TaskFieldHooked:
+		TaskFieldDesign, TaskFieldParentID, TaskFieldPinned, TaskFieldHooked:
 		return true
 	default:
 		return false
@@ -83,7 +91,7 @@ func (field TaskMutationField) DirectRichScalar() bool {
 }
 
 func (field TaskMutationField) RichStringSet() bool {
-	return field == TaskFieldSkills || field == TaskFieldSpecIDs
+	return field == TaskFieldSkills || field == TaskFieldSpecIDs || field == TaskFieldAliases
 }
 
 func (field TaskMutationField) LifecycleManaged() bool {
@@ -153,6 +161,12 @@ func canonicalRichScalarValue(field TaskMutationField, raw json.RawMessage) (jso
 			return nil, fmt.Errorf("field %q requires a string", field)
 		}
 		return json.Marshal(text)
+	case TaskFieldParentID:
+		text, ok := value.(string)
+		if !ok || strings.TrimSpace(text) != text || text == "" || len(text) > 256 || strings.ContainsAny(text, "\x00\r\n") {
+			return nil, fmt.Errorf("field %q requires a canonical non-empty task ID of at most 256 bytes", field)
+		}
+		return json.Marshal(text)
 	case TaskFieldPinned, TaskFieldHooked:
 		flag, ok := value.(bool)
 		if !ok {
@@ -162,4 +176,46 @@ func canonicalRichScalarValue(field TaskMutationField, raw json.RawMessage) (jso
 	default:
 		return nil, fmt.Errorf("field %q is not a direct rich scalar", field)
 	}
+}
+
+// CanonicalTaskStringSetMutation validates one typed rich string-set mutation.
+// Alias values are stable identifiers and therefore must already be trimmed,
+// non-empty strings bounded to 256 bytes.
+func CanonicalTaskStringSetMutation(input TaskStringSetMutation) (TaskStringSetMutation, error) {
+	if !input.Field.RichStringSet() {
+		return TaskStringSetMutation{}, fmt.Errorf("field %q is not a rich string set", input.Field)
+	}
+	output := input
+	if input.Set != nil {
+		copy := append([]string(nil), (*input.Set)...)
+		output.Set = &copy
+	}
+	output.Adds = append([]string(nil), input.Adds...)
+	output.Removes = append([]string(nil), input.Removes...)
+	seen := make(map[string]struct{})
+	validate := func(kind string, values []string) error {
+		for _, value := range values {
+			if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, "\x00\r\n") || (input.Field == TaskFieldAliases && len(value) > 256) {
+				return fmt.Errorf("set field %q has invalid %s value %q", input.Field, kind, value)
+			}
+			key := kind + "\x00" + value
+			if _, exists := seen[key]; exists {
+				return fmt.Errorf("set field %q contains duplicate %s value %q", input.Field, kind, value)
+			}
+			seen[key] = struct{}{}
+		}
+		return nil
+	}
+	if output.Set != nil {
+		if err := validate("replacement", *output.Set); err != nil {
+			return TaskStringSetMutation{}, err
+		}
+	}
+	if err := validate("add", output.Adds); err != nil {
+		return TaskStringSetMutation{}, err
+	}
+	if err := validate("remove", output.Removes); err != nil {
+		return TaskStringSetMutation{}, err
+	}
+	return output, nil
 }

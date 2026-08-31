@@ -99,9 +99,11 @@ func normalizeTaskProtocolDelta(input *TaskProtocolDelta) (*TaskProtocolDelta, e
 	}
 	sets := make(map[protocol.TaskMutationField]*setValues, len(input.Sets))
 	for _, mutation := range input.Sets {
-		if !mutation.Field.RichStringSet() {
-			return nil, fmt.Errorf("field %q is not a rich string set", mutation.Field)
+		canonical, err := protocol.CanonicalTaskStringSetMutation(mutation)
+		if err != nil {
+			return nil, err
 		}
+		mutation = canonical
 		values := sets[mutation.Field]
 		if values == nil {
 			values = &setValues{adds: make(map[string]struct{}), removes: make(map[string]struct{})}
@@ -379,6 +381,8 @@ func currentRichScalar(state protocol.TaskStateV3, field protocol.TaskMutationFi
 		}
 	case protocol.TaskFieldDesign:
 		value, present = state.Design, state.Design != ""
+	case protocol.TaskFieldParentID:
+		value, present = state.ParentID, state.ParentID != ""
 	case protocol.TaskFieldPinned:
 		value, present = state.Pinned, state.Pinned
 	case protocol.TaskFieldHooked:
@@ -408,6 +412,8 @@ func currentRichSet(state protocol.TaskStateV3, field protocol.TaskMutationField
 		values = state.Skills
 	case protocol.TaskFieldSpecIDs:
 		values = state.SpecIDs
+	case protocol.TaskFieldAliases:
+		values = state.Aliases
 	}
 	result := make(map[string]struct{}, len(values))
 	for _, value := range values {

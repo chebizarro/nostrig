@@ -8,6 +8,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -142,6 +143,10 @@ func canonicalTaskState(task protocol.TaskStateV3) (protocol.TaskStateV3, error)
 	if err != nil {
 		return protocol.TaskStateV3{}, err
 	}
+	if cloned.ParentID == "" && cloned.Epic != "" {
+		cloned.ParentID = cloned.Epic
+	}
+	cloned.Epic = cloned.ParentID
 	for _, values := range []*[]string{
 		&cloned.Skills, &cloned.SpecIDs, &cloned.ProjectIDs, &cloned.LabelIDs,
 		&cloned.Labels, &cloned.DependsOn, &cloned.Commits, &cloned.PullRequests,
@@ -175,6 +180,21 @@ func canonicalTaskState(task protocol.TaskStateV3) (protocol.TaskStateV3, error)
 	}
 	if cloned.Metadata != nil && len(cloned.Metadata) == 0 {
 		cloned.Metadata = nil
+	}
+	if display := cloned.Metadata[protocol.DisplayAliasMetadataKey]; display != "" {
+		if _, err := nip34.ParseDisplayAlias(display); err != nil {
+			return protocol.TaskStateV3{}, fmt.Errorf("invalid certified display alias: %w", err)
+		}
+		found := false
+		for _, alias := range cloned.Aliases {
+			if alias == display {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return protocol.TaskStateV3{}, fmt.Errorf("certified display alias is absent from aliases")
+		}
 	}
 	return cloned, nil
 }

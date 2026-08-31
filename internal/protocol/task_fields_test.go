@@ -11,7 +11,7 @@ func TestTaskMutationFieldVocabularyAndCanonicalScalars(t *testing.T) {
 		TaskFieldArchivedAt, TaskFieldDeletedAt, TaskFieldRecoverUntil,
 		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldSkills, TaskFieldSpecIDs,
 		TaskFieldDuplicateOf, TaskFieldSupersededBy, TaskFieldPinned,
-		TaskFieldHooked, TaskFieldStatus, TaskFieldStatusCategory,
+		TaskFieldHooked, TaskFieldStatus, TaskFieldStatusCategory, TaskFieldParentID, TaskFieldAliases,
 	} {
 		if !field.Valid() {
 			t.Fatalf("field %q is not valid", field)
@@ -27,6 +27,7 @@ func TestTaskMutationFieldVocabularyAndCanonicalScalars(t *testing.T) {
 		{name: "due", field: TaskFieldDueAt, raw: "1700000000", want: "1700000000"},
 		{name: "expires", field: TaskFieldExpiresAt, raw: "1800000000", want: "1800000000"},
 		{name: "design", field: TaskFieldDesign, raw: `"proposal"`, want: `"proposal"`},
+		{name: "parent", field: TaskFieldParentID, raw: `"epic-1"`, want: `"epic-1"`},
 		{name: "pinned", field: TaskFieldPinned, raw: "true", want: "true"},
 		{name: "hooked", field: TaskFieldHooked, raw: "false", want: "false"},
 	} {
@@ -41,6 +42,23 @@ func TestTaskMutationFieldVocabularyAndCanonicalScalars(t *testing.T) {
 				t.Fatalf("canonical value = %s, want %s", got.Value, test.want)
 			}
 		})
+	}
+}
+
+func TestCanonicalTaskAliasMutation(t *testing.T) {
+	values := []string{"legacy", "bd-a1b2.1"}
+	got, err := CanonicalTaskStringSetMutation(TaskStringSetMutation{Field: TaskFieldAliases, Set: &values})
+	if err != nil || got.Set == nil || len(*got.Set) != 2 {
+		t.Fatalf("canonical aliases=%#v err=%v", got, err)
+	}
+	for _, invalid := range []TaskStringSetMutation{
+		{Field: TaskFieldAliases, Adds: []string{" bad"}},
+		{Field: TaskFieldAliases, Adds: []string{"same", "same"}},
+		{Field: TaskFieldDesign, Adds: []string{"x"}},
+	} {
+		if _, err := CanonicalTaskStringSetMutation(invalid); err == nil {
+			t.Fatalf("invalid alias mutation accepted: %#v", invalid)
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -102,6 +103,7 @@ func (s *indexStoreSource) Load(ctx context.Context, repository string) (GraphSn
 		policy = &resolved
 	}
 
+	taskStates := make(map[string]protocol.TaskStateV3, len(projection.Tasks))
 	for _, record := range projection.Tasks {
 		checkpoint, err := decodeCheckpoint(record.CheckpointJSON)
 		if err != nil {
@@ -126,6 +128,7 @@ func (s *indexStoreSource) Load(ctx context.Context, repository string) (GraphSn
 		if !validCompleteness(record.MaterializerCompleteness) {
 			return GraphSnapshot{}, fmt.Errorf("%w: unknown task completeness %q", indexstore.ErrIntegrityViolation, record.MaterializerCompleteness)
 		}
+		taskStates[record.Key.TaskID] = checkpoint.Task
 		result.Tasks = append(result.Tasks, GraphTask{
 			TaskID: record.Key.TaskID, State: checkpoint.Task,
 			ProjectionRevision: record.ProjectionRevision,
@@ -144,6 +147,10 @@ func (s *indexStoreSource) Load(ctx context.Context, repository string) (GraphSn
 		}
 	}
 
+	if err := validateScalarHierarchy(taskStates); err != nil {
+		return GraphSnapshot{}, err
+	}
+	parentAssertions := make(map[string]string)
 	for _, record := range projection.Dependencies {
 		var edge protocol.TaskDependency
 		if err := decodeStrict(record.CanonicalJSON, &edge); err != nil {
@@ -180,9 +187,50 @@ func (s *indexStoreSource) Load(ctx context.Context, repository string) (GraphSn
 				return GraphSnapshot{}, fmt.Errorf("dependency policy relation %q does not allow gate mode %q", relation, mode)
 			}
 		}
+		if relation == RelationParentChild {
+			if target.Kind != TargetLocalTask {
+				return GraphSnapshot{}, fmt.Errorf("%w: parent-child assertion %s has a non-local child", indexstore.ErrIntegrityViolation, record.EdgeID)
+			}
+			child, ok := taskStates[target.TaskID]
+			if !ok || child.ParentID != record.Source.TaskID {
+				return GraphSnapshot{}, fmt.Errorf("%w: parent-child assertion %s disagrees with child %s parent_id", indexstore.ErrIntegrityViolation, record.EdgeID, target.TaskID)
+			}
+			if previous, duplicate := parentAssertions[target.TaskID]; duplicate {
+				return GraphSnapshot{}, fmt.Errorf("%w: duplicate parent-child assertions %s and %s for child %s", indexstore.ErrIntegrityViolation, previous, record.EdgeID, target.TaskID)
+			}
+			parentAssertions[target.TaskID] = record.EdgeID
+			continue
+		}
 		edge.Target = target.Canonical
 		result.Edges = append(result.Edges, GraphEdge{
 			SourceTaskID: record.Source.TaskID, Relation: relation, TargetKind: target.Kind, Dependency: edge,
+		})
+	}
+
+	if policy != nil {
+		rule, ok := policy.Rule(RelationParentChild)
+		if !ok {
+			for _, task := range taskStates {
+				if task.ParentID != "" {
+					return GraphSnapshot{}, fmt.Errorf("dependency policy has no rule for graph relation %q", RelationParentChild)
+				}
+			}
+		} else if !gateAllowed(rule, GateNone) {
+			return GraphSnapshot{}, fmt.Errorf("dependency policy relation %q does not allow gate mode %q", RelationParentChild, GateNone)
+		}
+	}
+	for childID, child := range taskStates {
+		if child.ParentID == "" {
+			continue
+		}
+		edgeID := indexstore.DigestBytes([]byte(strings.Join([]string{"manifest.parent-child.v1", repository, child.ParentID, childID}, "\x00")))
+		result.Edges = append(result.Edges, GraphEdge{
+			SourceTaskID: child.ParentID,
+			Relation:     RelationParentChild,
+			TargetKind:   TargetLocalTask,
+			Dependency: protocol.TaskDependency{
+				EdgeID: edgeID, Source: child.ParentID, Target: childID, Type: string(RelationParentChild),
+			},
 		})
 	}
 
@@ -211,6 +259,42 @@ func (s *indexStoreSource) Load(ctx context.Context, repository string) (GraphSn
 		return GraphSnapshot{}, err
 	}
 	return result, nil
+}
+
+func validateScalarHierarchy(tasks map[string]protocol.TaskStateV3) error {
+	const maxDepth = 16
+	for childID, child := range tasks {
+		if child.ParentID == "" {
+			continue
+		}
+		parent, ok := tasks[child.ParentID]
+		if !ok {
+			return fmt.Errorf("%w: task %s parent %s is missing", indexstore.ErrIntegrityViolation, childID, child.ParentID)
+		}
+		if parent.IssueType != "epic" {
+			return fmt.Errorf("%w: task %s parent %s is not an epic", indexstore.ErrIntegrityViolation, childID, child.ParentID)
+		}
+		if parent.DeletedAt != nil || strings.EqualFold(strings.TrimSpace(parent.Status), "purged") {
+			return fmt.Errorf("%w: task %s parent %s is deleted or purged", indexstore.ErrIntegrityViolation, childID, child.ParentID)
+		}
+		seen := map[string]struct{}{childID: {}}
+		current := child.ParentID
+		for depth := 1; current != ""; depth++ {
+			if depth > maxDepth {
+				return fmt.Errorf("%w: task %s hierarchy exceeds depth %d", indexstore.ErrHierarchyDepthLimit, childID, maxDepth)
+			}
+			if _, duplicate := seen[current]; duplicate {
+				return fmt.Errorf("%w: task %s hierarchy contains a cycle at %s", indexstore.ErrHierarchyCycle, childID, current)
+			}
+			seen[current] = struct{}{}
+			ancestor, ok := tasks[current]
+			if !ok {
+				return fmt.Errorf("%w: task %s ancestor %s is missing", indexstore.ErrIntegrityViolation, childID, current)
+			}
+			current = ancestor.ParentID
+		}
+	}
+	return nil
 }
 
 func decodeCheckpoint(body []byte) (protocol.TaskCheckpointV3, error) {

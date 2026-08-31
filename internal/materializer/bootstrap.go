@@ -71,6 +71,13 @@ func restoreCheckpointOnly(m *TaskMaterializer, checkpoint *protocol.TaskCheckpo
 	if err != nil {
 		return nil, materializerError(CodeInvalidValue, err.Error())
 	}
+	// Checkpoint-only legacy seeds may carry only the V2 epic mirror. Promote it
+	// once into the authoritative scalar, then keep the compatibility mirror in
+	// lockstep. Exact replay bases retain their historical operation semantics.
+	if base.ParentID == "" {
+		base.ParentID = base.Epic
+	}
+	base.Epic = base.ParentID
 	m.baseTask = &base
 	if checkpoint.Task.CommentCount != nil {
 		m.legacyCommentBaseline = *checkpoint.Task.CommentCount

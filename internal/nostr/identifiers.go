@@ -148,6 +148,94 @@ func beadsHashSuffix(input string) string {
 	return s
 }
 
+// DisplayAlias is the parsed stable display form. Root is the immutable root
+// segment and Ordinals are positive sibling reservations beneath it.
+type DisplayAlias struct {
+	Root     string
+	Prefix   string
+	Suffix   string
+	Ordinals []uint64
+}
+
+const (
+	DisplayAliasMaxDepth  = 16
+	DisplayAliasMaxLength = 256
+)
+
+// ParseDisplayAlias validates authoritative root and nested display syntax.
+// Imported roots may use a 4-16 character lowercase alphanumeric suffix; newly
+// allocated roots use the existing eight-character candidate helper below.
+func ParseDisplayAlias(value string) (DisplayAlias, error) {
+	if value == "" || strings.TrimSpace(value) != value || len(value) > DisplayAliasMaxLength {
+		return DisplayAlias{}, fmt.Errorf("display alias must be trimmed, non-empty, and at most %d bytes", DisplayAliasMaxLength)
+	}
+	parts := strings.Split(value, ".")
+	if len(parts)-1 > DisplayAliasMaxDepth {
+		return DisplayAlias{}, fmt.Errorf("display alias depth exceeds %d", DisplayAliasMaxDepth)
+	}
+	root := parts[0]
+	dash := strings.LastIndexByte(root, '-')
+	if dash < 1 || dash == len(root)-1 {
+		return DisplayAlias{}, fmt.Errorf("display alias root %q is malformed", root)
+	}
+	prefix, suffix := root[:dash+1], root[dash+1:]
+	if NormalizeBeadsPrefix(prefix) != prefix || len(suffix) < 4 || len(suffix) > 16 {
+		return DisplayAlias{}, fmt.Errorf("display alias root %q is malformed", root)
+	}
+	for _, r := range suffix {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+			return DisplayAlias{}, fmt.Errorf("display alias root suffix is not lowercase alphanumeric")
+		}
+	}
+	parsed := DisplayAlias{Root: root, Prefix: prefix, Suffix: suffix}
+	for _, part := range parts[1:] {
+		if part == "" || part[0] == '0' {
+			return DisplayAlias{}, fmt.Errorf("display alias ordinal %q is not a positive canonical integer", part)
+		}
+		ordinal, err := strconv.ParseUint(part, 10, 64)
+		if err != nil || ordinal == 0 {
+			return DisplayAlias{}, fmt.Errorf("display alias ordinal %q is not a positive canonical integer", part)
+		}
+		parsed.Ordinals = append(parsed.Ordinals, ordinal)
+	}
+	return parsed, nil
+}
+
+// Parent returns the lexical parent alias for a nested display alias.
+func (a DisplayAlias) Parent() string {
+	if len(a.Ordinals) == 0 {
+		return ""
+	}
+	parts := make([]string, 1, len(a.Ordinals))
+	parts[0] = a.Root
+	for _, ordinal := range a.Ordinals[:len(a.Ordinals)-1] {
+		parts = append(parts, strconv.FormatUint(ordinal, 10))
+	}
+	return strings.Join(parts, ".")
+}
+
+// DisplayAliasRootCandidate returns one deterministic coordinator collision
+// candidate. The probe is part of the hash input; callers must still reserve
+// the result atomically before advertising it.
+func DisplayAliasRootCandidate(prefix, repository, taskID, allocationID string, probe uint64) (string, error) {
+	norm, err := validateBeadsPrefix(prefix)
+	if err != nil {
+		return "", fmt.Errorf("display alias: %w", err)
+	}
+	for _, required := range []struct{ name, value string }{
+		{"repository", repository}, {"task ID", taskID}, {"allocation ID", allocationID},
+	} {
+		if strings.TrimSpace(required.value) == "" {
+			return "", fmt.Errorf("display alias %s is required", required.name)
+		}
+	}
+	candidate := norm + beadsHashSuffix(strings.Join([]string{repository, taskID, allocationID, strconv.FormatUint(probe, 10)}, "\x00"))
+	if _, err := ParseDisplayAlias(candidate); err != nil {
+		return "", err
+	}
+	return candidate, nil
+}
+
 func hasDigit(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= '0' && s[i] <= '9' {
