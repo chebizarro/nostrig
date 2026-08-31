@@ -325,6 +325,49 @@ Any authorized writer role may create comments or notes. A comment edit/delete i
 
 The separate Beads JSONL compatibility export is intentionally less expressive: a live V3 note is emitted once as an ordinary Beads comment, and its note mode is lost. Thread parents, revision/moderation history, evidence, deletion state, and migration provenance are not added as private JSONL fields; use `task comment list --json` or `task note list --json` for those contracts. Deleted V3 comments are excluded from Beads JSONL, while their audit revisions remain queryable.
 
+## Repository hygiene: stale and lint
+
+`manifest stale` and `manifest lint` are top-level read-only hygiene reports.
+Both require `--index-db`/`MANIFEST_INDEX_DB` and
+`--repo-addr`/`MANIFEST_REPO_ADDR`, open SQLite read-only, and derive their
+whole result from one active-generation transaction. They create no events, no
+task state, and no storage. The frozen semantics live in
+`docs/designs/hygiene-contract.md`.
+
+Shared flags are `--index-db`, `--repo-addr`, `--timeout`, `--allow-incomplete`,
+`--at`, and `--json`. `--at` fixes exactly one UTC evaluation instant as RFC3339
+or Unix seconds and defaults to now; `lint` rejects `--at` because description
+rules are time-independent.
+
+`manifest stale [--days=30]` reports open work with no activity since
+`evaluated_at - days * 24h`. Days are exact 24-hour days in the range 1–36,500.
+A task is stale when its last activity is at or before the cutoff. Last activity
+is the later of the canonical `updated_at` and the latest allowed-and-applied
+kind-1900 operation, falling back to `created_at` only when both are absent;
+`activity_source` always states which fact was used. Qualifying statuses are
+`open`, `active`, `in_progress`, `blocked`, and `deferred` after trimming,
+lowercasing, and mapping `-` to `_`. Deleted, archived, purged, completed, and
+canceled tasks are always excluded. Reasons are `older_than_cutoff` and
+`activity_unknown`; activity after the evaluation instant is not stale and emits
+an `activity_in_future` warning. JSON uses `nostrig.stale.v1`; text columns are
+`task_id status reason severity last_activity_at activity_source remediation`
+followed by `diagnostic` lines.
+
+`manifest lint` checks descriptions against the frozen rule set
+`manifest-description-lint-v1` for every non-deleted, non-archived, non-purged
+task, including closed tasks. Only ATX `##` headings satisfy a required section,
+headings inside fenced code blocks never count, and a required section must
+carry non-whitespace content before the next level-1 or level-2 heading. Codes
+are `missing_description`, `missing_section`, `empty_section`, and the warning
+`unknown_issue_type`. JSON uses `nostrig.lint.v1`; text columns are
+`task_id code severity issue_type section remediation message`.
+
+Both reports carry a shared `evidence` block with the generation, coverage
+state, open gaps, completeness, and an `index_proof_token` digest over the
+observed projections. Unproven evidence yields status `incomplete`, exits 7, and
+is not rendered unless `--allow-incomplete` is explicit; an incomplete report can
+never report `pass`. An authoritative hygiene failure exits 8.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -336,7 +379,8 @@ The separate Beads JSONL compatibility export is intentionally less expressive: 
 | 4 | Task/resource or requested revision not found |
 | 5 | Bounded operation timed out |
 | 6 | Remote service rejected the command |
-| 7 | Query/history/relay evidence is incomplete, authorization is unresolved, search is unavailable, a duplicate scan bound is exceeded, or the index schema must be upgraded |
+| 7 | Query/history/relay evidence is incomplete, authorization is unresolved, search is unavailable, a duplicate or hygiene scan bound is exceeded, or the index schema must be upgraded |
+| 8 | An authoritative hygiene check failed (`stale`, `lint`) |
 | 130 | Watch or command interrupted by SIGINT/cancellation |
 
 ## Signing and process-list safety

@@ -34,6 +34,9 @@ const (
 	exitTimeout    = 5
 	exitRejected   = 6
 	exitIncomplete = 7
+	// exitHygiene reports an authoritative hygiene check failure. It is distinct
+	// from exitIncomplete, which means the evidence itself could not be proven.
+	exitHygiene = 8
 )
 
 type commandExitError struct {
@@ -74,8 +77,8 @@ func commandErrorExitCode(err error) int {
 	if errors.Is(err, indexstore.ErrHistoryIncomplete) || errors.Is(err, indexstore.ErrRevisionUnavailable) ||
 		errors.Is(err, indexstore.ErrSchemaTooNew) || errors.Is(err, indexstore.ErrSchemaMigrationRequired) ||
 		errors.Is(err, indexstore.ErrSchemaChecksumMismatch) || errors.Is(err, indexstore.ErrSearchUnavailable) ||
-		errors.Is(err, indexstore.ErrDuplicateScanLimit) || errors.Is(err, indexstore.ErrHierarchyDepthLimit) ||
-		errors.Is(err, indexstore.ErrHierarchyNodeLimit) {
+		errors.Is(err, indexstore.ErrDuplicateScanLimit) || errors.Is(err, indexstore.ErrHygieneScanLimit) ||
+		errors.Is(err, indexstore.ErrHierarchyDepthLimit) || errors.Is(err, indexstore.ErrHierarchyNodeLimit) {
 		return exitIncomplete
 	}
 	if errors.Is(err, indexstore.ErrIntegrityViolation) || errors.Is(err, indexstore.ErrCorruptCanonicalJSON) || errors.Is(err, indexstore.ErrCorruptReplayBasis) {

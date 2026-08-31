@@ -20,6 +20,7 @@ var (
 	ErrSchemaMigrationRequired = errors.New("indexstore schema migration is required")
 	ErrSearchUnavailable       = errors.New("lexical search is unavailable")
 	ErrDuplicateScanLimit      = errors.New("duplicate candidate scan limit exceeded")
+	ErrHygieneScanLimit        = errors.New("hygiene repository scan limit exceeded")
 	ErrAmbiguousAlias          = errors.New("task alias is ambiguous")
 	ErrDisplayAliasConflict    = errors.New("display alias reservation conflicts")
 	ErrHierarchyInvalid        = errors.New("task hierarchy is invalid")

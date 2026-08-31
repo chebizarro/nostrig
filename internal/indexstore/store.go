@@ -27,6 +27,7 @@ type ReadTx interface {
 	RepositoryProjectionSnapshot(context.Context, string, string) (RepositoryProjectionSnapshot, error)
 	ListReplayInputs(context.Context, ReplayQuery) ([]ReplayInput, error)
 	ListTaskAuditInputs(context.Context, TaskKey, string) ([]TaskAuditInput, error)
+	ListTaskActivity(context.Context, string, string, int) ([]TaskActivityRecord, error)
 	QueryTasks(context.Context, string, TaskQuery) (TaskPage, error)
 	ResolveTaskIdentifier(context.Context, string, string, string) (TaskKey, bool, error)
 	Hierarchy(context.Context, string, HierarchyQuery) (HierarchyPage, error)

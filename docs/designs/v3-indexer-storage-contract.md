@@ -241,6 +241,38 @@ assertions, rejects contradictions, and emits exactly one stable synthesized
 immutable `GraphSnapshot`; no second hierarchy graph or canonical revision is
 introduced. See [hierarchy-swarm-contract.md](./hierarchy-swarm-contract.md).
 
+## Additive read-only activity aggregation (Phase 1 hygiene)
+
+`ReadTx.ListTaskActivity(ctx, repository, generationID, limit)` is a
+backend-neutral, read-only aggregate that returns one `TaskActivityRecord` per
+task projection in exactly one generation, ordered by task ID. It exists because
+per-task history replay cannot express repository-wide activity without
+generation drift or a query explosion.
+
+- The record carries only `TaskKey`, `ProjectionRevision`, and an optional
+  `LatestAppliedOperationAt`. The backend never folds in checkpoint timestamps
+  and never decides staleness; those are application semantics.
+- `LatestAppliedOperationAt` is the maximum kind-1900 `created_at` whose
+  selected effective authorization attempt resolved to `allowed` and whose
+  disposition in the requested generation is `applied`. No-effect and
+  conflict-losing operations count when the materializer accepted them. Denied,
+  unresolved, quarantined-only, rejected, and pending-parent events do not.
+- A task with no allowed-and-applied kind-1900 operation in the requested
+  generation returns a nil timestamp rather than a synthetic value. Tasks seeded
+  only from a checkpoint, and imports that produced no accepted operation, are
+  the normal cases; an import that did produce accepted operations reports them.
+- Row identity and projection revision are verified against canonical
+  `record_json`; disagreement is `ErrIntegrityViolation`.
+- The scan is bounded: exceeding `limit` returns `ErrHygieneScanLimit` with no
+  partial result. Hygiene must never present a truncated scan as clean.
+
+This extension adds **no** migration, table, index, or column: every fact is
+computed from existing `task_projections`, `valid_events`,
+`authorization_evidence`, and `event_generation_dispositions` rows. Hygiene
+reports capture tasks, activity, coverage, and gaps inside one `Store.View` and
+prove the combination with the `index_proof_token` digest defined in
+`docs/designs/hygiene-contract.md`.
+
 ## Stable exclusions and future hooks
 
 - Publication and checkpoint/V2 dual-write consume projections but do not alter ingestion or rebuild semantics.

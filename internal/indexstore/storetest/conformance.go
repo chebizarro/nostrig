@@ -23,6 +23,7 @@ func Run(t *testing.T, factory Factory) {
 	t.Helper()
 	runMemoryContract(t, factory)
 	runQueryContract(t, factory)
+	runHygieneContract(t, factory)
 	t.Run("schema-version", func(t *testing.T) {
 		store := fresh(t, factory)
 		version, err := store.SchemaVersion(context.Background())
