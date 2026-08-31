@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 	lexical "github.com/chebizarro/nostrig/internal/search"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
+	"github.com/chebizarro/nostrig/internal/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -32,6 +34,8 @@ var (
 type indexedReadOptions struct {
 	indexDB         string
 	repoAddr        string
+	relays          []string
+	resolveRelays   bool
 	timeout         time.Duration
 	allowIncomplete bool
 }
@@ -108,8 +112,9 @@ type taskSearchEnvelope struct {
 }
 
 type taskCountEnvelope struct {
-	Schema string `json:"schema"`
-	Count  uint64 `json:"count"`
+	Schema   string                   `json:"schema"`
+	Count    uint64                   `json:"count"`
+	Evidence indexer.TaskReadEvidence `json:"evidence"`
 }
 
 type taskDuplicateLinkEnvelope struct {
@@ -149,8 +154,8 @@ func addIndexedReadFlags(cmd *cobra.Command, opts *indexedReadOptions) {
 	if opts.timeout == 0 {
 		opts.timeout = indexedReadTimeout
 	}
-	cmd.Flags().StringVar(&opts.indexDB, "index-db", strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")), "Read-only SQLite index; defaults to MANIFEST_INDEX_DB")
-	cmd.Flags().StringVar(&opts.repoAddr, "repo-addr", strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), "Canonical repository selector; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().StringVar(&opts.indexDB, "index-db", opts.indexDB, "Read-only SQLite index; defaults to environment and workspace")
+	cmd.Flags().StringVar(&opts.repoAddr, "repo-addr", opts.repoAddr, "Canonical repository selector; defaults to environment and workspace")
 	cmd.Flags().DurationVar(&opts.timeout, "timeout", opts.timeout, "Bound for the indexed read")
 	cmd.Flags().BoolVar(&opts.allowIncomplete, "allow-incomplete", false, "Emit explicitly qualified incomplete results")
 }
@@ -202,7 +207,7 @@ func newTaskShowCmd() *cobra.Command {
 	includeDeleted := false
 	cmd := &cobra.Command{Use: "show <task-id>", Short: "Show one enriched active task projection", Args: cobra.ExactArgs(1)}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 			key := indexedTaskKey(opts.repoAddr, args[0])
 			result, found, err := indexer.ReadTaskShow(ctx, store, key)
 			if err != nil {
@@ -245,7 +250,7 @@ func newTaskHistoryCmd() *cobra.Command {
 		if limit < 0 || limit > 500 {
 			return exitError(exitUsage, fmt.Errorf("--limit must be between 1 and 500 when set"))
 		}
-		return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 			key := indexedTaskKey(opts.repoAddr, args[0])
 			readEvidence, err := qualifyTaskRead(ctx, store, key, opts.allowIncomplete)
 			if err != nil {
@@ -291,7 +296,8 @@ func newTaskDiffCmd() *cobra.Command {
 		if !localVsRelay && (cmd.Flags().Changed("relay") || cmd.Flags().Changed("page-size") || cmd.Flags().Changed("max-pages") || cmd.Flags().Changed("max-events")) {
 			return exitError(exitUsage, fmt.Errorf("relay flags require --local-vs-relay"))
 		}
-		return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		opts.relays, opts.resolveRelays = relays, localVsRelay
+		return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 			key := indexedTaskKey(opts.repoAddr, args[0])
 			readEvidence, err := qualifyTaskRead(ctx, store, key, opts.allowIncomplete)
 			if err != nil {
@@ -304,7 +310,7 @@ func newTaskDiffCmd() *cobra.Command {
 				if pageSize <= 0 || maxPages <= 0 || maxEvents <= 0 {
 					return exitError(exitUsage, fmt.Errorf("relay query bounds must be positive"))
 				}
-				resolvedRelays := relaysWithEnv(relays)
+				resolvedRelays := opts.relays
 				if len(resolvedRelays) == 0 {
 					return exitError(exitUsage, fmt.Errorf("at least one --relay or NOSTR_RELAY is required"))
 				}
@@ -367,7 +373,7 @@ func newTaskSearchCmd() *cobra.Command {
 		if err != nil {
 			return exitError(exitUsage, err)
 		}
-		return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 			result, err := indexer.SearchTasks(ctx, store, indexstore.SearchQuery{Text: args[0], Filter: query, Limit: filters.limit, Cursor: filters.cursor})
 			if err != nil {
 				return err
@@ -407,7 +413,7 @@ func newTaskDuplicatesCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "duplicates <id>", Short: "List tasks directly linked as duplicates", Args: cobra.ExactArgs(1)}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		key := indexedTaskKey(opts.repoAddr, args[0])
-		return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 			result, err := indexer.ListTaskDuplicates(ctx, store, indexstore.DuplicateQuery{Repository: key.Repository,
 				TargetTaskID: key.TaskID, IncludeDeleted: includeDeleted, Limit: limit, Cursor: cursor})
 			if err != nil {
@@ -457,7 +463,7 @@ func newTaskFindDuplicatesCmd() *cobra.Command {
 		if err != nil {
 			return exitError(exitUsage, err)
 		}
-		return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 			result, err := indexer.FindTaskDuplicates(ctx, store, indexer.FindDuplicatesQuery{Repository: strings.TrimSpace(opts.repoAddr),
 				ThresholdPPM: thresholdPPM, IncludeLinked: includeLinked, IncludeDeleted: includeDeleted, Limit: limit, Cursor: cursor})
 			if err != nil {
@@ -536,12 +542,15 @@ func runIndexedTaskList(cmd *cobra.Command, queryOpts taskQueryOptions, legacy t
 		return exitError(exitUsage, fmt.Errorf("--timeout must be positive"))
 	}
 	filters.statuses, filters.assignee, filters.labels, filters.queue = legacy.statuses, legacy.assignee, legacy.labels, legacy.queue
-	query, err := buildIndexedTaskQuery(queryOpts.repoAddr, queryOpts.taskIDs, filters, true)
+	opts := indexedReadOptions{indexDB: indexDB, repoAddr: queryOpts.repoAddr, timeout: queryOpts.timeout, allowIncomplete: allowIncomplete}
+	if err := resolveIndexedReadOptions(cmd, &opts); err != nil {
+		return err
+	}
+	query, err := buildIndexedTaskQuery(opts.repoAddr, queryOpts.taskIDs, filters, true)
 	if err != nil {
 		return exitError(exitUsage, err)
 	}
-	opts := indexedReadOptions{indexDB: indexDB, repoAddr: queryOpts.repoAddr, timeout: queryOpts.timeout, allowIncomplete: allowIncomplete}
-	return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+	return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 		if count {
 			for _, flag := range []string{"limit", "cursor", "sort", "desc"} {
 				if cmd.Flags().Changed(flag) {
@@ -553,11 +562,15 @@ func runIndexedTaskList(cmd *cobra.Command, queryOpts taskQueryOptions, legacy t
 			if err != nil {
 				return err
 			}
-			if err := qualifyCountRead(ctx, store, query, result.Count, allowIncomplete); err != nil {
+			evidence, err := qualifyCountRead(ctx, store, query, result.Count, allowIncomplete)
+			if err != nil {
 				return err
 			}
 			if agentJSON(cmd) {
-				return writeJSON(cmd.OutOrStdout(), taskCountEnvelope{Schema: "nostrig.task-count.v1", Count: result.Count})
+				return writeJSON(cmd.OutOrStdout(), taskCountEnvelope{Schema: "nostrig.task-count.v1", Count: result.Count, Evidence: evidence})
+			}
+			if err := writeIncompleteReadHeader(cmd.OutOrStdout(), evidence, allowIncomplete); err != nil {
+				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%d\n", result.Count)
 			return err
@@ -578,13 +591,72 @@ func runIndexedTaskList(cmd *cobra.Command, queryOpts taskQueryOptions, legacy t
 			records = append(records, record)
 		}
 		if agentJSON(cmd) {
-			return writeJSON(cmd.OutOrStdout(), taskListEnvelope{Schema: "nostrig.task-list.v1", Count: len(records), Tasks: records, NextCursor: result.NextCursor})
+			return writeJSON(cmd.OutOrStdout(), taskListEnvelope{Schema: "nostrig.task-list.v1", Count: len(records), Tasks: records, NextCursor: result.NextCursor, Evidence: result.Evidence})
+		}
+		if err := writeIncompleteReadHeader(cmd.OutOrStdout(), result.Evidence, allowIncomplete); err != nil {
+			return err
 		}
 		return emitTaskRecordsText(cmd.OutOrStdout(), records)
 	})
 }
 
-func withIndexedStore(cmd *cobra.Command, opts indexedReadOptions, fn func(context.Context, indexstore.Store) error) error {
+func resolveIndexedReadOptions(cmd *cobra.Command, opts *indexedReadOptions) error {
+	if opts == nil {
+		return exitError(exitUsage, fmt.Errorf("indexed read options are required"))
+	}
+	repoChanged := commandFlagChanged(cmd, "repo-addr")
+	indexChanged := commandFlagChanged(cmd, "index-db")
+	if repoChanged && strings.TrimSpace(opts.repoAddr) == "" {
+		return exitError(exitUsage, fmt.Errorf("explicit repository address must not be empty"))
+	}
+	if indexChanged && strings.TrimSpace(opts.indexDB) == "" {
+		return exitError(exitIncomplete, fmt.Errorf("explicit index path must not be empty"))
+	}
+	overrides := workspace.Overrides{}
+	if opts.resolveRelays && commandFlagChanged(cmd, "relay") {
+		overrides.Relays = &opts.relays
+	}
+	lookup := func(key string) (string, bool) {
+		if key == "MANIFEST_SIGNER_REF" {
+			return "", false
+		}
+		if !opts.resolveRelays && (key == "MANIFEST_RELAYS" || key == "NOSTR_RELAYS" || key == "NOSTR_RELAY") {
+			return "", false
+		}
+		if (repoChanged && key == "MANIFEST_REPO_ADDR") || (indexChanged && key == "MANIFEST_INDEX_DB") {
+			return "", false
+		}
+		value, ok := envutil.Lookup(key)
+		if ok && strings.TrimSpace(value) == "" {
+			return "", false
+		}
+		return value, ok
+	}
+	resolved, err := workspace.Resolve(workspace.ResolveOptions{LookupEnv: lookup, Overrides: overrides})
+	if err != nil {
+		return exitError(exitUsage, err)
+	}
+	if repoChanged {
+		resolved.RepositoryAddr = strings.TrimSpace(opts.repoAddr)
+	}
+	if indexChanged {
+		resolved.IndexPath, err = filepath.Abs(strings.TrimSpace(opts.indexDB))
+		if err != nil {
+			return exitError(exitIncomplete, fmt.Errorf("resolve explicit index path: %w", err))
+		}
+	}
+	opts.repoAddr = resolved.RepositoryAddr
+	opts.indexDB = resolved.IndexPath
+	if opts.resolveRelays {
+		opts.relays = resolved.Relays
+	}
+	return nil
+}
+
+func withIndexedStore(cmd *cobra.Command, opts *indexedReadOptions, fn func(context.Context, indexstore.Store) error) error {
+	if err := resolveIndexedReadOptions(cmd, opts); err != nil {
+		return err
+	}
 	if strings.TrimSpace(opts.repoAddr) == "" {
 		return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
 	}
@@ -633,17 +705,36 @@ func requireReadEvidence(evidence indexer.TaskReadEvidence, allowIncomplete bool
 		indexstore.ErrHistoryIncomplete, evidence.CoverageState, evidence.Completeness, evidence.MissingSeedProvenance, evidence.PendingCount)
 }
 
-func qualifyCountRead(ctx context.Context, store indexstore.Store, query indexstore.TaskQuery, expected uint64, allowIncomplete bool) error {
+func qualifyCountRead(ctx context.Context, store indexstore.Store, query indexstore.TaskQuery, expected uint64, allowIncomplete bool) (indexer.TaskReadEvidence, error) {
 	pageQuery := query
 	pageQuery.Limit, pageQuery.Cursor, pageQuery.Sort, pageQuery.Direction = 500, "", indexstore.TaskSortTaskID, indexstore.SortAscending
 	var seen uint64
+	var evidence indexer.TaskReadEvidence
 	for {
 		page, err := indexer.ReadTasks(ctx, store, pageQuery)
 		if err != nil {
-			return err
+			return indexer.TaskReadEvidence{}, err
 		}
 		if err := requireReadEvidence(page.Evidence, allowIncomplete); err != nil {
-			return err
+			return indexer.TaskReadEvidence{}, err
+		}
+		if evidence.GenerationID == "" {
+			evidence = page.Evidence
+		} else if evidence.Repository != page.Evidence.Repository || evidence.GenerationID != page.Evidence.GenerationID {
+			return indexer.TaskReadEvidence{}, fmt.Errorf("%w: count enumeration changed active generation", indexstore.ErrIntegrityViolation)
+		} else {
+			evidence.Authoritative = evidence.Authoritative && page.Evidence.Authoritative
+			evidence.MissingSeedProvenance = evidence.MissingSeedProvenance || page.Evidence.MissingSeedProvenance
+			if page.Evidence.PendingCount > evidence.PendingCount {
+				evidence.PendingCount = page.Evidence.PendingCount
+			}
+			if evidence.Completeness == indexstore.CompletenessComplete && page.Evidence.Completeness != indexstore.CompletenessComplete {
+				evidence.Completeness = page.Evidence.Completeness
+			}
+			if evidence.CoverageState == indexstore.CompletenessComplete && page.Evidence.CoverageState != indexstore.CompletenessComplete {
+				evidence.CoverageState = page.Evidence.CoverageState
+				evidence.CoverageReason = page.Evidence.CoverageReason
+			}
 		}
 		seen += uint64(len(page.Tasks))
 		if page.NextCursor == "" {
@@ -652,9 +743,18 @@ func qualifyCountRead(ctx context.Context, store indexstore.Store, query indexst
 		pageQuery.Cursor = page.NextCursor
 	}
 	if seen != expected {
-		return fmt.Errorf("%w: indexed count %d disagrees with enumerated count %d", indexstore.ErrIntegrityViolation, expected, seen)
+		return indexer.TaskReadEvidence{}, fmt.Errorf("%w: indexed count %d disagrees with enumerated count %d", indexstore.ErrIntegrityViolation, expected, seen)
 	}
-	return nil
+	return evidence, nil
+}
+
+func writeIncompleteReadHeader(writer io.Writer, evidence indexer.TaskReadEvidence, allowIncomplete bool) error {
+	if !allowIncomplete || evidence.Authoritative {
+		return nil
+	}
+	_, err := fmt.Fprintf(writer, "# generation=%s coverage=%s completeness=%s missing_seed_provenance=%t pending=%d authoritative=false\n",
+		evidence.GenerationID, evidence.CoverageState, evidence.Completeness, evidence.MissingSeedProvenance, evidence.PendingCount)
+	return err
 }
 
 func buildIndexedTaskQuery(repository string, taskIDs []string, opts indexedTaskFilterOptions, includeSort bool) (indexstore.TaskQuery, error) {

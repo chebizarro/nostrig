@@ -6,18 +6,20 @@ import (
 	"strings"
 
 	"github.com/chebizarro/nostrig/internal/beads"
-	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/spf13/cobra"
 )
 
 func newImportRevertCmd() *cobra.Command {
-	indexed := indexedReadOptions{indexDB: strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")), repoAddr: strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), timeout: indexedReadTimeout}
+	indexed := indexedReadOptions{timeout: indexedReadTimeout}
 	mutation := defaultMutationOptions()
 	var policy, policyEventID string
 	cmd := &cobra.Command{
 		Use: "revert <batch-id>", Short: "Plan and apply signed merge-aware compensation for one import batch", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := resolveIndexedReadOptions(cmd, &indexed); err != nil {
+				return err
+			}
 			if mutation.noWait {
 				return exitError(exitUsage, fmt.Errorf("--no-wait is not supported for reverts"))
 			}
@@ -25,7 +27,7 @@ func newImportRevertCmd() *cobra.Command {
 			if batchID == "" || strings.TrimSpace(indexed.repoAddr) == "" || strings.TrimSpace(policy) == "" || strings.TrimSpace(policyEventID) == "" {
 				return exitError(exitUsage, fmt.Errorf("batch-id, --repo-addr, --policy, and --policy-event-id are required"))
 			}
-			return withIndexedStore(cmd, indexed, func(ctx context.Context, store indexstore.Store) error {
+			return withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
 				plan, err := beads.PlanRevert(ctx, store, beads.RevertRequest{Repository: indexed.repoAddr, BatchID: batchID, Policy: policy, PolicyEventID: policyEventID})
 				if err != nil {
 					return err

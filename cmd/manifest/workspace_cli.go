@@ -15,6 +15,13 @@ type workspaceFlagValues struct {
 }
 
 func resolveWorkspaceFlags(cmd *cobra.Command, values workspaceFlagValues, skipDiscovery bool) (workspace.Resolved, error) {
+	return workspace.Resolve(workspace.ResolveOptions{
+		SkipDiscovery: skipDiscovery,
+		Overrides:     workspaceOverridesFromFlags(cmd, values),
+	})
+}
+
+func workspaceOverridesFromFlags(cmd *cobra.Command, values workspaceFlagValues) workspace.Overrides {
 	overrides := workspace.Overrides{}
 	if commandFlagChanged(cmd, "repo-addr") {
 		overrides.RepositoryAddr = &values.repositoryAddr
@@ -28,7 +35,7 @@ func resolveWorkspaceFlags(cmd *cobra.Command, values workspaceFlagValues, skipD
 	if commandFlagChanged(cmd, "index-db") {
 		overrides.IndexPath = &values.indexPath
 	}
-	return workspace.Resolve(workspace.ResolveOptions{SkipDiscovery: skipDiscovery, Overrides: overrides})
+	return overrides
 }
 
 func commandFlagChanged(cmd *cobra.Command, name string) bool {

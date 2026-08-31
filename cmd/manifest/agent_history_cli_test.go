@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/workspace"
 )
 
 var cliHistoryRepository = "30617:" + strings.Repeat("a", 64) + ":manifest/cli-history"
@@ -58,7 +60,7 @@ func TestIndexedTaskCLIEnvelopesTextAndQueryCountParity(t *testing.T) {
 	if err := json.Unmarshal([]byte(listOutput), &list); err != nil {
 		t.Fatal(err)
 	}
-	if list.Schema != "nostrig.task-list.v1" || list.Count != 1 || len(list.Tasks) != 1 || list.Tasks[0].Task.ID != "task-one" {
+	if list.Schema != "nostrig.task-list.v1" || list.Count != 1 || len(list.Tasks) != 1 || list.Tasks[0].Task.ID != "task-one" || !list.Evidence.Authoritative {
 		t.Fatalf("list=%#v", list)
 	}
 	countOutput, err := runHistoryCLI(t, "task", "list", "--json", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository,
@@ -70,7 +72,7 @@ func TestIndexedTaskCLIEnvelopesTextAndQueryCountParity(t *testing.T) {
 	if err := json.Unmarshal([]byte(countOutput), &count); err != nil {
 		t.Fatal(err)
 	}
-	if count.Schema != "nostrig.task-count.v1" || count.Count != uint64(list.Count) {
+	if count.Schema != "nostrig.task-count.v1" || count.Count != uint64(list.Count) || !count.Evidence.Authoritative {
 		t.Fatalf("count=%#v list=%#v", count, list)
 	}
 	countText, err := runHistoryCLI(t, "task", "list", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository, "--label", "blue", "--count")
@@ -93,6 +95,55 @@ func TestIndexedTaskCLIEnvelopesTextAndQueryCountParity(t *testing.T) {
 	searchText, err := runHistoryCLI(t, "task", "search", "needle", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
 	if err != nil || !strings.HasPrefix(searchText, "score\ttask_id\tstatus\tprojection_revision\ttitle\tsnippet\n") || !strings.Contains(searchText, "task-one") {
 		t.Fatalf("search text=%q err=%v", searchText, err)
+	}
+}
+
+func TestIndexedTaskCLIUsesWorkspaceDefaultsAndExplicitOverrides(t *testing.T) {
+	fixture := seedCLIHistoryIndex(t, true)
+	root := filepath.Dir(fixture.path)
+	_, err := workspace.Initialize(root, workspace.Config{
+		Schema: workspace.SchemaV1, RepositoryAddr: cliHistoryRepository,
+		Relays: []string{"wss://relay.example"}, IndexPath: filepath.Base(fixture.path),
+	}, workspace.InitOptions{InitializeIndex: func(string) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, "nested")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(nested)
+	t.Setenv("MANIFEST_REPO_ADDR", "")
+	t.Setenv("MANIFEST_INDEX_DB", "")
+
+	output, err := runHistoryCLI(t, "task", "list", "--json", "--status", "open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list taskListEnvelope
+	if err := json.Unmarshal([]byte(output), &list); err != nil {
+		t.Fatal(err)
+	}
+	if list.Count == 0 || !list.Evidence.Authoritative || list.Evidence.Repository != cliHistoryRepository {
+		t.Fatalf("workspace list=%#v", list)
+	}
+
+	override := seedCLIHistoryIndex(t, true)
+	output, err = runHistoryCLI(t, "task", "show", "task-one", "--json", "--index-db", override.path, "--repo-addr", cliHistoryRepository)
+	if err != nil || !strings.Contains(output, `"authoritative":true`) {
+		t.Fatalf("explicit override output=%q err=%v", output, err)
+	}
+}
+
+func TestIndexedTaskCLIIncompleteTextIsQualified(t *testing.T) {
+	fixture := seedCLIHistoryIndex(t, false)
+	list, err := runHistoryCLI(t, "task", "list", "--allow-incomplete", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
+	if err != nil || !strings.HasPrefix(list, "# generation=") || !strings.Contains(list, "authoritative=false\n") {
+		t.Fatalf("incomplete list=%q err=%v", list, err)
+	}
+	count, err := runHistoryCLI(t, "task", "list", "--count", "--allow-incomplete", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
+	if err != nil || !strings.HasPrefix(count, "# generation=") || !strings.HasSuffix(count, "4\n") {
+		t.Fatalf("incomplete count=%q err=%v", count, err)
 	}
 }
 

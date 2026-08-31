@@ -107,7 +107,7 @@ func newOrphansCmd() *cobra.Command {
 		if err != nil {
 			return exitError(exitUsage, err)
 		}
-		return withIndexedStore(cmd, opts.read, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts.read, func(ctx context.Context, store indexstore.Store) error {
 			service := hygiene.Service{Store: store, GitScanner: hygiene.CommandGitScanner{}}
 			report, err := service.Orphans(ctx, hygiene.OrphansRequest{
 				Repository: strings.TrimSpace(opts.read.repoAddr), GitRoot: gitRoot,
@@ -139,6 +139,10 @@ func newDoctorCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		opts.read.relays, opts.read.resolveRelays = relays, true
+		if err := resolveIndexedReadOptions(cmd, &opts.read); err != nil {
+			return err
+		}
 		if probeTimeout <= 0 {
 			return exitError(exitUsage, fmt.Errorf("--probe-timeout must be positive"))
 		}
@@ -190,7 +194,7 @@ func newDoctorCmd() *cobra.Command {
 			service.RepositoryPolicyProbe = repositoryPolicyAdapter{loader: coordination.NewPolicyLoader(
 				coordination.PolicyLoaderOptions{Fetcher: nip34.NewClient(), Relays: resolved})}
 		}
-		probeRelays := cleanStrings(relays)
+		probeRelays := opts.read.relays
 		if len(probeRelays) != 0 {
 			service.RelayProbe = hygiene.BoundedRelayProbe{Fetcher: nip34.NewClient()}
 		}

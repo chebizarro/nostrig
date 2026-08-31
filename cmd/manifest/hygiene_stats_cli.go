@@ -40,7 +40,7 @@ func newStatsCmd() *cobra.Command {
 		if err != nil {
 			return exitError(exitUsage, err)
 		}
-		return withIndexedStore(cmd, opts.read, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts.read, func(ctx context.Context, store indexstore.Store) error {
 			repository := strings.TrimSpace(opts.read.repoAddr)
 			service := hygiene.Service{Store: store}
 			if err := attachDependencyChecks(&service, store, repository, dependencyPolicy); err != nil {
@@ -77,6 +77,10 @@ func newPreflightCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		opts.read.relays, opts.read.resolveRelays = relays, true
+		if err := resolveIndexedReadOptions(cmd, &opts.read); err != nil {
+			return err
+		}
 		if days < 1 || days > hygiene.MaxStaleDays {
 			return exitError(exitUsage, fmt.Errorf("--days must be between 1 and %d", hygiene.MaxStaleDays))
 		}
@@ -132,7 +136,7 @@ func newPreflightCmd() *cobra.Command {
 			service.RepositoryPolicyProbe = repositoryPolicyAdapter{loader: coordination.NewPolicyLoader(
 				coordination.PolicyLoaderOptions{Fetcher: nip34.NewClient(), Relays: resolved})}
 		}
-		probeRelays := cleanStrings(relays)
+		probeRelays := opts.read.relays
 		if len(probeRelays) != 0 {
 			service.RelayProbe = hygiene.BoundedRelayProbe{Fetcher: nip34.NewClient()}
 		}

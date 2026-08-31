@@ -66,7 +66,7 @@ func newTaskChildrenCmd() *cobra.Command {
 			if !recursive && cmd.Flags().Changed("max-depth") {
 				return exitError(exitUsage, fmt.Errorf("--max-depth requires --recursive"))
 			}
-			return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+			return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 				result, err := indexer.ReadTaskChildren(ctx, store, indexstore.HierarchyQuery{
 					Repository: opts.repoAddr, RootTaskID: args[0], Recursive: recursive, IncludeDeleted: includeDeleted,
 					MaxDepth: maxDepth, Limit: limit, Cursor: cursor, AllowIncomplete: opts.allowIncomplete,
@@ -113,7 +113,7 @@ func newEpicStatusCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "status <id>", Args: cobra.ExactArgs(1), Short: "Roll up status and progress across an epic descendant tree",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+			return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 				result, err := indexer.ReadEpicStatus(ctx, store, indexer.EpicStatusQuery{
 					Repository: opts.repoAddr, RootTaskID: args[0], AllowIncomplete: opts.allowIncomplete,
 				})
@@ -162,7 +162,7 @@ func newEpicCloseEligibleCmd() *cobra.Command {
 					}
 				}
 			}
-			return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+			return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 				page, err := indexer.ReadTasks(ctx, store, indexstore.TaskQuery{
 					Repository: opts.repoAddr, IssueTypes: []string{"epic"}, RootOnly: true, IncludeDeleted: false,
 					Sort: indexstore.TaskSortTaskID, Direction: indexstore.SortAscending, Limit: limit, Cursor: cursor,

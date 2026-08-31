@@ -168,66 +168,6 @@ func newPublishCmd() *cobra.Command {
 	return publishCmd
 }
 
-func newSyncCmd() *cobra.Command {
-	var repoID string
-	var owner string
-	var repoAddr string
-	var relays []string
-	var authors []string
-	var taskIDs []string
-	var outDir string
-	var cachePath string
-	var limit int
-	var failOnConflict bool
-	var push bool
-	var syncNIP34Status bool
-	var signing signingOptions
-
-	syncCmd := &cobra.Command{
-		Use:   "sync",
-		Short: "Pull canonical task-state events into the durable task cache and render .beads JSONL",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if push || syncNIP34Status {
-				return fmt.Errorf("sync write-back is deprecated: local .beads files are projections; mutate tasks through ContextVM")
-			}
-			ownerHex, err := resolveOwner(owner)
-			if err != nil {
-				return fmt.Errorf("invalid owner: %w", err)
-			}
-			addr := strings.TrimSpace(repoAddr)
-			if addr == "" && strings.TrimSpace(repoID) != "" && ownerHex != "" {
-				addr = nip34.RepoAddress(ownerHex, repoID)
-			}
-			relays = relaysWithEnv(relays)
-			signer, _, err := signerFromOptions(cmd.Context(), signing, push && !signing.dryRun)
-			if err != nil {
-				return err
-			}
-			result, err := taskfabric.Sync(cmd.Context(), nip34.NewClient(), taskfabric.SyncOptions{Relays: relays, RepoAddr: addr, TaskIDs: taskIDs, Authors: authors, OutDir: outDir, CachePath: cachePath, Limit: limit, FailOnConflict: failOnConflict, Push: push && !signing.dryRun, SyncNIP34Status: syncNIP34Status, Signer: signer})
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "synced %d task(s) from %d event(s) into %s/.beads via cache %s (%d conflict(s), %d published)\n", len(result.Export.Issues), result.EventCount, strings.TrimRight(outDir, "/"), result.CachePath, result.ConflictCount, result.PublishedCount)
-			return err
-		},
-	}
-
-	syncCmd.Flags().StringVar(&repoID, "repo-id", "", "Repository id (d tag); used with --owner to derive --repo-addr")
-	syncCmd.Flags().StringVar(&owner, "owner", "", "Repository owner pubkey (hex or npub); used with --repo-id to derive --repo-addr")
-	syncCmd.Flags().StringVar(&repoAddr, "repo-addr", "", "Canonical repo address tag to sync (30617:<owner>:<repo-id>)")
-	syncCmd.Flags().StringSliceVar(&relays, "relay", nil, "Relay websocket URL(s) to use (repeatable); falls back to NOSTR_RELAY/NOSTR_RELAYS")
-	syncCmd.Flags().StringSliceVar(&authors, "author", nil, "Optional canonical task-state event author pubkey filter (repeatable)")
-	syncCmd.Flags().StringSliceVar(&taskIDs, "task-id", nil, "Task id(s) to sync by exact d tag (repeatable)")
-	syncCmd.Flags().StringVar(&outDir, "out", ".", "Output directory (writes <out>/.beads/issues.jsonl)")
-	syncCmd.Flags().StringVar(&cachePath, "cache", "", "Durable Manifest task cache path (default: <out>/.manifest/task-cache.jsonl; existing .nostrig cache is reused)")
-	syncCmd.Flags().BoolVar(&failOnConflict, "fail-on-conflict", false, "Exit non-zero when local and relay changes conflict")
-	syncCmd.Flags().BoolVar(&push, "push", false, "Deprecated: local .beads is projection-only; use ContextVM task commands")
-	syncCmd.Flags().BoolVar(&syncNIP34Status, "sync-nip34-status", false, "Deprecated with sync write-back; NIP-34 is import/linkage only")
-	syncCmd.Flags().IntVar(&limit, "limit", 500, "Maximum task-state events to request")
-	addSigningFlags(syncCmd, &signing)
-	return syncCmd
-}
-
 func newMigrateCmd() *cobra.Command {
 	var outDir string
 	var canonicalAuthor string

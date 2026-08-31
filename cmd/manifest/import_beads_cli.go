@@ -8,19 +8,21 @@ import (
 	"strings"
 
 	"github.com/chebizarro/nostrig/internal/beads"
-	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/spf13/cobra"
 )
 
 func newBeadsInterchangeImportCmd() *cobra.Command {
-	indexed := indexedReadOptions{indexDB: strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")), repoAddr: strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), timeout: indexedReadTimeout}
+	indexed := indexedReadOptions{timeout: indexedReadTimeout}
 	mutation := defaultMutationOptions()
 	var policy, policyEventID, owner string
 	var deduplicateByTitle bool
 	cmd := &cobra.Command{
 		Use: "beads [file-or-stdin]", Short: "Stream and import a Beads interchange file through signed ContextVM mutations", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := resolveIndexedReadOptions(cmd, &indexed); err != nil {
+				return err
+			}
 			if mutation.noWait {
 				return exitError(exitUsage, fmt.Errorf("--no-wait is not supported for imports"))
 			}
@@ -48,7 +50,7 @@ func newBeadsInterchangeImportCmd() *cobra.Command {
 				return err
 			}
 			defer scanned.Close()
-			return withIndexedStore(cmd, indexed, func(ctx context.Context, store indexstore.Store) error {
+			return withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
 				plan, err := beads.PlanImport(ctx, beads.IndexExportSource{Store: store}, scanned, beads.ImportPlanOptions{
 					Repository: indexed.repoAddr, Policy: policy, PolicyEventID: policyEventID, Owner: owner,
 					DeduplicateByTitle: deduplicateByTitle, Limits: beads.DefaultInterchangeLimits(),
@@ -89,10 +91,10 @@ func newBeadsInterchangeImportCmd() *cobra.Command {
 }
 
 func newImportListBatchesCmd() *cobra.Command {
-	opts := indexedReadOptions{indexDB: strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")), repoAddr: strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), timeout: indexedReadTimeout}
+	opts := indexedReadOptions{timeout: indexedReadTimeout}
 	cmd := &cobra.Command{Use: "list-batches", Short: "List immutable accepted import-operation provenance", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+			return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 				report, err := beads.ListImportBatches(ctx, store, opts.repoAddr)
 				if err != nil {
 					return err

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -8,7 +9,6 @@ import (
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
-	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/spf13/cobra"
 )
@@ -145,6 +145,7 @@ func validateCommentEventIDs(values []string, flag string) ([]string, error) {
 
 type commentsEnvelope struct {
 	Schema                string                         `json:"schema"`
+	Evidence              indexer.TaskReadEvidence       `json:"evidence"`
 	TaskID                string                         `json:"task_id"`
 	Repository            string                         `json:"repository"`
 	GenerationID          string                         `json:"generation_id"`
@@ -157,8 +158,9 @@ type commentsEnvelope struct {
 }
 
 func newCommentListCmd(mode protocol.CommentMode) *cobra.Command {
-	var taskID, repoAddr, indexDB string
-	var includeDeleted, allowIncomplete bool
+	var taskID string
+	opts := indexedReadOptions{timeout: indexedReadTimeout}
+	var includeDeleted bool
 	cmd := &cobra.Command{
 		Use: "list [task-id]", Args: cobra.MaximumNArgs(1), Short: "List indexed task " + string(mode) + " history",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -166,44 +168,41 @@ func newCommentListCmd(mode protocol.CommentMode) *cobra.Command {
 			if err != nil {
 				return exitError(exitUsage, err)
 			}
-			repo := strings.TrimSpace(repoAddr)
-			if repo == "" {
-				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
-			}
-			if strings.TrimSpace(indexDB) == "" {
-				return exitError(exitIncomplete, fmt.Errorf("--index-db or MANIFEST_INDEX_DB is required for authoritative comment reads"))
-			}
-			store, err := indexsqlite.OpenReadOnly(cmd.Context(), strings.TrimSpace(indexDB), indexsqlite.Options{})
-			if err != nil {
-				return exitError(exitIncomplete, fmt.Errorf("open comment index: %w", err))
-			}
-			defer store.Close()
-			result, found, err := indexer.ReadComments(cmd.Context(), store, indexstore.TaskKey{Repository: repo, TaskID: id}, indexstore.CommentQuery{Mode: mode, IncludeDeleted: includeDeleted})
-			if err != nil {
-				return err
-			}
-			if !found {
-				return exitError(exitNotFound, fmt.Errorf("task %s not found in active index generation", id))
-			}
-			if !allowIncomplete && (result.Completeness != indexstore.CompletenessComplete || result.MissingSeedProvenance) {
-				return exitError(exitIncomplete, fmt.Errorf("comment projection is %s or missing seed provenance", result.Completeness))
-			}
-			if agentJSON(cmd) {
-				return writeJSON(cmd.OutOrStdout(), commentsEnvelope{
-					Schema: "nostrig.comments.v1", TaskID: id, Repository: repo,
-					GenerationID: result.GenerationID, ProjectionRevision: result.ProjectionRevision,
-					Completeness: result.Completeness, MissingSeedProvenance: result.MissingSeedProvenance,
-					Mode: mode, Count: len(result.Comments), Comments: result.Comments,
-				})
-			}
-			return emitCommentText(cmd, result.Comments)
+			return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
+				repo := strings.TrimSpace(opts.repoAddr)
+				key := indexstore.TaskKey{Repository: repo, TaskID: id}
+				evidence, err := qualifyTaskRead(ctx, store, key, opts.allowIncomplete)
+				if err != nil {
+					return err
+				}
+				result, found, err := indexer.ReadComments(ctx, store, key, indexstore.CommentQuery{Mode: mode, IncludeDeleted: includeDeleted})
+				if err != nil {
+					return err
+				}
+				if !found {
+					return exitError(exitNotFound, fmt.Errorf("task %s not found in active index generation", id))
+				}
+				if !opts.allowIncomplete && (result.Completeness != indexstore.CompletenessComplete || result.MissingSeedProvenance) {
+					return exitError(exitIncomplete, fmt.Errorf("comment projection is %s or missing seed provenance", result.Completeness))
+				}
+				if agentJSON(cmd) {
+					return writeJSON(cmd.OutOrStdout(), commentsEnvelope{
+						Schema: "nostrig.comments.v1", Evidence: evidence, TaskID: id, Repository: repo,
+						GenerationID: result.GenerationID, ProjectionRevision: result.ProjectionRevision,
+						Completeness: result.Completeness, MissingSeedProvenance: result.MissingSeedProvenance,
+						Mode: mode, Count: len(result.Comments), Comments: result.Comments,
+					})
+				}
+				if err := writeIncompleteReadHeader(cmd.OutOrStdout(), evidence, opts.allowIncomplete); err != nil {
+					return err
+				}
+				return emitCommentText(cmd, result.Comments)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&taskID, "task-id", "", "Task ID (alternative to positional argument)")
-	cmd.Flags().StringVar(&repoAddr, "repo-addr", strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")), "Canonical repository address")
-	cmd.Flags().StringVar(&indexDB, "index-db", strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")), "Read-only SQLite projection index")
+	addIndexedReadFlags(cmd, &opts)
 	cmd.Flags().BoolVar(&includeDeleted, "include-deleted", false, "Include deleted comments and their histories")
-	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Emit explicitly qualified incomplete projections")
 	return cmd
 }
 

@@ -68,7 +68,7 @@ func newStaleCmd() *cobra.Command {
 		if err != nil {
 			return exitError(exitUsage, err)
 		}
-		return withIndexedStore(cmd, opts.read, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts.read, func(ctx context.Context, store indexstore.Store) error {
 			report, err := (hygiene.Service{Store: store}).Stale(ctx, hygiene.StaleRequest{
 				Repository: strings.TrimSpace(opts.read.repoAddr), EvaluatedAt: evaluatedAt,
 				Days: days, AllowIncomplete: opts.read.allowIncomplete,
@@ -102,7 +102,7 @@ func newLintCmd() *cobra.Command {
 		if err != nil {
 			return exitError(exitUsage, err)
 		}
-		return withIndexedStore(cmd, opts.read, func(ctx context.Context, store indexstore.Store) error {
+		return withIndexedStore(cmd, &opts.read, func(ctx context.Context, store indexstore.Store) error {
 			report, err := (hygiene.Service{Store: store}).Lint(ctx, hygiene.LintRequest{
 				Repository:  strings.TrimSpace(opts.read.repoAddr),
 				EvaluatedAt: evaluatedAt, AllowIncomplete: opts.read.allowIncomplete,

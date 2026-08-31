@@ -7,17 +7,12 @@ import (
 	"strings"
 
 	"github.com/chebizarro/nostrig/internal/beads"
-	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/spf13/cobra"
 )
 
 func newInterchangeExportCmd() *cobra.Command {
-	opts := indexedReadOptions{
-		indexDB:  strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")),
-		repoAddr: strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")),
-		timeout:  indexedReadTimeout,
-	}
+	opts := indexedReadOptions{timeout: indexedReadTimeout}
 	var output string
 	var full bool
 	var jsonReport bool
@@ -26,7 +21,7 @@ func newInterchangeExportCmd() *cobra.Command {
 		Short: "Export a completeness-qualified Beads JSONL interchange stream",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+			return withIndexedStore(cmd, &opts, func(ctx context.Context, store indexstore.Store) error {
 				source := beads.IndexExportSource{Store: store}
 				exportOptions := beads.ExportOptions{Repository: opts.repoAddr, Full: full}
 				var report beads.ExportReport

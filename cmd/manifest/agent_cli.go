@@ -17,6 +17,7 @@ import (
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
@@ -144,10 +145,11 @@ type taskEnvelope struct {
 }
 
 type taskListEnvelope struct {
-	Schema     string           `json:"schema"`
-	Count      int              `json:"count"`
-	Tasks      []taskRecordJSON `json:"tasks"`
-	NextCursor string           `json:"next_cursor,omitempty"`
+	Schema     string                   `json:"schema"`
+	Count      int                      `json:"count"`
+	Tasks      []taskRecordJSON         `json:"tasks"`
+	NextCursor string                   `json:"next_cursor,omitempty"`
+	Evidence   indexer.TaskReadEvidence `json:"evidence"`
 }
 
 type taskReadyExplainEnvelope struct {
@@ -273,14 +275,19 @@ func newTaskListCmd() *cobra.Command {
 	opts := defaultTaskQueryOptions()
 	var filters taskFilterOptions
 	var indexedFilters indexedTaskFilterOptions
-	indexDB := strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB"))
+	indexDB := ""
 	allowIncomplete, count := false, false
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List a proven-complete authoritative task snapshot",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(indexDB) != "" {
-				return runIndexedTaskList(cmd, opts, filters, indexedFilters, indexDB, allowIncomplete, count)
+			indexed := indexedReadOptions{indexDB: indexDB, repoAddr: opts.repoAddr, timeout: opts.timeout, allowIncomplete: allowIncomplete}
+			if err := resolveIndexedReadOptions(cmd, &indexed); err != nil {
+				return err
+			}
+			if strings.TrimSpace(indexed.indexDB) != "" {
+				opts.repoAddr = indexed.repoAddr
+				return runIndexedTaskList(cmd, opts, filters, indexedFilters, indexed.indexDB, allowIncomplete, count)
 			}
 			for _, flag := range []string{"status-category", "priority", "type", "parent", "label-any", "created-after", "created-before", "updated-after", "updated-before", "due-after", "due-before", "include-deleted", "sort", "desc", "limit", "cursor", "count", "allow-incomplete"} {
 				if cmd.Flags().Changed(flag) {
@@ -298,7 +305,7 @@ func newTaskListCmd() *cobra.Command {
 	addTaskFilterFlags(cmd, &filters)
 	addIndexedListFlags(cmd, &indexedFilters)
 	cmd.Flags().StringSliceVar(&opts.taskIDs, "task-id", nil, "Exact task ID selector (repeatable)")
-	cmd.Flags().StringVar(&indexDB, "index-db", indexDB, "Read-only SQLite index; defaults to MANIFEST_INDEX_DB")
+	cmd.Flags().StringVar(&indexDB, "index-db", indexDB, "Read-only SQLite index; defaults to environment and workspace")
 	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Emit explicitly qualified incomplete results")
 	cmd.Flags().BoolVar(&count, "count", false, "Emit only the number of matching indexed tasks")
 	return cmd
@@ -308,14 +315,18 @@ func newTaskReadyCmd() *cobra.Command {
 	opts := defaultTaskQueryOptions()
 	var filters taskFilterOptions
 	readyOpts := taskReadyOptions{
-		indexDB:          strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")),
 		dependencyPolicy: strings.TrimSpace(envutil.Get("MANIFEST_DEPENDENCY_POLICY")),
 	}
 	cmd := &cobra.Command{
 		Use:   "ready",
 		Short: "List tasks ready under legacy or proven dependency evidence",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(readyOpts.indexDB) != "" {
+			indexed := indexedReadOptions{indexDB: readyOpts.indexDB, repoAddr: opts.repoAddr, timeout: opts.timeout}
+			if err := resolveIndexedReadOptions(cmd, &indexed); err != nil {
+				return err
+			}
+			if strings.TrimSpace(indexed.indexDB) != "" {
+				opts.repoAddr, readyOpts.indexDB = indexed.repoAddr, indexed.indexDB
 				return runIndexedTaskReady(cmd, opts, filters, readyOpts)
 			}
 			if readyOpts.explain {
@@ -334,7 +345,7 @@ func newTaskReadyCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&filters.labels, "label", nil, "Required label (repeatable)")
 	cmd.Flags().StringVar(&filters.queue, "queue", "", "Only tasks in this queue")
 	cmd.Flags().BoolVar(&readyOpts.explain, "explain", false, "Emit deterministic readiness exclusions and evidence")
-	cmd.Flags().StringVar(&readyOpts.indexDB, "index-db", readyOpts.indexDB, "SQLite index path; defaults to MANIFEST_INDEX_DB")
+	cmd.Flags().StringVar(&readyOpts.indexDB, "index-db", readyOpts.indexDB, "SQLite index path; defaults to environment and workspace")
 	cmd.Flags().StringVar(&readyOpts.dependencyPolicy, "dependency-policy", readyOpts.dependencyPolicy, "Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY")
 	cmd.Flags().StringVar(&readyOpts.at, "at", "", "Evaluation time in RFC3339; defaults to command start time")
 	return cmd

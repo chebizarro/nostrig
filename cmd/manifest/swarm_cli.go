@@ -34,6 +34,9 @@ func newSwarmValidateCmd() *cobra.Command {
 		Use: "validate <epic>", Args: cobra.ExactArgs(1),
 		Short: "Validate an epic hierarchy and blocks subgraph without executing it",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := resolveIndexedReadOptions(cmd, &opts); err != nil {
+				return err
+			}
 			evaluatedAt, err := readinessEvaluationTime(at)
 			if err != nil {
 				return exitError(exitUsage, err)
