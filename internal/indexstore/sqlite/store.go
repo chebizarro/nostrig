@@ -118,18 +118,24 @@ func Open(ctx context.Context, path string, options Options) (*Store, error) {
 	return store, nil
 }
 
+// fileDataSourceBase normalizes a filesystem path into a SQLite file: URI.
+func fileDataSourceBase(path string) string {
+	if strings.HasPrefix(path, "file:") {
+		return path
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		absolute = path
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(absolute)}).String()
+}
+
 func dataSourceName(path string, options Options) string {
 	var base string
 	if path == ":memory:" {
 		base = fmt.Sprintf("file:nostrig-index-%d?mode=memory&cache=shared", memoryDatabaseSequence.Add(1))
-	} else if strings.HasPrefix(path, "file:") {
-		base = path
 	} else {
-		absolute, err := filepath.Abs(path)
-		if err != nil {
-			absolute = path
-		}
-		base = (&url.URL{Scheme: "file", Path: filepath.ToSlash(absolute)}).String()
+		base = fileDataSourceBase(path)
 	}
 	separator := "?"
 	if strings.Contains(base, "?") {
@@ -174,23 +180,7 @@ func OpenReadOnly(ctx context.Context, path string, options Options) (*Store, er
 	if err := validateSearchMode(options.SearchMode); err != nil {
 		return nil, err
 	}
-	var base string
-	if strings.HasPrefix(path, "file:") {
-		base = path
-	} else {
-		absolute, err := filepath.Abs(path)
-		if err != nil {
-			absolute = path
-		}
-		base = (&url.URL{Scheme: "file", Path: filepath.ToSlash(absolute)}).String()
-	}
-	separator := "?"
-	if strings.Contains(base, "?") {
-		separator = "&"
-	}
-	dsn := fmt.Sprintf("%s%smode=ro&_pragma=foreign_keys%%281%%29&_pragma=query_only%%281%%29&_pragma=busy_timeout%%28%d%%29",
-		base, separator, options.BusyTimeout.Milliseconds())
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", readOnlyDataSourceName(path, options))
 	if err != nil {
 		return nil, err
 	}

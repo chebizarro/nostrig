@@ -368,6 +368,46 @@ observed projections. Unproven evidence yields status `incomplete`, exits 7, and
 is not rendered unless `--allow-incomplete` is explicit; an incomplete report can
 never report `pass`. An authoritative hygiene failure exits 8.
 
+## Repository hygiene: orphans and doctor
+
+`manifest orphans` cross-references reachable Git history against still-open
+work. It adds `--git-repo` (default `.`) and `--max-commits` (default 100000) to
+the shared hygiene flags. The scan runs `git log --all` read-only over commits
+reachable from current local refs, includes merge commits, deduplicates commit
+hashes, and never fetches or writes. It matches canonical task IDs,
+`task:<id>`, and current aliases case-sensitively and byte-exactly, with both
+sides bounded by a character outside `[A-Za-z0-9._:/-]`, so `task-12` never
+matches `task-123`. Canonical identity always beats an alias; an identifier
+claimed by more than one task resolves to none and is reported as
+`ambiguous_alias_reference`. Candidates are tasks whose normalized status is
+`open`, `active`, or `in_progress`. Missing Git, a non-repository root, a
+shallow clone, malformed output, ambiguity, or an exhausted commit/output bound
+can never produce an empty clean report: those exit 7. JSON uses
+`nostrig.orphans.v1`; text columns are
+`task_id status kind identifier commits remediation`.
+
+`manifest doctor` audits index and repository health by composing landed
+services. It adds `--dependency-policy` (defaults to
+`MANIFEST_DEPENDENCY_POLICY`), repeatable `--relay` and `--policy-relay`, and
+`--probe-timeout` (default 5s). It reports structured diagnostics with stable
+codes, severity, subject, and remediation hints across schema, SQLite and
+projection integrity, active generation, coverage and open gaps, pending-parent
+buildup, dependency policy and graph shape, the optional coordination-policy
+probe, and per-relay connectivity. Unconfigured optional probes emit explicit
+`skip` diagnostics rather than silent passes.
+
+Doctor opens the index diagnostically first, so an unmigrated, too-new,
+checksum-drifted, or physically damaged database still receives actionable
+findings and is never modified or migrated. Current-schema projection and
+dependency checks run only when the schema is current. JSON uses
+`nostrig.doctor.v1`; text columns are
+`code status severity subject remediation detail` followed by a `summary` row.
+
+Unlike the other hygiene reports, Doctor treats unproven coverage as its subject
+matter: `coverage_incomplete` is a failing diagnostic and exits 8. Only snapshot
+drift between the graph and index snapshots, or an external observation that
+could not be completed at all, makes Doctor `incomplete` and exits 7.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -380,7 +420,7 @@ never report `pass`. An authoritative hygiene failure exits 8.
 | 5 | Bounded operation timed out |
 | 6 | Remote service rejected the command |
 | 7 | Query/history/relay evidence is incomplete, authorization is unresolved, search is unavailable, a duplicate or hygiene scan bound is exceeded, or the index schema must be upgraded |
-| 8 | An authoritative hygiene check failed (`stale`, `lint`) |
+| 8 | An authoritative hygiene check failed (`stale`, `lint`, `orphans`, `doctor`) |
 | 130 | Watch or command interrupted by SIGINT/cancellation |
 
 ## Signing and process-list safety

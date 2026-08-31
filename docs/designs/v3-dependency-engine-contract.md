@@ -95,3 +95,22 @@ Prepared mutation validation and readiness evaluation are both proof-bound. A ge
 Additive evolution may introduce new optional explanation fields, resolver implementations, relation types, or targets only after the protocol, materializer, policy, CLI, and V2 omission rules are extended together. New blocking behavior requires explicit policy opt-in and stable reason codes.
 
 Rollback is fail-closed: disable the engine-backed CLI path or new policy feature while preserving indexed evidence and V2 projection compatibility. Never reinterpret stored edges, erase validation evidence, fall back from incomplete V3 state to relay/V2 readiness, or publish a mutation whose dependency proof was not accepted.
+
+## Additive read-only reuse by Phase 1 hygiene
+
+`manifest doctor` composes this engine rather than reimplementing any part of
+it. `Validator.CheckHygiene` remains the single owner of graph shape, policy
+binding, missing-target, gate, and cycle semantics; each returned finding is
+republished verbatim as a `dependency_graph_finding` diagnostic retaining its
+code, affected tasks, edge, relation, completeness, and snapshot token.
+
+Doctor loads the graph through `SnapshotSource.Load` and compares the resulting
+snapshot's generation, task count, per-task projection revisions, and frontier
+digests against the index snapshot it already captured. A mismatch is reported
+as `snapshot_drift`, graph evaluation is skipped entirely, and the report
+becomes incomplete: graph facts observed in one state are never composed with
+index facts observed in another.
+
+Hygiene adds no engine behaviour, no new relation, and no policy semantics. A
+missing dependency policy is a Doctor warning; a configured but unresolvable one
+is a Doctor failure. Neither changes how the engine itself resolves policy.

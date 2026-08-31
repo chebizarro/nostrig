@@ -1,11 +1,12 @@
 # Native Manifest hygiene contract
 
-Status: frozen Phase 1 hygiene groundwork (`nostrig-4r5`, work item 1 of 3).
+Status: frozen Phase 1 hygiene groundwork (`nostrig-4r5`, work items 1-2 of 3).
 This document freezes the shared hygiene vocabulary, the repository activity and
-staleness semantics, and the description lint rule set. Later work items add
-`orphans`, `doctor`, `stats`, and `preflight` **additively**: they may add
-vocabulary members, evidence fields, and report types, but they may not change
-any meaning frozen below without a new contract version.
+staleness semantics, the description lint rule set, Git orphan detection, and
+the Doctor diagnostic surface. Work item 3 adds `stats` and `preflight`
+**additively**: it may add vocabulary members, evidence fields, and report
+types, but it may not change any meaning frozen below without a new contract
+version.
 
 ## Scope and non-goals
 
@@ -162,9 +163,137 @@ findings; it still exits 7 and never upgrades `authoritative`.
 `ErrHygieneScanLimit` exits 7, because a truncated hygiene scan cannot prove a
 clean repository.
 
+**Doctor is the one deliberate exception.** Unproven index evidence is Doctor's
+subject matter, not a disqualifier: incomplete coverage is reported as the
+failing `coverage_incomplete` diagnostic and exits 8. Only snapshot drift or an
+external observation that could not be completed at all makes Doctor itself
+`incomplete`.
+
+## Git orphan scanning
+
+`manifest orphans` cross-references reachable Git history against still-open
+work. The scan is read-only: it never fetches, writes, or mutates anything.
+
+Scanner behaviour:
+
+- `git -C <root> --no-pager log --all -z --format=%H%x00%B` enumerates commits
+  reachable from current local refs. Unreachable objects and reflogs are
+  excluded; merge commits are included; commit hashes are deduplicated.
+- Git forbids NUL inside commit messages, so the record grammar is unambiguous.
+  Malformed output is a finding, never a silent empty result.
+- Defaults: 100,000 commits and 64 MiB of parsed output, both bounded by the
+  command context. Hard ceilings prevent a caller-supplied bound from
+  overflowing the `+1` probe used to detect truncation.
+- A shallow repository still returns the matches it found, but scan evidence is
+  incomplete: absence of a match proves nothing when history is unfetched.
+- Missing Git, a non-repository root, command failure, malformed output,
+  shallow history, ambiguity, or limit exhaustion can never produce an empty
+  clean report.
+- Only commit hashes and matched identifiers are returned. Unrelated commit text
+  never leaves the scanner.
+
+Identifier matching:
+
+- Canonical task IDs, `task:<canonical-id>`, and current `TaskStateV3.Aliases`.
+- Matching is case-sensitive and byte-exact.
+- Both sides must be bounded by a byte outside `[A-Za-z0-9._:/-]`. The grammar
+  is frozen: widening it creates false negatives, narrowing it false positives.
+- Canonical identity always wins over an alias mapping.
+- An identifier claimed by more than one task produces
+  `ambiguous_alias_reference`, resolves to no task, and makes scan evidence
+  incomplete.
+- The identifier namespace spans every task the repository still recognizes,
+  including completed and canceled work, so a terminal task always reserves its
+  own canonical identity. Only candidates can produce findings, but without that
+  reservation an open task carrying a closed task's ID as an alias would capture
+  the closed task's commits.
+- Candidate statuses are `open`, `active`, and `in_progress` after
+  normalization. Blocked and deferred work is excluded because it is knowingly
+  parked, not forgotten; deleted, archived, purged, completed, and canceled work
+  is excluded outright.
+- Findings carry `canonical_id_reference` or `alias_reference`, the task ID, the
+  matched identifier, and sorted unique commit hashes, ordered by task ID,
+  reference kind, identifier, then commits.
+
+## Doctor
+
+`manifest doctor` composes landed services; it duplicates no graph, integrity,
+or policy logic. Every adapter is optional, and a nil adapter yields an explicit
+`skip` diagnostic rather than a silent pass.
+
+Diagnostic codes:
+
+| Group | Codes |
+|---|---|
+| Schema | `schema_current`, `schema_migration_required`, `schema_too_new`, `schema_checksum_mismatch`, `schema_corrupt`, `schema_probe_skipped` |
+| Integrity | `sqlite_integrity_ok`, `sqlite_integrity_failed`, `projection_integrity_ok`, `projection_integrity_failed` |
+| Projection | `active_generation_missing`, `coverage_complete`, `coverage_incomplete`, `coverage_gap`, `pending_parents_present`, `pending_parent_buildup`, `snapshot_drift` |
+| Dependency | `dependency_policy_unconfigured`, `dependency_policy_unresolved`, `dependency_policy_resolved`, `dependency_graph_clean`, `dependency_graph_finding` |
+| Coordination policy | `repository_policy_probe_skipped`, `repository_policy_resolved`, `repository_policy_unresolved` |
+| Relay | `relay_probe_skipped`, `relay_connected`, `relay_unreachable` |
+
+Rules:
+
+- Pending thresholds are frozen: 1-99 pending operations warn with
+  `pending_parents_present`; 100 or more fail with `pending_parent_buildup`.
+- Physical integrity runs on any schema. Current-schema projection, coverage,
+  and dependency checks run only when the schema is current and the ordinary
+  reader opened successfully; a reader that fails despite a current schema is
+  reported as `projection_integrity_failed`.
+- The schema is inspected exactly once per command. Store attachment and
+  Doctor's own decision reason about that same observation, so a concurrent
+  migration cannot cause snapshot checks to be silently skipped.
+- Doctor composes `dependency.Validator.CheckHygiene`. Each graph finding
+  becomes one `dependency_graph_finding` retaining the original code, affected
+  tasks, edge, relation, completeness, and snapshot token.
+- Before composing graph results, the graph snapshot's generation, task count,
+  projection revisions, and frontier digests are compared with the index
+  snapshot. A mismatch emits `snapshot_drift`, skips graph evaluation entirely,
+  and makes the report incomplete.
+- A dependency policy is required for graph checks. Its absence is a warning;
+  a configured but unresolvable policy is a failure.
+- The coordination-policy probe is optional: absent is `skip`, configured but
+  unresolved is `fail`.
+- Diagnostics are ordered by code, subject, then detail. Required `fail` or
+  `error` diagnostics fail Doctor; warnings yield `warn`; skips never fail it.
+
+### Relay probe
+
+- Relay URLs are sorted and deduplicated; each is queried independently.
+- One bounded, repository-scoped kind-1900 query per relay, `limit=1`. This uses
+  the single-shot fetch path that stops at end-of-stored-events, not the
+  paginating fetcher.
+- A completed query returning zero events is `connected`: an empty repository is
+  not an unreachable relay.
+- A partial observation that nonetheless returned events is `connected` with the
+  incompleteness preserved in the detail. A demonstrably reachable but slow
+  relay must not be reported as unreachable.
+- Default five-second per-relay timeout and maximum concurrency of four.
+- Malformed relay URLs are rejected before any dial.
+- The probe never ingests returned events, subscribes long-term, publishes, or
+  applies acknowledgement semantics.
+
+### Diagnostic database access
+
+The Doctor path opens the index twice on purpose:
+
+- `sqlite.OpenDiagnosticReadOnly` uses `mode=ro`, `query_only=1`, and foreign
+  keys, applies no migration, and never changes journal mode. It reads migration
+  versions and checksums and runs PRAGMA integrity/FK checks even on databases
+  this binary cannot otherwise open, so an old or damaged index still receives
+  actionable findings and is never modified.
+- A ledger is `current` only when every supported version is recorded exactly
+  once with a matching checksum. A gap below an already-maximal version, or an
+  unusable version number, is `corrupt` rather than healthy.
+- The ordinary read-only store is opened only for current schemas and supplies
+  all logical projection and digest verification.
+
 ## Envelopes
 
-`nostrig.stale.v1` and `nostrig.lint.v1` are deterministic. Every array,
-finding, and diagnostic has a stable order, and both envelopes carry the shared
-`evidence` block. Additive fields may be introduced without a version bump;
-removing or reinterpreting a field requires `.v2`.
+`nostrig.stale.v1`, `nostrig.lint.v1`, `nostrig.orphans.v1`, and
+`nostrig.doctor.v1` are deterministic. Every array, finding, and diagnostic has
+a stable order, and every envelope carries the shared `evidence` block. External
+Git, integrity, policy, and relay observations expose their own timestamps
+separately from `index_proof_token`, because they can never be transaction-atomic
+with it. Additive fields may be introduced without a version bump; removing or
+reinterpreting a field requires `.v2`.
