@@ -149,6 +149,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	if err := h.authorize(ctx, ev, method, p, caller, now); err != nil {
 		return nil, err
 	}
+	if descriptor.Handler == handleBeadsImport {
+		_, preview, _, err := h.prepareBeadsImportMutation(ctx, p, caller)
+		return preview, err
+	}
 	if _, addEdges := p["add_edges"]; addEdges {
 		if _, preparing := h.Ledger.(*preparationLedger); !preparing {
 			return nil, fmt.Errorf("add_edges requires dual-write dependency validation")

@@ -263,6 +263,11 @@ func (l *RelayLedger) PrepareCommentMutation(ctx context.Context, request Commen
 	if err := json.Unmarshal(stored.ReplayBasisJSON, &basis); err != nil {
 		return nil, fmt.Errorf("decode exact replay basis: %w", err)
 	}
+	if replayBasisContainsImport(basis, request.Import) {
+		return &MutationBundle{BundleID: stableMutationID("bundle", request.CommandID, repository, id), Repository: repository,
+			ResourceKind: ResourceKindTask, ResourceID: id, TaskID: id, Unchanged: true,
+			CompatibilityRevision: current.EventID, ResultIssue: cloneIssue(current.Issue)}, nil
+	}
 	fold, err := stored.Restore()
 	if err != nil {
 		return nil, err
@@ -316,6 +321,71 @@ func (l *RelayLedger) PrepareCommentMutation(ctx context.Context, request Commen
 	return cloneMutationBundle(bundle), nil
 }
 
+// PrepareCommentMutationFromBundle advances a transient signed import plan
+// without writing the planned task/checkpoint into canonical state. It is used
+// only by beads/import-plan so a new task and its comments can be fully
+// preflighted before the first durable mutation.
+func (l *RelayLedger) PrepareCommentMutationFromBundle(ctx context.Context, request CommentMutationRequest, base *MutationBundle) (*MutationBundle, error) {
+	if base == nil || base.CheckpointEvent == nil || base.CompatibilityEvent == nil || base.ResultIssue == nil {
+		return nil, fmt.Errorf("planned comment base is incomplete")
+	}
+	id := strings.TrimPrefix(strings.TrimSpace(request.TaskID), "task:")
+	if id == "" || id != base.TaskID || strings.TrimSpace(request.BaseEventID) != base.CompatibilityEvent.ID.Hex() {
+		return nil, &ConflictError{Resource: "task", Reason: "stale_import_plan", ExpectedEventID: request.BaseEventID, ActualEventID: base.CompatibilityEvent.ID.Hex()}
+	}
+	policy := request.Policy
+	if strings.TrimSpace(policy.Coordinate) == "" {
+		policy = l.PolicyReferences[base.Repository]
+	}
+	if strings.TrimSpace(policy.Coordinate) == "" || strings.TrimSpace(policy.EventID) == "" {
+		return nil, fmt.Errorf("policy reference is required for repository %s", base.Repository)
+	}
+	at := request.At.UTC()
+	checkpointTime := time.Unix(int64(base.CheckpointEvent.CreatedAt), 0).UTC()
+	if at.Unix() <= checkpointTime.Unix() {
+		at = time.Unix(checkpointTime.Unix()+1, 0).UTC()
+	}
+	request.Repository, request.TaskID, request.Policy, request.At = base.Repository, id, policy, at
+	if replayBasisContainsImport(base.ResultReplayBasis, request.Import) {
+		return &MutationBundle{BundleID: stableMutationID("bundle", request.CommandID, base.Repository, id), Repository: base.Repository,
+			ResourceKind: ResourceKindTask, ResourceID: id, TaskID: id, Unchanged: true,
+			CompatibilityRevision: base.CompatibilityEvent.ID.Hex(), ResultIssue: cloneIssue(base.ResultIssue)}, nil
+	}
+	authorization := cloneBundleAuthorization(l.MigrationAuthorization)
+	bundle, err := PlanCommentMutation(ctx, CommentMutationPlanRequest{
+		Mutation: request, Config: l.MaterializerConfig, Signer: l.Signer, Authorization: authorization,
+		CurrentCheckpointEvent: base.CheckpointEvent, CurrentCheckpointAuthorization: authorization,
+		ReplayBasis: &base.ResultReplayBasis,
+	})
+	if err != nil {
+		return nil, err
+	}
+	expectedCount := int32(0)
+	if base.ResultCheckpoint.Task.CommentCount != nil {
+		expectedCount = *base.ResultCheckpoint.Task.CommentCount
+	}
+	if request.Payload.Action == protocol.CommentActionCreate && request.Payload.Mode == protocol.CommentModeComment {
+		expectedCount++
+	}
+	if err := assertCommentV2ShadowEquivalent(base.ResultIssue, bundle, expectedCount); err != nil {
+		return nil, err
+	}
+	return cloneMutationBundle(bundle), nil
+}
+
+func replayBasisContainsImport(basis materializer.ReplayBasis, metadata *protocol.ImportMetadata) bool {
+	if metadata == nil {
+		return false
+	}
+	for _, node := range basis.Nodes {
+		candidate := node.Context.Operation.Import
+		if candidate != nil && candidate.BatchID == metadata.BatchID && candidate.Source == metadata.Source && candidate.SourceID == metadata.SourceID {
+			return true
+		}
+	}
+	return false
+}
+
 func cleanAuthorityCapabilities(input []materializer.AuthorityCapability) []materializer.AuthorityCapability {
 	seen := make(map[materializer.AuthorityCapability]struct{}, len(input))
 	output := make([]materializer.AuthorityCapability, 0, len(input))
@@ -361,6 +431,15 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 	current, err := l.getTaskRecord(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if expected := strings.TrimSpace(request.ExpectedBaseEventID); expected != "" {
+		actual := ""
+		if current != nil {
+			actual = current.EventID
+		}
+		if actual != expected {
+			return nil, &ConflictError{Resource: "task:" + id, Reason: "stale_import_base", ExpectedEventID: expected, ActualEventID: actual}
+		}
 	}
 	decision, err := mutate(cloneTaskRecord(current))
 	if err != nil {
@@ -475,14 +554,14 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 	intent := TaskMutationIntent{
 		CommandID: request.CommandID, Repository: repository, Desired: desired,
 		ProtocolDelta: cloneTaskProtocolDelta(decision.ProtocolDelta), Policy: policy, At: at,
-		Delete: decision.Delete, DeleteReason: request.DeleteReason,
+		Delete: decision.Delete, DeleteReason: request.DeleteReason, Import: cloneImportMetadata(request.Import),
 	}
 	if validated != nil {
 		intent.DependencyDelta = &validated.Delta
 		intent.DependencySnapshotToken = validated.SnapshotToken
 		intent.DependencyPolicyRevision = validated.PolicyRevision
 	}
-	if stored == nil && current != nil {
+	if intent.Import == nil && stored == nil && current != nil {
 		intent.Import = &protocol.ImportMetadata{BatchID: stableMutationID("legacy-import", request.CommandID, current.EventID), Source: "kind-30900", SourceID: current.EventID}
 	}
 	planRequest := TaskMutationPlanRequest{Intent: intent, Config: l.MaterializerConfig, Signer: l.Signer, Authorization: l.MigrationAuthorization}

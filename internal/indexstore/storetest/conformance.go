@@ -24,6 +24,7 @@ func Run(t *testing.T, factory Factory) {
 	runMemoryContract(t, factory)
 	runQueryContract(t, factory)
 	runHygieneContract(t, factory)
+	runImportContributionContract(t, factory)
 	t.Run("schema-version", func(t *testing.T) {
 		store := fresh(t, factory)
 		version, err := store.SchemaVersion(context.Background())
@@ -839,6 +840,37 @@ func fresh(t *testing.T, factory Factory) indexstore.Store {
 		}
 	})
 	return store
+}
+
+func runImportContributionContract(t *testing.T, factory Factory) {
+	t.Helper()
+	t.Run("immutable-import-contribution-index", func(t *testing.T) {
+		store := fresh(t, factory)
+		ctx := context.Background()
+		event := validEvent("e", 7, 42)
+		event.OperationDomain = protocol.DomainTask
+		event.OperationSelector = protocol.OpFieldSet
+		event.Import = &protocol.ImportMetadata{BatchID: "imp-" + strings.Repeat("a", 64), Source: "beads.v1.0.3", SourceID: "issue/source-1"}
+		if err := store.Write(ctx, func(tx indexstore.WriteTx) error { _, err := tx.PutValidEvent(ctx, event); return err }); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			page, err := tx.ListImportContributions(ctx, event.Repository, indexstore.ImportContributionQuery{BatchID: event.Import.BatchID})
+			if err != nil {
+				return err
+			}
+			if len(page.Contributions) != 1 {
+				return fmt.Errorf("contributions=%d want 1", len(page.Contributions))
+			}
+			got := page.Contributions[0]
+			if got.EventID != event.EventID || got.SourceID != event.Import.SourceID || got.Domain != protocol.DomainTask || got.Operation != protocol.OpFieldSet {
+				return fmt.Errorf("unexpected contribution %#v", got)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 var fixedTime = time.Unix(1_800_000_000, 123).UTC()

@@ -129,6 +129,30 @@ func (p *commandProcessor) Resume(ctx context.Context, record *CommandRecord) er
 }
 
 func (p *commandProcessor) processCommand(ctx context.Context, source, command *gonostr.Event, wrapped bool) error {
+	if transientPreparationMethod(command) {
+		response, err := p.handler.HandleIntent(ctx, command, p.timeNow())
+		if err != nil {
+			p.report("handle_transient_intent", err, command)
+			return nil
+		}
+		if p.responseHook != nil {
+			p.responseHook(response)
+		}
+		outbound, err := p.prepareResponse(ctx, wrapped, command, response)
+		if err != nil {
+			return err
+		}
+		if wrapped {
+			if err := p.publishWrapped(ctx, p.relays, outbound); err != nil {
+				return fmt.Errorf("publish wrapped transient response: %w", err)
+			}
+			return nil
+		}
+		if err := p.publishPlain(ctx, outbound); err != nil {
+			return fmt.Errorf("publish transient response: %w", err)
+		}
+		return nil
+	}
 	now := p.timeNow()
 	if p.journal == nil {
 		record := &CommandRecord{EventID: command.ID.Hex(), SourceEventID: source.ID.Hex(), Source: cloneNostrEvent(*source), Command: cloneNostrEvent(*command), Wrapped: wrapped, Phase: CommandReceived, ReceivedAt: now, UpdatedAt: now}
@@ -250,6 +274,18 @@ func (p *commandProcessor) releaseCompletedBundle(record *CommandRecord) error {
 		}
 	}
 	return nil
+}
+
+func transientPreparationMethod(command *gonostr.Event) bool {
+	if command == nil {
+		return false
+	}
+	var request cascontextvm.Request
+	if json.Unmarshal([]byte(command.Content), &request) != nil {
+		return false
+	}
+	descriptor, ok := methodDescriptor(request.Method)
+	return ok && descriptor.Handler == handleBeadsImport && descriptor.Mutation == MutationNone
 }
 
 func mutationMethod(command *gonostr.Event) bool {

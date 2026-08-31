@@ -15,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	gonostr "fiatjaf.com/nostr"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 //go:embed migrations/*.sql
@@ -149,7 +151,7 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration, mod
 	if err = applyMigrationBackfill(ctx, conn, candidate.version, mode); err != nil {
 		return fmt.Errorf("backfill migration %d (%s): %w", candidate.version, candidate.name, err)
 	}
-	if candidate.version == 4 || candidate.version == 5 || candidate.version == 6 || candidate.version == 7 {
+	if candidate.version >= 4 {
 		rows, checkErr := conn.QueryContext(ctx, `PRAGMA foreign_key_check`)
 		if checkErr != nil {
 			return fmt.Errorf("foreign-key check migration %d: %w", candidate.version, checkErr)
@@ -184,6 +186,9 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration, mod
 }
 
 func applyMigrationBackfill(ctx context.Context, conn *sql.Conn, version int, mode SearchMode) error {
+	if version == 8 {
+		return backfillImportContributions(ctx, conn)
+	}
 	if version == 7 {
 		return backfillTaskHierarchyAliases(ctx, conn)
 	}
@@ -437,6 +442,81 @@ func probeAndCreateFTS5(ctx context.Context, conn *sql.Conn, mode SearchMode) (b
 		return false, "", err
 	}
 	return true, fmt.Sprintf("probe passed; compileoption=%d", compiled), nil
+}
+
+func backfillImportContributions(ctx context.Context, conn *sql.Conn) error {
+	const pageSize = 500
+	after := ""
+	for {
+		rows, err := conn.QueryContext(ctx, `SELECT event_id, raw, input_sequence FROM valid_events
+			WHERE kind=? AND event_id>? ORDER BY event_id LIMIT ?`, protocol.KindOperation, after, pageSize)
+		if err != nil {
+			return err
+		}
+		type stored struct {
+			eventID  string
+			raw      []byte
+			sequence uint64
+		}
+		page := make([]stored, 0, pageSize)
+		for rows.Next() {
+			var item stored
+			if err := rows.Scan(&item.eventID, &item.raw, &item.sequence); err != nil {
+				rows.Close()
+				return err
+			}
+			page = append(page, item)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, item := range page {
+			var event gonostr.Event
+			if err := json.Unmarshal(item.raw, &event); err != nil {
+				continue
+			}
+			operation, err := protocol.ValidateOperationEvent(&event)
+			if err != nil {
+				continue
+			}
+			if operation.Import == nil {
+				continue
+			}
+			memoryID := ""
+			if operation.Domain == protocol.DomainMemory && operation.Op == protocol.OpMemoryAppend {
+				payload, _, err := protocol.CanonicalMemoryAppendPayload(operation, event.PubKey.Hex())
+				if err != nil {
+					return fmt.Errorf("revalidate memory operation %s during import backfill: %w", item.eventID, err)
+				}
+				memoryID = payload.MemoryID
+			}
+			record := indexstore.ImportContributionRecord{
+				Repository: operation.Repository, BatchID: operation.Import.BatchID, Source: operation.Import.Source,
+				SourceID: operation.Import.SourceID, EventID: item.eventID, Domain: operation.Domain, Operation: operation.Op,
+				TaskID: operation.TaskID, MemoryID: memoryID, Actor: event.PubKey.Hex(), CreatedAt: int64(event.CreatedAt), InputSequence: item.sequence,
+			}
+			body, err := json.Marshal(record)
+			if err != nil {
+				return err
+			}
+			if _, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO import_contributions(
+				event_id, repository, batch_id, source, source_id, domain, operation_selector,
+				task_id, memory_id, actor, created_at, input_sequence, record_json
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, record.EventID, record.Repository,
+				record.BatchID, record.Source, record.SourceID, record.Domain, record.Operation, record.TaskID,
+				record.MemoryID, record.Actor, record.CreatedAt, record.InputSequence, body); err != nil {
+				return err
+			}
+		}
+		if len(page) < pageSize {
+			return nil
+		}
+		after = page[len(page)-1].eventID
+	}
 }
 
 func schemaVersion(ctx context.Context, q interface {

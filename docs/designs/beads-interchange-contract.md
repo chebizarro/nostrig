@@ -1,21 +1,21 @@
 # Beads interchange contract
 
-Status: frozen for `nostrig-4po` item 1 (unified export). Import-batch execution,
-batch discovery, and merge-aware revert remain reserved for later items of the
-same workstream. Changes to frozen v1 fields or meanings require a new schema;
+Status: frozen for `nostrig-4po` items 1-2 (unified export and streaming import).
+Merge-aware revert remains reserved for the final item of the same workstream. Changes to frozen v1 fields or meanings require a new schema;
 new namespaced record groups may be added only after the existing core groups.
 
 ## Authority boundary
 
 Interchange is a portability view, never authority. Export reads one qualified
-active index generation. Future import and revert execution must submit signed
+active index generation. Import and future revert execution must submit signed
 ContextVM mutations through the normal policy, causal-parent, journal, outbox,
 and materializer paths. No interchange command may directly replace task,
 comment, memory, dependency, alias, or other projection/index rows.
 
-Item 1 is entirely read-only. It changes no protocol event, materializer reducer,
-indexstore interface/schema, SQLite migration, journal, outbox, or durable
-source of truth.
+Item 1 is entirely read-only. Item 2 adds only derived immutable operation
+provenance (SQLite migration 0008) and closed ContextVM preparation/apply
+methods; the normal signed journal/outbox/materializer path remains the only
+write authority.
 
 ## Record taxonomy and compatibility
 
@@ -82,9 +82,10 @@ manifest.import-batch:
 ```
 
 Batch slices are sorted and caller-owned. Batch metadata is derived index data,
-not a mutable batch table. Item 1 emits no batch records because the provenance
-index is not yet present; the frozen group position and wire type allow item 2
-to add them without changing existing bytes.
+not a mutable batch table. Migration 0008 indexes validated kind-1900 operation
+import metadata atomically with the immutable raw event; no batch write API or
+mutable batch row exists. Full exports and `import list-batches` reconstruct
+summaries from those contributions.
 
 ## Aliases
 
@@ -163,7 +164,10 @@ The `nostrig.interchange-export.v1` contract freezes these defaults:
 
 Limits are checked while writing a temporary spool. A complete stream must fit
 before any stdout payload byte is exposed or any destination is replaced.
-Cancellation stops staging/copying and removes temporary files.
+Cancellation stops staging/copying and removes temporary files. Import uses a
+`bufio.Reader` (never `Scanner`), spools and hashes the exact input bytes while
+checking the same record/stream/count limits, preserves field presence, and
+completes all signed preparation calls before its first apply call.
 
 ## CLI and output behavior
 
@@ -192,6 +196,47 @@ Invalid flags/coordinates use the existing usage exit class. Missing or
 incomplete index/generation evidence uses the incomplete class. Cancellation,
 timeout, integrity, and write errors retain the existing shared CLI mappings.
 
+## Streaming import and batch discovery
+
+```text
+manifest import beads <file-or-> [--dry-run] [--deduplicate-by-title]
+  --repo-addr <coordinate> --index-db <path>
+  --policy <coordinate> --policy-event-id <event-id>
+  [--owner <pubkey>] [--recipient <pubkey>] [--relay <url>...]
+  [--response-timeout <duration>]
+manifest import list-batches --repo-addr <coordinate> --index-db <path>
+```
+
+Input identity is `sha256(exact_input_bytes)` in lowercase hex; the batch is
+`imp-<digest>` and protocol source is `beads.v1.0.3`. Stable source IDs are
+`issue/<source-id>`, `comment/<issue>/<comment-id>`, and the canonical memory
+key. Command IDs hash repository, batch, source ID, and resource. Imports carry
+that metadata on every generated operation.
+
+Title deduplication uses
+`strings.ToLower(strings.Join(strings.Fields(title), " "))` and maps only one
+unique current, active, non-deleted match. Multiple current matches or two
+input issues with the same normalized title are preflight errors. Source IDs are
+mapped before forward references; a changed source ID is retained as an ordinary
+alias. Identical duplicates coalesce, disagreements fail, labels union, explicit
+issue fields overwrite, dependencies are resolved after scanning, comments are
+separate typed mutations, and conflicting memory keys fail before execution.
+
+`beads/import-plan` is a signed, transient ContextVM preparation query. It signs
+the exact operations/checkpoints but bypasses the canonical command journal,
+outbox, and projections. `beads/import-apply` consumes the same stable command,
+generation/revision pins, timestamp, policy, normalized intent, and import
+metadata through the ordinary durable mutation executor. Imports reject
+`--no-wait`; execution is deterministic and sequential, continues independent
+records after ordinary runtime rejection, blocks dependent comments, stops on
+cancellation, and reports timeout/uncertain publication as ambiguous.
+
+Reports use `schema:"nostrig.interchange-import.v1"`, exact batch/source
+identity, active generation token, sorted event IDs, sorted per-record
+diagnostics, and scanned/valid/planned/applied/already/skipped/rejected/blocked/
+not-run/ambiguous counts. Batch reports use
+`schema:"nostrig.import-batches.v1"` and active-generation evidence.
+
 ## History extension rule
 
 `manifest.history` is reserved, not implemented. The core exporter registers no
@@ -211,3 +256,7 @@ groups.
   generation evidence, aliases, comment/note collisions, memory collisions,
   incomplete refusal, bounds, cancellation, stdout separation, and atomic file
   replacement.
+- Import tests cover exact-byte hashing, bounded line reads, presence-aware
+  duplicate checks, title mapping, forward references, preflight-before-apply,
+  typed ContextVM routing, immutable contribution conformance, batch summaries,
+  and migration compatibility.

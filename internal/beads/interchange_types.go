@@ -170,15 +170,17 @@ type ExportOptions struct {
 // ExportSnapshot is a generation-consistent, normalized material snapshot.
 // Batch metadata is empty until work item 2 supplies its provenance index.
 type ExportSnapshot struct {
-	Repository   string
-	GenerationID string
-	Evidence     ExportEvidence
-	Issues       []taskmodel.IssueDocument
-	Dependencies []DependencyRecord
-	Labels       []LabelRecord
-	Comments     []CommentRecord
-	Memories     []MemoryDocument
-	Batches      []ImportBatchRecord
+	Repository    string
+	GenerationID  string
+	Evidence      ExportEvidence
+	Issues        []taskmodel.IssueDocument
+	TaskRevisions map[string]string
+	TaskDeleted   map[string]bool
+	Dependencies  []DependencyRecord
+	Labels        []LabelRecord
+	Comments      []CommentRecord
+	Memories      []MemoryDocument
+	Batches       []ImportBatchRecord
 }
 
 type ExportSource interface {

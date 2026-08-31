@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -74,17 +75,48 @@ func (w *writeTx) PutValidEvent(ctx context.Context, record indexstore.ValidEven
 		return false, mapSQLError(err)
 	}
 	rows, err := result.RowsAffected()
-	if err != nil || rows == 1 {
-		return rows == 1, err
-	}
-	var digest string
-	if err := w.q.QueryRowContext(ctx, `SELECT raw_digest FROM valid_events WHERE event_id=?`, record.EventID).Scan(&digest); err != nil {
+	if err != nil {
 		return false, err
 	}
-	if digest != record.RawDigest {
-		return false, fmt.Errorf("%w: verified event ID %s has raw digests %s and %s", indexstore.ErrIntegrityViolation, record.EventID, digest, record.RawDigest)
+	inserted := rows == 1
+	if !inserted {
+		var digest string
+		if err := w.q.QueryRowContext(ctx, `SELECT raw_digest FROM valid_events WHERE event_id=?`, record.EventID).Scan(&digest); err != nil {
+			return false, err
+		}
+		if digest != record.RawDigest {
+			return false, fmt.Errorf("%w: verified event ID %s has raw digests %s and %s", indexstore.ErrIntegrityViolation, record.EventID, digest, record.RawDigest)
+		}
 	}
-	return false, nil
+	if record.Import != nil {
+		if err := w.putImportContribution(ctx, record); err != nil {
+			return false, err
+		}
+	}
+	return inserted, nil
+}
+
+func (w *writeTx) putImportContribution(ctx context.Context, record indexstore.ValidEventRecord) error {
+	metadata := record.Import
+	if metadata == nil || strings.TrimSpace(metadata.BatchID) == "" || strings.TrimSpace(metadata.Source) == "" || strings.TrimSpace(metadata.SourceID) == "" {
+		return fmt.Errorf("%w: incomplete import metadata on valid event %s", indexstore.ErrIntegrityViolation, record.EventID)
+	}
+	contribution := indexstore.ImportContributionRecord{
+		Repository: record.Repository, BatchID: metadata.BatchID, Source: metadata.Source, SourceID: metadata.SourceID,
+		EventID: record.EventID, Domain: record.OperationDomain, Operation: record.OperationSelector,
+		TaskID: record.TaskID, MemoryID: record.MemoryID, Actor: record.PubKey, CreatedAt: record.CreatedAt, InputSequence: record.InputSequence,
+	}
+	body, err := marshalRecord(contribution)
+	if err != nil {
+		return err
+	}
+	_, err = w.q.ExecContext(ctx, `INSERT OR IGNORE INTO import_contributions(
+		event_id, repository, batch_id, source, source_id, domain, operation_selector,
+		task_id, memory_id, actor, created_at, input_sequence, record_json
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, contribution.EventID, contribution.Repository,
+		contribution.BatchID, contribution.Source, contribution.SourceID, contribution.Domain, contribution.Operation,
+		contribution.TaskID, contribution.MemoryID, contribution.Actor, contribution.CreatedAt, contribution.InputSequence, body)
+	return mapSQLError(err)
 }
 
 func (w *writeTx) ObserveValidEvent(ctx context.Context, observation indexstore.ValidEventObservation) error {

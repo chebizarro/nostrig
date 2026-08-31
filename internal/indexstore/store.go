@@ -23,6 +23,7 @@ type ReadTx interface {
 	Task(context.Context, TaskKey, string) (TaskRecord, bool, error)
 	Memory(context.Context, MemoryKey, string) (MemoryRecord, bool, error)
 	ListMemories(context.Context, string, MemoryQuery) ([]MemoryRecord, error)
+	ListImportContributions(context.Context, string, ImportContributionQuery) (ImportContributionPage, error)
 	ListComments(context.Context, TaskKey, string, CommentQuery) ([]CommentProjection, error)
 	RepositoryProjectionSnapshot(context.Context, string, string) (RepositoryProjectionSnapshot, error)
 	ListReplayInputs(context.Context, ReplayQuery) ([]ReplayInput, error)

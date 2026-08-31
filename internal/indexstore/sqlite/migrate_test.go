@@ -15,7 +15,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
-func TestFreshMigrationToVersionSeven(t *testing.T) {
+func TestFreshMigrationToVersionEight(t *testing.T) {
 	store, err := Open(context.Background(), t.TempDir()+"/index.db", Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -25,12 +25,12 @@ func TestFreshMigrationToVersionSeven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 7 {
-		t.Fatalf("schema version = %d, want 7", version)
+	if version != 8 {
+		t.Fatalf("schema version = %d, want 8", version)
 	}
 }
 
-func TestMigrationVersionOneToSeven(t *testing.T) {
+func TestMigrationVersionOneToEight(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -52,12 +52,12 @@ func TestMigrationVersionOneToSeven(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if version, err := store.SchemaVersion(ctx); err != nil || version != 7 {
+	if version, err := store.SchemaVersion(ctx); err != nil || version != 8 {
 		t.Fatalf("upgraded schema: version=%d err=%v", version, err)
 	}
 }
 
-func TestMigrationVersionThreeToSevenPreservesPopulatedStreams(t *testing.T) {
+func TestMigrationVersionThreeToEightPreservesPopulatedStreams(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)

@@ -65,10 +65,12 @@ type TaskMutationRequest struct {
 	CommandID               string
 	Repository              string
 	TaskID                  string
+	ExpectedBaseEventID     string
 	At                      time.Time
 	Policy                  PolicyReference
 	DeleteReason            string
 	ExplicitDependencyDelta *dependency.EdgeDelta
+	Import                  *protocol.ImportMetadata
 }
 
 // CommentMutationRequest supplies immutable command, policy, and typed payload

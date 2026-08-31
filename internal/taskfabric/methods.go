@@ -13,6 +13,7 @@ const (
 	ResourceQueue      ResourceExpectation = "queue"
 	ResourceQueueTask  ResourceExpectation = "queue-task"
 	ResourceMemory     ResourceExpectation = "memory"
+	ResourceImport     ResourceExpectation = "import"
 )
 
 // RevisionExpectation records which optimistic-concurrency revision, if any,
@@ -47,6 +48,7 @@ const (
 	MutationQueue   MutationKind = "queue"
 	MutationComment MutationKind = "comment"
 	MutationMemory  MutationKind = "memory"
+	MutationImport  MutationKind = "import"
 )
 
 type methodHandler uint8
@@ -67,6 +69,7 @@ const (
 	handleQueueList
 	handleMemoryMutation
 	handleMemoryQuery
+	handleBeadsImport
 )
 
 // MethodDescriptor is the single source of truth for the supported ContextVM
@@ -85,6 +88,18 @@ type MethodDescriptor struct {
 }
 
 var methodRegistry = []MethodDescriptor{
+	{
+		Name: "beads/import-plan", CLIOperation: "beads-import-plan", Handler: handleBeadsImport,
+		Resource: ResourceImport, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "resource", "command_id", "generation_token", "at", "policy", "policy_event_id", "import"}, Optional: []string{"desired", "task_id", "base_event_id", "comment", "operation_event"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
+	},
+	{
+		Name: "beads/import-apply", CLIOperation: "beads-import-apply", Handler: handleBeadsImport, Mutation: MutationImport,
+		Resource: ResourceImport, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "resource", "command_id", "generation_token", "at", "policy", "policy_event_id", "import"}, Optional: []string{"desired", "task_id", "base_event_id", "comment", "operation_event"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
+	},
 	{
 		Name: "task/create", CLIOperation: "task-create", Handler: handleTaskCreate, Mutation: MutationTask,
 		Resource: ResourceTaskCreate, Revision: RevisionNone,

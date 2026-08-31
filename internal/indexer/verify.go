@@ -54,11 +54,17 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	}
 
 	var repository, taskID, memoryID string
+	var domain protocol.OperationDomain
 	var selector protocol.OperationName
+	var importMetadata *protocol.ImportMetadata
 	var entityType protocol.EntityType
 	switch body := decoded.(type) {
 	case *protocol.Operation:
-		repository, taskID, selector = body.Repository, body.TaskID, body.Op
+		repository, taskID, domain, selector = body.Repository, body.TaskID, body.Domain, body.Op
+		if body.Import != nil {
+			copy := *body.Import
+			importMetadata = &copy
+		}
 		if body.Domain == protocol.DomainMemory && body.Op == protocol.OpMemoryAppend {
 			payload, _, payloadErr := protocol.CanonicalMemoryAppendPayload(body, source.Event.PubKey.Hex())
 			if payloadErr != nil {
@@ -80,7 +86,8 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	record := indexstore.ValidEventRecord{
 		EventID: source.Event.ID.Hex(), Kind: int(source.Event.Kind), PubKey: source.Event.PubKey.Hex(),
 		CreatedAt: int64(source.Event.CreatedAt), Repository: repository, TaskID: taskID,
-		MemoryID: memoryID, EntityType: entityType, OperationSelector: selector, Raw: append([]byte(nil), raw...), RawDigest: digest,
+		MemoryID: memoryID, EntityType: entityType, OperationDomain: domain, OperationSelector: selector, Import: importMetadata,
+		Raw: append([]byte(nil), raw...), RawDigest: digest,
 		Encoding: encoding, InputSequence: i.nextInputSequence(), FirstSeenAt: receivedAt(source),
 	}
 

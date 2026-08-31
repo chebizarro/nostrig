@@ -31,7 +31,7 @@ func (s IndexExportSource) Snapshot(ctx context.Context, repository string, eval
 		return ExportSnapshot{}, fmt.Errorf("repository is required")
 	}
 	evaluatedAt = evaluatedAt.UTC().Truncate(time.Second)
-	snapshot := ExportSnapshot{Repository: repository}
+	snapshot := ExportSnapshot{Repository: repository, TaskRevisions: map[string]string{}, TaskDeleted: map[string]bool{}}
 	err := s.Store.View(ctx, func(tx indexstore.ReadTx) error {
 		generation, found, err := tx.ActiveGeneration(ctx, repository)
 		if err != nil {
@@ -86,6 +86,8 @@ func (s IndexExportSource) Snapshot(ctx context.Context, repository string, eval
 			if checkpoint.Schema != protocol.SchemaTaskCheckpointV3 || checkpoint.Repository != repository || checkpoint.Task.ID != task.Key.TaskID {
 				return fmt.Errorf("%w: checkpoint identity disagrees for task %s", indexstore.ErrIntegrityViolation, task.Key.TaskID)
 			}
+			snapshot.TaskRevisions[task.Key.TaskID] = checkpoint.CompatibilityRevision
+			snapshot.TaskDeleted[task.Key.TaskID] = checkpoint.Task.DeletedAt != nil
 			state := checkpoint.Task
 			if state.Repository == "" {
 				state.Repository = repository
@@ -169,6 +171,12 @@ func (s IndexExportSource) Snapshot(ctx context.Context, repository string, eval
 		}
 		evidence.Authoritative = evidence.CoverageState == indexstore.CompletenessComplete &&
 			evidence.Completeness == indexstore.CompletenessComplete && !evidence.MissingSeedProvenance && evidence.PendingCount == 0
+		if full {
+			snapshot.Batches, err = listImportBatchRecords(ctx, tx, repository, evidence)
+			if err != nil {
+				return err
+			}
+		}
 		snapshot.GenerationID = generation
 		snapshot.Evidence = evidence
 		return nil

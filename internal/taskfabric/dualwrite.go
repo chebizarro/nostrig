@@ -211,6 +211,23 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	if err != nil {
 		return nil, err
 	}
+	if descriptor.Handler == handleBeadsImport {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		bundle, preview, kind, err := h.prepareBeadsImportMutation(ctx, params, caller)
+		if err != nil {
+			return nil, err
+		}
+		legacyJSON, err := json.Marshal(preview)
+		if err != nil {
+			return nil, err
+		}
+		bundle.LegacyResult = append(json.RawMessage(nil), legacyJSON...)
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: kind,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...)}, nil
+	}
 	if descriptor.Handler == handleEpicCloseEligible {
 		return h.prepareEpicCloseIntent(ctx, event, request, params, now.UTC())
 	}

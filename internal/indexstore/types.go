@@ -139,20 +139,54 @@ const (
 
 // ValidEventRecord is a globally deduplicated, signature- and structure-valid event.
 type ValidEventRecord struct {
-	EventID           string                 `json:"event_id"`
-	Kind              int                    `json:"kind"`
-	PubKey            string                 `json:"pubkey"`
-	CreatedAt         int64                  `json:"created_at"`
-	Repository        string                 `json:"repository"`
-	TaskID            string                 `json:"task_id,omitempty"`
-	MemoryID          string                 `json:"memory_id,omitempty"`
-	EntityType        protocol.EntityType    `json:"entity_type,omitempty"`
-	OperationSelector protocol.OperationName `json:"operation_selector,omitempty"`
-	Raw               []byte                 `json:"raw"`
-	RawDigest         string                 `json:"raw_digest"`
-	Encoding          RawEncoding            `json:"encoding"`
-	InputSequence     uint64                 `json:"input_sequence"`
-	FirstSeenAt       time.Time              `json:"first_seen_at"`
+	EventID           string                   `json:"event_id"`
+	Kind              int                      `json:"kind"`
+	PubKey            string                   `json:"pubkey"`
+	CreatedAt         int64                    `json:"created_at"`
+	Repository        string                   `json:"repository"`
+	TaskID            string                   `json:"task_id,omitempty"`
+	MemoryID          string                   `json:"memory_id,omitempty"`
+	EntityType        protocol.EntityType      `json:"entity_type,omitempty"`
+	OperationDomain   protocol.OperationDomain `json:"operation_domain,omitempty"`
+	OperationSelector protocol.OperationName   `json:"operation_selector,omitempty"`
+	Import            *protocol.ImportMetadata `json:"import,omitempty"`
+	Raw               []byte                   `json:"raw"`
+	RawDigest         string                   `json:"raw_digest"`
+	Encoding          RawEncoding              `json:"encoding"`
+	InputSequence     uint64                   `json:"input_sequence"`
+	FirstSeenAt       time.Time                `json:"first_seen_at"`
+}
+
+// ImportContributionRecord is an immutable secondary index entry derived only
+// from one validated kind-1900 operation carrying protocol import metadata.
+type ImportContributionRecord struct {
+	Repository    string                   `json:"repository"`
+	BatchID       string                   `json:"batch_id"`
+	Source        string                   `json:"source"`
+	SourceID      string                   `json:"source_id"`
+	EventID       string                   `json:"event_id"`
+	Domain        protocol.OperationDomain `json:"domain"`
+	Operation     protocol.OperationName   `json:"operation"`
+	TaskID        string                   `json:"task_id,omitempty"`
+	MemoryID      string                   `json:"memory_id,omitempty"`
+	Actor         string                   `json:"actor"`
+	CreatedAt     int64                    `json:"created_at"`
+	InputSequence uint64                   `json:"input_sequence"`
+}
+
+type ImportContributionQuery struct {
+	BatchID        string
+	Source         string
+	SourceID       string
+	AfterCreatedAt int64
+	AfterEventID   string
+	Limit          int
+}
+
+type ImportContributionPage struct {
+	Contributions []ImportContributionRecord `json:"contributions"`
+	NextCreatedAt int64                      `json:"next_created_at,omitempty"`
+	NextEventID   string                     `json:"next_event_id,omitempty"`
 }
 
 // RejectedInputRecord is keyed only by RawDigest; ClaimedID is untrusted metadata.

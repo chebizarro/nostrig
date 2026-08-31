@@ -49,6 +49,36 @@ func TestIndexExportSourceUsesOneQualifiedProjectionAndExistingJoinRules(t *test
 	}
 }
 
+func TestIndexExportSourceAndListBatchesUseImmutableImportContributions(t *testing.T) {
+	store := seedIndexExportStore(t, true)
+	defer store.Close()
+	ctx := context.Background()
+	eventID := strings.Repeat("e", 64)
+	batchID := "imp-" + strings.Repeat("d", 64)
+	raw := []byte(`{"id":"` + eventID + `"}`)
+	record := indexstore.ValidEventRecord{EventID: eventID, Kind: protocol.KindOperation, PubKey: strings.Repeat("f", 64), CreatedAt: 10,
+		Repository: exportTestRepository, TaskID: "task-a", OperationDomain: protocol.DomainTask, OperationSelector: protocol.OpFieldSet,
+		Import: &protocol.ImportMetadata{BatchID: batchID, Source: MemoryImportSource, SourceID: "issue/task-a"}, Raw: raw,
+		RawDigest: indexstore.DigestBytes(raw), Encoding: indexstore.RawEncodingCanonicalNostrJSON, InputSequence: 9, FirstSeenAt: time.Unix(10, 0).UTC()}
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error { _, err := tx.PutValidEvent(ctx, record); return err }); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := (IndexExportSource{Store: store}).Snapshot(ctx, exportTestRepository, time.Unix(100, 0), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Batches) != 1 || snapshot.Batches[0].BatchID != batchID || snapshot.Batches[0].TaskOperationCount != 1 || snapshot.Batches[0].SourceDigest != strings.Repeat("d", 64) {
+		t.Fatalf("batches=%#v", snapshot.Batches)
+	}
+	report, err := ListImportBatches(ctx, store, exportTestRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Schema != ImportBatchesReportSchema || len(report.Batches) != 1 || report.Batches[0].OperationIDs[0] != eventID {
+		t.Fatalf("report=%#v", report)
+	}
+}
+
 func TestIndexExportSourceRejectsUnprovenCoverageBeforeOutput(t *testing.T) {
 	store := seedIndexExportStore(t, false)
 	defer store.Close()
