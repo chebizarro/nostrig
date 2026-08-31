@@ -14,7 +14,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 )
 
-func TestFreshMigrationToVersionFour(t *testing.T) {
+func TestFreshMigrationToVersionFive(t *testing.T) {
 	store, err := Open(context.Background(), t.TempDir()+"/index.db", Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -24,12 +24,12 @@ func TestFreshMigrationToVersionFour(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
-		t.Fatalf("schema version = %d, want 4", version)
+	if version != 5 {
+		t.Fatalf("schema version = %d, want 5", version)
 	}
 }
 
-func TestMigrationVersionOneToFour(t *testing.T) {
+func TestMigrationVersionOneToFive(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -51,12 +51,12 @@ func TestMigrationVersionOneToFour(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if version, err := store.SchemaVersion(ctx); err != nil || version != 4 {
+	if version, err := store.SchemaVersion(ctx); err != nil || version != 5 {
 		t.Fatalf("upgraded schema: version=%d err=%v", version, err)
 	}
 }
 
-func TestMigrationVersionThreeToFourPreservesPopulatedStreams(t *testing.T) {
+func TestMigrationVersionThreeToFivePreservesPopulatedStreams(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -159,6 +159,7 @@ func TestMigrationVersionTwoBackfillsPopulatedTaskProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	var backfilledQueryDigest string
 	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
 		active, found, err := tx.ActiveGeneration(ctx, "repo")
 		if err != nil || !found || active != "v2" {
@@ -169,11 +170,29 @@ func TestMigrationVersionTwoBackfillsPopulatedTaskProjection(t *testing.T) {
 			return fmt.Errorf("task: found=%v err=%w", found, err)
 		}
 		emptyDigest := indexstore.DigestBytes([]byte("[]"))
-		if record.CommentsDigest != emptyDigest || record.CommentRevisionsDigest != emptyDigest || record.ProjectionRevision == "old-revision" || record.RowRevision != 7 {
+		if record.CommentsDigest != emptyDigest || record.CommentRevisionsDigest != emptyDigest || record.QueryDigest == "" || record.ProjectionRevision == "old-revision" || record.RowRevision != 7 {
 			return fmt.Errorf("backfilled projection = %#v", record)
 		}
+		backfilledQueryDigest = record.QueryDigest
 		return nil
 	}); err != nil {
+		t.Fatal(err)
+	}
+	var searchDigest string
+	var searchRows, labelRows int
+	if err := store.db.QueryRowContext(ctx, `SELECT query_digest FROM task_search_documents WHERE repository='repo' AND generation_id='v2' AND task_id='task-1'`).Scan(&searchDigest); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM task_search_documents WHERE repository='repo' AND generation_id='v2'`).Scan(&searchRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM task_projection_labels WHERE repository='repo' AND generation_id='v2'`).Scan(&labelRows); err != nil {
+		t.Fatal(err)
+	}
+	if searchDigest != backfilledQueryDigest || searchRows != 1 || labelRows != 0 {
+		t.Fatalf("query backfill digest=%q/%q search_rows=%d label_rows=%d", searchDigest, backfilledQueryDigest, searchRows, labelRows)
+	}
+	if err := store.CheckIntegrity(ctx); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -202,6 +221,26 @@ func TestFailedMigrationRollsBackDDLAndMetadata(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatal("failed migration left metadata visible")
+	}
+}
+
+func TestOpenReadOnlyRequiresCurrentSchema(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/index.db"
+	db := openRawDatabase(t, path)
+	migrations, err := compiledMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigrations(ctx, db, migrations[:4]); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = OpenReadOnly(ctx, path, Options{})
+	if !errors.Is(err, indexstore.ErrSchemaMigrationRequired) {
+		t.Fatalf("read-only open error=%v, want migration required", err)
 	}
 }
 

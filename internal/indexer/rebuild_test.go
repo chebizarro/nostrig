@@ -369,7 +369,8 @@ func assertProjectionBytesEqual(t *testing.T, expected, actual indexstore.TaskRe
 	if expected.ProjectionRevision != actual.ProjectionRevision || expected.ConflictsDigest != actual.ConflictsDigest ||
 		expected.FrontierDigest != actual.FrontierDigest || expected.DependenciesDigest != actual.DependenciesDigest || expected.PendingDigest != actual.PendingDigest ||
 		expected.CommentsDigest != actual.CommentsDigest || expected.CommentRevisionsDigest != actual.CommentRevisionsDigest ||
-		expected.MaterializerCompleteness != actual.MaterializerCompleteness || expected.MissingSeedProvenance != actual.MissingSeedProvenance {
+		expected.QueryDigest != actual.QueryDigest || expected.MaterializerCompleteness != actual.MaterializerCompleteness ||
+		expected.MissingSeedProvenance != actual.MissingSeedProvenance {
 		t.Errorf("projection digests differ:\nexpected=%#v\nactual=%#v", projectionComparison(expected, true), projectionComparison(actual, true))
 	}
 }

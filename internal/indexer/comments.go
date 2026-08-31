@@ -52,10 +52,12 @@ func ReadComments(ctx context.Context, store indexstore.Store, key indexstore.Ta
 		}
 		if canonical.CommentsDigest != task.CommentsDigest ||
 			canonical.CommentRevisionsDigest != task.CommentRevisionsDigest ||
+			canonical.QueryDigest != task.QueryDigest ||
 			canonical.ProjectionRevision != task.ProjectionRevision {
-			return fmt.Errorf("%w: task comment projection digests disagree (comments %s/%s revisions %s/%s projection %s/%s)",
+			return fmt.Errorf("%w: task comment projection digests disagree (comments %s/%s revisions %s/%s query %s/%s projection %s/%s)",
 				indexstore.ErrIntegrityViolation, task.CommentsDigest, canonical.CommentsDigest,
 				task.CommentRevisionsDigest, canonical.CommentRevisionsDigest,
+				task.QueryDigest, canonical.QueryDigest,
 				task.ProjectionRevision, canonical.ProjectionRevision)
 		}
 		all, err := tx.ListComments(ctx, key, generation, indexstore.CommentQuery{IncludeDeleted: true})

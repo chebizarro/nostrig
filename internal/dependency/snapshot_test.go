@@ -210,7 +210,10 @@ func TestIndexStoreSourceRejectsCorruptCheckpoint(t *testing.T) {
 		_, err := tx.ReplaceTaskProjection(ctx, corrupt, 1)
 		return err
 	}); err != nil {
-		t.Fatal(err)
+		if !errors.Is(err, indexstore.ErrCorruptCanonicalJSON) {
+			t.Fatalf("corrupt checkpoint write error = %v", err)
+		}
+		return
 	}
 	_, err := NewIndexStoreSource(store, staticPolicyProvider{mustPolicy(t)}).Load(ctx, testRepository)
 	if !errors.Is(err, indexstore.ErrIntegrityViolation) {

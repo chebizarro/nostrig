@@ -64,7 +64,14 @@ func compiledMigrations() ([]migration, error) {
 	return migrations, nil
 }
 
-func applyMigrations(ctx context.Context, db *sql.DB, migrations []migration) error {
+func applyMigrations(ctx context.Context, db *sql.DB, migrations []migration, modes ...SearchMode) error {
+	mode := SearchAuto
+	if len(modes) != 0 {
+		mode = modes[0]
+	}
+	if err := validateSearchMode(mode); err != nil {
+		return err
+	}
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY,
 		checksum TEXT NOT NULL,
@@ -113,7 +120,7 @@ func applyMigrations(ctx context.Context, db *sql.DB, migrations []migration) er
 				return fmt.Errorf("%w: missing migration %d before %d", indexstore.ErrIntegrityViolation, prior, candidate.version)
 			}
 		}
-		if err := applyOneMigration(ctx, db, candidate); err != nil {
+		if err := applyOneMigration(ctx, db, candidate, mode); err != nil {
 			return err
 		}
 		applied[candidate.version] = candidate.checksum
@@ -121,7 +128,7 @@ func applyMigrations(ctx context.Context, db *sql.DB, migrations []migration) er
 	return nil
 }
 
-func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration) (err error) {
+func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration, mode SearchMode) (err error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -139,13 +146,13 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration) (er
 	if _, err = conn.ExecContext(ctx, candidate.sql); err != nil {
 		return fmt.Errorf("apply migration %d (%s): %w", candidate.version, candidate.name, err)
 	}
-	if err = applyMigrationBackfill(ctx, conn, candidate.version); err != nil {
+	if err = applyMigrationBackfill(ctx, conn, candidate.version, mode); err != nil {
 		return fmt.Errorf("backfill migration %d (%s): %w", candidate.version, candidate.name, err)
 	}
-	if candidate.version == 4 {
+	if candidate.version == 4 || candidate.version == 5 {
 		rows, checkErr := conn.QueryContext(ctx, `PRAGMA foreign_key_check`)
 		if checkErr != nil {
-			return fmt.Errorf("foreign-key check migration 4: %w", checkErr)
+			return fmt.Errorf("foreign-key check migration %d: %w", candidate.version, checkErr)
 		}
 		if rows.Next() {
 			var table string
@@ -154,7 +161,7 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration) (er
 			var foreignKey int
 			_ = rows.Scan(&table, &rowID, &parent, &foreignKey)
 			rows.Close()
-			return fmt.Errorf("%w: migration 4 foreign-key violation in %s", indexstore.ErrIntegrityViolation, table)
+			return fmt.Errorf("%w: migration %d foreign-key violation in %s", indexstore.ErrIntegrityViolation, candidate.version, table)
 		}
 		if checkErr = rows.Err(); checkErr != nil {
 			rows.Close()
@@ -176,7 +183,10 @@ func applyOneMigration(ctx context.Context, db *sql.DB, candidate migration) (er
 	return nil
 }
 
-func applyMigrationBackfill(ctx context.Context, conn *sql.Conn, version int) error {
+func applyMigrationBackfill(ctx context.Context, conn *sql.Conn, version int, mode SearchMode) error {
+	if version == 5 {
+		return backfillTaskQuerySearch(ctx, conn, mode)
+	}
 	if version != 3 {
 		return nil
 	}
@@ -234,6 +244,97 @@ func applyMigrationBackfill(ctx context.Context, conn *sql.Conn, version int) er
 		}
 	}
 	return nil
+}
+
+func backfillTaskQuerySearch(ctx context.Context, conn *sql.Conn, mode SearchMode) error {
+	ftsAvailable, detail, err := probeAndCreateFTS5(ctx, conn, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO index_features(name, enabled, detail) VALUES ('fts5', ?, ?)
+		ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled, detail=excluded.detail`, ftsAvailable, detail); err != nil {
+		return err
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT record_json FROM task_projections ORDER BY repository, generation_id, task_id`)
+	if err != nil {
+		return err
+	}
+	projections := make([]indexstore.TaskRecord, 0)
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			rows.Close()
+			return err
+		}
+		var record indexstore.TaskRecord
+		if err := json.Unmarshal(body, &record); err != nil {
+			rows.Close()
+			return fmt.Errorf("decode task projection for query backfill: %w", err)
+		}
+		canonical, err := indexstore.CanonicalTaskRecord(record)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		canonical.RowRevision = record.RowRevision
+		projections = append(projections, canonical)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, record := range projections {
+		if err := replaceTaskQueryProjection(ctx, conn, record, ftsAvailable); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func probeAndCreateFTS5(ctx context.Context, conn *sql.Conn, mode SearchMode) (bool, string, error) {
+	var compiled int
+	if err := conn.QueryRowContext(ctx, `SELECT sqlite_compileoption_used('ENABLE_FTS5')`).Scan(&compiled); err != nil {
+		return false, "", err
+	}
+	if mode == SearchForceFallback {
+		return false, fmt.Sprintf("forced fallback; compileoption=%d", compiled), nil
+	}
+	probeStatements := []string{
+		`CREATE VIRTUAL TABLE temp.nostrig_fts5_probe USING fts5(body)`,
+		`INSERT INTO temp.nostrig_fts5_probe(body) VALUES ('probe')`,
+	}
+	for _, statement := range probeStatements {
+		if _, err := conn.ExecContext(ctx, statement); err != nil {
+			message := strings.ToLower(err.Error())
+			if strings.Contains(message, "no such module") && strings.Contains(message, "fts5") {
+				if mode == SearchRequireFTS5 {
+					return false, "", fmt.Errorf("%w: FTS5 probe failed: %v", indexstore.ErrSearchUnavailable, err)
+				}
+				return false, fmt.Sprintf("module unavailable; compileoption=%d", compiled), nil
+			}
+			return false, "", err
+		}
+	}
+	var matched int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM temp.nostrig_fts5_probe WHERE body MATCH 'probe'`).Scan(&matched); err != nil {
+		return false, "", err
+	}
+	if _, err := conn.ExecContext(ctx, `DROP TABLE temp.nostrig_fts5_probe`); err != nil {
+		return false, "", err
+	}
+	if matched != 1 {
+		return false, "", fmt.Errorf("%w: FTS5 probe returned %d matches", indexstore.ErrSearchUnavailable, matched)
+	}
+	if _, err := conn.ExecContext(ctx, `CREATE VIRTUAL TABLE task_search_fts USING fts5(
+		repository UNINDEXED, generation_id UNINDEXED, task_id UNINDEXED, hashed_tokens,
+		tokenize='unicode61'
+	)`); err != nil {
+		return false, "", err
+	}
+	return true, fmt.Sprintf("probe passed; compileoption=%d", compiled), nil
 }
 
 func schemaVersion(ctx context.Context, q interface {

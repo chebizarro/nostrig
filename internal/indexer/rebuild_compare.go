@@ -18,6 +18,7 @@ type ProjectionComparison struct {
 	PendingDigest          string                  `json:"pending_digest,omitempty"`
 	CommentsDigest         string                  `json:"comments_digest,omitempty"`
 	CommentRevisionsDigest string                  `json:"comment_revisions_digest,omitempty"`
+	QueryDigest            string                  `json:"query_digest,omitempty"`
 	ProjectionRevision     string                  `json:"projection_revision,omitempty"`
 	Completeness           indexstore.Completeness `json:"completeness,omitempty"`
 	MissingSeedProvenance  bool                    `json:"missing_seed_provenance,omitempty"`
@@ -58,7 +59,7 @@ func projectionComparison(record indexstore.TaskRecord, present bool) Projection
 		FrontierDigest: record.FrontierDigest, ReplayBasisDigest: record.ReplayBasisDigest,
 		DependenciesDigest: record.DependenciesDigest, PendingDigest: record.PendingDigest,
 		CommentsDigest: record.CommentsDigest, CommentRevisionsDigest: record.CommentRevisionsDigest,
-		ProjectionRevision: record.ProjectionRevision, Completeness: record.MaterializerCompleteness,
+		QueryDigest: record.QueryDigest, ProjectionRevision: record.ProjectionRevision, Completeness: record.MaterializerCompleteness,
 		MissingSeedProvenance: record.MissingSeedProvenance}
 }
 

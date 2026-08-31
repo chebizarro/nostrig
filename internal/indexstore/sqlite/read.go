@@ -244,7 +244,7 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 			canonical.FrontierDigest != record.FrontierDigest || canonical.ConflictsDigest != record.ConflictsDigest ||
 			canonical.DependenciesDigest != record.DependenciesDigest || canonical.PendingDigest != record.PendingDigest ||
 			canonical.CommentsDigest != record.CommentsDigest || canonical.CommentRevisionsDigest != record.CommentRevisionsDigest ||
-			canonical.ProjectionRevision != record.ProjectionRevision || canonical.PendingCount != record.PendingCount {
+			canonical.QueryDigest != record.QueryDigest || canonical.ProjectionRevision != record.ProjectionRevision || canonical.PendingCount != record.PendingCount {
 			rows.Close()
 			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: task projection digests disagree for %s", indexstore.ErrIntegrityViolation, taskID)
 		}

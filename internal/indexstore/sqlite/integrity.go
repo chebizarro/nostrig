@@ -75,6 +75,7 @@ func (s *Store) CheckIntegrity(ctx context.Context) error {
 			canonical.PendingDigest != record.PendingDigest ||
 			canonical.CommentsDigest != record.CommentsDigest ||
 			canonical.CommentRevisionsDigest != record.CommentRevisionsDigest ||
+			canonical.QueryDigest != record.QueryDigest ||
 			canonical.ProjectionRevision != record.ProjectionRevision ||
 			!bytes.Equal(canonical.CheckpointJSON, record.CheckpointJSON) ||
 			!bytes.Equal(canonical.ReplayBasisJSON, record.ReplayBasisJSON) {
@@ -90,6 +91,9 @@ func (s *Store) CheckIntegrity(ctx context.Context) error {
 		return err
 	}
 	for _, record := range active {
+		if err := validateTaskQueryProjection(ctx, s.db, record, s.ftsAvailable); err != nil {
+			return err
+		}
 		var projections []indexstore.CommentProjection
 		if err := s.View(ctx, func(tx indexstore.ReadTx) error {
 			var err error
@@ -109,6 +113,25 @@ func (s *Store) CheckIntegrity(ctx context.Context) error {
 		}
 		if canonicalChildren.CommentsDigest != record.CommentsDigest || canonicalChildren.CommentRevisionsDigest != record.CommentRevisionsDigest {
 			return fmt.Errorf("%w: active task %s/%s comment child rows mismatch", indexstore.ErrIntegrityViolation, record.Key.Repository, record.Key.TaskID)
+		}
+	}
+	if s.ftsAvailable {
+		var mismatches int
+		if err := s.db.QueryRowContext(ctx, `SELECT
+			(SELECT count(*) FROM task_search_documents d WHERE NOT EXISTS (
+				SELECT 1 FROM task_search_fts f WHERE f.repository=d.repository AND f.generation_id=d.generation_id AND f.task_id=d.task_id
+			)) +
+			(SELECT count(*) FROM task_search_fts f WHERE NOT EXISTS (
+				SELECT 1 FROM task_search_documents d WHERE d.repository=f.repository AND d.generation_id=f.generation_id AND d.task_id=f.task_id
+			)) +
+			(SELECT count(*) FROM (
+				SELECT repository,generation_id,task_id FROM task_search_fts
+				GROUP BY repository,generation_id,task_id HAVING count(*) != 1
+			))`).Scan(&mismatches); err != nil {
+			return err
+		}
+		if mismatches != 0 {
+			return fmt.Errorf("%w: FTS and ordinary search document identities disagree", indexstore.ErrIntegrityViolation)
 		}
 	}
 	return nil

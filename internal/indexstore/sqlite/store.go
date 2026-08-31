@@ -25,17 +25,29 @@ const (
 	SynchronousFull   SynchronousMode = "FULL"
 )
 
-// Options configures SQLite connection behavior.
+// SearchMode selects FTS5 acceleration or the deterministic lexical fallback.
+type SearchMode string
+
+const (
+	SearchAuto          SearchMode = ""
+	SearchRequireFTS5   SearchMode = "require_fts5"
+	SearchForceFallback SearchMode = "force_fallback"
+)
+
+// Options configures SQLite connection and search behavior.
 type Options struct {
 	BusyTimeout        time.Duration
 	Synchronous        SynchronousMode
 	MaxOpenConnections int
+	SearchMode         SearchMode
 }
 
 // Store is a WAL-backed, serialized-writer index store.
 type Store struct {
-	db       *sql.DB
-	writerMu sync.Mutex
+	db           *sql.DB
+	writerMu     sync.Mutex
+	ftsAvailable bool
+	useFTS       bool
 }
 
 var memoryDatabaseSequence atomic.Uint64
@@ -56,6 +68,9 @@ func Open(ctx context.Context, path string, options Options) (*Store, error) {
 	}
 	if options.MaxOpenConnections <= 0 {
 		options.MaxOpenConnections = 8
+	}
+	if err := validateSearchMode(options.SearchMode); err != nil {
+		return nil, err
 	}
 
 	dsn := dataSourceName(path, options)
@@ -82,11 +97,20 @@ func Open(ctx context.Context, path string, options Options) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := applyMigrations(ctx, db, migrations); err != nil {
+	if err := applyMigrations(ctx, db, migrations, options.SearchMode); err != nil {
 		db.Close()
 		return nil, err
 	}
-	store := &Store{db: db}
+	ftsAvailable, err := readFTSFeature(ctx, db)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if options.SearchMode == SearchRequireFTS5 && !ftsAvailable {
+		db.Close()
+		return nil, fmt.Errorf("%w: FTS5 is required but the migrated index uses fallback search", indexstore.ErrSearchUnavailable)
+	}
+	store := &Store{db: db, ftsAvailable: ftsAvailable, useFTS: ftsAvailable && options.SearchMode != SearchForceFallback}
 	if err := store.verifyForeignKeys(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -147,6 +171,9 @@ func OpenReadOnly(ctx context.Context, path string, options Options) (*Store, er
 	if options.MaxOpenConnections <= 0 {
 		options.MaxOpenConnections = 8
 	}
+	if err := validateSearchMode(options.SearchMode); err != nil {
+		return nil, err
+	}
 	var base string
 	if strings.HasPrefix(path, "file:") {
 		base = path
@@ -173,12 +200,58 @@ func OpenReadOnly(ctx context.Context, path string, options Options) (*Store, er
 		db.Close()
 		return nil, fmt.Errorf("open read-only sqlite database: %w", err)
 	}
-	store := &Store{db: db}
+	migrations, err := compiledMigrations()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	version, err := schemaVersion(ctx, db)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if version < len(migrations) {
+		db.Close()
+		return nil, fmt.Errorf("%w: found version %d, need %d", indexstore.ErrSchemaMigrationRequired, version, len(migrations))
+	}
+	if version > len(migrations) {
+		db.Close()
+		return nil, &indexstore.SchemaVersionError{Found: version, Supported: len(migrations)}
+	}
+	ftsAvailable, err := readFTSFeature(ctx, db)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if options.SearchMode == SearchRequireFTS5 && !ftsAvailable {
+		db.Close()
+		return nil, fmt.Errorf("%w: FTS5 is required but the index uses fallback search", indexstore.ErrSearchUnavailable)
+	}
+	store := &Store{db: db, ftsAvailable: ftsAvailable, useFTS: ftsAvailable && options.SearchMode != SearchForceFallback}
 	if err := store.verifyForeignKeys(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return store, nil
+}
+
+func validateSearchMode(mode SearchMode) error {
+	switch mode {
+	case SearchAuto, SearchRequireFTS5, SearchForceFallback:
+		return nil
+	default:
+		return fmt.Errorf("unsupported sqlite search mode %q", mode)
+	}
+}
+
+func readFTSFeature(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (bool, error) {
+	var enabled bool
+	if err := q.QueryRowContext(ctx, `SELECT enabled FROM index_features WHERE name='fts5'`).Scan(&enabled); err != nil {
+		return false, fmt.Errorf("read FTS5 index feature: %w", err)
+	}
+	return enabled, nil
 }
 
 // Close closes all SQLite connections.
@@ -204,7 +277,7 @@ func (s *Store) View(ctx context.Context, fn func(indexstore.ReadTx) error) erro
 		return mapSQLError(err)
 	}
 	defer tx.Rollback()
-	if err := fn(&readTx{q: tx}); err != nil {
+	if err := fn(&readTx{q: tx, useFTS: s.useFTS}); err != nil {
 		return err
 	}
 	return mapSQLError(tx.Commit())
@@ -231,7 +304,7 @@ func (s *Store) Write(ctx context.Context, fn func(indexstore.WriteTx) error) (e
 			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
 		}
 	}()
-	if err = fn(&writeTx{q: conn}); err != nil {
+	if err = fn(&writeTx{q: conn, ftsAvailable: s.ftsAvailable}); err != nil {
 		return err
 	}
 	if _, err = conn.ExecContext(ctx, "COMMIT"); err != nil {
@@ -247,8 +320,14 @@ type queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-type readTx struct{ q queryer }
-type writeTx struct{ q queryer }
+type readTx struct {
+	q      queryer
+	useFTS bool
+}
+type writeTx struct {
+	q            queryer
+	ftsAvailable bool
+}
 
 var _ indexstore.Store = (*Store)(nil)
 var _ indexstore.ReadTx = (*readTx)(nil)

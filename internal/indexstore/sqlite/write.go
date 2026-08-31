@@ -393,6 +393,9 @@ func (w *writeTx) ReplaceTaskProjection(ctx context.Context, record indexstore.T
 			}
 		}
 	}
+	if err := replaceTaskQueryProjection(ctx, w.q, canonical, w.ftsAvailable); err != nil {
+		return 0, err
+	}
 	return canonical.RowRevision, nil
 }
 
@@ -523,6 +526,11 @@ func (w *writeTx) ResetGeneration(ctx context.Context, repository, generationID 
 	}
 	if active == generationID {
 		return fmt.Errorf("%w: cannot reset active generation %s/%s", indexstore.ErrGenerationChanged, repository, generationID)
+	}
+	if w.ftsAvailable {
+		if _, err := w.q.ExecContext(ctx, `DELETE FROM task_search_fts WHERE repository=? AND generation_id=?`, repository, generationID); err != nil {
+			return err
+		}
 	}
 	for _, table := range []string{"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections"} {
 		column := "generation_id"

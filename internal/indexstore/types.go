@@ -281,6 +281,7 @@ type TaskRecord struct {
 	CommentRevisions         []CommentRevisionRecord `json:"comment_revisions"`
 	CommentsDigest           string                  `json:"comments_digest"`
 	CommentRevisionsDigest   string                  `json:"comment_revisions_digest"`
+	QueryDigest              string                  `json:"query_digest"`
 	MaterializerCompleteness Completeness            `json:"materializer_completeness"`
 	MissingSeedProvenance    bool                    `json:"missing_seed_provenance"`
 	ProtocolVersion          string                  `json:"protocol_version"`
@@ -620,6 +621,10 @@ func CanonicalTaskRecord(input TaskRecord) (TaskRecord, error) {
 	output.PendingDigest = DigestBytes(pendingJSON)
 	output.CommentsDigest = DigestBytes(commentsJSON)
 	output.CommentRevisionsDigest = DigestBytes(commentRevisionsJSON)
+	_, _, output.QueryDigest, err = CanonicalTaskQueryDocument(output)
+	if err != nil {
+		return TaskRecord{}, fmt.Errorf("derive task query document: %w", err)
+	}
 
 	revisionBody := struct {
 		Key                    TaskKey      `json:"key"`
