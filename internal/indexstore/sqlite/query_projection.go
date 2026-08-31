@@ -14,6 +14,16 @@ import (
 // one already-canonical task. Callers run it in the same transaction as the
 // main task projection replacement or migration backfill.
 func replaceTaskQueryProjection(ctx context.Context, q queryer, record indexstore.TaskRecord, ftsAvailable bool) error {
+	return replaceTaskQueryProjectionColumns(ctx, q, record, ftsAvailable, true)
+}
+
+// replaceTaskQueryProjectionV5 exists only so migration 0005 can still be
+// applied before migration 0006 adds the duplicate_of column.
+func replaceTaskQueryProjectionV5(ctx context.Context, q queryer, record indexstore.TaskRecord, ftsAvailable bool) error {
+	return replaceTaskQueryProjectionColumns(ctx, q, record, ftsAvailable, false)
+}
+
+func replaceTaskQueryProjectionColumns(ctx context.Context, q queryer, record indexstore.TaskRecord, ftsAvailable, includeDuplicate bool) error {
 	document, documentJSON, digest, err := indexstore.CanonicalTaskQueryDocument(record)
 	if err != nil {
 		return err
@@ -25,14 +35,26 @@ func replaceTaskQueryProjection(ctx context.Context, q queryer, record indexstor
 	if err != nil {
 		return err
 	}
-	result, err := q.ExecContext(ctx, `UPDATE task_projections SET
-		title=?, status=?, status_category=?, assignee=?, priority=?, issue_type=?, parent_id=?, queue=?,
-		created_at=?, updated_at=?, due_at=?, deleted=?, query_digest=?, record_json=?
-		WHERE repository=? AND generation_id=? AND task_id=?`,
-		document.Title, document.Status, document.StatusCategory, document.Assignee, nullableInt32(document.Priority),
-		document.IssueType, document.ParentID, document.Queue, nullableInt64(document.CreatedAt), nullableInt64(document.UpdatedAt),
-		nullableInt64(document.DueAt), document.Deleted, digest, body,
-		record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID)
+	var result sql.Result
+	if includeDuplicate {
+		result, err = q.ExecContext(ctx, `UPDATE task_projections SET
+			title=?, status=?, status_category=?, assignee=?, priority=?, issue_type=?, parent_id=?, queue=?, duplicate_of=?,
+			created_at=?, updated_at=?, due_at=?, deleted=?, query_digest=?, record_json=?
+			WHERE repository=? AND generation_id=? AND task_id=?`,
+			document.Title, document.Status, document.StatusCategory, document.Assignee, nullableInt32(document.Priority),
+			document.IssueType, document.ParentID, document.Queue, document.DuplicateOf, nullableInt64(document.CreatedAt), nullableInt64(document.UpdatedAt),
+			nullableInt64(document.DueAt), document.Deleted, digest, body,
+			record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID)
+	} else {
+		result, err = q.ExecContext(ctx, `UPDATE task_projections SET
+			title=?, status=?, status_category=?, assignee=?, priority=?, issue_type=?, parent_id=?, queue=?,
+			created_at=?, updated_at=?, due_at=?, deleted=?, query_digest=?, record_json=?
+			WHERE repository=? AND generation_id=? AND task_id=?`,
+			document.Title, document.Status, document.StatusCategory, document.Assignee, nullableInt32(document.Priority),
+			document.IssueType, document.ParentID, document.Queue, nullableInt64(document.CreatedAt), nullableInt64(document.UpdatedAt),
+			nullableInt64(document.DueAt), document.Deleted, digest, body,
+			record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID)
+	}
 	if err != nil {
 		return mapSQLError(err)
 	}
@@ -81,17 +103,17 @@ func validateTaskQueryProjection(ctx context.Context, q queryer, record indexsto
 	if err != nil {
 		return err
 	}
-	var title, status, category, assignee, issueType, parentID, queue, storedDigest string
+	var title, status, category, assignee, issueType, parentID, queue, duplicateOf, storedDigest string
 	var priority, createdAt, updatedAt, dueAt sql.NullInt64
 	var deleted bool
-	if err := q.QueryRowContext(ctx, `SELECT title, status, status_category, assignee, priority, issue_type, parent_id, queue,
+	if err := q.QueryRowContext(ctx, `SELECT title, status, status_category, assignee, priority, issue_type, parent_id, queue, duplicate_of,
 		created_at, updated_at, due_at, deleted, query_digest FROM task_projections
 		WHERE repository=? AND generation_id=? AND task_id=?`, record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID).
-		Scan(&title, &status, &category, &assignee, &priority, &issueType, &parentID, &queue, &createdAt, &updatedAt, &dueAt, &deleted, &storedDigest); err != nil {
+		Scan(&title, &status, &category, &assignee, &priority, &issueType, &parentID, &queue, &duplicateOf, &createdAt, &updatedAt, &dueAt, &deleted, &storedDigest); err != nil {
 		return err
 	}
 	if title != document.Title || status != document.Status || category != string(document.StatusCategory) || assignee != document.Assignee ||
-		!equalNullableInt32(priority, document.Priority) || issueType != document.IssueType || parentID != document.ParentID || queue != document.Queue ||
+		!equalNullableInt32(priority, document.Priority) || issueType != document.IssueType || parentID != document.ParentID || queue != document.Queue || duplicateOf != document.DuplicateOf ||
 		!equalNullableInt64(createdAt, document.CreatedAt) || !equalNullableInt64(updatedAt, document.UpdatedAt) || !equalNullableInt64(dueAt, document.DueAt) ||
 		deleted != document.Deleted || storedDigest != digest || record.QueryDigest != digest {
 		return fmt.Errorf("%w: flattened task query columns disagree for %s", indexstore.ErrIntegrityViolation, record.Key.TaskID)

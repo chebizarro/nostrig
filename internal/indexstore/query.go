@@ -87,6 +87,42 @@ type SearchPage struct {
 	NextCursor string      `json:"next_cursor,omitempty"`
 }
 
+type DuplicateQuery struct {
+	Repository     string `json:"repository"`
+	TargetTaskID   string `json:"target_task_id"`
+	IncludeDeleted bool   `json:"include_deleted,omitempty"`
+	Limit          int    `json:"limit,omitempty"`
+	Cursor         string `json:"cursor,omitempty"`
+}
+
+type DuplicateLinkRecord struct {
+	Source      TaskRecord `json:"source"`
+	DuplicateOf string     `json:"duplicate_of"`
+}
+
+type DuplicatePage struct {
+	Target     TaskRecord            `json:"target"`
+	Links      []DuplicateLinkRecord `json:"links"`
+	NextCursor string                `json:"next_cursor,omitempty"`
+}
+
+type DuplicateCandidateQuery struct {
+	Repository     string `json:"repository"`
+	IncludeDeleted bool   `json:"include_deleted,omitempty"`
+	Limit          int    `json:"limit,omitempty"`
+	Cursor         string `json:"cursor,omitempty"`
+}
+
+type DuplicateCandidate struct {
+	Task     TaskRecord        `json:"task"`
+	Document TaskQueryDocument `json:"document"`
+}
+
+type DuplicateCandidatePage struct {
+	Candidates []DuplicateCandidate `json:"candidates"`
+	NextCursor string               `json:"next_cursor,omitempty"`
+}
+
 // TaskQueryDocument is the canonical derived predicate and search view for one
 // task projection. It is disposable index state, not protocol truth.
 type TaskQueryDocument struct {
@@ -99,6 +135,7 @@ type TaskQueryDocument struct {
 	IssueType      string                  `json:"issue_type,omitempty"`
 	ParentID       string                  `json:"parent_id,omitempty"`
 	Queue          string                  `json:"queue,omitempty"`
+	DuplicateOf    string                  `json:"duplicate_of"`
 	Labels         []string                `json:"labels"`
 	CreatedAt      *int64                  `json:"created_at,omitempty"`
 	UpdatedAt      *int64                  `json:"updated_at,omitempty"`
@@ -144,7 +181,7 @@ func BuildTaskQueryDocument(record TaskRecord) (TaskQueryDocument, error) {
 	document := TaskQueryDocument{
 		Key: record.Key, Title: state.Title, Status: strings.ToLower(strings.TrimSpace(state.Status)),
 		StatusCategory: state.StatusCategory, Assignee: state.Assignee, Priority: cloneInt32(state.Priority),
-		IssueType: state.IssueType, ParentID: state.ParentID, Queue: state.Queue, Labels: labels,
+		IssueType: state.IssueType, ParentID: state.ParentID, Queue: state.Queue, DuplicateOf: state.DuplicateOf, Labels: labels,
 		CreatedAt: cloneQueryInt64(state.CreatedAt), UpdatedAt: cloneQueryInt64(state.UpdatedAt), DueAt: cloneQueryInt64(state.DueAt),
 		Deleted: state.DeletedAt != nil, Search: searchDocument,
 	}

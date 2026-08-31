@@ -13,7 +13,15 @@ import (
 	"unicode/utf8"
 )
 
-const MaxSnippetRunes = 160
+const (
+	MaxSnippetRunes = 160
+
+	fieldWeightTitle       int64 = 8
+	fieldWeightDescription int64 = 4
+	fieldWeightDesign      int64 = 3
+	fieldWeightNotes       int64 = 2
+	fieldWeightComments    int64 = 1
+)
 
 type FieldName string
 
@@ -147,14 +155,14 @@ func Score(document Document, queryTerms []string) (int64, []FieldName) {
 	for _, term := range queryTerms {
 		query[term] = struct{}{}
 	}
-	weights := map[FieldName]int64{FieldTitle: 8, FieldDescription: 4, FieldDesign: 3, FieldNotes: 2, FieldComments: 1}
 	var score int64
 	matched := make([]FieldName, 0)
 	for _, field := range document.Fields {
 		fieldMatched := false
+		weight, _ := fieldWeight(field.Name)
 		for _, token := range field.Tokens {
 			if _, ok := query[token]; ok {
-				score += weights[field.Name]
+				score += weight
 				fieldMatched = true
 			}
 		}
@@ -163,6 +171,23 @@ func Score(document Document, queryTerms []string) (int64, []FieldName) {
 		}
 	}
 	return score, matched
+}
+
+func fieldWeight(name FieldName) (int64, bool) {
+	switch name {
+	case FieldTitle:
+		return fieldWeightTitle, true
+	case FieldDescription:
+		return fieldWeightDescription, true
+	case FieldDesign:
+		return fieldWeightDesign, true
+	case FieldNotes:
+		return fieldWeightNotes, true
+	case FieldComments:
+		return fieldWeightComments, true
+	default:
+		return 0, false
+	}
 }
 
 // Snippet returns the first matched field in canonical priority order, clipped

@@ -107,7 +107,7 @@ func TestFTSAndFallbackSearchHaveIdenticalSemantics(t *testing.T) {
 	if fallback.ftsAvailable || fallback.useFTS {
 		t.Fatal("forced fallback unexpectedly enabled FTS")
 	}
-	stateA := protocol.TaskStateV3{ID: "a", Repository: "repo", Title: "titleword common common", Description: "descriptionword", Design: "designword", Notes: "notesword", Status: "open", Labels: []string{"old"}}
+	stateA := protocol.TaskStateV3{ID: "a", Repository: "repo", Title: "titleword common common", Description: "descriptionword", Design: "designword", Notes: "notesword", Status: "open", Labels: []string{"old"}, DuplicateOf: "b"}
 	stateB := protocol.TaskStateV3{ID: "b", Repository: "repo", Title: "common", Description: "secondary"}
 	records := []indexstore.TaskRecord{
 		querySearchTask(t, "generation", stateA, []testComment{{mode: protocol.CommentModeComment, body: "commentword"}, {mode: protocol.CommentModeNote, body: "notebodyword"}}),
@@ -120,6 +120,8 @@ func TestFTSAndFallbackSearchHaveIdenticalSemantics(t *testing.T) {
 	}
 
 	var autoQueryPage, fallbackQueryPage indexstore.TaskPage
+	var autoDuplicatePage, fallbackDuplicatePage indexstore.DuplicatePage
+	var autoCandidatePage, fallbackCandidatePage indexstore.DuplicateCandidatePage
 	var autoCount, fallbackCount uint64
 	for i, store := range []*Store{auto, fallback} {
 		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
@@ -128,10 +130,18 @@ func TestFTSAndFallbackSearchHaveIdenticalSemantics(t *testing.T) {
 				return err
 			}
 			count, err := tx.CountTasks(ctx, "generation", indexstore.TaskQuery{Repository: "repo"})
+			if err != nil {
+				return err
+			}
+			duplicates, err := tx.ListDuplicates(ctx, "generation", indexstore.DuplicateQuery{Repository: "repo", TargetTaskID: "b"})
+			if err != nil {
+				return err
+			}
+			candidates, err := tx.ScanDuplicateCandidates(ctx, "generation", indexstore.DuplicateCandidateQuery{Repository: "repo", Limit: 1})
 			if i == 0 {
-				autoQueryPage, autoCount = page, count
+				autoQueryPage, autoCount, autoDuplicatePage, autoCandidatePage = page, count, duplicates, candidates
 			} else {
-				fallbackQueryPage, fallbackCount = page, count
+				fallbackQueryPage, fallbackCount, fallbackDuplicatePage, fallbackCandidatePage = page, count, duplicates, candidates
 			}
 			return err
 		}); err != nil {
@@ -140,6 +150,11 @@ func TestFTSAndFallbackSearchHaveIdenticalSemantics(t *testing.T) {
 	}
 	if !reflect.DeepEqual(autoQueryPage, fallbackQueryPage) || autoCount != fallbackCount || autoCount != 2 {
 		t.Fatalf("query/count differs: auto=%#v/%d fallback=%#v/%d", autoQueryPage, autoCount, fallbackQueryPage, fallbackCount)
+	}
+	if !reflect.DeepEqual(autoDuplicatePage, fallbackDuplicatePage) || !reflect.DeepEqual(autoCandidatePage, fallbackCandidatePage) ||
+		len(autoDuplicatePage.Links) != 1 || autoDuplicatePage.Links[0].Source.Key.TaskID != "a" ||
+		len(autoCandidatePage.Candidates) != 1 || autoCandidatePage.Candidates[0].Document.DuplicateOf != "b" {
+		t.Fatalf("duplicate reads differ: auto=%#v/%#v fallback=%#v/%#v", autoDuplicatePage, autoCandidatePage, fallbackDuplicatePage, fallbackCandidatePage)
 	}
 
 	for _, text := range []string{"titleword", "descriptionword", "designword", "notesword", "commentword", "notebodyword", "COMMON", "common secondary"} {
@@ -165,7 +180,7 @@ func TestFTSAndFallbackSearchHaveIdenticalSemantics(t *testing.T) {
 	}
 }
 
-func TestQueryRejectsFlattenedProjectionCorruption(t *testing.T) {
+func TestDuplicateReadRejectsFlattenedProjectionCorruption(t *testing.T) {
 	ctx := context.Background()
 	store, err := Open(ctx, t.TempDir()+"/index.db", Options{SearchMode: SearchForceFallback})
 	if err != nil {
@@ -173,14 +188,15 @@ func TestQueryRejectsFlattenedProjectionCorruption(t *testing.T) {
 	}
 	defer store.Close()
 	record := querySearchTask(t, "generation", protocol.TaskStateV3{ID: "a", Repository: "repo", Title: "canonical"}, nil)
-	if err := writeQuerySearchRecords(ctx, store, []indexstore.TaskRecord{record}); err != nil {
+	target := querySearchTask(t, "generation", protocol.TaskStateV3{ID: "b", Repository: "repo", Title: "target"}, nil)
+	if err := writeQuerySearchRecords(ctx, store, []indexstore.TaskRecord{record, target}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE task_projections SET title='corrupt' WHERE repository='repo' AND generation_id='generation' AND task_id='a'`); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE task_projections SET duplicate_of='b' WHERE repository='repo' AND generation_id='generation' AND task_id='a'`); err != nil {
 		t.Fatal(err)
 	}
 	err = store.View(ctx, func(tx indexstore.ReadTx) error {
-		_, err := tx.QueryTasks(ctx, "generation", indexstore.TaskQuery{Repository: "repo"})
+		_, err := tx.ListDuplicates(ctx, "generation", indexstore.DuplicateQuery{Repository: "repo", TargetTaskID: "b"})
 		return err
 	})
 	if !errors.Is(err, indexstore.ErrIntegrityViolation) {
@@ -196,10 +212,11 @@ func TestReplaceAndResetRefreshDerivedQuerySearchState(t *testing.T) {
 	}
 	defer store.Close()
 	old := querySearchTask(t, "generation", protocol.TaskStateV3{ID: "a", Repository: "repo", Title: "oldterm", Labels: []string{"old"}}, nil)
-	if err := writeQuerySearchRecords(ctx, store, []indexstore.TaskRecord{old}); err != nil {
+	target := querySearchTask(t, "generation", protocol.TaskStateV3{ID: "target", Repository: "repo", Title: "target"}, nil)
+	if err := writeQuerySearchRecords(ctx, store, []indexstore.TaskRecord{old, target}); err != nil {
 		t.Fatal(err)
 	}
-	updated := querySearchTask(t, "generation", protocol.TaskStateV3{ID: "a", Repository: "repo", Title: "newterm", Labels: []string{"new"}}, nil)
+	updated := querySearchTask(t, "generation", protocol.TaskStateV3{ID: "a", Repository: "repo", Title: "newterm", Labels: []string{"new"}, DuplicateOf: "target"}, nil)
 	var rowRevision uint64
 	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
 		stored, ok, err := tx.Task(ctx, old.Key, "generation")
@@ -234,6 +251,10 @@ func TestReplaceAndResetRefreshDerivedQuerySearchState(t *testing.T) {
 		if err != nil || len(newSearch.Hits) != 1 {
 			return fmt.Errorf("new search=%#v err=%w", newSearch, err)
 		}
+		duplicates, err := tx.ListDuplicates(ctx, "generation", indexstore.DuplicateQuery{Repository: "repo", TargetTaskID: "target"})
+		if err != nil || len(duplicates.Links) != 1 || duplicates.Links[0].Source.Key.TaskID != "a" {
+			return fmt.Errorf("refreshed duplicate links=%#v err=%w", duplicates, err)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -246,6 +267,10 @@ func TestReplaceAndResetRefreshDerivedQuerySearchState(t *testing.T) {
 		if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s count=%d err=%v", table, count, err)
 		}
+	}
+	var duplicateRows int
+	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM task_projections WHERE duplicate_of<>''`).Scan(&duplicateRows); err != nil || duplicateRows != 0 {
+		t.Fatalf("duplicate projection rows=%d err=%v", duplicateRows, err)
 	}
 }
 

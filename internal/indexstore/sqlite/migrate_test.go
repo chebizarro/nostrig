@@ -12,9 +12,10 @@ import (
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
-func TestFreshMigrationToVersionFive(t *testing.T) {
+func TestFreshMigrationToVersionSix(t *testing.T) {
 	store, err := Open(context.Background(), t.TempDir()+"/index.db", Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -24,12 +25,12 @@ func TestFreshMigrationToVersionFive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
-		t.Fatalf("schema version = %d, want 5", version)
+	if version != 6 {
+		t.Fatalf("schema version = %d, want 6", version)
 	}
 }
 
-func TestMigrationVersionOneToFive(t *testing.T) {
+func TestMigrationVersionOneToSix(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -51,12 +52,12 @@ func TestMigrationVersionOneToFive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if version, err := store.SchemaVersion(ctx); err != nil || version != 5 {
+	if version, err := store.SchemaVersion(ctx); err != nil || version != 6 {
 		t.Fatalf("upgraded schema: version=%d err=%v", version, err)
 	}
 }
 
-func TestMigrationVersionThreeToFivePreservesPopulatedStreams(t *testing.T) {
+func TestMigrationVersionThreeToSixPreservesPopulatedStreams(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -195,6 +196,160 @@ func TestMigrationVersionTwoBackfillsPopulatedTaskProjection(t *testing.T) {
 	if err := store.CheckIntegrity(ctx); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestMigrationVersionFiveToSixBackfillsDuplicateProjection(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		setupMode   SearchMode
+		upgradeMode SearchMode
+	}{
+		{name: "fts decision remains enabled", setupMode: SearchAuto, upgradeMode: SearchForceFallback},
+		{name: "fallback decision remains disabled", setupMode: SearchForceFallback, upgradeMode: SearchAuto},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := context.Background()
+			path := t.TempDir() + "/index.db"
+			db := openRawDatabase(t, path)
+			migrations, err := compiledMigrations()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := applyMigrations(ctx, db, migrations[:5], test.setupMode); err != nil {
+				t.Fatal(err)
+			}
+			generation := testQueryGeneration("generation")
+			generationJSON, err := json.Marshal(generation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO repository_generations(
+				repository,generation_id,status,rebuild_mode,input_set_digest,started_at_ns,failure_reason,record_json
+			) VALUES (?,?,?,?,?,1,'',?)`, generation.Repository, generation.GenerationID, generation.Status, generation.Mode, generation.InputSetDigest, generationJSON); err != nil {
+				t.Fatal(err)
+			}
+			target := querySearchTask(t, generation.GenerationID, protocol.TaskStateV3{ID: "target", Repository: "repo", Title: "target"}, nil)
+			linked := querySearchTask(t, generation.GenerationID, protocol.TaskStateV3{ID: "linked", Repository: "repo", Title: "duplicate", DuplicateOf: "target"}, nil)
+			legacyDigest := insertVersionFiveTask(t, ctx, db, target, 3)
+			linkedLegacyDigest := insertVersionFiveTask(t, ctx, db, linked, 7)
+			if legacyDigest == "" || linkedLegacyDigest == "" {
+				t.Fatal("legacy query digest is empty")
+			}
+			var featureEnabled bool
+			var featureDetail string
+			if err := db.QueryRowContext(ctx, `SELECT enabled,detail FROM index_features WHERE name='fts5'`).Scan(&featureEnabled, &featureDetail); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			store, err := Open(ctx, path, Options{SearchMode: test.upgradeMode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			var upgradedEnabled bool
+			var upgradedDetail string
+			if err := store.db.QueryRowContext(ctx, `SELECT enabled,detail FROM index_features WHERE name='fts5'`).Scan(&upgradedEnabled, &upgradedDetail); err != nil {
+				t.Fatal(err)
+			}
+			if upgradedEnabled != featureEnabled || upgradedDetail != featureDetail {
+				t.Fatalf("FTS decision changed during v6: before=%v/%q after=%v/%q", featureEnabled, featureDetail, upgradedEnabled, upgradedDetail)
+			}
+			var duplicateOf string
+			if err := store.db.QueryRowContext(ctx, `SELECT duplicate_of FROM task_projections WHERE repository='repo' AND generation_id='generation' AND task_id='linked'`).Scan(&duplicateOf); err != nil {
+				t.Fatal(err)
+			}
+			if duplicateOf != "target" {
+				t.Fatalf("backfilled duplicate_of=%q", duplicateOf)
+			}
+			var indexCount int
+			if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='index' AND name='task_projections_duplicate_of_query_idx'`).Scan(&indexCount); err != nil || indexCount != 1 {
+				t.Fatalf("duplicate index count=%d err=%v", indexCount, err)
+			}
+			if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+				page, err := tx.ListDuplicates(ctx, generation.GenerationID, indexstore.DuplicateQuery{Repository: "repo", TargetTaskID: "target"})
+				if err != nil || page.Target.RowRevision != 3 || page.Target.ProjectionRevision != target.ProjectionRevision || page.Target.QueryDigest == legacyDigest ||
+					len(page.Links) != 1 || page.Links[0].Source.RowRevision != 7 || page.Links[0].Source.ProjectionRevision != linked.ProjectionRevision ||
+					page.Links[0].Source.QueryDigest == linkedLegacyDigest || page.Links[0].DuplicateOf != "target" {
+					return fmt.Errorf("upgraded duplicate page=%#v err=%w", page, err)
+				}
+				candidates, err := tx.ScanDuplicateCandidates(ctx, generation.GenerationID, indexstore.DuplicateCandidateQuery{Repository: "repo"})
+				if err != nil || len(candidates.Candidates) != 2 || candidates.Candidates[0].Task.Key.TaskID != "linked" || candidates.Candidates[0].Document.DuplicateOf != "target" {
+					return fmt.Errorf("upgraded candidates=%#v err=%w", candidates, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func insertVersionFiveTask(t *testing.T, ctx context.Context, db *sql.DB, canonical indexstore.TaskRecord, rowRevision uint64) string {
+	t.Helper()
+	document, _, _, err := indexstore.CanonicalTaskQueryDocument(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	documentBody, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacyDocument map[string]any
+	if err := json.Unmarshal(documentBody, &legacyDocument); err != nil {
+		t.Fatal(err)
+	}
+	delete(legacyDocument, "duplicate_of")
+	documentBody, err = json.Marshal(legacyDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	documentJSON, err := indexstore.CanonicalJSON(documentBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyDigest := indexstore.DigestBytes(documentJSON)
+	record := canonical
+	record.QueryDigest = legacyDigest
+	record.RowRevision = rowRevision
+	recordBody, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO task_projections(
+		repository,generation_id,task_id,checkpoint_json,snapshot_digest,replay_basis_json,replay_basis_digest,
+		frontier_digest,conflicts_digest,dependencies_digest,pending_digest,comments_digest,comment_revisions_digest,
+		pending_count,state_completeness,missing_seed_provenance,protocol_version,materializer_version,
+		projection_revision,row_revision,record_json,title,status,status_category,assignee,priority,issue_type,parent_id,queue,
+		created_at,updated_at,due_at,deleted,query_digest
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID, record.CheckpointJSON, record.SnapshotDigest,
+		nullableBytes(record.ReplayBasisJSON), record.ReplayBasisDigest, record.FrontierDigest, record.ConflictsDigest,
+		record.DependenciesDigest, record.PendingDigest, record.CommentsDigest, record.CommentRevisionsDigest,
+		record.PendingCount, record.MaterializerCompleteness, record.MissingSeedProvenance, record.ProtocolVersion,
+		record.MaterializerVersion, record.ProjectionRevision, record.RowRevision, recordBody,
+		document.Title, document.Status, document.StatusCategory, document.Assignee, nullableInt32(document.Priority),
+		document.IssueType, document.ParentID, document.Queue, nullableInt64(document.CreatedAt), nullableInt64(document.UpdatedAt),
+		nullableInt64(document.DueAt), document.Deleted, legacyDigest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO task_search_documents(repository,generation_id,task_id,document_json,hashed_tokens,query_digest)
+		VALUES (?,?,?,?,?,?)`, record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID, documentJSON, document.Search.HashedStream, legacyDigest); err != nil {
+		t.Fatal(err)
+	}
+	var ftsEnabled bool
+	if err := db.QueryRowContext(ctx, `SELECT enabled FROM index_features WHERE name='fts5'`).Scan(&ftsEnabled); err != nil {
+		t.Fatal(err)
+	}
+	if ftsEnabled {
+		if _, err := db.ExecContext(ctx, `INSERT INTO task_search_fts(repository,generation_id,task_id,hashed_tokens) VALUES (?,?,?,?)`,
+			record.Key.Repository, record.ProjectionGeneration, record.Key.TaskID, strings.Join(document.Search.HashedTerms, " ")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return legacyDigest
 }
 
 func TestFailedMigrationRollsBackDDLAndMetadata(t *testing.T) {

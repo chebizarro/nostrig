@@ -30,6 +30,8 @@ type ReadTx interface {
 	QueryTasks(context.Context, string, TaskQuery) (TaskPage, error)
 	CountTasks(context.Context, string, TaskQuery) (uint64, error)
 	SearchTasks(context.Context, string, SearchQuery) (SearchPage, error)
+	ListDuplicates(context.Context, string, DuplicateQuery) (DuplicatePage, error)
+	ScanDuplicateCandidates(context.Context, string, DuplicateCandidateQuery) (DuplicateCandidatePage, error)
 	ListCheckpointCandidates(context.Context, TaskKey) ([]CheckpointCandidate, error)
 	ListMemorySnapshotCandidates(context.Context, MemoryKey) ([]MemorySnapshotCandidate, error)
 	Pending(context.Context, TaskKey, string) ([]PendingRecord, error)

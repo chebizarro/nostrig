@@ -19,6 +19,7 @@ var (
 	ErrInvalidQueryCursor      = errors.New("invalid query cursor")
 	ErrSchemaMigrationRequired = errors.New("indexstore schema migration is required")
 	ErrSearchUnavailable       = errors.New("lexical search is unavailable")
+	ErrDuplicateScanLimit      = errors.New("duplicate candidate scan limit exceeded")
 )
 
 // SchemaVersionError reports an unsupported on-disk schema version.

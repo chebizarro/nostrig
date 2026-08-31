@@ -15,6 +15,17 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
+func TestDuplicateQueryDigestDifferenceFailsRebuildComparison(t *testing.T) {
+	key := indexstore.TaskKey{Repository: "repo", TaskID: "task"}
+	active := indexstore.TaskRecord{Key: key, QueryDigest: "duplicate-link-a", ProjectionRevision: "same"}
+	staging := active
+	staging.QueryDigest = "duplicate-link-b"
+	comparison := compareTaskProjection(key, active, true, staging, true)
+	if comparison.Equivalent || comparison.Active.QueryDigest != active.QueryDigest || comparison.Staging.QueryDigest != staging.QueryDigest {
+		t.Fatalf("duplicate query digest comparison=%#v", comparison)
+	}
+}
+
 type corruptProjectionStore struct {
 	indexstore.Store
 	generation string
