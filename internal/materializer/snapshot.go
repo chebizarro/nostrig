@@ -11,6 +11,20 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
+// State returns a defensive, canonical view of the currently materialized task.
+// Unlike Snapshot, it deliberately permits early revisions that do not yet have
+// the title, status, and status category required for checkpoint publication.
+func (m *TaskMaterializer) State() (protocol.TaskStateV3, error) {
+	if m == nil {
+		return protocol.TaskStateV3{}, materializerError(CodeInvalidEvent, "materializer is nil")
+	}
+	task, err := m.materializedTask()
+	if err != nil {
+		return protocol.TaskStateV3{}, materializerError(CodeInvalidValue, err.Error())
+	}
+	return task, nil
+}
+
 // Snapshot returns a defensive, canonical, validator-approved checkpoint body.
 // It constructs no signature and performs no publication.
 func (m *TaskMaterializer) Snapshot() (protocol.TaskCheckpointV3, error) {

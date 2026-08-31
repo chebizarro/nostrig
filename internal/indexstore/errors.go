@@ -13,6 +13,10 @@ var (
 	ErrCorruptCanonicalJSON   = errors.New("indexstore canonical JSON is corrupt")
 	ErrCorruptReplayBasis     = errors.New("indexstore replay basis is corrupt")
 	ErrIntegrityViolation     = errors.New("indexstore integrity violation")
+	ErrRevisionNotFound       = errors.New("task revision not found")
+	ErrRevisionUnavailable    = errors.New("task revision unavailable")
+	ErrHistoryIncomplete      = errors.New("task history evidence is incomplete")
+	ErrInvalidQueryCursor     = errors.New("invalid history query cursor")
 )
 
 // SchemaVersionError reports an unsupported on-disk schema version.

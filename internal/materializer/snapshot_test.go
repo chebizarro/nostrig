@@ -19,6 +19,31 @@ func TestSnapshotRejectsIncompleteIdentity(t *testing.T) {
 	}
 }
 
+func TestStateReturnsDefensiveEarlyRevision(t *testing.T) {
+	m := newTestMaterializer(t)
+	title := scalarSetEvent(t, "state-title", 1, "title", `"early"`)
+	requireStatus(t, m.Apply(title, allowMutation()), StatusApplied)
+
+	state, err := m.State()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.ID != testCoordinate(t).TaskID || state.Title != "early" || state.Status != "" {
+		t.Fatalf("early state = %#v", state)
+	}
+	state.Title = "mutated"
+	again, err := m.State()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Title != "early" {
+		t.Fatalf("State aliased materializer state: %#v", again)
+	}
+	if _, err := (*TaskMaterializer)(nil).State(); err == nil {
+		t.Fatal("nil State succeeded")
+	}
+}
+
 func TestV3ProjectionCoversRepresentableFieldsAndBuildsV2Event(t *testing.T) {
 	stamp := int64(1_700_000_000)
 	priority := int32(4)

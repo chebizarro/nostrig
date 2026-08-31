@@ -26,6 +26,7 @@ type ReadTx interface {
 	ListComments(context.Context, TaskKey, string, CommentQuery) ([]CommentProjection, error)
 	RepositoryProjectionSnapshot(context.Context, string, string) (RepositoryProjectionSnapshot, error)
 	ListReplayInputs(context.Context, ReplayQuery) ([]ReplayInput, error)
+	ListTaskAuditInputs(context.Context, TaskKey, string) ([]TaskAuditInput, error)
 	ListCheckpointCandidates(context.Context, TaskKey) ([]CheckpointCandidate, error)
 	ListMemorySnapshotCandidates(context.Context, MemoryKey) ([]MemorySnapshotCandidate, error)
 	Pending(context.Context, TaskKey, string) ([]PendingRecord, error)

@@ -202,6 +202,93 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("task-audit-inputs-include-policy-gaps", func(t *testing.T) {
+		store := fresh(t, factory)
+		ctx := context.Background()
+		key := indexstore.TaskKey{Repository: "repo", TaskID: "task-1"}
+		generation := generation(key.Repository, "history-generation")
+		allowedEvent := validEvent("3", 1, 20)
+		unresolvedEvent := validEvent("4", 2, 10)
+		allowed := materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation}}
+		unresolved := materializer.AuthorizationDecision{Outcome: materializer.AuthorizationUnresolved, Reason: "policy unavailable"}
+		_, allowedDigest, err := indexstore.CanonicalAuthorizationDecision(allowed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, unresolvedDigest, err := indexstore.CanonicalAuthorizationDecision(unresolved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+			if err := tx.CreateGeneration(ctx, generation); err != nil {
+				return err
+			}
+			for _, event := range []indexstore.ValidEventRecord{allowedEvent, unresolvedEvent} {
+				if _, err := tx.PutValidEvent(ctx, event); err != nil {
+					return err
+				}
+			}
+			if err := tx.PutAuthorizationEvidence(ctx, indexstore.AuthorizationEvidence{
+				EventID: allowedEvent.EventID, AttemptSequence: 1, Resolution: indexstore.AuthorizationAllowed,
+				Decision: allowed, DecisionDigest: allowedDigest, Effective: true, DecidedAt: fixedTime,
+			}); err != nil {
+				return err
+			}
+			// A later non-effective attempt must not hide the frozen effective decision.
+			if err := tx.PutAuthorizationEvidence(ctx, indexstore.AuthorizationEvidence{
+				EventID: allowedEvent.EventID, AttemptSequence: 2, Resolution: indexstore.AuthorizationUnresolved,
+				Decision: unresolved, DecisionDigest: unresolvedDigest, DecidedAt: fixedTime.Add(time.Second),
+			}); err != nil {
+				return err
+			}
+			if err := tx.PutAuthorizationEvidence(ctx, indexstore.AuthorizationEvidence{
+				EventID: unresolvedEvent.EventID, AttemptSequence: 3, Resolution: indexstore.AuthorizationUnresolved,
+				Decision: unresolved, DecisionDigest: unresolvedDigest, DecidedAt: fixedTime,
+			}); err != nil {
+				return err
+			}
+			if err := tx.SetQuarantine(ctx, indexstore.QuarantineRecord{
+				EventID: unresolvedEvent.EventID, Reason: indexstore.ReasonAuthorizationUnresolved,
+				AttemptCount: 3, UpdatedAt: fixedTime,
+			}); err != nil {
+				return err
+			}
+			for eventID, disposition := range map[string]indexstore.EventDisposition{
+				allowedEvent.EventID: indexstore.DispositionApplied, unresolvedEvent.EventID: indexstore.DispositionAuthorizationPending,
+			} {
+				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{
+					Repository: key.Repository, GenerationID: generation.GenerationID, EventID: eventID,
+					Task: key, Disposition: disposition, AppliedAt: fixedTime,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			inputs, err := tx.ListTaskAuditInputs(ctx, key, generation.GenerationID)
+			if err != nil {
+				return err
+			}
+			if len(inputs) != 2 || inputs[0].Event.EventID != unresolvedEvent.EventID || inputs[1].Event.EventID != allowedEvent.EventID {
+				return fmt.Errorf("task audit ordering: %#v", inputs)
+			}
+			if inputs[0].Authorization == nil || inputs[0].Authorization.AttemptSequence != 3 || inputs[0].Quarantine == nil ||
+				inputs[0].Disposition == nil || inputs[0].Disposition.Disposition != indexstore.DispositionAuthorizationPending {
+				return fmt.Errorf("unresolved task audit evidence: %#v", inputs[0])
+			}
+			if inputs[1].Authorization == nil || !inputs[1].Authorization.Effective || inputs[1].Authorization.AttemptSequence != 1 ||
+				inputs[1].Quarantine != nil || inputs[1].Disposition == nil || inputs[1].Disposition.Disposition != indexstore.DispositionApplied {
+				return fmt.Errorf("allowed task audit evidence: %#v", inputs[1])
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("checkpoint-candidates", func(t *testing.T) {
 		store := fresh(t, factory)
 		ctx := context.Background()
