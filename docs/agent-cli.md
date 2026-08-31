@@ -3,7 +3,7 @@
 The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 
 ```text
-manifest task get|list|ready|create|assign|claim|release|update|block|close|watch
+manifest task get|show|history|diff|search|list|ready|create|assign|claim|release|update|block|close|watch
 manifest task defer|undefer|reopen|archive|unarchive|pin|unpin|hook|unhook
 manifest task duplicate|duplicate-merge|delete|restore|purge|supersede
 manifest task comment add|edit|delete|list
@@ -21,7 +21,12 @@ returns an error instead of a partial success.
 The versioned `nostrig.*.v1` envelope identifiers are retained as external compatibility contracts; only the CLI application name changes.
 
 - `nostrig.task.v1`: one task, its canonical `event_id`/`revision`, and evidence IDs.
-- `nostrig.task-list.v1`: sorted proven-complete task list and count.
+- `nostrig.task-list.v1`: sorted proven-complete task list and count. Indexed pages add an optional opaque `next_cursor`; the relay-backed shape is unchanged.
+- `nostrig.task-count.v1`: one exact indexed count using the same predicates as indexed list.
+- `nostrig.task-show.v1`: rich V3 task state, V2-compatible display record, dependencies, conflicts, current comment/note projections with complete histories, frontier, projection revision, history summary, and read evidence.
+- `nostrig.task-history.v1`: deterministic accepted-operation audit entries, revision evidence, coverage-qualified read evidence, and an optional opaque cursor.
+- `nostrig.task-diff.v1`: left/right revision state and evidence, ordered typed field diffs, coverage-qualified read evidence, and optional isolated relay evidence.
+- `nostrig.task-search.v1`: normalized query terms, evidence, stable score/task ordering, matched fields, snippets, V2-compatible task records, and an optional cursor.
 - `nostrig.task-ready.v1`: the unchanged ready-task list envelope. Without an index it retains the legacy relay/V2 definition; with an index it contains engine-proven ready tasks projected for display.
 - `nostrig.task-ready-explain.v1`: generation, snapshot token, policy revision, evaluation time, completeness, projected ready records, structured exclusions, and coverage gaps. All collections are present as arrays.
 - `nostrig.task-watch.v1`: JSONL snapshot, then `upsert`/`delete` records.
@@ -51,6 +56,58 @@ checkpoint, kind-30900 compatibility projection, and all auxiliary stages have
 completed. Old clients may ignore the additive proof fields and continue using
 `event_id`, `revision`, and `task`; those V2 fields are canonically equivalent to
 the acknowledged compatibility event.
+
+## Indexed show, history, diff, list, count, and search
+
+`task show`, `task history`, `task diff`, and `task search` require
+`--index-db`/`MANIFEST_INDEX_DB` and `--repo-addr`/`MANIFEST_REPO_ADDR`.
+They open SQLite read-only, bind each service result to the active projection
+generation, and reject incomplete coverage, pending parents, or missing seed
+provenance by default. `--allow-incomplete` permits explicitly qualified output;
+it never changes `authoritative` or `exact` evidence.
+
+`task show ID` joins the rich V3 task with canonical dependency/conflict rows and
+current comment/note projections. Deleted projections are hidden unless
+`--include-deleted-comments` is set, and any displayed deleted body is
+`[deleted]`. JSON uses `nostrig.task-show.v1`; text starts with a `task` line and
+then deterministic `dependency`, `comment`/`note`, and `conflict` lines.
+
+`task history ID` accepts `--limit`, `--cursor`, and `--include-payload`. Audit
+actor and time always come from the signed outer event. Text timestamps are UTC
+RFC3339 and columns are `created_at event_id actor operation disposition effect
+changed_paths`. Conflict winner/loser IDs are always visible; canonical values
+are always retained in JSON and are printed in text only with
+`--include-payload`.
+
+`task diff ID` has two exclusive modes. Revision mode requires both
+`--from-rev` and `--to-rev`; selectors are `active`, `event:HEX` (or bare
+64-hex), `frontier:HEX,HEX`, and `projection:HEX`. Relay flags are invalid in
+revision mode. `--local-vs-relay` forbids revision selectors, captures one upper
+bound at command start, scans operations and checkpoints from Unix zero through
+that bound, and builds a separate in-memory index with frozen local
+authorization evidence. Previously unseen relay events are unresolved and exit
+7 unless `--allow-incomplete` is explicit. The active database is never used as
+a relay comparison write target. Text diff prefixes are `-`, `+`, `~`, and `!`
+for conflict audit paths.
+
+`task search QUERY` and indexed `task list` share exact status/category,
+assignee, priority, type, queue, parent, label-AND (`--label`), label-OR
+(`--label-any`), inclusive created/updated/due range, and deletion predicates.
+Range values accept RFC3339 or Unix seconds. Search ordering is fixed to score
+descending then task ID ascending. Indexed list additionally supports `--sort`,
+`--desc`, `--limit`, and `--cursor`. `task list --count` rejects sort/pagination
+flags, verifies enumeration/count parity, emits `nostrig.task-count.v1` for JSON,
+and prints one decimal integer in text.
+
+Without `--index-db`, `task list` retains the existing relay/V2 implementation,
+flags, text, and `nostrig.task-list.v1` envelope. Index-only flags are rejected
+rather than silently weakening or changing that compatibility path. Indexed
+V2 display records reuse `ProjectV3ToV2` and `taskmodel.FromProto`; their
+`revision` is the V3 projection revision and is not a legacy mutation base event.
+
+Lexical FTS5 is acceleration only. The selected SQLite feature mode is recorded
+in the index, while shared deterministic tokenization, scoring, snippets,
+ordering, and cursors keep FTS5 and fallback results identical.
 
 ## Proven readiness
 
@@ -159,12 +216,12 @@ The separate Beads JSONL compatibility export is intentionally less expressive: 
 |---:|---|
 | 0 | Success |
 | 1 | General local/transport failure |
-| 2 | Usage or invalid bounded-input error |
+| 2 | Usage, invalid selector/filter combination, or invalid opaque cursor |
 | 3 | Revision, queue lease, or claim conflict |
-| 4 | Task/resource not found |
+| 4 | Task/resource or requested revision not found |
 | 5 | Bounded operation timed out |
 | 6 | Remote service rejected the command |
-| 7 | Query could not prove completeness within safety bounds |
+| 7 | Query/history/relay evidence is incomplete, authorization is unresolved, search is unavailable, or the index schema must be upgraded |
 | 130 | Watch or command interrupted by SIGINT/cancellation |
 
 ## Signing and process-list safety

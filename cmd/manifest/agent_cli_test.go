@@ -85,7 +85,7 @@ func TestAgentWorkflowCommandsAreRegistered(t *testing.T) {
 		got = append(got, child.Name())
 	}
 	sort.Strings(got)
-	want := []string{"archive", "assign", "block", "claim", "close", "comment", "create", "defer", "delete", "duplicate", "duplicate-merge", "get", "hook", "list", "note", "pin", "purge", "ready", "release", "reopen", "restore", "supersede", "unarchive", "undefer", "unhook", "unpin", "update", "watch"}
+	want := []string{"archive", "assign", "block", "claim", "close", "comment", "create", "defer", "delete", "diff", "duplicate", "duplicate-merge", "get", "history", "hook", "list", "note", "pin", "purge", "ready", "release", "reopen", "restore", "search", "show", "supersede", "unarchive", "undefer", "unhook", "unpin", "update", "watch"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("task commands=%v, want %v", got, want)
 	}
@@ -99,7 +99,7 @@ func TestAgentWorkflowCommandsAreRegistered(t *testing.T) {
 func TestAgentCommandsExposeJSONWithoutSecretBearingFlags(t *testing.T) {
 	root := newRootCmd()
 	for _, path := range [][]string{
-		{"task", "get"}, {"task", "list"}, {"task", "ready"}, {"task", "create"},
+		{"task", "get"}, {"task", "show"}, {"task", "history"}, {"task", "diff"}, {"task", "search"}, {"task", "list"}, {"task", "ready"}, {"task", "create"},
 		{"task", "assign"}, {"task", "claim"}, {"task", "release"}, {"task", "update"}, {"task", "block"},
 		{"task", "close"}, {"task", "defer"}, {"task", "undefer"}, {"task", "reopen"},
 		{"task", "archive"}, {"task", "unarchive"}, {"task", "pin"}, {"task", "unpin"},

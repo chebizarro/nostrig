@@ -819,6 +819,16 @@ threshold/elected coordination, and cross-host exclusion remain later work.
 | Local daemon | L | SQLite/FTS, filesystem discovery, worktree mode, relay sync | Indexer |
 | Compatibility acceptance | L | Golden corpus against inventoried Beads 1.0.3 behavior | All Phase 1 work |
 
+The History/query/diff workstream is implemented as an additive local-index
+read surface: accepted operations remain canonical; deterministic replay owns
+timelines/revisions; generation-scoped typed predicates, count, and lexical
+search own disposable derived state; and relay comparison uses a separate
+in-memory verified index with frozen authorization. Native `manifest task
+show|history|diff|search` plus indexed `task list --count` use versioned
+`nostrig.*.v1` envelopes. The legacy relay/V2 task commands and all mutation,
+publication, journal, protobuf, and ContextVM contracts remain unchanged. See
+`v3-indexer-storage-contract.md` and `../agent-cli.md` for the frozen details.
+
 ### Required `bd` surface
 
 At minimum:

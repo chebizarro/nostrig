@@ -6,14 +6,14 @@ Status: frozen Phase 0 boundary.
 
 `internal/indexer` verifies and orchestrates durable V3 ingestion. `internal/indexstore` defines backend-neutral persistence, and `internal/indexstore/sqlite` is the Phase 0 pure-Go implementation. `internal/protocol` and `internal/materializer` are frozen dependencies: the indexer validates through the former and derives every causal projection through the latter.
 
-This contract owns no event signing, relay publication, checkpoint/V2 dual-write, coordination-policy implementation, daemon reconnect loop, search ranking, or user-facing query model.
+This contract owns no event signing, relay publication, checkpoint/V2 dual-write, coordination-policy implementation, or daemon reconnect loop. Phase 1 adds only the disposable history/query/search projections and read services frozen below; it does not move canonical truth out of accepted events.
 
 ## Public seams
 
 - `indexstore.Store` supplies snapshot reads and serialized write transactions. Durable corpus and evidence are never generation-local; task projections and dispositions are.
 - `indexer.Authorizer` returns explicit allowed, denied, or unresolved decisions. Errors and inconsistent results become unresolved; no allow is manufactured.
 - `indexer.RelaySource` supplies one-relay bounded backfills and live subscriptions. The standard adapter calls the existing Nostr client once per relay to preserve provenance.
-- `indexer.New`, `Ingest`, `RetryAuthorization`, `Task`, `Comments`, `Pending`, and `Coverage` are the verified corpus/projection API.
+- `indexer.New`, `Ingest`, `RetryAuthorization`, `Task`, `Comments`, `Pending`, and `Coverage` are the verified corpus/projection API. Phase 1 additionally exposes active-generation show/query/count/search helpers; all resolve explicit generations inside store snapshots.
 - `BackfillStream` and `RecoverAndSubscribe` are bounded caller-controlled relay operations. The package owns no infinite service loop.
 - `RebuildRepository` creates, verifies, and atomically activates one projection generation.
 
@@ -110,6 +110,56 @@ Schema migration is additive: existing generation selection and task projections
 are retained, empty comment digests and projection revisions are backfilled in the
 migration transaction, and durable corpus/evidence is untouched. Rebuild uses the
 same materializer fold and compares both comment digests before activation.
+
+## Additive history, query, search, and diff extension (Phase 1)
+
+Accepted kind-1900 operation records plus their effective authorization and
+generation dispositions are the sole history corpus. Timeline and revision
+services re-run strict decoding and deterministic materializer replay; they add
+no canonical history events or durable revision snapshots. Actor/time attribution
+always uses the signed outer event. Event, frontier, active, and current
+projection selectors either resolve exactly or return an explicit revision or
+provenance error. Conflict-losing values remain typed audit evidence even when
+the winning state does not change.
+
+Task query state is disposable and generation-scoped. `ReplaceTaskProjection`
+atomically refreshes flattened predicates, label rows, deterministic lexical
+documents, and optional FTS rows with the task projection. The query digest is
+derived from the canonical checkpoint and current non-deleted comment/note
+content and participates in rebuild comparison, but does not alter semantic
+projection revision identity. Migration 0005 is additive and backfills derived
+rows without changing row or projection revisions.
+
+Labels express AND (`All`) and OR (`Any`) groups; all other typed predicates are
+conjoined. Ranges are inclusive. List pagination is ordered by the requested
+stable field plus task ID, and count compiles the identical predicate set.
+Lexical tokenization, hashing, weights, scoring, snippets, result ordering, and
+cursors are defined in Go. FTS5 is probed at runtime and accelerates candidate
+selection only; deterministic fallback is mandatory and result-identical.
+Read-only open rejects old/new/inconsistent feature schemas rather than silently
+falling back to another contract.
+
+Active show/query/search reads carry repository, generation, coverage records,
+open gaps, worst selected-task completeness, missing-seed state, pending count,
+and `Authoritative`. Missing coverage is stale; missing provenance is bounded
+incomplete; incomplete results are rejected by CLI default. Generation activation
+remains the only atomic visibility switch for task, query, label, search, and
+optional FTS rows.
+
+Local-versus-relay diff never writes through the active store. It captures the
+local active task, coverage, and frozen effective authorization in one snapshot,
+then backfills bounded operation/checkpoint streams into a separate in-memory
+SQLite index and performs a full-history rebuild. Unknown relay event IDs resolve
+unresolved. `Authoritative` requires complete local and relay coverage, exact
+materializer state, no pending work or missing seed, and no unknown
+authorization. Cancellation or failure closes and discards the transient store.
+
+The stable CLI envelopes are additive `nostrig.task-show.v1`,
+`nostrig.task-history.v1`, `nostrig.task-diff.v1`,
+`nostrig.task-search.v1`, and `nostrig.task-count.v1`. Indexed list retains
+`nostrig.task-list.v1` and uses the existing V3-to-V2 compatibility renderer.
+The relay-backed V2 get/list/ready/watch paths, mutation RPCs, publication, and
+journals are unchanged.
 
 ## Additive memory/entity projection extension (Phase 1)
 

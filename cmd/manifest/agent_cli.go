@@ -65,6 +65,20 @@ func commandErrorExitCode(err error) int {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return exitTimeout
 	}
+	if errors.Is(err, indexstore.ErrInvalidQueryCursor) {
+		return exitUsage
+	}
+	if errors.Is(err, indexstore.ErrRevisionNotFound) {
+		return exitNotFound
+	}
+	if errors.Is(err, indexstore.ErrHistoryIncomplete) || errors.Is(err, indexstore.ErrRevisionUnavailable) ||
+		errors.Is(err, indexstore.ErrSchemaTooNew) || errors.Is(err, indexstore.ErrSchemaMigrationRequired) ||
+		errors.Is(err, indexstore.ErrSchemaChecksumMismatch) || errors.Is(err, indexstore.ErrSearchUnavailable) {
+		return exitIncomplete
+	}
+	if errors.Is(err, indexstore.ErrIntegrityViolation) || errors.Is(err, indexstore.ErrCorruptCanonicalJSON) || errors.Is(err, indexstore.ErrCorruptReplayBasis) {
+		return exitGeneral
+	}
 	if nip34.IsQueryTruncated(err) || nip34.IsPartialFetch(err) {
 		return exitIncomplete
 	}
@@ -122,9 +136,10 @@ type taskEnvelope struct {
 }
 
 type taskListEnvelope struct {
-	Schema string           `json:"schema"`
-	Count  int              `json:"count"`
-	Tasks  []taskRecordJSON `json:"tasks"`
+	Schema     string           `json:"schema"`
+	Count      int              `json:"count"`
+	Tasks      []taskRecordJSON `json:"tasks"`
+	NextCursor string           `json:"next_cursor,omitempty"`
 }
 
 type taskReadyExplainEnvelope struct {
@@ -199,7 +214,7 @@ func newTaskCmd() *cobra.Command {
 	}
 	cmd.PersistentFlags().Bool("json", false, "Emit the stable machine-readable JSON schema")
 	cmd.AddCommand(
-		newTaskGetCmd(), newTaskListCmd(), newTaskReadyCmd(), newTaskCreateCmd(),
+		newTaskGetCmd(), newTaskShowCmd(), newTaskHistoryCmd(), newTaskDiffCmd(), newTaskSearchCmd(), newTaskListCmd(), newTaskReadyCmd(), newTaskCreateCmd(),
 		newTaskAssignCmd(), newTaskClaimCmd(), newTaskReleaseCmd(), newTaskUpdateCmd(), newTaskBlockCmd(),
 		newTaskCloseCmd(), newTaskLifecycleCmd("defer"), newTaskLifecycleCmd("undefer"), newTaskLifecycleCmd("reopen"),
 		newTaskLifecycleCmd("archive"), newTaskLifecycleCmd("unarchive"), newTaskLifecycleCmd("pin"), newTaskLifecycleCmd("unpin"),
@@ -249,10 +264,21 @@ func newTaskGetCmd() *cobra.Command {
 func newTaskListCmd() *cobra.Command {
 	opts := defaultTaskQueryOptions()
 	var filters taskFilterOptions
+	var indexedFilters indexedTaskFilterOptions
+	indexDB := strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB"))
+	allowIncomplete, count := false, false
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List a proven-complete authoritative task snapshot",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(indexDB) != "" {
+				return runIndexedTaskList(cmd, opts, filters, indexedFilters, indexDB, allowIncomplete, count)
+			}
+			for _, flag := range []string{"status-category", "priority", "type", "parent", "label-any", "created-after", "created-before", "updated-after", "updated-before", "due-after", "due-before", "include-deleted", "sort", "desc", "limit", "cursor", "count", "allow-incomplete"} {
+				if cmd.Flags().Changed(flag) {
+					return exitError(exitUsage, fmt.Errorf("--%s requires --index-db", flag))
+				}
+			}
 			export, err := listTaskSnapshot(cmd.Context(), opts)
 			if err != nil {
 				return err
@@ -262,7 +288,11 @@ func newTaskListCmd() *cobra.Command {
 	}
 	addTaskQueryFlags(cmd, &opts)
 	addTaskFilterFlags(cmd, &filters)
+	addIndexedListFlags(cmd, &indexedFilters)
 	cmd.Flags().StringSliceVar(&opts.taskIDs, "task-id", nil, "Exact task ID selector (repeatable)")
+	cmd.Flags().StringVar(&indexDB, "index-db", indexDB, "Read-only SQLite index; defaults to MANIFEST_INDEX_DB")
+	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Emit explicitly qualified incomplete results")
+	cmd.Flags().BoolVar(&count, "count", false, "Emit only the number of matching indexed tasks")
 	return cmd
 }
 
