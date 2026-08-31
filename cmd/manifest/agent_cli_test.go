@@ -89,7 +89,7 @@ func TestAgentWorkflowCommandsAreRegistered(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("task commands=%v, want %v", got, want)
 	}
-	for _, path := range [][]string{{"queue", "list"}, {"queue", "claim-next"}, {"epic", "status"}, {"epic", "close-eligible"}} {
+	for _, path := range [][]string{{"queue", "list"}, {"queue", "claim-next"}, {"epic", "status"}, {"epic", "close-eligible"}, {"swarm", "validate"}} {
 		if _, _, err := root.Find(path); err != nil {
 			t.Fatalf("missing %v: %v", path, err)
 		}
@@ -107,7 +107,7 @@ func TestAgentCommandsExposeJSONWithoutSecretBearingFlags(t *testing.T) {
 		{"task", "delete"}, {"task", "restore"}, {"task", "purge"}, {"task", "supersede"}, {"task", "watch"},
 		{"task", "comment", "add"}, {"task", "comment", "edit"}, {"task", "comment", "delete"}, {"task", "comment", "list"},
 		{"task", "note", "add"}, {"task", "note", "list"},
-		{"queue", "list"}, {"queue", "claim-next"}, {"epic", "status"}, {"epic", "close-eligible"},
+		{"queue", "list"}, {"queue", "claim-next"}, {"epic", "status"}, {"epic", "close-eligible"}, {"swarm", "validate"},
 	} {
 		cmd, _, err := root.Find(path)
 		if err != nil {

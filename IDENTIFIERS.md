@@ -138,6 +138,36 @@ Example:
 manifest fetch --repo-id my-repo --owner <hexpubkey> --out . --id-format spec --id-prefix myrepo
 ```
 
+## Authoritative hierarchical display aliases
+
+V3 canonical task IDs remain immutable and repository-scoped. The coordinator
+may additionally certify one final display alias by adding it to the task's
+`Aliases` set and setting the reserved `metadata/manifest.display_alias` marker.
+Imported and provisional aliases remain useful lookup values but are not final
+without that marker.
+
+A final root is `<normalized-prefix>-<lowercase-alphanumeric-suffix>`. Imported
+root suffixes contain 4-16 characters; newly allocated candidates retain the
+existing eight-character hash suffix. Nested aliases append positive canonical
+decimal sibling ordinals:
+
+```text
+team-a1b2c3d4
+team-a1b2c3d4.1
+team-a1b2c3d4.1.2
+```
+
+Nested depth is limited to 16 ordinal segments and total alias length to 256
+bytes. Ordinals have no leading zero, are reserved atomically per parent, never
+recycled, and may contain harmless gaps. Allocation retry by task or allocation
+ID returns the original alias. A final alias is stable after reparenting, so its
+segments are never structural authority; use `ParentID` and hierarchy proofs.
+
+Lookup precedence is exact canonical ID, exact final display alias, then one
+unique generic alias. Multiple generic imported/provisional matches are
+ambiguous. A generic alias never overrides a final alias belonging to another
+task. See the frozen [hierarchy and swarm contract](docs/designs/hierarchy-swarm-contract.md).
+
 ## Migration guidance (legacy → spec)
 
 When migrating an existing consumer that keyed records by legacy IDs:

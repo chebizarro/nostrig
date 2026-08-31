@@ -126,6 +126,22 @@ V2 projection retains its old shape: deferred maps to V2 deferred, terminal
 duplicate/supersede/purge states map to closed where representable, and all other
 rich-only fields are omitted.
 
+## Additive hierarchy field contract (Phase 1)
+
+Hierarchy introduces no new CRDT or operation family. `parent_id` uses the
+existing scalar register and `aliases` the existing observed-remove string set.
+Historical checkpoint/import state promotes `Epic` only when `ParentID` is empty,
+then mirrors `Epic = ParentID`; conflicting non-empty representations are
+invalid. V2 compatibility derives `epic` from the authoritative parent.
+
+`metadata/manifest.display_alias` is a reserved scalar marker. Its mutation
+requires coordination authority and its value must be present in the materialized
+`Aliases` set. Ordinary alias additions remain allowed but are not authoritative
+final assignments. Parent existence/type/cycle checks and alias reservation are
+cross-task application/index concerns performed before preparation; the pure
+per-task reducer ordering remains unchanged. See
+[hierarchy-swarm-contract.md](./hierarchy-swarm-contract.md).
+
 ## Integration hooks
 
 - `nostrig-jot` owns per-task serialization and persistence of checkpoints,

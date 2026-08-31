@@ -39,6 +39,26 @@ The V2 projection remains intentionally lossy. Only `blocks`, `blocked-by`, `par
 
 Authoritative expanded-edge mutation uses stable IDs through `add_edges`/`remove_edge_ids` and is validated against the generation-consistent graph before any journal bundle or publication is created. See the frozen [V3 dependency engine contract](./designs/v3-dependency-engine-contract.md).
 
+### Hierarchy authority and aliases
+
+`TaskStateV3.ParentID` is the structural parent authority. Historical/imported
+`Epic` is promoted only when `ParentID` is empty and is thereafter mirrored from
+it; conflicting non-empty values fail validation. `ProjectV3ToV2` derives the
+legacy V2 `epic` field from `ParentID`.
+
+Hierarchy consumers synthesize one deterministic report-direction
+`parent -> child` edge per scalar relationship. New mutations cannot directly
+assert this edge. Matching imported assertions are accepted and verified;
+mismatching, non-local, duplicate, or multiply-parented assertions fail closed.
+Parent assignment requires a same-repository live epic and passes bounded depth
+and cycle validation before mutation preparation.
+
+`Aliases` remains the observed-remove lookup set. The reserved
+`metadata/manifest.display_alias` scalar certifies at most one final display
+alias and must name a current alias member. Imported/provisional aliases are not
+final merely because they parse. Canonical task IDs remain immutable and always
+win identifier resolution. See the frozen [hierarchy and swarm contract](./designs/hierarchy-swarm-contract.md).
+
 ### Rich fields and lifecycle mutation
 
 Single-task create/update accepts typed rich deltas for estimate points, due and

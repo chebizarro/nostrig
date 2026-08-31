@@ -813,7 +813,7 @@ threshold/elected coordination, and cross-host exclusion remain later work.
 | Duplicate detection | L | Deterministic exact/lexical detection, reverse links, and validated native mark/merge; semantic embeddings deferred | Search/indexer |
 | Memory | L | Remember/recall/forget/prime, scoped plaintext memory, Beads interchange | Policy/indexer; private encryption deferred |
 | Formulas/molecules/wisps | XL | Declarative formulas, runs, gates, cook/pour/bond/distill | Dependency/gate engine |
-| Hierarchy/swarm | L | Hierarchical display IDs, rollups, close eligibility, swarm runs | Dependency, molecules |
+| Hierarchy/swarm | L | Delivered: hierarchical display IDs, rollups, guarded close eligibility, deterministic validation; deferred: swarm runs/execution | Dependency, molecules |
 | Hygiene | L | Stale/orphan/lint/doctor/stats/preflight/GC reports | Indexer/history |
 | Interchange | L | Issues, dependencies, labels, comments, memories, history, import batches | All domain models |
 | Local daemon | L | SQLite/FTS, filesystem discovery, worktree mode, relay sync | Indexer |
@@ -832,6 +832,15 @@ mark/merge reuse the existing RPC operations and add pre-publication direct-edge
 validation. The legacy relay/V2 task commands and all publication, journal,
 protobuf, and ContextVM contracts remain unchanged. See
 `v3-indexer-storage-contract.md` and `../agent-cli.md` for the frozen details.
+
+Hierarchy/swarm groundwork is delivered through authoritative coordinator-
+allocated aliases, scalar `ParentID`, migration-0007 hierarchy projections,
+proof-qualified children/rollup/close services, and read-only deterministic
+`manifest swarm validate`. The validator composes hierarchy and `blocks` edges,
+SCC cycles, topological dispatch waves, boundary dependencies, and existing
+readiness classifications without creating a run or mutation. Formula/molecule
+execution, swarm-run persistence, scheduling, and dispatch remain outstanding.
+See `hierarchy-swarm-contract.md`.
 
 ### Required `bd` surface
 
@@ -1153,7 +1162,7 @@ After v3 authority:
 15. Add comment/note operations and full Beads interchange.
 16. Build the `cmd/bd` compatibility shell over shared application services. Native Manifest history, diff, search, and duplicate services land independently; their `bd` spellings remain part of this shell.
 17. Add the remaining hygiene and local daemon workflows, plus deferred semantic duplicate detection.
-18. Add memory, formulas, molecules, gates, hierarchy, and swarm behavior.
+18. Deliver memory and hierarchy/swarm validation groundwork; add the remaining formulas, molecules, swarm-run execution, and gate adapters.
 19. Complete Phase 1 golden and multi-agent acceptance suites before declaring Beads parity.
 20. Add signed organization/team policy, delegated keys, and encrypted-team prototypes.
 21. Add projects, initiatives, milestones, cycles, workflows, templates, and saved views.

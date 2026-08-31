@@ -9,6 +9,7 @@ manifest task duplicate|duplicate-merge|delete|restore|purge|supersede
 manifest task comment add|edit|delete|list
 manifest task note add|list
 manifest epic status|close-eligible
+manifest swarm validate
 manifest queue list|claim-next
 ```
 
@@ -35,6 +36,7 @@ The versioned `nostrig.*.v1` envelope identifiers are retained as external compa
 - `nostrig.task-children.v1`: one canonical hierarchy root, an ordered direct-child or breadth-first descendant page, generation-bound cursor, hierarchy digest, and coverage-qualified evidence.
 - `nostrig.epic-status.v1`: one canonical epic and its deterministic whole-tree status/progress rollup, blockers, hierarchy digest, and coverage-qualified evidence.
 - `nostrig.epic-close-eligible.v1`: a task-ID-ordered page of live root epics, per-epic closed-set eligibility reasons and exact hierarchy proof, optional close mutation outcomes, and combined page evidence.
+- `nostrig.swarm-validation.v1`: one proof-bound, deterministic epic hierarchy/blocks validation report with nodes, internal and boundary edges, SCC cycles, dispatch waves, and per-node readiness.
 - `nostrig.task-watch.v1`: JSONL snapshot, then `upsert`/`delete` records.
   The task payload is the complete v2 model, including assignee, queue, blockers,
   typed dependencies, PSTF feature/NIP-34 references, review, and quality-gate state.
@@ -177,6 +179,38 @@ service re-evaluates those proofs while holding the repository mutation gate,
 then routes the operation through the existing `task/close` compiler, review,
 acceptance-evidence, and trusted quality-gate policy. A stale generation,
 descendant tree, or root projection is a conflict and publishes no mutation.
+
+## Deterministic swarm validation
+
+`manifest swarm validate EPIC` requires `--index-db`, `--repo-addr`, and a strict
+`--dependency-policy`. `--at` supplies the sole RFC3339 evaluation time and
+`--max-depth` is bounded to 1-16. The command opens SQLite read-only, loads one
+policy-bound generation snapshot, and resolves the root by canonical ID or unique
+alias. It creates no task, claim, schedule, run, or mutation.
+
+JSON uses `nostrig.swarm-validation.v1`. The report preserves repository,
+generation, snapshot token, policy revision, evaluation time, completeness/gaps,
+root ID, and hierarchy digest. Arrays contain task-ID-ordered nodes, canonical
+internal hierarchy/blocks edges, boundary dependencies, deterministic SCC cycles,
+topological waves, and the existing dependency-engine readiness classification
+for every node. Text prints `proof`, `gap`, `finding`, `node`, `edge`,
+`boundary`, `cycle`, `wave`, and `readiness` rows in that stable category and
+item order.
+
+Hierarchy report edges point parent to child; scheduling arcs point child to
+parent and blocks target to blocks source. Cycles suppress waves. Otherwise Kahn
+layers use task-ID tie breaks and each wave identifies both structural nodes and
+the subset currently ready. Completed and policy-satisfying canceled
+prerequisites remain visible but no longer hold an outgoing scheduling arc.
+
+A cyclic, disconnected, deleted, archived, missing, over-depth, or contradictory
+subgraph emits its complete report and exits through the conflict/validation
+class. Incomplete dependency evidence exits 7 before output unless
+`--allow-incomplete` is explicit; allowed incomplete output remains
+`valid=false`. Formula/molecule cooking and swarm execution are not part of this
+command.
+
+See the frozen [hierarchy and swarm validation contract](./designs/hierarchy-swarm-contract.md).
 
 ## Proven readiness
 

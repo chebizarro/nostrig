@@ -62,3 +62,17 @@ Compatibility dependency mutations use `--add-typed-dep TYPE:TASK_ID` and `--rem
 The task-fabric dual-write prepare path validates the complete protocol-native delta against the active index snapshot and strict dependency policy. A policy-forbidden cycle, incomplete graph, stale snapshot/frontier, or unresolved policy is a structured conflict before journal persistence, outbox allocation, signing, or relay publication. Gastown must refetch and retry stale conflicts; it must not bypass this boundary with V2 edits.
 
 Readiness uses `manifest task ready --index-db ... --dependency-policy ...`; add `--explain` for deterministic exclusion reasons. Human and timer gates are built in. CI, forge, cross-project, claim, and external-target evidence enter only through configured resolver interfaces and never default to success when missing or failing.
+
+## Swarm planning evidence
+
+Gastown may consume `manifest swarm validate EPIC --json --index-db ...
+--dependency-policy ...` as read-only planning evidence. The versioned report
+binds one generation/snapshot/policy/time, validates scalar hierarchy plus
+`blocks`, and supplies deterministic boundary dependencies, cycles, waves, and
+per-node readiness. A valid report does not grant a claim or authorize dispatch;
+a wave's `ready_task_ids` remains subject to the normal coordinated claim path.
+
+The command creates no Gastown swarm, formula/molecule run, execution attempt, or
+task mutation. Gastown must not interpret topological waves as an execution
+instruction or auto-close an epic. It must reject stale/incomplete proof according
+to the CLI exit contract and rerun validation after any relevant task mutation.

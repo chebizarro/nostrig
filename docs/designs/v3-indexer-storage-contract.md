@@ -216,6 +216,31 @@ memory state, tombstone, frontier, replay-basis, pending, projection, completene
 and provenance values while excluding row revisions and derived metadata. Any
 memory build or parity failure prevents generation activation.
 
+## Additive hierarchy and alias projection extension (Phase 1)
+
+Migration 0007 adds generation-scoped alias membership, one partially unique
+final-display alias per projection, flattened parent/display query fields,
+durable cross-generation display reservations, and per-parent ordinal counters.
+Projection replacement refreshes task, alias, query, and search state in one
+transaction. Reset cascades disposable alias rows but preserves reservations and
+counters. Migration derives counters from valid published child aliases and
+fails atomically on malformed or duplicate final markers; ambiguous generic
+imported aliases remain representable.
+
+Identifier resolution in one active-generation snapshot prefers canonical task
+ID, then exact final alias, then a unique generic alias. `ReadTx.Hierarchy`
+traverses scalar `parent_id` breadth-first by `(depth,task_id)`, with depth 16,
+10,000-node, and page bounds. Cursors bind version, generation, normalized query,
+depth, and task ID. `HierarchyProof` covers the root and full selected reachable
+scope, binds semantic/projection/evidence coordinates, and is combined with
+repository coverage rather than replacing it.
+
+The dependency snapshot adapter verifies matching explicit parent-child
+assertions, rejects contradictions, and emits exactly one stable synthesized
+`parent -> child` edge per scalar `ParentID`. Swarm validation consumes the same
+immutable `GraphSnapshot`; no second hierarchy graph or canonical revision is
+introduced. See [hierarchy-swarm-contract.md](./hierarchy-swarm-contract.md).
+
 ## Stable exclusions and future hooks
 
 - Publication and checkpoint/V2 dual-write consume projections but do not alter ingestion or rebuild semantics.

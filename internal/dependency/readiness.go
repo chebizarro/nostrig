@@ -144,15 +144,31 @@ func (e *Engine) Evaluate(ctx context.Context, request ReadinessRequest) (Readin
 	if repository == "" || repository != request.Repository {
 		return ReadinessResult{}, fmt.Errorf("dependency repository is required in canonical form")
 	}
-	at := request.At.UTC()
 	snapshot, err := e.Source.Load(ctx, repository)
 	if err != nil {
 		return ReadinessResult{}, err
 	}
+	return e.evaluateSnapshot(ctx, snapshot, request)
+}
+
+// evaluateSnapshot preserves the public Engine semantics while allowing
+// read-only graph consumers to classify a subset of an already-loaded immutable
+// snapshot without loading a second generation.
+func (e *Engine) evaluateSnapshot(ctx context.Context, snapshot GraphSnapshot, request ReadinessRequest) (ReadinessResult, error) {
+	if request.At.IsZero() {
+		return ReadinessResult{}, fmt.Errorf("readiness evaluation time is required")
+	}
+	if e == nil {
+		return ReadinessResult{}, fmt.Errorf("dependency engine is required")
+	}
+	repository := strings.TrimSpace(request.Repository)
+	if repository == "" || repository != request.Repository {
+		return ReadinessResult{}, fmt.Errorf("dependency repository is required in canonical form")
+	}
 	if snapshot.Repository != repository {
 		return ReadinessResult{}, fmt.Errorf("dependency graph repository %q does not match %q", snapshot.Repository, repository)
 	}
-
+	at := request.At.UTC()
 	tasks, duplicates := canonicalTasks(snapshot.Tasks)
 	selected, err := selectedTaskIDs(request.TaskIDs, tasks)
 	if err != nil {
