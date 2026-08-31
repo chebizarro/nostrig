@@ -141,6 +141,8 @@ A unique canonical key exports unchanged. When the same key exists across semant
 
 The frozen shape is deliberately lossy: scope, owner, title structure, tags, source references, expiry, sensitivity, causal history, and tombstone provenance cannot round-trip through Beads. No protobuf changes are made.
 
+The unified `manifest export [--full]` surface reuses this record and collision algorithm unchanged. Its group ordering, completeness evidence, bounds, atomic/stdout behavior, and namespaced extension rules are frozen in [beads-interchange-contract.md](beads-interchange-contract.md).
+
 ## 9. Deferred work
 
 Phase 2 owns encryption/team keys, private/secret memory, and delegated signing. Later work owns embeddings and semantic retrieval, the `cmd/bd` shim, and automatic OpenClaw injection. Embedding/version metadata is derived index state and is never canonical memory truth.

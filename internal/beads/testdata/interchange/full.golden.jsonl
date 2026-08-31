@@ -1,0 +1,8 @@
+{"_type":"issue","id":"task-a","title":"Alpha","status":"open"}
+{"_type":"issue","id":"task-b","title":"Beta","description":"second","status":"in_progress","labels":["alpha","zeta"],"dependencies":[{"issue_id":"task-b","depends_on_id":"task-a","type":"blocks","created_at":"1970-01-01T00:00:20Z","created_by":"alice","metadata":"{\"gate\":\"all\"}"}],"comments":[{"id":"comment-1","issue_id":"task-b","author":"bob","text":"note body","created_at":"1970-01-01T00:00:30Z"}],"repository":"30617:1111111111111111111111111111111111111111111111111111111111111111:repo","metadata":{"manifest.aliases":"[\"alias-a\",\"alias-z\"]","nip34.repo_addr":"30617:1111111111111111111111111111111111111111111111111111111111111111:repo"},"priority":2}
+{"_type":"manifest.dependency","issue_id":"task-b","depends_on_id":"task-a","type":"blocks","created_at":"1970-01-01T00:00:20Z","created_by":"alice","metadata":"{\"gate\":\"all\"}"}
+{"_type":"manifest.label","issue_id":"task-b","label":"alpha"}
+{"_type":"manifest.label","issue_id":"task-b","label":"zeta"}
+{"_type":"manifest.comment","id":"comment-1","issue_id":"task-b","author":"bob","text":"note body","created_at":"1970-01-01T00:00:30Z","mode":"note"}
+{"_type":"memory","key":"a/key","value":"first"}
+{"_type":"memory","key":"z/key","value":"last"}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,6 +27,55 @@ type Renderer struct {
 type exportedMemory struct {
 	document MemoryDocument
 	memoryID string
+}
+
+func flattenExportableMemories(records []indexstore.MemoryRecord, evaluatedAt time.Time) ([]exportedMemory, error) {
+	at := evaluatedAt.UTC()
+	if at.IsZero() {
+		at = time.Now().UTC().Truncate(time.Second)
+	}
+	counts := make(map[string]int)
+	visible := make([]indexstore.MemoryRecord, 0, len(records))
+	for _, record := range records {
+		if record.Snapshot.Deleted || record.Snapshot.ExpiresAt != nil && *record.Snapshot.ExpiresAt <= at.Unix() {
+			continue
+		}
+		if !record.Snapshot.Sensitivity.SupportedPlaintext() {
+			return nil, fmt.Errorf("memory %s has unsupported sensitivity %q", record.Key.MemoryID, record.Snapshot.Sensitivity)
+		}
+		if record.Completeness != indexstore.CompletenessComplete || record.MissingSeedProvenance || len(record.Pending) != 0 {
+			return nil, fmt.Errorf("memory %s is incomplete and cannot be exported", record.Key.MemoryID)
+		}
+		visible = append(visible, record)
+		counts[record.Snapshot.Key]++
+	}
+	memories := make([]exportedMemory, 0, len(visible))
+	finalKeys := make(map[string]string, len(visible))
+	for _, record := range visible {
+		document, err := FlattenMemory(record)
+		if err != nil {
+			return nil, err
+		}
+		if counts[document.Key] > 1 {
+			hexID := strings.TrimPrefix(record.Key.MemoryID, "mem-")
+			if len(hexID) < 16 {
+				return nil, fmt.Errorf("memory %s cannot form collision suffix", record.Key.MemoryID)
+			}
+			document.Key += "~" + hexID[:16]
+		}
+		if prior, exists := finalKeys[document.Key]; exists {
+			return nil, fmt.Errorf("memory export key collision %q between %s and %s", document.Key, prior, record.Key.MemoryID)
+		}
+		finalKeys[document.Key] = record.Key.MemoryID
+		memories = append(memories, exportedMemory{document: document, memoryID: record.Key.MemoryID})
+	}
+	sort.Slice(memories, func(i, j int) bool {
+		if memories[i].document.Key != memories[j].document.Key {
+			return memories[i].document.Key < memories[j].document.Key
+		}
+		return memories[i].memoryID < memories[j].memoryID
+	})
+	return memories, nil
 }
 
 // NewRenderer creates a new JSONL renderer.
@@ -76,53 +126,12 @@ func (r *Renderer) RenderExportWithMemories(ctx context.Context, export *pb.Expo
 	if err != nil {
 		return fmt.Errorf("list exportable memories: %w", err)
 	}
-	at := options.Query.At.UTC()
-	if at.IsZero() {
-		at = time.Now().UTC().Truncate(time.Second)
+	memories, err := flattenExportableMemories(records, options.Query.At)
+	if err != nil {
+		return err
 	}
-	counts := make(map[string]int)
-	visible := make([]indexstore.MemoryRecord, 0, len(records))
-	for _, record := range records {
-		if record.Snapshot.Deleted || record.Snapshot.ExpiresAt != nil && *record.Snapshot.ExpiresAt <= at.Unix() {
-			continue
-		}
-		if !record.Snapshot.Sensitivity.SupportedPlaintext() {
-			return fmt.Errorf("memory %s has unsupported sensitivity %q", record.Key.MemoryID, record.Snapshot.Sensitivity)
-		}
-		if record.Completeness != indexstore.CompletenessComplete || record.MissingSeedProvenance {
-			return fmt.Errorf("memory %s is incomplete and cannot be exported", record.Key.MemoryID)
-		}
-		visible = append(visible, record)
-		counts[record.Snapshot.Key]++
-	}
-	memories := make([]exportedMemory, 0, len(visible))
-	finalKeys := make(map[string]string, len(visible))
-	for _, record := range visible {
-		document, err := FlattenMemory(record)
-		if err != nil {
-			return err
-		}
-		if counts[document.Key] > 1 {
-			hexID := strings.TrimPrefix(record.Key.MemoryID, "mem-")
-			if len(hexID) < 16 {
-				return fmt.Errorf("memory %s cannot form collision suffix", record.Key.MemoryID)
-			}
-			document.Key += "~" + hexID[:16]
-		}
-		if prior, exists := finalKeys[document.Key]; exists {
-			return fmt.Errorf("memory export key collision %q between %s and %s", document.Key, prior, record.Key.MemoryID)
-		}
-		finalKeys[document.Key] = record.Key.MemoryID
-		memories = append(memories, exportedMemory{document: document, memoryID: record.Key.MemoryID})
-	}
-	sort.Slice(memories, func(i, j int) bool {
-		if memories[i].document.Key != memories[j].document.Key {
-			return memories[i].document.Key < memories[j].document.Key
-		}
-		return memories[i].memoryID < memories[j].memoryID
-	})
 	issuesFile := filepath.Join(r.outputDir, ".beads", "issues.jsonl")
-	if err := r.renderMixedIssuesAtomic(issuesFile, export.Issues, memories); err != nil {
+	if err := r.renderMixedIssuesAtomic(ctx, issuesFile, export.Issues, memories); err != nil {
 		return fmt.Errorf("failed to render issues and memories: %w", err)
 	}
 	if len(export.Epics) > 0 {
@@ -133,46 +142,28 @@ func (r *Renderer) RenderExportWithMemories(ctx context.Context, export *pb.Expo
 	return nil
 }
 
-func (r *Renderer) renderMixedIssuesAtomic(filename string, issues []*pb.Issue, memories []exportedMemory) (err error) {
-	file, err := os.CreateTemp(filepath.Dir(filename), ".issues.jsonl-*")
-	if err != nil {
-		return err
-	}
-	temporary := file.Name()
-	defer func() { _ = os.Remove(temporary) }()
-	encoder := json.NewEncoder(file)
-	for _, issue := range issues {
-		if issue == nil {
-			continue
+func (r *Renderer) renderMixedIssuesAtomic(ctx context.Context, filename string, issues []*pb.Issue, memories []exportedMemory) error {
+	return writeAtomicFile(ctx, filename, 0o644, func(writer io.Writer) error {
+		encoder := json.NewEncoder(writer)
+		for _, issue := range issues {
+			if issue == nil {
+				continue
+			}
+			document, err := r.issueToJSON(issue)
+			if err != nil {
+				return fmt.Errorf("failed to convert issue %s: %w", issue.Id, err)
+			}
+			if err := encoder.Encode(document); err != nil {
+				return err
+			}
 		}
-		document, convertErr := r.issueToJSON(issue)
-		if convertErr != nil {
-			_ = file.Close()
-			return fmt.Errorf("failed to convert issue %s: %w", issue.Id, convertErr)
+		for _, memory := range memories {
+			if err := encoder.Encode(memory.document); err != nil {
+				return err
+			}
 		}
-		if encodeErr := encoder.Encode(document); encodeErr != nil {
-			_ = file.Close()
-			return encodeErr
-		}
-	}
-	for _, memory := range memories {
-		if encodeErr := encoder.Encode(memory.document); encodeErr != nil {
-			_ = file.Close()
-			return encodeErr
-		}
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Chmod(0o644); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filename)
+		return nil
+	})
 }
 
 // RenderExport renders a beads export to JSONL files.

@@ -448,6 +448,12 @@ external observation instant; `lint` records it as `evaluated_at` provenance
 only, because description rules are time-independent. Accepting it uniformly
 lets an aggregate run thread one instant through every component.
 
+## Beads interchange export
+
+`manifest export [--out <path>|-] [--full]` reads one authoritative active index generation selected by `--repo-addr`/`MANIFEST_REPO_ADDR` and `--index-db`/`MANIFEST_INDEX_DB`. Default output is portable issue-plus-memory JSONL. `--full` additionally emits namespaced dependency, label, and comment/note records; batch records appear only after immutable batch provenance is indexed. Full event history is deferred.
+
+The JSONL payload goes to stdout unless a file is selected. The deterministic text report always goes to stderr; `--json` changes that report to `nostrig.interchange-export.v1` JSON without wrapping or contaminating stdout. File output is same-directory atomic replacement. Missing, stale, pending, or provenance-incomplete generation evidence fails with exit 7 before payload output. See `designs/beads-interchange-contract.md` for the frozen shapes, ordering, limits, and extension rule.
+
 ## Exit codes
 
 | Code | Meaning |

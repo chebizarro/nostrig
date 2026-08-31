@@ -9,6 +9,7 @@ import (
 
 	pb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 )
 
@@ -32,6 +33,7 @@ type CommentExportOptions struct {
 
 type commentExportCandidate struct {
 	document    taskmodel.CommentDocument
+	mode        protocol.CommentMode
 	precedence  int
 	canonicalID string
 }
@@ -43,6 +45,21 @@ const (
 )
 
 func joinedCommentDocuments(ctx context.Context, issue *pb.Issue, source CommentProjectionSource, options CommentExportOptions) ([]taskmodel.CommentDocument, error) {
+	candidates, err := joinedCommentCandidates(ctx, issue, source, options)
+	if err != nil {
+		return nil, err
+	}
+	comments := make([]taskmodel.CommentDocument, 0, len(candidates))
+	for _, candidate := range candidates {
+		comments = append(comments, candidate.document)
+	}
+	return comments, nil
+}
+
+// joinedCommentCandidates is the single collision/normalization seam used by
+// portable embedded comments and full interchange comment records. The latter
+// additionally retain the V3 note mode when the winning candidate has one.
+func joinedCommentCandidates(ctx context.Context, issue *pb.Issue, source CommentProjectionSource, options CommentExportOptions) ([]commentExportCandidate, error) {
 	if issue == nil {
 		return nil, fmt.Errorf("issue is required")
 	}
@@ -52,7 +69,7 @@ func joinedCommentDocuments(ctx context.Context, issue *pb.Issue, source Comment
 	}
 	candidates := make([]commentExportCandidate, 0, len(document.Comments))
 	for _, comment := range document.Comments {
-		candidates = append(candidates, commentExportCandidate{document: comment, precedence: commentPrecedenceLegacy})
+		candidates = append(candidates, commentExportCandidate{document: comment, mode: protocol.CommentModeComment, precedence: commentPrecedenceLegacy})
 	}
 
 	repository := strings.TrimSpace(issue.Repository)
@@ -98,16 +115,28 @@ func joinedCommentDocuments(ctx context.Context, issue *pb.Issue, source Comment
 					created = time.Unix(createdAt, 0).UTC().Format(time.RFC3339Nano)
 				}
 				candidates = append(candidates, commentExportCandidate{
-					document:   taskmodel.CommentDocument{ID: exportedID, IssueID: issue.Id, Author: author, Text: current.Body, Created: created},
-					precedence: precedence, canonicalID: strings.TrimSpace(current.ID),
+					document: taskmodel.CommentDocument{ID: exportedID, IssueID: issue.Id, Author: author, Text: current.Body, Created: created},
+					mode:     current.Mode, precedence: precedence, canonicalID: strings.TrimSpace(current.ID),
 				})
 			}
 		}
 	}
-	return mergeCommentCandidates(issue.Id, candidates)
+	return mergeCommentExportCandidates(issue.Id, candidates)
 }
 
 func mergeCommentCandidates(issueID string, input []commentExportCandidate) ([]taskmodel.CommentDocument, error) {
+	candidates, err := mergeCommentExportCandidates(issueID, input)
+	if err != nil {
+		return nil, err
+	}
+	comments := make([]taskmodel.CommentDocument, 0, len(candidates))
+	for _, candidate := range candidates {
+		comments = append(comments, candidate.document)
+	}
+	return comments, nil
+}
+
+func mergeCommentExportCandidates(issueID string, input []commentExportCandidate) ([]commentExportCandidate, error) {
 	winners := make(map[string]commentExportCandidate, len(input))
 	for _, candidate := range input {
 		candidate.document.ID = strings.TrimSpace(candidate.document.ID)
@@ -145,7 +174,17 @@ func mergeCommentCandidates(issueID string, input []commentExportCandidate) ([]t
 	for _, candidate := range ordered {
 		comments = append(comments, candidate.document)
 	}
-	return taskmodel.NormalizeCommentDocuments(issueID, comments)
+	normalized, err := taskmodel.NormalizeCommentDocuments(issueID, comments)
+	if err != nil {
+		return nil, err
+	}
+	for index := range ordered {
+		ordered[index].document = normalized[index]
+		if ordered[index].mode == "" {
+			ordered[index].mode = protocol.CommentModeComment
+		}
+	}
+	return ordered, nil
 }
 
 func commentCandidateBefore(left, right commentExportCandidate) bool {

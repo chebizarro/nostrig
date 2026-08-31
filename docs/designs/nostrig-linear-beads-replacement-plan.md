@@ -819,6 +819,8 @@ threshold/elected coordination, and cross-host exclusion remain later work.
 | Local daemon | L | SQLite/FTS, filesystem discovery, worktree mode, relay sync | Indexer |
 | Compatibility acceptance | L | Golden corpus against inventoried Beads 1.0.3 behavior | All Phase 1 work |
 
+Interchange item 1 is delivered as a read-only, active-generation-qualified `manifest export [--out] [--full]` service. Default output remains Beads-portable issue plus memory JSONL; full output adds namespaced dependency, label, and comment records, with batch metadata reserved for the immutable-provenance index. Full history remains an explicit versioned extension point rather than an invented event-log format. The frozen taxonomy, ordering, bounds, alias metadata, reports, and atomic/stdout behavior are in `beads-interchange-contract.md`; signed import, batch discovery, and merge-aware revert remain later items of `nostrig-4po`.
+
 The History/query/diff workstream is implemented as an additive local-index
 read surface: accepted operations remain canonical; deterministic replay owns
 timelines/revisions; generation-scoped typed predicates, count, and lexical
