@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -87,6 +88,9 @@ func listImportBatchRecords(ctx context.Context, tx indexstore.ReadTx, repositor
 			}
 			if contribution.CreatedAt > group.last {
 				group.last = contribution.CreatedAt
+			}
+			if contribution.Source == materializer.RevertImportSource {
+				group.record.RevertOperationCount++
 			}
 			switch contribution.Domain {
 			case protocol.DomainComment:

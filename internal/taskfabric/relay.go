@@ -423,6 +423,83 @@ func (l *RelayLedger) PrepareTaskMutation(ctx context.Context, request TaskMutat
 	return l.prepareTaskMutationLocked(ctx, request, mutate)
 }
 
+// PrepareTaskCompensation derives and signs a closed inverse plan while holding
+// the same resource lock and exact-state CAS boundary used by ordinary task
+// mutations. The caller supplies identities and a digest, never raw operations.
+func (l *RelayLedger) PrepareTaskCompensation(ctx context.Context, request TaskCompensationRequest) (*MutationBundle, TaskCompensationAnalysis, error) {
+	id := strings.TrimPrefix(strings.TrimSpace(request.TaskID), "task:")
+	if id == "" || strings.TrimSpace(request.Repository) == "" || strings.TrimSpace(request.OriginalBatchID) == "" || strings.TrimSpace(request.RevertBatchID) == "" {
+		return nil, TaskCompensationAnalysis{}, fmt.Errorf("task and batch compensation identities are required")
+	}
+	if l.MaterializerState == nil || l.Signer == nil {
+		return nil, TaskCompensationAnalysis{}, fmt.Errorf("materializer state repository and signer are required")
+	}
+	lock := relayMutationLock(strings.ToLower(strings.TrimSpace(l.CanonicalAuthor)) + "|task|" + id)
+	lock.Lock()
+	defer lock.Unlock()
+	current, err := l.getTaskRecord(ctx, id)
+	if err != nil {
+		return nil, TaskCompensationAnalysis{}, err
+	}
+	if current == nil {
+		return nil, TaskCompensationAnalysis{}, &ConflictError{Resource: "task:" + id, Reason: string(ReasonResourceMissing)}
+	}
+	if err := checkTaskBase(current, request.ExpectedBaseEventID); err != nil {
+		return nil, TaskCompensationAnalysis{}, err
+	}
+	stored, err := l.MaterializerState.Load(ctx, request.Repository, id)
+	if err != nil {
+		return nil, TaskCompensationAnalysis{}, err
+	}
+	if stored == nil || len(stored.ReplayBasisJSON) == 0 {
+		return nil, TaskCompensationAnalysis{}, &ConflictError{Resource: "task:" + id, Reason: string(ReasonMissingExactBasis)}
+	}
+	if stored.CompatibilityEventID != "" && current.EventID != stored.CompatibilityEventID {
+		return nil, TaskCompensationAnalysis{}, &ConflictError{Resource: "task:" + id, Reason: string(ReasonStaleProjection), ExpectedEventID: stored.CompatibilityEventID, ActualEventID: current.EventID}
+	}
+	var basis materializer.ReplayBasis
+	if err := json.Unmarshal(stored.ReplayBasisJSON, &basis); err != nil {
+		return nil, TaskCompensationAnalysis{}, fmt.Errorf("decode exact compensation replay basis: %w", err)
+	}
+	policy := request.Policy
+	if policy.Coordinate == "" {
+		policy = l.PolicyReferences[request.Repository]
+	}
+	if policy.Coordinate == "" || policy.EventID == "" {
+		return nil, TaskCompensationAnalysis{}, fmt.Errorf("policy reference is required for repository %s", request.Repository)
+	}
+	at := nextTaskReplaceableTime(request.At, current)
+	checkpointTime := time.Unix(int64(stored.CheckpointEvent.CreatedAt), 0).UTC()
+	if at.Unix() <= checkpointTime.Unix() {
+		at = time.Unix(checkpointTime.Unix()+1, 0).UTC()
+	}
+	bundle, analysis, err := PlanTaskCompensation(ctx, TaskCompensationPlanRequest{
+		CommandID: request.CommandID, Repository: request.Repository, TaskID: id,
+		OriginalBatchID: request.OriginalBatchID, RevertBatchID: request.RevertBatchID,
+		ExpectedPlanDigest: request.ExpectedPlanDigest, At: at, Policy: policy,
+		Config: l.MaterializerConfig, Signer: l.Signer, Authorization: l.MigrationAuthorization,
+		CurrentCheckpointEvent: &stored.CheckpointEvent, CurrentCheckpointAuthorization: stored.CheckpointAuthorization, ReplayBasis: basis,
+	})
+	if err != nil || bundle == nil || bundle.Unchanged {
+		return bundle, analysis, err
+	}
+	for _, operation := range bundle.Operations {
+		var body protocol.Operation
+		if json.Unmarshal([]byte(operation.Event.Content), &body) == nil && body.Op == protocol.OpDeleteSoft && current.event != nil {
+			tombstone, buildErr := nip34.BuildTaskTombstone(current.event, request.Repository, l.CanonicalAuthor, at)
+			if buildErr != nil {
+				return nil, analysis, buildErr
+			}
+			if signErr := l.Signer.SignEvent(ctx, tombstone); signErr != nil {
+				return nil, analysis, fmt.Errorf("sign revert legacy delete tombstone: %w", signErr)
+			}
+			bundle.AuxiliaryEvents = append(bundle.AuxiliaryEvents, BundleEvent{Stage: BundleStageLegacyDelete, Ordinal: len(bundle.AuxiliaryEvents), Event: cloneBundleEvent(*tombstone)})
+			break
+		}
+	}
+	return cloneMutationBundle(bundle), analysis, nil
+}
+
 // prepareTaskMutationLocked derives one immutable plan while the caller holds
 // the task's relay mutation lock. Linked mutations hold both task locks before
 // entering this helper so neither validated base can change during planning.

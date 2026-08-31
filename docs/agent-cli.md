@@ -448,11 +448,15 @@ external observation instant; `lint` records it as `evaluated_at` provenance
 only, because description rules are time-independent. Accepting it uniformly
 lets an aggregate run thread one instant through every component.
 
-## Beads interchange export
+## Beads interchange
 
-`manifest export [--out <path>|-] [--full]` reads one authoritative active index generation selected by `--repo-addr`/`MANIFEST_REPO_ADDR` and `--index-db`/`MANIFEST_INDEX_DB`. Default output is portable issue-plus-memory JSONL. `--full` additionally emits namespaced dependency, label, and comment/note records; batch records appear only after immutable batch provenance is indexed. Full event history is deferred.
+`manifest export [--out <path>|-] [--full]` reads one authoritative active index generation selected by `--repo-addr`/`MANIFEST_REPO_ADDR` and `--index-db`/`MANIFEST_INDEX_DB`. Default output is portable issue-plus-memory JSONL. `--full` additionally emits namespaced dependency, label, comment/note, and indexed immutable batch records. Full event history is deferred.
 
-The JSONL payload goes to stdout unless a file is selected. The deterministic text report always goes to stderr; `--json` changes that report to `nostrig.interchange-export.v1` JSON without wrapping or contaminating stdout. File output is same-directory atomic replacement. Missing, stale, pending, or provenance-incomplete generation evidence fails with exit 7 before payload output. See `designs/beads-interchange-contract.md` for the frozen shapes, ordering, limits, and extension rule.
+The JSONL payload goes to stdout unless a file is selected. The deterministic text report always goes to stderr; `--json` changes that report to `nostrig.interchange-export.v1` JSON without wrapping or contaminating stdout. File output is same-directory atomic replacement. Missing, stale, pending, or provenance-incomplete generation evidence fails with exit 7 before payload output.
+
+`manifest import beads <file-or-> [--dry-run] [--deduplicate-by-title]` bounded-streams portable records, performs all signed transient preparation before any durable apply, and attaches immutable `beads.v1.0.3` batch provenance to every operation. `manifest import list-batches` reconstructs batch summaries from that provenance.
+
+`manifest import revert <batch-id> [--dry-run]` derives merge-aware compensation from the current authoritative replay basis. It restores only contributions that remain effective, preserves later edits, and reports each conflict or non-reversible record in the `nostrig.import-revert.v1` envelope. Both import and revert require `--repo-addr`, `--index-db`, `--policy`, and `--policy-event-id`, reject `--no-wait`, and route every write through signed ContextVM mutation methods. See `designs/beads-interchange-contract.md` for frozen shapes, ordering, bounds, report reasons, and exact compensation rules.
 
 ## Exit codes
 

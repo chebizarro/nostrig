@@ -92,6 +92,53 @@ func (c *interchangeClient) ApplyMemory(ctx context.Context, value beads.Planned
 	return beads.AppliedImportOperation{EventIDs: preview.EventIDs, Already: preview.Already}, err
 }
 
+func (c *interchangeClient) PrepareTaskRevert(ctx context.Context, value beads.PlannedTaskRevert) (beads.PreparedImportOperation, error) {
+	preview, err := c.revertExchange(ctx, false, taskfabric.BeadsRevertMutationRequest{Repository: value.Repository, Resource: taskfabric.BeadsRevertResourceTask,
+		ResourceID: value.TaskID, CommandID: value.CommandID, GenerationToken: value.GenerationToken, At: value.At.Format(timeRFC3339),
+		Policy: c.policy, PolicyEventID: c.policyEventID, OriginalBatchID: value.OriginalBatchID, RevertBatchID: value.RevertBatchID,
+		BaseEventID: value.BaseEventID, PlanDigest: value.PlanDigest})
+	return beads.PreparedImportOperation{EventIDs: preview.EventIDs, Already: preview.Already}, err
+}
+
+func (c *interchangeClient) ApplyTaskRevert(ctx context.Context, value beads.PlannedTaskRevert) (beads.AppliedImportOperation, error) {
+	preview, err := c.revertExchange(ctx, true, taskfabric.BeadsRevertMutationRequest{Repository: value.Repository, Resource: taskfabric.BeadsRevertResourceTask,
+		ResourceID: value.TaskID, CommandID: value.CommandID, GenerationToken: value.GenerationToken, At: value.At.Format(timeRFC3339),
+		Policy: c.policy, PolicyEventID: c.policyEventID, OriginalBatchID: value.OriginalBatchID, RevertBatchID: value.RevertBatchID,
+		BaseEventID: value.BaseEventID, PlanDigest: value.PlanDigest})
+	return beads.AppliedImportOperation{EventIDs: preview.EventIDs, Already: preview.Already}, err
+}
+
+func (c *interchangeClient) PrepareMemoryRevert(ctx context.Context, value beads.PlannedMemoryRevert) (beads.PreparedImportOperation, error) {
+	preview, err := c.memoryRevertExchange(ctx, false, value)
+	return beads.PreparedImportOperation{EventIDs: preview.EventIDs, Already: preview.Already}, err
+}
+
+func (c *interchangeClient) ApplyMemoryRevert(ctx context.Context, value beads.PlannedMemoryRevert) (beads.AppliedImportOperation, error) {
+	preview, err := c.memoryRevertExchange(ctx, true, value)
+	return beads.AppliedImportOperation{EventIDs: preview.EventIDs, Already: preview.Already}, err
+}
+
+func (c *interchangeClient) memoryRevertExchange(ctx context.Context, apply bool, value beads.PlannedMemoryRevert) (taskfabric.BeadsRevertMutationPreview, error) {
+	body, err := json.Marshal(value.Payload)
+	if err != nil {
+		return taskfabric.BeadsRevertMutationPreview{}, err
+	}
+	operation := protocol.Operation{Schema: protocol.SchemaOperationV1, Domain: protocol.DomainMemory, Op: protocol.OpMemoryAppend,
+		Repository: value.Repository, Policy: c.policy, PolicyEventID: c.policyEventID, Parents: append([]string(nil), value.Frontier...), Value: body,
+		Import: &protocol.ImportMetadata{BatchID: value.RevertBatchID, Source: taskfabric.RevertImportSource, SourceID: value.OriginalBatchID + "/" + value.OriginalEventID}}
+	event, err := nip34.BuildManifestOperationEvent(operation, value.At)
+	if err != nil {
+		return taskfabric.BeadsRevertMutationPreview{}, err
+	}
+	if err := c.signer.SignEvent(ctx, event); err != nil {
+		return taskfabric.BeadsRevertMutationPreview{}, err
+	}
+	return c.revertExchange(ctx, apply, taskfabric.BeadsRevertMutationRequest{Repository: value.Repository, Resource: taskfabric.BeadsRevertResourceMemory,
+		ResourceID: value.MemoryID, CommandID: value.CommandID, GenerationToken: value.GenerationToken, At: value.At.Format(timeRFC3339),
+		Policy: c.policy, PolicyEventID: c.policyEventID, OriginalBatchID: value.OriginalBatchID, RevertBatchID: value.RevertBatchID,
+		ProjectionDigest: value.ProjectionDigest, PlanDigest: value.PlanDigest, OriginalEventID: value.OriginalEventID, OperationEvent: event})
+}
+
 func (c *interchangeClient) memoryExchange(ctx context.Context, apply bool, value beads.PlannedMemoryImport) (taskfabric.BeadsImportMutationPreview, error) {
 	operation, err := beads.MemoryImportOperation(value.Document, value.Context)
 	if err != nil {
@@ -152,6 +199,47 @@ func (c *interchangeClient) exchange(parent context.Context, apply bool, request
 	return preview, nil
 }
 
+func (c *interchangeClient) revertExchange(parent context.Context, apply bool, request taskfabric.BeadsRevertMutationRequest) (taskfabric.BeadsRevertMutationPreview, error) {
+	operation := "beads-revert-plan"
+	if apply {
+		operation = "beads-revert-apply"
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		return taskfabric.BeadsRevertMutationPreview{}, err
+	}
+	var params map[string]any
+	if err := json.Unmarshal(body, &params); err != nil {
+		return taskfabric.BeadsRevertMutationPreview{}, err
+	}
+	event, err := buildAgentCommand(operation, c.opts, params)
+	if err != nil {
+		return taskfabric.BeadsRevertMutationPreview{}, err
+	}
+	ctx, cancel := context.WithTimeout(parent, c.opts.timeout)
+	defer cancel()
+	result, err := exchangeSignedAgentRequest(ctx, event, c.opts, c.signer, true)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || result.ambiguous {
+			return taskfabric.BeadsRevertMutationPreview{}, &beads.ImportAmbiguousError{Err: exitError(exitTimeout, err)}
+		}
+		return taskfabric.BeadsRevertMutationPreview{}, err
+	}
+	if result.remoteError != "" {
+		code := exitRejected
+		lower := strings.ToLower(result.remoteError)
+		if result.remoteCode == taskfabric.ConflictErrorCode || strings.Contains(lower, "conflict") || strings.Contains(lower, "stale") {
+			code = exitConflict
+		}
+		return taskfabric.BeadsRevertMutationPreview{}, exitError(code, fmt.Errorf("remote revert rejected: %s", result.remoteError))
+	}
+	var preview taskfabric.BeadsRevertMutationPreview
+	if err := json.Unmarshal(result.result, &preview); err != nil {
+		return preview, fmt.Errorf("decode revert mutation response: %w", err)
+	}
+	return preview, nil
+}
+
 func (c *interchangeClient) setBase(taskID, base string) {
 	if base == "" {
 		return
@@ -183,3 +271,4 @@ func firstNonEmpty(values ...string) string {
 const timeRFC3339 = "2006-01-02T15:04:05Z07:00"
 
 var _ beads.ImportExecutor = (*interchangeClient)(nil)
+var _ beads.RevertExecutor = (*interchangeClient)(nil)

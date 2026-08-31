@@ -10,6 +10,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -76,6 +77,24 @@ func TestIndexExportSourceAndListBatchesUseImmutableImportContributions(t *testi
 	}
 	if report.Schema != ImportBatchesReportSchema || len(report.Batches) != 1 || report.Batches[0].OperationIDs[0] != eventID {
 		t.Fatalf("report=%#v", report)
+	}
+
+	revertEventID := strings.Repeat("a", 64)
+	revertBatchID := "rev-" + strings.Repeat("b", 64)
+	revertRaw := []byte(`{"id":"` + revertEventID + `"}`)
+	revertRecord := indexstore.ValidEventRecord{EventID: revertEventID, Kind: protocol.KindOperation, PubKey: strings.Repeat("f", 64), CreatedAt: 11,
+		Repository: exportTestRepository, TaskID: "task-a", OperationDomain: protocol.DomainTask, OperationSelector: protocol.OpFieldSet,
+		Import: &protocol.ImportMetadata{BatchID: revertBatchID, Source: materializer.RevertImportSource, SourceID: batchID + "/" + eventID}, Raw: revertRaw,
+		RawDigest: indexstore.DigestBytes(revertRaw), Encoding: indexstore.RawEncodingCanonicalNostrJSON, InputSequence: 10, FirstSeenAt: time.Unix(11, 0).UTC()}
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error { _, err := tx.PutValidEvent(ctx, revertRecord); return err }); err != nil {
+		t.Fatal(err)
+	}
+	report, err = ListImportBatches(ctx, store, exportTestRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Batches) != 2 || report.Batches[1].BatchID != revertBatchID || report.Batches[1].TaskOperationCount != 1 || report.Batches[1].RevertOperationCount != 1 {
+		t.Fatalf("report with revert=%#v", report)
 	}
 }
 

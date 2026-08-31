@@ -25,6 +25,18 @@ func TestBeadsImportMethodsAreClosedAndPrivileged(t *testing.T) {
 	}
 }
 
+func TestBeadsRevertMethodsAreClosedAndPrivileged(t *testing.T) {
+	wantRoles := []Role{RoleAdmin, RoleOperator, RoleMaintainer}
+	plan, planOK := methodDescriptor("beads/revert-plan")
+	apply, applyOK := methodDescriptor("beads/revert-apply")
+	if !planOK || !applyOK || plan.Handler != handleBeadsRevert || apply.Handler != handleBeadsRevert || plan.Mutation != MutationNone || apply.Mutation != MutationImport {
+		t.Fatalf("plan=%#v apply=%#v", plan, apply)
+	}
+	if !reflect.DeepEqual(plan.AllowedRoles, wantRoles) || !reflect.DeepEqual(apply.AllowedRoles, wantRoles) {
+		t.Fatalf("roles plan=%v apply=%v", plan.AllowedRoles, apply.AllowedRoles)
+	}
+}
+
 func TestBeadsImportPlanIsTransientButApplyIsDurableMutation(t *testing.T) {
 	makeEvent := func(method string) *gonostr.Event {
 		params, _ := json.Marshal(map[string]any{"repo_addr": "repo"})
@@ -37,6 +49,27 @@ func TestBeadsImportPlanIsTransientButApplyIsDurableMutation(t *testing.T) {
 	}
 	if transientPreparationMethod(makeEvent("beads/import-apply")) || !mutationMethod(makeEvent("beads/import-apply")) {
 		t.Fatal("apply routing mismatch")
+	}
+	if !transientPreparationMethod(makeEvent("beads/revert-plan")) || transientPreparationMethod(makeEvent("beads/revert-apply")) || !mutationMethod(makeEvent("beads/revert-apply")) {
+		t.Fatal("revert routing mismatch")
+	}
+}
+
+func TestDecodeBeadsRevertMutationRequiresPolicyAndDeterministicBatch(t *testing.T) {
+	originalBatchID := "imp-" + strings.Repeat("b", 64)
+	params := map[string]any{
+		"repo_addr": "repo", "resource": BeadsRevertResourceTask, "resource_id": "task-1",
+		"command_id": strings.Repeat("a", 64), "generation_token": "generation-1",
+		"at": time.Unix(10, 0).UTC().Format(time.RFC3339), "policy": "policy", "policy_event_id": strings.Repeat("c", 64),
+		"original_batch_id": originalBatchID, "revert_batch_id": RevertBatchID("repo", originalBatchID), "plan_digest": strings.Repeat("d", 64),
+	}
+	request, at, err := decodeBeadsRevertMutation(params)
+	if err != nil || request.Policy != "policy" || at.Unix() != 10 {
+		t.Fatalf("request=%#v at=%v err=%v", request, at, err)
+	}
+	delete(params, "policy")
+	if _, _, err := decodeBeadsRevertMutation(params); err == nil {
+		t.Fatal("missing policy accepted")
 	}
 }
 

@@ -1,21 +1,24 @@
 # Beads interchange contract
 
-Status: frozen for `nostrig-4po` items 1-2 (unified export and streaming import).
-Merge-aware revert remains reserved for the final item of the same workstream. Changes to frozen v1 fields or meanings require a new schema;
-new namespaced record groups may be added only after the existing core groups.
+Status: frozen for all `nostrig-4po` Phase 1 interchange items: unified export,
+streaming import, immutable batch discovery, and merge-aware signed revert.
+Changes to frozen v1 fields or meanings require a new schema; new namespaced
+record groups may be added only after the existing core groups.
 
 ## Authority boundary
 
-Interchange is a portability view, never authority. Export reads one qualified
-active index generation. Import and future revert execution must submit signed
-ContextVM mutations through the normal policy, causal-parent, journal, outbox,
-and materializer paths. No interchange command may directly replace task,
-comment, memory, dependency, alias, or other projection/index rows.
+Interchange is a portability view, never authority. Export and revert planning
+read one qualified active index generation. Import and revert execution submit
+signed ContextVM mutations through the normal policy, causal-parent, journal,
+outbox, and materializer paths. No interchange command may directly replace
+task, comment, memory, dependency, alias, or other projection/index rows.
 
 Item 1 is entirely read-only. Item 2 adds only derived immutable operation
 provenance (SQLite migration 0008) and closed ContextVM preparation/apply
-methods; the normal signed journal/outbox/materializer path remains the only
-write authority.
+methods. Item 3 adds no migration or mutable batch state: it reads that immutable
+provenance and exact replay bases, then emits ordinary signed compensating
+operations. The normal journal/outbox/materializer path remains the only write
+authority.
 
 ## Record taxonomy and compatibility
 
@@ -235,7 +238,60 @@ Reports use `schema:"nostrig.interchange-import.v1"`, exact batch/source
 identity, active generation token, sorted event IDs, sorted per-record
 diagnostics, and scanned/valid/planned/applied/already/skipped/rejected/blocked/
 not-run/ambiguous counts. Batch reports use
-`schema:"nostrig.import-batches.v1"` and active-generation evidence.
+`schema:"nostrig.import-batches.v1"` and active-generation evidence. A batch
+whose source is `nostrig.import-revert.v1` increments both its resource-domain
+count and `revert_operation_count`.
+
+## Merge-aware signed batch revert
+
+```text
+manifest import revert <batch-id> [--dry-run]
+  --repo-addr <coordinate> --index-db <path>
+  --policy <coordinate> --policy-event-id <event-id>
+  [--relay <url>...] [--response-timeout <duration>]
+```
+
+Revert identity is repository-scoped and deterministic:
+`rev-<sha256(repository + NUL + original_batch_id)>`. Every compensating
+operation carries import metadata `{batch_id:<revert-id>,
+source:"nostrig.import-revert.v1",
+source_id:<original-batch-id>+"/"+<original-event-id>}`. The original immutable
+operation contribution and the current authoritative replay basis are both
+required. `beads/revert-plan` is transient; `beads/revert-apply` is durable and
+uses the same policy, base-revision/projection-digest concurrency checks,
+signing, journal, outbox, checkpoint/snapshot, and materializer paths as native
+mutations. `--dry-run` performs all preparation and signature validation but no
+durable apply. Revert rejects `--no-wait`.
+
+Compensation is contribution-aware rather than snapshot replacement:
+
+- an imported scalar is restored to its exact causal predecessor only while the
+  import remains the effective winner; a later winner is preserved;
+- a set addition removes only the imported add dot;
+- a dependency addition is removed only while that exact candidate remains the
+  sole live edge;
+- an imported ordinary comment is deleted only while unedited and undeleted;
+  notes are immutable and never deleted by revert;
+- an imported memory restores its exact predecessor, or emits a forget when no
+  prior live memory existed, only while the import remains the current winner;
+- a task created by the batch is soft-deleted only when no non-revert operation
+  followed the batch; and
+- certified display aliases/reservations remain permanent.
+
+Planning fails closed on incomplete evidence or missing exact replay basis.
+Preparation of every executable resource completes before the first apply.
+Independent resources then apply deterministically; policy/concurrency failures
+are reported per original contribution, uncertain publication remains
+ambiguous, and unrelated post-import edits are never overwritten.
+
+Reports use `schema:"nostrig.import-revert.v1"` with repository, original and
+revert batch IDs, generation token, plan digest, dry-run/executable flags,
+evidence, sorted inverse event IDs, fixed counts, and sorted per-original-event
+records. Stable reason values are `already_reverted`, `already_superseded`,
+`post_import_edit`, `concurrent_winner`, `missing_exact_basis`,
+`permanent_display_alias`, `immutable_note`, `dependency_changed`,
+`task_create_has_post_batch_edits`, `resource_missing`, `policy_rejected`,
+`stale_projection`, and `unsupported_original_operation`.
 
 ## History extension rule
 
@@ -260,3 +316,8 @@ groups.
   duplicate checks, title mapping, forward references, preflight-before-apply,
   typed ContextVM routing, immutable contribution conformance, batch summaries,
   and migration compatibility.
+- Revert tests cover deterministic repository-scoped IDs, exact predecessor
+  restoration, superseded-memory preservation, create-with-post-edit refusal,
+  prepare-all-before-apply, immutable revert batch accounting, and a signed
+  import -> unrelated edit -> revert flow that preserves the edit while removing
+  only the batch's description and label contributions.

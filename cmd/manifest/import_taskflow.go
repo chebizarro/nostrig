@@ -20,7 +20,7 @@ func newImportCmd() *cobra.Command {
 		Short: "Run one-time imports into the canonical Nostrig ledger",
 	}
 	cmd.PersistentFlags().Bool("json", false, "Emit stable machine-readable JSON output")
-	cmd.AddCommand(newTaskFlowImportCmd(), newMemoryJSONLImportCmd(), newBeadsInterchangeImportCmd(), newImportListBatchesCmd())
+	cmd.AddCommand(newTaskFlowImportCmd(), newMemoryJSONLImportCmd(), newBeadsInterchangeImportCmd(), newImportListBatchesCmd(), newImportRevertCmd())
 	return cmd
 }
 

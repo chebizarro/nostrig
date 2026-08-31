@@ -78,6 +78,34 @@ func (r IndexstoreMemoryStateRepository) LoadMemory(ctx context.Context, key ind
 	return output, err
 }
 
+func (r IndexstoreMemoryStateRepository) LoadImportContribution(ctx context.Context, repository, eventID string) (*indexstore.ImportContributionRecord, error) {
+	if r.Store == nil {
+		return nil, fmt.Errorf("memory import indexstore is unavailable")
+	}
+	var output *indexstore.ImportContributionRecord
+	err := r.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		query := indexstore.ImportContributionQuery{Limit: 1000}
+		for {
+			page, err := tx.ListImportContributions(ctx, repository, query)
+			if err != nil {
+				return err
+			}
+			for _, contribution := range page.Contributions {
+				if contribution.EventID == eventID {
+					copy := contribution
+					output = &copy
+					return nil
+				}
+			}
+			if page.NextEventID == "" {
+				return nil
+			}
+			query.AfterCreatedAt, query.AfterEventID = page.NextCreatedAt, page.NextEventID
+		}
+	})
+	return output, err
+}
+
 func (r IndexstoreMemoryStateRepository) CompareAndSwapMemory(ctx context.Context, key indexstore.MemoryKey, expectedDigest string, snapshot protocol.MemorySnapshotV1, basisJSON json.RawMessage) (*indexstore.MemoryRecord, error) {
 	if r.Store == nil {
 		return nil, fmt.Errorf("memory indexstore is unavailable")

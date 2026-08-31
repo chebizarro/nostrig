@@ -285,7 +285,7 @@ func transientPreparationMethod(command *gonostr.Event) bool {
 		return false
 	}
 	descriptor, ok := methodDescriptor(request.Method)
-	return ok && descriptor.Handler == handleBeadsImport && descriptor.Mutation == MutationNone
+	return ok && (descriptor.Handler == handleBeadsImport || descriptor.Handler == handleBeadsRevert) && descriptor.Mutation == MutationNone
 }
 
 func mutationMethod(command *gonostr.Event) bool {

@@ -70,6 +70,7 @@ const (
 	handleMemoryMutation
 	handleMemoryQuery
 	handleBeadsImport
+	handleBeadsRevert
 )
 
 // MethodDescriptor is the single source of truth for the supported ContextVM
@@ -88,6 +89,20 @@ type MethodDescriptor struct {
 }
 
 var methodRegistry = []MethodDescriptor{
+	{
+		Name: "beads/revert-plan", CLIOperation: "beads-revert-plan", Handler: handleBeadsRevert,
+		Resource: ResourceImport, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "resource", "resource_id", "command_id", "generation_token", "at", "policy", "policy_event_id", "original_batch_id", "revert_batch_id", "plan_digest"},
+			Optional: []string{"base_event_id", "projection_digest", "original_event_id", "operation_event"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
+	},
+	{
+		Name: "beads/revert-apply", CLIOperation: "beads-revert-apply", Handler: handleBeadsRevert, Mutation: MutationImport,
+		Resource: ResourceImport, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "resource", "resource_id", "command_id", "generation_token", "at", "policy", "policy_event_id", "original_batch_id", "revert_batch_id", "plan_digest"},
+			Optional: []string{"base_event_id", "projection_digest", "original_event_id", "operation_event"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
+	},
 	{
 		Name: "beads/import-plan", CLIOperation: "beads-import-plan", Handler: handleBeadsImport,
 		Resource: ResourceImport, Revision: RevisionNone,
