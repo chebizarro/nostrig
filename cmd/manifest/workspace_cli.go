@@ -1,6 +1,8 @@
 package main
 
 import (
+	"path/filepath"
+
 	"github.com/chebizarro/nostrig/internal/workspace"
 	"github.com/spf13/cobra"
 )
@@ -36,6 +38,13 @@ func workspaceOverridesFromFlags(cmd *cobra.Command, values workspaceFlagValues)
 		overrides.IndexPath = &values.indexPath
 	}
 	return overrides
+}
+
+func indexMaintainerLockPath(resolved workspace.Resolved) string {
+	if resolved.Workspace != nil {
+		return filepath.Join(resolved.Workspace.Root, ".manifest", "index-maintainer.lock")
+	}
+	return filepath.Join(filepath.Dir(resolved.IndexPath), "index-maintainer.lock")
 }
 
 func commandFlagChanged(cmd *cobra.Command, name string) bool {

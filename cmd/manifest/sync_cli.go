@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/chebizarro/nostrig/internal/indexer"
@@ -97,10 +96,7 @@ func newSyncCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			lockPath := filepath.Join(filepath.Dir(resolved.IndexPath), "index-maintainer.lock")
-			if resolved.Workspace != nil {
-				lockPath = filepath.Join(resolved.Workspace.Root, ".manifest", "index-maintainer.lock")
-			}
+			lockPath := indexMaintainerLockPath(resolved)
 			lock, err := acquireInstanceLock(lockPath)
 			if err != nil {
 				return err

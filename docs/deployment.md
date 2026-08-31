@@ -1,6 +1,8 @@
-# Deploying `manifest serve`
+# Deploying `manifest serve` and operating the local read daemon
 
 `manifest serve` consumes ContextVM kind `25910` task intents addressed to its signer and materializes canonical kind `30900` task state. Production mode requires Signet/NIP-46 bunker signing and rejects raw Nostr private keys.
+
+`manifest daemon` is not a smaller mutation service. It is a foreground, signer-free read-side maintainer for a workspace SQLite index. It has separate health semantics and no command journal, publication outbox, offline mutation queue, service unit, or daemonization behavior. See [local-daemon.md](local-daemon.md) for its runbook.
 
 ## Fleet placement
 
@@ -134,6 +136,14 @@ backfill finishes, state directories pass a write probe, and the outbox is
 below `--outbox-critical-threshold`.
 
 `/metrics` exposes Prometheus text counters and latency histograms for processed and published events, conflicts, authorization denials, retries, dead letters, replays, and outbox depth. `/diagnostics` is JSON and includes readiness checks plus the last successfully processed and published event IDs/timestamps; relay credentials, query strings, and non-root paths are redacted. Keep all four endpoints host-local or behind authenticated operator access.
+
+### Read-side daemon health is separate
+
+`manifest daemon` defaults `--health-addr` to `127.0.0.1:8081` and exposes `/livez`, `/readyz`, `/status`, and `/metrics`. Its liveness is only the foreground supervisor heartbeat. Its readiness instead requires a healthy current SQLite index, an active generation, complete coverage without gaps/missing seed/pending parents, and every configured relay/stream subscription connected. A relay outage therefore makes daemon readiness return 503 without making liveness fail.
+
+Daemon status uses schema `manifest.daemon-status.v1`, hashes workspace/index paths, reports only whether a signer reference is configured, and redacts relay credentials, queries, fragments, and non-root paths. It does not expose the arbiter's Signet/quorum/outbox checks; conversely, `manifest serve` readiness does not attest that a workspace read index is current.
+
+Do not bind either observability listener to a public interface. The defaults are intentionally loopback-only; if remote monitoring is required, retain loopback binding and use an authenticated, encrypted operator proxy. No systemd/launchd/Compose unit is provided for `manifest daemon` in this phase: supervisors may run the foreground command, but must preserve its workspace and shared `index-maintainer.lock` semantics.
 
 ## Relay quorum and outbox recovery
 

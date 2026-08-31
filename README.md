@@ -103,9 +103,21 @@ Use `--dry-run` to print generated events as JSONL instead of sending them to re
 manifest publish --repo-id my-repo --owner <hexpubkey> --dry-run
 ```
 
+### Initialize a local workspace
+
+A strict workspace stores the repository, relays, non-secret signer reference, and workspace-local index path for indexed commands:
+
+```bash
+manifest init \
+  --repo-addr 30617:<owner-pubkey>:my-repo \
+  --relay wss://relay.example
+```
+
+From that directory, nested directories, or linked Git worktrees, indexed read commands discover `.manifest/workspace.json` and default their repository/index/relay values from it. Explicit flags still win over environment and workspace configuration. Existing explicit operation outside a workspace remains supported. See [docs/local-daemon.md](./docs/local-daemon.md) for strict configuration, precedence, and worktree-sharing rules.
+
 ### Sync canonical task state back to beads
 
-`sync` pulls canonical `30900` task-state events into a durable Manifest cache, merges them with the current local `.beads/issues.jsonl` projection, and then renders the resolved view back to `.beads/issues.jsonl`:
+`sync` first ingests verified relay events into the SQLite/FTS index, rebuilds and activates a generation, and only after a complete refresh updates the legacy `.manifest/task-cache.jsonl` and `.beads/issues.jsonl` compatibility projections:
 
 ```bash
 manifest sync \
@@ -114,9 +126,21 @@ manifest sync \
   --out .
 ```
 
-By default, the durable projection cache is written to `./.manifest/task-cache.jsonl` (override with `--cache`). If that file does not exist but `./.nostrig/task-cache.jsonl` does, Manifest reuses the legacy cache in place for deployment continuity. The relay ledger is the sole source of truth: sync always renders relay state, removes local-only tasks from the rendered projection, and records local divergence as `local_projection_drift` metadata for diagnosis. Local `.beads` edits are never published; the deprecated `sync --push` path returns an error. Use ContextVM task commands for mutations and `migrate` only for an explicit one-time import. Use `--fail-on-conflict` when automation should stop on detected projection drift.
+Inside an initialized workspace, `manifest sync` needs no repository, relay, index, or output flags. It acquires the same index-maintainer lock as `manifest daemon`; stop the daemon before an explicit sync. A partial relay/stream refresh records incomplete evidence and leaves compatibility outputs untouched.
 
-You can also derive the repo address from `--repo-id` and `--owner`, or sync exact tasks with repeated `--task-id`. To avoid broad relay scans, `sync` requires either `--repo-addr` (or `--repo-id` + `--owner`) or at least one `--task-id`. `--relay` falls back to `NOSTR_RELAY`/`NOSTR_RELAYS` for `sync`, `claim`, and `update`. The Gastown projection/dispatch contract is documented in [docs/gastown-integration.md](./docs/gastown-integration.md).
+By default, the durable compatibility cache is written to `./.manifest/task-cache.jsonl` (override with `--cache`). If that file does not exist but `./.nostrig/task-cache.jsonl` does, Manifest reuses the legacy cache in place for deployment continuity. The relay ledger is the sole source of truth: sync always renders relay state, removes local-only tasks from the rendered projection, and records local divergence as `local_projection_drift` metadata for diagnosis. Local `.beads` edits are never published; the deprecated `sync --push` path returns an error. Use ContextVM task commands for mutations and `migrate` only for an explicit one-time import. Use `--fail-on-conflict` when automation should stop on detected projection drift.
+
+You can also derive the repo address from `--repo-id` and `--owner`, or limit the compatibility projection with repeated `--task-id`. Outside a workspace, sync requires a repository, relay set, and index path from explicit flags or environment. `--relay` falls back to `NOSTR_RELAY`/`NOSTR_RELAYS` for `sync`, `claim`, and `update`. The Gastown projection/dispatch contract is documented in [docs/gastown-integration.md](./docs/gastown-integration.md).
+
+### Keep the local index current
+
+Run the read-side maintainer in the foreground:
+
+```bash
+manifest daemon
+```
+
+It performs verified recovery and then maintains operations, checkpoints, and memory-entity subscriptions with bounded reconnect backoff. Its loopback health surface defaults to `127.0.0.1:8081` (`/livez`, `/readyz`, `/status`, `/metrics`). This daemon is read-only and never signs, queues, or arbitrates mutations; `manifest serve` remains the separate ContextVM mutation arbiter. Offline mutation queueing is explicitly deferred. See [docs/local-daemon.md](./docs/local-daemon.md).
 
 ### Reconcile NIP-34 and Gitea state
 
@@ -327,6 +351,7 @@ make install
 
 - [docs/build.md](./docs/build.md) — pinned toolchain, dependency provenance, standalone Docker build, SBOM/provenance, image digests
 - [docs/testing.md](./docs/testing.md) — test strategy, fuzzing, race/checkptr compatibility, acceptance harness
+- [docs/local-daemon.md](./docs/local-daemon.md) — workspace initialization, worktree sharing, verified sync/daemon operation, health, repair, and offline boundaries
 - [docs/agent-cli.md](./docs/agent-cli.md) — stable agent-facing `task`/`queue` CLI contract (JSON schemas, exit codes, revision preconditions)
 - [docs/deployment.md](./docs/deployment.md) — hardened deployment, health endpoints (`/livez`, `/readyz`, `/metrics`, `/diagnostics`), backup/restore and recovery runbooks
 - [docs/task-state-schema.md](./docs/task-state-schema.md) — canonical kind-`30900` task-state schema v2 and migration rules

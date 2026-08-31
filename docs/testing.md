@@ -30,6 +30,21 @@ go test -race -gcflags=all=-d=checkptr=0 ./...
 This disables checkptr only; race instrumentation remains enabled across the
 suite. `make race`, `make check`, and `make test-full` use this form.
 
+### Local daemon and real-filesystem fixtures
+
+The local workspace and daemon tests are deterministic and do not require a live relay. `internal/workspace` constructs real temporary Git repositories and linked worktrees to prove main-worktree marker sharing, nearer linked-worktree overrides, nested/symlink discovery, canonical lock identity, strict configuration, and index-path confinement. These cases use the platform `git` executable and skip only when it is unavailable.
+
+`internal/localdaemon` uses a controlled relay source and real temporary SQLite stores to exercise initial verified rebuild, the three stream subscriptions per relay, cursor-backed reconnect, bounded jitter/backoff, readiness degradation, redaction, stale-heartbeat liveness, and cancellation without worker/subscription leaks. `cmd/manifest` adds real-filesystem CLI fixtures for workspace/default precedence, explicit outside-workspace operation, shared sync/daemon lock contention, complete refresh ordering, and incomplete-refresh compatibility preservation.
+
+Focused commands:
+
+```sh
+go test ./internal/workspace ./internal/localindex ./internal/localdaemon ./internal/indexer ./cmd/manifest
+go test -race -gcflags=all=-d=checkptr=0 ./internal/workspace ./internal/localindex ./internal/localdaemon ./internal/indexer ./cmd/manifest
+```
+
+These fixtures prove local contracts and supervisor behavior, not external relay availability. A real relay reconnect ceremony belongs in the explicitly configured live harness.
+
 ## Requirement audit
 
 | Brief requirement | Evidence |
