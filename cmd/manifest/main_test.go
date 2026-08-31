@@ -15,6 +15,9 @@ func TestRootCommandUsesManifestForBothInvocations(t *testing.T) {
 		if cmd.Use != "manifest" {
 			t.Fatalf("rootCommandForInvocation(%q).Use = %q, want manifest", argv0, cmd.Use)
 		}
+		if child, _, err := cmd.Find([]string{"init"}); err != nil || child == nil || child.Name() != "init" {
+			t.Fatalf("rootCommandForInvocation(%q) missing init command: child=%v err=%v", argv0, child, err)
+		}
 	}
 }
 

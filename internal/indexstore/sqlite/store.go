@@ -50,6 +50,13 @@ type Store struct {
 	useFTS       bool
 }
 
+// Features reports concrete SQLite capabilities without widening the backend-
+// neutral indexstore.Store interface.
+type Features struct {
+	FTS5Available bool `json:"fts5_available"`
+	FTS5Enabled   bool `json:"fts5_enabled"`
+}
+
 var memoryDatabaseSequence atomic.Uint64
 
 // Open opens, configures, and forward-migrates a SQLite index database.
@@ -255,6 +262,15 @@ func (s *Store) Close() error {
 // SchemaVersion returns the highest applied embedded migration version.
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	return schemaVersion(ctx, s.db)
+}
+
+// Features returns the stored FTS5 decision and whether this handle selected
+// the FTS-backed query path.
+func (s *Store) Features() Features {
+	if s == nil {
+		return Features{}
+	}
+	return Features{FTS5Available: s.ftsAvailable, FTS5Enabled: s.useFTS}
 }
 
 // View runs fn in a consistent read transaction.
