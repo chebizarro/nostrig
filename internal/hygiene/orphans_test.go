@@ -23,12 +23,14 @@ type fakeGitScanner struct {
 	reason   ScanReason
 	err      error
 	seen     []string
+	scans    int
 }
 
 func (f *fakeGitScanner) Scan(_ context.Context, request GitScanRequest) (GitScanResult, error) {
 	if f.err != nil {
 		return GitScanResult{}, f.err
 	}
+	f.scans++
 	f.seen = append([]string(nil), request.Identifiers...)
 	result := GitScanResult{Root: request.Root, Complete: f.complete, Shallow: f.shallow,
 		Reason: f.reason, ScannedCommits: len(f.commits), Matches: map[string][]string{}}

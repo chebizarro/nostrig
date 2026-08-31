@@ -27,6 +27,9 @@ type fakeStore struct {
 	coverage     []indexstore.Coverage
 	gaps         []indexstore.CoverageGap
 	activityErr  error
+	// views counts read transactions so callers that must share exactly one
+	// snapshot can prove it.
+	views int
 }
 
 func (s *fakeStore) SchemaVersion(context.Context) (int, error) { return 7, nil }
@@ -35,6 +38,7 @@ func (s *fakeStore) Write(context.Context, func(indexstore.WriteTx) error) error
 	return errors.New("hygiene must never write")
 }
 func (s *fakeStore) View(ctx context.Context, fn func(indexstore.ReadTx) error) error {
+	s.views++
 	return fn(&fakeReadTx{store: s})
 }
 

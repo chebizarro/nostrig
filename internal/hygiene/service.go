@@ -110,9 +110,16 @@ type (
 		Load(context.Context, string) (dependency.GraphSnapshot, error)
 	}
 	// DependencyValidator owns all graph shape and cycle semantics. Doctor
-	// composes it and never reimplements cycle detection.
+	// composes it and never reimplements cycle detection. The snapshot-scoped
+	// entry point is deliberate: findings must describe the same graph the
+	// drift check already proved, not a second load of it.
 	DependencyValidator interface {
-		CheckHygiene(context.Context, dependency.HygieneRequest) (dependency.HygieneReport, error)
+		CheckHygieneSnapshot(context.Context, dependency.GraphSnapshot) (dependency.HygieneReport, error)
+	}
+	// ReadinessEngine owns readiness semantics. Stats derives its ready count
+	// from an already-loaded graph and never infers readiness from a status.
+	ReadinessEngine interface {
+		EvaluateSnapshot(context.Context, dependency.GraphSnapshot, dependency.ReadinessRequest) (dependency.ReadinessResult, error)
 	}
 	// RepositoryPolicyProbe resolves the current coordination policy.
 	RepositoryPolicyProbe interface {
@@ -136,6 +143,7 @@ type Service struct {
 	IntegrityChecker         IntegrityChecker
 	GraphSource              GraphSource
 	DependencyValidator      DependencyValidator
+	ReadinessEngine          ReadinessEngine
 	RepositoryPolicyProbe    RepositoryPolicyProbe
 	RelayProbe               RelayConnectivityProbe
 	Limits                   Limits

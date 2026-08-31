@@ -179,3 +179,27 @@ Patch bodies, transcripts, logs, and other large payloads are never embedded.
 They require a lowercase SHA-256 and an HTTP(S) Blossom URL whose final path
 component is that hash. Lightweight evidence may instead use a `reference`
 such as a Nostr event ID, commit ID, or external record identifier.
+
+## Hygiene consumption (read-only)
+
+Native Hygiene reports read this schema and create no canonical task state. They
+consume it as follows:
+
+- **Activity** is `max(UpdatedAt, latest allowed-and-applied kind-1900
+  operation)`, falling back to `CreatedAt` only when both are absent, and
+  reported as `unknown` when none exists. `UpdatedAt` and `CreatedAt` come from
+  the checkpoint; the operation timestamp comes from the signed outer event, so
+  neither alone covers imported, checkpoint-only, and post-update histories.
+  Unix zero is a valid timestamp, is normally stale, and is never conflated with
+  an absent one; the reported `activity_source` always states which fact was
+  used.
+- **Exclusions** use the existing lifecycle mechanisms unchanged: `DeletedAt`,
+  `ArchivedAt`, and the `purged` status remove a task from every hygiene report,
+  and the `completed`/`canceled` status categories remove it from staleness and
+  orphan candidacy. Hygiene adds no tombstone, soft-delete, restore, or purge
+  mechanism of its own.
+- **Descriptions** are linted against issue-type templates; `Description`,
+  `IssueType`, `Status`, `StatusCategory`, `Priority`, `Assignee`, and `Aliases`
+  are read but never written.
+
+See `docs/designs/hygiene-contract.md` for the frozen rules.

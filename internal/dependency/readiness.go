@@ -151,6 +151,15 @@ func (e *Engine) Evaluate(ctx context.Context, request ReadinessRequest) (Readin
 	return e.evaluateSnapshot(ctx, snapshot, request)
 }
 
+// EvaluateSnapshot classifies an already-loaded immutable graph snapshot with
+// exactly the semantics of Evaluate, but without loading a second generation.
+// Read-only consumers that already hold a proven snapshot use it so grouped
+// facts and readiness describe the same repository state; Evaluate remains the
+// entry point for callers that do not yet have a snapshot.
+func (e *Engine) EvaluateSnapshot(ctx context.Context, snapshot GraphSnapshot, request ReadinessRequest) (ReadinessResult, error) {
+	return e.evaluateSnapshot(ctx, snapshot, request)
+}
+
 // evaluateSnapshot preserves the public Engine semantics while allowing
 // read-only graph consumers to classify a subset of an already-loaded immutable
 // snapshot without loading a second generation.

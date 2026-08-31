@@ -1,8 +1,12 @@
 package dependency
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -61,5 +65,71 @@ func TestCheckHygieneReportsShapeGateTargetAndIncomplete(t *testing.T) {
 	}
 	if report.Clean {
 		t.Fatal("incomplete graph reported clean")
+	}
+}
+
+func TestCheckHygieneSnapshotMatchesCheckHygieneWithoutReloading(t *testing.T) {
+	policy := refreshPolicy(t, CompatibilityPolicyV1(testRepository))
+	snapshot := readinessSnapshot(policy,
+		readinessTask("task-a", protocol.StatusUnstarted),
+		readinessTask("task-b", protocol.StatusUnstarted))
+	// A cycle and a missing target so the report is non-trivial.
+	snapshot.Edges = []GraphEdge{
+		{SourceTaskID: "task-a", Relation: RelationBlockedBy,
+			Dependency: protocol.TaskDependency{EdgeID: "edge-1", Source: "task-a", Target: "task-b", Type: string(RelationBlockedBy)}},
+		{SourceTaskID: "task-b", Relation: RelationBlockedBy,
+			Dependency: protocol.TaskDependency{EdgeID: "edge-2", Source: "task-b", Target: "task-a", Type: string(RelationBlockedBy)}},
+		{SourceTaskID: "task-a", Relation: RelationBlockedBy,
+			Dependency: protocol.TaskDependency{EdgeID: "edge-3", Source: "task-a", Target: "task-missing", Type: string(RelationBlockedBy)}},
+	}
+	source := &countingSnapshotSource{snapshot: snapshot}
+	validator := &Validator{Source: source, Policies: staticPolicyProvider{policy: policy}}
+
+	loaded, err := validator.CheckHygiene(context.Background(), HygieneRequest{Repository: testRepository})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.loads != 1 {
+		t.Fatalf("CheckHygiene loaded the graph %d times, want 1", source.loads)
+	}
+	direct, err := validator.CheckHygieneSnapshot(context.Background(), snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.loads != 1 {
+		t.Fatalf("CheckHygieneSnapshot reloaded the graph: loads=%d", source.loads)
+	}
+	if len(loaded.Findings) == 0 {
+		t.Fatal("fixture produced no findings")
+	}
+	left, err := json.Marshal(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := json.Marshal(direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(left, right) {
+		t.Fatalf("CheckHygieneSnapshot differs from CheckHygiene:\n%s\n%s", left, right)
+	}
+}
+
+func TestCheckHygieneSnapshotRequiresAPolicyAndRepository(t *testing.T) {
+	policy := refreshPolicy(t, CompatibilityPolicyV1(testRepository))
+	snapshot := readinessSnapshot(policy, readinessTask("task-a", protocol.StatusUnstarted))
+	if _, err := (&Validator{}).CheckHygieneSnapshot(context.Background(), snapshot); !errors.Is(err, ErrPolicyUnresolved) {
+		t.Fatalf("missing policy error = %v", err)
+	}
+	validator := &Validator{Policies: staticPolicyProvider{policy: policy}}
+	empty := snapshot
+	empty.Repository = ""
+	if _, err := validator.CheckHygieneSnapshot(context.Background(), empty); err == nil {
+		t.Fatal("an empty repository was accepted")
+	}
+	other := snapshot
+	other.Repository = "30617:" + strings.Repeat("b", 64) + ":other"
+	if _, err := validator.CheckHygieneSnapshot(context.Background(), other); err == nil {
+		t.Fatal("a policy for a different repository was accepted")
 	}
 }

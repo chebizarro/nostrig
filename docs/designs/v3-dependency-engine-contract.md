@@ -114,3 +114,21 @@ index facts observed in another.
 Hygiene adds no engine behaviour, no new relation, and no policy semantics. A
 missing dependency policy is a Doctor warning; a configured but unresolvable one
 is a Doctor failure. Neither changes how the engine itself resolves policy.
+
+## Additive snapshot-scoped entry points (Phase 1 hygiene)
+
+`Engine.EvaluateSnapshot` and `Validator.CheckHygieneSnapshot` classify a graph
+the caller already holds, with exactly the semantics of `Engine.Evaluate` and
+`Validator.CheckHygiene` respectively. `Evaluate` and `CheckHygiene` are
+unchanged: each loads through `SnapshotSource` and then delegates to the
+snapshot-scoped form, so there is one implementation of every rule.
+
+They exist because a read-only consumer that composes graph results with other
+proven facts must not load the graph twice. Two loads can straddle a concurrent
+generation change, which would let findings from one graph be reported against
+another graph's evidence token. Tests assert the loading and snapshot-scoped
+forms are byte-equivalent for the same snapshot and that the snapshot-scoped
+form performs no load at all.
+
+Neither entry point adds a relation, a policy semantic, or any readiness or
+hygiene rule.

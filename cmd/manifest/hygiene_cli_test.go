@@ -235,11 +235,41 @@ func TestLintCLIEmitsVersionedEnvelopeTextAndHygieneExit(t *testing.T) {
 	}
 }
 
-func TestLintCLIRejectsEvaluationInstantAndRequiresIndex(t *testing.T) {
+func TestLintCLIAcceptsTheSharedEvaluationInstantAndRequiresIndex(t *testing.T) {
 	path := seedCLIHygieneIndex(t, true)
-	if _, err := runHistoryCLI(t, "lint", "--index-db", path, "--repo-addr", cliHistoryRepository,
-		"--at", cliHygieneEvaluatedAt); commandErrorExitCode(err) != exitUsage {
+	// Every hygiene command accepts one `--at` so an aggregate run can stamp
+	// all of its components identically. Lint records it as provenance only.
+	output, err := runHistoryCLI(t, "lint", "--json", "--index-db", path, "--repo-addr", cliHistoryRepository,
+		"--at", cliHygieneEvaluatedAt)
+	if commandErrorExitCode(err) != exitHygiene {
 		t.Fatalf("lint --at exit = %d err=%v", commandErrorExitCode(err), err)
+	}
+	var stamped lintEnvelope
+	if err := json.Unmarshal([]byte(output), &stamped); err != nil {
+		t.Fatal(err)
+	}
+	evaluatedAt, err := time.Parse(time.RFC3339, cliHygieneEvaluatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stamped.EvaluatedAt.Equal(evaluatedAt) {
+		t.Fatalf("lint evaluated_at = %s, want %s", stamped.EvaluatedAt, evaluatedAt)
+	}
+	// The recorded instant must not change any rule outcome.
+	plain, err := runHistoryCLI(t, "lint", "--json", "--index-db", path, "--repo-addr", cliHistoryRepository)
+	if commandErrorExitCode(err) != exitHygiene {
+		t.Fatalf("lint exit = %d err=%v", commandErrorExitCode(err), err)
+	}
+	var unstamped lintEnvelope
+	if err := json.Unmarshal([]byte(plain), &unstamped); err != nil {
+		t.Fatal(err)
+	}
+	if len(unstamped.Findings) != len(stamped.Findings) || unstamped.Status != stamped.Status {
+		t.Fatalf("--at changed lint results: %#v vs %#v", unstamped.Status, stamped.Status)
+	}
+	if _, err := runHistoryCLI(t, "lint", "--index-db", path, "--repo-addr", cliHistoryRepository,
+		"--at", "not-a-time"); commandErrorExitCode(err) != exitUsage {
+		t.Fatalf("invalid --at exit = %d", commandErrorExitCode(err))
 	}
 	if _, err := runHistoryCLI(t, "lint", "--repo-addr", cliHistoryRepository, "--index-db", ""); commandErrorExitCode(err) != exitIncomplete {
 		t.Fatalf("missing index exit = %d err=%v", commandErrorExitCode(err), err)

@@ -107,6 +107,44 @@ type DoctorReport struct {
 // matter rather than a disqualifier: unproven coverage is reported as a
 // failing diagnostic. Only unobservable external state or snapshot drift makes
 // the report itself incomplete.
+// doctorSession is one storage observation shared between Doctor and
+// Preflight. It exists so Preflight never inspects the schema twice, opens a
+// second transaction, or reloads the graph.
+type doctorSession struct {
+	repository   string
+	observedAt   time.Time
+	schemaState  SchemaState
+	schemaUsable bool
+	diagnostics  []DoctorDiagnostic
+	snapshot     *repositorySnapshot
+}
+
+// beginDoctor performs the schema, integrity, and repository-snapshot
+// observations exactly once.
+func (s Service) beginDoctor(ctx context.Context, repository string, observedAt time.Time) (doctorSession, error) {
+	session := doctorSession{repository: repository, observedAt: observedAt, diagnostics: []DoctorDiagnostic{}}
+	add := func(diagnostic DoctorDiagnostic) { session.diagnostics = append(session.diagnostics, diagnostic) }
+	session.schemaUsable, session.schemaState = s.inspectSchemaInto(ctx, observedAt, add)
+	s.checkIntegrity(ctx, session.schemaUsable, observedAt, add)
+
+	// A nil store means the reader could not be opened at all; the integrity
+	// section has already reported why, and inventing snapshot diagnostics from
+	// an unopened database would be worse than reporting nothing here.
+	if session.schemaUsable && s.Store != nil {
+		snapshot, err := s.loadRepositorySnapshot(ctx, repository)
+		switch {
+		case errors.Is(err, indexstore.ErrRevisionUnavailable):
+			add(DoctorDiagnostic{Code: CodeActiveGenerationMissing, Status: DiagnosticFail, Severity: SeverityCritical,
+				Subject: repository, Detail: err.Error(), Remediation: RemediationRebuildIndex})
+		case err != nil:
+			return doctorSession{}, err
+		default:
+			session.snapshot = &snapshot
+		}
+	}
+	return session, nil
+}
+
 func (s Service) Doctor(ctx context.Context, request DoctorRequest) (DoctorReport, error) {
 	repository := strings.TrimSpace(request.Repository)
 	if repository == "" {
@@ -115,31 +153,27 @@ func (s Service) Doctor(ctx context.Context, request DoctorRequest) (DoctorRepor
 	if request.ObservedAt.IsZero() {
 		return DoctorReport{}, fmt.Errorf("doctor observation time is required")
 	}
-	observedAt := request.ObservedAt.UTC()
-	report := DoctorReport{Repository: repository, ObservedAt: observedAt, Diagnostics: []DoctorDiagnostic{}}
+	session, err := s.beginDoctor(ctx, repository, request.ObservedAt.UTC())
+	if err != nil {
+		return DoctorReport{}, err
+	}
+	return s.finishDoctor(ctx, request, session), nil
+}
+
+// finishDoctor runs the graph and external probes over one already-captured
+// session and folds everything into the final status.
+func (s Service) finishDoctor(ctx context.Context, request DoctorRequest, session doctorSession) DoctorReport {
+	repository, observedAt := session.repository, session.observedAt
+	report := DoctorReport{Repository: repository, ObservedAt: observedAt,
+		SchemaState: session.schemaState, Diagnostics: append([]DoctorDiagnostic{}, session.diagnostics...)}
 	add := func(diagnostic DoctorDiagnostic) { report.Diagnostics = append(report.Diagnostics, diagnostic) }
 	unobservable := false
 
-	schemaUsable := s.inspectSchema(ctx, observedAt, add, &report)
-	s.checkIntegrity(ctx, schemaUsable, observedAt, add)
-
-	// A nil store means the reader could not be opened at all; the integrity
-	// section has already reported why, and inventing snapshot diagnostics from
-	// an unopened database would be worse than reporting nothing here.
-	if schemaUsable && s.Store != nil {
-		snapshot, err := s.loadRepositorySnapshot(ctx, repository)
-		switch {
-		case errors.Is(err, indexstore.ErrRevisionUnavailable):
-			add(DoctorDiagnostic{Code: CodeActiveGenerationMissing, Status: DiagnosticFail, Severity: SeverityCritical,
-				Subject: repository, Detail: err.Error(), Remediation: RemediationRebuildIndex})
-		case err != nil:
-			return DoctorReport{}, err
-		default:
-			report.Evidence = snapshot.Evidence
-			s.checkProjectionEvidence(snapshot, add)
-			if drift := s.checkDependencies(ctx, snapshot, add); drift {
-				report.SnapshotDrift = true
-			}
+	if session.snapshot != nil {
+		report.Evidence = session.snapshot.Evidence
+		s.checkProjectionEvidence(*session.snapshot, add)
+		if drift := s.checkDependencies(ctx, *session.snapshot, add); drift {
+			report.SnapshotDrift = true
 		}
 	}
 
@@ -178,25 +212,24 @@ func (s Service) Doctor(ctx context.Context, request DoctorRequest) (DoctorRepor
 	default:
 		report.Status = ReportPass
 	}
-	return report, nil
+	return report
 }
 
-// inspectSchema reports migration state and returns whether current-schema
-// checks may run at all.
-func (s Service) inspectSchema(ctx context.Context, observedAt time.Time,
-	add func(DoctorDiagnostic), report *DoctorReport) bool {
+// inspectSchemaInto reports migration state and returns whether current-schema
+// checks may run at all, plus the observed state.
+func (s Service) inspectSchemaInto(ctx context.Context, observedAt time.Time,
+	add func(DoctorDiagnostic)) (bool, SchemaState) {
 	if s.SchemaInspector == nil {
 		add(DoctorDiagnostic{Code: CodeSchemaProbeSkipped, Status: DiagnosticSkip, Severity: SeverityInfo,
 			Detail: "no schema inspector was configured"})
-		return true
+		return true, ""
 	}
 	inspection, err := s.SchemaInspector.InspectSchema(ctx)
 	if err != nil {
 		add(DoctorDiagnostic{Code: CodeSchemaCorrupt, Status: DiagnosticErr, Severity: SeverityCritical,
 			Detail: err.Error(), Remediation: RemediationRestoreFromEvents, ObservedAt: &observedAt})
-		return false
+		return false, SchemaStateCorrupt
 	}
-	report.SchemaState = inspection.State
 	detail := inspection.Detail
 	if detail == "" {
 		detail = fmt.Sprintf("version %d of %d", inspection.FoundVersion, inspection.SupportedVersion)
@@ -204,7 +237,7 @@ func (s Service) inspectSchema(ctx context.Context, observedAt time.Time,
 	switch inspection.State {
 	case SchemaStateCurrent:
 		add(DoctorDiagnostic{Code: CodeSchemaCurrent, Status: DiagnosticPass, Severity: SeverityInfo, Detail: detail})
-		return true
+		return true, inspection.State
 	case SchemaStateMigrationRequired:
 		add(DoctorDiagnostic{Code: CodeSchemaMigrationRequired, Status: DiagnosticFail, Severity: SeverityError,
 			Detail: detail, Remediation: RemediationMigrateIndex})
@@ -218,7 +251,7 @@ func (s Service) inspectSchema(ctx context.Context, observedAt time.Time,
 		add(DoctorDiagnostic{Code: CodeSchemaCorrupt, Status: DiagnosticFail, Severity: SeverityCritical,
 			Detail: detail, Remediation: RemediationRestoreFromEvents})
 	}
-	return false
+	return false, inspection.State
 }
 
 func (s Service) checkIntegrity(ctx context.Context, schemaUsable bool, observedAt time.Time, add func(DoctorDiagnostic)) {
@@ -302,7 +335,9 @@ func (s Service) checkDependencies(ctx context.Context, snapshot repositorySnaps
 	add(DoctorDiagnostic{Code: CodeDependencyPolicyResolved, Status: DiagnosticPass, Severity: SeverityInfo,
 		Subject: graph.PolicyRevision, SnapshotToken: graph.SnapshotToken})
 
-	result, err := s.DependencyValidator.CheckHygiene(ctx, dependency.HygieneRequest{Repository: snapshot.Repository})
+	// The already-proven graph is passed through, so the findings and the
+	// snapshot token they are reported against cannot diverge.
+	result, err := s.DependencyValidator.CheckHygieneSnapshot(ctx, graph)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false

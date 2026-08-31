@@ -109,3 +109,17 @@ UI, org model, integrations, analytics remain out of scope for a CLI/relay tool.
 
 ## Preventive Measures
 - Track parity items as beads issues; keep `docs/task-state-schema.md` in lockstep with serve.go's RPC registry, since schema-vs-exposure drift is the main source of overstated capability claims.
+
+## Implementation status note (2026-08-31)
+
+The Hygiene gap identified above is closed by `nostrig-4r5`. Manifest now ships
+native read-only `stale`, `lint`, `orphans`, `doctor`, `stats`, and `preflight`
+commands with frozen `nostrig.*.v1` envelopes, stable severity/reason/
+remediation vocabularies, and stable exit codes (0 pass/warn, 7 incomplete
+evidence, 8 authoritative hygiene failure, 1 internal error). See
+`docs/designs/hygiene-contract.md`.
+
+Two related items remain open by design: the `bd` CLI compatibility shim
+(`nostrig-4ye`), because Manifest-native output is deliberately not
+byte-compatible with `bd`; and relay-history GC/semantic compaction, which is
+N/A to a read-only report surface and stays an indexer/storage concern.

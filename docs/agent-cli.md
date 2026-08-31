@@ -408,19 +408,59 @@ matter: `coverage_incomplete` is a failing diagnostic and exits 8. Only snapshot
 drift between the graph and index snapshots, or an external observation that
 could not be completed at all, makes Doctor `incomplete` and exits 7.
 
+## Repository hygiene: stats and preflight
+
+`manifest stats` summarizes the repository and derives the ready count from the
+dependency engine, never from a status string. It adds `--dependency-policy`
+(defaulting to `MANIFEST_DEPENDENCY_POLICY`) to the shared hygiene flags. All
+non-deleted, non-archived, non-purged tasks are counted, including closed work.
+Groupings are sorted `{key,count}` arrays, never JSON objects: `by_status`,
+`by_status_category`, `by_priority`, `by_issue_type`, and `by_assignee`, with
+`<unset>`, `none`, and `unassigned` sentinels for absent values. Recent activity
+uses six mutually exclusive buckets, always all emitted: `future`, `within_24h`,
+`within_7d`, `within_30d`, `older`, `unknown`; a timestamp exactly on a lower
+boundary belongs to the newer bucket. Without a configured policy — or when the
+graph, its completeness, or the readiness proof coordinates cannot be verified —
+the ready count is absent and the report is `incomplete` rather than inferred.
+JSON uses `nostrig.stats.v1`; text columns are `grouping key count` followed by a
+`summary` row.
+
+`manifest preflight` runs doctor, lint, orphans, and stale over one shared
+observation: one repository transaction, one graph snapshot, one Git scan, and
+one set of policy, relay, and integrity probes. It accepts the union of the
+component flags: `--days`, `--git-repo`, `--max-commits`, `--dependency-policy`,
+`--relay`, `--policy-relay`, and `--probe-timeout`, plus the shared hygiene
+flags. Component order is fixed as `doctor`, `lint`, `orphans`, `stale`, and
+every component is stamped with the single `--at` instant. Status precedence is
+`error > incomplete > fail > warn > pass`; incomplete dominates fail because an
+unproven aggregate cannot authoritatively fail. When no snapshot could be
+captured, the content components report `not_executed` rather than passing. JSON
+uses `nostrig.preflight.v1`; text columns are `component status findings detail`
+followed by a `summary` row. Preflight never mutates anything and offers no
+automatic fix.
+
+## Evaluation instant
+
+All six hygiene commands accept `--at` as RFC3339 or Unix seconds, defaulting to
+now and always normalized to UTC. `stale`, `stats`, and `preflight` use it as
+the sole time source for their rules; `orphans` and `doctor` use it as the
+external observation instant; `lint` records it as `evaluated_at` provenance
+only, because description rules are time-independent. Accepting it uniformly
+lets an aggregate run thread one instant through every component.
+
 ## Exit codes
 
 | Code | Meaning |
 |---:|---|
 | 0 | Success |
-| 1 | General local/transport failure |
+| 1 | General local/transport failure, or an internal hygiene execution error |
 | 2 | Usage, invalid selector/filter combination, or invalid opaque cursor |
 | 3 | Revision, queue lease, or claim conflict |
 | 4 | Task/resource or requested revision not found |
 | 5 | Bounded operation timed out |
 | 6 | Remote service rejected the command |
 | 7 | Query/history/relay evidence is incomplete, authorization is unresolved, search is unavailable, a duplicate or hygiene scan bound is exceeded, or the index schema must be upgraded |
-| 8 | An authoritative hygiene check failed (`stale`, `lint`, `orphans`, `doctor`) |
+| 8 | An authoritative hygiene check failed (`stale`, `lint`, `orphans`, `doctor`, `stats`, `preflight`) |
 | 130 | Watch or command interrupted by SIGINT/cancellation |
 
 ## Signing and process-list safety

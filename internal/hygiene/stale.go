@@ -80,26 +80,40 @@ type StaleReport struct {
 	Diagnostics    []Diagnostic   `json:"diagnostics"`
 }
 
-// Stale evaluates repository staleness against one explicit evaluation-time
-// cutoff. It reads exactly one index transaction and never mutates state.
-func (s Service) Stale(ctx context.Context, request StaleRequest) (StaleReport, error) {
-	days := request.Days
+// normalizeStaleRequest validates the request and resolves the single cutoff
+// every finding in one report is measured against.
+func normalizeStaleRequest(request StaleRequest) (days int, evaluatedAt time.Time, cutoff int64, err error) {
+	days = request.Days
 	if days == 0 {
 		days = DefaultStaleDays
 	}
 	if days < 1 || days > MaxStaleDays {
-		return StaleReport{}, fmt.Errorf("stale days must be between 1 and %d", MaxStaleDays)
+		return 0, time.Time{}, 0, fmt.Errorf("stale days must be between 1 and %d", MaxStaleDays)
 	}
 	if request.EvaluatedAt.IsZero() {
-		return StaleReport{}, fmt.Errorf("stale evaluation time is required")
+		return 0, time.Time{}, 0, fmt.Errorf("stale evaluation time is required")
 	}
-	evaluatedAt := request.EvaluatedAt.UTC()
-	cutoff := evaluatedAt.Add(-time.Duration(days) * staleDay).Unix()
+	evaluatedAt = request.EvaluatedAt.UTC()
+	return days, evaluatedAt, evaluatedAt.Add(-time.Duration(days) * staleDay).Unix(), nil
+}
 
+// Stale evaluates repository staleness against one explicit evaluation-time
+// cutoff. It reads exactly one index transaction and never mutates state.
+func (s Service) Stale(ctx context.Context, request StaleRequest) (StaleReport, error) {
+	days, evaluatedAt, cutoff, err := normalizeStaleRequest(request)
+	if err != nil {
+		return StaleReport{}, err
+	}
 	snapshot, err := s.loadRepositorySnapshot(ctx, request.Repository)
 	if err != nil {
 		return StaleReport{}, err
 	}
+	return evaluateStale(snapshot, days, evaluatedAt, cutoff), nil
+}
+
+// evaluateStale applies every staleness rule to an already-captured snapshot.
+// Preflight reuses it so one repository transaction serves every component.
+func evaluateStale(snapshot repositorySnapshot, days int, evaluatedAt time.Time, cutoff int64) StaleReport {
 	report := StaleReport{
 		Repository: snapshot.Repository, EvaluatedAt: evaluatedAt, Days: days, CutoffAt: cutoff,
 		Evidence: snapshot.Evidence, Findings: []StaleFinding{}, Diagnostics: []Diagnostic{},
@@ -149,7 +163,7 @@ func (s Service) Stale(ctx context.Context, request StaleRequest) (StaleReport, 
 		// finding-derived failure because the finding set itself is unproven.
 		report.Status = ReportIncomplete
 	}
-	return report, nil
+	return report
 }
 
 func staleFinding(task snapshotTask, reason StaleReason, remediation RemediationCode, idleSeconds *int64) StaleFinding {

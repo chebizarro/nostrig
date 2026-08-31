@@ -43,7 +43,7 @@ type fakeDependencyValidator struct {
 	err    error
 }
 
-func (f fakeDependencyValidator) CheckHygiene(context.Context, dependency.HygieneRequest) (dependency.HygieneReport, error) {
+func (f fakeDependencyValidator) CheckHygieneSnapshot(context.Context, dependency.GraphSnapshot) (dependency.HygieneReport, error) {
 	return f.report, f.err
 }
 

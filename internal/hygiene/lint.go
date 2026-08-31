@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -47,8 +48,12 @@ var lintRules = map[string][]string{
 
 // LintRequest selects one deterministic description lint pass.
 type LintRequest struct {
-	Repository      string `json:"repository"`
-	AllowIncomplete bool   `json:"allow_incomplete,omitempty"`
+	Repository string `json:"repository"`
+	// EvaluatedAt is recorded for provenance only. Description rules are
+	// time-independent, but every hygiene command accepts one evaluation
+	// instant so an aggregate run can stamp all of its components identically.
+	EvaluatedAt     time.Time `json:"evaluated_at"`
+	AllowIncomplete bool      `json:"allow_incomplete,omitempty"`
 }
 
 // LintFinding is one description-template violation.
@@ -66,6 +71,7 @@ type LintFinding struct {
 type LintReport struct {
 	Status         ReportStatus   `json:"status"`
 	Repository     string         `json:"repository"`
+	EvaluatedAt    *time.Time     `json:"evaluated_at,omitempty"`
 	RuleSetVersion string         `json:"rule_set_version"`
 	EvaluatedTasks int            `json:"evaluated_tasks"`
 	Evidence       ReportEvidence `json:"evidence"`
@@ -81,6 +87,16 @@ func (s Service) Lint(ctx context.Context, request LintRequest) (LintReport, err
 	if err != nil {
 		return LintReport{}, err
 	}
+	report := evaluateLint(snapshot)
+	if !request.EvaluatedAt.IsZero() {
+		evaluatedAt := request.EvaluatedAt.UTC()
+		report.EvaluatedAt = &evaluatedAt
+	}
+	return report, nil
+}
+
+// evaluateLint applies the frozen rule set to an already-captured snapshot.
+func evaluateLint(snapshot repositorySnapshot) LintReport {
 	report := LintReport{
 		Repository: snapshot.Repository, RuleSetVersion: LintRuleSetVersion, Evidence: snapshot.Evidence,
 		Findings: []LintFinding{}, Diagnostics: []Diagnostic{},
@@ -153,7 +169,7 @@ func (s Service) Lint(ctx context.Context, request LintRequest) (LintReport, err
 	if !snapshot.Evidence.Authoritative {
 		report.Status = ReportIncomplete
 	}
-	return report, nil
+	return report
 }
 
 // scanMarkdownSections returns every level-2 ATX heading in the description

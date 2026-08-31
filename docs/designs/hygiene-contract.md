@@ -1,12 +1,16 @@
 # Native Manifest hygiene contract
 
-Status: frozen Phase 1 hygiene groundwork (`nostrig-4r5`, work items 1-2 of 3).
-This document freezes the shared hygiene vocabulary, the repository activity and
-staleness semantics, the description lint rule set, Git orphan detection, and
-the Doctor diagnostic surface. Work item 3 adds `stats` and `preflight`
-**additively**: it may add vocabulary members, evidence fields, and report
-types, but it may not change any meaning frozen below without a new contract
-version.
+Status: **frozen**. Phase 1 native Manifest Hygiene (`nostrig-4r5`), complete.
+This document freezes the shared hygiene vocabulary, repository activity and
+staleness semantics, the description lint rule set, Git orphan detection, the
+Doctor diagnostic surface, repository statistics, and preflight aggregation
+across all six commands: `stale`, `lint`, `orphans`, `doctor`, `stats`, and
+`preflight`.
+
+Everything below is an **additive contract**. Later work may add vocabulary
+members, evidence fields, diagnostics, and report types without a version bump.
+Removing a field, renaming a code, or changing any meaning frozen here requires
+a new contract version and a new `.v2` envelope.
 
 ## Scope and non-goals
 
@@ -18,11 +22,29 @@ storage. Hygiene reports:
 - perform no mutation, repair, or interactive closing;
 - add no SQLite migration, table, index, or column.
 
-Semantic relay-history compaction, relay-history GC, automatic repair,
-interactive orphan closing, and the `bd` CLI shim (`nostrig-4ye`) remain
-explicitly deferred. V2 events, V2 projections, legacy relay reads, and every
-existing CLI command are unchanged; all hygiene schemas and commands are
-additive.
+**No hygiene command mutates anything.** None fixes, closes, purges, archives,
+defers, reopens, or edits a task; none publishes an event; none writes to the
+index. Every command opens SQLite read-only, and `orphans` runs Git read-only.
+Automatic repair and interactive orphan closing are explicitly out of scope.
+
+Explicitly out of scope, with reasons:
+
+- **Relay-history GC and semantic compaction are locally N/A.** Hygiene derives
+  everything from the active projection generation and the durable event corpus
+  that already exists. It creates no history, so it has nothing to garbage
+  collect or compact, and it must never delete durable evidence. These remain
+  indexer/storage concerns.
+- **Tombstones, soft delete, restore, and purge markers already exist** in the
+  materializer and task-state schema. Hygiene consumes `DeletedAt`,
+  `ArchivedAt`, and the `purged` status as read-only exclusion signals and adds
+  no lifecycle mechanism of its own.
+- **`bd` byte-compatibility is a non-goal.** Manifest-native hygiene output is
+  its own versioned contract and is deliberately *not* byte-compatible with
+  `bd stale`, `bd lint`, `bd doctor`, `bd stats`, or `bd preflight`. The
+  compatibility shim remains tracked separately by `nostrig-4ye`.
+
+V2 events, V2 projections, legacy relay reads, and every pre-existing CLI
+command are unchanged; all hygiene schemas and commands are additive.
 
 ## Snapshot and evidence
 
@@ -169,6 +191,10 @@ failing `coverage_incomplete` diagnostic and exits 8. Only snapshot drift or an
 external observation that could not be completed at all makes Doctor itself
 `incomplete`.
 
+`error` outranks even `incomplete`. An internal execution failure did not
+produce evidence to qualify, so it cannot be described as merely unproven; it
+exits 1, not 8.
+
 ## Git orphan scanning
 
 `manifest orphans` cross-references reachable Git history against still-open
@@ -288,10 +314,87 @@ The Doctor path opens the index twice on purpose:
 - The ordinary read-only store is opened only for current schemas and supplies
   all logical projection and digest verification.
 
+## Stats
+
+`manifest stats` summarizes the repository and derives the ready count from the
+dependency engine. Readiness is **never** inferred from a status string.
+
+Population: all non-deleted, non-archived, non-purged tasks, including closed
+work.
+
+Grouping keys, each emitted as a sorted `[]{key,count}` array and never as a
+JSON object:
+
+| Grouping | Key | Absent value |
+|---|---|---|
+| `by_status` | normalized status | `<unset>` |
+| `by_status_category` | canonical enum | `<unset>` |
+| `by_priority` | decimal value, sorted numerically | `none`, sorted last |
+| `by_issue_type` | normalized issue type | `<unset>` |
+| `by_assignee` | exact assignee | `unassigned` |
+
+Recent activity uses six mutually exclusive buckets, always all emitted in this
+order even when empty: `future`, `within_24h`, `within_7d`, `within_30d`,
+`older`, `unknown`. An activity timestamp exactly on a lower boundary belongs to
+the newer bucket, and the evaluation instant itself is inclusive.
+
+Readiness is derived only when every one of these holds; otherwise the counts
+are absent and the report is `incomplete`:
+
+- a dependency policy is configured;
+- the graph snapshot passes the same drift comparison Doctor uses;
+- the graph's own `completeness` is complete — task identity can match while the
+  graph's coverage is unproven;
+- the readiness result's snapshot token and policy revision echo the evaluated
+  graph;
+- the readiness result's completeness is complete;
+- the classification covers exactly the counted population.
+
+Only the counted tasks are submitted for classification, and an empty counted
+population is reported as zero ready and zero excluded rather than being sent to
+the readiness API, whose empty selector means "every visible task". The report
+also carries `graph_snapshot_token` and `policy_revision` as proof coordinates.
+
+## Preflight
+
+`manifest preflight` aggregates the other checks over **one** shared
+observation: one repository transaction, one graph snapshot, one Git scan, and
+one set of policy, relay, and integrity probes. It calls the internal evaluators
+directly, never the CLI commands and never public methods that would reopen the
+store. It captures exactly one `evaluated_at` and stamps every component with it.
+
+Component order is frozen: `doctor`, `lint`, `orphans`, `stale`.
+
+Status precedence is frozen as `error > incomplete > fail > warn > pass`:
+
+- `pass`: authoritative with no failing component;
+- `warn`: authoritative with warnings only;
+- `fail`: authoritative with stale or orphan findings, lint errors, or Doctor
+  failures;
+- `incomplete`: any required index, Git, graph, policy, or relay proof is
+  unproven — this dominates `fail`, because an unproven aggregate cannot
+  authoritatively fail any more than it can authoritatively pass;
+- `error`: unexpected internal execution failure.
+
+When no repository snapshot could be captured, the content components are
+reported as `not_executed` with status `incomplete` and publish no report.
+Reporting them as passing would be a lie.
+
+## Evaluation instant
+
+Every command accepts one `--at` (RFC3339 or Unix seconds, defaulting to now,
+always UTC-normalized). `stale`, `stats`, and `preflight` use it as the sole
+time source for their rules; `orphans` and `doctor` use it as the external
+observation instant; `lint` records it as provenance only, because description
+rules are time-independent. Accepting it everywhere is deliberate: an aggregate
+run threads exactly one instant through every component, and no command silently
+substitutes a second clock.
+
 ## Envelopes
 
-`nostrig.stale.v1`, `nostrig.lint.v1`, `nostrig.orphans.v1`, and
-`nostrig.doctor.v1` are deterministic. Every array, finding, and diagnostic has
+`nostrig.stale.v1`, `nostrig.lint.v1`, `nostrig.orphans.v1`,
+`nostrig.doctor.v1`, `nostrig.stats.v1`, and `nostrig.preflight.v1` are
+deterministic. Empty collections serialize as `[]`, never `null`. Every array, finding, and diagnostic has
 a stable order, and every envelope carries the shared `evidence` block. External
 Git, integrity, policy, and relay observations expose their own timestamps
 separately from `index_proof_token`, because they can never be transaction-atomic

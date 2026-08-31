@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 )
@@ -38,6 +39,32 @@ func (v *Validator) CheckHygiene(ctx context.Context, request HygieneRequest) (H
 	if err != nil {
 		return HygieneReport{}, err
 	}
+	return checkHygieneSnapshot(snapshot, policy), nil
+}
+
+// CheckHygieneSnapshot applies exactly the CheckHygiene rules to a graph the
+// caller already holds, without loading a second one. Read-only consumers that
+// must compose graph findings with other proven facts use it so the findings
+// and the evidence token they are reported against describe the same graph.
+func (v *Validator) CheckHygieneSnapshot(ctx context.Context, snapshot GraphSnapshot) (HygieneReport, error) {
+	if v == nil || v.Policies == nil {
+		return HygieneReport{}, ErrPolicyUnresolved
+	}
+	repository := strings.TrimSpace(snapshot.Repository)
+	if repository == "" {
+		return HygieneReport{}, fmt.Errorf("dependency repository is required")
+	}
+	policy, err := v.Policies.ResolveDependencyPolicy(ctx, repository)
+	if err != nil {
+		return HygieneReport{}, err
+	}
+	if policy.Repository != repository {
+		return HygieneReport{}, fmt.Errorf("dependency policy repository %q does not match %q", policy.Repository, repository)
+	}
+	return checkHygieneSnapshot(snapshot, policy), nil
+}
+
+func checkHygieneSnapshot(snapshot GraphSnapshot, policy Policy) HygieneReport {
 	report := HygieneReport{SnapshotToken: snapshot.SnapshotToken, Completeness: snapshot.Completeness, Findings: []HygieneFinding{}}
 	if snapshot.Completeness != indexstore.CompletenessComplete {
 		report.Findings = append(report.Findings, HygieneFinding{
@@ -119,7 +146,7 @@ func (v *Validator) CheckHygiene(ctx context.Context, request HygieneRequest) (H
 		return a.Detail < b.Detail
 	})
 	report.Clean = snapshot.Completeness == indexstore.CompletenessComplete && len(report.Findings) == 0
-	return report, nil
+	return report
 }
 
 func joined(values []string) string {

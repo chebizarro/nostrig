@@ -814,7 +814,7 @@ threshold/elected coordination, and cross-host exclusion remain later work.
 | Memory | L | Remember/recall/forget/prime, scoped plaintext memory, Beads interchange | Policy/indexer; private encryption deferred |
 | Formulas/molecules/wisps | XL | Declarative formulas, runs, gates, cook/pour/bond/distill | Dependency/gate engine |
 | Hierarchy/swarm | L | Delivered: hierarchical display IDs, rollups, guarded close eligibility, deterministic validation; deferred: swarm runs/execution | Dependency, molecules |
-| Hygiene | L | Stale/orphan/lint/doctor/stats/preflight/GC reports | Indexer/history |
+| Hygiene | L | Delivered: read-only stale/orphan/lint/doctor/stats/preflight reports; relay-history GC/compaction N/A to this row | Indexer/history |
 | Interchange | L | Issues, dependencies, labels, comments, memories, history, import batches | All domain models |
 | Local daemon | L | SQLite/FTS, filesystem discovery, worktree mode, relay sync | Indexer |
 | Compatibility acceptance | L | Golden corpus against inventoried Beads 1.0.3 behavior | All Phase 1 work |
@@ -1173,3 +1173,27 @@ After v3 authority:
 26. Add development automation, customer-request workflows, analytics, and reversible importers.
 27. Harden hosted indexers, APIs, notification workers, backups, abuse controls, and multi-region recovery.
 28. Run the complete frozen Linear replacement acceptance inventory before advertising Linear-class replacement.
+
+## Native Manifest Hygiene: delivered (`nostrig-4r5`)
+
+All six read-only reports are implemented as top-level commands with frozen
+`nostrig.*.v1` envelopes: `manifest stale`, `lint`, `orphans`, `doctor`,
+`stats`, and `preflight`. The frozen semantics live in
+`docs/designs/hygiene-contract.md`.
+
+Scope notes carried forward:
+
+- **Relay-history GC and semantic compaction are N/A to this row.** Hygiene is
+  read-only and derives everything from the active projection generation and the
+  durable event corpus. It creates no history to collect and must never delete
+  durable evidence; GC and compaction remain indexer/storage concerns and stay
+  deferred.
+- **No hygiene command mutates anything** — no fix, close, purge, archive, or
+  event publication. Interactive orphan closing and automatic repair are out of
+  scope by design.
+- **Output is deliberately not byte-compatible with `bd`.** The Manifest-native
+  envelopes are their own versioned contract; the `bd` compatibility shim
+  remains tracked by `nostrig-4ye`.
+- Tombstone, soft-delete, restore, and purge-marker mechanisms already exist in
+  the materializer and task-state schema. Hygiene consumes them read-only and
+  adds no lifecycle mechanism.

@@ -216,9 +216,10 @@ func newDoctorCmd() *cobra.Command {
 	return cmd
 }
 
-// attachDependencyChecks wires the landed dependency graph engine. An absent or
-// invalid policy is reported by Doctor as a diagnostic, never as a hard error,
-// so an operator without a policy still gets the rest of the audit.
+// attachDependencyChecks wires the landed dependency graph engine, validator,
+// and readiness engine from one policy load. An absent or invalid policy is
+// reported as a diagnostic, never as a hard error, so an operator without a
+// policy still gets the rest of the audit.
 func attachDependencyChecks(service *hygiene.Service, store indexstore.Store, repository, policyPath string) error {
 	policyPath = strings.TrimSpace(policyPath)
 	if policyPath == "" {
@@ -246,6 +247,9 @@ func attachDependencyChecks(service *hygiene.Service, store indexstore.Store, re
 	source := dependency.NewIndexStoreSource(store, provider)
 	service.GraphSource = source
 	service.DependencyValidator = &dependency.Validator{Source: source, Policies: provider}
+	// The readiness engine deliberately shares the same policy and is only ever
+	// driven through EvaluateSnapshot, so it can never load a second graph.
+	service.ReadinessEngine = &dependency.Engine{Source: source, Policies: provider}
 	return nil
 }
 

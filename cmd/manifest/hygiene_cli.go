@@ -95,12 +95,17 @@ func newLintCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if cmd.Flags().Changed("at") {
-			return exitError(exitUsage, fmt.Errorf("--at is not meaningful for lint; description rules are time-independent"))
+		// Description rules are time-independent, but `--at` is accepted on
+		// every hygiene command so one instant can be threaded uniformly
+		// through an aggregate run. Lint records it as provenance only.
+		evaluatedAt, err := hygieneEvaluationTime(opts.at)
+		if err != nil {
+			return exitError(exitUsage, err)
 		}
 		return withIndexedStore(cmd, opts.read, func(ctx context.Context, store indexstore.Store) error {
 			report, err := (hygiene.Service{Store: store}).Lint(ctx, hygiene.LintRequest{
-				Repository: strings.TrimSpace(opts.read.repoAddr), AllowIncomplete: opts.read.allowIncomplete,
+				Repository:  strings.TrimSpace(opts.read.repoAddr),
+				EvaluatedAt: evaluatedAt, AllowIncomplete: opts.read.allowIncomplete,
 			})
 			if err != nil {
 				return err
@@ -136,7 +141,11 @@ func emitHygieneReport(cmd *cobra.Command, status hygiene.ReportStatus, allowInc
 	switch status {
 	case hygiene.ReportIncomplete:
 		return exitError(exitIncomplete, incomplete)
-	case hygiene.ReportFail, hygiene.ReportError:
+	case hygiene.ReportError:
+		// An internal execution failure is not an authoritative hygiene
+		// verdict, so it must not borrow the hygiene-failure exit code.
+		return exitError(exitGeneral, failure)
+	case hygiene.ReportFail:
 		return exitError(exitHygiene, failure)
 	default:
 		return nil

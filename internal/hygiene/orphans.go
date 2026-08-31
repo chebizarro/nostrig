@@ -88,46 +88,68 @@ func (s Service) Orphans(ctx context.Context, request OrphansRequest) (OrphanRep
 	if root == "" {
 		root = "."
 	}
-	report := OrphanReport{
-		Repository: snapshot.Repository, GitRoot: root, ObservedAt: request.ObservedAt.UTC(),
-		Evidence: snapshot.Evidence, Findings: []OrphanFinding{}, Diagnostics: []Diagnostic{},
+	plan := planOrphanScan(snapshot)
+	scan, err := s.GitScanner.Scan(ctx, GitScanRequest{
+		Root: root, Identifiers: plan.identifiers,
+		MaxCommits: request.MaxCommits, MaxOutputBytes: s.Limits.normalized().MaxGitOutputBytes,
+	})
+	if err != nil {
+		return OrphanReport{}, err
 	}
+	return evaluateOrphans(snapshot, plan, scan, root, request.ObservedAt.UTC()), nil
+}
 
+// orphanScanPlan is the identifier work list derived from one snapshot. It is
+// computed before the scan so Preflight can share a single Git observation
+// across components.
+type orphanScanPlan struct {
+	index       map[string]*identifierTarget
+	identifiers []string
+	candidates  int
+	ambiguous   bool
+	diagnostics []Diagnostic
+}
+
+// planOrphanScan resolves the identifier namespace and the scannable subset.
+// Only identifiers that could produce a finding are scanned, but ambiguity is
+// resolved against every recognized task so a candidate never inherits an
+// identifier that a second task also claims.
+func planOrphanScan(snapshot repositorySnapshot) orphanScanPlan {
 	index, candidates := buildIdentifierIndex(snapshot.Tasks)
-	report.CandidateTasks = candidates
-	statuses := make(map[string]string, len(snapshot.Tasks))
-	for _, task := range snapshot.Tasks {
-		statuses[task.Key.TaskID] = task.State.Status
-	}
-
-	// Only identifiers that could produce a finding are scanned, but ambiguity
-	// is resolved against every live task so a candidate never inherits an
-	// alias that a second task also claims.
-	identifiers := make([]string, 0, len(index))
-	ambiguous := false
+	plan := orphanScanPlan{index: index, candidates: candidates,
+		identifiers: make([]string, 0, len(index)), diagnostics: []Diagnostic{}}
 	for identifier, target := range index {
 		if !target.candidate {
 			continue
 		}
 		if target.ambiguous {
-			ambiguous = true
-			report.Diagnostics = append(report.Diagnostics, Diagnostic{
+			plan.ambiguous = true
+			plan.diagnostics = append(plan.diagnostics, Diagnostic{
 				Code: "ambiguous_alias_reference", TaskID: target.taskID, Severity: SeverityWarning,
 				Remediation: RemediationReviewCommittedOpenTask,
 				Message:     fmt.Sprintf("alias %q is claimed by more than one task and resolves to none", identifier),
 			})
 			continue
 		}
-		identifiers = append(identifiers, identifier)
+		plan.identifiers = append(plan.identifiers, identifier)
 	}
-	sort.Strings(identifiers)
+	sort.Strings(plan.identifiers)
+	return plan
+}
 
-	scan, err := s.GitScanner.Scan(ctx, GitScanRequest{
-		Root: root, Identifiers: identifiers,
-		MaxCommits: request.MaxCommits, MaxOutputBytes: s.Limits.normalized().MaxGitOutputBytes,
-	})
-	if err != nil {
-		return OrphanReport{}, err
+// evaluateOrphans attributes one Git observation to an already-captured snapshot.
+func evaluateOrphans(snapshot repositorySnapshot, plan orphanScanPlan, scan GitScanResult,
+	root string, observedAt time.Time) OrphanReport {
+	report := OrphanReport{
+		Repository: snapshot.Repository, GitRoot: root, ObservedAt: observedAt,
+		Evidence: snapshot.Evidence, Findings: []OrphanFinding{},
+		Diagnostics:    append([]Diagnostic{}, plan.diagnostics...),
+		CandidateTasks: plan.candidates,
+	}
+	index, ambiguous := plan.index, plan.ambiguous
+	statuses := make(map[string]string, len(snapshot.Tasks))
+	for _, task := range snapshot.Tasks {
+		statuses[task.Key.TaskID] = task.State.Status
 	}
 	report.ScanComplete = scan.Complete && !ambiguous
 	report.Shallow = scan.Shallow
@@ -179,7 +201,7 @@ func (s Service) Orphans(ctx context.Context, request OrphansRequest) (OrphanRep
 	if !report.ScanComplete || !snapshot.Evidence.Authoritative {
 		report.Status = ReportIncomplete
 	}
-	return report, nil
+	return report
 }
 
 // buildIdentifierIndex maps canonical IDs, `task:` identifiers, and current

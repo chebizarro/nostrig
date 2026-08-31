@@ -1,8 +1,11 @@
 package dependency
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,5 +298,73 @@ func TestEngineRequiresExplicitEvaluationTime(t *testing.T) {
 	_, err := readinessEngine(readinessSnapshot(policy, readinessTask("task", protocol.StatusUnstarted)), policy).Evaluate(context.Background(), ReadinessRequest{Repository: testRepository})
 	if err == nil {
 		t.Fatal("zero evaluation time unexpectedly accepted")
+	}
+}
+
+// countingSnapshotSource proves that EvaluateSnapshot never reloads the graph.
+type countingSnapshotSource struct {
+	snapshot GraphSnapshot
+	loads    int
+}
+
+func (s *countingSnapshotSource) Load(context.Context, string) (GraphSnapshot, error) {
+	s.loads++
+	return s.snapshot, nil
+}
+
+func TestEvaluateSnapshotMatchesEvaluateWithoutReloadingTheGraph(t *testing.T) {
+	policy := refreshPolicy(t, CompatibilityPolicyV1(testRepository))
+	snapshot := readinessSnapshot(policy,
+		readinessTask("task-a", protocol.StatusUnstarted),
+		readinessTask("task-b", protocol.StatusStarted),
+		readinessTask("task-c", protocol.StatusCompleted))
+	snapshot.Edges = append(snapshot.Edges, GraphEdge{SourceTaskID: "task-a", Relation: RelationBlockedBy,
+		Dependency: protocol.TaskDependency{EdgeID: "edge-1", Source: "task-a", Target: "task-b", Type: string(RelationBlockedBy)}})
+
+	source := &countingSnapshotSource{snapshot: snapshot}
+	engine := &Engine{Source: source, Policies: staticPolicyProvider{policy: policy}}
+	request := ReadinessRequest{Repository: testRepository, At: time.Unix(1_000_000_000, 0).UTC()}
+
+	loaded, err := engine.Evaluate(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.loads != 1 {
+		t.Fatalf("Evaluate loaded the graph %d times, want 1", source.loads)
+	}
+	direct, err := engine.EvaluateSnapshot(context.Background(), snapshot, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.loads != 1 {
+		t.Fatalf("EvaluateSnapshot reloaded the graph: loads=%d", source.loads)
+	}
+
+	left, err := json.Marshal(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := json.Marshal(direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(left, right) {
+		t.Fatalf("EvaluateSnapshot result differs from Evaluate:\n%s\n%s", left, right)
+	}
+}
+
+func TestEvaluateSnapshotRejectsMismatchedRepositoryAndMissingTime(t *testing.T) {
+	policy := refreshPolicy(t, CompatibilityPolicyV1(testRepository))
+	snapshot := readinessSnapshot(policy, readinessTask("task-a", protocol.StatusUnstarted))
+	engine := readinessEngine(snapshot, policy)
+	if _, err := engine.EvaluateSnapshot(context.Background(), snapshot,
+		ReadinessRequest{Repository: testRepository}); err == nil {
+		t.Fatal("a missing evaluation time was accepted")
+	}
+	other := snapshot
+	other.Repository = "30617:" + strings.Repeat("b", 64) + ":other"
+	if _, err := engine.EvaluateSnapshot(context.Background(), other,
+		ReadinessRequest{Repository: testRepository, At: time.Unix(1, 0).UTC()}); err == nil {
+		t.Fatal("a mismatched graph repository was accepted")
 	}
 }
