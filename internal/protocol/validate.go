@@ -184,9 +184,14 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	if err := requireTagSet(event, TagAddress, []string{body.Scope}); err != nil {
 		return nil, err
 	}
-	if body.Type == EntityMemorySnapshot {
+	switch body.Type {
+	case EntityMemorySnapshot:
 		if _, err := DecodeMemorySnapshot(body); err != nil {
 			return nil, invalid("memory snapshot data: %v", err)
+		}
+	case EntityFormula:
+		if _, err := DecodeFormula(body); err != nil {
+			return nil, invalid("formula data: %v", err)
 		}
 	}
 	return &body, nil

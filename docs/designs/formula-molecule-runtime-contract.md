@@ -1,0 +1,98 @@
+# Formula and Molecule Runtime Contract
+
+Status: Phase 1 item 1 implemented; publication and runtime sections remain provisional until their corresponding work items land.
+
+## Scope and authority
+
+A formula is declarative data. Parsing, validation, normalization, composition, and cooking MUST NOT execute shell commands, plugins, scripts, or expressions. They MUST NOT read environment variables, clocks, random sources, signer state, indexes, relays, or the network. Local component resolution is the only filesystem read performed by the compiler and is confined to an explicit canonical formula root.
+
+This item defines formula documents and local cooked proto artifacts only. It does not publish formulas, instantiate molecule tasks, track runs, resolve gates, or implement wisp lifecycle. `bond`, `distill`, recurring patrol scheduling, marketplace/sharing, CEL, arbitrary executable expressions, and forge/CI/cross-project adapter implementations are deferred.
+
+Formula variable values are not secrets. Values can be rendered into later signed task state and durable command journals. V1 therefore has no secret or sensitive variable mode. Adapter configuration rejects common credential field names recursively.
+
+## Formula source
+
+The wire schema is `manifest.formula.v1`. Required root fields are:
+
+- `schema`
+- `formula_id`
+- `name`
+- `category`, one of `work`, `swarm`, or `patrol`
+- one or more `steps`
+
+Optional root fields are `revision`, `description`, `variables`, `dependencies`, and `components`. Unknown fields and duplicate keys are errors.
+
+Variables use the closed types `string`, `integer`, `boolean`, and `string-list`. A variable is required or has a typed default. An optional variable without a default is invalid. Defaults are canonical JSON values and are included in semantic identity.
+
+Steps have a static `key`; template-capable `title`, `description`, `acceptance_criteria`, `design`, `queue`, `labels`, `skills`, and `spec_ids`; and static `issue_type` and `template_id`. Empty `issue_type` normalizes to `task` in the cooked proto. Identity fields cannot contain substitutions.
+
+Dependencies identify a dependent `step` and prerequisite `requires`. Omitted `relation` normalizes to `blocks`; otherwise the relation must be in the frozen dependency vocabulary. Both endpoints must resolve to flattened steps and the complete flattened graph must be acyclic.
+
+A dependency may carry one gate. Gate keys are static. Modes are `human`, `timer`, `ci`, `forge`, or `cross-project`. Human gates have no mutable decision in a formula. Timer gates contain an integer `not_before` or an entire typed substitution that renders to an integer. Adapter gates contain bounded canonical JSON configuration and no credential-like field names.
+
+## Strict decoding and limits
+
+The source limit is 256 KiB. JSON rejects duplicate keys, unknown fields, trailing values, excessive depth, and excessive nodes. Numeric variable values are checked against their declared type and integers are signed 64-bit base-10 values.
+
+YAML is parsed with `gopkg.in/yaml.v3`, inspected as a node tree before conversion, and then passed through the same strict JSON-shaped decoder. YAML aliases, anchors, merge keys, custom tags, duplicate mapping keys, non-string mapping keys, floats, timestamps, multiple documents, excessive depth, and excessive nodes are rejected.
+
+Limits are checked before component resolution or recursive compilation:
+
+- document depth: 32
+- document nodes: 65,536
+- variables across the flattened composition: 64
+- flattened steps: 256
+- flattened dependencies and gates: 2,048
+- components across the flattened composition: 32
+- composition depth: 8
+- step, component, and variable keys: 128 bytes
+- rendered scalar field: 16 KiB
+- canonical cooked proto: 192 KiB
+
+Errors use stable codes including `formula_decode`, `formula_unknown_field`, `formula_limit_exceeded`, `formula_composition_cycle`, `formula_revision_mismatch`, `formula_dependency_cycle`, `formula_path_escape`, `variable_missing`, `variable_type_mismatch`, `substitution_invalid`, and `proto_digest_mismatch`. Context cancellation remains a Go context error rather than a domain result.
+
+## Composition
+
+Source-only components may specify `path`; publishable formulas may specify only `formula_coordinate` plus an exact `revision`. A component specifies exactly one source form, a static alias, and optional typed bindings.
+
+A local path is resolved relative to the containing formula. The configured formula root and candidate are canonicalized through symlinks, and the canonical candidate must remain within the canonical root. Local paths never enter a kind-30910 formula entity.
+
+Component step keys are prefixed with `alias.`. Nested aliases compose with dots. Variables left unresolved by a component are qualified by the same alias. Component bindings may bind a child variable to a parent variable without reading any ambient state. Composition cycles are detected by canonical source identity and report a deterministic path.
+
+Both per-document and flattened collection limits apply. Reordering variables, steps, dependencies, or components does not change semantic identity.
+
+## Substitution language
+
+`${name}` is the only interpolation form. `$${` emits a literal `${`. Other dollar characters are literal.
+
+Scalar variables render as their UTF-8 string, canonical base-10 integer, or lowercase `true`/`false`. A `string-list` variable is valid only as an entire list element and expands in place. Unknown variables, malformed substitutions, type mismatches, and unused supplied bindings fail closed.
+
+Cooking may leave required variables as typed slots in a reusable proto. Substitution is non-recursive: if a supplied string contains `${other}`, those bytes remain literal data and are not evaluated again. A later pour must resolve every remaining typed slot.
+
+## Canonical identities and local artifacts
+
+A canonical formula sorts variables by name, steps by key, dependencies by `(step, requires, relation, gate key)`, and components by alias. `revision` is lowercase SHA-256 of canonical `FormulaV1` JSON with `revision` cleared. A caller-supplied non-empty revision must match.
+
+Cooking emits `manifest.formula-proto.v1` containing:
+
+- root formula ID, revision, and category
+- sorted component revision provenance
+- remaining typed variable slots
+- canonical supplied/default bindings
+- fully flattened, alias-qualified steps and dependencies
+
+It contains no run ID, task IDs, timestamps, repository mutations, signer information, relay data, or progress state. `proto_digest` is lowercase SHA-256 of canonical proto JSON with `proto_digest` cleared. Collections are emitted deterministically and the digest is verified whenever an artifact is read.
+
+`manifest formula validate <file|->` accepts strict YAML or JSON, typed repeatable `--var name=json-value`, and an optional `--formula-root`. Stdin and filenames without a recognized extension require `--format`.
+
+`manifest molecule cook <file|formula-coordinate>` cooks local files in this item. Published coordinates fail closed until the indexed resolver lands. `--out` writes atomically to an explicit path. Without `--out`, the proto is stored at the workspace-discovered shared path `.manifest/protos/<proto-digest>.json`; linked worktrees therefore use the main/common workspace marker. Text output reports identities and counts without supplied variable values. JSON output includes the explicitly requested rendered proto.
+
+## Deferred runtime sections
+
+Later independently committable items will freeze:
+
+1. authorized formula publication, formula/run/gate wire projections, and offline indexed reads;
+2. deterministic pour planning, real task materialization, and crash-safe bounded mutation groups;
+3. canonical human/timer gates, proof-derived progress/readiness, and wisp promotion, burn, and expiry cleanup.
+
+Until those items land, no formula or proto artifact is execution authority and no local file operation claims relay publication or task creation.

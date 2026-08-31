@@ -1,0 +1,24 @@
+schema: manifest.formula.v1
+formula_id: root
+name: Root
+category: work
+components:
+  - alias: child
+    path: child.yaml
+    bindings:
+      target: "${name}"
+dependencies:
+  - requires: child.prepare
+    step: finish
+steps:
+  - labels: ["${tags}"]
+    title: "$${literal} ${name}"
+    key: finish
+variables:
+  - default: [alpha, beta]
+    required: false
+    type: string-list
+    name: tags
+  - required: true
+    type: string
+    name: name

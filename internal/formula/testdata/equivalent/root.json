@@ -1,0 +1,19 @@
+{
+  "schema": "manifest.formula.v1",
+  "formula_id": "root",
+  "name": "Root",
+  "category": "work",
+  "variables": [
+    {"name": "tags", "type": "string-list", "required": false, "default": ["alpha", "beta"]},
+    {"name": "name", "type": "string", "required": true}
+  ],
+  "steps": [
+    {"key": "finish", "title": "$${literal} ${name}", "labels": ["${tags}"]}
+  ],
+  "dependencies": [
+    {"step": "finish", "requires": "child.prepare"}
+  ],
+  "components": [
+    {"alias": "child", "path": "child.yaml", "bindings": {"target": "${name}"}}
+  ]
+}

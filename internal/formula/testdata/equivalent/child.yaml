@@ -1,0 +1,11 @@
+schema: manifest.formula.v1
+formula_id: child
+name: Child
+category: work
+variables:
+  - name: target
+    type: string
+    required: true
+steps:
+  - key: prepare
+    title: "Child ${target}"
