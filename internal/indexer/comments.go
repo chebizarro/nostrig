@@ -30,6 +30,31 @@ func projectComments(key indexstore.TaskKey, engine *materializer.TaskMaterializ
 	return comments, revisions, nil
 }
 
+func validatedTaskComments(ctx context.Context, tx indexstore.ReadTx, key indexstore.TaskKey, generation string, task indexstore.TaskRecord) (indexstore.TaskRecord, []indexstore.CommentProjection, error) {
+	canonical, err := canonicalReadTask(task)
+	if err != nil {
+		return indexstore.TaskRecord{}, nil, err
+	}
+	all, err := tx.ListComments(ctx, key, generation, indexstore.CommentQuery{IncludeDeleted: true})
+	if err != nil {
+		return indexstore.TaskRecord{}, nil, err
+	}
+	children := indexstore.TaskRecord{Key: key}
+	for _, projection := range all {
+		children.Comments = append(children.Comments, projection.Current)
+		children.CommentRevisions = append(children.CommentRevisions, projection.Revisions...)
+	}
+	canonicalChildren, err := indexstore.CanonicalTaskRecord(children)
+	if err != nil {
+		return indexstore.TaskRecord{}, nil, fmt.Errorf("%w: canonicalize comment child rows: %v", indexstore.ErrIntegrityViolation, err)
+	}
+	if canonicalChildren.CommentsDigest != canonical.CommentsDigest ||
+		canonicalChildren.CommentRevisionsDigest != canonical.CommentRevisionsDigest {
+		return indexstore.TaskRecord{}, nil, fmt.Errorf("%w: comment child rows disagree with task projection", indexstore.ErrIntegrityViolation)
+	}
+	return canonical, all, nil
+}
+
 // ReadComments resolves and verifies one active generation in a single store snapshot.
 func ReadComments(ctx context.Context, store indexstore.Store, key indexstore.TaskKey, query indexstore.CommentQuery) (indexstore.CommentQueryResult, bool, error) {
 	if query.Mode != "" && query.Mode != protocol.CommentModeComment && query.Mode != protocol.CommentModeNote {
@@ -46,36 +71,9 @@ func ReadComments(ctx context.Context, store indexstore.Store, key indexstore.Ta
 		if err != nil || !ok {
 			return err
 		}
-		canonical, err := indexstore.CanonicalTaskRecord(task)
-		if err != nil {
-			return fmt.Errorf("%w: canonicalize task comment projection: %v", indexstore.ErrIntegrityViolation, err)
-		}
-		if canonical.CommentsDigest != task.CommentsDigest ||
-			canonical.CommentRevisionsDigest != task.CommentRevisionsDigest ||
-			canonical.QueryDigest != task.QueryDigest ||
-			canonical.ProjectionRevision != task.ProjectionRevision {
-			return fmt.Errorf("%w: task comment projection digests disagree (comments %s/%s revisions %s/%s query %s/%s projection %s/%s)",
-				indexstore.ErrIntegrityViolation, task.CommentsDigest, canonical.CommentsDigest,
-				task.CommentRevisionsDigest, canonical.CommentRevisionsDigest,
-				task.QueryDigest, canonical.QueryDigest,
-				task.ProjectionRevision, canonical.ProjectionRevision)
-		}
-		all, err := tx.ListComments(ctx, key, generation, indexstore.CommentQuery{IncludeDeleted: true})
+		canonical, all, err := validatedTaskComments(ctx, tx, key, generation, task)
 		if err != nil {
 			return err
-		}
-		children := indexstore.TaskRecord{Key: key}
-		for _, projection := range all {
-			children.Comments = append(children.Comments, projection.Current)
-			children.CommentRevisions = append(children.CommentRevisions, projection.Revisions...)
-		}
-		canonicalChildren, err := indexstore.CanonicalTaskRecord(children)
-		if err != nil {
-			return fmt.Errorf("%w: canonicalize comment child rows: %v", indexstore.ErrIntegrityViolation, err)
-		}
-		if canonicalChildren.CommentsDigest != canonical.CommentsDigest ||
-			canonicalChildren.CommentRevisionsDigest != canonical.CommentRevisionsDigest {
-			return fmt.Errorf("%w: comment child rows disagree with task projection", indexstore.ErrIntegrityViolation)
 		}
 		for _, projection := range all {
 			if query.Mode != "" && projection.Current.Mode != query.Mode {

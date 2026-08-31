@@ -22,6 +22,11 @@ type NostrSource struct {
 	client *internalnostr.Client
 }
 
+// NewDefaultNostrSource constructs the standard verified relay transport.
+func NewDefaultNostrSource() *NostrSource {
+	return &NostrSource{client: internalnostr.NewClient()}
+}
+
 func NewNostrSource(client *internalnostr.Client) (*NostrSource, error) {
 	if client == nil {
 		return nil, fmt.Errorf("nostr client is required")
