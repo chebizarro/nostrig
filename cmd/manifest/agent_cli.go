@@ -73,7 +73,8 @@ func commandErrorExitCode(err error) int {
 	}
 	if errors.Is(err, indexstore.ErrHistoryIncomplete) || errors.Is(err, indexstore.ErrRevisionUnavailable) ||
 		errors.Is(err, indexstore.ErrSchemaTooNew) || errors.Is(err, indexstore.ErrSchemaMigrationRequired) ||
-		errors.Is(err, indexstore.ErrSchemaChecksumMismatch) || errors.Is(err, indexstore.ErrSearchUnavailable) {
+		errors.Is(err, indexstore.ErrSchemaChecksumMismatch) || errors.Is(err, indexstore.ErrSearchUnavailable) ||
+		errors.Is(err, indexstore.ErrDuplicateScanLimit) {
 		return exitIncomplete
 	}
 	if errors.Is(err, indexstore.ErrIntegrityViolation) || errors.Is(err, indexstore.ErrCorruptCanonicalJSON) || errors.Is(err, indexstore.ErrCorruptReplayBasis) {
@@ -214,7 +215,7 @@ func newTaskCmd() *cobra.Command {
 	}
 	cmd.PersistentFlags().Bool("json", false, "Emit the stable machine-readable JSON schema")
 	cmd.AddCommand(
-		newTaskGetCmd(), newTaskShowCmd(), newTaskHistoryCmd(), newTaskDiffCmd(), newTaskSearchCmd(), newTaskListCmd(), newTaskReadyCmd(), newTaskCreateCmd(),
+		newTaskGetCmd(), newTaskShowCmd(), newTaskHistoryCmd(), newTaskDiffCmd(), newTaskSearchCmd(), newTaskDuplicatesCmd(), newTaskFindDuplicatesCmd(), newTaskListCmd(), newTaskReadyCmd(), newTaskCreateCmd(),
 		newTaskAssignCmd(), newTaskClaimCmd(), newTaskReleaseCmd(), newTaskUpdateCmd(), newTaskBlockCmd(),
 		newTaskCloseCmd(), newTaskLifecycleCmd("defer"), newTaskLifecycleCmd("undefer"), newTaskLifecycleCmd("reopen"),
 		newTaskLifecycleCmd("archive"), newTaskLifecycleCmd("unarchive"), newTaskLifecycleCmd("pin"), newTaskLifecycleCmd("unpin"),

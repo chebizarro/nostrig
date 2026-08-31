@@ -112,6 +112,39 @@ type taskCountEnvelope struct {
 	Count  uint64 `json:"count"`
 }
 
+type taskDuplicateLinkEnvelope struct {
+	Mode         indexer.DuplicateLinkMode `json:"mode"`
+	SourceTaskID string                    `json:"source_task_id"`
+	TargetTaskID string                    `json:"target_task_id"`
+	Task         taskRecordJSON            `json:"task"`
+}
+
+type taskDuplicatesEnvelope struct {
+	Schema     string                      `json:"schema"`
+	Key        indexstore.TaskKey          `json:"key"`
+	Evidence   indexer.TaskReadEvidence    `json:"evidence"`
+	Target     taskRecordJSON              `json:"target"`
+	Duplicates []taskDuplicateLinkEnvelope `json:"duplicates"`
+	NextCursor string                      `json:"next_cursor,omitempty"`
+}
+
+type taskDuplicatePairEnvelope struct {
+	ScorePPM       int32                           `json:"score_ppm"`
+	Classification lexical.DuplicateClassification `json:"classification"`
+	SharedTerms    int                             `json:"shared_terms"`
+	Left           taskRecordJSON                  `json:"left"`
+	Right          taskRecordJSON                  `json:"right"`
+}
+
+type taskFindDuplicatesEnvelope struct {
+	Schema         string                      `json:"schema"`
+	Evidence       indexer.TaskReadEvidence    `json:"evidence"`
+	ScoringVersion string                      `json:"scoring_version"`
+	ThresholdPPM   int32                       `json:"threshold_ppm"`
+	Pairs          []taskDuplicatePairEnvelope `json:"pairs"`
+	NextCursor     string                      `json:"next_cursor,omitempty"`
+}
+
 func addIndexedReadFlags(cmd *cobra.Command, opts *indexedReadOptions) {
 	if opts.timeout == 0 {
 		opts.timeout = indexedReadTimeout
@@ -364,6 +397,138 @@ func newTaskSearchCmd() *cobra.Command {
 	addIndexedReadFlags(cmd, &opts)
 	addIndexedTaskFilterFlags(cmd, &filters, true)
 	return cmd
+}
+
+func newTaskDuplicatesCmd() *cobra.Command {
+	opts := indexedReadOptions{}
+	var includeDeleted bool
+	var limit int
+	var cursor string
+	cmd := &cobra.Command{Use: "duplicates <id>", Short: "List tasks directly linked as duplicates", Args: cobra.ExactArgs(1)}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		key := indexedTaskKey(opts.repoAddr, args[0])
+		return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+			result, err := indexer.ListTaskDuplicates(ctx, store, indexstore.DuplicateQuery{Repository: key.Repository,
+				TargetTaskID: key.TaskID, IncludeDeleted: includeDeleted, Limit: limit, Cursor: cursor})
+			if err != nil {
+				return err
+			}
+			if err := requireReadEvidence(result.Evidence, opts.allowIncomplete); err != nil {
+				return err
+			}
+			target, err := indexedTaskRecord(result.Target)
+			if err != nil {
+				return err
+			}
+			links := make([]taskDuplicateLinkEnvelope, 0, len(result.Links))
+			for _, link := range result.Links {
+				record, err := indexedTaskRecord(link.Source)
+				if err != nil {
+					return err
+				}
+				links = append(links, taskDuplicateLinkEnvelope{Mode: link.Mode, SourceTaskID: link.Source.Key.TaskID,
+					TargetTaskID: link.TargetTaskID, Task: record})
+			}
+			envelope := taskDuplicatesEnvelope{Schema: "nostrig.task-duplicates.v1", Key: result.Target.Key,
+				Evidence: result.Evidence, Target: target, Duplicates: links, NextCursor: result.NextCursor}
+			if agentJSON(cmd) {
+				return writeJSON(cmd.OutOrStdout(), envelope)
+			}
+			return emitTaskDuplicatesText(cmd.OutOrStdout(), result.Links)
+		})
+	}
+	addIndexedReadFlags(cmd, &opts)
+	cmd.Flags().BoolVar(&includeDeleted, "include-deleted", false, "Include soft-deleted duplicate sources")
+	cmd.Flags().IntVar(&limit, "limit", 0, "Result page size (default 100, maximum 500)")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "Opaque result cursor")
+	return cmd
+}
+
+func newTaskFindDuplicatesCmd() *cobra.Command {
+	opts := indexedReadOptions{}
+	var threshold string
+	var includeLinked bool
+	var includeDeleted bool
+	var limit int
+	var cursor string
+	cmd := &cobra.Command{Use: "find-duplicates", Short: "Find likely duplicate task pairs", Args: cobra.NoArgs}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		thresholdPPM, err := parseDuplicateThresholdPPM(threshold)
+		if err != nil {
+			return exitError(exitUsage, err)
+		}
+		return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+			result, err := indexer.FindTaskDuplicates(ctx, store, indexer.FindDuplicatesQuery{Repository: strings.TrimSpace(opts.repoAddr),
+				ThresholdPPM: thresholdPPM, IncludeLinked: includeLinked, IncludeDeleted: includeDeleted, Limit: limit, Cursor: cursor})
+			if err != nil {
+				return err
+			}
+			if err := requireReadEvidence(result.Evidence, opts.allowIncomplete); err != nil {
+				return err
+			}
+			pairs := make([]taskDuplicatePairEnvelope, 0, len(result.Pairs))
+			for _, pair := range result.Pairs {
+				left, err := indexedTaskRecord(pair.Left)
+				if err != nil {
+					return err
+				}
+				right, err := indexedTaskRecord(pair.Right)
+				if err != nil {
+					return err
+				}
+				pairs = append(pairs, taskDuplicatePairEnvelope{ScorePPM: pair.ScorePPM, Classification: pair.Classification,
+					SharedTerms: pair.SharedTerms, Left: left, Right: right})
+			}
+			envelope := taskFindDuplicatesEnvelope{Schema: "nostrig.task-find-duplicates.v1", Evidence: result.Evidence,
+				ScoringVersion: result.ScoringVersion, ThresholdPPM: result.ThresholdPPM, Pairs: pairs, NextCursor: result.NextCursor}
+			if agentJSON(cmd) {
+				return writeJSON(cmd.OutOrStdout(), envelope)
+			}
+			return emitTaskFindDuplicatesText(cmd.OutOrStdout(), result.Pairs)
+		})
+	}
+	addIndexedReadFlags(cmd, &opts)
+	cmd.Flags().StringVar(&threshold, "threshold", "0.75", "Duplicate score threshold as an exact decimal in (0,1]")
+	cmd.Flags().BoolVar(&includeLinked, "include-linked", false, "Include pairs already linked by duplicate_of")
+	cmd.Flags().BoolVar(&includeDeleted, "include-deleted", false, "Include soft-deleted tasks")
+	cmd.Flags().IntVar(&limit, "limit", 0, "Result page size (default 100, maximum 500)")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "Opaque result cursor")
+	return cmd
+}
+
+func parseDuplicateThresholdPPM(value string) (int32, error) {
+	raw := strings.TrimSpace(value)
+	if raw == "" || strings.ContainsAny(raw, "+-eE%") {
+		return 0, fmt.Errorf("--threshold must be an exact decimal in (0,1] with at most 6 fractional digits")
+	}
+	parts := strings.Split(raw, ".")
+	if len(parts) > 2 || (parts[0] != "0" && parts[0] != "1") {
+		return 0, fmt.Errorf("--threshold must be an exact decimal in (0,1] with at most 6 fractional digits")
+	}
+	fraction := ""
+	if len(parts) == 2 {
+		fraction = parts[1]
+		if fraction == "" || len(fraction) > 6 {
+			return 0, fmt.Errorf("--threshold must be an exact decimal in (0,1] with at most 6 fractional digits")
+		}
+	}
+	for _, digit := range fraction {
+		if digit < '0' || digit > '9' {
+			return 0, fmt.Errorf("--threshold must be an exact decimal in (0,1] with at most 6 fractional digits")
+		}
+	}
+	if parts[0] == "1" {
+		if strings.Trim(fraction, "0") != "" {
+			return 0, fmt.Errorf("--threshold must be an exact decimal in (0,1] with at most 6 fractional digits")
+		}
+		return lexical.DuplicateScoreMaxPPM, nil
+	}
+	fraction += strings.Repeat("0", 6-len(fraction))
+	ppm, err := strconv.ParseInt(fraction, 10, 32)
+	if err != nil || ppm < 1 {
+		return 0, fmt.Errorf("--threshold must be an exact decimal in (0,1] with at most 6 fractional digits")
+	}
+	return int32(ppm), nil
 }
 
 func runIndexedTaskList(cmd *cobra.Command, queryOpts taskQueryOptions, legacy taskFilterOptions, filters indexedTaskFilterOptions, indexDB string, allowIncomplete, count bool) error {
@@ -729,6 +894,47 @@ func emitTaskDiffText(w io.Writer, diffs []history.FieldDiff) error {
 			prefix = "!"
 		}
 		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", prefix, diff.Path, diff.Before, diff.After); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func duplicateTableCell(value string) string {
+	return strings.NewReplacer("\t", " ", "\r", " ", "\n", " ").Replace(value)
+}
+
+func emitTaskDuplicatesText(w io.Writer, links []indexer.TaskDuplicateLink) error {
+	if _, err := fmt.Fprintln(w, "mode\tsource_task_id\ttarget_task_id\tstatus\tprojection_revision\ttitle"); err != nil {
+		return err
+	}
+	for _, link := range links {
+		var checkpoint protocol.TaskCheckpointV3
+		if err := json.Unmarshal(link.Source.CheckpointJSON, &checkpoint); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", link.Mode, link.Source.Key.TaskID, link.TargetTaskID,
+			checkpoint.Task.Status, link.Source.ProjectionRevision, duplicateTableCell(checkpoint.Task.Title)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func emitTaskFindDuplicatesText(w io.Writer, pairs []indexer.TaskDuplicatePair) error {
+	if _, err := fmt.Fprintln(w, "score_ppm\tclassification\tleft_task_id\tright_task_id\tleft_title\tright_title"); err != nil {
+		return err
+	}
+	for _, pair := range pairs {
+		var left, right protocol.TaskCheckpointV3
+		if err := json.Unmarshal(pair.Left.CheckpointJSON, &left); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(pair.Right.CheckpointJSON, &right); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n", pair.ScorePPM, pair.Classification,
+			pair.Left.Key.TaskID, pair.Right.Key.TaskID, duplicateTableCell(left.Task.Title), duplicateTableCell(right.Task.Title)); err != nil {
 			return err
 		}
 	}

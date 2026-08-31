@@ -96,6 +96,68 @@ func TestIndexedTaskCLIEnvelopesTextAndQueryCountParity(t *testing.T) {
 	}
 }
 
+func TestIndexedTaskCLIDuplicateReadsAndThresholdValidation(t *testing.T) {
+	fixture := seedCLIHistoryIndex(t, true)
+
+	reverseOutput, err := runHistoryCLI(t, "task", "duplicates", "task-one", "--json", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reverse taskDuplicatesEnvelope
+	if err := json.Unmarshal([]byte(reverseOutput), &reverse); err != nil {
+		t.Fatal(err)
+	}
+	if reverse.Schema != "nostrig.task-duplicates.v1" || !reverse.Evidence.Authoritative || reverse.Key.TaskID != "task-one" ||
+		len(reverse.Duplicates) != 1 || reverse.Duplicates[0].Mode != indexer.DuplicateLinkMark || reverse.Duplicates[0].SourceTaskID != "task-three" {
+		t.Fatalf("reverse=%#v", reverse)
+	}
+	reverseText, err := runHistoryCLI(t, "task", "duplicates", "task-one", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
+	if err != nil || !strings.HasPrefix(reverseText, "mode\tsource_task_id\ttarget_task_id\tstatus\tprojection_revision\ttitle\n") || !strings.Contains(reverseText, "mark\ttask-three\ttask-one") {
+		t.Fatalf("reverse text=%q err=%v", reverseText, err)
+	}
+
+	findOutput, err := runHistoryCLI(t, "task", "find-duplicates", "--threshold", "1", "--json", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found taskFindDuplicatesEnvelope
+	if err := json.Unmarshal([]byte(findOutput), &found); err != nil {
+		t.Fatal(err)
+	}
+	if found.Schema != "nostrig.task-find-duplicates.v1" || found.ScoringVersion == "" || found.ThresholdPPM != 1_000_000 || !found.Evidence.Authoritative ||
+		len(found.Pairs) != 1 || found.Pairs[0].Left.Task.ID != "task-four" || found.Pairs[0].Right.Task.ID != "task-one" || found.Pairs[0].Classification != "exact_title" {
+		t.Fatalf("find=%#v", found)
+	}
+	findText, err := runHistoryCLI(t, "task", "find-duplicates", "--threshold", "1.000000", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
+	if err != nil || !strings.HasPrefix(findText, "score_ppm\tclassification\tleft_task_id\tright_task_id\tleft_title\tright_title\n") || !strings.Contains(findText, "1000000\texact_title\ttask-four\ttask-one") {
+		t.Fatalf("find text=%q err=%v", findText, err)
+	}
+
+	for _, threshold := range []string{"", "0", "1.000001", ".75", "0.", "0.1234567", "1e-1", "NaN", "75%", "+0.5", "-0.5"} {
+		_, err := runHistoryCLI(t, "task", "find-duplicates", "--threshold", threshold, "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
+		if commandErrorExitCode(err) != exitUsage {
+			t.Errorf("threshold %q exit=%d err=%v", threshold, commandErrorExitCode(err), err)
+		}
+	}
+	_, err = runHistoryCLI(t, "task", "find-duplicates", "--cursor", "not-a-cursor", "--index-db", fixture.path, "--repo-addr", cliHistoryRepository)
+	if commandErrorExitCode(err) != exitUsage {
+		t.Fatalf("find cursor exit=%d err=%v", commandErrorExitCode(err), err)
+	}
+	if commandErrorExitCode(indexstore.ErrDuplicateScanLimit) != exitIncomplete {
+		t.Fatalf("scan-limit exit=%d", commandErrorExitCode(indexstore.ErrDuplicateScanLimit))
+	}
+
+	incomplete := seedCLIHistoryIndex(t, false)
+	_, err = runHistoryCLI(t, "task", "find-duplicates", "--index-db", incomplete.path, "--repo-addr", cliHistoryRepository)
+	if commandErrorExitCode(err) != exitIncomplete || !errors.Is(err, indexstore.ErrHistoryIncomplete) {
+		t.Fatalf("incomplete find exit=%d err=%v", commandErrorExitCode(err), err)
+	}
+	allowed, err := runHistoryCLI(t, "task", "find-duplicates", "--json", "--allow-incomplete", "--index-db", incomplete.path, "--repo-addr", cliHistoryRepository)
+	if err != nil || !strings.Contains(allowed, `"authoritative":false`) {
+		t.Fatalf("allowed incomplete find=%q err=%v", allowed, err)
+	}
+}
+
 func TestIndexedTaskCLIHistoryRevisionDiffAndStableErrors(t *testing.T) {
 	fixture := seedCLIHistoryIndex(t, true)
 
@@ -270,7 +332,13 @@ func seedCLIHistoryIndex(t testing.TB, complete bool) cliHistoryFixture {
 		Value: mustCLIJSON(t, protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "needle comment", Format: protocol.CommentFormatPlain}), Parents: []string{dependency.ID.Hex()}})
 	otherTitle := cliHistoryOperation(t, "task-two", 15, protocol.Operation{Op: protocol.OpFieldSet, Field: "title", Value: json.RawMessage(`"Other task"`)})
 	otherLifecycle := cliHistoryOperation(t, "task-two", 25, protocol.Operation{Op: protocol.OpLifecycleTransition, Value: mustCLIJSON(t, materializer.LifecycleTransitionPayload{Status: "closed", StatusCategory: protocol.StatusCompleted}), Parents: []string{otherTitle.ID.Hex()}})
-	events := []*gonostr.Event{title, lifecycle, descriptionWinner, descriptionLoser, label, dependency, comment, otherTitle, otherLifecycle}
+	duplicateTitle := cliHistoryOperation(t, "task-three", 12, protocol.Operation{Op: protocol.OpFieldSet, Field: "title", Value: json.RawMessage(`"Marked duplicate task"`)})
+	duplicateLifecycle := cliHistoryOperation(t, "task-three", 22, protocol.Operation{Op: protocol.OpLifecycleTransition, Value: mustCLIJSON(t, materializer.LifecycleTransitionPayload{Status: "open", StatusCategory: protocol.StatusUnstarted}), Parents: []string{duplicateTitle.ID.Hex()}})
+	duplicateMark := cliHistoryOperation(t, "task-three", 32, protocol.Operation{Op: protocol.OpFieldSet, Field: "duplicate_of", Value: json.RawMessage(`"task-one"`), Parents: []string{duplicateLifecycle.ID.Hex()}})
+	exactTitle := cliHistoryOperation(t, "task-four", 14, protocol.Operation{Op: protocol.OpFieldSet, Field: "title", Value: json.RawMessage(`"Needle task"`)})
+	exactLifecycle := cliHistoryOperation(t, "task-four", 24, protocol.Operation{Op: protocol.OpLifecycleTransition, Value: mustCLIJSON(t, materializer.LifecycleTransitionPayload{Status: "open", StatusCategory: protocol.StatusUnstarted}), Parents: []string{exactTitle.ID.Hex()}})
+	events := []*gonostr.Event{title, lifecycle, descriptionWinner, descriptionLoser, label, dependency, comment, otherTitle, otherLifecycle,
+		duplicateTitle, duplicateLifecycle, duplicateMark, exactTitle, exactLifecycle}
 	for _, event := range events {
 		raw, err := json.Marshal(event)
 		if err != nil {
