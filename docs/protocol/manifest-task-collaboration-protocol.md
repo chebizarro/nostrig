@@ -243,7 +243,13 @@ Content contains `schema`, `type`, `scope`, `id`, and `data`. `data` MUST be a J
 
 A policy entity MUST use ID `current`; policy history remains available by event ID and relay history. Replaceability is only `(kind, author, d)`, so implementations MUST NOT omit the encoded scope or assume author alone provides tenancy. The single scope `a` tag MUST exactly equal content `scope`.
 
-A `memory-snapshot` entity always uses the repository coordinate as generic `scope`, the deterministic memory ID as generic `id`, and `d=memory:<encoded-repository>:<memory-id>`. Its `data` is the closed `manifest.memory-snapshot.v1` schema. It carries current identity/content or a content-free tombstone, outer-event-derived times, winner, sorted frontier, frontier/state digests, and `complete` or `bounded_incomplete` provenance. Both digests are recomputed on decode. Complete operation history remains authoritative over every replaceable snapshot.
+A `memory-snapshot` entity always uses the repository coordinate as generic `scope`, the deterministic memory ID as generic `id`, and `d=memory:<encoded-repository>:<memory-id>`.
+
+A `formula` entity carries closed `manifest.formula.v1` declarative data, uses the repository as `scope`, its formula ID as `id`, and `d=formula:<encoded-repository>:<formula-id>`. The caller signs the complete entity before submitting `formula/publish`; the service verifies authorization and expected-event CAS, then journals and publishes that exact event without rewriting or re-signing it.
+
+A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
+
+`gate/respond` retains the existing kind-1900 gate domain. Its typed value is `manifest.gate-response.v1` with run ID, gate ID, `approved` or `rejected`, bounded optional detail, and an expected proof revision. The operation task ID names the source task and its sorted `parents` are the asserted canonical gate frontier; task field, set, dependency, and checkpoint selectors are forbidden.
 
 ## 6. TaskCheckpointV3: kind 30911
 

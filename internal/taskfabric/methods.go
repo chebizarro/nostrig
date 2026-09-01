@@ -13,6 +13,7 @@ const (
 	ResourceQueue      ResourceExpectation = "queue"
 	ResourceQueueTask  ResourceExpectation = "queue-task"
 	ResourceMemory     ResourceExpectation = "memory"
+	ResourceFormula    ResourceExpectation = "formula"
 	ResourceImport     ResourceExpectation = "import"
 )
 
@@ -48,6 +49,7 @@ const (
 	MutationQueue   MutationKind = "queue"
 	MutationComment MutationKind = "comment"
 	MutationMemory  MutationKind = "memory"
+	MutationFormula MutationKind = "formula"
 	MutationImport  MutationKind = "import"
 )
 
@@ -69,6 +71,7 @@ const (
 	handleQueueList
 	handleMemoryMutation
 	handleMemoryQuery
+	handleFormulaPublish
 	handleBeadsImport
 	handleBeadsRevert
 )
@@ -299,6 +302,12 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceQueue, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"queue"}},
 		AllowedRoles: append(append(append(allWriteRoles(), RoleWorker), RoleReviewer), RoleReadOnly),
+	},
+	{
+		Name: "formula/publish", CLIOperation: "formula-publish", Handler: handleFormulaPublish, Mutation: MutationFormula,
+		Resource: ResourceFormula, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "formula_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
 		Name: "memory/remember", CLIOperation: "memory-remember", Handler: handleMemoryMutation, Mutation: MutationMemory,

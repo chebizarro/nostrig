@@ -193,6 +193,10 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		if _, err := DecodeFormula(body); err != nil {
 			return nil, invalid("formula data: %v", err)
 		}
+	case EntityMoleculeRun:
+		if _, err := DecodeMoleculeRun(body); err != nil {
+			return nil, invalid("molecule run data: %v", err)
+		}
 	}
 	return &body, nil
 }
@@ -376,6 +380,16 @@ func validateOperationShape(body *Operation, signerPubKey string) error {
 		_, canonical, err := CanonicalMemoryAppendPayload(body, signerPubKey)
 		if err != nil {
 			return invalid("memory/append value: %v", err)
+		}
+		body.Value = canonical
+	case OpGateRespond:
+		if body.Domain != DomainGate || !validIdentifier(body.TaskID) || body.Field != "" || body.ElementID != "" ||
+			len(body.ObservedAdds) != 0 || body.EdgeID != "" || body.Edge != nil || body.BaseCheckpoint != "" {
+			return invalid("gate/respond requires task_id and forbids task field, set, dependency, and checkpoint selectors")
+		}
+		_, canonical, err := CanonicalGateResponseV1(body.Value)
+		if err != nil {
+			return invalid("gate/respond value: %v", err)
 		}
 		body.Value = canonical
 	default:

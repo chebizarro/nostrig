@@ -23,6 +23,12 @@ type ReadTx interface {
 	Task(context.Context, TaskKey, string) (TaskRecord, bool, error)
 	Memory(context.Context, MemoryKey, string) (MemoryRecord, bool, error)
 	ListMemories(context.Context, string, MemoryQuery) ([]MemoryRecord, error)
+	Formula(context.Context, FormulaKey, string) (FormulaRecord, bool, error)
+	ListFormulas(context.Context, string, FormulaQuery) (FormulaPage, error)
+	MoleculeRun(context.Context, MoleculeRunKey, string) (MoleculeRunRecord, bool, error)
+	ListMoleculeRuns(context.Context, string, MoleculeRunQuery) (MoleculeRunPage, error)
+	GateState(context.Context, GateKey, string) (GateStateRecord, bool, error)
+	ListExpiredWisps(context.Context, string, string, time.Time) ([]MoleculeRunRecord, error)
 	ListImportContributions(context.Context, string, ImportContributionQuery) (ImportContributionPage, error)
 	ListComments(context.Context, TaskKey, string, CommentQuery) ([]CommentProjection, error)
 	RepositoryProjectionSnapshot(context.Context, string, string) (RepositoryProjectionSnapshot, error)
@@ -65,6 +71,9 @@ type WriteTx interface {
 	ReplaceTaskProjection(context.Context, TaskRecord, uint64) (uint64, error)
 	// ReplaceMemoryProjection atomically replaces the projection and all child indexes.
 	ReplaceMemoryProjection(context.Context, MemoryRecord, uint64) (uint64, error)
+	ReplaceFormulaProjection(context.Context, FormulaRecord, uint64) (uint64, error)
+	ReplaceMoleculeRunProjection(context.Context, MoleculeRunRecord, uint64) (uint64, error)
+	ReplaceGateStateProjection(context.Context, GateStateRecord, uint64) (uint64, error)
 	// ReserveDisplayAlias atomically serializes root collisions and sibling
 	// ordinals outside disposable projection generations.
 	ReserveDisplayAlias(context.Context, DisplayAliasRequest) (DisplayAliasReservation, error)

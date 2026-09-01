@@ -82,16 +82,8 @@ func TestReviewAndGateReducersRequireCapabilities(t *testing.T) {
 	}
 
 	gate := payloadEvent(t, "gate", 30, protocol.DomainGate, protocol.OpGateRespond,
-		GateRespondPayload{State: "passed", Source: "ci"}, approve.ID.Hex())
+		protocol.GateResponseV1{Schema: protocol.SchemaGateResponseV1, RunID: "run-1", GateID: "gate-1", Decision: protocol.GateDecisionApproved}, approve.ID.Hex())
 	requireCode(t, m.Apply(gate, allowMutation()), CodeAuthorityMissing)
-	m = newTestMaterializer(t)
-	// Gate events need no lifecycle predecessor; use a fresh root.
-	gate = payloadEvent(t, "gate-root", 30, protocol.DomainGate, protocol.OpGateRespond, GateRespondPayload{State: "passed", Source: "ci"})
-	requireStatus(t, m.Apply(gate, allowCapabilities(CapabilityGate, CapabilityMutation)), StatusApplied)
-	snapshot, _ = snapshotForReducerTest(m)
-	if snapshot.Task.QualityGate == nil || snapshot.Task.QualityGate.State != "passed" || snapshot.Task.QualityGate.CheckedAt == nil {
-		t.Fatalf("quality gate = %#v", snapshot.Task.QualityGate)
-	}
 }
 
 func TestExecutionReducersRequireCausalStartAndDeriveTimes(t *testing.T) {

@@ -75,11 +75,30 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	case *protocol.TaskCheckpointV3:
 		repository, taskID = body.Repository, body.Task.ID
 	case *protocol.CollaborationEntity:
-		snapshot, snapshotErr := protocol.DecodeMemorySnapshot(*body)
-		if snapshotErr != nil {
-			return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+		entityType = body.Type
+		switch body.Type {
+		case protocol.EntityMemorySnapshot:
+			snapshot, decodeErr := protocol.DecodeMemorySnapshot(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository, memoryID = snapshot.Repository, snapshot.MemoryID
+		case protocol.EntityFormula:
+			formula, decodeErr := protocol.DecodeFormula(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = body.Scope
+			_ = formula
+		case protocol.EntityMoleculeRun:
+			run, decodeErr := protocol.DecodeMoleculeRun(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = run.Repository
+		default:
+			repository = body.Scope
 		}
-		repository, memoryID, entityType = snapshot.Repository, snapshot.MemoryID, body.Type
 	default:
 		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonUnsupportedKind)
 	}
@@ -116,11 +135,19 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	case *protocol.TaskCheckpointV3:
 		return i.processCheckpoint(ctx, source, record, *body, 1)
 	case *protocol.CollaborationEntity:
-		snapshot, snapshotErr := protocol.DecodeMemorySnapshot(*body)
-		if snapshotErr != nil {
-			panic("validated memory snapshot dispatch changed")
+		switch body.Type {
+		case protocol.EntityMemorySnapshot:
+			snapshot, _ := protocol.DecodeMemorySnapshot(*body)
+			return i.processMemorySnapshot(ctx, source, record, snapshot, 1)
+		case protocol.EntityFormula:
+			formula, _ := protocol.DecodeFormula(*body)
+			return i.processFormula(ctx, source, record, formula, 1)
+		case protocol.EntityMoleculeRun:
+			run, _ := protocol.DecodeMoleculeRun(*body)
+			return i.processMoleculeRun(ctx, source, record, run, 1)
+		default:
+			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
 		}
-		return i.processMemorySnapshot(ctx, source, record, snapshot, 1)
 	default:
 		panic("validated event dispatch changed")
 	}

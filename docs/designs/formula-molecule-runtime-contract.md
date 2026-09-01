@@ -85,7 +85,15 @@ It contains no run ID, task IDs, timestamps, repository mutations, signer inform
 
 `manifest formula validate <file|->` accepts strict YAML or JSON, typed repeatable `--var name=json-value`, and an optional `--formula-root`. Stdin and filenames without a recognized extension require `--format`.
 
-`manifest molecule cook <file|formula-coordinate>` cooks local files in this item. Published coordinates fail closed until the indexed resolver lands. `--out` writes atomically to an explicit path. Without `--out`, the proto is stored at the workspace-discovered shared path `.manifest/protos/<proto-digest>.json`; linked worktrees therefore use the main/common workspace marker. Text output reports identities and counts without supplied variable values. JSON output includes the explicitly requested rendered proto.
+`manifest molecule cook <file|formula-coordinate>` cooks local files or an exact published `--revision`. Published coordinates resolve only from the active local SQLite index and never fall back to a relay. `--out` writes atomically; otherwise the artifact is placed in the workspace `.manifest/protos` store.
+
+## Publication and indexed authority
+
+`manifest formula publish <file|->` rejects local-path components, strictly normalizes the declarative source, builds and signs the kind-30910 Formula entity locally, and submits that signed entity through `formula/publish`. The command signer and entity signer must match. The service verifies NIP-01 identity/signature, schema, repository, revision, ACL, and expected-event CAS, then journals and publishes the exact unchanged event. Formula publication creates no protocol operation, checkpoint, V2 projection, or materializer state.
+
+Formula, molecule-run, and gate-state projections are disposable and generation-scoped; verified raw events and authorization evidence remain durable. Formula selection is deterministic by `(created_at,event_id)`. Molecule runs reject plan changes and non-monotonic lifecycle revisions. Gate proof revisions bind the causal maximal frontier, deterministic winner, and decision. Repository coverage and open gaps qualify every offline read.
+
+`manifest formula list` is local-index-only, supports exact formula ID/category filters, emits `nostrig.formula-list.v1`, and rejects incomplete evidence unless `--allow-incomplete` is explicit.
 
 ## Deferred runtime sections
 

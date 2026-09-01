@@ -51,6 +51,12 @@ func (a *testAuthorizer) DecideMemoryOperation(context.Context, AuthorizedEvent,
 func (a *testAuthorizer) DecideMemorySnapshot(context.Context, AuthorizedEvent, protocol.MemorySnapshotV1) (AuthorizationResult, error) {
 	return a.decide()
 }
+func (a *testAuthorizer) DecideFormula(context.Context, AuthorizedEvent, protocol.FormulaV1) (AuthorizationResult, error) {
+	return a.decide()
+}
+func (a *testAuthorizer) DecideMoleculeRun(context.Context, AuthorizedEvent, protocol.MoleculeRunV1) (AuthorizationResult, error) {
+	return a.decide()
+}
 
 func allowAuthorization() AuthorizationResult {
 	return AuthorizationResult{

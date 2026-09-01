@@ -102,6 +102,24 @@ func BuildManifestCollaborationEntityEvent(entity protocol.CollaborationEntity, 
 	return event, nil
 }
 
+// BuildFormulaEntityEvent constructs an unsigned typed kind-30910 formula entity.
+func BuildFormulaEntityEvent(formula protocol.FormulaV1, repository string, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildFormulaEntity(formula, repository)
+	if err != nil {
+		return nil, fmt.Errorf("build formula entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
+// BuildMoleculeRunEntityEvent constructs an unsigned typed kind-30910 run entity.
+func BuildMoleculeRunEntityEvent(run protocol.MoleculeRunV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildMoleculeRunEntity(run)
+	if err != nil {
+		return nil, fmt.Errorf("build molecule run entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildMemorySnapshotEvent constructs an unsigned kind-30910 memory snapshot.
 func BuildMemorySnapshotEvent(snapshot protocol.MemorySnapshotV1, at time.Time) (*gonostr.Event, error) {
 	entity, err := protocol.BuildMemorySnapshotEntity(snapshot)

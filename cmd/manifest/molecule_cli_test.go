@@ -76,7 +76,7 @@ func TestMoleculeCookCLIDefaultsToWorkspaceProtoStore(t *testing.T) {
 }
 
 func TestMoleculeCookCoordinateFailsClosed(t *testing.T) {
-	_, err := runMoleculeCLI("molecule", "cook", "30910:"+strings.Repeat("a", 64)+":formula", "--out", filepath.Join(t.TempDir(), "proto.json"))
+	_, err := runMoleculeCLI("molecule", "cook", "30910:"+strings.Repeat("a", 64)+":formula", "--revision", strings.Repeat("b", 64), "--out", filepath.Join(t.TempDir(), "proto.json"))
 	if commandErrorExitCode(err) != exitIncomplete {
 		t.Fatalf("error=%v code=%d", err, commandErrorExitCode(err))
 	}

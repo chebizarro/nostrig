@@ -24,6 +24,13 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 		}
 		return i.processMemoryOperation(ctx, source, record, operation, payload, attempt)
 	}
+	if operation.Domain == protocol.DomainGate && operation.Op == protocol.OpGateRespond {
+		response, _, err := protocol.CanonicalGateResponseV1(operation.Value)
+		if err != nil {
+			return IngestResult{}, err
+		}
+		return i.processGateResponse(ctx, source, record, operation, response, attempt)
+	}
 	decision := i.decideOperation(ctx, authorizationEvent(record, source), operation)
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, record, decision, attempt, false)

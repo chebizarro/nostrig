@@ -18,6 +18,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/localindex"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 const (
@@ -257,7 +258,7 @@ func liveQueries(repository string) ([]indexer.FilterSet, error) {
 	if err != nil {
 		return nil, err
 	}
-	entities, err := indexer.MemoryEntityFilters(repository, indexer.QueryBounds{})
+	entities, err := indexer.CollaborationEntityFilters(repository, []protocol.EntityType{protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun}, indexer.QueryBounds{})
 	if err != nil {
 		return nil, err
 	}

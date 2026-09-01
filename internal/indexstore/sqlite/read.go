@@ -211,7 +211,7 @@ func (r *readTx) ListComments(ctx context.Context, key indexstore.TaskKey, gener
 func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, generationID string) (indexstore.RepositoryProjectionSnapshot, error) {
 	result := indexstore.RepositoryProjectionSnapshot{
 		Repository: repository, GenerationID: generationID,
-		Tasks: []indexstore.TaskRecord{}, Memories: []indexstore.MemoryRecord{}, Dependencies: []indexstore.DependencyRecord{},
+		Tasks: []indexstore.TaskRecord{}, Memories: []indexstore.MemoryRecord{}, Formulas: []indexstore.FormulaRecord{}, MoleculeRuns: []indexstore.MoleculeRunRecord{}, GateStates: []indexstore.GateStateRecord{}, Dependencies: []indexstore.DependencyRecord{},
 	}
 	rows, err := r.q.QueryContext(ctx, `SELECT task_id, record_json FROM task_projections
 		WHERE repository=? AND generation_id=? ORDER BY task_id`, repository, generationID)
@@ -341,6 +341,52 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	}
 	result.Memories, err = r.ListMemories(ctx, generationID, indexstore.MemoryQuery{Repository: repository, IncludeDeleted: true})
 	if err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	formulaPage, err := r.ListFormulas(ctx, generationID, indexstore.FormulaQuery{Repository: repository})
+	if err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	result.Formulas = formulaPage.Formulas
+	moleculePage, err := r.ListMoleculeRuns(ctx, generationID, indexstore.MoleculeRunQuery{Repository: repository})
+	if err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	result.MoleculeRuns = moleculePage.Runs
+	rows, err = r.q.QueryContext(ctx, `SELECT source_task_id,gate_id,record_json FROM gate_state_projections WHERE repository=? AND generation_id=? ORDER BY source_task_id,gate_id`, repository, generationID)
+	if err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	for rows.Next() {
+		var taskID, gateID string
+		var raw []byte
+		if err := rows.Scan(&taskID, &gateID, &raw); err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, err
+		}
+		record, err := decodeRecord[indexstore.GateStateRecord](raw, "repository gate state")
+		if err != nil {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, err
+		}
+		key := indexstore.GateKey{Repository: repository, SourceTaskID: taskID, GateID: gateID}
+		if record.Key != key || record.ProjectionGeneration != generationID {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: gate projection identity disagrees with row key", indexstore.ErrIntegrityViolation)
+		}
+		canonical := indexstore.CanonicalGateStateRecord(record)
+		if canonical.ProjectionDigest != record.ProjectionDigest {
+			rows.Close()
+			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: gate projection is not canonical", indexstore.ErrIntegrityViolation)
+		}
+		canonical.RowRevision = record.RowRevision
+		result.GateStates = append(result.GateStates, canonical)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	if err := rows.Close(); err != nil {
 		return indexstore.RepositoryProjectionSnapshot{}, err
 	}
 	return result, nil

@@ -76,20 +76,37 @@ func OperationFilters(repository string, bounds QueryBounds) (FilterSet, error) 
 	return NewFilterSet(indexstore.RelayStreamOperations, filters)
 }
 
-// MemoryEntityFilters builds the exact durable memory-snapshot kind-30910 query.
-func MemoryEntityFilters(repository string, bounds QueryBounds) (FilterSet, error) {
+// CollaborationEntityFilters builds an exact kind-30910 query for a closed
+// set of typed entity topic tags.
+func CollaborationEntityFilters(repository string, entityTypes []protocol.EntityType, bounds QueryBounds) (FilterSet, error) {
 	if repository == "" {
 		return FilterSet{}, fmt.Errorf("repository coordinate is required")
+	}
+	topics := make([]string, 0, len(entityTypes))
+	for _, entityType := range entityTypes {
+		if !entityType.Valid() {
+			return FilterSet{}, fmt.Errorf("unknown collaboration entity type %q", entityType)
+		}
+		topics = append(topics, entityType.Topic())
+	}
+	topics = indexstore.SortedUniqueStrings(topics)
+	if len(topics) == 0 {
+		return FilterSet{}, fmt.Errorf("at least one collaboration entity type is required")
 	}
 	filter := gonostr.Filter{
 		Kinds: []gonostr.Kind{gonostr.Kind(protocol.KindCollaborationEntity)},
 		Tags: gonostr.TagMap{
 			protocol.TagAddress: {repository},
-			protocol.TagTopic:   {protocol.EntityMemorySnapshot.Topic()},
+			protocol.TagTopic:   topics,
 		},
 	}
 	applyBounds(&filter, bounds)
 	return NewFilterSet(indexstore.RelayStreamEntities, []gonostr.Filter{filter})
+}
+
+// MemoryEntityFilters retains the stable memory-only public query.
+func MemoryEntityFilters(repository string, bounds QueryBounds) (FilterSet, error) {
+	return CollaborationEntityFilters(repository, []protocol.EntityType{protocol.EntityMemorySnapshot}, bounds)
 }
 
 // CheckpointFilters builds the exact durable kind-30911 bootstrap query.

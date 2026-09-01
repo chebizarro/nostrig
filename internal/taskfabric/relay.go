@@ -1320,6 +1320,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	if hierarchyStore != nil {
 		handler.Hierarchy = IndexStoreHierarchyCoordinator{Store: hierarchyStore}
 		handler.EpicClose = IndexStoreEpicCloseService{Store: hierarchyStore}
+		handler.FormulaMutations = &FormulaMutationPreparer{State: IndexstoreFormulaStateRepository{Store: hierarchyStore}}
 	}
 	coordinator := opts.ClaimCoordinator
 	if coordinator == nil && opts.DualWrite.Enabled {

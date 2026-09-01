@@ -77,6 +77,7 @@ func NewIndexerAuthorizer(resolver RepositoryPolicyResolver) *IndexerAuthorizer 
 }
 
 var _ indexer.Authorizer = (*IndexerAuthorizer)(nil)
+var _ indexer.CollaborationEntityAuthorizer = (*IndexerAuthorizer)(nil)
 
 func (a *IndexerAuthorizer) DecideOperation(ctx context.Context, event indexer.AuthorizedEvent, operation protocol.Operation) (indexer.AuthorizationResult, error) {
 	if a == nil || a.policy == nil {
@@ -90,6 +91,33 @@ func (a *IndexerAuthorizer) DecideCheckpoint(ctx context.Context, event indexer.
 		return unresolvedResult("policy authorizer is not configured"), fmt.Errorf("%w: policy authorizer is not configured", ErrPolicyUnresolved)
 	}
 	return a.policy.decideCheckpointResult(ctx, event, checkpoint)
+}
+
+func (a *IndexerAuthorizer) DecideFormula(ctx context.Context, event indexer.AuthorizedEvent, formula protocol.FormulaV1) (indexer.AuthorizationResult, error) {
+	return a.decideCurrentEntity(ctx, event)
+}
+
+func (a *IndexerAuthorizer) DecideMoleculeRun(ctx context.Context, event indexer.AuthorizedEvent, run protocol.MoleculeRunV1) (indexer.AuthorizationResult, error) {
+	return a.decideCurrentEntity(ctx, event)
+}
+
+func (a *IndexerAuthorizer) decideCurrentEntity(ctx context.Context, event indexer.AuthorizedEvent) (indexer.AuthorizationResult, error) {
+	if a == nil || a.policy == nil || a.policy.resolver == nil {
+		err := fmt.Errorf("%w: policy authorizer is not configured", ErrPolicyUnresolved)
+		return unresolvedResult(err.Error()), err
+	}
+	resolved, err := a.policy.resolver.ResolveCurrent(ctx, event.Repository)
+	if err != nil {
+		return unresolvedResult(err.Error()), err
+	}
+	if resolved.Repository != event.Repository {
+		err := fmt.Errorf("%w: policy resolver returned inconsistent repository", ErrPolicyUnresolved)
+		return unresolvedResult(err.Error()), err
+	}
+	if event.PubKey == resolved.RepositoryOwner || contains(resolved.Policy.Writers, event.PubKey) {
+		return allowedResult(resolved, materializer.CapabilityMutation), nil
+	}
+	return deniedResult(resolved, "signer is not a repository writer for the current policy revision"), nil
 }
 
 // CoordinationAuthorities exposes a defensive copy of the authority pubkeys

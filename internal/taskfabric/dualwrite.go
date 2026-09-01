@@ -328,6 +328,40 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			Bundle: cloneMutationBundle(plan.Bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...),
 		}, nil
 	}
+	if descriptor.Mutation == MutationFormula {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		formulaEvent, entity, formula, err := decodeFormulaEntityParam(params)
+		if err != nil {
+			return nil, err
+		}
+		if formulaEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal formula entity signer")
+		}
+		preparer := h.FormulaMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(FormulaPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support formula publication preparation")
+		}
+		bundle, err := preparer.PrepareFormulaPublish(ctx, FormulaPublishRequest{Repository: entity.Scope, ExpectedEventID: stringParam(params, "expected_event_id"), SignedEntity: cloneNostrEvent(*formulaEvent), CommandID: event.ID.Hex(), CommandSigner: caller})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil || bundle.ResultFormula == nil {
+			return nil, fmt.Errorf("method %s did not prepare a formula publication bundle", request.Method)
+		}
+		result := map[string]any{"formula_id": formula.FormulaID, "formula_revision": formula.Revision, "formula_event_id": formulaEvent.ID.Hex()}
+		legacyJSON, err := json.Marshal(result)
+		if err != nil {
+			return nil, err
+		}
+		bundle.LegacyResult = append(json.RawMessage(nil), legacyJSON...)
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...)}, nil
+	}
 	if descriptor.Mutation == MutationMemory {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
@@ -480,6 +514,10 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 			object["snapshot_event_id"] = receipt.ProjectionEventID
 			object["projection_digest"] = receipt.SnapshotDigest
 			object["memory_id"] = receipt.ResourceID
+		} else if receipt.ResourceKind == ResourceKindFormula {
+			object["formula_event_id"] = receipt.ProjectionEventID
+			object["formula_id"] = receipt.ResourceID
+			object["formula_digest"] = receipt.SnapshotDigest
 		} else {
 			object["v3_revision"] = receipt.CheckpointEventID
 			object["compatibility_revision"] = receipt.CompatibilityRevision
@@ -720,7 +758,7 @@ func dependencyBundleIndexed(snapshot dependency.GraphSnapshot, bundle *Mutation
 // Run advances until the response can be signed and persisted by the command
 // processor. Each loop iteration starts from the journal's durable phase.
 func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*CommandRecord, *gonostr.Event, error) {
-	if e == nil || e.Journal == nil || e.Publisher == nil || e.Handler == nil || e.State == nil && e.MemoryState == nil {
+	if e == nil || e.Journal == nil || e.Publisher == nil || e.Handler == nil {
 		return nil, nil, fmt.Errorf("mutation executor is not fully configured")
 	}
 	current := cloneCommandRecord(record)
@@ -735,9 +773,23 @@ func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*Com
 			e.hook(CommandBundlePrepared)
 		case CommandBundlePrepared:
 			progress := current.BundleProgress
-			if current.MutationBundle.Unchanged || len(current.MutationBundle.Operations) == 0 {
+			if current.MutationBundle.Unchanged {
 				progress.OperationsQuorum = progress.OperationsTotal
 				var err error
+				current, err = e.Journal.AdvanceMutation(current.EventID, CommandBundlePrepared, CommandOperationsQuorum, progress, e.now())
+				if err != nil {
+					return current, nil, err
+				}
+				e.hook(CommandOperationsQuorum)
+				continue
+			}
+			if len(current.MutationBundle.Operations) == 0 {
+				report, err := e.Publisher.EnqueueSignedBundle(ctx, signedPublicationBundle(current.MutationBundle))
+				if err != nil {
+					return current, nil, err
+				}
+				progress = progressFromReport(current.MutationBundle, report)
+				progress.OperationsQuorum = progress.OperationsTotal
 				current, err = e.Journal.AdvanceMutation(current.EventID, CommandBundlePrepared, CommandOperationsQuorum, progress, e.now())
 				if err != nil {
 					return current, nil, err
@@ -916,7 +968,11 @@ func signedPublicationBundle(bundle *MutationBundle) nip34.SignedPublicationBund
 		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageCheckpoint, Ordinal: 0, DependsOnStage: nip34.PublicationStageOperation, Event: cloneBundleEvent(*bundle.CheckpointEvent)})
 	}
 	if bundle.EntityEvent != nil {
-		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageEntity, Ordinal: 0, DependsOnStage: nip34.PublicationStageOperation, Event: cloneBundleEvent(*bundle.EntityEvent)})
+		dependency := nip34.PublicationStageOperation
+		if len(bundle.Operations) == 0 {
+			dependency = ""
+		}
+		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageEntity, Ordinal: 0, DependsOnStage: dependency, Event: cloneBundleEvent(*bundle.EntityEvent)})
 	}
 	if bundle.CompatibilityEvent != nil {
 		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageCompatibility, Ordinal: 0, DependsOnStage: nip34.PublicationStageCheckpoint, Event: cloneBundleEvent(*bundle.CompatibilityEvent)})

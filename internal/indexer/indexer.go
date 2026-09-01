@@ -23,11 +23,17 @@ type Indexer struct {
 	sequence   atomic.Uint64
 	tasks      sync.Map // map[indexstore.TaskKey]*taskOwner
 	memories   sync.Map // map[indexstore.MemoryKey]*memoryOwner
+	formulas   sync.Map // map[indexstore.FormulaKey]*formulaOwner
+	molecules  sync.Map // map[indexstore.MoleculeRunKey]*moleculeOwner
+	gates      sync.Map // map[indexstore.GateKey]*gateOwner
 	repos      sync.Map // map[string]*sync.RWMutex
 }
 
 type taskOwner struct{ mu sync.Mutex }
 type memoryOwner struct{ mu sync.Mutex }
+type formulaOwner struct{ mu sync.Mutex }
+type moleculeOwner struct{ mu sync.Mutex }
+type gateOwner struct{ mu sync.Mutex }
 
 // New constructs an indexer. A nil authorizer is permitted but always resolves
 // fail-closed to retryable quarantine. Relay methods require a non-nil source.
@@ -76,6 +82,21 @@ func (i *Indexer) taskOwner(key indexstore.TaskKey) *taskOwner {
 func (i *Indexer) memoryOwner(key indexstore.MemoryKey) *memoryOwner {
 	value, _ := i.memories.LoadOrStore(key, &memoryOwner{})
 	return value.(*memoryOwner)
+}
+
+func (i *Indexer) formulaOwner(key indexstore.FormulaKey) *formulaOwner {
+	value, _ := i.formulas.LoadOrStore(key, &formulaOwner{})
+	return value.(*formulaOwner)
+}
+
+func (i *Indexer) moleculeOwner(key indexstore.MoleculeRunKey) *moleculeOwner {
+	value, _ := i.molecules.LoadOrStore(key, &moleculeOwner{})
+	return value.(*moleculeOwner)
+}
+
+func (i *Indexer) gateOwner(key indexstore.GateKey) *gateOwner {
+	value, _ := i.gates.LoadOrStore(key, &gateOwner{})
+	return value.(*gateOwner)
 }
 
 func (i *Indexer) repositoryGate(repository string) *sync.RWMutex {
@@ -164,6 +185,48 @@ func (i *Indexer) Memories(ctx context.Context, query indexstore.MemoryQuery) ([
 		return err
 	})
 	return output, err
+}
+
+func (i *Indexer) Formula(ctx context.Context, key indexstore.FormulaKey) (indexstore.FormulaRecord, bool, error) {
+	var record indexstore.FormulaRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Formula(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+func (i *Indexer) MoleculeRun(ctx context.Context, key indexstore.MoleculeRunKey) (indexstore.MoleculeRunRecord, bool, error) {
+	var record indexstore.MoleculeRunRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.MoleculeRun(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+func (i *Indexer) GateState(ctx context.Context, key indexstore.GateKey) (indexstore.GateStateRecord, bool, error) {
+	var record indexstore.GateStateRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.GateState(ctx, key, generation)
+		return e
+	})
+	return record, found, err
 }
 
 // RecallMemory resolves a canonical key within scope and owner in the active generation.

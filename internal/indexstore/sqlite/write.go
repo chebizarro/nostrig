@@ -564,7 +564,7 @@ func (w *writeTx) ResetGeneration(ctx context.Context, repository, generationID 
 			return err
 		}
 	}
-	for _, table := range []string{"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections"} {
+	for _, table := range []string{"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections", "formula_projections", "molecule_run_projections", "gate_state_projections"} {
 		column := "generation_id"
 		if table == "rebuild_runs" {
 			column = "staging_generation"

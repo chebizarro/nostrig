@@ -13,6 +13,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 // Dependencies are injected so refresh is deterministic and portable in tests.
@@ -83,7 +84,7 @@ func Refresh(ctx context.Context, config Config, dependencies Dependencies) (rep
 	if err != nil {
 		return report, err
 	}
-	entities, err := indexer.MemoryEntityFilters(config.Repository, bounds)
+	entities, err := indexer.CollaborationEntityFilters(config.Repository, []protocol.EntityType{protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun}, bounds)
 	if err != nil {
 		return report, err
 	}

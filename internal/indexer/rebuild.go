@@ -259,7 +259,7 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 		if input.Event.MemoryID != "" {
 			key := indexstore.MemoryKey{Repository: input.Event.Repository, MemoryID: input.Event.MemoryID}
 			memoryOperations[key] = append(memoryOperations[key], input)
-		} else if input.Event.TaskID != "" {
+		} else if input.Event.TaskID != "" && (input.Event.OperationDomain == protocol.DomainTask || input.Event.OperationDomain == protocol.DomainComment) {
 			key := indexstore.TaskKey{Repository: input.Event.Repository, TaskID: input.Event.TaskID}
 			operations[key] = append(operations[key], input)
 		}
@@ -336,7 +336,112 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 			return err
 		}
 	}
-	return nil
+	return i.rebuildFormulaMoleculeGateProjections(ctx, generation, corpus.inputs)
+}
+
+func (i *Indexer) rebuildFormulaMoleculeGateProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	formulas := map[indexstore.FormulaKey]indexstore.FormulaRecord{}
+	molecules := map[indexstore.MoleculeRunKey][]indexstore.MoleculeRunRecord{}
+	gates := map[indexstore.GateKey]indexstore.GateStateRecord{}
+	for _, input := range inputs {
+		if input.Authorization.Resolution != indexstore.AuthorizationAllowed || input.Authorization.Decision.Outcome != materializer.AuthorizationAllow {
+			continue
+		}
+		var event gonostr.Event
+		if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+			return fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+		}
+		decoded, err := protocol.DecodeEvent(&event)
+		if err != nil {
+			return fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+		}
+		evidence := evidenceCoordinate(input.Authorization)
+		switch body := decoded.(type) {
+		case *protocol.CollaborationEntity:
+			switch body.Type {
+			case protocol.EntityFormula:
+				formula, err := protocol.DecodeFormula(*body)
+				if err != nil {
+					return err
+				}
+				key := indexstore.FormulaKey{Repository: body.Scope, FormulaID: formula.FormulaID}
+				candidate, err := indexstore.CanonicalFormulaRecord(indexstore.FormulaRecord{Key: key, ProjectionGeneration: generation, Formula: formula, EventID: input.Event.EventID, Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt, AuthorizationEvidenceCoordinate: evidence, Completeness: indexstore.CompletenessComplete})
+				if err != nil {
+					return err
+				}
+				current, ok := formulas[key]
+				if !ok || current.CreatedAt < candidate.CreatedAt || current.CreatedAt == candidate.CreatedAt && current.EventID < candidate.EventID {
+					formulas[key] = candidate
+				}
+			case protocol.EntityMoleculeRun:
+				run, err := protocol.DecodeMoleculeRun(*body)
+				if err != nil {
+					return err
+				}
+				key := indexstore.MoleculeRunKey{Repository: run.Repository, RunID: run.RunID}
+				candidate, err := indexstore.CanonicalMoleculeRunRecord(indexstore.MoleculeRunRecord{Key: key, ProjectionGeneration: generation, Run: run, EventID: input.Event.EventID, Author: input.Event.PubKey, EventCreatedAt: input.Event.CreatedAt, AuthorizationEvidenceCoordinate: evidence, Completeness: indexstore.CompletenessComplete})
+				if err != nil {
+					return err
+				}
+				molecules[key] = append(molecules[key], candidate)
+			}
+		case *protocol.Operation:
+			if body.Domain != protocol.DomainGate || body.Op != protocol.OpGateRespond {
+				continue
+			}
+			response, _, err := protocol.CanonicalGateResponseV1(body.Value)
+			if err != nil {
+				return err
+			}
+			key := indexstore.GateKey{Repository: body.Repository, SourceTaskID: body.TaskID, GateID: response.GateID}
+			state := gates[key]
+			if state.Key.Repository == "" {
+				state = indexstore.GateStateRecord{Key: key, ProjectionGeneration: generation, RunID: response.RunID, Completeness: indexstore.CompletenessComplete, Responses: []indexstore.GateResponseEvent{}}
+			}
+			if state.RunID != response.RunID {
+				continue
+			}
+			state.Responses = append(state.Responses, indexstore.GateResponseEvent{EventID: input.Event.EventID, PubKey: input.Event.PubKey, CreatedAt: input.Event.CreatedAt, Parents: append([]string(nil), body.Parents...), Response: response, AuthorizationEvidenceCoordinate: evidence})
+			gates[key] = state
+		}
+	}
+	for key, candidates := range molecules {
+		sort.Slice(candidates, func(a, b int) bool {
+			if candidates[a].Run.LifecycleRevision != candidates[b].Run.LifecycleRevision {
+				return candidates[a].Run.LifecycleRevision < candidates[b].Run.LifecycleRevision
+			}
+			if candidates[a].EventCreatedAt != candidates[b].EventCreatedAt {
+				return candidates[a].EventCreatedAt < candidates[b].EventCreatedAt
+			}
+			return candidates[a].EventID < candidates[b].EventID
+		})
+		winner := candidates[0]
+		for _, candidate := range candidates[1:] {
+			if candidate.Run.PlanDigest == winner.Run.PlanDigest && candidate.Run.LifecycleRevision >= winner.Run.LifecycleRevision && moleculeLifecycleRank(candidate.Run.Lifecycle) >= moleculeLifecycleRank(winner.Run.Lifecycle) {
+				winner = candidate
+			}
+		}
+		molecules[key] = []indexstore.MoleculeRunRecord{winner}
+	}
+	return i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		for _, record := range formulas {
+			if _, err := tx.ReplaceFormulaProjection(ctx, record, 0); err != nil {
+				return err
+			}
+		}
+		for _, records := range molecules {
+			if _, err := tx.ReplaceMoleculeRunProjection(ctx, records[0], 0); err != nil {
+				return err
+			}
+		}
+		for _, state := range gates {
+			state = reduceGateState(state)
+			if _, err := tx.ReplaceGateStateProjection(ctx, state, 0); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 type rebuildDisposition struct {

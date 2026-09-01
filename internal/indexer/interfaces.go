@@ -44,6 +44,13 @@ type MemoryAuthorizer interface {
 	DecideMemorySnapshot(context.Context, AuthorizedEvent, protocol.MemorySnapshotV1) (AuthorizationResult, error)
 }
 
+// CollaborationEntityAuthorizer is the fail-closed extension for typed formula
+// and molecule-run entities.
+type CollaborationEntityAuthorizer interface {
+	DecideFormula(context.Context, AuthorizedEvent, protocol.FormulaV1) (AuthorizationResult, error)
+	DecideMoleculeRun(context.Context, AuthorizedEvent, protocol.MoleculeRunV1) (AuthorizationResult, error)
+}
+
 // FailClosedAuthorization converts missing, erroneous, or inconsistent policy
 // results to retryable unresolved decisions. It never manufactures an allow.
 func FailClosedAuthorization(result AuthorizationResult, resolverErr error) AuthorizationResult {

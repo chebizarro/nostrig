@@ -38,6 +38,24 @@ func (i *Indexer) decideMemorySnapshot(ctx context.Context, event AuthorizedEven
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideFormula(ctx context.Context, event AuthorizedEvent, formula protocol.FormulaV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(CollaborationEntityAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("formula authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideFormula(ctx, event, formula)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideMoleculeRun(ctx context.Context, event AuthorizedEvent, run protocol.MoleculeRunV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(CollaborationEntityAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("molecule authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideMoleculeRun(ctx, event, run)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideCheckpoint(ctx context.Context, event AuthorizedEvent, checkpoint protocol.TaskCheckpointV3) AuthorizationResult {
 	if i.authorizer == nil {
 		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("authorization resolver is unavailable"))
@@ -177,14 +195,30 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 	case *protocol.TaskCheckpointV3:
 		return i.processCheckpoint(ctx, source, record, *body, attempt)
 	case *protocol.CollaborationEntity:
-		snapshot, err := protocol.DecodeMemorySnapshot(*body)
-		if err != nil {
-			return IngestResult{}, fmt.Errorf("%w: revalidate stored memory snapshot %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+		switch body.Type {
+		case protocol.EntityMemorySnapshot:
+			snapshot, err := protocol.DecodeMemorySnapshot(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored memory snapshot %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processMemorySnapshot(ctx, source, record, snapshot, attempt)
+		case protocol.EntityFormula:
+			formula, err := protocol.DecodeFormula(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored formula %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processFormula(ctx, source, record, formula, attempt)
+		case protocol.EntityMoleculeRun:
+			run, err := protocol.DecodeMoleculeRun(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored molecule run %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processMoleculeRun(ctx, source, record, run, attempt)
 		}
-		return i.processMemorySnapshot(ctx, source, record, snapshot, attempt)
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)
 	}
+	return IngestResult{}, fmt.Errorf("stored event %s has unsupported collaboration entity", eventID)
 }
 
 func allowMutationDecision() materializer.AuthorizationDecision {

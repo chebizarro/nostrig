@@ -362,6 +362,15 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceFormula:
+		event, entity, _, err := decodeFormulaEntityParam(p)
+		if err != nil || event == nil || entity == nil {
+			return "", nil, fmt.Errorf("invalid formula entity")
+		}
+		if requestedRepo == "" || requestedRepo != entity.Scope {
+			return "", nil, fmt.Errorf("formula repository mismatch")
+		}
+		return requestedRepo, nil, nil
 	case ResourceMemory:
 		if descriptor.Mutation == MutationMemory {
 			event, operation, _, err := decodeMemoryOperationParam(p)
