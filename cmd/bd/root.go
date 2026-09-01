@@ -1,0 +1,130 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/chebizarro/nostrig/internal/bdcompat"
+	"github.com/spf13/cobra"
+)
+
+// globalOptions are the compatibility flags shared by every bd command. They
+// intentionally exclude any private key, bunker secret, or client-secret flag:
+// signing identity comes from the existing Manifest signer reference mechanism.
+type globalOptions struct {
+	json            bool
+	repoAddr        string
+	indexDB         string
+	relays          []string
+	recipient       string
+	timeout         time.Duration
+	allowIncomplete bool
+
+	// config caches the resolved workspace for the invocation. It stays nil
+	// for stubs, which must never read configuration.
+	config *bdcompat.ResolvedConfig
+}
+
+const defaultTimeout = 30 * time.Second
+
+// newRootCmd builds the bd command tree from the frozen catalog and returns the
+// shared global options so the process entrypoint can render errors in the
+// requested mode.
+func newRootCmd() (*cobra.Command, *globalOptions) {
+	options := &globalOptions{}
+	catalog := bdcompat.Catalog()
+
+	root := &cobra.Command{
+		Use:   "bd",
+		Short: "Beads-compatible shell over Manifest",
+		Long: "bd runs inventoried Beads workflows against Manifest infrastructure.\n\n" +
+			"It shares every application service with the native manifest command; it is a\n" +
+			"translation and rendering shell, not a second implementation. Commands without a\n" +
+			"landed Manifest backend fail deterministically and name a native alternative\n" +
+			"rather than simulating Beads behavior locally.",
+		SilenceUsage:      true,
+		SilenceErrors:     true,
+		Args:              cobra.ArbitraryArgs,
+		PersistentPreRunE: workspaceGate(catalog, options),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return cmd.Help()
+			}
+			// An uncataloged command is a usage error, never a silent no-op.
+			return bdcompat.UsageError(cmd.CommandPath(), "unknown_command",
+				fmt.Errorf("unknown command %q for %q", args[0], cmd.CommandPath()))
+		},
+	}
+
+	// The generated completion command is not part of the bd surface and would
+	// make the compatibility help contract depend on Cobra's defaults.
+	root.CompletionOptions.DisableDefaultCmd = true
+
+	flags := root.PersistentFlags()
+	flags.BoolVar(&options.json, "json", false, "Emit one manifest.bd.command.v1 object on stdout")
+	flags.StringVar(&options.repoAddr, "repo-addr", "", "Manifest repository address (overrides MANIFEST_REPO_ADDR)")
+	flags.StringVar(&options.repoAddr, "repo", "", "Alias for --repo-addr")
+	flags.StringVar(&options.indexDB, "index-db", "", "Path to the local task index (overrides MANIFEST_INDEX_DB)")
+	flags.StringArrayVar(&options.relays, "relay", nil, "Relay URL; repeat to supply a set")
+	flags.StringVar(&options.recipient, "recipient", "", "Coordinator public key for signed mutations")
+	flags.DurationVar(&options.timeout, "timeout", defaultTimeout, "Per-invocation timeout")
+	flags.BoolVar(&options.allowIncomplete, "allow-incomplete", false,
+		"Emit qualified output when evidence is incomplete and exit 7 instead of failing early")
+
+	registerStubCommands(root, catalog)
+	return root, options
+}
+
+// registerStubCommands adds every cataloged stub so a recognized bd command
+// fails with a documented diagnostic instead of an unknown-command usage error.
+// Commands with landed backends are registered by later work items; the catalog
+// is the single source of truth for both.
+func registerStubCommands(root *cobra.Command, catalog *bdcompat.CommandCatalog) {
+	groups := make(map[string]*cobra.Command)
+	specs := catalog.Stubs()
+	sort.Slice(specs, func(i, j int) bool { return specs[i].Name() < specs[j].Name() })
+
+	for _, spec := range specs {
+		parent := root
+		if len(spec.Path) > 1 {
+			parent = stubGroup(root, groups, spec.Path[0])
+		}
+		parent.AddCommand(newStubCommand(spec))
+	}
+}
+
+func stubGroup(root *cobra.Command, groups map[string]*cobra.Command, name string) *cobra.Command {
+	if existing, ok := groups[name]; ok {
+		return existing
+	}
+	group := &cobra.Command{
+		Use:           name,
+		Short:         fmt.Sprintf("%s subcommands", name),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Args:          cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return cmd.Help()
+			}
+			return bdcompat.UsageError(cmd.CommandPath(), "unknown_command",
+				fmt.Errorf("unknown command %q for %q", args[0], cmd.CommandPath()))
+		},
+	}
+	groups[name] = group
+	root.AddCommand(group)
+	return group
+}
+
+// commandPathOf renders a cobra path such as "bd dep add" as the catalog key
+// "dep add".
+func commandPathOf(cmd *cobra.Command) string {
+	return strings.TrimSpace(strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()))
+}
+
+// commandPathFields splits the catalog key into lookup tokens.
+func commandPathFields(cmd *cobra.Command) []string {
+	return strings.Fields(commandPathOf(cmd))
+}

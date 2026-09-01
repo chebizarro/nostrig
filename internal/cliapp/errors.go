@@ -1,0 +1,168 @@
+// Package cliapp contains CLI-neutral application orchestration shared by the
+// native Manifest command and compatibility shells. It never owns a renderer
+// or a process exit-code table.
+package cliapp
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+)
+
+// ErrorKind is a renderer-neutral command outcome category.
+type ErrorKind string
+
+const (
+	ErrorInternal       ErrorKind = "internal"
+	ErrorUsage          ErrorKind = "usage"
+	ErrorConflict       ErrorKind = "conflict"
+	ErrorNotFound       ErrorKind = "not_found"
+	ErrorTimeout        ErrorKind = "timeout"
+	ErrorRejected       ErrorKind = "rejected"
+	ErrorIncomplete     ErrorKind = "incomplete"
+	ErrorHygiene        ErrorKind = "hygiene"
+	ErrorIntegrity      ErrorKind = "integrity"
+	ErrorNotImplemented ErrorKind = "not_implemented"
+	ErrorCanceled       ErrorKind = "canceled"
+)
+
+// OutcomeError attaches a stable category and safe remediation metadata to an
+// error without choosing a CLI's numeric exit code or output schema.
+type OutcomeError struct {
+	Kind           ErrorKind
+	Code           string
+	Remediation    string
+	Ambiguous      bool
+	RequestEventID string
+	Err            error
+}
+
+func (e *OutcomeError) Error() string {
+	if e == nil || e.Err == nil {
+		return ""
+	}
+	return e.Err.Error()
+}
+
+func (e *OutcomeError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// Outcome creates a classified error. code is a stable renderer-facing token;
+// it must not contain secrets or raw remote payloads.
+func Outcome(kind ErrorKind, code, remediation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &OutcomeError{Kind: kind, Code: strings.TrimSpace(code), Remediation: strings.TrimSpace(remediation), Err: err}
+}
+
+func Usage(code string, err error) error {
+	return Outcome(ErrorUsage, code, "review the command's supported arguments with --help", err)
+}
+
+func Conflict(code string, err error) error {
+	return Outcome(ErrorConflict, code, "refresh the task and retry against its current revision", err)
+}
+
+func NotFound(code string, err error) error {
+	return Outcome(ErrorNotFound, code, "verify the canonical ID or an exact display alias", err)
+}
+
+func Timeout(code string, err error) error {
+	return Outcome(ErrorTimeout, code, "retry or increase --timeout; the remote outcome may be ambiguous", err)
+}
+
+func Rejected(code string, err error) error {
+	return Outcome(ErrorRejected, code, "review the authoritative policy rejection", err)
+}
+
+func Incomplete(code, remediation string, err error) error {
+	return Outcome(ErrorIncomplete, code, remediation, err)
+}
+
+func Hygiene(code string, err error) error {
+	return Outcome(ErrorHygiene, code, "resolve the reported hygiene findings", err)
+}
+
+func Integrity(code string, err error) error {
+	return Outcome(ErrorIntegrity, code, "repair or rebuild the Manifest index before retrying", err)
+}
+
+func NotImplemented(code, remediation string, err error) error {
+	return Outcome(ErrorNotImplemented, code, remediation, err)
+}
+
+// Classify maps typed application errors and the existing stable Manifest
+// evidence errors into a shared category. Native Manifest remains free to
+// preserve its current numeric exits and renderer contracts.
+func Classify(err error) ErrorKind {
+	if err == nil {
+		return ""
+	}
+	var outcome *OutcomeError
+	if errors.As(err, &outcome) && outcome.Kind != "" {
+		return outcome.Kind
+	}
+	if errors.Is(err, context.Canceled) {
+		return ErrorCanceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ErrorTimeout
+	}
+	if errors.Is(err, indexstore.ErrInvalidQueryCursor) {
+		return ErrorUsage
+	}
+	if errors.Is(err, indexstore.ErrRevisionNotFound) {
+		return ErrorNotFound
+	}
+	if errors.Is(err, indexstore.ErrHistoryIncomplete) || errors.Is(err, indexstore.ErrRevisionUnavailable) ||
+		errors.Is(err, indexstore.ErrSchemaTooNew) || errors.Is(err, indexstore.ErrSchemaMigrationRequired) ||
+		errors.Is(err, indexstore.ErrSchemaChecksumMismatch) || errors.Is(err, indexstore.ErrSearchUnavailable) ||
+		errors.Is(err, indexstore.ErrDuplicateScanLimit) || errors.Is(err, indexstore.ErrHygieneScanLimit) ||
+		errors.Is(err, indexstore.ErrHierarchyDepthLimit) || errors.Is(err, indexstore.ErrHierarchyNodeLimit) ||
+		nip34.IsQueryTruncated(err) || nip34.IsPartialFetch(err) {
+		return ErrorIncomplete
+	}
+	if errors.Is(err, indexstore.ErrIntegrityViolation) || errors.Is(err, indexstore.ErrCorruptCanonicalJSON) || errors.Is(err, indexstore.ErrCorruptReplayBasis) {
+		return ErrorIntegrity
+	}
+
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "unknown flag"), strings.Contains(message, "required"), strings.Contains(message, "invalid argument"):
+		return ErrorUsage
+	case strings.Contains(message, "conflict"), strings.Contains(message, "stale_revision"), strings.Contains(message, "already_claimed"),
+		strings.Contains(message, "generation_stale"), strings.Contains(message, "hierarchy_stale"), strings.Contains(message, "projection_stale"):
+		return ErrorConflict
+	case strings.Contains(message, "not found"):
+		return ErrorNotFound
+	case strings.Contains(message, "incomplete"):
+		return ErrorIncomplete
+	case strings.Contains(message, "deadline exceeded"), strings.Contains(message, "timed out"), strings.Contains(message, "timeout"):
+		return ErrorTimeout
+	default:
+		return ErrorInternal
+	}
+}
+
+// ErrorMetadata returns a stable error code and optional remediation. Untyped
+// errors receive their classified kind as the code.
+func ErrorMetadata(err error) (kind ErrorKind, code, remediation string, ambiguous bool, requestEventID string) {
+	kind = Classify(err)
+	code = string(kind)
+	var outcome *OutcomeError
+	if errors.As(err, &outcome) {
+		if outcome.Code != "" {
+			code = outcome.Code
+		}
+		return kind, code, outcome.Remediation, outcome.Ambiguous, outcome.RequestEventID
+	}
+	return kind, code, "", false, ""
+}

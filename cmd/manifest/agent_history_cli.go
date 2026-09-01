@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -11,11 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/history"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
-	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	lexical "github.com/chebizarro/nostrig/internal/search"
@@ -632,7 +631,9 @@ func resolveIndexedReadOptions(cmd *cobra.Command, opts *indexedReadOptions) err
 		}
 		return value, ok
 	}
-	resolved, err := workspace.Resolve(workspace.ResolveOptions{LookupEnv: lookup, Overrides: overrides})
+	resolved, err := cliapp.ResolveIndexedRead(cliapp.IndexedReadRequest{
+		LookupEnv: lookup, Overrides: overrides, Timeout: opts.timeout, AllowIncomplete: opts.allowIncomplete,
+	})
 	if err != nil {
 		return exitError(exitUsage, err)
 	}
@@ -657,26 +658,11 @@ func withIndexedStore(cmd *cobra.Command, opts *indexedReadOptions, fn func(cont
 	if err := resolveIndexedReadOptions(cmd, opts); err != nil {
 		return err
 	}
-	if strings.TrimSpace(opts.repoAddr) == "" {
-		return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
+	resolved := cliapp.ResolvedIndexedRead{
+		RepositoryAddr: opts.repoAddr, IndexPath: opts.indexDB, Relays: append([]string(nil), opts.relays...),
+		Timeout: opts.timeout, AllowIncomplete: opts.allowIncomplete,
 	}
-	if strings.TrimSpace(opts.indexDB) == "" {
-		return exitError(exitIncomplete, fmt.Errorf("--index-db or MANIFEST_INDEX_DB is required"))
-	}
-	if opts.timeout <= 0 {
-		return exitError(exitUsage, fmt.Errorf("--timeout must be positive"))
-	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), opts.timeout)
-	defer cancel()
-	store, err := indexsqlite.OpenReadOnly(ctx, strings.TrimSpace(opts.indexDB), indexsqlite.Options{})
-	if err != nil {
-		if errors.Is(err, indexstore.ErrIntegrityViolation) || errors.Is(err, indexstore.ErrCorruptCanonicalJSON) || errors.Is(err, indexstore.ErrCorruptReplayBasis) {
-			return err
-		}
-		return exitError(exitIncomplete, fmt.Errorf("open task index: %w", err))
-	}
-	defer store.Close()
-	return fn(ctx, store)
+	return cliapp.NewRuntime(cliapp.Dependencies{}).WithIndexedStore(cmd.Context(), resolved, fn)
 }
 
 func indexedTaskKey(repository, taskID string) indexstore.TaskKey {

@@ -15,6 +15,7 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexer"
@@ -63,44 +64,23 @@ func commandErrorExitCode(err error) int {
 	if errors.As(err, &coded) {
 		return coded.code
 	}
-	if errors.Is(err, context.Canceled) {
-		return 130
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return exitTimeout
-	}
-	if errors.Is(err, indexstore.ErrInvalidQueryCursor) {
+	switch cliapp.Classify(err) {
+	case cliapp.ErrorUsage:
 		return exitUsage
-	}
-	if errors.Is(err, indexstore.ErrRevisionNotFound) {
-		return exitNotFound
-	}
-	if errors.Is(err, indexstore.ErrHistoryIncomplete) || errors.Is(err, indexstore.ErrRevisionUnavailable) ||
-		errors.Is(err, indexstore.ErrSchemaTooNew) || errors.Is(err, indexstore.ErrSchemaMigrationRequired) ||
-		errors.Is(err, indexstore.ErrSchemaChecksumMismatch) || errors.Is(err, indexstore.ErrSearchUnavailable) ||
-		errors.Is(err, indexstore.ErrDuplicateScanLimit) || errors.Is(err, indexstore.ErrHygieneScanLimit) ||
-		errors.Is(err, indexstore.ErrHierarchyDepthLimit) || errors.Is(err, indexstore.ErrHierarchyNodeLimit) {
-		return exitIncomplete
-	}
-	if errors.Is(err, indexstore.ErrIntegrityViolation) || errors.Is(err, indexstore.ErrCorruptCanonicalJSON) || errors.Is(err, indexstore.ErrCorruptReplayBasis) {
-		return exitGeneral
-	}
-	if nip34.IsQueryTruncated(err) || nip34.IsPartialFetch(err) {
-		return exitIncomplete
-	}
-	message := strings.ToLower(err.Error())
-	switch {
-	case strings.Contains(message, "unknown flag"), strings.Contains(message, "required"), strings.Contains(message, "invalid argument"):
-		return exitUsage
-	case strings.Contains(message, "conflict"), strings.Contains(message, "stale_revision"), strings.Contains(message, "already_claimed"),
-		strings.Contains(message, "generation_stale"), strings.Contains(message, "hierarchy_stale"), strings.Contains(message, "projection_stale"):
+	case cliapp.ErrorConflict:
 		return exitConflict
-	case strings.Contains(message, "not found"):
+	case cliapp.ErrorNotFound:
 		return exitNotFound
-	case strings.Contains(message, "incomplete"):
-		return exitIncomplete
-	case strings.Contains(message, "deadline exceeded"), strings.Contains(message, "timed out"), strings.Contains(message, "timeout"):
+	case cliapp.ErrorTimeout:
 		return exitTimeout
+	case cliapp.ErrorRejected:
+		return exitRejected
+	case cliapp.ErrorIncomplete:
+		return exitIncomplete
+	case cliapp.ErrorHygiene:
+		return exitHygiene
+	case cliapp.ErrorCanceled:
+		return 130
 	default:
 		return exitGeneral
 	}

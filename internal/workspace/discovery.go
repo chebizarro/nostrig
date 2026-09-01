@@ -28,6 +28,46 @@ type Discovery struct {
 	LinkedWorktreeRoot string        `json:"linked_worktree_root,omitempty"`
 }
 
+type upwardWalkResult struct {
+	matchRoot   string
+	gitRoot     string
+	boundary    gitBoundary
+	hasBoundary bool
+}
+
+// walkUpward canonicalizes startDir, visits each directory from nearest to
+// farthest, and never crosses the nearest Git boundary. Manifest and
+// compatibility-hint discovery share this primitive so their boundary rules
+// cannot drift.
+func walkUpward(startDir string, visit func(string) (bool, error)) (upwardWalkResult, error) {
+	start, err := canonicalDirectory(startDir)
+	if err != nil {
+		return upwardWalkResult{}, err
+	}
+	for current := start; ; current = filepath.Dir(current) {
+		matched, err := visit(current)
+		if err != nil {
+			return upwardWalkResult{}, err
+		}
+		if matched {
+			return upwardWalkResult{matchRoot: current}, nil
+		}
+
+		boundary, found, err := inspectGitBoundary(current)
+		if err != nil {
+			return upwardWalkResult{}, err
+		}
+		if found {
+			return upwardWalkResult{gitRoot: current, boundary: boundary, hasBoundary: true}, nil
+		}
+
+		parent := filepath.Dir(current)
+		if parent == current {
+			return upwardWalkResult{}, nil
+		}
+	}
+}
+
 // Discover canonicalizes startDir, walks upward, and stops at the nearest Git
 // boundary. A linked worktree may share the main worktree's marker through its
 // gitdir/commondir metadata.
@@ -36,37 +76,29 @@ func Discover(startDir string) (Discovery, error) {
 	if err != nil {
 		return Discovery{}, err
 	}
-	for current := start; ; current = filepath.Dir(current) {
-		marker, found, err := markerAt(current)
-		if err != nil {
-			return Discovery{}, err
-		}
-		if found {
-			return Discovery{Root: current, ConfigPath: marker, Mode: DiscoveryDirect}, nil
-		}
-
-		boundary, found, err := inspectGitBoundary(current)
-		if err != nil {
-			return Discovery{}, err
-		}
-		if found {
-			if boundary.linkedRoot != "" && boundary.mainRoot != "" {
-				marker, shared, err := markerAt(boundary.mainRoot)
-				if err != nil {
-					return Discovery{}, err
-				}
-				if shared {
-					return Discovery{Root: boundary.mainRoot, ConfigPath: marker, Mode: DiscoveryGitCommon, LinkedWorktreeRoot: boundary.linkedRoot}, nil
-				}
-			}
-			return Discovery{}, fmt.Errorf("%w from %s: reached Git boundary %s", ErrWorkspaceNotFound, start, current)
-		}
-
-		parent := filepath.Dir(current)
-		if parent == current {
-			return Discovery{}, fmt.Errorf("%w from %s", ErrWorkspaceNotFound, start)
-		}
+	walk, err := walkUpward(start, func(current string) (bool, error) {
+		_, found, err := markerAt(current)
+		return found, err
+	})
+	if err != nil {
+		return Discovery{}, err
 	}
+	if walk.matchRoot != "" {
+		return Discovery{Root: walk.matchRoot, ConfigPath: MarkerPath(walk.matchRoot), Mode: DiscoveryDirect}, nil
+	}
+	if walk.hasBoundary {
+		if walk.boundary.linkedRoot != "" && walk.boundary.mainRoot != "" {
+			marker, shared, err := markerAt(walk.boundary.mainRoot)
+			if err != nil {
+				return Discovery{}, err
+			}
+			if shared {
+				return Discovery{Root: walk.boundary.mainRoot, ConfigPath: marker, Mode: DiscoveryGitCommon, LinkedWorktreeRoot: walk.boundary.linkedRoot}, nil
+			}
+		}
+		return Discovery{}, fmt.Errorf("%w from %s: reached Git boundary %s", ErrWorkspaceNotFound, start, walk.gitRoot)
+	}
+	return Discovery{}, fmt.Errorf("%w from %s", ErrWorkspaceNotFound, start)
 }
 
 // InitializationRoot returns an existing workspace root, otherwise the current
@@ -82,22 +114,17 @@ func InitializationRoot(startDir string) (string, DiscoveryMode, error) {
 		return "", "", err
 	}
 
-	for current := start; ; current = filepath.Dir(current) {
-		boundary, found, err := inspectGitBoundary(current)
-		if err != nil {
-			return "", "", err
-		}
-		if found {
-			if boundary.linkedRoot != "" && boundary.mainRoot != "" {
-				return boundary.mainRoot, DiscoveryGitCommon, nil
-			}
-			return current, DiscoveryGitMain, nil
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return start, DiscoveryDirect, nil
-		}
+	walk, err := walkUpward(start, func(string) (bool, error) { return false, nil })
+	if err != nil {
+		return "", "", err
 	}
+	if walk.hasBoundary {
+		if walk.boundary.linkedRoot != "" && walk.boundary.mainRoot != "" {
+			return walk.boundary.mainRoot, DiscoveryGitCommon, nil
+		}
+		return walk.gitRoot, DiscoveryGitMain, nil
+	}
+	return start, DiscoveryDirect, nil
 }
 
 // MarkerPath returns the canonical marker filename for root.
