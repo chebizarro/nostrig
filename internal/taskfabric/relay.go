@@ -1573,11 +1573,22 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	}
 	processRelayEvent := func(ie gonostr.RelayEvent) error {
 		ev := ie.Event
+		// Shutdown cancels whatever this service had in flight -- most often a
+		// response publication still collecting relay acknowledgements. That
+		// failure is the cancellation, so it is reported as the cancellation:
+		// a coordinator that exits with "quorum not met" while it is being
+		// stopped tells an operator to investigate its own shutdown.
 		if err := processor.Process(ctx, &ev); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return err
 		}
 		if journal != nil {
 			if err := journal.AdvanceCursor(&ev); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				return fmt.Errorf("advance command cursor: %w", err)
 			}
 		}

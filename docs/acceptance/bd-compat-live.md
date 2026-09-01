@@ -165,6 +165,21 @@ Classify a failure before changing anything:
 A product gap is filed as its own bead and is never absorbed into the live
 tier's own work item. Goldens change only for reviewed intent.
 
+## Response timestamps
+
+A wrapped response is not stamped after the command it answers. NIP-59 requires
+a sender to randomize the seal and gift-wrap `created_at` into the past to
+defeat timing correlation, and the implementation this service uses randomizes
+by up to ten hours. A relay applies `since` to that outer timestamp, so any
+`since` derived from the command's own time hides the answer to it.
+
+Nothing may reintroduce such a filter: a caller that observes no response
+cannot distinguish a refusal from a lost request, so it reports the one outcome
+that helps least -- an ambiguous timeout whose documented remediation is to
+retry something the coordinator will refuse identically. Correlation is proved
+by the decrypted rumor's `e`/`correlation` tags, and `since` only bounds how
+much history is scanned.
+
 ## Known blockers
 
 The committed scenario, `live-relay-readback`, proves what works end to end
@@ -181,7 +196,7 @@ by this tier and filed separately; one is already fixed:
 | Bead | Gap |
 |---|---|
 | ~~`nostrig-br5`~~ | **Fixed** in `8c16925`: `bd create` omitted `repo_addr` and `task_id`, so a real coordinator refused every create as `repo_unresolved`. |
-| `nostrig-n5h` | A failed transient plan method (`beads/import-plan`, `beads/revert-plan`) publishes no response at all, so `bd import` always waits out its timeout and reports an ambiguous outcome for a request the coordinator definitively rejected. |
+| ~~`nostrig-n5h`~~ | **Fixed**: `bd import` waited out its timeout and reported an ambiguous outcome for a request the coordinator had definitively rejected. The coordinator does publish the refusal; the caller could not see it, because NIP-59 requires the gift wrap's `created_at` to be randomized into the past (up to ten hours here) and the response waiter asked relays for wraps `since` its own command. See *Response timestamps* above. |
 | `nostrig-qcb` | With dual-write enabled — the only configuration that emits the V3 operations `bd` reads — a plain `task/create` fails strict V2 shadow equivalence. |
 | `nostrig-no7` | A verified refresh against an unreachable relay reports complete coverage over zero events. |
 

@@ -188,3 +188,104 @@ func TestMatchContextVMResponsePreservesStructuredError(t *testing.T) {
 		t.Fatalf("structured error lost: %#v", response)
 	}
 }
+
+// relayFilteringSource applies `since` the way a relay does: to the event's own
+// created_at. A source that ignored it, as the earlier fake did, cannot see the
+// defect this test exists for.
+type relayFilteringSource struct {
+	stored        []*gonostr.Event
+	subscriptions []chan gonostr.RelayEvent
+	since         gonostr.Timestamp
+}
+
+func (s *relayFilteringSource) FetchMany(_ context.Context, _ []string, filters []gonostr.Filter) ([]*gonostr.Event, error) {
+	if len(filters) > 0 {
+		s.since = filters[0].Since
+	}
+	matched := make([]*gonostr.Event, 0, len(s.stored))
+	for _, event := range s.stored {
+		if event.CreatedAt >= s.since {
+			matched = append(matched, event)
+		}
+	}
+	return matched, nil
+}
+
+func (s *relayFilteringSource) Subscribe(_ context.Context, _ []string, filter gonostr.Filter) (<-chan gonostr.RelayEvent, error) {
+	s.since = filter.Since
+	ch := make(chan gonostr.RelayEvent, 4)
+	s.subscriptions = append(s.subscriptions, ch)
+	return ch, nil
+}
+
+// NIP-59 requires a sender to randomize the gift wrap's created_at into the
+// past, so a wrapped response is stamped *before* the command it answers. A
+// waiter that asked a relay for responses since its own command therefore
+// received nothing, waited out its whole timeout, and reported a coordinator's
+// definitive rejection as an ambiguous timeout.
+func TestWrappedResponseWaiterAcceptsGiftWrapStampedBeforeItsCommand(t *testing.T) {
+	clientKey := gonostr.Generate()
+	serverKey := gonostr.Generate()
+	clientSigner, err := nip34.NewPrivateKeySigner(clientKey.Hex())
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverSigner, err := nip34.NewPrivateKeySigner(serverKey.Hex())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	command, err := nip34.BuildClaimDispatch("task-1", "agent-a", serverKey.Public().Hex(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := clientSigner.SignEvent(context.Background(), command); err != nil {
+		t.Fatal(err)
+	}
+
+	response := signedResponseEvent(t, command, serverKey, "refused")
+	var body any
+	if err := json.Unmarshal([]byte(response.Content), &body); err != nil {
+		t.Fatal(err)
+	}
+	outer, _, err := cascontextvm.WrapPayloadNIP59(context.Background(), serverSigner, clientKey.Public().Hex(), body, cascontextvm.StoredGiftWrap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outer.CreatedAt > command.CreatedAt {
+		t.Fatalf("this wrap was not randomized into the past, so the test proves nothing: wrap=%d command=%d", outer.CreatedAt, command.CreatedAt)
+	}
+
+	source := &relayFilteringSource{stored: []*gonostr.Event{outer}}
+	waiter, err := prepareContextVMResponseWaitWithSource(
+		context.Background(), []string{"wss://relay.example"}, command,
+		serverKey.Public().Hex(), time.Second, clientSigner, source,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer waiter.Close()
+
+	// The window must cover the randomization bound of the wrap implementation
+	// (up to ten hours in the past), not merely this one sample.
+	if latest := command.CreatedAt - gonostr.Timestamp((10 * time.Hour).Seconds()); source.since > latest {
+		t.Fatalf("response filter since=%d excludes legitimately randomized wraps at or after %d", source.since, latest)
+	}
+	got, err := waiter.Wait()
+	if err != nil {
+		t.Fatalf("a response stamped before its command was never observed: %v", err)
+	}
+	if got.Result == nil || !strings.Contains(string(*got.Result), "refused") {
+		t.Fatalf("wrong response recovered: %#v", got)
+	}
+}
+
+func TestGiftWrapResponseSinceNeverUnderflowsTheEpoch(t *testing.T) {
+	if since := giftWrapResponseSince(gonostr.Timestamp(60)); since != 0 {
+		t.Fatalf("since=%d for a command near the epoch, want 0", since)
+	}
+	command := gonostr.Timestamp(time.Now().Unix())
+	if since := giftWrapResponseSince(command); since >= command || command-since != gonostr.Timestamp((24*time.Hour).Seconds()) {
+		t.Fatalf("since=%d does not back the command timestamp %d off by the gift-wrap window", since, command)
+	}
+}

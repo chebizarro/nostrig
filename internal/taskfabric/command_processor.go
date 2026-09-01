@@ -130,28 +130,7 @@ func (p *commandProcessor) Resume(ctx context.Context, record *CommandRecord) er
 
 func (p *commandProcessor) processCommand(ctx context.Context, source, command *gonostr.Event, wrapped bool) error {
 	if transientPreparationMethod(command) {
-		response, err := p.handler.HandleIntent(ctx, command, p.timeNow())
-		if err != nil {
-			p.report("handle_transient_intent", err, command)
-			return nil
-		}
-		if p.responseHook != nil {
-			p.responseHook(response)
-		}
-		outbound, err := p.prepareResponse(ctx, wrapped, command, response)
-		if err != nil {
-			return err
-		}
-		if wrapped {
-			if err := p.publishWrapped(ctx, p.relays, outbound); err != nil {
-				return fmt.Errorf("publish wrapped transient response: %w", err)
-			}
-			return nil
-		}
-		if err := p.publishPlain(ctx, outbound); err != nil {
-			return fmt.Errorf("publish transient response: %w", err)
-		}
-		return nil
+		return p.processTransientCommand(ctx, command, wrapped)
 	}
 	now := p.timeNow()
 	if p.journal == nil {
@@ -178,6 +157,44 @@ func (p *commandProcessor) processCommand(ctx context.Context, source, command *
 		p.replayHook()
 	}
 	return p.runRecord(ctx, record)
+}
+
+// processTransientCommand answers a plan-only method. Such a method is
+// deliberately outside the journal: it prepares a signed plan and writes no
+// canonical state, so there is nothing to recover and no durable effect to make
+// idempotent. What must survive is the answer, because the caller is blocked on
+// it, and a replayed plan command re-derives and republishes the same
+// structured answer exactly as a cached durable response is republished.
+//
+// Every outcome therefore publishes a response. A failure the request is
+// definitively responsible for is answered with the same structured ContextVM
+// error every other method returns: publishing nothing made a rejection
+// indistinguishable from a lost request, so the caller waited out its whole
+// timeout and reported an ambiguous outcome whose documented remediation --
+// retry -- could never have helped.
+func (p *commandProcessor) processTransientCommand(ctx context.Context, command *gonostr.Event, wrapped bool) error {
+	response, err := p.handler.HandleIntent(ctx, command, p.timeNow())
+	if err != nil {
+		p.report("handle_transient_intent", err, command)
+		response, err = p.handler.responseForDispatchError(command, err, p.timeNow())
+		if err != nil {
+			// The command carries no decodable JSON-RPC envelope, so it has no
+			// correlation identifier to answer on. Nothing can be published.
+			p.report("transient_error_response", err, command)
+			return nil
+		}
+	}
+	if p.responseHook != nil {
+		p.responseHook(response)
+	}
+	outbound, err := p.prepareResponse(ctx, wrapped, command, response)
+	if err != nil {
+		return err
+	}
+	// publishStored reports a publication failure before returning it. A plan
+	// response that is silently dropped leaves the caller in exactly the
+	// ambiguity this method exists to prevent, so it must reach the reporter.
+	return p.publishStored(ctx, &CommandRecord{Wrapped: wrapped, Response: outbound})
 }
 
 func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord) error {

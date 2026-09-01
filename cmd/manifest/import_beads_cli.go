@@ -69,11 +69,17 @@ func newBeadsInterchangeImportCmd() *cobra.Command {
 				if executeErr != nil {
 					return executeErr
 				}
-				if !report.Executable {
+				// A coordinator refusal is a rejection even though it also
+				// stops the batch from being executable; only a plan that
+				// never passed local validation is incomplete.
+				if !plan.Executable {
 					return exitError(exitIncomplete, fmt.Errorf("import preflight failed"))
 				}
 				if report.Counts.Rejected != 0 || report.Counts.Blocked != 0 {
 					return exitError(exitRejected, fmt.Errorf("import completed with rejected or blocked records"))
+				}
+				if !report.Executable {
+					return exitError(exitIncomplete, fmt.Errorf("import preflight failed"))
 				}
 				return nil
 			})

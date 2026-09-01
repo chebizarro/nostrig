@@ -24,6 +24,31 @@ type ContextVMResponse struct {
 	ErrorData json.RawMessage  `json:"error_data,omitempty"`
 }
 
+// giftWrapTimestampWindow is how far before a command's own timestamp a
+// NIP-59 response to it may legitimately claim to have been created.
+//
+// NIP-59 requires a sender to randomize the seal and gift-wrap created_at into
+// the past so the envelope cannot be correlated by timing, so a wrapped
+// response is almost never stamped after the command it answers: the wrap this
+// service builds is stamped up to ten hours earlier. A relay applies `since`
+// to that randomized outer timestamp, so a waiter that asked for responses
+// since its own command would be told there were none, wait out its whole
+// timeout, and report a definitive rejection as an ambiguous timeout.
+//
+// The window is therefore the randomization bound plus margin. It is not a
+// freshness policy: correlation is proved by the decrypted rumor's e/correlation
+// tags, and this only bounds how much history is scanned.
+const giftWrapTimestampWindow = 24 * time.Hour
+
+// giftWrapResponseSince backs a command timestamp off by that window, without
+// underflowing the Unix epoch.
+func giftWrapResponseSince(command gonostr.Timestamp) gonostr.Timestamp {
+	if backoff := gonostr.Timestamp(giftWrapTimestampWindow / time.Second); command > backoff {
+		return command - backoff
+	}
+	return 0
+}
+
 type ContextVMResponseSource interface {
 	FetchMany(ctx context.Context, relays []string, filters []gonostr.Filter) ([]*gonostr.Event, error)
 	Subscribe(ctx context.Context, relays []string, filter gonostr.Filter) (<-chan gonostr.RelayEvent, error)
@@ -99,10 +124,13 @@ func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string
 			cancel()
 			return nil, fmt.Errorf("get ContextVM response recipient pubkey: %w", err)
 		}
+		// Not command.CreatedAt: the responder must randomize the gift wrap's
+		// created_at into the past, so its response is stamped before the
+		// command that caused it. See giftWrapTimestampWindow.
 		filters = []gonostr.Filter{{
 			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP), gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)},
 			Tags:  gonostr.TagMap{"p": []string{pubkey.Hex()}},
-			Since: command.CreatedAt,
+			Since: giftWrapResponseSince(command.CreatedAt),
 		}}
 	}
 	if expectedAuthor != "" && unwrapSigner == nil {

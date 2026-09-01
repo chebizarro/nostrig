@@ -154,15 +154,25 @@ func newImportCmd(options *globalOptions) *cobra.Command {
 			if executeErr != nil {
 				return executeErr
 			}
-			if !report.Executable {
+			// A record the coordinator refused is a remote rejection, not
+			// missing evidence, and is classified as one even though the
+			// refusal also stops the batch from being executable. Only a plan
+			// that never passed local validation -- and so reached no
+			// coordinator at all -- is incomplete.
+			if !plan.Executable {
 				return cliapp.Incomplete("import_preflight_failed",
 					"resolve the reported preflight diagnostics and retry",
 					fmt.Errorf("import preflight failed"))
 			}
 			if report.Counts.Rejected != 0 || report.Counts.Blocked != 0 {
 				return cliapp.Rejected("import_partially_rejected", fmt.Errorf(
-					"import completed with %d rejected and %d blocked record(s)",
+					"import rejected %d and blocked %d record(s)",
 					report.Counts.Rejected, report.Counts.Blocked))
+			}
+			if !report.Executable {
+				return cliapp.Incomplete("import_preflight_failed",
+					"resolve the reported preflight diagnostics and retry",
+					fmt.Errorf("import preflight failed"))
 			}
 			return nil
 		})
