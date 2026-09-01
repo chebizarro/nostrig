@@ -1333,6 +1333,14 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.GateMutations = &GateMutationPreparer{State: IndexstoreGateMutationStateRepository{Store: hierarchyStore}, Authorization: opts.DualWrite.MigrationAuthorization}
 	}
 	coordinator := opts.ClaimCoordinator
+	if coordinator == nil && !opts.DualWrite.Enabled {
+		// Coordinated claiming derives every grant from V3 materializer state,
+		// and only dual-write opens that repository (see
+		// RelayLedger.PrepareClaimMutation). Recording the reason here turns a
+		// later "not configured" refusal into a sentence that names the
+		// setting an operator actually has to change.
+		handler.CoordinationUnavailable = "coordinated claiming requires dual-write materializer state; set ServeOptions.DualWrite.Enabled with a materializer-state path"
+	}
 	if coordinator == nil && opts.DualWrite.Enabled {
 		claimLedger, ok := ledger.(ClaimPreparingLedger)
 		if !ok {
@@ -1351,7 +1359,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		for _, repository := range repoAddrs {
 			resolved, resolveErr := resolver.ResolveCurrent(ctx, repository)
 			if resolveErr != nil {
-				return fmt.Errorf("resolve coordination policy for %s: %w", repository, resolveErr)
+				return fmt.Errorf("resolve coordination policy for %s: %w; without owner-signed policy evidence this service cannot coordinate claims", repository, resolveErr)
 			}
 			// Startup is the configuration boundary: refuse to run as a coordinator
 			// for a repository whose policy does not name exactly one epoch
@@ -1362,7 +1370,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 					return fmt.Errorf("coordination policy for repository %s is not epoch-safe: %w", repository, epochErr)
 				}
 				if authority != pubkey {
-					return fmt.Errorf("service signer is not the coordination authority for repository %s", repository)
+					return fmt.Errorf("service signer is not the coordination authority for repository %s: policy names %s as the single epoch authority", repository, authority)
 				}
 			}
 		}

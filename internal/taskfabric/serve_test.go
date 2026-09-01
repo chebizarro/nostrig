@@ -871,3 +871,77 @@ func TestServeReturnsWrappedPublishError(t *testing.T) {
 		t.Fatalf("expected publish_wrapped_response report, got %#v", stages)
 	}
 }
+
+// The refusal a caller matches on must stay byte-stable, while an operator who
+// reads the whole message learns which setting to change.
+//
+// The two properties are in tension, which is why the reason is appended and
+// never substituted: existing callers compare the bare sentence exactly, and a
+// handler built without a recorded reason must keep producing it unchanged.
+func TestClaimRefusalCarriesTheRecordedCoordinationReason(t *testing.T) {
+	newLedger := func() *memoryLedger {
+		return &memoryLedger{
+			tasks:  map[string]*beadspb.Issue{"task-1": {Id: "task-1", Title: "claim me", Status: beadspb.Status_STATUS_OPEN}},
+			queues: map[string][]string{},
+		}
+	}
+	claim := func(t *testing.T, handler *Handler) string {
+		t.Helper()
+		req, _ := nip34.BuildContextVMCommand("task/claim", "server",
+			map[string]string{"task_id": "task-1", "base_event_id": ""}, time.Unix(1, 0))
+		req.ID, req.PubKey = testID(1), testPubKey(1)
+		resp, err := handler.HandleIntent(context.Background(), req, time.Unix(2, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body atomicRPCResponse
+		if err := json.Unmarshal([]byte(resp.Content), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Error == nil {
+			t.Fatalf("claim did not fail closed: %s", resp.Content)
+		}
+		return body.Error.Message
+	}
+
+	// No recorded reason: the historical message, exactly.
+	bare := testHandler(newLedger())
+	if got := claim(t, bare); got != "claim coordinator is not configured" {
+		t.Errorf("bare refusal = %q, want the unchanged message", got)
+	}
+
+	// A recorded reason is appended, so the bare sentence is still a prefix.
+	for name, reason := range map[string]string{
+		"dual-write required": "coordinated claiming requires dual-write materializer state; set ServeOptions.DualWrite.Enabled with a materializer-state path",
+		"different authority": "policy names 02ab as the single epoch authority",
+		"no policy evidence":  "no owner-signed coordination policy was resolved",
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler := testHandler(newLedger())
+			handler.CoordinationUnavailable = reason
+			message := claim(t, handler)
+			if !strings.HasPrefix(message, "claim coordinator is not configured") {
+				t.Errorf("message = %q, want the stable refusal as its prefix", message)
+			}
+			if !strings.Contains(message, reason) {
+				t.Errorf("message = %q, want it to explain %q", message, reason)
+			}
+		})
+	}
+
+	// Whitespace is not a reason, and must not produce a dangling colon.
+	blank := testHandler(newLedger())
+	blank.CoordinationUnavailable = "   "
+	if got := claim(t, blank); got != "claim coordinator is not configured" {
+		t.Errorf("blank reason = %q, want the unchanged message", got)
+	}
+
+	// A refused claim never mutates the task, whatever the message says.
+	ledger := newLedger()
+	explained := testHandler(ledger)
+	explained.CoordinationUnavailable = "coordinated claiming requires dual-write materializer state"
+	claim(t, explained)
+	if got := ledger.tasks["task-1"]; got.Status != beadspb.Status_STATUS_OPEN || got.Assignee != "" {
+		t.Fatalf("an explained refusal still mutated the task: %#v", got)
+	}
+}

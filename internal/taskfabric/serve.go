@@ -26,24 +26,29 @@ type ClaimCoordinatorService interface {
 }
 
 type Handler struct {
-	Ledger            Ledger
-	Quality           QualityLookup
-	RepoAddrs         []string
-	Recipient         string
-	ACL               map[string]CallerPolicy
-	ClosePolicy       ClosePolicy
-	Audit             AuthzAuditSink
-	DualWrite         *DualWriteConfig
-	Coordinator       ClaimCoordinatorService
-	Hierarchy         HierarchyCoordinatorService
-	EpicClose         EpicCloseEligibilityService
-	MemoryPolicy      MemoryPolicyResolver
-	MemoryQueries     *memorysvc.QueryService
-	MemoryMutations   MemoryPreparingLedger
-	FormulaMutations  FormulaPreparingLedger
-	MoleculeMutations MoleculePreparingLedger
-	MoleculeLifecycle MoleculeLifecyclePreparingLedger
-	GateMutations     GatePreparingLedger
+	Ledger      Ledger
+	Quality     QualityLookup
+	RepoAddrs   []string
+	Recipient   string
+	ACL         map[string]CallerPolicy
+	ClosePolicy ClosePolicy
+	Audit       AuthzAuditSink
+	DualWrite   *DualWriteConfig
+	Coordinator ClaimCoordinatorService
+	// CoordinationUnavailable explains why Coordinator is nil, when Serve knew
+	// the reason at startup. It is diagnostic only: an empty value keeps the
+	// bare refusal callers already match on, and no value here can ever turn a
+	// missing coordinator into a permitted claim.
+	CoordinationUnavailable string
+	Hierarchy               HierarchyCoordinatorService
+	EpicClose               EpicCloseEligibilityService
+	MemoryPolicy            MemoryPolicyResolver
+	MemoryQueries           *memorysvc.QueryService
+	MemoryMutations         MemoryPreparingLedger
+	FormulaMutations        FormulaPreparingLedger
+	MoleculeMutations       MoleculePreparingLedger
+	MoleculeLifecycle       MoleculeLifecyclePreparingLedger
+	GateMutations           GatePreparingLedger
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -789,6 +794,17 @@ func taskResult(i *beadspb.Issue, eventID string) map[string]any {
 	return r
 }
 
+// coordinationUnavailableSuffix renders the recorded reason, if there is one.
+func (h *Handler) coordinationUnavailableSuffix() string {
+	if h == nil {
+		return ""
+	}
+	if reason := strings.TrimSpace(h.CoordinationUnavailable); reason != "" {
+		return ": " + reason
+	}
+	return ""
+}
+
 func (h *Handler) workerIdentity(caller string) string {
 	caller = strings.ToLower(strings.TrimSpace(caller))
 	if policy, ok := h.ACL[caller]; ok {
@@ -801,7 +817,13 @@ func (h *Handler) workerIdentity(caller string) string {
 
 func (h *Handler) prepareClaimPlan(ctx context.Context, event *gonostr.Event, descriptor MethodDescriptor, params map[string]any, caller string) (*ClaimPlan, error) {
 	if h == nil || h.Coordinator == nil {
-		return nil, fmt.Errorf("claim coordinator is not configured")
+		// A bare "not configured" is true but unactionable: an operator cannot
+		// tell from it whether the service was never asked to coordinate, the
+		// policy names a different epoch authority, or no policy was published
+		// at all. Serve records the reason it already knows at startup. It is
+		// appended rather than substituted, so the refusal callers match on
+		// stays byte-stable whenever no reason was recorded.
+		return nil, fmt.Errorf("claim coordinator is not configured%s", h.coordinationUnavailableSuffix())
 	}
 	if event == nil {
 		return nil, fmt.Errorf("claim command event is required")
