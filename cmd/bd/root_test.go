@@ -13,6 +13,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/bdcompat"
 	"github.com/chebizarro/nostrig/internal/cliapp"
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
@@ -46,9 +47,19 @@ func run(t *testing.T, args ...string) invocation {
 	return invocation{stdout: stdout.String(), stderr: stderr.String(), exit: bdcompat.ExitCode(err), err: err}
 }
 
+// packageDir is captured before any test changes the working directory, so
+// fixture paths stay stable for tests that run inside a temporary workspace.
+var packageDir = func() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	return dir
+}()
+
 func fixture(t *testing.T, name, actual string) {
 	t.Helper()
-	path := filepath.Join("testdata", "invocations", name)
+	path := filepath.Join(packageDir, "testdata", "invocations", name)
 	if *updateFixtures {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -135,17 +146,77 @@ func TestEveryCatalogedStubIsRegisteredAndFailsWithExitNine(t *testing.T) {
 	}
 }
 
-// Commands that are cataloged but not yet landed must not be registered by this
-// work item; they surface as unknown commands until their item lands, never as
-// silent successes.
-func TestServedCommandsAreNotYetRegistered(t *testing.T) {
-	for _, name := range []string{"list", "show", "ready", "create"} {
+// registeredCommandPaths walks the built tree and returns every catalog key a
+// leaf command is reachable at.
+func registeredCommandPaths(t *testing.T) map[string]bool {
+	t.Helper()
+	root, _ := newRootCmd()
+	paths := map[string]bool{}
+	var walk func(*cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		for _, child := range cmd.Commands() {
+			if child.Name() == "help" || child.Name() == "completion" {
+				continue
+			}
+			if len(child.Commands()) == 0 {
+				paths[commandPathOf(child)] = true
+			}
+			walk(child)
+		}
+	}
+	walk(root)
+	return paths
+}
+
+// Every registered command must be cataloged. A command served by a path the
+// disposition matrix does not describe would be behavior with no contract.
+func TestRegisteredCommandsAreCataloged(t *testing.T) {
+	catalog := bdcompat.Catalog()
+	for path := range registeredCommandPaths(t) {
+		if _, ok := catalog.Lookup(strings.Split(path, " ")...); !ok {
+			t.Errorf("registered command %q has no catalog disposition", path)
+		}
+	}
+}
+
+// The read surface this work item lands must all be reachable.
+func TestReadSurfaceIsRegistered(t *testing.T) {
+	registered := registeredCommandPaths(t)
+	for _, path := range []string{
+		"show", "list", "search", "count", "ready",
+		"dep tree", "dep cycles",
+		"history", "diff", "duplicates", "find-duplicates",
+		"stale", "orphans", "lint", "doctor", "stats", "preflight",
+	} {
+		if !registered[path] {
+			t.Errorf("read command %q is not registered", path)
+		}
+	}
+}
+
+// Mutation commands land in a later work item; until then they must surface as
+// unknown commands rather than as silent successes.
+func TestMutationCommandsAreNotYetRegistered(t *testing.T) {
+	for _, name := range []string{"create", "update", "claim", "close", "remember"} {
 		result := run(t, name)
 		if result.exit != bdcompat.ExitUsage {
 			t.Errorf("%s exit = %d, want %d until its work item lands", name, result.exit, bdcompat.ExitUsage)
 		}
 		if result.stdout != "" {
 			t.Errorf("%s must not write stdout, got %q", name, result.stdout)
+		}
+	}
+}
+
+// A wrong argument count is a usage error, not an internal failure.
+func TestArgumentCountMismatchIsAUsageError(t *testing.T) {
+	for _, args := range [][]string{{"show"}, {"show", "a", "b"}, {"list", "unexpected"}} {
+		result := run(t, args...)
+		if result.exit != bdcompat.ExitUsage {
+			t.Errorf("bd %v exit = %d, want %d (stderr %q)", args, result.exit, bdcompat.ExitUsage, result.stderr)
+		}
+		if result.stdout != "" {
+			t.Errorf("bd %v must not write stdout, got %q", args, result.stdout)
 		}
 	}
 }

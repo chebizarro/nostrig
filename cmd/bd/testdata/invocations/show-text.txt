@@ -1,0 +1,12 @@
+id	bd-a3f8
+canonical_id	task-alpha
+status	open
+priority	1
+pinned	no
+hooked	no
+title	Alpha task
+assignee	
+created_at	-
+updated_at	-
+dependencies	0
+comments	0

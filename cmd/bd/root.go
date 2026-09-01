@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/bdcompat"
+	"github.com/chebizarro/nostrig/internal/cliapp"
+	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/spf13/cobra"
 )
 
@@ -22,9 +24,26 @@ type globalOptions struct {
 	timeout         time.Duration
 	allowIncomplete bool
 
+	// dependencyPolicy is the strict graph policy path used by readiness,
+	// tree, cycle, stats, and doctor checks.
+	dependencyPolicy string
+
 	// config caches the resolved workspace for the invocation. It stays nil
 	// for stubs, which must never read configuration.
 	config *bdcompat.ResolvedConfig
+
+	// shared is the invocation-scoped shared application runtime. Every bd
+	// command reads through it, so no command can construct its own services.
+	shared *cliapp.Runtime
+}
+
+// runtime returns the invocation-scoped shared runtime, creating it on first
+// use so tests can inject dependencies before any command runs.
+func (o *globalOptions) runtime() *cliapp.Runtime {
+	if o.shared == nil {
+		o.shared = cliapp.NewRuntime(cliapp.Dependencies{})
+	}
+	return o.shared
 }
 
 const defaultTimeout = 30 * time.Second
@@ -72,9 +91,27 @@ func newRootCmd() (*cobra.Command, *globalOptions) {
 	flags.DurationVar(&options.timeout, "timeout", defaultTimeout, "Per-invocation timeout")
 	flags.BoolVar(&options.allowIncomplete, "allow-incomplete", false,
 		"Emit qualified output when evidence is incomplete and exit 7 instead of failing early")
+	flags.StringVar(&options.dependencyPolicy, "dependency-policy",
+		envutil.Get("MANIFEST_DEPENDENCY_POLICY"),
+		"Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY")
 
+	registerReadCommands(root, options)
 	registerStubCommands(root, catalog)
 	return root, options
+}
+
+// registerReadCommands registers the landed read surface.
+//
+// Registration is asserted against the catalog by a contract test, so a command
+// can never be served by a path the disposition matrix does not describe.
+func registerReadCommands(root *cobra.Command, options *globalOptions) {
+	root.AddCommand(
+		newShowCmd(options), newListCmd(options), newCountCmd(options), newSearchCmd(options),
+		newReadyCmd(options), newDepCmd(options),
+		newHistoryCmd(options), newDiffCmd(options), newDuplicatesCmd(options), newFindDuplicatesCmd(options),
+		newStaleCmd(options), newOrphansCmd(options), newLintCmd(options),
+		newDoctorCmd(options), newStatsCmd(options), newPreflightCmd(options),
+	)
 }
 
 // registerStubCommands adds every cataloged stub so a recognized bd command

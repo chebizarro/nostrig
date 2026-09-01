@@ -10,27 +10,44 @@ Usage:
   bd [command]
 
 Available Commands:
-  compact     Compact closed issues (no landed Manifest backend)
-  dolt        Dolt database operations (not applicable to Manifest)
-  gc          Garbage collect (no landed Manifest backend)
-  help        Help about any command
-  human       Human decision queue (no landed Manifest backend)
-  label       label subcommands
-  mol         mol subcommands
-  prune       Prune records (no landed Manifest backend)
-  ship        Ship capabilities across projects (no landed Manifest backend)
-  squash      Squash history (no landed Manifest backend)
-  sync        Dolt-style sync (use Manifest relay sync instead)
+  compact         Compact closed issues (no landed Manifest backend)
+  count           Count tasks matching a filter
+  dep             Inspect the dependency graph
+  diff            Diff two task revisions or local against relay
+  doctor          Audit index schema, integrity, coverage, dependency policy, and relay health
+  dolt            Dolt database operations (not applicable to Manifest)
+  duplicates      List recorded duplicate links for a task
+  find-duplicates Score likely duplicate task pairs lexically
+  gc              Garbage collect (no landed Manifest backend)
+  help            Help about any command
+  history         Show the indexed timeline for a task
+  human           Human decision queue (no landed Manifest backend)
+  label           label subcommands
+  lint            Check task descriptions against the frozen template rules
+  list            List tasks from the local index
+  mol             mol subcommands
+  orphans         Report still-open tasks referenced by reachable commits
+  preflight       Run the pre-review hygiene bundle
+  prune           Prune records (no landed Manifest backend)
+  ready           List ready tasks, optionally with --explain reasons
+  search          Search tasks lexically in the local index
+  ship            Ship capabilities across projects (no landed Manifest backend)
+  show            Show one task from the local index
+  squash          Squash history (no landed Manifest backend)
+  stale           Report open work with no recent activity
+  stats           Report task statistics
+  sync            Dolt-style sync (use Manifest relay sync instead)
 
 Flags:
-      --allow-incomplete    Emit qualified output when evidence is incomplete and exit 7 instead of failing early
-  -h, --help                help for bd
-      --index-db string     Path to the local task index (overrides MANIFEST_INDEX_DB)
-      --json                Emit one manifest.bd.command.v1 object on stdout
-      --recipient string    Coordinator public key for signed mutations
-      --relay stringArray   Relay URL; repeat to supply a set
-      --repo string         Alias for --repo-addr
-      --repo-addr string    Manifest repository address (overrides MANIFEST_REPO_ADDR)
-      --timeout duration    Per-invocation timeout (default 30s)
+      --allow-incomplete           Emit qualified output when evidence is incomplete and exit 7 instead of failing early
+      --dependency-policy string   Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY
+  -h, --help                       help for bd
+      --index-db string            Path to the local task index (overrides MANIFEST_INDEX_DB)
+      --json                       Emit one manifest.bd.command.v1 object on stdout
+      --recipient string           Coordinator public key for signed mutations
+      --relay stringArray          Relay URL; repeat to supply a set
+      --repo string                Alias for --repo-addr
+      --repo-addr string           Manifest repository address (overrides MANIFEST_REPO_ADDR)
+      --timeout duration           Per-invocation timeout (default 30s)
 
 Use "bd [command] --help" for more information about a command.

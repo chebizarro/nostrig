@@ -303,6 +303,14 @@ func equivalentReplayBasisJSON(canonical, stored []byte) bool {
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
 }
 
+// DecodeTaskState decodes one projected task checkpoint and validates that its
+// identity agrees with the projection row. It is exported so shared CLI
+// application services decode task state through exactly this path instead of
+// unmarshalling checkpoints themselves.
+func DecodeTaskState(task indexstore.TaskRecord) (protocol.TaskStateV3, error) {
+	return decodeTaskState(task)
+}
+
 func decodeTaskState(task indexstore.TaskRecord) (protocol.TaskStateV3, error) {
 	var checkpoint protocol.TaskCheckpointV3
 	if err := json.Unmarshal(task.CheckpointJSON, &checkpoint); err != nil {

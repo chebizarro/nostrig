@@ -1,0 +1,4 @@
+task_id	status	reason	severity	remediation
+task-alpha	open	older_than_cutoff	error	review_stale_task
+task-delta	in_progress	older_than_cutoff	error	review_stale_task
+task-gamma	open	older_than_cutoff	error	review_stale_task

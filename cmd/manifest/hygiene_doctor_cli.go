@@ -4,11 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/coordination"
-	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/hygiene"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -220,49 +219,16 @@ func newDoctorCmd() *cobra.Command {
 	return cmd
 }
 
-// attachDependencyChecks wires the landed dependency graph engine, validator,
-// and readiness engine from one policy load. An absent or invalid policy is
-// reported as a diagnostic, never as a hard error, so an operator without a
-// policy still gets the rest of the audit.
+// attachDependencyChecks delegates to the shared wiring both binaries use, so
+// the graph, validator, and readiness engine attached to a hygiene service can
+// never differ between manifest and bd.
+//
+// The error return is retained for the existing call sites; the shared helper
+// reports an absent or invalid policy as a diagnostic rather than a hard error,
+// so an operator without a policy still receives the rest of the audit.
 func attachDependencyChecks(service *hygiene.Service, store indexstore.Store, repository, policyPath string) error {
-	policyPath = strings.TrimSpace(policyPath)
-	if policyPath == "" {
-		return nil
-	}
-	body, err := os.ReadFile(policyPath)
-	if err != nil {
-		service.GraphSource = failedGraphSource{err: fmt.Errorf("read dependency policy: %w", err)}
-		service.DependencyValidator = &dependency.Validator{}
-		return nil
-	}
-	policy, err := dependency.DecodePolicy(body)
-	if err != nil {
-		service.GraphSource = failedGraphSource{err: fmt.Errorf("load dependency policy: %w", err)}
-		service.DependencyValidator = &dependency.Validator{}
-		return nil
-	}
-	if policy.Repository != repository {
-		service.GraphSource = failedGraphSource{err: fmt.Errorf(
-			"dependency policy repository %q does not match %q", policy.Repository, repository)}
-		service.DependencyValidator = &dependency.Validator{}
-		return nil
-	}
-	provider := fixedDependencyPolicy{policy: policy}
-	source := dependency.NewIndexStoreSource(store, provider)
-	service.GraphSource = source
-	service.DependencyValidator = &dependency.Validator{Source: source, Policies: provider}
-	// The readiness engine deliberately shares the same policy and is only ever
-	// driven through EvaluateSnapshot, so it can never load a second graph.
-	service.ReadinessEngine = &dependency.Engine{Source: source, Policies: provider}
+	cliapp.AttachDependencyChecks(service, store, repository, policyPath)
 	return nil
-}
-
-// failedGraphSource turns a policy configuration failure into the
-// dependency_policy_unresolved diagnostic Doctor already knows how to report.
-type failedGraphSource struct{ err error }
-
-func (f failedGraphSource) Load(context.Context, string) (dependency.GraphSnapshot, error) {
-	return dependency.GraphSnapshot{}, f.err
 }
 
 func emitOrphansText(w io.Writer, report hygiene.OrphanReport) error {

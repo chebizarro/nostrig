@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -1117,16 +1116,11 @@ func runIndexedTaskReady(cmd *cobra.Command, opts taskQueryOptions, filters task
 	if opts.timeout <= 0 {
 		return exitError(exitUsage, fmt.Errorf("--timeout must be positive"))
 	}
-	body, err := os.ReadFile(policyPath)
+	// Policy loading is shared so manifest and bd bind identical rules to a
+	// repository; the error strings and incomplete classification are unchanged.
+	policy, err := cliapp.LoadDependencyPolicy(policyPath, repository)
 	if err != nil {
-		return exitError(exitIncomplete, fmt.Errorf("read dependency policy: %w", err))
-	}
-	policy, err := dependency.DecodePolicy(body)
-	if err != nil {
-		return exitError(exitIncomplete, fmt.Errorf("load dependency policy: %w", err))
-	}
-	if policy.Repository != repository {
-		return exitError(exitIncomplete, fmt.Errorf("dependency policy repository %q does not match %q", policy.Repository, repository))
+		return err
 	}
 
 	ctx, cancel := context.WithTimeout(cmd.Context(), opts.timeout)
@@ -1136,19 +1130,19 @@ func runIndexedTaskReady(cmd *cobra.Command, opts taskQueryOptions, filters task
 		return exitError(exitIncomplete, fmt.Errorf("open readiness index: %w", err))
 	}
 	defer store.Close()
-	provider := fixedDependencyPolicy{policy: policy}
-	source := dependency.NewIndexStoreSource(store, provider)
-	snapshot, err := source.Load(ctx, repository)
+	// Graph loading and readiness evaluation are shared, so the native ready
+	// set and the compatibility one are always computed the same way over one
+	// generation-consistent snapshot.
+	runtime := cliapp.NewRuntime(cliapp.Dependencies{})
+	snapshot, err := runtime.LoadGraph(ctx, store, cliapp.GraphRequest{Repository: repository, Policy: policy})
 	if err != nil {
-		return exitError(exitIncomplete, fmt.Errorf("load readiness graph: %w", err))
+		return err
 	}
-	engine := dependency.Engine{Source: fixedDependencySnapshot{snapshot: snapshot}, Policies: provider}
-	result, err := engine.Evaluate(ctx, dependency.ReadinessRequest{Repository: repository, At: evaluatedAt})
+	result, err := runtime.EvaluateReadiness(ctx, cliapp.ReadinessRequest{
+		Repository: repository, Policy: policy, Snapshot: snapshot, EvaluatedAt: evaluatedAt,
+	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
-		}
-		return exitError(exitIncomplete, fmt.Errorf("evaluate readiness: %w", err))
+		return err
 	}
 	records, err := indexedReadyRecords(snapshot, result, filters)
 	if err != nil {

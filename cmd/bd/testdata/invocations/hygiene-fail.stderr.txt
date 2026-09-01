@@ -1,0 +1,2 @@
+bd: stale check failed: 3 stale task(s) older than 30 day(s)
+bd: remediation: resolve the reported hygiene findings
