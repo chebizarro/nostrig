@@ -175,6 +175,97 @@ func (a BackendAction) validate() error {
 	return nil
 }
 
+// Placeholder is the closed set of runtime values a live scenario may
+// reference from its argv or environment.
+//
+// It exists because a live run's coordinator, policy, and repositories are
+// generated per run: the coordinator public key, the policy coordinate, the
+// policy event ID, and both repository addresses are all ephemeral, and bd
+// accepts the first three only as flags. A committed manifest cannot hold any
+// of them, and inventing them at run time inside the harness would put backend
+// identity into the corpus.
+//
+// The set is closed and contains no secret-bearing value. A signing key
+// reaches a live command through the process environment and never through a
+// manifest, so no placeholder can ever expand to one.
+type Placeholder string
+
+const (
+	// PlaceholderRecipient is the coordinator public key a signed mutation is
+	// addressed to.
+	PlaceholderRecipient Placeholder = "recipient"
+	// PlaceholderPolicy is the repository policy coordinate.
+	PlaceholderPolicy Placeholder = "policy"
+	// PlaceholderPolicyEventID is the immutable policy revision identifier.
+	PlaceholderPolicyEventID Placeholder = "policy_event_id"
+	// PlaceholderSourceRepo is the address of the workspace that authors state.
+	PlaceholderSourceRepo Placeholder = "repo.source"
+	// PlaceholderDestinationRepo is the address of the fresh workspace that
+	// receives an import.
+	PlaceholderDestinationRepo Placeholder = "repo.destination"
+)
+
+func (p Placeholder) Valid() bool {
+	switch p {
+	case PlaceholderRecipient, PlaceholderPolicy, PlaceholderPolicyEventID,
+		PlaceholderSourceRepo, PlaceholderDestinationRepo:
+		return true
+	default:
+		return false
+	}
+}
+
+// placeholderPattern matches one `{{name}}` reference.
+var placeholderPattern = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
+
+// PlaceholderResolver supplies the runtime values a live scenario references.
+// Only the live tier's workspace implements it; every other tier resolves
+// nothing, and a manifest that referenced a placeholder there is rejected at
+// load rather than expanded to an empty string.
+type PlaceholderResolver interface {
+	ResolvePlaceholder(Placeholder) (string, bool)
+}
+
+// ExpandPlaceholders substitutes every reference in one value.
+//
+// An unresolved reference is an error rather than an empty expansion: a bd
+// invocation with an empty --recipient would fail deep inside the transport
+// with a diagnostic about the wrong thing.
+func ExpandPlaceholders(value string, resolver PlaceholderResolver) (string, error) {
+	var failure error
+	expanded := placeholderPattern.ReplaceAllStringFunc(value, func(match string) string {
+		name := Placeholder(placeholderPattern.FindStringSubmatch(match)[1])
+		if !name.Valid() {
+			failure = fmt.Errorf("placeholder %s is not a recognized runtime value", match)
+			return match
+		}
+		if resolver == nil {
+			failure = fmt.Errorf("placeholder %s has no resolver in this tier", match)
+			return match
+		}
+		resolved, ok := resolver.ResolvePlaceholder(name)
+		if !ok || resolved == "" {
+			failure = fmt.Errorf("placeholder %s was not resolved", match)
+			return match
+		}
+		return resolved
+	})
+	if failure != nil {
+		return "", failure
+	}
+	return expanded, nil
+}
+
+// referencedPlaceholders reports every reference in a value, valid or not.
+func referencedPlaceholders(value string) []string {
+	matches := placeholderPattern.FindAllStringSubmatch(value, -1)
+	names := make([]string, 0, len(matches))
+	for _, match := range matches {
+		names = append(names, match[1])
+	}
+	return names
+}
+
 // Stream names one captured output stream.
 type Stream string
 
@@ -483,6 +574,43 @@ func (s Scenario) Validate() error {
 		// A scenario of nothing but control actions would drive the backend
 		// and certify no bd behavior at all.
 		return fmt.Errorf("scenario %s: at least one step must run a command", s.Name)
+	}
+	if err := s.validatePlaceholders(); err != nil {
+		return fmt.Errorf("scenario %s: %w", s.Name, err)
+	}
+	return nil
+}
+
+// validatePlaceholders confines runtime substitution to the live tier and to
+// the closed vocabulary.
+//
+// Outside the live tier there is nothing to resolve against, so a reference
+// would either expand to nothing or, worse, be passed through to bd as the
+// literal text `{{recipient}}`. Failing at load names the real mistake.
+func (s Scenario) validatePlaceholders() error {
+	for _, step := range s.Steps {
+		values := append([]string(nil), step.Argv...)
+		for name, value := range step.Env.Set {
+			values = append(values, name, value)
+		}
+		for _, value := range values {
+			for _, reference := range referencedPlaceholders(value) {
+				if !Placeholder(reference).Valid() {
+					return fmt.Errorf("step %s references unknown runtime value {{%s}}", step.ID, reference)
+				}
+				if s.Tier != TierLive {
+					return fmt.Errorf("step %s references {{%s}}, but only the live tier resolves runtime values",
+						step.ID, reference)
+				}
+			}
+			// A lone brace pair is almost always a typo for a placeholder, and
+			// passing it to bd as a literal would produce a puzzling failure.
+			if strings.Contains(value, "{{") || strings.Contains(value, "}}") {
+				if len(referencedPlaceholders(value)) == 0 {
+					return fmt.Errorf("step %s carries a malformed placeholder in %q", step.ID, value)
+				}
+			}
+		}
 	}
 	return nil
 }

@@ -1,0 +1,74 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "live-relay-readback",
+  "tier": "live",
+  "backend": {
+    "profile": "relay"
+  },
+  "criteria": [
+    "a workspace initialized against live relay infrastructure publishes a strict marker and an initialized index",
+    "the existing verified refresh reaches complete gap-free coverage against real relays rather than being asserted by the harness",
+    "the built bd binary reads that qualified index authoritatively across a real process boundary and withholds nothing"
+  ],
+  "steps": [
+    {
+      "id": "create-source-workspace",
+      "control": {
+        "kind": "workspace-create",
+        "workspace": "source",
+        "repository": "{{repo.source}}"
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-readback/create-source-workspace.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "state": {
+        "exists": [
+          "source/.manifest/workspace.json",
+          "source/.manifest/index.db"
+        ]
+      }
+    },
+    {
+      "id": "sync-source",
+      "control": {
+        "kind": "sync",
+        "workspace": "source",
+        "require_complete": true
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-readback/sync-source.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "source-list",
+      "argv": [
+        "list"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-readback/source-list.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    }
+  ]
+}

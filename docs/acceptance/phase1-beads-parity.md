@@ -2,8 +2,10 @@
 
 **Status: NOT DECLARED — Beads functional parity is blocked.**
 
-Two of the ten Phase 1 acceptance criteria are unproven, and both have filed
-blocking beads. Eight criteria pass with cited executable evidence. Nothing in
+Eight of the ten Phase 1 acceptance criteria pass with cited executable
+evidence. The remaining two — interchange round-trip and dependency cycle
+prevention — hold at the engine and package level but lack end-to-end proof
+through the `bd` surface, and both name the beads that block them. Nothing in
 this document declares a criterion "passed by design": a criterion either names
 the test that proves it or names the bead that blocks it.
 
@@ -11,10 +13,10 @@ the test that proves it or names the bead that blocks it.
 |---|---|
 | Certified on | 2026-09-01 |
 | Workstream | `nostrig-bbt` (Compatibility acceptance), Phase 1 epic `nostrig-2cy` |
-| Evidence commits | `1b39bf0` (harness), `26a26ce` (hermetic corpus and coverage gate), working tree (process tier, CI, this report) |
+| Evidence commits | `1b39bf0` (harness), `26a26ce` (hermetic corpus and coverage gate), `249dd6d`/`eed560d`/`8c16925` (offline mutation queue, criterion 9), `e8f4cab`/`79d0bf0` (live-acceptance harness and corpus control steps), working tree (live relay tier, `compat-live`, CI, this report) |
 | Catalog revision | `internal/bdcompat/catalog_specs.go` at `845b97a`, 59 rows: 47 served, 12 stubs |
 | Toolchain | `GO_TOOLCHAIN=go1.25.12` (`Makefile`); local certification run on go1.26.2 darwin/arm64 |
-| Reproduce | `make compat`, `make test`, `make acceptance-contract` |
+| Reproduce | `make compat`, `make test`, `make acceptance-contract`, `make compat-live` (Docker) |
 
 ---
 
@@ -93,9 +95,14 @@ CI run.
 * **Not proved end to end through `bd`:** export → fresh `bd setup` workspace →
   signed import → index refresh → re-export. `bd import`'s dry run is a
   coordinator preflight rather than an offline render, so it cannot be certified
-  hermetically, and the relay-backed tier is not landed (`nostrig-9h7`); the
-  corpus pins its configuration refusal instead. The material preservation claim
-  rests on `internal/beads` tests, not on a `bd`-driven round trip.
+  hermetically. The relay-backed tier is now landed (`make compat-live`,
+  `docs/acceptance/bd-compat-live.md`), but the round trip itself is still not
+  provable: `bd import` never receives a response from a real coordinator
+  because a failed transient plan method publishes none (`nostrig-n5h`), and a
+  `task/create` is refused under the only configuration that produces V3 state
+  `bd` can read (`nostrig-qcb`). Both were found by standing the live tier up.
+  The material preservation claim still rests on `internal/beads` tests, not on
+  a `bd`-driven round trip. Tracked to completion by `nostrig-9ki`.
 
 ### 1.4 Dependency insertion prevents policy-defined cycles — **PARTIAL, cited**
 
@@ -106,8 +113,12 @@ CI run.
 * `bd` surface: `agent-fleet/dep-cycles` reports the (empty) cycle set from the
   seeded graph, and `agent-fleet/dep-add` pins the exact edge-addition request.
 * **Not proved through `bd`:** rejection of a cycle *before publication* via the
-  `bd` surface requires a coordinator; deferred with the live tier
-  (`nostrig-9h7`).
+  `bd` surface requires a coordinator holding real task state. The live tier is
+  landed and reaches a real coordinator, but no live scenario can yet establish
+  the two tasks an edge needs. `bd create` omitted `repo_addr` and `task_id`,
+  which a real coordinator refused; that is fixed (`nostrig-br5`, `8c16925`).
+  The remaining blocker is the import seeding path (`nostrig-n5h`). Tracked to
+  completion by `nostrig-9ki`.
 
 ### 1.5 `ready --explain` accounts for every excluded task — **PASS**
 
@@ -221,11 +232,15 @@ criterion forbids, so it was changed to require that the two-authority revision
 never becomes current and that the second authority is denied. Contract detail in
 [`v3-coordination-contract.md`](../designs/v3-coordination-contract.md#coordination-epoch-safety).
 
-### 1.9 Local mode functions with the network disconnected for reads and safe queued operations — **BLOCKED (`nostrig-dj3`)**
+### 1.9 Local mode functions with the network disconnected for reads and safe queued operations — **PASS**
 
-Reads and refusal are proved; queued operations are not implemented.
+Both halves are now proved: disconnected reads and refusal, and safe queued
+operations. Queueing landed under `nostrig-dj3` across `249dd6d` (durable queue
+model and registry-owned eligibility), `eed560d` (queue transport,
+flush/reconcile/rebase, native queue CLI), and `8c16925` (`bd` delegation and
+the corpus scenario).
 
-Proved by `offline-local` (`test/compat/beads/scenarios/offline-local.json`):
+**Disconnected reads and refusal** — proved by `offline-local` (`test/compat/beads/scenarios/offline-local.json`):
 
 * complete indexed reads answer with no relay configured;
 * unproven evidence is withheld with exit 7 (`list-withheld`) and qualifies itself
@@ -236,13 +251,45 @@ Proved by `offline-local` (`test/compat/beads/scenarios/offline-local.json`):
   `state` assertion proves it left `index.db` byte-identical and created no
   `.beads` projection (`claim-offline`).
 
-Not implemented: **safe queued operations**. No command accepts a mutation
-offline, queues it durably, and replays it on reconnect. The design plan already
-deferred this in the Local daemon workstream; `nostrig-dj3` is the bead it
-referred to. Per the compatibility acceptance rules, offline queued mutation is
-not claimed without a landed command and executable proof.
+**Safe queued operations** — proved by `offline-queued`
+(`test/compat/beads/scenarios/offline-queued.json`, hermetic tier, added in
+`8c16925`):
 
-Recorded as **blocked**.
+* an eligible mutation issued with `--queue` while the coordinator is
+  unreachable is signed and durably queued, and the enqueue publishes, indexes,
+  and projects nothing (`create-queued`, `comment-queued`, `remember-queued`,
+  each exit 0);
+* operations whose outcome only an authority can decide refuse offline queueing
+  deterministically and leave the queue untouched (`claim-refused`,
+  `destructive-refused`, each exit 2);
+* the queued work reads back through ordinary qualified reads after convergence
+  (`materialized-show`, `materialized-comments`).
+
+The reconnect is staged by the scenario itself, not asserted around: the
+`materialized-show` step carries `BD_COMPAT_BACKEND=connected`, and the corpus
+adapter (`cmd/bd/compat_offline_queue_test.go`) reconnects the backend, flushes
+the queue through the shared service, and requires every queued mutation to
+converge before the step runs. A partial flush aborts the scenario rather than
+being compared, so the two read-back steps can only pass if the reconnect
+actually landed the work.
+
+Failure modes that a single hermetic path cannot stage are proved by the owning
+package: `TestFlushMaterializesOnlyWithQualifiedEvidence`,
+`TestFlushConflictFreezesEntryAndRefusesSilentRetry`,
+`TestFlushRejectionFreezesEntry`,
+`TestFlushAmbiguousPublicationIsReportedNotRetried`,
+`TestFlushMalformedAcknowledgementKeepsTheEntryRetryable`,
+`TestFlushDuplicateAcknowledgementConverges`, and
+`TestQueueEligibilityPrecedesSignerAndStorage`
+(`internal/cliapp/mutation_queue_test.go`). The `bd` surface is covered by
+`TestQueuedMutationsCommitWithoutPublishing` and
+`TestQueueRefusesOnlineOnlyOperations` (`cmd/bd/mutation_queue_test.go`).
+
+An entry converges only when the acknowledged revision is locally proven, so a
+publication whose outcome is ambiguous freezes the entry for inspection instead
+of being retried silently.
+
+Recorded as **pass**.
 
 ### 1.10 Existing `manifest task` (including the `nostrig` alias) and v2 projection contracts remain supported — **PASS**
 
@@ -270,17 +317,23 @@ Recorded as **blocked**.
 |---|---|---|---|
 | 1 | No unsupported critical workflow | PASS | — |
 | 2 | Golden CLI text/JSON/exit/config/error behavior | PASS | — |
-| 3 | JSONL round-trip without material loss | PARTIAL | `nostrig-9h7` |
-| 4 | Dependency cycle prevention | PARTIAL | `nostrig-9h7` |
+| 3 | JSONL round-trip without material loss | PARTIAL | `nostrig-9ki` (blocked by `nostrig-n5h`, `nostrig-qcb`) |
+| 4 | Dependency cycle prevention | PARTIAL | `nostrig-9ki` (blocked by `nostrig-n5h`) |
 | 5 | `ready --explain` accounting | PASS | — |
 | 6 | Different-field convergence | PASS | — |
 | 7 | Same-field audit and resolution | PASS | — |
 | 8 | Coordinator epoch safety | PASS | — |
-| 9 | Disconnected local behavior | **BLOCKED** | `nostrig-dj3` |
+| 9 | Disconnected local behavior | PASS | — |
 | 10 | Native `manifest` and V2 compatibility | PASS | — |
 
-**Declaration: Beads functional parity is NOT declared.** Criterion 9 is
-unproven, and criteria 3 and 4 lack end-to-end proof through the `bd` surface.
+**Declaration: Beads functional parity is NOT declared.** Nine of ten criteria
+pass; criteria 3 and 4 still lack end-to-end proof through the `bd` surface. The
+live relay tier that was to supply that proof is now landed and green
+(`make compat-live`), and standing it up is what revealed why the proof is still
+unavailable. Of the four product gaps it surfaced, `nostrig-br5` is fixed
+(`8c16925`); `nostrig-n5h` and `nostrig-qcb` remain open and block the round
+trip, and `nostrig-no7` remains open. Parity may be declared only when every
+critical criterion has executable proof.
 
 ---
 
@@ -326,8 +379,12 @@ scenario, and the `process-stub-matrix` scenario.
 
 | Bead | Severity | Effect on parity |
 |---|---|---|
-| `nostrig-dj3` | P2 | Blocks criterion 9: offline queued mutation is unimplemented |
-| `nostrig-9h7` | P2 | Live relay tier not landed; criteria 3 and 4 lack end-to-end `bd` proof |
+| `nostrig-9h7` | P2 | Live relay tier **landed**: `make compat-live` runs the real binary against three disposable relays (`docs/acceptance/bd-compat-live.md`) |
+| `nostrig-9ki` | P2 | Extends the live scenario to the full round trip; criteria 3 and 4 stay PARTIAL until it lands |
+| `nostrig-n5h` | P1 | A failed transient plan method publishes no response, so `bd import` always times out and reports an ambiguous outcome |
+| `nostrig-qcb` | P1 | `task/create` fails strict V2 shadow equivalence under dual-write, the only configuration that emits V3 state `bd` can read |
+| `nostrig-no7` | P2 | A verified refresh against an unreachable relay reports complete coverage over zero events |
+| `nostrig-uh7` | P2 | Coordinated claim needs dual-write, a valid coordinate, and a published policy; the three-agent acceptance test configures none |
 
 `knownExitDiscrepancies` (`cmd/bd/compat_catalog_test.go`) **is now empty.**
 Every entry it held was fixed rather than tolerated. The mechanism is retained
@@ -340,6 +397,8 @@ the bug it describes.
 
 | Bead | Fix | Proof |
 |---|---|---|
+| `nostrig-dj3` | Offline queued mutation was unimplemented, so criterion 9 could only claim disconnected reads and refusal. A durable, registry-owned queue now signs an eligible mutation while the coordinator is unreachable, refuses authority-only operations deterministically, and converges an entry only when the acknowledged revision is locally proven. | `offline-queued` scenario; `TestFlushMaterializesOnlyWithQualifiedEvidence`, `TestFlushConflictFreezesEntryAndRefusesSilentRetry`, `TestQueueRefusesOnlineOnlyOperations` (`249dd6d`, `eed560d`, `8c16925`) |
+| `nostrig-br5` | `bd create` sent neither `repo_addr` nor `task_id`, and `task/create` requires both, so a real coordinator refused every create as `repo_unresolved`. The corpus never caught it because its only `create` step is a dry run, which builds the request but never has it authorized. Found by standing up the live relay tier. | `TestCreateSuppliesRepositoryAndCanonicalIdentity` and the refreshed `solo-lifecycle/create` golden (`8c16925`) |
 | `nostrig-qde` | The task-ACK revision gate tested for a `task.` prefix while the method registry emits `task-`, so it never fired and an ACK with a missing or inconsistent revision was accepted silently. Both copies (`internal/cliapp/ack.go`, `cmd/manifest/agent_cli.go`) now gate on the real names. | `TestValidateMutationACKGatesRealOperationNames` |
 | `nostrig-2tz` | Display-alias certification is a coordinated operation, and the shared fixture granted mutation authority only, so it was refused and every reader silently exercised alias fallback. `SharedSeedSpec` now grants coordination. | `TestSharedSpecCertifiesTheDisplayAliasAndReportsRefusalWhenUnprivileged`, `TestCertifiedDisplayAliasIsDistinctFromAliasFallback` |
 | `nostrig-mbx` | `bd find-duplicates` defaulted its threshold to zero, which the service rejected, and the refusal was classified `internal` (exit 1). An unset threshold now means the documented `DefaultDuplicateThresholdPPM`, and an out-of-range one is a usage error. | `TestFindDuplicatesDefaultsItsThresholdAndReportsPairs`, `TestFindDuplicatesRejectsOutOfRangeThresholdAsUsage`, `agent-fleet/find-duplicates` |

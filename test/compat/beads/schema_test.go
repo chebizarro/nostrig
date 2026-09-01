@@ -407,3 +407,113 @@ func TestLiveDeclarationsAreSupplementalNotMandatoryCoverage(t *testing.T) {
 		t.Errorf("hermetic declared coverage = %s, want show", got)
 	}
 }
+
+// A live run's coordinator, policy, and repositories are generated per run, so
+// a committed manifest can only reference them. The vocabulary is closed and
+// carries no secret: a signing key reaches a command through the process
+// environment, never through a manifest.
+func TestPlaceholdersAreClosedAndLiveOnly(t *testing.T) {
+	for _, name := range []Placeholder{
+		PlaceholderRecipient, PlaceholderPolicy, PlaceholderPolicyEventID,
+		PlaceholderSourceRepo, PlaceholderDestinationRepo,
+	} {
+		if !name.Valid() {
+			t.Errorf("%s must be a recognized runtime value", name)
+		}
+	}
+	for _, name := range []Placeholder{"", "secret", "nsec", "private_key", "repo", "Recipient"} {
+		if Placeholder(name).Valid() {
+			t.Errorf("%q must not be a recognized runtime value", name)
+		}
+	}
+
+	// A live manifest may reference them.
+	live := controlManifest(t)
+	steps := live["steps"].([]any)
+	steps[1].(map[string]any)["argv"] = []any{"export", "--recipient", "{{recipient}}"}
+	if _, err := decodeManifest(t, live); err != nil {
+		t.Fatalf("a live manifest must be allowed to reference runtime values: %v", err)
+	}
+
+	// A hermetic manifest may not: there is nothing to resolve against, and the
+	// literal text would otherwise reach bd as a flag value.
+	hermetic := validManifest(t)
+	step(hermetic)["argv"] = []any{"show", "{{recipient}}"}
+	if _, err := decodeManifest(t, hermetic); err == nil {
+		t.Fatal("a non-live manifest referencing a runtime value must be rejected")
+	}
+
+	cases := map[string]func(map[string]any){
+		"unknown placeholder": func(m map[string]any) {
+			m["steps"].([]any)[1].(map[string]any)["argv"] = []any{"export", "{{signer_secret}}"}
+		},
+		"malformed placeholder": func(m map[string]any) {
+			m["steps"].([]any)[1].(map[string]any)["argv"] = []any{"export", "{{recipient"}
+		},
+		"placeholder in an environment value": func(m map[string]any) {
+			m["steps"].([]any)[1].(map[string]any)["env"] = map[string]any{
+				"set": map[string]any{"MANIFEST_REPO_ADDR": "{{not_a_value}}"},
+			}
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			manifest := controlManifest(t)
+			mutate(manifest)
+			if _, err := decodeManifest(t, manifest); err == nil {
+				t.Fatal("the manifest must be rejected")
+			}
+		})
+	}
+}
+
+type fakeResolver map[Placeholder]string
+
+func (f fakeResolver) ResolvePlaceholder(name Placeholder) (string, bool) {
+	value, ok := f[name]
+	return value, ok
+}
+
+// An unresolved reference must fail loudly. Expanding it to an empty string
+// would hand bd an empty --recipient and produce a diagnostic about the
+// transport rather than about the harness.
+func TestExpandPlaceholdersResolvesOrFails(t *testing.T) {
+	resolver := fakeResolver{
+		PlaceholderRecipient:  "fa11f5b3",
+		PlaceholderSourceRepo: "30617:aa:source",
+	}
+	expanded, err := ExpandPlaceholders("{{recipient}}", resolver)
+	if err != nil || expanded != "fa11f5b3" {
+		t.Errorf("expanded = %q, err = %v", expanded, err)
+	}
+	// Several references in one value, and surrounding text preserved.
+	expanded, err = ExpandPlaceholders("addr={{repo.source}};to={{recipient}}", resolver)
+	if err != nil || expanded != "addr=30617:aa:source;to=fa11f5b3" {
+		t.Errorf("expanded = %q, err = %v", expanded, err)
+	}
+	// A value with no reference is returned unchanged, resolver or not.
+	for _, r := range []PlaceholderResolver{resolver, nil} {
+		if got, err := ExpandPlaceholders("export", r); err != nil || got != "export" {
+			t.Errorf("plain value = %q, err = %v", got, err)
+		}
+	}
+
+	for name, value := range map[string]string{
+		"unresolved by this run": "{{policy}}",
+		"not in the vocabulary":  "{{signer_secret}}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ExpandPlaceholders(value, resolver); err == nil {
+				t.Fatal("an unresolved reference must fail")
+			}
+		})
+	}
+	// A tier with no resolver refuses rather than silently emptying the value.
+	if _, err := ExpandPlaceholders("{{recipient}}", nil); err == nil {
+		t.Fatal("a reference with no resolver must fail")
+	}
+	// An empty resolution is treated as unresolved.
+	if _, err := ExpandPlaceholders("{{recipient}}", fakeResolver{PlaceholderRecipient: ""}); err == nil {
+		t.Fatal("an empty resolution must fail")
+	}
+}

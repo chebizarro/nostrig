@@ -237,15 +237,23 @@ func runControl(ctx context.Context, step Step, workspace Workspace) (Capture, e
 		return Capture{}, fmt.Errorf("control %s: this tier's workspace performs no backend control actions",
 			step.Control.Kind)
 	}
-	capture, err := controller.ExecuteControl(ctx, workspace, *step.Control)
+	action := *step.Control
+	// The repository a live workspace is bound to is generated per run, so a
+	// control action references it exactly as a command's argv does.
+	resolver, _ := workspace.(PlaceholderResolver)
+	expanded, err := ExpandPlaceholders(action.Repository, resolver)
+	if err != nil {
+		return Capture{}, fmt.Errorf("control %s repository: %w", action.Kind, err)
+	}
+	action.Repository = expanded
+	capture, err := controller.ExecuteControl(ctx, workspace, action)
 	if err != nil {
 		return capture, fmt.Errorf("control %s on workspace %s: %w",
 			step.Control.Kind, step.Control.Workspace, err)
 	}
-	// The action is recorded in place of argv, and no environment is claimed:
-	// a control step launches no process, so reporting one would be a fiction
-	// a reader of the artifact would have to disbelieve.
-	action := *step.Control
+	// The resolved action is recorded in place of argv, and no environment is
+	// claimed: a control step launches no process, so reporting one would be a
+	// fiction a reader of the artifact would have to disbelieve.
 	capture.Control = &action
 	capture.Argv, capture.EnvSet, capture.EnvUnset, capture.Stdin = nil, nil, nil, nil
 	return capture, nil
@@ -372,12 +380,28 @@ func buildInvocation(step Step, workspace Workspace, corpusRoot string,
 		dir = resolved
 	}
 
+	// The workspace resolves runtime values only in the live tier; elsewhere it
+	// is nil and the manifest was already refused any reference at load.
+	resolver, _ := workspace.(PlaceholderResolver)
+	argv := make([]string, 0, len(step.Argv))
+	for _, argument := range step.Argv {
+		expanded, err := ExpandPlaceholders(argument, resolver)
+		if err != nil {
+			return Invocation{}, fmt.Errorf("argv: %w", err)
+		}
+		argv = append(argv, expanded)
+	}
+
 	env := map[string]string{}
 	for name, value := range workspace.Env() {
 		env[name] = value
 	}
 	for name, value := range step.Env.Set {
-		env[name] = value
+		expanded, err := ExpandPlaceholders(value, resolver)
+		if err != nil {
+			return Invocation{}, fmt.Errorf("env %s: %w", name, err)
+		}
+		env[name] = expanded
 	}
 
 	var stdin []byte
@@ -403,7 +427,7 @@ func buildInvocation(step Step, workspace Workspace, corpusRoot string,
 
 	return Invocation{
 		StepID: step.ID,
-		Argv:   append([]string(nil), step.Argv...),
+		Argv:   argv,
 		Dir:    filepath.Clean(dir),
 		Env:    env,
 		Unset:  append([]string(nil), step.Env.Unset...),

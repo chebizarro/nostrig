@@ -26,7 +26,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-coverage compat-update bd-name-review-gate image release-image sbom clean
+.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-coverage compat-update bd-name-review-gate image release-image sbom clean
 
 proto:
 	$(GO_CMD) generate ./...
@@ -74,6 +74,16 @@ compat: test-binaries
 	MANIFEST_COMPAT_BD_BINARY="$(abspath $(BIN_DIR)/$(COMPAT_BINARY_NAME))" \
 	  MANIFEST_COMPAT_REQUIRE_PROCESS=1 \
 	  $(GO_CMD) test -mod=readonly ./test/compat/beads
+
+# The bd compatibility live relay tier.
+#
+# It is deliberately outside check, test-full, compat, and every release
+# prerequisite: it needs Docker and takes minutes, so it runs on demand and on
+# a schedule rather than on every change. It fails rather than skips when
+# Docker, the relays, or the binary are missing, because a live tier that
+# skipped would report success for a run that certified nothing.
+compat-live: test-binaries
+	./scripts/run-bd-compat-live.sh
 
 # A compact, machine-readable record of what the corpus covers, for CI to retain
 # alongside the run.

@@ -2,6 +2,7 @@ package beads
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,26 +171,83 @@ func TestDryRunScenariosNeverPublish(t *testing.T) {
 	}
 }
 
-// Every committed scenario must have an adapter that can run it. The live tier
-// is not committed yet, so a live scenario would be a manifest nothing
-// executes, which reads as coverage while proving nothing.
+// Every committed scenario must have an adapter that can run it. A manifest
+// nothing executes reads as coverage while proving nothing.
+//
+// A live scenario is accepted here only as *validated, not executed*: this test
+// runs untagged, with no Docker and no relays, so it checks that the live
+// scenario is well formed and that the machinery to run it is committed —
+// the tagged adapter, the script, and the make target. Whether it passes is
+// answered by `make compat-live`, never here.
 func TestEveryCommittedScenarioHasAnAdapter(t *testing.T) {
-	hermetic, process := 0, 0
+	hermetic, process, live := 0, 0, 0
 	for _, scenario := range loadCommittedCorpus(t) {
 		switch scenario.Tier {
 		case TierHermetic:
 			hermetic++
+			if scenario.Backend.Profile == ProfileRelay {
+				t.Errorf("%s declares a relay backend outside the live tier", scenario.Name)
+			}
 		case TierProcess:
 			process++
+			if scenario.Backend.Profile == ProfileRelay {
+				t.Errorf("%s declares a relay backend outside the live tier", scenario.Name)
+			}
+		case TierLive:
+			live++
+			// The schema already ties the relay profile to the live tier; this
+			// restates it as a corpus property so a future profile cannot make
+			// a live scenario run against local fixtures.
+			if scenario.Backend.Profile != ProfileRelay {
+				t.Errorf("%s is a live scenario with the %s backend", scenario.Name, scenario.Backend.Profile)
+			}
 		default:
 			t.Errorf("%s declares tier %s, for which no adapter is committed yet", scenario.Name, scenario.Tier)
-		}
-		if scenario.Backend.Profile == ProfileRelay {
-			t.Errorf("%s declares a relay backend outside the live tier", scenario.Name)
 		}
 	}
 	if hermetic == 0 || process == 0 {
 		t.Errorf("the corpus must exercise both committed tiers, got %d hermetic and %d process", hermetic, process)
+	}
+	if live == 0 {
+		return
+	}
+	// A live scenario with no way to run it is the failure this guard exists
+	// for: it would be reported as corpus coverage and never executed.
+	for _, required := range []string{
+		"compat_live_test.go",
+		filepath.Join("..", "..", "..", "scripts", "run-bd-compat-live.sh"),
+	} {
+		if _, err := os.Stat(required); err != nil {
+			t.Errorf("the corpus commits %d live scenario(s) but %s is missing: %v", live, required, err)
+		}
+	}
+	makefile, err := os.ReadFile(filepath.Join("..", "..", "..", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(makefile), "compat-live:") {
+		t.Error("the corpus commits a live scenario but the Makefile has no compat-live target")
+	}
+}
+
+// The mandatory gate must never execute a live scenario, and must never be
+// able to. `make compat` runs untagged, so the tagged adapter is the only
+// thing that can build a relay-backed workspace.
+func TestTheUntaggedWorkspaceBuilderRefusesTheRelayProfile(t *testing.T) {
+	builder := NewWorkspaceBuilder(filepath.Join("..", "..", ".."))
+	_, err := builder.Create(context.Background(), Scenario{
+		Schema: ScenarioSchema, Name: "relay-attempt", Tier: TierLive,
+		Backend:  BackendSpec{Profile: ProfileRelay},
+		Criteria: []string{"a relay backend must never be built by the untagged tier"},
+		Steps: []Step{{
+			ID: "show", Argv: []string{"show", "bd-a3f8"}, ExpectedExit: 0,
+			Stdout:   Expectation{Empty: true},
+			Stderr:   Expectation{Empty: true},
+			Coverage: []CoverageDeclaration{{Command: "show", Asserts: []Assertion{AssertExit}}},
+		}},
+	})
+	if err == nil {
+		t.Fatal("the untagged builder must refuse to build a relay-backed workspace")
 	}
 }
 
