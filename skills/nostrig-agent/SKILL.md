@@ -31,6 +31,10 @@ Do not place private keys, client secrets, or secret-bearing bunker URLs in
 command-line flags, shell history, task notes, checkpoints, evidence IDs, or
 NIP-29 messages.
 
+## Formula and molecule work
+
+Treat formulas as bounded declarative data, never commands or expressions. Use `manifest formula validate` before publication and use local-index `formula list`/`molecule cook` for published inputs. After a pour, dispatch only child steps returned by `manifest molecule ready --json`; never dispatch the root epic or ignore incomplete proof. Human decisions use the signed `molecule gate respond` command. Do not assume forge/CI/cross-project gates are satisfied without a configured proof adapter. Use `molecule promote` or `burn` for wisps rather than editing TTL or local projections.
+
 ## Mandatory session lifecycle
 
 ### 1. Load assigned and ready work at session start

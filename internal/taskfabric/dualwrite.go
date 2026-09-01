@@ -334,25 +334,48 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		pour, err := decodeMoleculePourRequest(params, event.ID.Hex())
-		if err != nil {
-			return nil, err
-		}
 		if h.DualWrite == nil || !h.DualWrite.Enabled {
-			return nil, fmt.Errorf("molecule pour requires durable dual-write execution")
+			return nil, fmt.Errorf("molecule mutation requires durable dual-write execution")
 		}
-		configured := h.DualWrite.PolicyReferences[pour.Repository]
-		if configured != pour.Policy {
-			return nil, fmt.Errorf("molecule policy evidence does not match configured repository policy")
+		var group *MutationGroup
+		var err error
+		if descriptor.Handler == handleMoleculePour {
+			pour, decodeErr := decodeMoleculePourRequest(params, event.ID.Hex())
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			if h.DualWrite.PolicyReferences[pour.Repository] != pour.Policy {
+				return nil, fmt.Errorf("molecule policy evidence does not match configured repository policy")
+			}
+			preparer := h.MoleculeMutations
+			if preparer == nil {
+				preparer, _ = h.Ledger.(MoleculePreparingLedger)
+			}
+			if preparer == nil {
+				return nil, fmt.Errorf("handler does not support molecule pour preparation")
+			}
+			group, err = preparer.PrepareMoleculePour(ctx, pour)
+		} else {
+			lifecycle, decodeErr := decodeMoleculeLifecycleRequest(params, event.ID.Hex())
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			if h.DualWrite.PolicyReferences[lifecycle.Repository] != lifecycle.Policy {
+				return nil, fmt.Errorf("molecule policy evidence does not match configured repository policy")
+			}
+			preparer := h.MoleculeLifecycle
+			if preparer == nil {
+				preparer, _ = h.MoleculeMutations.(MoleculeLifecyclePreparingLedger)
+			}
+			if preparer == nil {
+				return nil, fmt.Errorf("handler does not support molecule lifecycle preparation")
+			}
+			if descriptor.Handler == handleMoleculePromote {
+				group, err = preparer.PrepareMoleculePromote(ctx, lifecycle)
+			} else {
+				group, err = preparer.PrepareMoleculeBurn(ctx, lifecycle)
+			}
 		}
-		preparer := h.MoleculeMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(MoleculePreparingLedger)
-		}
-		if preparer == nil {
-			return nil, fmt.Errorf("handler does not support molecule pour preparation")
-		}
-		group, err := preparer.PrepareMoleculePour(ctx, pour)
 		if err != nil {
 			return nil, err
 		}
@@ -363,6 +386,30 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(primary), Bundles: cloneMutationBundles(group.Bundles), Group: cloneMutationGroup(group),
 			LegacyResult: append(json.RawMessage(nil), primary.LegacyResult...)}, nil
+	}
+	if descriptor.Mutation == MutationGate {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		operation, err := decodeGateOperationParam(params)
+		if err != nil {
+			return nil, err
+		}
+		preparer := h.GateMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(GatePreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support gate response preparation")
+		}
+		bundle, err := preparer.PrepareGateResponse(ctx, GateResponseMutationRequest{CommandID: event.ID.Hex(), CommandSigner: caller,
+			Repository: stringParam(params, "repo_addr"), SignedOperation: cloneNostrEvent(*operation)})
+		if err != nil {
+			return nil, err
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
 	if descriptor.Mutation == MutationFormula {
 		caller := event.PubKey.Hex()
@@ -744,11 +791,13 @@ func (e *MutationExecutor) prepareAndPersist(ctx context.Context, current *Comma
 		}
 	}
 	if prepared.Group != nil {
-		if e.DependencyValidator == nil {
-			return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
-		}
-		if err := e.DependencyValidator.RevalidateGroup(ctx, prepared.Group.Proof); err != nil {
-			return nil, dependencyConflict(err)
+		if prepared.Group.Kind == MutationGroupMoleculePour {
+			if e.DependencyValidator == nil {
+				return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
+			}
+			if err := e.DependencyValidator.RevalidateGroup(ctx, prepared.Group.Proof); err != nil {
+				return nil, dependencyConflict(err)
+			}
 		}
 		return e.Journal.SaveMutationGroup(current.EventID, prepared.Group, e.now())
 	}
@@ -873,7 +922,10 @@ func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*Com
 			}
 			e.hook(CommandOperationsQuorum)
 		case CommandOperationsQuorum:
-			if len(current.MutationBundle.Operations) > 0 {
+			// Gate responses are caller-signed non-task operations. Their canonical
+			// projection is reduced by the indexer after relay publication; unlike
+			// task and memory bundles there is no authoritative local fold to edit.
+			if len(current.MutationBundle.Operations) > 0 && current.MutationBundle.ResourceKind != ResourceKindGate {
 				if err := e.materialize(ctx, current.MutationBundle); err != nil {
 					var reconcile *ReconciliationRequiredError
 					if errors.As(err, &reconcile) {

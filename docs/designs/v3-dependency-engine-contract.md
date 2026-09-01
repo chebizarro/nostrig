@@ -64,6 +64,8 @@ Every excluded task has a non-empty, machine-readable explanation containing sta
 
 Resolvers return explicit `satisfied`, `unsatisfied`, or `unresolved` states plus stable evidence. Errors become unresolved and fail closed. Built-in evaluation covers task/workflow state, assignee and claim state, defer times, fan-out, human decisions, and timers.
 
+Response-required human gates resolve only through `HumanGateStateProvider` using the repository generation, snapshot token, policy revision, run/gate/source IDs, sorted edge IDs, and supplied evaluation time. Missing or incomplete indexed proof is unresolved; approved satisfies; rejected is unsatisfied. Timer comparison uses only the request timestamp. `SwarmAnalyzer.AnalyzeSnapshot` and `Engine.EvaluateSnapshot` reuse one caller-held proof without a second graph load.
+
 CI, forge, and cross-project capability gates are extension interfaces only in Phase 1. Their implementations, credentials, polling, caching, and service lifecycles remain outside `internal/dependency`. A resolver implementation cannot weaken snapshot proof, policy binding, or deterministic result semantics.
 
 ## CLI contract

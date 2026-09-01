@@ -8,7 +8,11 @@ import (
 
 type MutationGroupKind string
 
-const MutationGroupMoleculePour MutationGroupKind = "molecule-pour"
+const (
+	MutationGroupMoleculePour    MutationGroupKind = "molecule-pour"
+	MutationGroupMoleculePromote MutationGroupKind = "molecule-promote"
+	MutationGroupMoleculeBurn    MutationGroupKind = "molecule-burn"
+)
 
 // MutationGroup is the immutable ordered unit journaled before any child can
 // enter the outbox.
@@ -26,8 +30,13 @@ type MutationGroup struct {
 }
 
 func canonicalMutationGroup(input *MutationGroup) (*MutationGroup, error) {
-	if input == nil || input.Kind != MutationGroupMoleculePour || input.GroupID == "" || input.Repository == "" || input.ResourceID == "" || input.PlanDigest == "" {
+	if input == nil || input.GroupID == "" || input.Repository == "" || input.ResourceID == "" || input.PlanDigest == "" {
 		return nil, fmt.Errorf("complete molecule mutation group identity is required")
+	}
+	switch input.Kind {
+	case MutationGroupMoleculePour, MutationGroupMoleculePromote, MutationGroupMoleculeBurn:
+	default:
+		return nil, fmt.Errorf("unknown molecule mutation group kind %q", input.Kind)
 	}
 	out := *input
 	out.BundleIDs = append([]string(nil), input.BundleIDs...)

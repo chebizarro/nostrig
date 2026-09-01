@@ -115,6 +115,10 @@ manifest init \
 
 From that directory, nested directories, or linked Git worktrees, indexed read commands discover `.manifest/workspace.json` and default their repository/index/relay values from it. Explicit flags still win over environment and workspace configuration. Existing explicit operation outside a workspace remains supported. See [docs/local-daemon.md](./docs/local-daemon.md) for strict configuration, precedence, and worktree-sharing rules.
 
+### Formula and molecule runtime
+
+Strict declarative formulas can be validated, caller-signed/published, listed from the offline index, and cooked into deterministic protos. `manifest molecule pour` creates real root/child tasks and a persistent run; add `--wisp --ttl <duration>` for TTL-bound work. `molecule progress` and `ready` derive results from one indexed proof, while `gate respond`, `promote`, and `burn` use the normal signed ContextVM mutation pipeline. See [the frozen runtime contract](./docs/designs/formula-molecule-runtime-contract.md).
+
 ### Sync canonical task state back to beads
 
 `sync` first ingests verified relay events into the SQLite/FTS index, rebuilds and activates a generation, and only after a complete refresh updates the legacy `.manifest/task-cache.jsonl` and `.beads/issues.jsonl` compatibility projections:

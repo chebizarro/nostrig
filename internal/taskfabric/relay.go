@@ -1155,6 +1155,7 @@ type ServeOptions struct {
 	DependencyValidator      *dependency.Validator
 	HierarchyIndexPath       string
 	HierarchyStore           indexstore.Store
+	WispSweeper              *WispSweeper
 
 	subscribe         serveSubscriber
 	backfill          serveBackfill
@@ -1321,11 +1322,15 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.Hierarchy = IndexStoreHierarchyCoordinator{Store: hierarchyStore}
 		handler.EpicClose = IndexStoreEpicCloseService{Store: hierarchyStore}
 		handler.FormulaMutations = &FormulaMutationPreparer{State: IndexstoreFormulaStateRepository{Store: hierarchyStore}}
-		handler.MoleculeMutations = &MoleculeMutationPreparer{
-			State: IndexstoreMoleculeStateRepository{Store: hierarchyStore}, Hierarchy: IndexStoreHierarchyCoordinator{Store: hierarchyStore},
-			DependencyValidator: opts.DependencyValidator, Signer: opts.Signer,
+		taskPreparer, _ := ledger.(PreparingLedger)
+		moleculePreparer := &MoleculeMutationPreparer{
+			State:          IndexstoreMoleculeStateRepository{Store: hierarchyStore},
+			LifecycleState: IndexstoreMoleculeLifecycleStateRepository{Store: hierarchyStore}, Tasks: taskPreparer,
+			Hierarchy: IndexStoreHierarchyCoordinator{Store: hierarchyStore}, DependencyValidator: opts.DependencyValidator, Signer: opts.Signer,
 			MaterializerConfig: opts.DualWrite.materializerConfig(), Authorization: opts.DualWrite.MigrationAuthorization,
 		}
+		handler.MoleculeMutations, handler.MoleculeLifecycle = moleculePreparer, moleculePreparer
+		handler.GateMutations = &GateMutationPreparer{State: IndexstoreGateMutationStateRepository{Store: hierarchyStore}, Authorization: opts.DualWrite.MigrationAuthorization}
 	}
 	coordinator := opts.ClaimCoordinator
 	if coordinator == nil && opts.DualWrite.Enabled {
@@ -1472,6 +1477,17 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	if executor != nil {
 		executor.PhaseHook = processor.hook
 	}
+	wispSweeper := opts.WispSweeper
+	if wispSweeper == nil && hierarchyStore != nil && executor != nil && handler.MoleculeLifecycle != nil {
+		state := IndexstoreMoleculeLifecycleStateRepository{Store: hierarchyStore}
+		wispSweeper = &WispSweeper{Store: hierarchyStore, Repositories: append([]string(nil), repoAddrs...), Now: opts.now}
+		wispSweeper.Burner = &JournaledWispBurner{State: state, Preparer: handler.MoleculeLifecycle, Journal: journal,
+			Processor: processor, Signer: opts.Signer, PolicyReferences: opts.DualWrite.PolicyReferences, Now: opts.now}
+	}
+	if wispSweeper != nil && len(wispSweeper.Repositories) == 0 {
+		wispSweeper.Repositories = append([]string(nil), repoAddrs...)
+	}
+	var wispErrors <-chan error
 	filter := gonostr.Filter{Kinds: []gonostr.Kind{gonostr.Kind(nip34.KindContextVMIntent), gonostr.Kind(cascadia.NIP59_GIFT_WRAP), gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)}, Tags: gonostr.TagMap{"p": []string{pubkey}}}
 	var storedCommands, ephemeralCommands, ephemeralWrapCommands <-chan gonostr.RelayEvent
 	if journal != nil {
@@ -1526,6 +1542,18 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		observer.setCheck("initial_backfill_complete", false, "command_journal_disabled")
 		ephemeralCommands = subscribe(ctx, relays, filter)
 	}
+	// Resume every durable group before discovering new expiry work. An expired
+	// run whose burn already reached the burning entity is recovered by the
+	// journal rather than being rediscovered from the active-wisp query.
+	if wispSweeper != nil {
+		errors := make(chan error, 1)
+		wispErrors = errors
+		go func() {
+			if err := wispSweeper.Run(ctx); err != nil && ctx.Err() == nil {
+				errors <- err
+			}
+		}()
+	}
 	processRelayEvent := func(ie gonostr.RelayEvent) error {
 		ev := ie.Event
 		if err := processor.Process(ctx, &ev); err != nil {
@@ -1548,6 +1576,9 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		case err := <-outboxErrors:
 			reportError("drain_outbox", err, nil)
 			return fmt.Errorf("drain durable outbox: %w", err)
+		case err := <-wispErrors:
+			reportError("wisp_sweeper", err, nil)
+			return fmt.Errorf("sweep expired wisps: %w", err)
 		case ie, ok := <-storedCommands:
 			if !ok {
 				return fmt.Errorf("subscription closed")

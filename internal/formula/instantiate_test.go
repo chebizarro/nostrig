@@ -70,6 +70,15 @@ func TestInstantiateRejectsIncompletePatrolAndInvalidTTL(t *testing.T) {
 	if _, err := Instantiate(base); ErrorCode(err) != CodeLimitExceeded {
 		t.Fatalf("wisp ttl error=%v", err)
 	}
+	base.TTLSeconds = MinWispTTLSeconds
+	wisp, err := Instantiate(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiresAt := base.AtUnix + MinWispTTLSeconds
+	if wisp.ActiveRun.Mode != protocol.MoleculeModeWisp || wisp.ActiveRun.ExpiresAt == nil || *wisp.ActiveRun.ExpiresAt != expiresAt || wisp.Root.ExpiresAt == nil || *wisp.Root.ExpiresAt != expiresAt || wisp.Children[0].ExpiresAt == nil || *wisp.Children[0].ExpiresAt != expiresAt {
+		t.Fatalf("wisp expiry was not applied uniformly: %#v", wisp)
+	}
 	patrol := mustDecodeJSON(t, `{"schema":"manifest.formula.v1","formula_id":"p","name":"P","category":"patrol","steps":[{"key":"a","title":"A"}]}`)
 	base.Proto, err = Cook(context.Background(), patrol, nil, nil)
 	if err != nil {

@@ -76,3 +76,11 @@ The command creates no Gastown swarm, formula/molecule run, execution attempt, o
 task mutation. Gastown must not interpret topological waves as an execution
 instruction or auto-close an epic. It must reject stale/incomplete proof according
 to the CLI exit contract and rerun validation after any relevant task mutation.
+
+When Gastown explicitly pours a work or swarm molecule, it consumes `molecule
+ready` rather than swarm waves for dispatch. That report contains only child
+steps and is bound to the same generation, snapshot, policy, and gate proofs.
+Human/timer gates may become operational through canonical evidence; forge, CI,
+and cross-project adapters remain unresolved until separately configured.
+Gastown must use `molecule burn` or `promote` for lifecycle changes and must not
+edit wisp expiry or run projections directly.

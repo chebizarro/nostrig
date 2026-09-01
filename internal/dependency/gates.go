@@ -57,6 +57,30 @@ type GateResult struct {
 	Detail        string          `json:"detail,omitempty"`
 }
 
+// HumanGateRequest binds an asynchronous human decision to the exact graph
+// proof being evaluated. Providers must not perform unbounded remote polling.
+type HumanGateRequest struct {
+	Repository     string    `json:"repository"`
+	GenerationID   string    `json:"generation_id"`
+	SnapshotToken  string    `json:"snapshot_token"`
+	PolicyRevision string    `json:"policy_revision"`
+	SourceTaskID   string    `json:"source_task_id"`
+	RunID          string    `json:"run_id"`
+	GateID         string    `json:"gate_id"`
+	EdgeIDs        []string  `json:"edge_ids"`
+	At             time.Time `json:"at"`
+}
+
+type HumanGateResult struct {
+	State         ResolutionState `json:"state"`
+	ProofRevision string          `json:"proof_revision,omitempty"`
+	Detail        string          `json:"detail,omitempty"`
+}
+
+type HumanGateStateProvider interface {
+	ResolveHumanGate(context.Context, HumanGateRequest) (HumanGateResult, error)
+}
+
 // GateResolver resolves one CI, forge, or cross-project group.
 type GateResolver interface {
 	ResolveGate(context.Context, GateRequest) (GateResult, error)
@@ -91,6 +115,7 @@ type ExternalTargetResolver interface {
 // GateResolverRegistry is a closed registry: arbitrary resolver keys cannot be
 // installed. Child, human, and timer gates are always evaluated internally.
 type GateResolverRegistry struct {
+	Human          HumanGateStateProvider
 	CI             GateResolver
 	Forge          GateResolver
 	CrossProject   GateResolver
@@ -117,14 +142,18 @@ type childGateMetadata struct {
 }
 
 type humanGateMetadata struct {
-	GateID    string `json:"gate_id"`
-	State     string `json:"state"`
-	Actor     string `json:"actor,omitempty"`
-	Role      string `json:"role,omitempty"`
-	CheckedAt *int64 `json:"checked_at,omitempty"`
+	GateID           string `json:"gate_id"`
+	RunID            string `json:"run_id,omitempty"`
+	State            string `json:"state"`
+	ResponseRequired *bool  `json:"response_required,omitempty"`
+	Actor            string `json:"actor,omitempty"`
+	Role             string `json:"role,omitempty"`
+	CheckedAt        *int64 `json:"checked_at,omitempty"`
 }
 
 type timerGateMetadata struct {
+	GateID    string `json:"gate_id,omitempty"`
+	RunID     string `json:"run_id,omitempty"`
 	NotBefore *int64 `json:"not_before"`
 }
 
@@ -156,10 +185,16 @@ func gateMetadata(mode GateMode, raw json.RawMessage) (string, json.RawMessage, 
 		if strings.TrimSpace(metadata.GateID) == "" || metadata.GateID != strings.TrimSpace(metadata.GateID) {
 			return "", nil, fmt.Errorf("human gate requires canonical gate_id")
 		}
+		if metadata.RunID != "" && (strings.TrimSpace(metadata.RunID) == "" || metadata.RunID != strings.TrimSpace(metadata.RunID)) {
+			return "", nil, fmt.Errorf("human gate run_id must be canonical")
+		}
 		switch metadata.State {
 		case "pending", "approved", "rejected":
 		default:
 			return "", nil, fmt.Errorf("human gate state must be pending, approved, or rejected")
+		}
+		if metadata.ResponseRequired != nil && *metadata.ResponseRequired && metadata.State != "pending" {
+			return "", nil, fmt.Errorf("response-required human gate must have embedded pending state")
 		}
 		return metadata.GateID, canonical, nil
 	case GateTimer:
@@ -170,7 +205,10 @@ func gateMetadata(mode GateMode, raw json.RawMessage) (string, json.RawMessage, 
 		if metadata.NotBefore == nil {
 			return "", nil, fmt.Errorf("timer gate requires integer not_before")
 		}
-		return "", canonical, nil
+		if metadata.GateID != "" && (strings.TrimSpace(metadata.GateID) == "" || metadata.GateID != strings.TrimSpace(metadata.GateID)) {
+			return "", nil, fmt.Errorf("timer gate gate_id must be canonical")
+		}
+		return metadata.GateID, canonical, nil
 	case GateCI, GateForge, GateCrossProject:
 		var object map[string]json.RawMessage
 		if err := json.Unmarshal(canonical, &object); err != nil {
@@ -267,6 +305,55 @@ func builtInGateResult(request GateRequest, tasks map[string]GraphTask, canceled
 	default:
 		return GateResult{}, fmt.Errorf("gate mode %q is not built in", request.Mode)
 	}
+}
+
+func (r GateResolverRegistry) resolveHumanGate(ctx context.Context, request GateRequest) (GateResult, error) {
+	if len(request.Edges) == 0 {
+		return GateResult{State: ResolutionUnresolved, Detail: "gate group has no edges"}, nil
+	}
+	var first []byte
+	var metadata humanGateMetadata
+	for index, edge := range request.Edges {
+		gateID, canonical, err := gateMetadata(GateHuman, edge.Dependency.Metadata)
+		if err != nil {
+			return GateResult{State: ResolutionUnresolved, Detail: err.Error()}, nil
+		}
+		if gateID != request.GateID {
+			return GateResult{State: ResolutionUnresolved, Detail: "gate group has inconsistent gate IDs"}, nil
+		}
+		if index == 0 {
+			first = canonical
+			if err := json.Unmarshal(canonical, &metadata); err != nil {
+				return GateResult{State: ResolutionUnresolved, Detail: err.Error()}, nil
+			}
+		} else if !bytes.Equal(first, canonical) {
+			return GateResult{State: ResolutionUnresolved, Detail: "gate group has inconsistent metadata"}, nil
+		}
+	}
+	if metadata.ResponseRequired == nil || !*metadata.ResponseRequired {
+		return builtInGateResult(request, nil, false)
+	}
+	if r.Human == nil {
+		return GateResult{State: ResolutionUnresolved, Detail: "human gate state provider is not registered"}, nil
+	}
+	edges := make([]string, len(request.Edges))
+	for index, edge := range request.Edges {
+		edges[index] = edge.Dependency.EdgeID
+	}
+	sort.Strings(edges)
+	resolved, err := r.Human.ResolveHumanGate(ctx, HumanGateRequest{
+		Repository: request.Repository, GenerationID: request.GenerationID, SnapshotToken: request.SnapshotToken,
+		PolicyRevision: request.PolicyRevision, SourceTaskID: request.SourceTaskID, RunID: metadata.RunID,
+		GateID: request.GateID, EdgeIDs: edges, At: request.At.UTC(),
+	})
+	if err != nil {
+		return GateResult{}, err
+	}
+	result := GateResult{State: resolved.State, ProofRevision: strings.TrimSpace(resolved.ProofRevision), Detail: resolved.Detail}
+	if !result.State.valid() || result.State != ResolutionUnresolved && result.ProofRevision == "" {
+		return GateResult{State: ResolutionUnresolved, Detail: "human gate provider returned invalid or incomplete proof"}, nil
+	}
+	return result, nil
 }
 
 func cloneGateRequest(request GateRequest) GateRequest {

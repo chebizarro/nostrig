@@ -486,16 +486,16 @@ New commands:
 
 ```text
 manifest formula validate|publish|list
-manifest molecule cook|pour|status|bond|distill
-bd cook
-bd mol pour|show|bond|distill
+manifest molecule cook|pour|show|progress|ready|promote|burn
+manifest molecule gate respond
 ```
 
 - Formulas are declarative data, never arbitrary executable code.
 - A run materializes tasks, dependencies, queues, and gates with a deterministic run ID.
-- Gate adapters can consume timer, human, GitHub/Gitea, NIP-34, CI, and cross-project events.
-- Wisps are molecule runs with an expiration policy and explicit promotion path.
-- Formula execution uses bounded templates and CEL-like expressions with time/memory limits.
+- Human responses are caller-signed and proof-indexed; timers use an explicit evaluation timestamp.
+- Forge, CI, and cross-project adapters remain fail-closed extension interfaces.
+- Wisps carry one TTL across the run and all tasks, with signed promotion or bounded bulk burn.
+- Substitution is the closed non-recursive `${name}` language; CEL and arbitrary expressions are deferred.
 
 ### Lifecycle
 
@@ -841,7 +841,8 @@ proof-qualified children/rollup/close services, and read-only deterministic
 `manifest swarm validate`. The validator composes hierarchy and `blocks` edges,
 SCC cycles, topological dispatch waves, boundary dependencies, and existing
 readiness classifications without creating a run or mutation. Formula/molecule
-execution, swarm-run persistence, scheduling, and dispatch remain outstanding.
+work and swarm pours now persist deterministic runs and real task groups; patrol
+scheduling and automatic dispatch remain outstanding.
 See `hierarchy-swarm-contract.md`.
 
 ### Required `bd` surface

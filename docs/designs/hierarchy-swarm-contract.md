@@ -14,8 +14,9 @@ operations and checkpoints. Index rows, hierarchy proofs, rollups, eligibility,
 and swarm reports are disposable derived state.
 
 `manifest swarm validate` creates no run, task, claim, reservation, schedule, or
-mutation. Formula/molecule cooking, swarm-run creation, dispatch, and execution
-remain explicitly deferred to `nostrig-49t`.
+mutation. Formula/molecule cooking and deterministic work/swarm pours are now
+implemented by the separate formula runtime. Validation remains a read-only
+preflight and never implicitly pours or dispatches a molecule.
 
 ## Identity and display aliases
 

@@ -16,6 +16,12 @@ func (f gateResolverFunc) ResolveGate(ctx context.Context, request GateRequest) 
 	return f(ctx, request)
 }
 
+type humanGateProviderFunc func(context.Context, HumanGateRequest) (HumanGateResult, error)
+
+func (f humanGateProviderFunc) ResolveHumanGate(ctx context.Context, request HumanGateRequest) (HumanGateResult, error) {
+	return f(ctx, request)
+}
+
 func gateEdge(id, source string, relation Relation, target string, mode GateMode, metadata string) GraphEdge {
 	gateMode := string(mode)
 	if mode == GateNone {
@@ -82,6 +88,51 @@ func TestHumanAndTimerGateBoundaries(t *testing.T) {
 		if !hasReason(result, taskID, ReasonGateUnsatisfied) {
 			t.Fatalf("%s lacks gate reason: %#v", taskID, result)
 		}
+	}
+}
+
+func TestResponseRequiredHumanGateUsesIndexedProof(t *testing.T) {
+	policy := mustPolicy(t)
+	snapshot := readinessSnapshot(policy,
+		readinessTask("approved", protocol.StatusUnstarted), readinessTask("rejected", protocol.StatusUnstarted), readinessTask("missing", protocol.StatusUnstarted),
+	)
+	snapshot.Edges = []GraphEdge{
+		gateEdge("approve", "approved", RelationUntil, "external:molecule:approve", GateHuman, `{"gate_id":"review","response_required":true,"run_id":"run-1","state":"pending"}`),
+		gateEdge("reject", "rejected", RelationUntil, "external:molecule:reject", GateHuman, `{"gate_id":"review","response_required":true,"run_id":"run-1","state":"pending"}`),
+		gateEdge("missing", "missing", RelationUntil, "external:molecule:missing", GateHuman, `{"gate_id":"review","response_required":true,"run_id":"run-1","state":"pending"}`),
+	}
+	engine := readinessEngine(snapshot, policy)
+	engine.GateResolvers.Human = humanGateProviderFunc(func(_ context.Context, request HumanGateRequest) (HumanGateResult, error) {
+		if request.RunID != "run-1" || request.GateID != "review" || request.SnapshotToken != snapshot.SnapshotToken {
+			t.Fatalf("human request is not proof-bound: %#v", request)
+		}
+		switch request.SourceTaskID {
+		case "approved":
+			return HumanGateResult{State: ResolutionSatisfied, ProofRevision: "proof-approved"}, nil
+		case "rejected":
+			return HumanGateResult{State: ResolutionUnsatisfied, ProofRevision: "proof-rejected"}, nil
+		default:
+			return HumanGateResult{State: ResolutionUnresolved, Detail: "missing proof"}, nil
+		}
+	})
+	result, err := engine.Evaluate(context.Background(), ReadinessRequest{Repository: testRepository, At: time.Unix(100, 0).UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isReady(result, "approved") || !hasReason(result, "rejected", ReasonGateUnsatisfied) || !hasReason(result, "missing", ReasonGateUnresolved) {
+		t.Fatalf("response-required gate result=%#v", result)
+	}
+	for _, excluded := range result.Excluded {
+		if excluded.TaskID == "rejected" && (len(excluded.Reasons) != 1 || excluded.Reasons[0].ProofRevision != "proof-rejected") {
+			t.Fatalf("rejected proof revision missing: %#v", excluded)
+		}
+	}
+
+	invalid := snapshot
+	invalid.Edges = []GraphEdge{gateEdge("invalid", "approved", RelationUntil, "external:molecule:invalid", GateHuman, `{"gate_id":"review","response_required":true,"run_id":"run-1","state":"approved"}`)}
+	invalidResult, err := readinessEngine(invalid, policy).Evaluate(context.Background(), ReadinessRequest{Repository: testRepository, At: time.Unix(100, 0).UTC()})
+	if err != nil || !hasReason(invalidResult, "approved", ReasonGateUnresolved) {
+		t.Fatalf("response-required gate accepted a non-pending embedded state: result=%#v err=%v", invalidResult, err)
 	}
 }
 

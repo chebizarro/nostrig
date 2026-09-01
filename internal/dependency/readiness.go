@@ -45,14 +45,15 @@ const (
 
 // ExclusionReason explains one independent readiness failure.
 type ExclusionReason struct {
-	Code      ExclusionCode `json:"code"`
-	EdgeID    string        `json:"edge_id,omitempty"`
-	Relation  Relation      `json:"relation,omitempty"`
-	Target    string        `json:"target,omitempty"`
-	GateID    string        `json:"gate_id,omitempty"`
-	State     string        `json:"state,omitempty"`
-	Detail    string        `json:"detail,omitempty"`
-	Retryable bool          `json:"retryable"`
+	Code          ExclusionCode `json:"code"`
+	EdgeID        string        `json:"edge_id,omitempty"`
+	Relation      Relation      `json:"relation,omitempty"`
+	Target        string        `json:"target,omitempty"`
+	GateID        string        `json:"gate_id,omitempty"`
+	State         string        `json:"state,omitempty"`
+	ProofRevision string        `json:"proof_revision,omitempty"`
+	Detail        string        `json:"detail,omitempty"`
+	Retryable     bool          `json:"retryable"`
 }
 
 // ReadyTask is a task admitted by all blocking readiness checks.
@@ -487,8 +488,10 @@ func (e *Engine) evaluateGateGroups(ctx context.Context, policy Policy, tasks ma
 		var result GateResult
 		var err error
 		switch key.mode {
-		case GateAllChild, GateAnyChild, GateHuman, GateTimer:
+		case GateAllChild, GateAnyChild, GateTimer:
 			result, err = builtInGateResult(group.request, tasks, policy.CanceledTargetSatisfies)
+		case GateHuman:
+			result, err = e.GateResolvers.resolveHumanGate(ctx, group.request)
 		case GateCI, GateForge, GateCrossProject:
 			resolver, found := e.GateResolvers.resolver(key.mode)
 			if !found {
@@ -513,9 +516,13 @@ func (e *Engine) evaluateGateGroups(ctx context.Context, policy Policy, tasks ma
 		switch result.State {
 		case ResolutionSatisfied:
 		case ResolutionUnsatisfied:
-			addFinding(evaluations, key.source, groupReason(ReasonGateUnsatisfied, group.request, result.State, result.Detail, true), group.advisory)
+			reason := groupReason(ReasonGateUnsatisfied, group.request, result.State, result.Detail, true)
+			reason.ProofRevision = result.ProofRevision
+			addFinding(evaluations, key.source, reason, group.advisory)
 		default:
-			addFinding(evaluations, key.source, groupReason(ReasonGateUnresolved, group.request, ResolutionUnresolved, result.Detail, true), group.advisory)
+			reason := groupReason(ReasonGateUnresolved, group.request, ResolutionUnresolved, result.Detail, true)
+			reason.ProofRevision = result.ProofRevision
+			addFinding(evaluations, key.source, reason, group.advisory)
 		}
 	}
 	return nil
@@ -716,6 +723,9 @@ func canonicalReasons(reasons []ExclusionReason) []ExclusionReason {
 		}
 		if left.State != right.State {
 			return left.State < right.State
+		}
+		if left.ProofRevision != right.ProofRevision {
+			return left.ProofRevision < right.ProofRevision
 		}
 		if left.Detail != right.Detail {
 			return left.Detail < right.Detail

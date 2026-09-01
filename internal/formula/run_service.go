@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 )
 
@@ -14,8 +15,12 @@ type PublishedRun struct {
 }
 
 type RunService struct {
-	Store      indexstore.Store
-	Repository string
+	Store         indexstore.Store
+	Repository    string
+	Evidence      MoleculeEvidenceSource
+	Policies      dependency.PolicyProvider
+	Claims        dependency.ClaimStateProvider
+	GateResolvers dependency.GateResolverRegistry
 }
 
 func (s RunService) Get(ctx context.Context, identifier string) (PublishedRun, error) {

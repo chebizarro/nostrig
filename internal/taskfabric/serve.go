@@ -42,6 +42,8 @@ type Handler struct {
 	MemoryMutations   MemoryPreparingLedger
 	FormulaMutations  FormulaPreparingLedger
 	MoleculeMutations MoleculePreparingLedger
+	MoleculeLifecycle MoleculeLifecyclePreparingLedger
+	GateMutations     GatePreparingLedger
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -179,8 +181,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("memory mutations require durable dual-write execution")
 	case handleFormulaPublish:
 		return nil, fmt.Errorf("formula publication requires durable dual-write execution")
-	case handleMoleculePour:
-		return nil, fmt.Errorf("molecule pour requires durable grouped dual-write execution")
+	case handleMoleculePour, handleMoleculePromote, handleMoleculeBurn:
+		return nil, fmt.Errorf("molecule mutation requires durable grouped dual-write execution")
+	case handleMoleculeGateRespond:
+		return nil, fmt.Errorf("gate response requires durable dual-write execution")
 	case handleEpicCloseEligible:
 		return nil, fmt.Errorf("epic close eligibility requires durable dual-write execution")
 	case handleMemoryQuery:

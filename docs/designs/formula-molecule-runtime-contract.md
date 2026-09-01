@@ -1,12 +1,12 @@
 # Formula and Molecule Runtime Contract
 
-Status: Phase 1 items 1–3 implemented. Gate resolution, proof-derived progress, and wisp lifecycle remain provisional until item 4 lands.
+Status: Phase 1 runtime contract frozen. Formula publication, deterministic molecule execution, proof-derived gates/progress, and the wisp lifecycle are implemented.
 
 ## Scope and authority
 
 A formula is declarative data. Parsing, validation, normalization, composition, and cooking MUST NOT execute shell commands, plugins, scripts, or expressions. They MUST NOT read environment variables, clocks, random sources, signer state, indexes, relays, or the network. Local component resolution is the only filesystem read performed by the compiler and is confined to an explicit canonical formula root.
 
-This item defines formula documents and local cooked proto artifacts only. It does not publish formulas, instantiate molecule tasks, track runs, resolve gates, or implement wisp lifecycle. `bond`, `distill`, recurring patrol scheduling, marketplace/sharing, CEL, arbitrary executable expressions, and forge/CI/cross-project adapter implementations are deferred.
+This contract defines strict formula documents, local cooked proto artifacts, authorized publication, deterministic molecule task materialization, proof-derived progress/readiness, and bounded wisp lifecycle mutations. It never treats formula data as executable code. The explicit deferrals are listed at the end of this document.
 
 Formula variable values are not secrets. Values can be rendered into later signed task state and durable command journals. V1 therefore has no secret or sensitive variable mode. Adapter configuration rejects common credential field names recursively.
 
@@ -97,7 +97,7 @@ Formula, molecule-run, and gate-state projections are disposable and generation-
 
 ## Persistent molecule pour and recovery
 
-`manifest molecule pour <proto-file|proto-digest>` requires a stable instance key, final typed bindings, repository policy evidence, and a ContextVM recipient. Persistent mode is the only executable mode in item 3; TTL-bearing wisps remain reserved for item 4. The same repository and instance key derive the same run ID. Re-pouring the same plan returns the durable group, while changed inputs under that instance key fail with `molecule_plan_conflict` before new signing.
+`manifest molecule pour <proto-file|proto-digest>` requires a stable instance key, final typed bindings, repository policy evidence, and a ContextVM recipient. Persistent mode is the default. `--wisp --ttl <duration>` creates a TTL-bound run and gives the root and every child the same signed `expires_at`; expiration affects readiness but does not itself rewrite task state. The same repository and instance key derive the same run ID. Re-pouring the same plan returns the durable group, while changed inputs under that instance key fail with `molecule_plan_conflict` before new signing.
 
 A pour validates the complete proposed hierarchy and dependency graph before journaling. It reserves requested display aliases in one index transaction, signs real task operations/checkpoints/V2 projections through the normal task mutation planner, and records a journal-v5 mutation group with its dependency proof and immutable bundle order:
 
@@ -110,6 +110,33 @@ Only one bundle is active at a time. The active run cannot enter the outbox unti
 
 `manifest molecule show <run-id|instance-key>` reads only the active local SQLite generation and emits `nostrig.molecule-show.v1` with the exact run entity plus generation, completeness, and gap evidence. Incomplete evidence is rejected unless `--allow-incomplete` is explicit.
 
-## Deferred runtime section
+## Gates and proof-derived run analysis
 
-Item 4 will freeze canonical human/timer gate decisions, proof-derived progress/readiness, and complete wisp promotion, burn, and expiry cleanup. Until then formulas and protos remain declarative inputs, adapter gate execution is unavailable, and wisp pours fail before signing.
+Human formula gates are emitted with `response_required:true`, embedded `pending` state, stable run/gate IDs, and no response body. `manifest molecule gate respond <run> <gate-id> --decision approved|rejected` signs a `gate/respond` operation locally. The service requires the command signer to equal the operation signer, validates run-edge identity, authorization capabilities, exact gate proof revision, and causal frontier, then journals and publishes the unchanged operation. Exact duplicates are idempotent; stale or non-causal corrections fail with `gate_proof_conflict`.
+
+The readiness engine resolves response-required human gates only from complete indexed gate proofs in the same active generation as the task graph and MoleculeRun. Approved satisfies, rejected is unsatisfied, and missing/invalid/incomplete evidence is unresolved. Exclusion reasons expose only the proof revision, not response content. Legacy human metadata retains its embedded-state semantics. Timer gates compare `not_before` only with the caller-supplied UTC evaluation time. CI, forge, and cross-project modes remain fail-closed when no proof adapter is configured.
+
+`manifest molecule progress <run>` and `manifest molecule ready <run>` are offline reads. One index transaction supplies the run, graph, coverage/gaps, and gate rows. `progress` reports proof coordinates, declared lifecycle, derived state, counts, structural findings, missing tasks, and sorted per-step readiness. `ready` reuses that exact readiness evaluation and partitions only child steps; the root epic is never dispatchable. Incomplete evidence is reported and uses the standard incomplete exit unless `--allow-incomplete` is explicit. Ordinary task progress never republishes a MoleculeRun entity.
+
+Derived states are `preparing`, `active`, `complete`, `expired`, `burning`, `burned`, `promoted`, `partial`, and `invalid`. Completion depends only on every child being completed or policy-accepted canceled; root status cannot manufacture completion.
+
+## Wisp lifecycle and cleanup
+
+`manifest molecule promote <run>` is valid only for an unburned wisp. It journals normal signed task mutations clearing `expires_at` from every non-deleted run task, preserves terminal status, and publishes a promoted persistent MoleculeRun with no expiry. `manifest molecule burn <run>` works for persistent runs and wisps: it publishes `burning`, emits sorted normal protected cancel mutations for every nonterminal root/child, skips completed or already canceled tasks, and publishes `burned`. Both commands require exact run event/revision, generation, plan digest, and task compatibility revisions. Their mutation groups are bounded, crash-safe, CAS-serialized per run, and idempotent on replay.
+
+`manifest serve` repairs pending journal groups before starting expiry discovery. The bounded sweeper scans active projections on startup and at a configurable interval, derives a deterministic burn request ID from run ID plus expiry, and sends cleanup through the coordination signer and the same signed mutation-group journal/outbox pipeline. It never edits SQLite, purges history, or schedules recurrence. A partial burn is resumed from the journal; an expired preparing/active wisp is rediscovered after restart.
+
+## Frozen boundaries and explicit deferrals
+
+The final touch set is additive: kind-30910 typed Formula/MoleculeRun entities and gate operations; V3 `template_id`; dependency group validation and snapshot reuse; generation-scoped formula/run/gate projections in SQLite migration 0009; taskfabric journal-v5 groups; and the native formula/molecule CLI. Task operation families, task reducer behavior, and V2 projection semantics are otherwise unchanged.
+
+The following remain explicitly out of scope:
+
+- the `bd` shim and `nostrig-4ye`;
+- bond and distill;
+- CEL or arbitrary executable expressions;
+- patrol or recurrence scheduling;
+- marketplace, remote sharing, and formula discovery;
+- forge, CI, and cross-project adapter implementations;
+- offline or cross-host atomic pour guarantees; and
+- purging published wisp history.

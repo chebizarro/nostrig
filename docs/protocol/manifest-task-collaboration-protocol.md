@@ -249,7 +249,7 @@ A `formula` entity carries closed `manifest.formula.v1` declarative data, uses t
 
 A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
 
-`gate/respond` retains the existing kind-1900 gate domain. Its typed value is `manifest.gate-response.v1` with run ID, gate ID, `approved` or `rejected`, bounded optional detail, and an expected proof revision. The operation task ID names the source task and its sorted `parents` are the asserted canonical gate frontier; task field, set, dependency, and checkpoint selectors are forbidden.
+`gate/respond` retains the existing kind-1900 gate domain. Its typed value is `manifest.gate-response.v1` with run ID, gate ID, `approved` or `rejected`, bounded optional detail, and an expected proof revision. The operation task ID names the source task and its sorted `parents` are the asserted canonical gate frontier; task field, set, dependency, and checkpoint selectors are forbidden. The caller signs this operation, the command signer must match, and the service journals/publishes the exact unchanged event. Later responses must causally extend the indexed frontier; ordinary progress never creates a run snapshot.
 
 ## 6. TaskCheckpointV3: kind 30911
 

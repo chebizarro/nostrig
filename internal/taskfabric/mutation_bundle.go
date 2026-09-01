@@ -33,6 +33,7 @@ const (
 	ResourceKindMemory      MutationResourceKind = "memory"
 	ResourceKindFormula     MutationResourceKind = "formula"
 	ResourceKindMoleculeRun MutationResourceKind = "molecule-run"
+	ResourceKindGate        MutationResourceKind = "gate"
 )
 
 const (

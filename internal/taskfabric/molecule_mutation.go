@@ -177,6 +177,8 @@ func (r IndexstoreMoleculeStateRepository) LoadMoleculeByInstance(ctx context.Co
 
 type MoleculeMutationPreparer struct {
 	State               MoleculeStateRepository
+	LifecycleState      MoleculeLifecycleStateRepository
+	Tasks               PreparingLedger
 	Hierarchy           HierarchyGroupCoordinatorService
 	DependencyValidator *dependency.Validator
 	Signer              nip34.Signer
@@ -196,9 +198,6 @@ func (p *MoleculeMutationPreparer) PrepareMoleculePour(ctx context.Context, requ
 	plan, err := formula.Instantiate(formula.PourRequest{Repository: request.Repository, Proto: request.Proto, Bindings: request.Bindings, InstanceKey: request.InstanceKey, Mode: request.Mode, TTLSeconds: request.TTLSeconds, AtUnix: request.At.UTC().Unix()})
 	if err != nil {
 		return nil, err
-	}
-	if request.Mode != protocol.MoleculeModePersistent {
-		return nil, fmt.Errorf("wisp execution is not enabled in this work item")
 	}
 	lock := relayMutationLock("molecule|" + strings.ToLower(request.Repository) + "|" + plan.RunID)
 	lock.Lock()

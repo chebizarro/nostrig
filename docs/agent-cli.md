@@ -212,6 +212,10 @@ command.
 
 See the frozen [hierarchy and swarm validation contract](./designs/hierarchy-swarm-contract.md).
 
+## Formula and molecule commands
+
+Agents may use `formula validate|publish|list` and `molecule cook|pour|show|progress|ready|promote|burn`; human decisions use `molecule gate respond`. Published reads and all run analysis are local-index-only. Never treat formulas as code, never dispatch the root epic, never bypass incomplete proof without an explicit operator choice, and never synthesize success for an unconfigured forge/CI/cross-project gate. Wisp expiry, promotion, and burn remain signed, journaled mutations rather than local projection edits.
+
 ## Proven readiness
 
 `manifest task ready` retains its relay-backed behavior and four-column text output when no index is configured. That compatibility path emits the existing `nostrig.task-ready.v1` JSON and does not claim to evaluate V3-only relations or gates.

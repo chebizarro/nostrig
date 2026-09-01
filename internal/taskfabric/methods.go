@@ -15,6 +15,7 @@ const (
 	ResourceMemory     ResourceExpectation = "memory"
 	ResourceFormula    ResourceExpectation = "formula"
 	ResourceMolecule   ResourceExpectation = "molecule"
+	ResourceGate       ResourceExpectation = "gate"
 	ResourceImport     ResourceExpectation = "import"
 )
 
@@ -52,6 +53,7 @@ const (
 	MutationMemory   MutationKind = "memory"
 	MutationFormula  MutationKind = "formula"
 	MutationMolecule MutationKind = "molecule"
+	MutationGate     MutationKind = "gate"
 	MutationImport   MutationKind = "import"
 )
 
@@ -75,6 +77,9 @@ const (
 	handleMemoryQuery
 	handleFormulaPublish
 	handleMoleculePour
+	handleMoleculePromote
+	handleMoleculeBurn
+	handleMoleculeGateRespond
 	handleBeadsImport
 	handleBeadsRevert
 )
@@ -320,6 +325,24 @@ var methodRegistry = []MethodDescriptor{
 			Optional: []string{"ttl_seconds", "expected_generation", "allocate_display_ids", "display_prefix", "root_alias", "team_id"},
 		},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
+	},
+	{
+		Name: "molecule/promote", CLIOperation: "molecule-promote", Handler: handleMoleculePromote, Mutation: MutationMolecule,
+		Resource: ResourceMolecule, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "run_id", "expected_run_event_id", "expected_run_revision", "expected_generation", "plan_digest", "task_base_revisions", "evaluation_time", "policy", "policy_event_id"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
+	},
+	{
+		Name: "molecule/burn", CLIOperation: "molecule-burn", Handler: handleMoleculeBurn, Mutation: MutationMolecule,
+		Resource: ResourceMolecule, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "run_id", "expected_run_event_id", "expected_run_revision", "expected_generation", "plan_digest", "task_base_revisions", "evaluation_time", "policy", "policy_event_id"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
+	},
+	{
+		Name: "molecule/gate-respond", CLIOperation: "molecule-gate-respond", Handler: handleMoleculeGateRespond, Mutation: MutationGate,
+		Resource: ResourceGate, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "operation_event"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleReviewer},
 	},
 	{
 		Name: "memory/remember", CLIOperation: "memory-remember", Handler: handleMemoryMutation, Mutation: MutationMemory,

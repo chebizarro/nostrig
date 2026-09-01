@@ -146,6 +146,33 @@ func (a *SwarmAnalyzer) Analyze(ctx context.Context, request SwarmRequest) (Swar
 	if err != nil {
 		return SwarmReport{}, err
 	}
+	return a.AnalyzeSnapshot(ctx, snapshot, request)
+}
+
+// AnalyzeSnapshot applies swarm structure and readiness analysis to one already
+// loaded immutable graph. It never loads another generation.
+func (a *SwarmAnalyzer) AnalyzeSnapshot(ctx context.Context, snapshot GraphSnapshot, request SwarmRequest) (SwarmReport, error) {
+	if a == nil {
+		return SwarmReport{}, fmt.Errorf("swarm analyzer is required")
+	}
+	request.Repository = strings.TrimSpace(request.Repository)
+	request.RootIdentifier = strings.TrimSpace(request.RootIdentifier)
+	if request.Repository == "" || request.RootIdentifier == "" {
+		return SwarmReport{}, fmt.Errorf("repository and swarm root identifier are required")
+	}
+	if request.At.IsZero() {
+		return SwarmReport{}, fmt.Errorf("swarm evaluation time is required")
+	}
+	if request.MaxDepth == 0 {
+		request.MaxDepth = DefaultSwarmMaxDepth
+	}
+	if request.MaxDepth < 1 || request.MaxDepth > MaxSwarmDepth {
+		return SwarmReport{}, fmt.Errorf("swarm max depth must be between 1 and %d", MaxSwarmDepth)
+	}
+	if err := ctx.Err(); err != nil {
+		return SwarmReport{}, err
+	}
+	var err error
 	snapshot, err = canonicalGraphSnapshot(snapshot)
 	if err != nil {
 		return SwarmReport{}, err
