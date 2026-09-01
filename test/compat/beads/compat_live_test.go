@@ -14,6 +14,8 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	"github.com/chebizarro/nostrig/internal/dependency"
+	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/localindex"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	manifestnostr "github.com/chebizarro/nostrig/internal/nostr"
@@ -66,6 +68,14 @@ type liveEnvironment struct {
 	sourceRepo      string
 	destinationRepo string
 	policy          map[string]livePolicyReference
+
+	// coordinatorIndex is the service's own indexed projection. A coordinator
+	// validates a dependency mutation against an indexed generation, so
+	// without one it refuses every edge as dependency_policy_unresolved.
+	coordinatorIndex string
+	// dependencyPolicies are the strict per-repository policy documents the
+	// coordinator enforces edge mutations against.
+	dependencyPolicies []string
 }
 
 // livePolicyReference is the immutable policy evidence bd cites on import.
@@ -132,7 +142,9 @@ func newLiveEnvironment(t *testing.T) *liveEnvironment {
 	for _, repository := range []string{environment.sourceRepo, environment.destinationRepo} {
 		environment.publishRepositoryAnnouncement(t, repository)
 		environment.policy[repository] = environment.publishRepositoryPolicy(t, repository)
+		environment.dependencyPolicies = append(environment.dependencyPolicies, environment.writeDependencyPolicy(t, repository))
 	}
+	environment.coordinatorIndex = environment.initializeCoordinatorIndex(t)
 
 	environment.startCoordinator(t)
 	return environment
@@ -210,6 +222,50 @@ func (e *liveEnvironment) publishRepositoryPolicy(t *testing.T, repository strin
 	}
 }
 
+// writeDependencyPolicy records the strict dependency policy this coordinator
+// enforces for one repository.
+//
+// It is written rather than defaulted because the product refuses to invent
+// one: an edge admitted under an assumed policy would be an edge no reviewed
+// rule allowed. The document is the compatibility relation set, which is what
+// bd's own dependency vocabulary maps onto.
+func (e *liveEnvironment) writeDependencyPolicy(t *testing.T, repository string) string {
+	t.Helper()
+	policy := dependency.CompatibilityPolicyV1(repository)
+	body, err := json.Marshal(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coordinate, err := manifestnostr.ParseRepositoryAddress(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(e.artifactDir, "dependency-policy-"+coordinate.RepoID+".json")
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// initializeCoordinatorIndex creates the service's indexed projection database.
+//
+// A deployment keeps this index current with the read-side maintainer; a live
+// scenario refreshes it explicitly with a coordinator-sync step, through the
+// same verified refresh, so every dependency decision names the generation it
+// was made against.
+func (e *liveEnvironment) initializeCoordinatorIndex(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(e.artifactDir, "coordinator-index.db")
+	store, err := indexsqlite.Open(context.Background(), path, indexsqlite.Options{})
+	if err != nil {
+		t.Fatalf("initialize coordinator index: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func (e *liveEnvironment) publish(t *testing.T, actor liveacceptance.Actor, event *gonostr.Event) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -282,6 +338,11 @@ func (e *liveEnvironment) startCoordinator(t *testing.T) {
 		},
 		CommandJournalPath: filepath.Join(e.artifactDir, "commands.json"),
 		CommandRetention:   time.Hour,
+		// Dependency validation is a configured capability, not a default: the
+		// coordinator needs both the strict policy of each repository it
+		// serves and an indexed generation of that repository's graph.
+		HierarchyIndexPath:    e.coordinatorIndex,
+		DependencyPolicyPaths: append([]string(nil), e.dependencyPolicies...),
 	}
 	service, err := liveacceptance.StartService(ctx, options, addr)
 	if err != nil {
@@ -370,6 +431,8 @@ func (w *LiveWorkspace) ResolvePlaceholder(name Placeholder) (string, bool) {
 	switch name {
 	case PlaceholderRecipient:
 		return w.environment.server.PubKey, true
+	case PlaceholderOperator:
+		return w.environment.client.PubKey, true
 	case PlaceholderSourceRepo:
 		return w.environment.sourceRepo, true
 	case PlaceholderDestinationRepo:
@@ -378,6 +441,10 @@ func (w *LiveWorkspace) ResolvePlaceholder(name Placeholder) (string, bool) {
 		return w.environment.policy[w.environment.sourceRepo].Coordinate, true
 	case PlaceholderPolicyEventID:
 		return w.environment.policy[w.environment.sourceRepo].EventID, true
+	case PlaceholderDestinationPolicy:
+		return w.environment.policy[w.environment.destinationRepo].Coordinate, true
+	case PlaceholderDestinationPolicyEventID:
+		return w.environment.policy[w.environment.destinationRepo].EventID, true
 	default:
 		return "", false
 	}
@@ -393,10 +460,22 @@ func (w *LiveWorkspace) ExecuteControl(ctx context.Context, _ Workspace, action 
 			return Capture{}, err
 		}
 		return Capture{Stdout: []byte(fmt.Sprintf("workspace\t%s\n", action.Workspace))}, nil
+	case BackendSyncCoordinator:
+		syncCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+		report, err := liveacceptance.RefreshUntilQualified(syncCtx, liveacceptance.IndexTarget{
+			Name: "coordinator", Repository: action.Repository,
+			IndexPath: w.environment.coordinatorIndex, Relays: w.environment.relays,
+			MinTasks: action.RequireTasks,
+		})
+		if err != nil {
+			return Capture{}, err
+		}
+		return Capture{Stdout: []byte(fmt.Sprintf("coordinator\t%s\n", report.Coverage.State))}, nil
 	case BackendSyncWorkspace:
 		syncCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
-		if err := w.set.SyncUntilQualified(syncCtx, action.Workspace); err != nil {
+		if err := w.set.SyncUntilQualified(syncCtx, action.Workspace, action.RequireTasks); err != nil {
 			return Capture{}, err
 		}
 		report, ok := w.set.Report(action.Workspace)

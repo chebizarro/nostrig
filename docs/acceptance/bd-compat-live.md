@@ -52,15 +52,20 @@ prevent. There is no `t.Skip` anywhere in the tagged adapter.
    infrastructure.
 3. Publishes an owner-signed kind-30910 policy naming the coordinator as the
    single coordination epoch authority.
-4. Starts one `taskfabric.Serve` authorized for both repositories, with
+4. Writes the strict dependency policy of each repository and creates the
+   coordinator's indexed projection database. A coordinator with no policy
+   refuses every dependency mutation as `dependency_policy_unresolved`, and one
+   with no index has no graph to validate against; `manifest serve` takes both
+   as `--dependency-policy` and `--hierarchy-index-db`.
+5. Starts one `taskfabric.Serve` authorized for both repositories, with
    dual-write enabled. Dual-write is not optional here: without it the
    coordinator publishes only the legacy compatibility projection and never the
    V3 operations `bd`'s local index materializes, so every read would come back
    empty and a scenario would certify a mutation nobody could observe.
-5. Runs each `TierLive` scenario through the ordinary `Runner` and
+6. Runs each `TierLive` scenario through the ordinary `Runner` and
    `ProcessExecutor`. Scenario semantics, normalization, and comparison are the
    same code that compares a hermetic scenario.
-6. Writes redacted diagnostics for every scenario, passing or failing.
+7. Writes redacted diagnostics for every scenario, passing or failing.
 
 ## Runtime values in a manifest
 
@@ -72,16 +77,61 @@ references them from a closed vocabulary:
 | Placeholder | Expands to |
 |---|---|
 | `{{recipient}}` | the coordinator public key |
-| `{{policy}}` | the repository policy coordinate |
-| `{{policy_event_id}}` | the immutable policy revision identifier |
+| `{{operator}}` | the public key commands are signed by |
+| `{{policy}}` | the source repository's policy coordinate |
+| `{{policy_event_id}}` | the source repository's immutable policy revision identifier |
+| `{{policy.destination}}` | the destination repository's policy coordinate |
+| `{{policy_event_id.destination}}` | the destination repository's policy revision identifier |
 | `{{repo.source}}` | the source repository address |
 | `{{repo.destination}}` | the destination repository address |
+| `{{task.<name>}}` | a canonical task ID an earlier step bound |
+
+Every entry but the last names infrastructure the harness built. The last is the
+one value a manifest can neither hold nor the harness invent: a canonical task
+ID is minted by the product during the run, from the repository, the title, and
+the invocation instant. A step that creates a task binds it:
+
+```json
+"binds": [{ "name": "task.a", "pointer": "/data/result/task_id" }]
+```
+
+and later steps pass `{{task.a}}` to `bd` and erase it from their goldens with a
+`runtime-value` normalization. A reference to a name no earlier step bound, a
+rebinding, or any use outside the live tier is refused at load. Without this a
+live manifest can create tasks and read them in bulk but can never name one, so
+no dependency edge, no cycle refusal, and no single-task read is certifiable.
 
 The set is closed and contains no secret-bearing value. A signing key reaches a
 command through the process environment and never through a manifest, so no
 placeholder can expand to one. A reference outside the live tier is rejected at
 load: there would be nothing to resolve it against, and the literal text would
 otherwise reach `bd` as a flag value.
+
+## Normalizing a live run
+
+A live stream carries values no committed golden can predict, and the rules that
+erase them stay narrow: each names the exact field, or the exact runtime value,
+it removes, and fails when that field is absent rather than passing silently.
+
+| Kind | Erases |
+|---|---|
+| `runtime-value` | every occurrence of one named runtime value, in text or JSON |
+| `json-pointer`, `rfc3339-field`, `event-id-field` | one declared field of a JSON document |
+| `jsonl-pointer` | one declared field of each JSONL record that carries it |
+| `jsonl-order` | the order of a JSONL stream's records, and nothing else |
+
+`jsonl-order` is the only rule that changes a stream's shape. It exists because
+an interchange stream is ordered by per-run identifiers, so its record order is
+unpredictable while its content is not; a changed, added, or dropped record
+still fails. It must never settle a stream whose order is part of the contract,
+such as a listing — a listing pins its order with `--sort` instead.
+
+The round trip's re-export is compared semantically as well as by golden. Two
+declarations keep that comparison honest about what a relocation legitimately
+changes: `ignore_fields` entries may be scoped to one record family
+(`manifest.dependency:/created_at`), and `ignore_record_types` names families
+that describe the transfer rather than the data transferred — the import batch
+the destination records, which the source never had.
 
 ## Backend control steps
 
@@ -92,7 +142,18 @@ expresses that with a control step rather than a shell command:
   `.manifest/workspace.json` and a migrated index — through the product's own
   workspace initialization.
 - `sync` runs the existing verified refresh until coverage is complete and
-  gap-free, using exactly the production completeness test.
+  gap-free, using exactly the production completeness test. `require_tasks`
+  additionally waits until the projection holds that many tasks: complete
+  coverage does not by itself mean a just-published mutation has arrived, and a
+  step about to read state an earlier step wrote states how much of it it
+  expects, so the wait is bounded by evidence rather than by a sleep.
+- `coordinator-sync` runs the same refresh against the coordinator's own indexed
+  projection. A coordinator validates a dependency mutation against an indexed
+  generation of the repository — it must hold the graph an edge is being added
+  to before it can say whether the edge closes a cycle — and a deployment keeps
+  that index current with the read-side maintainer (`manifest daemon`). A
+  scenario says when, so a refusal is proved against a stated generation rather
+  than a race.
 
 A control step declares no catalog coverage: it runs no command, so it can
 certify none. The schema refuses one that tries.
@@ -180,27 +241,46 @@ retry something the coordinator will refuse identically. Correlation is proved
 by the decrypted rumor's `e`/`correlation` tags, and `since` only bounds how
 much history is scanned.
 
-## Known blockers
+## What the tier proves
 
-The committed scenario, `live-relay-readback`, proves what works end to end
-today: workspace initialization against live infrastructure, a verified refresh
-reaching complete gap-free coverage against three real relays, and the built
-binary reading that qualified index authoritatively across a real process
-boundary.
+Two scenarios are committed.
 
-The full round trip in the plan — create, dependency mutation, cycle refusal,
-export, signed import into a fresh repository, and semantically equivalent
-re-export — is **not** committed, because product gaps block it. Each was found
-by this tier and filed separately; one is already fixed:
+`live-relay-readback` proves the foundation: workspace initialization against
+live infrastructure, a verified refresh reaching complete gap-free coverage
+against three real relays, and the built binary reading that qualified index
+authoritatively across a real process boundary.
+
+`live-relay-roundtrip` proves the full workflow the plan called for, in one run
+against real relays:
+
+1. two `bd create` mutations accepted by a real coordinator under dual-write
+   with strict V2 shadow equivalence, materialized by the verified refresh and
+   listed back through the built binary;
+2. `bd dep add` accepted against the coordinator's own indexed generation;
+3. `bd dep add` refused before publication for the edge that would close a
+   cycle — `dependency conflict: dependency_cycle`, exit 3 — with the
+   repository listing unchanged afterwards;
+4. `bd export --full`, a second previously empty repository, `bd import` of the
+   exact exported stream, and a re-export that is semantically equivalent to the
+   original, ignoring only the repository it was relocated into, the edge
+   provenance the importing coordinator restamps, and the import batch the
+   destination records.
+
+Every gap below was found by standing this tier up. All of them are now fixed:
 
 | Bead | Gap |
 |---|---|
 | ~~`nostrig-br5`~~ | **Fixed** in `8c16925`: `bd create` omitted `repo_addr` and `task_id`, so a real coordinator refused every create as `repo_unresolved`. |
-| ~~`nostrig-n5h`~~ | **Fixed**: `bd import` waited out its timeout and reported an ambiguous outcome for a request the coordinator had definitively rejected. The coordinator does publish the refusal; the caller could not see it, because NIP-59 requires the gift wrap's `created_at` to be randomized into the past (up to ten hours here) and the response waiter asked relays for wraps `since` its own command. See *Response timestamps* above. |
-| ~~`nostrig-qcb`~~ | **Fixed**: with dual-write enabled — the only configuration that emits the V3 operations `bd` reads — a plain `task/create` failed strict V2 shadow equivalence. V3 declared `created_by` and `updated_at` but carried neither, so the projection dropped them, and the legacy document was stamped with sub-second precision the protocol cannot represent. Both projections now agree, and a mismatch names the fields that differ. |
-| `nostrig-no7` | A verified refresh against an unreachable relay reports complete coverage over zero events. |
+| ~~`nostrig-n5h`~~ | **Fixed** in `b00ccc4`: `bd import` waited out its timeout and reported an ambiguous outcome for a request the coordinator had definitively rejected. The coordinator does publish the refusal; the caller could not see it, because NIP-59 requires the gift wrap's `created_at` to be randomized into the past (up to ten hours here) and the response waiter asked relays for wraps `since` its own command. See *Response timestamps* above. |
+| ~~`nostrig-qcb`~~ | **Fixed** in `86a87a2`: with dual-write enabled — the only configuration that emits the V3 operations `bd` reads — a plain `task/create` failed strict V2 shadow equivalence. V3 declared `created_by` and `updated_at` but carried neither, so the projection dropped them, and the legacy document was stamped with sub-second precision the protocol cannot represent. |
+| ~~coordinator dependency validation~~ | **Fixed here**: nothing wired a dependency policy or an indexed projection into `serve`, so every dependency mutation was refused `dependency_policy_unresolved` in every deployable configuration. `manifest serve` now takes `--dependency-policy`. |
+| ~~mutation revision vocabulary~~ | **Fixed here**: `bd` cited its index's own projection-revision digest as the base of a mutation, which a coordinator cannot recompute, so every revision-asserting mutation was refused `stale_revision`. A mutation now cites the compatibility revision the checkpoint publishes, which both sides derive from the same state. |
+| ~~cross-repository import~~ | **Fixed here**: an imported record's repository was rebound in one of the two places that carry it, so every record failed normalization with `repository disagrees with nip34.repo_addr` and no interchange file could be imported into a different repository. |
+| ~~import timestamps~~ | **Fixed here**: an import stamped its mutations with an instant derived from the file's digest, landing anywhere in a thirty-year window, so imported state was routinely published before a reader's relay cursor and never seen. An import is stamped with the invocation time. |
+| ~~dependency compatibility drift~~ | **Fixed here**: the legacy document's dependency count and edge provenance disagreed with the V3 projection of the same edge, so a dependency mutation failed strict shadow equivalence. |
 
-When the open ones land, the remaining steps extend `live-relay-readback` (or replace
-it with the full `live-relay-roundtrip`) and criteria 3 and 4 gain their
-end-to-end `bd` proof. The seed fixture for the import step is already
-committed at `test/compat/beads/inputs/live-roundtrip.jsonl`.
+`nostrig-no7` (a verified refresh against an unreachable relay reports complete
+coverage over zero events) remains open. It is a diagnostic-quality defect and
+does not weaken this tier: every readback here waits for stated evidence — a
+repository with the expected number of projected tasks — so a refresh that
+reported complete coverage over nothing would fail the run rather than pass it.

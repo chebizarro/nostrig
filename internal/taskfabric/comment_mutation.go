@@ -12,6 +12,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/taskmodel"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -129,7 +130,19 @@ func assertCommentV2ShadowEquivalent(current *beadspb.Issue, bundle *MutationBun
 		return err
 	}
 	if !proto.Equal(expectedNormalized, projectedNormalized) {
-		return fmt.Errorf("comment mutation changed a V2 field other than comment_count")
+		// Naming the fields is the diagnosis; values are never reported.
+		expectedDocument, err := taskmodel.FromProto(expectedNormalized)
+		if err != nil {
+			return err
+		}
+		projectedDocument, err := taskmodel.FromProto(projectedNormalized)
+		if err != nil {
+			return err
+		}
+		expectedJSON, _ := json.Marshal(expectedDocument)
+		projectedJSON, _ := json.Marshal(projectedDocument)
+		return fmt.Errorf("comment mutation changed a V2 field other than comment_count: %s",
+			strings.Join(documentFieldDifferences(expectedJSON, projectedJSON), ", "))
 	}
 	parsed, err := nip34.ParseTaskStateEvent(bundle.CompatibilityEvent)
 	if err != nil {

@@ -128,6 +128,7 @@ func newImportCmd(options *globalOptions) *cobra.Command {
 			plan, err := beads.PlanImport(ctx, beads.IndexExportSource{Store: store}, scanned, beads.ImportPlanOptions{
 				Repository: config.RepositoryAddr, Policy: policy, PolicyEventID: policyEventID,
 				Owner: resolvedOwner, DeduplicateByTitle: deduplicateByTitle,
+				Now:    options.runtime().Now,
 				Limits: beads.DefaultInterchangeLimits(),
 			})
 			if err != nil {

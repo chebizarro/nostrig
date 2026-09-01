@@ -10,10 +10,12 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // dualWriteCreateFixture is a coordinator that prepares a fresh task/create the
@@ -252,5 +254,71 @@ func TestTaskLifecycleUnderDualWriteKeepsProjectionsEquivalent(t *testing.T) {
 	if closed.Bundle.ResultIssue.CreatedBy != fixture.caller.Hex() ||
 		!closed.Bundle.ResultIssue.Created.AsTime().Equal(created.Bundle.ResultIssue.Created.AsTime()) {
 		t.Fatalf("close rewrote creation provenance: %#v", closed.Bundle.ResultIssue)
+	}
+}
+
+// A client whose only view of a task is the V3 projection cites the
+// compatibility revision the checkpoint published. The coordinator recomputes
+// that revision from its own authoritative V2 state, so the compare-and-set is
+// exact in either vocabulary -- and refusing the second would refuse every
+// mutation an index-backed client can make.
+func TestTaskBaseAcceptsEitherRevisionVocabularyAndRefusesAnythingElse(t *testing.T) {
+	fixture := newDualWriteCreateFixture(t)
+	created := fixture.prepareCreate(t, map[string]any{
+		"repo_addr": fixture.repository, "task_id": "task-1", "title": "created",
+	})
+	record := &TaskRecord{Issue: cloneIssue(created.Bundle.ResultIssue), EventID: created.Bundle.CompatibilityEvent.ID.Hex()}
+
+	if err := checkTaskBase(record, record.EventID); err != nil {
+		t.Fatalf("the canonical V2 event ID was refused: %v", err)
+	}
+	compatibility := taskCompatibilityRevision(record.Issue)
+	if compatibility == "" || compatibility == record.EventID {
+		t.Fatalf("compatibility revision %q is empty or an event ID", compatibility)
+	}
+	if compatibility != created.Bundle.CompatibilityRevision {
+		t.Fatalf("recomputed revision %s differs from the checkpoint's %s", compatibility, created.Bundle.CompatibilityRevision)
+	}
+	if err := checkTaskBase(record, compatibility); err != nil {
+		t.Fatalf("the published compatibility revision was refused: %v", err)
+	}
+	for _, stale := range []string{"", strings.Repeat("f", 64)} {
+		if err := checkTaskBase(record, stale); err == nil {
+			t.Fatalf("base %q was accepted", stale)
+		}
+	}
+}
+
+// An imported document carries the exporting repository's edge provenance and a
+// count derived from a different projection. Both are restated from what the
+// operation this coordinator signs will actually record.
+func TestImportedDependencyProvenanceAndCountAreRestated(t *testing.T) {
+	at := time.Unix(1_700_000_500, 0).UTC()
+	issue := &beadspb.Issue{
+		Id: "task-1", Title: "imported",
+		Dependencies: []*beadspb.Dependency{{
+			IssueId: "task-1", DependsOnId: "task-2", Type: "blocks",
+			CreatedAt: timestamppb.New(time.Unix(1, 0).UTC()), CreatedBy: "an-exporting-repository",
+		}},
+	}
+	alignDependencyCompatibilityProvenance(issue, nil, "coordinator", at)
+	alignDependencyCompatibilityCount(issue)
+	edge := issue.Dependencies[0]
+	if edge.CreatedBy != "coordinator" || !edge.CreatedAt.AsTime().Equal(at) {
+		t.Fatalf("imported edge kept foreign provenance: %#v", edge)
+	}
+	if issue.DependencyCount == nil || *issue.DependencyCount != 1 {
+		t.Fatalf("dependency count = %v, want 1", issue.DependencyCount)
+	}
+
+	// An edge V3 already holds keeps the provenance V3 holds for it, so an
+	// unrelated mutation cannot appear to re-author it.
+	existingAt := int64(1_600_000_000)
+	alignDependencyCompatibilityProvenance(issue, []protocol.TaskDependency{{
+		Target: "task-2", Type: "blocks", CreatedAt: &existingAt, CreatedBy: "original-author",
+	}}, "coordinator", at)
+	edge = issue.Dependencies[0]
+	if edge.CreatedBy != "original-author" || edge.CreatedAt.AsTime().Unix() != existingAt {
+		t.Fatalf("an existing edge was re-authored: %#v", edge)
 	}
 }

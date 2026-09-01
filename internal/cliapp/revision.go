@@ -13,8 +13,9 @@ import (
 // mutation must be built on.
 type ResolvedRevision struct {
 	Identifier ResolvedTaskIdentifier
-	// BaseEventID is the task's current projection revision. A mutation that
-	// omits it cannot be checked for concurrent writes.
+	// BaseEventID is the revision a mutation is based on, as the coordinator
+	// identifies it. A mutation that omits it cannot be checked for concurrent
+	// writes.
 	BaseEventID string
 	Evidence    indexer.TaskReadEvidence
 }
@@ -67,7 +68,18 @@ func (r *Runtime) ResolveRevision(ctx context.Context, store indexstore.Store, r
 		return ResolvedRevision{}, Conflict("revision_mismatch", fmt.Errorf(
 			"task %s is at revision %s, not the asserted %s", resolved.Key.TaskID, revision, asserted))
 	}
-	return ResolvedRevision{Identifier: resolved, BaseEventID: revision, Evidence: show.Evidence}, nil
+	// The base a mutation carries is the compatibility revision the winning
+	// checkpoint published, not this index's own projection digest. The two
+	// identify the same state, but only the first is one a coordinator can
+	// recompute from its authoritative V2 projection: a coordinator asked to
+	// check a digest over V3 completeness, protocol, and materializer versions
+	// could only ever refuse it as stale. A projection with no checkpoint has
+	// no such revision to cite and keeps the index revision.
+	base := revision
+	if compatibility := strings.TrimSpace(show.CompatibilityRevision); compatibility != "" {
+		base = compatibility
+	}
+	return ResolvedRevision{Identifier: resolved, BaseEventID: base, Evidence: show.Evidence}, nil
 }
 
 // ResolveEdgeRemoval finds the single edge a bd `dep remove` refers to.

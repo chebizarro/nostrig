@@ -229,17 +229,60 @@ func (w *WorkspaceSet) Names() []string {
 // than raised, and the loop applies exactly the production completeness test.
 // It never writes coverage itself: manufactured coverage would make a read
 // look authoritative when nothing proved it.
-func (w *WorkspaceSet) SyncUntilQualified(ctx context.Context, name string) error {
+func (w *WorkspaceSet) SyncUntilQualified(ctx context.Context, name string, minTasks int) error {
 	target, ok := w.Named(name)
 	if !ok {
 		return fmt.Errorf("workspace %q was never created", name)
+	}
+	report, err := RefreshUntilQualified(ctx, IndexTarget{
+		Name: target.Name, Repository: target.Repository, IndexPath: target.IndexPath,
+		Relays: target.Relays, MinTasks: minTasks,
+	})
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	w.reports[target.Name] = report
+	w.mu.Unlock()
+	return nil
+}
+
+// IndexTarget is one index the verified refresh maintains. It is a workspace's
+// index in a scenario step and the coordinator's own indexed projection when
+// the service must hold a graph before it can validate a mutation against it.
+type IndexTarget struct {
+	Name       string
+	Repository string
+	IndexPath  string
+	Relays     []string
+	// MinTasks is the number of tasks the refreshed projection must hold
+	// before it is considered current.
+	//
+	// Coverage completeness alone does not mean "the mutation I just made is
+	// visible": relay propagation is asynchronous, and a refresh can
+	// legitimately report complete coverage of everything it has seen so far
+	// while a just-published event has not arrived. A caller that is about to
+	// read state it just wrote states how much of it it expects, so the wait
+	// is for evidence rather than for time.
+	MinTasks int
+}
+
+// RefreshUntilQualified runs the real verified refresh until one index holds
+// complete, gap-free evidence for its repository.
+//
+// It is the single implementation behind every refresh a live run performs, so
+// the coordinator's index is brought current by exactly the path a deployment
+// uses for it, and no caller can invent a cheaper definition of "synced".
+func RefreshUntilQualified(ctx context.Context, target IndexTarget) (localindex.SyncReport, error) {
+	if strings.TrimSpace(target.IndexPath) == "" || strings.TrimSpace(target.Repository) == "" {
+		return localindex.SyncReport{}, fmt.Errorf("refresh %s: an index path and repository are required", target.Name)
 	}
 	ctx, cancel := withDefaultTimeout(ctx, DefaultSyncTimeout)
 	defer cancel()
 
 	store, err := indexsqlite.Open(ctx, target.IndexPath, indexsqlite.Options{})
 	if err != nil {
-		return fmt.Errorf("open index for %s: %w", target.Name, err)
+		return localindex.SyncReport{}, fmt.Errorf("open index for %s: %w", target.Name, err)
 	}
 	defer func() { _ = store.Close() }()
 	features := store.Features()
@@ -253,6 +296,7 @@ func (w *WorkspaceSet) SyncUntilQualified(ctx context.Context, name string) erro
 	}
 
 	var last localindex.SyncReport
+	projected := 0
 	for {
 		report, refreshErr := localindex.Refresh(ctx, localindex.Config{
 			Repository:          target.Repository,
@@ -265,21 +309,43 @@ func (w *WorkspaceSet) SyncUntilQualified(ctx context.Context, name string) erro
 		}, dependencies)
 		last = report
 		if refreshErr != nil && !errors.Is(refreshErr, indexstore.ErrHistoryIncomplete) {
-			return fmt.Errorf("refresh %s: %w", target.Name, refreshErr)
+			return report, fmt.Errorf("refresh %s: %w", target.Name, refreshErr)
 		}
 		if qualified(report) {
-			w.mu.Lock()
-			w.reports[target.Name] = report
-			w.mu.Unlock()
-			return nil
+			held, countErr := countProjectedTasks(ctx, store, target.Repository)
+			if countErr != nil {
+				return report, fmt.Errorf("count projected tasks for %s: %w", target.Name, countErr)
+			}
+			if held >= target.MinTasks {
+				return report, nil
+			}
+			projected = held
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("workspace %s did not reach complete coverage (state=%s reason=%s open_gaps=%d): %w",
-				target.Name, last.Coverage.State, last.Coverage.Reason, len(last.Coverage.OpenGaps), ctx.Err())
+			return last, fmt.Errorf("%s did not reach complete coverage of %d task(s) (state=%s reason=%s open_gaps=%d projected=%d): %w",
+				target.Name, target.MinTasks, last.Coverage.State, last.Coverage.Reason, len(last.Coverage.OpenGaps), projected, ctx.Err())
 		case <-time.After(syncPollInterval):
 		}
 	}
+}
+
+// countProjectedTasks reports how many tasks the active generation holds.
+func countProjectedTasks(ctx context.Context, store indexstore.Store, repository string) (int, error) {
+	count := 0
+	err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, found, err := tx.ActiveGeneration(ctx, repository)
+		if err != nil || !found {
+			return err
+		}
+		snapshot, err := tx.RepositoryProjectionSnapshot(ctx, repository, generation)
+		if err != nil {
+			return err
+		}
+		count = len(snapshot.Tasks)
+		return nil
+	})
+	return count, err
 }
 
 // Report returns the qualifying refresh evidence for a workspace, if it has

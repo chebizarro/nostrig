@@ -233,8 +233,12 @@ func (l *RelayLedger) PrepareCommentMutation(ctx context.Context, request Commen
 		return nil, fmt.Errorf("task %s not found", id)
 	}
 	request.BaseEventID = strings.TrimSpace(request.BaseEventID)
-	if request.BaseEventID != current.EventID {
-		return nil, &ConflictError{Resource: "task", Reason: "stale_revision", ExpectedEventID: request.BaseEventID, ActualEventID: current.EventID}
+	// The same compare-and-set every task mutation performs: a comment is
+	// based on a task revision, and an index-backed client identifies that
+	// revision by the compatibility revision rather than by an event ID it
+	// never sees.
+	if err := checkTaskBase(current, request.BaseEventID); err != nil {
+		return nil, err
 	}
 	repository := strings.TrimSpace(request.Repository)
 	currentRepository := strings.TrimSpace(current.Issue.GetMetadata().GetCustom()["nip34.repo_addr"])
@@ -603,6 +607,10 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 		}
 	}
 	alignRichLifecycleV2Projection(desired, decision.ProtocolDelta, at)
+	// A document that arrived with edge provenance -- an import carries the
+	// exporting repository's -- claims something the operation this
+	// coordinator is about to sign will not record.
+	alignDependencyCompatibilityProvenance(desired, currentV3.Dependencies, l.CanonicalAuthor, at)
 	legacyDelta, err := legacyDependencyDelta(request.CommandID, id, currentV3.Dependencies, desired.Dependencies)
 	if err != nil {
 		return nil, err
@@ -1161,9 +1169,16 @@ type ServeOptions struct {
 	CoordinationClock        func() time.Time
 	ClaimCoordinator         ClaimCoordinatorService
 	DependencyValidator      *dependency.Validator
-	HierarchyIndexPath       string
-	HierarchyStore           indexstore.Store
-	WispSweeper              *WispSweeper
+	// DependencyPolicyPaths are the strict per-repository dependency policy
+	// documents this coordinator validates edge mutations against. A
+	// coordinator with none refuses every dependency mutation as
+	// dependency_policy_unresolved, which is correct -- an edge admitted
+	// without a policy would have been admitted by no rule at all -- but it is
+	// also the only configuration the binary could previously be given.
+	DependencyPolicyPaths []string
+	HierarchyIndexPath    string
+	HierarchyStore        indexstore.Store
+	WispSweeper           *WispSweeper
 
 	subscribe         serveSubscriber
 	backfill          serveBackfill
@@ -1300,11 +1315,35 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		}
 		materializerState = stateRepository
 	}
+	hierarchyStore := opts.HierarchyStore
+	if hierarchyStore == nil && strings.TrimSpace(opts.HierarchyIndexPath) != "" {
+		hierarchyStore, err = sqlite.Open(ctx, strings.TrimSpace(opts.HierarchyIndexPath), sqlite.Options{})
+		if err != nil {
+			return fmt.Errorf("open hierarchy index: %w", err)
+		}
+		defer hierarchyStore.Close()
+	}
+	dependencyValidator := opts.DependencyValidator
+	if dependencyValidator == nil && len(cleanStrings(opts.DependencyPolicyPaths)) != 0 {
+		// The graph a mutation is validated against is the coordinator's own
+		// indexed projection, the same one hierarchy validation reads. Without
+		// it a policy could be loaded but never applied, so this fails at
+		// startup rather than refusing every edge at run time.
+		if hierarchyStore == nil {
+			return fmt.Errorf("dependency policies require an indexed projection database")
+		}
+		provider, err := loadDependencyPolicies(opts.DependencyPolicyPaths, repoAddrs)
+		if err != nil {
+			return err
+		}
+		source := dependency.NewIndexStoreSource(hierarchyStore, provider)
+		dependencyValidator = &dependency.Validator{Source: source, Policies: provider}
+	}
 	relayLedger := &RelayLedger{
 		Relays: requiredRelays, Signer: opts.Signer, Publisher: eventPublisher, CanonicalAuthor: strings.ToLower(pubkey), SyncNIP34Status: opts.SyncNIP34Status,
 		MaterializerState: materializerState, MaterializerConfig: opts.DualWrite.materializerConfig(), PolicyReferences: opts.DualWrite.PolicyReferences,
 		MigrationAuthorization: opts.DualWrite.MigrationAuthorization, StrictShadowEquivalence: opts.DualWrite.StrictShadowEquivalence,
-		DependencyValidator: opts.DependencyValidator,
+		DependencyValidator: dependencyValidator,
 	}
 	var ledger Ledger = relayLedger
 	if opts.ledger != nil {
@@ -1317,14 +1356,6 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	if opts.quality != nil {
 		quality = opts.quality
 	}
-	hierarchyStore := opts.HierarchyStore
-	if hierarchyStore == nil && strings.TrimSpace(opts.HierarchyIndexPath) != "" {
-		hierarchyStore, err = sqlite.Open(ctx, strings.TrimSpace(opts.HierarchyIndexPath), sqlite.Options{})
-		if err != nil {
-			return fmt.Errorf("open hierarchy index: %w", err)
-		}
-		defer hierarchyStore.Close()
-	}
 	handler := &Handler{Ledger: ledger, Quality: quality, RepoAddrs: repoAddrs, Recipient: pubkey, ACL: opts.Authorization.Callers, ClosePolicy: opts.Authorization.ClosePolicy, Audit: audit, DualWrite: &opts.DualWrite}
 	if hierarchyStore != nil {
 		handler.Hierarchy = IndexStoreHierarchyCoordinator{Store: hierarchyStore}
@@ -1334,7 +1365,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		moleculePreparer := &MoleculeMutationPreparer{
 			State:          IndexstoreMoleculeStateRepository{Store: hierarchyStore},
 			LifecycleState: IndexstoreMoleculeLifecycleStateRepository{Store: hierarchyStore}, Tasks: taskPreparer,
-			Hierarchy: IndexStoreHierarchyCoordinator{Store: hierarchyStore}, DependencyValidator: opts.DependencyValidator, Signer: opts.Signer,
+			Hierarchy: IndexStoreHierarchyCoordinator{Store: hierarchyStore}, DependencyValidator: dependencyValidator, Signer: opts.Signer,
 			MaterializerConfig: opts.DualWrite.materializerConfig(), Authorization: opts.DualWrite.MigrationAuthorization,
 		}
 		handler.MoleculeMutations, handler.MoleculeLifecycle = moleculePreparer, moleculePreparer
@@ -1490,7 +1521,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		executor = &MutationExecutor{
 			Journal: journal, Publisher: reliablePublisher, State: materializerState, Handler: handler,
 			Config: opts.DualWrite.materializerConfig(), Authorization: opts.DualWrite.MigrationAuthorization, Now: opts.now,
-			DependencyValidator: opts.DependencyValidator,
+			DependencyValidator: dependencyValidator,
 		}
 	}
 	processor := &commandProcessor{

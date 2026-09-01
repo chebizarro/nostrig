@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"dep add","error":{"code":"remote_rejected","message":"remote command rejected: dependency conflict: dependency_cycle","remediation":"refresh the task and retry against its current revision","ambiguous":false,"request_event_id":""}}

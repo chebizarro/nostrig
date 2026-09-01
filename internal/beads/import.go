@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -349,13 +348,24 @@ func sortImportDiagnostics(values []ImportDiagnostic) {
 	})
 }
 
-func stableImportTime(digest string) time.Time {
-	bytes, err := hex.DecodeString(digest)
-	if err != nil || len(bytes) < 4 {
-		return time.Unix(1, 0).UTC()
+// importTime is the instant an import's mutations are stamped with.
+//
+// It is the invocation time, not a value derived from the file, because a
+// published event's timestamp is transport metadata that every reader orders
+// by: a relay cursor skips an event stamped before the reader last synced, and
+// a replaceable projection pinned in the future can never be superseded by a
+// later real mutation. A digest-derived instant -- the earlier behavior --
+// landed anywhere in a thirty-year window, so an imported batch was routinely
+// invisible to an index that had already synced past it.
+//
+// Import identity does not depend on this: the batch ID, the per-record command
+// IDs, and the import metadata are all pure functions of the file and the
+// destination, so a re-import is still recognized as already applied.
+func importTime(now func() time.Time) time.Time {
+	if now == nil {
+		return time.Now().UTC()
 	}
-	const span = uint32(30 * 365 * 24 * 60 * 60)
-	return time.Unix(1577836800+int64(binary.BigEndian.Uint32(bytes[:4])%span), 0).UTC()
+	return now().UTC()
 }
 
 func stableImportCommand(repository, batchID, sourceID, resource string) string {
@@ -378,6 +388,9 @@ type ImportPlanOptions struct {
 	Owner              string
 	DeduplicateByTitle bool
 	Limits             InterchangeLimits
+	// Now supplies the invocation time an import's mutations are stamped with.
+	// A nil clock reads the wall clock.
+	Now func() time.Time
 }
 
 type PlannedTaskImport struct {
@@ -443,7 +456,7 @@ func PlanImport(ctx context.Context, source ImportStateSource, scanned ScannedIm
 		sortImportDiagnostics(plan.Diagnostics)
 		return plan, nil
 	}
-	at := stableImportTime(scanned.SourceDigest)
+	at := importTime(options.Now)
 	current, err := source.Snapshot(ctx, options.Repository, at, true)
 	if err != nil {
 		return ImportPlan{}, err
@@ -576,7 +589,8 @@ func PlanImport(ctx context.Context, source ImportStateSource, scanned ScannedIm
 		record := inputIssues[sourceID]
 		mapped := plan.Mapping[sourceID]
 		incoming := *record.Issue
-		incoming.ID, incoming.Repository = mapped, options.Repository
+		incoming.ID = mapped
+		rebindImportedRepository(&incoming, options.Repository)
 		if currentIssue, ok := currentByID[mapped]; ok {
 			incoming, err = mergeImportedIssue(currentIssue, incoming, record.Presence)
 			if err != nil {
@@ -728,6 +742,27 @@ func mergeImportedIssue(current, incoming taskmodel.IssueDocument, presence map[
 	}
 	merged.Comments = incoming.Comments
 	return *merged, nil
+}
+
+// rebindImportedRepository moves one record into the repository being imported
+// into.
+//
+// The repository is carried twice -- as the top-level field and as the mirrored
+// legacy nip34.repo_addr metadata key -- and the model treats a disagreement
+// between them as corruption. Rebinding only the first is what made an
+// interchange file exported from one repository impossible to import into
+// another: every record failed normalization before any coordinator saw it.
+func rebindImportedRepository(issue *taskmodel.IssueDocument, repository string) {
+	if issue == nil {
+		return
+	}
+	issue.Repository = repository
+	if issue.Metadata == nil {
+		return
+	}
+	if _, mirrored := issue.Metadata["nip34.repo_addr"]; mirrored {
+		issue.Metadata["nip34.repo_addr"] = repository
+	}
 }
 
 func mapImportDependencies(issueID string, embedded []taskmodel.DependencyDocument, standalone []DependencyRecord, mapping map[string]string, current map[string]taskmodel.IssueDocument) ([]taskmodel.DependencyDocument, error) {

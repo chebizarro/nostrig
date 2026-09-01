@@ -1,0 +1,3 @@
+id	status	priority	pinned	hooked	title
+{{task.b}}	open	1	no	no	Round trip B
+{{task.a}}	open	2	no	no	Round trip A

@@ -43,15 +43,21 @@ type TaskHistorySummary struct {
 }
 
 type TaskShowResult struct {
-	Key                indexstore.TaskKey             `json:"key"`
-	Task               protocol.TaskStateV3           `json:"task"`
-	Frontier           []string                       `json:"frontier"`
-	ProjectionRevision string                         `json:"projection_revision"`
-	Dependencies       []indexstore.DependencyRecord  `json:"dependencies"`
-	Conflicts          []indexstore.ConflictRecord    `json:"conflicts"`
-	Comments           []indexstore.CommentProjection `json:"comments"`
-	History            TaskHistorySummary             `json:"history"`
-	Evidence           TaskReadEvidence               `json:"evidence"`
+	Key                indexstore.TaskKey   `json:"key"`
+	Task               protocol.TaskStateV3 `json:"task"`
+	Frontier           []string             `json:"frontier"`
+	ProjectionRevision string               `json:"projection_revision"`
+	// CompatibilityRevision is the material revision of this task's V2
+	// projection, as the winning checkpoint published it. It is the identity a
+	// coordinator can recompute from its own authoritative state, so it is what
+	// a mutation cites as the revision it is editing; ProjectionRevision is
+	// this index's own integrity digest and means nothing to anyone else.
+	CompatibilityRevision string                         `json:"compatibility_revision"`
+	Dependencies          []indexstore.DependencyRecord  `json:"dependencies"`
+	Conflicts             []indexstore.ConflictRecord    `json:"conflicts"`
+	Comments              []indexstore.CommentProjection `json:"comments"`
+	History               TaskHistorySummary             `json:"history"`
+	Evidence              TaskReadEvidence               `json:"evidence"`
 }
 
 type TaskQueryResult struct {
@@ -96,6 +102,10 @@ func ReadTaskShow(ctx context.Context, store indexstore.Store, key indexstore.Ta
 			if err != nil {
 				return err
 			}
+			compatibility, err := decodeCompatibilityRevision(canonical)
+			if err != nil {
+				return err
+			}
 			inputs, err := tx.ListTaskAuditInputs(ctx, key, generation)
 			if err != nil {
 				return err
@@ -103,6 +113,7 @@ func ReadTaskShow(ctx context.Context, store indexstore.Store, key indexstore.Ta
 			result.Task = state
 			result.Frontier = append([]string(nil), canonical.Frontier...)
 			result.ProjectionRevision = canonical.ProjectionRevision
+			result.CompatibilityRevision = compatibility
 			result.Dependencies = append([]indexstore.DependencyRecord(nil), canonical.Dependencies...)
 			result.Conflicts = append([]indexstore.ConflictRecord(nil), canonical.Conflicts...)
 			result.Comments = comments
@@ -320,6 +331,16 @@ func decodeTaskState(task indexstore.TaskRecord) (protocol.TaskStateV3, error) {
 		return protocol.TaskStateV3{}, fmt.Errorf("%w: task checkpoint identity disagrees with projection", indexstore.ErrIntegrityViolation)
 	}
 	return checkpoint.Task, nil
+}
+
+// decodeCompatibilityRevision reports the V2 material revision the winning
+// checkpoint published for this task.
+func decodeCompatibilityRevision(task indexstore.TaskRecord) (string, error) {
+	var checkpoint protocol.TaskCheckpointV3
+	if err := json.Unmarshal(task.CheckpointJSON, &checkpoint); err != nil {
+		return "", fmt.Errorf("%w: decode task checkpoint: %v", indexstore.ErrCorruptCanonicalJSON, err)
+	}
+	return strings.TrimSpace(checkpoint.CompatibilityRevision), nil
 }
 
 func summarizeTaskAudit(inputs []indexstore.TaskAuditInput) TaskHistorySummary {

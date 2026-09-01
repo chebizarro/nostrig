@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,10 @@ import (
 type NormalizeContext struct {
 	// WorkspaceRoot is the canonical temporary workspace path.
 	WorkspaceRoot string
+	// Runtime holds the run's resolved runtime values by name: what the
+	// harness generated for this run, plus whatever earlier steps bound. A
+	// runtime-value rule can erase nothing else.
+	Runtime map[string]string
 }
 
 var lowerHexPattern = regexp.MustCompile(`^[0-9a-f]{8,}$`)
@@ -43,6 +48,10 @@ func Normalize(payload []byte, stream Stream, rules []Normalization, ctx Normali
 			normalized, err = normalizeJSONObject(normalized, rule, acceptLowerHex)
 		case NormalizeJSONLPointer:
 			normalized, err = normalizeJSONL(normalized, rule)
+		case NormalizeJSONLOrder:
+			normalized, err = normalizeJSONLOrder(normalized)
+		case NormalizeRuntimeValue:
+			normalized, err = normalizeRuntimeValue(normalized, rule, ctx)
 		default:
 			err = fmt.Errorf("normalization kind %q is not permitted", rule.Kind)
 		}
@@ -63,6 +72,50 @@ func normalizeWorkspacePath(payload []byte, rule Normalization, ctx NormalizeCon
 		return nil, fmt.Errorf("the workspace root %q does not appear in the stream", ctx.WorkspaceRoot)
 	}
 	return bytes.ReplaceAll(payload, []byte(ctx.WorkspaceRoot), []byte(rule.Replacement)), nil
+}
+
+// normalizeJSONLOrder sorts a JSONL stream's records by their canonical bytes.
+//
+// The records themselves are untouched, so this can only ever hide the order in
+// which a stream listed them.
+func normalizeJSONLOrder(payload []byte) ([]byte, error) {
+	lines := splitJSONLines(payload)
+	if len(lines) == 0 {
+		return nil, fmt.Errorf("the stream carries no JSONL records")
+	}
+	rendered := make([][]byte, 0, len(lines))
+	for index, line := range lines {
+		document, _, err := decodeJSONObject(line)
+		if err != nil {
+			return nil, fmt.Errorf("record %d: %w", index+1, err)
+		}
+		encoded, err := canonicalJSON(document)
+		if err != nil {
+			return nil, fmt.Errorf("record %d: %w", index+1, err)
+		}
+		rendered = append(rendered, encoded)
+	}
+	sort.Slice(rendered, func(i, j int) bool { return bytes.Compare(rendered[i], rendered[j]) < 0 })
+	return append(bytes.Join(rendered, []byte("\n")), '\n'), nil
+}
+
+// normalizeRuntimeValue erases every occurrence of one named runtime value.
+//
+// It replaces an exact string the harness or an earlier step produced, never a
+// pattern, so it cannot erase a field it was not pointed at; and it is the only
+// rule that reaches text output, because a per-run task ID appears in a table
+// as readily as in a JSON document. A stream that does not contain the value
+// fails: the rule is then either stale or the output stopped naming what it
+// was written to hide.
+func normalizeRuntimeValue(payload []byte, rule Normalization, ctx NormalizeContext) ([]byte, error) {
+	value := strings.TrimSpace(ctx.Runtime[rule.Selector])
+	if value == "" {
+		return nil, fmt.Errorf("runtime value %s is not resolved in this run", rule.Selector)
+	}
+	if !bytes.Contains(payload, []byte(value)) {
+		return nil, fmt.Errorf("the stream does not contain runtime value %s", rule.Selector)
+	}
+	return bytes.ReplaceAll(payload, []byte(value), []byte(rule.Replacement)), nil
 }
 
 // valueCheck validates the value a rule is about to erase, so a rule cannot
@@ -150,6 +203,35 @@ func (e missingPointerError) Error() string { return fmt.Sprintf("pointer %s is 
 func isMissingPointer(err error) bool {
 	_, ok := err.(missingPointerError)
 	return ok
+}
+
+// valueAtPointer resolves one RFC 6901 pointer and reports the value it
+// addresses, without modifying the document.
+func valueAtPointer(document map[string]any, pointer string) (any, error) {
+	tokens, err := parsePointer(pointer)
+	if err != nil {
+		return nil, err
+	}
+	var container any = document
+	for _, token := range tokens {
+		switch typed := container.(type) {
+		case map[string]any:
+			existing, ok := typed[token]
+			if !ok {
+				return nil, missingPointerError{pointer: pointer}
+			}
+			container = existing
+		case []any:
+			position, convErr := strconv.Atoi(token)
+			if convErr != nil || position < 0 || position >= len(typed) {
+				return nil, missingPointerError{pointer: pointer}
+			}
+			container = typed[position]
+		default:
+			return nil, missingPointerError{pointer: pointer}
+		}
+	}
+	return container, nil
 }
 
 // replaceAtPointer resolves one RFC 6901 pointer and replaces the value it

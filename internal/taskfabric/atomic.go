@@ -12,6 +12,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/taskmodel"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -198,10 +199,23 @@ func requireBaseParam(params map[string]any) (string, error) {
 	return strings.TrimSpace(fmt.Sprint(raw)), nil
 }
 
+// checkTaskBase enforces the caller's compare-and-set against the task state
+// this coordinator holds.
+//
+// A base names one revision in either of the two vocabularies that identify the
+// same state: the canonical V2 event ID a legacy client observed, or the
+// material revision of that projection, which is what a V3 checkpoint publishes
+// as its compatibility revision and what an index-backed client can cite. Both
+// are recomputed here from authoritative state, so neither weakens the check --
+// and refusing the second would refuse every mutation from a client whose only
+// view of a task is the V3 projection.
 func checkTaskBase(current *TaskRecord, expected string) error {
 	actual := ""
 	if current != nil {
 		actual = current.EventID
+	}
+	if expected != actual && expected != "" && current != nil && expected == taskCompatibilityRevision(current.Issue) {
+		return nil
 	}
 	if expected != actual {
 		err := &ConflictError{Resource: "task", Reason: "stale_revision", ExpectedEventID: expected, ActualEventID: actual}
@@ -212,6 +226,24 @@ func checkTaskBase(current *TaskRecord, expected string) error {
 		return err
 	}
 	return nil
+}
+
+// taskCompatibilityRevision is the material revision of one task's V2
+// projection: the same value V2CompatibilityRevision derives from V3 state and
+// a checkpoint publishes, computed here from the canonical V2 document.
+func taskCompatibilityRevision(issue *beadspb.Issue) string {
+	if issue == nil {
+		return ""
+	}
+	normalized, err := normalizeTaskIssue(issue)
+	if err != nil {
+		return ""
+	}
+	document, err := taskmodel.FromProto(normalized)
+	if err != nil {
+		return ""
+	}
+	return taskmodel.MaterialRevision(document)
 }
 
 func checkQueueBase(current *QueueRecord, expected string) error {

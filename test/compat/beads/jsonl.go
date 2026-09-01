@@ -28,8 +28,40 @@ var identityFields = map[string][]string{
 // Nothing is ignored by default: a field that legitimately differs between two
 // exports must be named by the scenario that tolerates it.
 type SemanticOptions struct {
-	// IgnoreFields are RFC 6901 pointers, relative to one record.
+	// IgnoreFields are RFC 6901 pointers, relative to one record. A pointer may
+	// be scoped to one record type as "manifest.dependency:/created_at", which
+	// is how a round trip tolerates provenance that only one record family
+	// legitimately restates.
 	IgnoreFields []string
+	// IgnoreRecordTypes are whole record families that describe the transfer
+	// rather than the data transferred. An import batch is the example: the
+	// destination records which batch delivered its state, and the source it
+	// came from never had one, so demanding symmetry there would assert that
+	// an import must leave no trace of itself.
+	IgnoreRecordTypes []string
+}
+
+// scopedIgnore is one ignore rule and the record type it applies to.
+type scopedIgnore struct {
+	recordType string
+	pointer    string
+}
+
+func parseIgnoreFields(values []string) ([]scopedIgnore, error) {
+	rules := make([]scopedIgnore, 0, len(values))
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		if strings.HasPrefix(trimmed, "/") {
+			rules = append(rules, scopedIgnore{pointer: trimmed})
+			continue
+		}
+		recordType, pointer, ok := strings.Cut(trimmed, ":")
+		if !ok || strings.TrimSpace(recordType) == "" || !strings.HasPrefix(pointer, "/") {
+			return nil, fmt.Errorf("ignore field %q must be a JSON pointer or type:pointer", value)
+		}
+		rules = append(rules, scopedIgnore{recordType: strings.TrimSpace(recordType), pointer: pointer})
+	}
+	return rules, nil
 }
 
 // CompareSemanticJSONL reports whether two CLI-produced JSONL streams carry the
@@ -74,11 +106,22 @@ func semanticRecords(payload []byte, options SemanticOptions) ([]semanticRecord,
 	lines := splitJSONLines(payload)
 	records := make([]semanticRecord, 0, len(lines))
 	seen := map[string]bool{}
+	ignores, err := parseIgnoreFields(options.IgnoreFields)
+	if err != nil {
+		return nil, err
+	}
+	skipped := map[string]bool{}
+	for _, value := range options.IgnoreRecordTypes {
+		skipped[strings.TrimSpace(value)] = true
+	}
 
 	for index, line := range lines {
 		document, _, err := decodeJSONObject(line)
 		if err != nil {
 			return nil, fmt.Errorf("record %d: %w", index+1, err)
+		}
+		if skipped[recordType(document)] {
+			continue
 		}
 		identity, err := recordIdentity(document)
 		if err != nil {
@@ -91,9 +134,12 @@ func semanticRecords(payload []byte, options SemanticOptions) ([]semanticRecord,
 		}
 		seen[identity] = true
 
-		for _, pointer := range options.IgnoreFields {
-			if err := removeAtPointer(document, pointer); err != nil && !isMissingPointer(err) {
-				return nil, fmt.Errorf("record %d: ignore %s: %w", index+1, pointer, err)
+		for _, rule := range ignores {
+			if rule.recordType != "" && rule.recordType != recordType(document) {
+				continue
+			}
+			if err := removeAtPointer(document, rule.pointer); err != nil && !isMissingPointer(err) {
+				return nil, fmt.Errorf("record %d: ignore %s: %w", index+1, rule.pointer, err)
 			}
 		}
 		canonical, err := canonicalJSON(document)
@@ -105,6 +151,12 @@ func semanticRecords(payload []byte, options SemanticOptions) ([]semanticRecord,
 
 	sort.Slice(records, func(i, j int) bool { return records[i].identity < records[j].identity })
 	return records, nil
+}
+
+// recordType reports one record's discriminator, or the empty string.
+func recordType(document map[string]any) string {
+	value, _ := document[recordTypeField].(string)
+	return strings.TrimSpace(value)
 }
 
 // recordIdentity is the documented tuple of record type and record identity.

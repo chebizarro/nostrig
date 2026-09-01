@@ -763,6 +763,7 @@ func newServeCmd() *cobra.Command {
 	var v3MigrationCapabilities []string
 	var strictV2Shadow bool
 	var hierarchyIndexPath string
+	var dependencyPolicies []string
 	outboxPath := defaultOutboxPath()
 	cmd := &cobra.Command{Use: "serve", Short: "Serve incoming ContextVM task and queue intents", RunE: func(cmd *cobra.Command, args []string) error {
 		instanceLock, err := acquireInstanceLock(instanceLockPath)
@@ -831,6 +832,8 @@ func newServeCmd() *cobra.Command {
 			OutboxCriticalThreshold: outboxCriticalThreshold, Authorization: authz, Publication: publication,
 			CommandJournalPath: journalPath, CommandRetention: commandRetention,
 			HierarchyIndexPath: strings.TrimSpace(hierarchyIndexPath),
+			DependencyPolicyPaths: cleanStrings(append(append([]string(nil), dependencyPolicies...),
+				splitEnvList(envutil.Get("MANIFEST_DEPENDENCY_POLICY"))...)),
 			DualWrite: taskfabric.DualWriteConfig{
 				Enabled: dualWrite, MaterializerStatePath: statePath, ProtocolVersion: v3ProtocolVersion, MaterializerVersion: v3MaterializerVersion,
 				PolicyReferences: policies, MigrationAuthorization: materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: capabilities},
@@ -864,6 +867,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dualWrite, "dual-write", envBool("MANIFEST_DUAL_WRITE", false), "Publish task mutations through the durable V3 dual-write workflow")
 	cmd.Flags().StringVar(&materializerStatePath, "materializer-state-path", strings.TrimSpace(envutil.Get("MANIFEST_MATERIALIZER_STATE_PATH")), "Exact V3 materializer state; defaults beside the outbox")
 	cmd.Flags().StringVar(&hierarchyIndexPath, "hierarchy-index-db", strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")), "Writable indexed projection database used for hierarchy validation and display-ID reservations")
+	cmd.Flags().StringArrayVar(&dependencyPolicies, "dependency-policy", nil, "Strict dependency policy document for one served repository (repeatable; also reads MANIFEST_DEPENDENCY_POLICY). Without one every dependency mutation is refused as dependency_policy_unresolved")
 	cmd.Flags().StringVar(&v3ProtocolVersion, "v3-protocol-version", envDefault("MANIFEST_V3_PROTOCOL_VERSION", "3"), "V3 protocol version persisted in checkpoints")
 	cmd.Flags().StringVar(&v3MaterializerVersion, "v3-materializer-version", envDefault("MANIFEST_V3_MATERIALIZER_VERSION", "nostrig-v3-v1"), "V3 materializer implementation version")
 	cmd.Flags().StringArrayVar(&v3PolicyReferences, "v3-policy-reference", nil, "Repository policy as repo=coordinate,event-id (repeatable; env entries separated by semicolons)")

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/chebizarro/nostrig/internal/beads"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -53,7 +54,7 @@ func newBeadsInterchangeImportCmd() *cobra.Command {
 			return withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
 				plan, err := beads.PlanImport(ctx, beads.IndexExportSource{Store: store}, scanned, beads.ImportPlanOptions{
 					Repository: indexed.repoAddr, Policy: policy, PolicyEventID: policyEventID, Owner: owner,
-					DeduplicateByTitle: deduplicateByTitle, Limits: beads.DefaultInterchangeLimits(),
+					DeduplicateByTitle: deduplicateByTitle, Limits: beads.DefaultInterchangeLimits(), Now: func() time.Time { return time.Now().UTC() },
 				})
 				if err != nil {
 					return err

@@ -121,11 +121,21 @@ const (
 	// BackendSyncWorkspace runs the existing verified refresh against the
 	// workspace's relays until its evidence qualifies.
 	BackendSyncWorkspace BackendActionKind = "sync"
+	// BackendSyncCoordinator runs the same verified refresh against the
+	// coordinator's own indexed projection.
+	//
+	// A coordinator validates a dependency mutation against an indexed
+	// generation of the repository, not against the relay stream: it must
+	// already hold the graph an edge is being added to before it can say
+	// whether the edge closes a cycle. A deployment keeps that index current
+	// with the read-side maintainer; a scenario says when, so the refusal it
+	// asserts is proved against a stated generation rather than a race.
+	BackendSyncCoordinator BackendActionKind = "coordinator-sync"
 )
 
 func (k BackendActionKind) Valid() bool {
 	switch k {
-	case BackendCreateWorkspace, BackendSyncWorkspace:
+	case BackendCreateWorkspace, BackendSyncWorkspace, BackendSyncCoordinator:
 		return true
 	default:
 		return false
@@ -147,19 +157,42 @@ type BackendAction struct {
 	// RequireComplete demands that a sync end with complete, gap-free
 	// coverage rather than reporting whatever it reached.
 	RequireComplete bool `json:"require_complete,omitempty"`
+	// RequireTasks is the number of tasks the refreshed projection must hold
+	// before the refresh is considered done.
+	//
+	// Complete coverage does not by itself mean a just-published mutation has
+	// arrived: propagation is asynchronous, and a refresh can report complete
+	// coverage of everything it has seen while an event is still in flight. A
+	// step that is about to read state an earlier step wrote states how much
+	// of it it expects, so the wait is bounded by evidence rather than by a
+	// sleep -- and a mutation that never propagates fails the run instead of
+	// producing an empty read.
+	RequireTasks int `json:"require_tasks,omitempty"`
 }
 
 func (a BackendAction) validate() error {
 	if !a.Kind.Valid() {
 		return fmt.Errorf("control kind %q is not a recognized backend action", a.Kind)
 	}
-	if !identifierPattern.MatchString(a.Workspace) {
+	if a.RequireTasks < 0 {
+		return fmt.Errorf("control %s: require_tasks %d is negative", a.Kind, a.RequireTasks)
+	}
+	if a.Kind == BackendSyncCoordinator {
+		// The coordinator is the run's own service, not one of the workspaces
+		// a scenario creates, so naming one here could only mislead.
+		if strings.TrimSpace(a.Workspace) != "" {
+			return fmt.Errorf("control %s applies to the coordinator, not to workspace %q", a.Kind, a.Workspace)
+		}
+	} else if !identifierPattern.MatchString(a.Workspace) {
 		return fmt.Errorf("control %s: workspace %q must be a lowercase dotted or dashed identifier", a.Kind, a.Workspace)
 	}
 	switch a.Kind {
 	case BackendCreateWorkspace:
 		if strings.TrimSpace(a.Repository) == "" {
 			return fmt.Errorf("control %s: a new workspace must declare the repository it is bound to", a.Kind)
+		}
+		if a.RequireTasks != 0 {
+			return fmt.Errorf("control %s cannot require projected tasks; a new workspace has no evidence yet", a.Kind)
 		}
 		if a.RequireComplete {
 			// A workspace that was just created has no evidence at all, so
@@ -170,6 +203,12 @@ func (a BackendAction) validate() error {
 	case BackendSyncWorkspace:
 		if strings.TrimSpace(a.Repository) != "" {
 			return fmt.Errorf("control %s takes no repository; the workspace already declares one", a.Kind)
+		}
+	case BackendSyncCoordinator:
+		// The coordinator serves several repositories, so the one whose graph
+		// it must hold is named rather than inferred from a workspace.
+		if strings.TrimSpace(a.Repository) == "" {
+			return fmt.Errorf("control %s must name the repository whose graph the coordinator indexes", a.Kind)
 		}
 	}
 	return nil
@@ -194,10 +233,23 @@ const (
 	// PlaceholderRecipient is the coordinator public key a signed mutation is
 	// addressed to.
 	PlaceholderRecipient Placeholder = "recipient"
-	// PlaceholderPolicy is the repository policy coordinate.
+	// PlaceholderOperator is the public key of the actor a live run's commands
+	// are signed by. It appears in exported provenance, so a golden must be
+	// able to name it; it is a public key, and the secret half reaches a
+	// command only through the process environment.
+	PlaceholderOperator Placeholder = "operator"
+	// PlaceholderPolicy is the source repository's policy coordinate.
 	PlaceholderPolicy Placeholder = "policy"
-	// PlaceholderPolicyEventID is the immutable policy revision identifier.
+	// PlaceholderPolicyEventID is the source repository's immutable policy
+	// revision identifier.
 	PlaceholderPolicyEventID Placeholder = "policy_event_id"
+	// PlaceholderDestinationPolicy is the destination repository's policy
+	// coordinate. An import cites the policy of the repository it writes to,
+	// and a coordinator refuses one that names any other.
+	PlaceholderDestinationPolicy Placeholder = "policy.destination"
+	// PlaceholderDestinationPolicyEventID is the destination repository's
+	// immutable policy revision identifier.
+	PlaceholderDestinationPolicyEventID Placeholder = "policy_event_id.destination"
 	// PlaceholderSourceRepo is the address of the workspace that authors state.
 	PlaceholderSourceRepo Placeholder = "repo.source"
 	// PlaceholderDestinationRepo is the address of the fresh workspace that
@@ -205,15 +257,34 @@ const (
 	PlaceholderDestinationRepo Placeholder = "repo.destination"
 )
 
+// PlaceholderTaskPrefix opens the one runtime family a scenario binds for
+// itself. Every other placeholder names infrastructure the harness built, but
+// a canonical task ID is minted by the product during the run: it is derived
+// from the repository, the title, and the invocation instant, so a manifest
+// cannot hold it and the harness cannot invent it without creating the task
+// itself, which is the very thing under test.
+//
+// A bound value is always an identifier the product just printed, so it is no
+// more secret than the golden that shows it, and it can only enter through a
+// binding an earlier step declared.
+const PlaceholderTaskPrefix = "task."
+
+var boundTaskPattern = regexp.MustCompile(`^task\.[a-z0-9]+$`)
+
 func (p Placeholder) Valid() bool {
 	switch p {
-	case PlaceholderRecipient, PlaceholderPolicy, PlaceholderPolicyEventID,
+	case PlaceholderRecipient, PlaceholderOperator, PlaceholderPolicy, PlaceholderPolicyEventID,
+		PlaceholderDestinationPolicy, PlaceholderDestinationPolicyEventID,
 		PlaceholderSourceRepo, PlaceholderDestinationRepo:
 		return true
 	default:
-		return false
+		return p.Bound()
 	}
 }
+
+// Bound reports whether the placeholder names a value an earlier step bound
+// rather than one the workspace resolves.
+func (p Placeholder) Bound() bool { return boundTaskPattern.MatchString(string(p)) }
 
 // placeholderPattern matches one `{{name}}` reference.
 var placeholderPattern = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
@@ -327,20 +398,42 @@ const (
 	// NormalizeEventIDField replaces one declared event, revision, or evidence
 	// identifier. The existing value must be a lowercase hex identifier.
 	NormalizeEventIDField NormalizationKind = "event-id-field"
+	// NormalizeJSONLOrder sorts a JSONL stream's records by their canonical
+	// bytes.
+	//
+	// It is the one rule that changes a stream's shape rather than a value,
+	// and it exists for exactly one situation: an interchange stream whose
+	// record order is a function of per-run identifiers, which no committed
+	// golden can predict. It hides order and nothing else -- a changed,
+	// added, or dropped record still fails -- and the corpus already treats
+	// interchange record order as insignificant, which is why the semantic
+	// comparison sorts too. It must never be used to settle a stream whose
+	// order is part of the contract, such as a listing.
+	NormalizeJSONLOrder NormalizationKind = "jsonl-order"
+	// NormalizeRuntimeValue replaces every occurrence of one named runtime
+	// value. It is the only rule that reaches text output, and it can only
+	// erase a value the harness generated or an earlier step bound: the
+	// selector names it, the replacement is its own placeholder token, and a
+	// stream that does not contain it fails rather than passing silently.
+	NormalizeRuntimeValue NormalizationKind = "runtime-value"
 )
 
 func (k NormalizationKind) Valid() bool {
 	switch k {
 	case NormalizeWorkspacePath, NormalizeJSONPointer, NormalizeJSONLPointer,
-		NormalizeRFC3339Field, NormalizeEventIDField:
+		NormalizeRFC3339Field, NormalizeEventIDField, NormalizeRuntimeValue,
+		NormalizeJSONLOrder:
 		return true
 	default:
 		return false
 	}
 }
 
-// needsSelector reports whether the kind addresses a specific field.
-func (k NormalizationKind) needsSelector() bool { return k != NormalizeWorkspacePath }
+// needsSelector reports whether the kind addresses a specific field with a
+// JSON pointer. A runtime-value rule selects by runtime name instead.
+func (k NormalizationKind) needsSelector() bool {
+	return k != NormalizeWorkspacePath && k != NormalizeRuntimeValue && k != NormalizeJSONLOrder
+}
 
 // Normalization is one declared, narrowly scoped replacement applied before
 // golden comparison.
@@ -352,6 +445,34 @@ type Normalization struct {
 	Selector string `json:"selector,omitempty"`
 	// Replacement is the fixed token written in place of the volatile value.
 	Replacement string `json:"replacement"`
+}
+
+// RuntimeBinding names one value a step's stdout produced, so a later step can
+// pass it to bd and erase it from a golden.
+//
+// It exists for exactly one thing a live scenario cannot otherwise do: refer to
+// a task the run itself created. Without it a live manifest can create tasks
+// and can read them back in bulk, but can never name one -- so no dependency
+// edge, no cycle refusal, and no single-task read can be certified live.
+//
+// The binding is narrow by construction: the name must be in the bound task
+// family, the pointer addresses one field of the step's own JSON stdout, and a
+// reference to an unbound name fails at load rather than expanding to nothing.
+type RuntimeBinding struct {
+	// Name is the runtime value this binding defines, without braces.
+	Name Placeholder `json:"name"`
+	// Pointer is an RFC 6901 pointer into the step's stdout JSON object.
+	Pointer string `json:"pointer"`
+}
+
+func (b RuntimeBinding) validate() error {
+	if !b.Name.Bound() {
+		return fmt.Errorf("binding %q must name a %s value", b.Name, PlaceholderTaskPrefix)
+	}
+	if _, err := parsePointer(b.Pointer); err != nil {
+		return fmt.Errorf("binding %s: %w", b.Name, err)
+	}
+	return nil
 }
 
 // Expectation is what a stream must contain. Exactly one of Golden and Empty
@@ -376,8 +497,13 @@ type EnvDelta struct {
 // It is the export/import round-trip assertion and is never a substitute for
 // a golden.
 type SemanticJSONL struct {
-	CompareWithStep string   `json:"compare_with_step"`
-	IgnoreFields    []string `json:"ignore_fields,omitempty"`
+	CompareWithStep string `json:"compare_with_step"`
+	// IgnoreFields are RFC 6901 pointers, optionally scoped to one record type
+	// as "manifest.dependency:/created_at".
+	IgnoreFields []string `json:"ignore_fields,omitempty"`
+	// IgnoreRecordTypes are record families that describe the transfer rather
+	// than the data transferred.
+	IgnoreRecordTypes []string `json:"ignore_record_types,omitempty"`
 }
 
 // StateAssertion pins workspace side effects a step may or may not have.
@@ -437,6 +563,9 @@ type Step struct {
 	ExpectedExit int         `json:"expected_exit"`
 	Stdout       Expectation `json:"stdout"`
 	Stderr       Expectation `json:"stderr"`
+	// Binds records values this step's own stdout produced under runtime names
+	// later steps may reference and normalize.
+	Binds []RuntimeBinding `json:"binds,omitempty"`
 	// Normalize declares the volatility this step is allowed to hide.
 	Normalize []Normalization `json:"normalize,omitempty"`
 	// SemanticJSONL optionally compares this step's stdout to an earlier one.
@@ -588,6 +717,7 @@ func (s Scenario) Validate() error {
 // would either expand to nothing or, worse, be passed through to bd as the
 // literal text `{{recipient}}`. Failing at load names the real mistake.
 func (s Scenario) validatePlaceholders() error {
+	bound := map[Placeholder]string{}
 	for _, step := range s.Steps {
 		values := append([]string(nil), step.Argv...)
 		for name, value := range step.Env.Set {
@@ -595,12 +725,20 @@ func (s Scenario) validatePlaceholders() error {
 		}
 		for _, value := range values {
 			for _, reference := range referencedPlaceholders(value) {
-				if !Placeholder(reference).Valid() {
+				name := Placeholder(reference)
+				if !name.Valid() {
 					return fmt.Errorf("step %s references unknown runtime value {{%s}}", step.ID, reference)
 				}
 				if s.Tier != TierLive {
 					return fmt.Errorf("step %s references {{%s}}, but only the live tier resolves runtime values",
 						step.ID, reference)
+				}
+				// A forward reference would expand to nothing and reach bd as
+				// an empty argument, which fails somewhere else entirely.
+				if name.Bound() {
+					if _, ok := bound[name]; !ok {
+						return fmt.Errorf("step %s references {{%s}}, which no preceding step binds", step.ID, reference)
+					}
 				}
 			}
 			// A lone brace pair is almost always a typo for a placeholder, and
@@ -610,6 +748,30 @@ func (s Scenario) validatePlaceholders() error {
 					return fmt.Errorf("step %s carries a malformed placeholder in %q", step.ID, value)
 				}
 			}
+		}
+		for _, normalization := range step.Normalize {
+			if normalization.Kind != NormalizeRuntimeValue {
+				continue
+			}
+			name := Placeholder(normalization.Selector)
+			if s.Tier != TierLive {
+				return fmt.Errorf("step %s erases runtime value %s, but only the live tier has runtime values",
+					step.ID, name)
+			}
+			if _, ok := bound[name]; name.Bound() && !ok {
+				return fmt.Errorf("step %s erases {{%s}}, which no preceding step binds", step.ID, name)
+			}
+		}
+		for _, binding := range step.Binds {
+			if s.Tier != TierLive {
+				return fmt.Errorf("step %s binds %s, but only the live tier has runtime values", step.ID, binding.Name)
+			}
+			// Rebinding would make the same token mean different things in
+			// different halves of one scenario.
+			if previous, ok := bound[binding.Name]; ok {
+				return fmt.Errorf("step %s rebinds {{%s}}, already bound by step %s", step.ID, binding.Name, previous)
+			}
+			bound[binding.Name] = step.ID
 		}
 	}
 	return nil
@@ -654,6 +816,11 @@ func (s Step) validate() error {
 			return err
 		}
 	}
+	for _, binding := range s.Binds {
+		if err := binding.validate(); err != nil {
+			return err
+		}
+	}
 	if err := s.State.validate(); err != nil {
 		return err
 	}
@@ -688,6 +855,9 @@ func (s Step) validateControl() error {
 	}
 	if s.SemanticJSONL != nil {
 		return fmt.Errorf("a control step produces no interchange stream to compare")
+	}
+	if len(s.Binds) != 0 {
+		return fmt.Errorf("a control step produces no command output to bind from")
 	}
 	// State assertions are allowed and useful here: a workspace-create action
 	// is exactly the thing whose evidence is a file on disk. They carry no
@@ -794,14 +964,26 @@ func (n Normalization) validate() error {
 	if !n.Kind.Valid() {
 		return fmt.Errorf("normalization kind %q is not permitted", n.Kind)
 	}
+	if n.Kind == NormalizeJSONLOrder {
+		// It replaces nothing, so a token would be a fiction.
+		if strings.TrimSpace(n.Replacement) != "" || strings.TrimSpace(n.Selector) != "" {
+			return fmt.Errorf("normalization %s takes no selector and no replacement", n.Kind)
+		}
+		return nil
+	}
 	if strings.TrimSpace(n.Replacement) == "" {
 		return fmt.Errorf("normalization %s requires a fixed replacement token", n.Kind)
 	}
-	if n.Kind.needsSelector() {
+	switch {
+	case n.Kind.needsSelector():
 		if !strings.HasPrefix(n.Selector, "/") {
 			return fmt.Errorf("normalization %s requires a JSON pointer selector", n.Kind)
 		}
-	} else if n.Selector != "" {
+	case n.Kind == NormalizeRuntimeValue:
+		if !Placeholder(n.Selector).Valid() {
+			return fmt.Errorf("normalization %s selector %q is not a runtime value", n.Kind, n.Selector)
+		}
+	case n.Selector != "":
 		return fmt.Errorf("normalization %s takes no selector", n.Kind)
 	}
 	return nil

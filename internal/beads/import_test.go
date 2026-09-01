@@ -162,3 +162,45 @@ func TestExecuteImportPreflightFailurePerformsNoApply(t *testing.T) {
 		t.Fatalf("calls=%v report=%#v", executor.calls, report)
 	}
 }
+
+// An interchange file names the repository it was exported from, in the record's
+// repository field and again in the mirrored legacy metadata key. Rebinding only
+// the first made every record fail normalization, so a file exported from one
+// repository could never be imported into another -- which is the whole point of
+// an interchange format.
+func TestImportRebindsBothRepresentationsOfTheRepository(t *testing.T) {
+	source := "30617:" + strings.Repeat("a", 64) + ":source"
+	destination := "30617:" + strings.Repeat("b", 64) + ":destination"
+	document := &taskmodel.IssueDocument{
+		ID: "task-1", Title: "moved", Status: "open", Repository: source,
+		Metadata: map[string]string{"nip34.repo_addr": source},
+	}
+	rebindImportedRepository(document, destination)
+	if document.Repository != destination || document.Metadata["nip34.repo_addr"] != destination {
+		t.Fatalf("record was not fully rebound: %#v", document)
+	}
+	if _, err := taskmodel.Normalize(document); err != nil {
+		t.Fatalf("a rebound record does not normalize: %v", err)
+	}
+	// A record that never carried the legacy mirror does not gain one.
+	bare := &taskmodel.IssueDocument{ID: "task-2", Title: "bare", Status: "open", Repository: source}
+	rebindImportedRepository(bare, destination)
+	if bare.Metadata != nil {
+		t.Fatalf("import invented legacy metadata: %#v", bare.Metadata)
+	}
+}
+
+// An import's mutations are stamped with the invocation time. A digest-derived
+// instant landed anywhere in a thirty-year window, so imported state was
+// routinely stamped before a reader's relay cursor and never seen again -- or
+// pinned in the future, where no later mutation could supersede it.
+func TestImportIsStampedWithTheInvocationTime(t *testing.T) {
+	fixed := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	if got := importTime(func() time.Time { return fixed }); !got.Equal(fixed) {
+		t.Fatalf("import time = %s, want %s", got, fixed)
+	}
+	near := importTime(nil)
+	if time.Since(near) > time.Minute || time.Since(near) < -time.Minute {
+		t.Fatalf("a nil clock produced %s, which is not the invocation time", near)
+	}
+}

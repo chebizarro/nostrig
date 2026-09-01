@@ -1,0 +1,902 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "live-relay-roundtrip",
+  "tier": "live",
+  "backend": {
+    "profile": "relay"
+  },
+  "criteria": [
+    "a task created through the bd surface against a real coordinator is materialized by the verified refresh and read back authoritatively",
+    "a dependency edge is admitted by the coordinator against its own indexed generation, and the edge that would close a cycle is refused before publication with the repository state unchanged",
+    "an interchange export of that state imports into a second, previously empty repository over real relays and re-exports without material loss"
+  ],
+  "steps": [
+    {
+      "id": "create-source-workspace",
+      "control": {
+        "kind": "workspace-create",
+        "workspace": "source",
+        "repository": "{{repo.source}}"
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/create-source-workspace.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "sync-source",
+      "control": {
+        "kind": "sync",
+        "workspace": "source",
+        "require_complete": true
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/sync-source.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "create-a",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "create",
+        "Round trip A",
+        "--label",
+        "interchange",
+        "--label",
+        "round-trip",
+        "--priority",
+        "P2"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/create-a.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/create-a.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/response_event_id",
+          "replacement": "[response-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/revision",
+          "replacement": "[revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/result",
+          "replacement": "[coordinator-acknowledgement]"
+        }
+      ],
+      "binds": [
+        {
+          "name": "task.a",
+          "pointer": "/data/result/task_id"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create-b",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "create",
+        "Round trip B",
+        "--priority",
+        "P1"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/create-b.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/create-b.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/response_event_id",
+          "replacement": "[response-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/revision",
+          "replacement": "[revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/result",
+          "replacement": "[coordinator-acknowledgement]"
+        }
+      ],
+      "binds": [
+        {
+          "name": "task.b",
+          "pointer": "/data/result/task_id"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sync-created",
+      "control": {
+        "kind": "sync",
+        "workspace": "source",
+        "require_complete": true,
+        "require_tasks": 2
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/sync-created.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "list-created",
+      "argv": [
+        "list",
+        "--sort",
+        "priority"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/list-created.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/list-created.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.a",
+          "replacement": "{{task.a}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.b",
+          "replacement": "{{task.b}}"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "index-coordinator-created",
+      "control": {
+        "kind": "coordinator-sync",
+        "repository": "{{repo.source}}",
+        "require_complete": true,
+        "require_tasks": 2
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/index-coordinator-created.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "dep-add",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "dep",
+        "add",
+        "{{task.b}}",
+        "{{task.a}}"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/dep-add.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/dep-add.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/response_event_id",
+          "replacement": "[response-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/revision",
+          "replacement": "[revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/result",
+          "replacement": "[coordinator-acknowledgement]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/base_event_id",
+          "replacement": "[base-revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.b",
+          "replacement": "{{task.b}}"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "dep add",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sync-dependency",
+      "control": {
+        "kind": "sync",
+        "workspace": "source",
+        "require_complete": true,
+        "require_tasks": 2
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/sync-dependency.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "index-coordinator-dependency",
+      "control": {
+        "kind": "coordinator-sync",
+        "repository": "{{repo.source}}",
+        "require_complete": true,
+        "require_tasks": 2
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/index-coordinator-dependency.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "dep-add-cycle",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "dep",
+        "add",
+        "{{task.a}}",
+        "{{task.b}}"
+      ],
+      "cwd": "source",
+      "expected_exit": 3,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/dep-add-cycle.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/dep-add-cycle.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/response_event_id",
+          "replacement": "[response-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/base_event_id",
+          "replacement": "[base-revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.a",
+          "replacement": "{{task.a}}"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "dep add",
+          "asserts": [
+            "exit",
+            "stdout",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sync-after-refusal",
+      "control": {
+        "kind": "sync",
+        "workspace": "source",
+        "require_complete": true,
+        "require_tasks": 2
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/sync-after-refusal.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "list-after-refusal",
+      "argv": [
+        "list",
+        "--sort",
+        "priority"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/list-after-refusal.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/list-after-refusal.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.a",
+          "replacement": "{{task.a}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.b",
+          "replacement": "{{task.b}}"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "argv": [
+        "--json",
+        "export",
+        "--full"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/export.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/export.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "repo.source",
+          "replacement": "{{repo.source}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.a",
+          "replacement": "{{task.a}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.b",
+          "replacement": "{{task.b}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "operator",
+          "replacement": "{{operator}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "recipient",
+          "replacement": "{{recipient}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/created_at",
+          "replacement": "[created]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/updated_at",
+          "replacement": "[updated]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/dependencies/0/created_at",
+          "replacement": "[created]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/metadata/nostr.id",
+          "replacement": "[canonical-state-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-order"
+        },
+        {
+          "stream": "stderr",
+          "kind": "runtime-value",
+          "selector": "repo.source",
+          "replacement": "{{repo.source}}"
+        },
+        {
+          "stream": "stderr",
+          "kind": "json-pointer",
+          "selector": "/evidence/active_generation",
+          "replacement": "[generation]"
+        },
+        {
+          "stream": "stderr",
+          "kind": "json-pointer",
+          "selector": "/evaluated_at",
+          "replacement": "[evaluated]"
+        },
+        {
+          "stream": "stderr",
+          "kind": "json-pointer",
+          "selector": "/sha256",
+          "replacement": "[digest]"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "export",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create-destination-workspace",
+      "control": {
+        "kind": "workspace-create",
+        "workspace": "destination",
+        "repository": "{{repo.destination}}"
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/create-destination-workspace.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "sync-destination",
+      "control": {
+        "kind": "sync",
+        "workspace": "destination",
+        "require_complete": true
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/sync-destination.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "index-coordinator-destination",
+      "control": {
+        "kind": "coordinator-sync",
+        "repository": "{{repo.destination}}",
+        "require_complete": true
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/index-coordinator-destination.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "import",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "import",
+        "-",
+        "--policy",
+        "{{policy.destination}}",
+        "--policy-event-id",
+        "{{policy_event_id.destination}}"
+      ],
+      "cwd": "destination",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/import.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/import.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "repo.destination",
+          "replacement": "{{repo.destination}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/generation_token",
+          "replacement": "[generation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/event_ids",
+          "replacement": "[published-events]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/batch_id",
+          "replacement": "[batch]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/source_digest",
+          "replacement": "[digest]"
+        }
+      ],
+      "stdin_from_step": "export",
+      "coverage": [
+        {
+          "command": "import",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sync-imported",
+      "control": {
+        "kind": "sync",
+        "workspace": "destination",
+        "require_complete": true,
+        "require_tasks": 2
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/sync-imported.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "re-export",
+      "argv": [
+        "--json",
+        "export",
+        "--full"
+      ],
+      "cwd": "destination",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/re-export.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/re-export.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "repo.destination",
+          "replacement": "{{repo.destination}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.a",
+          "replacement": "{{task.a}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.b",
+          "replacement": "{{task.b}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "operator",
+          "replacement": "{{operator}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "recipient",
+          "replacement": "{{recipient}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/created_at",
+          "replacement": "[created]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/updated_at",
+          "replacement": "[updated]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/dependencies/0/created_at",
+          "replacement": "[created]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/metadata/nostr.id",
+          "replacement": "[canonical-state-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/batch_id",
+          "replacement": "[batch]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/source_digest",
+          "replacement": "[digest]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/evidence/active_generation",
+          "replacement": "[generation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/first_accepted_at",
+          "replacement": "[accepted]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/last_accepted_at",
+          "replacement": "[accepted]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/operation_ids",
+          "replacement": "[operations]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-order"
+        },
+        {
+          "stream": "stderr",
+          "kind": "runtime-value",
+          "selector": "repo.destination",
+          "replacement": "{{repo.destination}}"
+        },
+        {
+          "stream": "stderr",
+          "kind": "json-pointer",
+          "selector": "/evidence/active_generation",
+          "replacement": "[generation]"
+        },
+        {
+          "stream": "stderr",
+          "kind": "json-pointer",
+          "selector": "/evaluated_at",
+          "replacement": "[evaluated]"
+        },
+        {
+          "stream": "stderr",
+          "kind": "json-pointer",
+          "selector": "/sha256",
+          "replacement": "[digest]"
+        }
+      ],
+      "semantic_jsonl": {
+        "compare_with_step": "export",
+        "ignore_fields": [
+          "/repository",
+          "/metadata/nip34.repo_addr",
+          "issue:/dependencies",
+          "manifest.dependency:/created_at"
+        ],
+        "ignore_record_types": [
+          "manifest.import-batch"
+        ]
+      },
+      "coverage": [
+        {
+          "command": "export",
+          "asserts": [
+            "exit",
+            "stdout",
+            "semantic-equivalence"
+          ]
+        }
+      ]
+    }
+  ]
+}

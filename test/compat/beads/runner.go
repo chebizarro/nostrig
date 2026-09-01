@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Invocation is one command execution request. It is fully explicit: an
@@ -165,7 +166,11 @@ func (Runner) Run(ctx context.Context, scenario Scenario, executor Executor, opt
 		}
 	}()
 
-	normalizeCtx := NormalizeContext{WorkspaceRoot: workspace.Root()}
+	// Runtime values start as whatever the harness generated for this run and
+	// grow only through bindings a step declares. A scenario cannot introduce
+	// one any other way.
+	runtime := resolvedRuntimeValues(workspace)
+	normalizeCtx := NormalizeContext{WorkspaceRoot: workspace.Root(), Runtime: runtime}
 	captured := map[string][]byte{}
 
 	for _, step := range scenario.Steps {
@@ -185,7 +190,7 @@ func (Runner) Run(ctx context.Context, scenario Scenario, executor Executor, opt
 		if step.Control != nil {
 			capture, err = runControl(ctx, step, workspace)
 		} else {
-			capture, err = runCommand(ctx, step, workspace, executor, options.CorpusRoot, captured)
+			capture, err = runCommand(ctx, step, workspace, executor, options.CorpusRoot, captured, runtime)
 		}
 		if err != nil {
 			// A control action that could not be performed leaves the backend
@@ -196,6 +201,16 @@ func (Runner) Run(ctx context.Context, scenario Scenario, executor Executor, opt
 		}
 		capture.StepID = step.ID
 
+		// Bindings are applied before comparison, so this step may erase the
+		// value it just bound from its own golden. A binding that cannot be
+		// read still records the step, because the capture it could not read
+		// is exactly what explains the failure.
+		if err := bindRuntimeValues(step, capture, runtime); err != nil {
+			failed := StepResult{Step: step, Capture: capture, Failures: []string{err.Error()}}
+			result.Steps = append(result.Steps, failed)
+			result.Aborted, result.Err = true, fmt.Errorf("step %s: %w", step.ID, err)
+			return result
+		}
 		stepResult := StepResult{Step: step, Capture: capture}
 		stepResult.evaluate(step, capture, captured, normalizeCtx, options)
 		stepResult.Failures = append(stepResult.Failures, verifyState(workspace.Root(), step.State, before)...)
@@ -214,8 +229,8 @@ func (Runner) Run(ctx context.Context, scenario Scenario, executor Executor, opt
 
 // runCommand builds and executes one bd invocation.
 func runCommand(ctx context.Context, step Step, workspace Workspace, executor Executor,
-	corpusRoot string, captured map[string][]byte) (Capture, error) {
-	invocation, err := buildInvocation(step, workspace, corpusRoot, captured)
+	corpusRoot string, captured map[string][]byte, runtime map[string]string) (Capture, error) {
+	invocation, err := buildInvocation(step, workspace, corpusRoot, captured, runtime)
 	if err != nil {
 		return Capture{}, err
 	}
@@ -228,6 +243,70 @@ func runCommand(ctx context.Context, step Step, workspace Workspace, executor Ex
 	capture.EnvSet = sanitizeEnv(invocation.Env)
 	capture.EnvUnset = invocation.Unset
 	return capture, nil
+}
+
+// resolvedRuntimeValues snapshots the runtime values the workspace itself
+// resolves, so a normalization can erase the coordinator key or a repository
+// address from text output by name.
+func resolvedRuntimeValues(workspace Workspace) map[string]string {
+	values := map[string]string{}
+	resolver, ok := workspace.(PlaceholderResolver)
+	if !ok {
+		return values
+	}
+	for _, name := range []Placeholder{
+		PlaceholderRecipient, PlaceholderOperator, PlaceholderPolicy, PlaceholderPolicyEventID,
+		PlaceholderDestinationPolicy, PlaceholderDestinationPolicyEventID,
+		PlaceholderSourceRepo, PlaceholderDestinationRepo,
+	} {
+		if resolved, ok := resolver.ResolvePlaceholder(name); ok && resolved != "" {
+			values[string(name)] = resolved
+		}
+	}
+	return values
+}
+
+// bindRuntimeValues records the values a step's stdout produced.
+//
+// A binding that cannot be read is a hard failure rather than an empty value:
+// the later steps that reference it would otherwise pass an empty argument to
+// bd, and the run would fail somewhere unrelated to the missing binding.
+func bindRuntimeValues(step Step, capture Capture, runtime map[string]string) error {
+	for _, binding := range step.Binds {
+		document, _, err := decodeJSONObject(capture.Stdout)
+		if err != nil {
+			return fmt.Errorf("bind %s: stdout is not one JSON object: %w", binding.Name, err)
+		}
+		value, err := valueAtPointer(document, binding.Pointer)
+		if err != nil {
+			return fmt.Errorf("bind %s: %w", binding.Name, err)
+		}
+		text, ok := value.(string)
+		if !ok || strings.TrimSpace(text) == "" {
+			return fmt.Errorf("bind %s: %s is %T, want a non-empty string", binding.Name, binding.Pointer, value)
+		}
+		runtime[string(binding.Name)] = text
+	}
+	return nil
+}
+
+// runtimeResolver resolves the workspace's own values and whatever the run has
+// bound so far, in that order of definition. Bindings never shadow the
+// workspace: the two families are disjoint by construction.
+type runtimeResolver struct {
+	workspace PlaceholderResolver
+	runtime   map[string]string
+}
+
+func (r runtimeResolver) ResolvePlaceholder(name Placeholder) (string, bool) {
+	if name.Bound() {
+		value, ok := r.runtime[string(name)]
+		return value, ok
+	}
+	if r.workspace == nil {
+		return "", false
+	}
+	return r.workspace.ResolvePlaceholder(name)
 }
 
 // runControl performs one backend action through the workspace's controller.
@@ -304,8 +383,10 @@ func (r *StepResult) evaluate(step Step, capture Capture, previous map[string][]
 			step.SemanticJSONL.CompareWithStep))
 		return
 	}
-	if err := CompareSemanticJSONL(reference, capture.Stdout,
-		SemanticOptions{IgnoreFields: step.SemanticJSONL.IgnoreFields}); err != nil {
+	if err := CompareSemanticJSONL(reference, capture.Stdout, SemanticOptions{
+		IgnoreFields:      step.SemanticJSONL.IgnoreFields,
+		IgnoreRecordTypes: step.SemanticJSONL.IgnoreRecordTypes,
+	}); err != nil {
 		r.Failures = append(r.Failures, fmt.Sprintf("semantic comparison with %s: %v",
 			step.SemanticJSONL.CompareWithStep, err))
 	}
@@ -370,7 +451,7 @@ func verifyState(root string, assertion StateAssertion, before map[string]string
 }
 
 func buildInvocation(step Step, workspace Workspace, corpusRoot string,
-	captured map[string][]byte) (Invocation, error) {
+	captured map[string][]byte, runtime map[string]string) (Invocation, error) {
 	dir := workspace.Root()
 	if step.Cwd != "" {
 		resolved, err := resolveCorpusPath(workspace.Root(), step.Cwd)
@@ -382,7 +463,8 @@ func buildInvocation(step Step, workspace Workspace, corpusRoot string,
 
 	// The workspace resolves runtime values only in the live tier; elsewhere it
 	// is nil and the manifest was already refused any reference at load.
-	resolver, _ := workspace.(PlaceholderResolver)
+	workspaceResolver, _ := workspace.(PlaceholderResolver)
+	var resolver PlaceholderResolver = runtimeResolver{workspace: workspaceResolver, runtime: runtime}
 	argv := make([]string, 0, len(step.Argv))
 	for _, argument := range step.Argv {
 		expanded, err := ExpandPlaceholders(argument, resolver)

@@ -94,6 +94,7 @@ func applyDependencyMutations(issue *beadspb.Issue, params map[string]any, actor
 	}
 	proto.Reset(issue)
 	proto.Merge(issue, normalized)
+	alignDependencyCompatibilityCount(issue)
 	return nil
 }
 
@@ -274,7 +275,67 @@ func applyExplicitDependencyCompatibility(issue *beadspb.Issue, current []protoc
 		})
 		seen[key] = struct{}{}
 	}
+	alignDependencyCompatibilityCount(out)
 	return normalizeTaskIssue(out)
+}
+
+// alignDependencyCompatibilityCount restates the V2 dependency count from the
+// projected edge list.
+//
+// The V2 count is derived data, and the V3 compatibility projection derives it
+// from exactly the edges that survive projection. A legacy document that
+// carried the count it happened to be created with would disagree with its own
+// projection the moment an edge was added, which is a shadow mismatch the
+// coordinator is right to refuse -- and, without dual-write, a count that
+// silently stopped describing the list beside it.
+func alignDependencyCompatibilityCount(issue *beadspb.Issue) {
+	if issue == nil {
+		return
+	}
+	if len(issue.Dependencies) == 0 {
+		issue.DependencyCount = nil
+		return
+	}
+	count := int32(len(issue.Dependencies))
+	issue.DependencyCount = &count
+}
+
+// alignDependencyCompatibilityProvenance restates who recorded each V2
+// dependency edge and when.
+//
+// Edge provenance is not carried by the operation that adds an edge: the
+// materializer derives it from the operation event, so an edge the coordinator
+// is about to sign will be recorded as authored by the coordinator at the
+// mutation's own time, whatever the incoming document claimed. An imported
+// document claims the exporting repository's provenance, so without this the
+// projection and the legacy document disagree on every imported edge -- and a
+// V2 reader would be shown provenance no event supports.
+//
+// An edge that already exists in V3 keeps the provenance V3 holds for it, so a
+// mutation that does not touch an edge cannot appear to re-author it.
+func alignDependencyCompatibilityProvenance(issue *beadspb.Issue, current []protocol.TaskDependency, actor string, at time.Time) {
+	if issue == nil {
+		return
+	}
+	existing := make(map[string]protocol.TaskDependency, len(current))
+	for _, edge := range current {
+		existing[dependencyKey(edge.Target, edge.Type)] = edge
+	}
+	for _, item := range issue.Dependencies {
+		if item == nil {
+			continue
+		}
+		if edge, ok := existing[dependencyKey(item.DependsOnId, item.Type)]; ok {
+			if edge.CreatedAt != nil {
+				item.CreatedAt = timestamppb.New(time.Unix(*edge.CreatedAt, 0).UTC())
+			}
+			if strings.TrimSpace(edge.CreatedBy) != "" {
+				item.CreatedBy = edge.CreatedBy
+			}
+			continue
+		}
+		item.CreatedAt, item.CreatedBy = timestamppb.New(at.UTC()), actor
+	}
 }
 
 func mapString(values map[string]any, key string) string {
