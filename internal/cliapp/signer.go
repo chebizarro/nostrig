@@ -106,6 +106,24 @@ func PublicKeyFromSigner(ctx context.Context, signer nip34.Signer) (string, erro
 	return pub, nil
 }
 
+// RequireSignerPublicKey fails before publication when the active identity is
+// not the one that signed the queued request.
+func RequireSignerPublicKey(ctx context.Context, signer nip34.Signer, expected string) error {
+	want := strings.ToLower(strings.TrimSpace(expected))
+	if want == "" {
+		return Usage("signer_expectation_required", fmt.Errorf("an expected signer public key is required"))
+	}
+	actual, err := PublicKeyFromSigner(ctx, signer)
+	if err != nil {
+		return err
+	}
+	if strings.ToLower(strings.TrimSpace(actual)) != want {
+		return Usage("signer_mismatch",
+			fmt.Errorf("the resolved signer does not match the identity that queued this mutation"))
+	}
+	return nil
+}
+
 // ResolvePrivateKey reads the local-dev key from the flag or NOSTR_PRIVATE_KEY.
 func ResolvePrivateKey(privateKey string) (string, error) {
 	key := strings.TrimSpace(privateKey)

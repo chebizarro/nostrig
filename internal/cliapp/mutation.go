@@ -52,6 +52,11 @@ type MutationResult struct {
 	ErrorData            json.RawMessage
 	SubmittedEvidenceIDs []string
 	EvidenceIDs          []string
+	// Queued reports that the mutation was durably accepted locally instead of
+	// published. QueueID and QueueState are set only in that case.
+	Queued     bool
+	QueueID    string
+	QueueState string
 }
 
 // BuildMutationCommand resolves the CLI operation through the method registry

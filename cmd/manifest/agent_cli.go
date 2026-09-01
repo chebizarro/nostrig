@@ -107,6 +107,25 @@ type mutationOptions struct {
 	timeout   time.Duration
 	dryRun    bool
 	noWait    bool
+	// queue holds the mutation locally instead of publishing it.
+	queue bool
+	// queueOnOffline publishes when it can and holds the mutation only when
+	// publication is provably impossible.
+	queueOnOffline bool
+}
+
+// queuePolicy maps the two offline flags onto the shared policy. Explicit
+// queueing wins, because an operator who asked to stay offline must never be
+// surprised by a publication.
+func (o mutationOptions) queuePolicy() cliapp.QueuePolicy {
+	switch {
+	case o.queue:
+		return cliapp.QueueAlways
+	case o.queueOnOffline:
+		return cliapp.QueueWhenOffline
+	default:
+		return cliapp.QueueNever
+	}
 }
 
 type taskRecordJSON struct {
@@ -181,6 +200,9 @@ type mutationEnvelope struct {
 	DryRun               bool            `json:"dry_run"`
 	Acknowledged         bool            `json:"acknowledged"`
 	Ambiguous            bool            `json:"ambiguous"`
+	Queued               bool            `json:"queued,omitempty"`
+	QueueID              string          `json:"queue_id,omitempty"`
+	QueueState           string          `json:"queue_state,omitempty"`
 	CorrelationID        string          `json:"correlation_id,omitempty"`
 	RequestEventID       string          `json:"request_event_id,omitempty"`
 	PublishedEventID     string          `json:"published_event_id,omitempty"`
@@ -1304,6 +1326,14 @@ func addMutationFlags(cmd *cobra.Command, opts *mutationOptions) {
 	cmd.Flags().DurationVar(&opts.timeout, "response-timeout", opts.timeout, "Bound for publish and the correlated response")
 	cmd.Flags().BoolVar(&opts.noWait, "no-wait", false, "Return after relay acceptance instead of waiting for the correlated authoritative response")
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Print the command plan without publishing; memory operations are signed locally")
+	// `queue list` and `queue claim-next` already own --queue as the name of an
+	// authoritative queue. Both are online-only operations that the registry
+	// refuses to queue offline anyway, so the offline flag is simply not
+	// registered there rather than colliding with a flag operators already use.
+	if cmd.Flags().Lookup("queue") == nil {
+		cmd.Flags().BoolVar(&opts.queue, "queue", false, "Sign and durably queue the mutation locally without contacting any relay")
+	}
+	cmd.Flags().BoolVar(&opts.queueOnOffline, "queue-on-offline", false, "Publish when possible; queue locally only when no relay accepted the request")
 }
 
 func requireTaskRevision(cmd *cobra.Command, taskID, baseEventID string) error {
@@ -1597,10 +1627,24 @@ func runAgentCommand(cmd *cobra.Command, operation string, event *gonostr.Event,
 // This function owns only the native envelope, its text form, and the native
 // exit table.
 func runAgentCommandWithSchema(cmd *cobra.Command, schema, operation string, event *gonostr.Event, opts mutationOptions, evidenceIDs []string) error {
-	result, runErr := cliapp.NewRuntime(cliapp.Dependencies{}).ExecuteSignedMutation(cmd.Context(), cliapp.MutationRequest{
+	request := cliapp.MutationRequest{
 		CLIOperation: operation, Recipient: opts.recipient, Relays: opts.relays,
 		Timeout: opts.timeout, DryRun: opts.dryRun, NoWait: opts.noWait, EvidenceIDs: evidenceIDs,
-	}, event)
+	}
+	var result cliapp.MutationResult
+	var runErr error
+	if policy := opts.queuePolicy(); policy == cliapp.QueueNever {
+		result, runErr = cliapp.NewRuntime(cliapp.Dependencies{}).ExecuteSignedMutation(cmd.Context(), request, event)
+	} else {
+		workspace, workspaceErr := queueContext()
+		if workspaceErr != nil {
+			return workspaceErr
+		}
+		var queued cliapp.QueueMutationResult
+		queued, runErr = cliapp.NewRuntime(cliapp.Dependencies{}).ExecuteOrQueueMutation(
+			cmd.Context(), request, event, policy, workspace)
+		result = queued.MutationResult
+	}
 
 	envelope := mutationEnvelope{
 		Schema: schema, Operation: result.Operation, DryRun: result.DryRun,
@@ -1610,6 +1654,17 @@ func runAgentCommandWithSchema(cmd *cobra.Command, schema, operation string, eve
 		ResponseEventID: result.ResponseEventID, Acknowledged: result.Acknowledged,
 		Ambiguous: result.Ambiguous, Result: result.Result,
 		Error: result.Error, ErrorCode: result.ErrorCode, ErrorData: result.ErrorData,
+		Queued: result.Queued, QueueID: result.QueueID, QueueState: result.QueueState,
+	}
+	if runErr == nil && result.Queued {
+		// A queued mutation reports its durable queue identity, never a
+		// publication it did not perform.
+		if agentJSON(cmd) {
+			return writeJSON(cmd.OutOrStdout(), envelope)
+		}
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\tqueued\t%s\n",
+			operation, envelope.RequestEventID, envelope.QueueID)
+		return err
 	}
 	switch {
 	case opts.dryRun && runErr == nil:

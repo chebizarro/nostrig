@@ -12,6 +12,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -516,6 +517,11 @@ func runSignedMemoryCommand(cmd *cobra.Command, operation string, event, operati
 		envelope.Result, _ = json.Marshal(map[string]any{"memory_id": payload.MemoryID, "key": payload.Key, "current_operation_id": operationEvent.ID.Hex(), "operation_event": operationEvent})
 		return writeJSON(cmd.OutOrStdout(), envelope)
 	}
+	if policy := opts.queuePolicy(); policy != cliapp.QueueNever {
+		// The memory operation event is already signed above, so queueing stores
+		// exactly the request that would have been published.
+		return runQueuedMemoryCommand(cmd, operation, event, envelope, opts, policy)
+	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), opts.timeout)
 	defer cancel()
 	result, err := exchangeSignedAgentRequest(ctx, event, opts, signer, !opts.noWait)
@@ -561,6 +567,37 @@ func runSignedMemoryCommand(cmd *cobra.Command, operation string, event, operati
 		return exitError(code, fmt.Errorf("remote command rejected: %s", envelope.Error))
 	}
 	return nil
+}
+
+// runQueuedMemoryCommand holds a signed memory mutation locally.
+//
+// Memory writes carry their own signed operation event, so the queued request
+// is complete: a later flush republishes it unchanged rather than re-signing a
+// new operation with a new identity.
+func runQueuedMemoryCommand(cmd *cobra.Command, operation string, event *gonostr.Event,
+	envelope mutationEnvelope, opts mutationOptions, policy cliapp.QueuePolicy) error {
+
+	workspace, err := queueContext()
+	if err != nil {
+		return err
+	}
+	result, runErr := cliapp.NewRuntime(cliapp.Dependencies{}).ExecuteOrQueueMutation(cmd.Context(),
+		cliapp.MutationRequest{
+			CLIOperation: operation, Recipient: opts.recipient, Relays: opts.relays,
+			Timeout: opts.timeout, NoWait: opts.noWait,
+		}, event, policy, workspace)
+	if runErr != nil {
+		return nativeMutationExit(runErr)
+	}
+	mutation := result.MutationResult
+	envelope.RequestEventID, envelope.PublishedEventID = mutation.RequestEventID, mutation.PublishedEventID
+	envelope.CorrelationID = mutation.CorrelationID
+	envelope.Queued, envelope.QueueID, envelope.QueueState = mutation.Queued, mutation.QueueID, mutation.QueueState
+	if agentJSON(cmd) {
+		return writeJSON(cmd.OutOrStdout(), envelope)
+	}
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\tqueued\t%s\n", operation, envelope.RequestEventID, envelope.QueueID)
+	return err
 }
 
 func validateMemoryMutationACK(payload protocol.MemoryAppendPayload, operationID string, raw json.RawMessage) error {

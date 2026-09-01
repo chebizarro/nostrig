@@ -630,6 +630,9 @@ func newDeleteCmd() *cobra.Command {
 func newQueueCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "queue", Short: "Publish ContextVM queue commands"}
 	cmd.AddCommand(newQueueEnqueueCmd(), newQueueDequeueCmd(), newAgentQueueListCmd(), newQueueClaimNextCmd())
+	// The offline client queue is additive: enqueue, dequeue, list, and
+	// claim-next keep their authoritative meaning.
+	registerMutationQueueCommands(cmd)
 	return cmd
 }
 
