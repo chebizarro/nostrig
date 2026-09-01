@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/bdcompat"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/testsupport/bdfixture"
 )
 
@@ -33,6 +34,23 @@ func seedIndex(t testing.TB, complete bool) seededIndex {
 	return seedIndexWithOrder(t, complete, false)
 }
 
+// seedIndexUnprivileged builds the same fixture without coordination authority,
+// so the display-alias certification is refused. It is the contrast case for
+// TestCertifiedDisplayAliasIsDistinctFromAliasFallback.
+func seedIndexUnprivileged(t testing.TB, complete bool) seededIndex {
+	t.Helper()
+	spec := bdfixture.SharedSeedSpec(complete)
+	spec.Capabilities = []materializer.AuthorityCapability{materializer.CapabilityMutation}
+	fixture, err := bdfixture.Seed(context.Background(), filepath.Join(t.TempDir(), "index.db"), spec)
+	if err != nil {
+		t.Fatalf("seed index: %v", err)
+	}
+	if len(fixture.Rejected) != 1 {
+		t.Fatalf("unprivileged fixture rejected %d operations, want exactly the certification", len(fixture.Rejected))
+	}
+	return seededIndex{path: fixture.IndexPath, env: fixture.Env}
+}
+
 func seedIndexWithOrder(t testing.TB, complete, reversed bool) seededIndex {
 	t.Helper()
 	spec := bdfixture.SharedSeedSpec(complete)
@@ -54,6 +72,16 @@ func (s seededIndex) run(t *testing.T, args ...string) invocation {
 	// configuration comes from the environment only.
 	chdir(t, t.TempDir())
 	return run(t, args...)
+}
+
+// runStdin is run with piped standard input against the fixture environment.
+func (s seededIndex) runStdin(t *testing.T, stdin string, args ...string) invocation {
+	t.Helper()
+	for key, value := range s.env {
+		t.Setenv(key, value)
+	}
+	chdir(t, t.TempDir())
+	return runWithStdin(t, stdin, args...)
 }
 
 func decodeResult(t *testing.T, payload string) map[string]any {
@@ -92,6 +120,63 @@ func TestShowResolvesCanonicalAndAliasIdentifiers(t *testing.T) {
 		}
 		if task["status"] != "open" {
 			t.Errorf("show %s status = %v, want open", identifier, task["status"])
+		}
+	}
+}
+
+// A certified display alias and an alias fallback are different facts, and
+// asserting display_id alone cannot tell them apart.
+//
+// `bd show <id>` supplies the resolved alias to the presentation layer whichever
+// identifier was typed, so its display_id is bd-a3f8 with or without
+// certification. TestShowResolvesCanonicalAndAliasIdentifiers therefore passed
+// even while the certification operation was being refused for want of
+// coordination authority -- it was exercising the fallback path.
+//
+// A listing has no resolver-supplied alias, so it shows the certified
+// permanent alias if one materialized and the canonical ID otherwise. That is
+// the observable that actually distinguishes the two.
+func TestCertifiedDisplayAliasIsDistinctFromAliasFallback(t *testing.T) {
+	alphaDisplayID := func(t *testing.T, fixture seededIndex) string {
+		t.Helper()
+		result := fixture.runGraph(t, "--json", "ready", "--at", "2026-01-01T00:00:00Z")
+		if result.exit != bdcompat.ExitSuccess {
+			t.Fatalf("ready exit = %d (stderr %q)", result.exit, result.stderr)
+		}
+		data := decodeResult(t, result.stdout)
+		ready, _ := data["ready"].([]any)
+		for _, entry := range ready {
+			task, _ := entry.(map[string]any)
+			if task["canonical_id"] == "task-alpha" {
+				display, _ := task["display_id"].(string)
+				return display
+			}
+		}
+		t.Fatal("task-alpha is absent from the ready listing")
+		return ""
+	}
+
+	// Certified: the permanent alias materialized and is preferred.
+	if got := alphaDisplayID(t, seedIndex(t, true)); got != "bd-a3f8" {
+		t.Errorf("certified listing display_id = %q, want bd-a3f8", got)
+	}
+	// Uncertified: no permanent alias exists, so the canonical ID is shown.
+	// If this ever reports bd-a3f8, presentation is inventing a permanent alias
+	// from a provisional one and certification has stopped meaning anything.
+	if got := alphaDisplayID(t, seedIndexUnprivileged(t, true)); got != "task-alpha" {
+		t.Errorf("uncertified listing display_id = %q, want the canonical task-alpha", got)
+	}
+
+	// The resolver-supplied alias path is insensitive to certification, which is
+	// exactly why it cannot stand in as proof of it.
+	for _, fixture := range []seededIndex{seedIndex(t, true), seedIndexUnprivileged(t, true)} {
+		result := fixture.run(t, "--json", "show", "bd-a3f8")
+		if result.exit != bdcompat.ExitSuccess {
+			t.Fatalf("show exit = %d (stderr %q)", result.exit, result.stderr)
+		}
+		task, _ := decodeResult(t, result.stdout)["task"].(map[string]any)
+		if task["display_id"] != "bd-a3f8" {
+			t.Errorf("show display_id = %v, want bd-a3f8", task["display_id"])
 		}
 	}
 }

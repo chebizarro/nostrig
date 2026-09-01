@@ -45,8 +45,11 @@ frozen disposition of every command is `internal/bdcompat/catalog_specs.go`.
 Coverage record: `build/compat-coverage.txt` (`make compat-coverage`), retained per
 CI run.
 
-> Caveat, not a blocker: `find-duplicates` is served but currently unusable
-> (`nostrig-mbx`). The corpus pins its present failure rather than omitting it.
+> `find-duplicates` is served and usable: an unset `--threshold-ppm` applies the
+> documented default and the command runs to completion (`nostrig-mbx`, fixed).
+> The corpus tasks are lexically distinct, so its scored candidate set is
+> legitimately empty; real pair scoring is proved by
+> `TestFindDuplicatesDefaultsItsThresholdAndReportsPairs`.
 
 ### 1.2 Golden CLI tests cover text, JSON, exit code, config, and error behavior — **PASS**
 
@@ -88,11 +91,11 @@ CI run.
   `internal/beads/memory_interchange_test.go`, `internal/beads/import_test.go`,
   and `internal/beads/export_index_test.go`.
 * **Not proved end to end through `bd`:** export → fresh `bd setup` workspace →
-  signed import → index refresh → re-export. `bd import` cannot render a request
-  offline (`nostrig-b6v`) and the relay-backed tier is not landed
-  (`nostrig-9h7`), so the corpus pins the import refusal instead. The material
-  preservation claim rests on `internal/beads` tests, not on a `bd`-driven round
-  trip.
+  signed import → index refresh → re-export. `bd import`'s dry run is a
+  coordinator preflight rather than an offline render, so it cannot be certified
+  hermetically, and the relay-backed tier is not landed (`nostrig-9h7`); the
+  corpus pins its configuration refusal instead. The material preservation claim
+  rests on `internal/beads` tests, not on a `bd`-driven round trip.
 
 ### 1.4 Dependency insertion prevents policy-defined cycles — **PARTIAL, cited**
 
@@ -267,7 +270,7 @@ Recorded as **blocked**.
 |---|---|---|---|
 | 1 | No unsupported critical workflow | PASS | — |
 | 2 | Golden CLI text/JSON/exit/config/error behavior | PASS | — |
-| 3 | JSONL round-trip without material loss | PARTIAL | `nostrig-b6v`, `nostrig-9h7` |
+| 3 | JSONL round-trip without material loss | PARTIAL | `nostrig-9h7` |
 | 4 | Dependency cycle prevention | PARTIAL | `nostrig-9h7` |
 | 5 | `ready --explain` accounting | PASS | — |
 | 6 | Different-field convergence | PASS | — |
@@ -325,18 +328,23 @@ scenario, and the `process-stub-matrix` scenario.
 |---|---|---|
 | `nostrig-dj3` | P2 | Blocks criterion 9: offline queued mutation is unimplemented |
 | `nostrig-9h7` | P2 | Live relay tier not landed; criteria 3 and 4 lack end-to-end `bd` proof |
-| `nostrig-b6v` | P2 | `bd import` and `bd remember` acquire a signer despite `--dry-run` and fail exit 1 `internal`; blocks offline certification of their request translation |
-| `nostrig-mbx` | P2 | `bd find-duplicates` is unusable: no threshold flag, fails exit 1 `internal` on every invocation |
-| `nostrig-qde` | P2 | Dead task-ACK revision gate (`task.` vs `task-` prefix) in `validateMutationACK`; the task-ACK revision check has never fired |
-| `nostrig-2tz` | P2 | Shared compat fixture's display-alias certification is refused for want of coordination authority, so `cmd/bd` display-alias assertions pass through the fallback path |
-| `nostrig-7tm` | P3 | Catalog row for `bd claim` omits exit 7 for the incomplete-evidence refusal |
 
-The three exit-code disagreements (`nostrig-mbx`, `nostrig-b6v`, `nostrig-7tm`)
-are quarantined in `knownExitDiscrepancies`
-(`cmd/bd/compat_catalog_test.go`). That list is not a tolerance: a new
-disagreement fails the gate, and an entry that stops occurring fails
-`TestQuarantinedExitDiscrepanciesAreStillReal`, so it cannot outlive the bugs it
-describes.
+`knownExitDiscrepancies` (`cmd/bd/compat_catalog_test.go`) **is now empty.**
+Every entry it held was fixed rather than tolerated. The mechanism is retained
+deliberately: a new disagreement must be filed and quarantined rather than
+silently widening a catalog row, and an entry that stops occurring fails
+`TestQuarantinedExitDiscrepanciesAreStillReal`, so a quarantine cannot outlive
+the bug it describes.
+
+### Closed since the first issue of this report
+
+| Bead | Fix | Proof |
+|---|---|---|
+| `nostrig-qde` | The task-ACK revision gate tested for a `task.` prefix while the method registry emits `task-`, so it never fired and an ACK with a missing or inconsistent revision was accepted silently. Both copies (`internal/cliapp/ack.go`, `cmd/manifest/agent_cli.go`) now gate on the real names. | `TestValidateMutationACKGatesRealOperationNames` |
+| `nostrig-2tz` | Display-alias certification is a coordinated operation, and the shared fixture granted mutation authority only, so it was refused and every reader silently exercised alias fallback. `SharedSeedSpec` now grants coordination. | `TestSharedSpecCertifiesTheDisplayAliasAndReportsRefusalWhenUnprivileged`, `TestCertifiedDisplayAliasIsDistinctFromAliasFallback` |
+| `nostrig-mbx` | `bd find-duplicates` defaulted its threshold to zero, which the service rejected, and the refusal was classified `internal` (exit 1). An unset threshold now means the documented `DefaultDuplicateThresholdPPM`, and an out-of-range one is a usage error. | `TestFindDuplicatesDefaultsItsThresholdAndReportsPairs`, `TestFindDuplicatesRejectsOutOfRangeThresholdAsUsage`, `agent-fleet/find-duplicates` |
+| `nostrig-b6v` | `bd remember` acquired a signer under `--dry-run` and now renders offline like every task mutation. `bd import`'s dry run is a coordinator preflight and genuinely needs a signer, so its missing-signer refusal is reclassified from `internal` to configuration (exit 2), consistent with `bd forget`. | `TestRememberDryRunNeedsNoSigner`, `TestRememberDryRunWithoutSignerRequiresExplicitOwner`, `TestImportDryRunReportsMissingSignerAsConfiguration`, `memory/remember-dry-run`, `interchange-roundtrip/import-refused` |
+| `nostrig-7tm` | The omission was systematic, not specific to `claim`: all 14 mutation rows that resolve a base revision omitted `ExitIncomplete`. All now list it; `create`, `mol pour`, and `remember` resolve no base revision and correctly still do not. | `TestEveryRevisionResolvingMutationListsExitIncomplete` |
 
 ---
 

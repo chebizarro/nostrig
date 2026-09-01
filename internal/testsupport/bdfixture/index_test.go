@@ -49,27 +49,32 @@ func TestSharedSpecProjectsEveryTask(t *testing.T) {
 	}
 }
 
-// The shared fixture grants mutation authority only, matching what the cmd/bd
-// unit fixtures have always used. Display-alias certification additionally
-// requires coordination authority, so that one operation is refused. The
-// refusal is reported instead of silently dropped, and granting the capability
-// lands it.
-func TestSharedSpecReportsTheRefusedDisplayAliasCertification(t *testing.T) {
-	fixture := seed(t, SharedSeedSpec(true))
-	if len(fixture.Rejected) != 1 {
-		t.Fatalf("rejected = %#v, want exactly the display-alias certification", fixture.Rejected)
+// The shared fixture grants coordination authority so display-alias
+// certification actually materializes. It previously granted mutation only,
+// which refused that one operation and left every reader exercising the
+// alias-fallback path while claiming to seed a certified alias.
+//
+// The refusal plumbing still matters, so the unprivileged spec is exercised
+// here as the explicit contrast.
+func TestSharedSpecCertifiesTheDisplayAliasAndReportsRefusalWhenUnprivileged(t *testing.T) {
+	certified := seed(t, SharedSeedSpec(true))
+	if err := certified.RejectionError(); err != nil {
+		t.Errorf("the shared spec must materialize every seeded operation: %v", err)
 	}
-	if fixture.RejectionError() == nil {
-		t.Error("a refused operation must be reportable as an error")
+	if len(certified.Rejected) != 0 {
+		t.Errorf("rejected = %#v, want none", certified.Rejected)
 	}
 
-	granted := SharedSeedSpec(true)
-	granted.Capabilities = []materializer.AuthorityCapability{
-		materializer.CapabilityMutation, materializer.CapabilityCoordination,
+	// Without coordination authority the certification is refused, reported,
+	// and not silently dropped.
+	unprivileged := SharedSeedSpec(true)
+	unprivileged.Capabilities = []materializer.AuthorityCapability{materializer.CapabilityMutation}
+	refused := seed(t, unprivileged)
+	if len(refused.Rejected) != 1 {
+		t.Fatalf("rejected = %#v, want exactly the display-alias certification", refused.Rejected)
 	}
-	certified := seed(t, granted)
-	if err := certified.RejectionError(); err != nil {
-		t.Errorf("with coordination authority every operation must land: %v", err)
+	if refused.RejectionError() == nil {
+		t.Error("a refused operation must be reportable as an error")
 	}
 }
 

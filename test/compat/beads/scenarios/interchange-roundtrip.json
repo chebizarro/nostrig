@@ -8,7 +8,7 @@
   "criteria": [
     "export streams JSONL on stdout and its report on stderr, so stdout stays a clean interchange stream",
     "two exports of the same evidence carry the same interchange data",
-    "import is a batch of signed mutations and refuses to run without a signer rather than writing locally; it cannot render a dry-run request offline (nostrig-b6v)"
+    "bd import's dry run is a coordinator preflight, so a missing signer is reported as configuration (exit 2) rather than an internal failure"
   ],
   "steps": [
     {
@@ -70,11 +70,11 @@
         "import",
         "-",
         "--policy",
-        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Abd-tests:current",
         "--policy-event-id",
         "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       ],
-      "expected_exit": 1,
+      "expected_exit": 2,
       "stdout": {
         "empty": true
       },

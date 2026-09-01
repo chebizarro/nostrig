@@ -159,18 +159,14 @@ type exitDiscrepancy struct {
 	bead    string
 }
 
-var knownExitDiscrepancies = []exitDiscrepancy{
-	// find-duplicates has no threshold flag, so every invocation fails as an
-	// internal error instead of returning candidates.
-	{command: "find-duplicates", exit: 1, bead: "nostrig-mbx"},
-	// import and remember acquire a signer even under --dry-run and report the
-	// missing signer as an internal error.
-	{command: "import", exit: 1, bead: "nostrig-b6v"},
-	{command: "remember", exit: 1, bead: "nostrig-b6v"},
-	// A mutation correctly refuses to base itself on unproven evidence, but
-	// the frozen catalog row does not list that outcome.
-	{command: "claim", exit: 7, bead: "nostrig-7tm"},
-}
+// knownExitDiscrepancies quarantines observed exit codes the catalog does not
+// admit. It is empty: every entry it held has been fixed rather than tolerated.
+//
+// It is deliberately retained as a mechanism. A new disagreement must be filed
+// and listed here rather than silently widening a catalog row, and
+// TestQuarantinedExitDiscrepanciesAreStillReal deletes entries that stop
+// occurring so a quarantine cannot outlive its bug.
+var knownExitDiscrepancies = []exitDiscrepancy{}
 
 func quarantinedExit(command string, exit int) bool {
 	for _, known := range knownExitDiscrepancies {
@@ -232,6 +228,75 @@ func TestQuarantinedExitDiscrepanciesAreStillReal(t *testing.T) {
 	}
 	if len(observed) != 0 {
 		t.Errorf("these exit-code discrepancies are unquarantined and unfiled: %v", observed)
+	}
+}
+
+// A mutation that names an existing task must resolve its current revision, and
+// refuses with ExitIncomplete rather than signing against unproven evidence.
+// The catalog rows for those commands must say so.
+//
+// The catalog previously omitted it everywhere, which was quarantined for claim
+// alone; the omission was systematic across every revision-resolving row. This
+// asserts the rule against real behavior rather than a hand-maintained list: it
+// runs each mutation against an index with no proven coverage and requires the
+// row to admit whatever actually happens.
+func TestEveryRevisionResolvingMutationListsExitIncomplete(t *testing.T) {
+	// Each mutation, with the arguments that get it past argument validation to
+	// the point where it must resolve task-alpha's revision.
+	revisionResolving := [][]string{
+		{"claim", "task-alpha"},
+		{"close", "task-alpha"},
+		{"update", "task-alpha", "--title", "renamed"},
+		{"comment", "add", "task-alpha", "a comment"},
+		{"note", "task-alpha", "a note"},
+		{"defer", "task-alpha", "--until", "2030-01-01T00:00:00Z"},
+		{"undefer", "task-alpha"},
+		{"reopen", "task-alpha"},
+		{"delete", "task-alpha"},
+		{"restore", "task-alpha"},
+		{"purge", "task-alpha"},
+		{"pin", "task-alpha"},
+		{"hook", "task-alpha"},
+		{"supersede", "task-alpha", "--with", "task-beta"},
+	}
+	catalog := bdcompat.Catalog()
+	for _, args := range revisionResolving {
+		name := strings.Join(args[:1], " ")
+		if args[0] == "comment" {
+			name = "comment add"
+		}
+		t.Run(name, func(t *testing.T) {
+			index := seedIndex(t, false) // no proven coverage
+			result := index.run(t, append([]string{
+				"--json", "--dry-run", "--recipient", bdTestRecipient}, args...)...)
+
+			if result.exit != bdcompat.ExitIncomplete {
+				t.Fatalf("exit = %d, want %d (stderr %q)", result.exit, bdcompat.ExitIncomplete, result.stderr)
+			}
+			if !strings.Contains(result.stderr, "revision_evidence_incomplete") {
+				t.Errorf("stderr = %q, want the revision_evidence_incomplete code", result.stderr)
+			}
+			spec, ok := catalog.Lookup(strings.Fields(name)...)
+			if !ok {
+				t.Fatalf("no catalog row for %q", name)
+			}
+			if !slicesContainInt(spec.ExitCodes, bdcompat.ExitIncomplete) {
+				t.Errorf("catalog row %q omits ExitIncomplete but the command exits %d",
+					name, bdcompat.ExitIncomplete)
+			}
+		})
+	}
+
+	// The contrast: a mutation that resolves no base revision has nothing to
+	// prove incomplete, and its row must not claim otherwise.
+	for _, name := range []string{"create", "mol pour", "remember"} {
+		spec, ok := catalog.Lookup(strings.Fields(name)...)
+		if !ok {
+			t.Fatalf("no catalog row for %q", name)
+		}
+		if slicesContainInt(spec.ExitCodes, bdcompat.ExitIncomplete) {
+			t.Errorf("catalog row %q lists ExitIncomplete but resolves no base revision", name)
+		}
 	}
 }
 

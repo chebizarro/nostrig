@@ -1703,8 +1703,10 @@ func issueEvidenceIDs(issue *beadspb.Issue) []string {
 	return ids
 }
 
+// The prefix is the hyphenated CLI operation name ("task-close") emitted by the
+// method registry; this gate previously tested for "task." and never fired.
 func validateMutationACK(operation string, raw json.RawMessage) error {
-	if !strings.HasPrefix(operation, "task.") {
+	if !strings.HasPrefix(operation, "task-") {
 		return nil
 	}
 	var result struct {

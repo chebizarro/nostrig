@@ -7,6 +7,13 @@ package bdcompat
 // ServiceOperation values are stable taskfabric CLI operations and are asserted
 // against the landed method registry by a contract test. Read-only rows carry a
 // SharedService name only, because reads never traverse the mutation path.
+//
+// Every mutation that names an existing task must resolve that task's current
+// revision before it can sign anything, and it refuses with ExitIncomplete
+// rather than basing a mutation on unproven evidence. Those rows therefore all
+// list ExitIncomplete. The rows that do not (create, mol pour, remember) resolve
+// no base revision: there is nothing to prove incomplete. This is asserted
+// mechanically by TestEveryRevisionResolvingMutationListsExitIncomplete.
 func commandSpecs() []CommandSpec {
 	specs := make([]CommandSpec, 0, 64)
 	specs = append(specs, taskCoreSpecs()...)
@@ -66,7 +73,7 @@ func taskCoreSpecs() []CommandSpec {
 			Path: []string{"update"}, Summary: "Update task fields through a signed coordinated mutation",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Update", ServiceOperation: "task-update",
 			NativeAlternative: "manifest task update", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "A stale revision is never retried automatically; the conflict is reported to the caller.",
 			Item:       ItemMutations,
 		},
@@ -74,7 +81,7 @@ func taskCoreSpecs() []CommandSpec {
 			Path: []string{"claim"}, Summary: "Claim a task through coordinated leasing",
 			Disposition: DispositionAlias, SharedService: "cliapp.TaskMutations.Claim", ServiceOperation: "task-claim",
 			NativeAlternative: "manifest task claim", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Requires online coordination; it is never a local state edit.",
 			Item:       ItemMutations,
 		},
@@ -82,7 +89,7 @@ func taskCoreSpecs() []CommandSpec {
 			Path: []string{"close"}, Summary: "Close a task",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Close", ServiceOperation: "task-close",
 			NativeAlternative: "manifest task close", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "Close policy remains authoritative on the coordinator.",
 			Item:       ItemMutations,
 		},
@@ -90,7 +97,7 @@ func taskCoreSpecs() []CommandSpec {
 			Path: []string{"reopen"}, Summary: "Reopen a closed task",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-reopen",
 			NativeAlternative: "manifest task reopen", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes: []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes: []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Item:      ItemMutations,
 		},
 	}
@@ -102,7 +109,7 @@ func lifecycleSpecs() []CommandSpec {
 			Path: []string{"delete"}, Summary: "Recoverably delete a task",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-delete",
 			NativeAlternative: "manifest task delete", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "Deletion is a recoverable state change; erasure from public relays is not claimed.",
 			Item:       ItemMutations,
 		},
@@ -110,14 +117,14 @@ func lifecycleSpecs() []CommandSpec {
 			Path: []string{"restore"}, Summary: "Restore a deleted task",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-restore",
 			NativeAlternative: "manifest task restore", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes: []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes: []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Item:      ItemMutations,
 		},
 		{
 			Path: []string{"purge"}, Summary: "Purge a deleted task with a recorded reason",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-purge",
 			NativeAlternative: "manifest task purge", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "Requires an explicit reason and a privileged role.",
 			Item:       ItemMutations,
 		},
@@ -125,7 +132,7 @@ func lifecycleSpecs() []CommandSpec {
 			Path: []string{"defer"}, Summary: "Defer a task until an RFC3339 deadline",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-defer",
 			NativeAlternative: "manifest task defer", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitUsage, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitUsage, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "--until is required and must be RFC3339; bd's loose date parsing is not emulated.",
 			Item:       ItemMutations,
 		},
@@ -133,14 +140,14 @@ func lifecycleSpecs() []CommandSpec {
 			Path: []string{"undefer"}, Summary: "Undefer a deferred task",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-undefer",
 			NativeAlternative: "manifest task undefer", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes: []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes: []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Item:      ItemMutations,
 		},
 		{
 			Path: []string{"supersede"}, Summary: "Supersede one task with another",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Supersede", ServiceOperation: "task-supersede",
 			NativeAlternative: "manifest task supersede", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "Both canonical IDs are reported; the link is revision-bound.",
 			Item:       ItemMutations,
 		},
@@ -148,7 +155,7 @@ func lifecycleSpecs() []CommandSpec {
 			Path: []string{"pin"}, Summary: "Pin or unpin a task",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-pin|task-unpin",
 			NativeAlternative: "manifest task pin", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "Pinned is orthogonal to status and never replaces it.",
 			Item:       ItemMutations,
 		},
@@ -156,7 +163,7 @@ func lifecycleSpecs() []CommandSpec {
 			Path: []string{"hook"}, Summary: "Hook or unhook a task",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-hook|task-unhook",
 			NativeAlternative: "manifest task hook", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "Hooked is orthogonal to status and never replaces it.",
 			Item:       ItemMutations,
 		},
@@ -214,7 +221,7 @@ func annotationSpecs() []CommandSpec {
 			Path: []string{"comment", "add"}, Summary: "Add a comment to a task",
 			Disposition: DispositionImplement, SharedService: "cliapp.CommentMutations.Add", ServiceOperation: "task-comment-add",
 			NativeAlternative: "manifest task comment add", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes: []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes: []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Item:      ItemMutations,
 		},
 		{
@@ -228,7 +235,7 @@ func annotationSpecs() []CommandSpec {
 			Path: []string{"note"}, Summary: "Append an immutable note to a task",
 			Disposition: DispositionAlias, SharedService: "cliapp.CommentMutations.AddNote", ServiceOperation: "task-note-add",
 			NativeAlternative: "manifest task note", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected},
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitRejected, ExitIncomplete},
 			Divergence: "Notes are append-only; bd edit and delete flags are rejected as usage errors.",
 			Item:       ItemMutations,
 		},

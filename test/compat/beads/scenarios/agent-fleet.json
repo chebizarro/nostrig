@@ -10,7 +10,7 @@
     "a fleet of agents can see what is ready and why every other task is not",
     "two agents racing for the same task compute the same base revision, so exactly one can win coordination",
     "review and checkpoint traffic is visible through comments, notes, and history",
-    "find-duplicates currently fails with exit 1 and no usable threshold flag; the corpus pins that gap (nostrig-mbx)"
+    "bd find-duplicates runs to completion against the seeded index, applying and reporting its documented default threshold; the corpus tasks are lexically distinct, so the scored candidate set is legitimately empty rather than an error"
   ],
   "steps": [
     {
@@ -363,19 +363,19 @@
         "--json",
         "find-duplicates"
       ],
-      "expected_exit": 1,
+      "expected_exit": 0,
       "stdout": {
-        "empty": true
+        "golden": "golden/agent-fleet/find-duplicates.stdout"
       },
       "stderr": {
-        "golden": "golden/agent-fleet/find-duplicates.stderr"
+        "empty": true
       },
       "coverage": [
         {
           "command": "find-duplicates",
           "asserts": [
             "exit",
-            "stderr",
+            "stdout",
             "json-envelope"
           ]
         }

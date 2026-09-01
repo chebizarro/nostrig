@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/bdcompat"
 	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/indexer"
+	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/testsupport/bdfixture"
 )
 
 // writeDependencyPolicy writes the strict policy the graph commands require.
@@ -184,5 +188,74 @@ func TestGraphCommandsRequireADependencyPolicy(t *testing.T) {
 	}
 	if !strings.Contains(result.stderr, "dependency-policy") {
 		t.Errorf("expected actionable guidance, got %q", result.stderr)
+	}
+}
+
+// find-duplicates was unusable: the threshold defaulted to zero, the service
+// rejected zero, and the refusal was classified as an internal error, so every
+// invocation exited 1. An unset threshold now means the documented default, and
+// a threshold that is genuinely out of range is a usage error.
+func TestFindDuplicatesDefaultsItsThresholdAndReportsPairs(t *testing.T) {
+	spec := bdfixture.SharedSeedSpec(true)
+	// Two tasks with the same title are an unambiguous duplicate pair, so the
+	// happy path is exercised rather than merely "did not fail".
+	spec.Tasks = append(spec.Tasks,
+		bdfixture.TaskSeed{
+			ID: "task-dup-one", Title: "Rotate the signing key", Status: "open",
+			Category: protocol.StatusUnstarted, Base: 700,
+		},
+		bdfixture.TaskSeed{
+			ID: "task-dup-two", Title: "Rotate the signing key", Status: "open",
+			Category: protocol.StatusUnstarted, Base: 800,
+		},
+	)
+	fixture, err := bdfixture.Seed(context.Background(), filepath.Join(t.TempDir(), "index.db"), spec)
+	if err != nil {
+		t.Fatalf("seed index: %v", err)
+	}
+	index := seededIndex{path: fixture.IndexPath, env: fixture.Env}
+
+	// No threshold supplied: the documented default applies and the pair lands.
+	result := index.runGraph(t, "--json", "find-duplicates")
+	if result.exit != bdcompat.ExitSuccess {
+		t.Fatalf("exit = %d, want 0 (stderr %q)", result.exit, result.stderr)
+	}
+	data := decodeResult(t, result.stdout)
+	if got := data["threshold_ppm"]; got != float64(indexer.DefaultDuplicateThresholdPPM) {
+		t.Errorf("threshold_ppm = %v, want the documented default %d", got, indexer.DefaultDuplicateThresholdPPM)
+	}
+	pairs, _ := data["pairs"].([]any)
+	if len(pairs) != 1 {
+		t.Fatalf("pairs = %d, want the one duplicate pair: %s", len(pairs), result.stdout)
+	}
+	pair, _ := pairs[0].(map[string]any)
+	if pair["classification"] != "exact_title" {
+		t.Errorf("classification = %v, want exact_title", pair["classification"])
+	}
+
+	// An explicit threshold above every score returns no pairs, but still succeeds.
+	result = index.runGraph(t, "--json", "find-duplicates", "--threshold-ppm", "1000000")
+	if result.exit != bdcompat.ExitSuccess {
+		t.Fatalf("explicit threshold exit = %d, want 0 (stderr %q)", result.exit, result.stderr)
+	}
+}
+
+// A threshold outside the representable score range is a bad argument. It was
+// reported as an internal error (exit 1), which the catalog row for
+// find-duplicates does not list and which tells an operator nothing actionable.
+func TestFindDuplicatesRejectsOutOfRangeThresholdAsUsage(t *testing.T) {
+	index := seedIndex(t, true)
+	for _, threshold := range []string{"-1", "1000001"} {
+		result := index.runGraph(t, "--json", "find-duplicates", "--threshold-ppm", threshold)
+		if result.exit != bdcompat.ExitUsage {
+			t.Errorf("threshold %s exit = %d, want %d (stderr %q)",
+				threshold, result.exit, bdcompat.ExitUsage, result.stderr)
+		}
+		if result.stdout != "" {
+			t.Errorf("threshold %s wrote stdout on refusal: %q", threshold, result.stdout)
+		}
+		if !strings.Contains(result.stderr, "invalid_threshold") {
+			t.Errorf("threshold %s stderr = %q, want the invalid_threshold code", threshold, result.stderr)
+		}
 	}
 }

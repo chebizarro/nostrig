@@ -9,7 +9,7 @@
   "criteria": [
     "bd prime works entirely offline and pins the guidance every agent surface shares",
     "memory reads are coordinator-served, so without a recipient they refuse deterministically instead of answering from a local projection",
-    "bd remember cannot produce a dry-run request offline because it acquires a signer first; the corpus pins that gap (nostrig-b6v)"
+    "bd remember renders its dry-run request offline with no signer, deriving the memory key and ID from the declared owner"
   ],
   "steps": [
     {
@@ -85,7 +85,7 @@
       ]
     },
     {
-      "id": "remember-refused",
+      "id": "remember-dry-run",
       "argv": [
         "--json",
         "--dry-run",
@@ -94,23 +94,27 @@
         "remember",
         "a corpus memory",
         "--policy",
-        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Abd-tests:current",
         "--policy-event-id",
-        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "--owner",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "--sensitivity",
+        "public"
       ],
-      "expected_exit": 1,
+      "expected_exit": 0,
       "stdout": {
-        "empty": true
+        "golden": "golden/memory/remember-dry-run.stdout"
       },
       "stderr": {
-        "golden": "golden/memory/remember-refused.stderr"
+        "empty": true
       },
       "coverage": [
         {
           "command": "remember",
           "asserts": [
             "exit",
-            "stderr",
+            "stdout",
             "json-envelope"
           ]
         }

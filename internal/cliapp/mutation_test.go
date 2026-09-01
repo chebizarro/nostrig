@@ -97,15 +97,65 @@ func TestValidateMutationACK(t *testing.T) {
 		t.Errorf("non-task ACK must not be checked, got %v", err)
 	}
 	payload := json.RawMessage(`{"event_id":"` + valid + `","revision":"` + valid + `"}`)
-	if err := ValidateMutationACK("task.close", payload); err != nil {
+	if err := ValidateMutationACK("task-close", payload); err != nil {
 		t.Errorf("a consistent task ACK must pass, got %v", err)
 	}
 	mismatched := json.RawMessage(`{"event_id":"` + valid + `","revision":"` + strings.Repeat("b", 64) + `"}`)
-	if err := ValidateMutationACK("task.close", mismatched); err == nil {
+	if err := ValidateMutationACK("task-close", mismatched); err == nil {
 		t.Error("event_id and revision must agree")
 	}
-	if err := ValidateMutationACK("task.close", nil); err == nil {
+	if err := ValidateMutationACK("task-close", nil); err == nil {
 		t.Error("a missing task ACK payload must be rejected")
+	}
+}
+
+// TestValidateMutationACKGatesRealOperationNames pins that the revision gate
+// actually fires. It previously tested for a "task." prefix while the method
+// registry emits hyphenated names ("task-close"), so no production operation
+// ever reached the check and a task ACK with a missing or inconsistent revision
+// was accepted silently.
+//
+// The dotted spelling is asserted to be inert precisely because it is not a real
+// operation name: if it ever became one, this test fails rather than letting the
+// gate quietly go dead again.
+func TestValidateMutationACKGatesRealOperationNames(t *testing.T) {
+	valid := strings.Repeat("a", 64)
+	consistent := json.RawMessage(`{"event_id":"` + valid + `","revision":"` + valid + `"}`)
+	missingRevision := json.RawMessage(`{"event_id":"` + valid + `"}`)
+
+	// Every task-scoped mutation the registry can emit is gated. Task and
+	// comment mutations both carry event_id/revision, so all of them are
+	// legitimately checkable.
+	for _, operation := range []string{
+		"task-create", "task-update", "task-close", "task-claim", "task-release",
+		"task-assign", "task-defer", "task-reopen", "task-delete", "task-purge",
+		"task-supersede", "task-duplicate-merge",
+		"task-comment-add", "task-comment-edit", "task-comment-delete", "task-note-add",
+	} {
+		if err := ValidateMutationACK(operation, consistent); err != nil {
+			t.Errorf("%s: consistent ACK must pass, got %v", operation, err)
+		}
+		if err := ValidateMutationACK(operation, missingRevision); err == nil {
+			t.Errorf("%s: ACK without a revision must be rejected", operation)
+		}
+		if err := ValidateMutationACK(operation, nil); err == nil {
+			t.Errorf("%s: missing ACK payload must be rejected", operation)
+		}
+	}
+
+	// Non-task mutations keep their own payload shapes.
+	for _, operation := range []string{
+		"memory-remember", "memory-forget", "beads-import-apply",
+		"queue-enqueue", "epic-close-eligible", "molecule-pour",
+	} {
+		if err := ValidateMutationACK(operation, nil); err != nil {
+			t.Errorf("%s: non-task ACK must not be checked, got %v", operation, err)
+		}
+	}
+
+	// The dead spelling this gate used to test for is not a real operation.
+	if err := ValidateMutationACK("task.close", nil); err != nil {
+		t.Errorf("dotted spelling is not an operation name, got %v", err)
 	}
 }
 

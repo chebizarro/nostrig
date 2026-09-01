@@ -203,6 +203,14 @@ func BuildMemoryOperationEvent(ctx context.Context, signer nip34.Signer, reposit
 	if err != nil {
 		return nil, Usage("memory_operation_invalid", err)
 	}
+	// A nil signer builds the operation without signing it. That is what a dry
+	// run needs: the request shape is fully determined by the payload and the
+	// declared owner, so it can be rendered offline. The unsigned event is never
+	// published -- ExecuteSignedMutation returns before the transport when
+	// DryRun is set.
+	if signer == nil {
+		return event, nil
+	}
 	if err := signer.SignEvent(ctx, event); err != nil {
 		return nil, err
 	}

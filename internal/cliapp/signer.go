@@ -65,10 +65,17 @@ func ResolveSigner(ctx context.Context, options SignerOptions, required bool) (n
 		return signer, true, ctx.Err()
 	}
 	if required {
+		// An absent signer is a configuration problem the operator can fix, not
+		// an internal failure. Classifying it keeps the exit code in the usage
+		// family (as bd forget already did for a missing relay) instead of
+		// reporting exit 1 with an "internal" code that names nothing
+		// actionable.
 		if production {
-			return nil, false, fmt.Errorf("production signing requires --signer-bunker-url or MANIFEST_SIGNER_BUNKER_URL")
+			return nil, false, Usage("signer_required",
+				fmt.Errorf("production signing requires --signer-bunker-url or MANIFEST_SIGNER_BUNKER_URL"))
 		}
-		return nil, false, fmt.Errorf("signing requires --signer-bunker-url/MANIFEST_SIGNER_BUNKER_URL or local-dev --private-key/NOSTR_PRIVATE_KEY")
+		return nil, false, Usage("signer_required",
+			fmt.Errorf("signing requires --signer-bunker-url/MANIFEST_SIGNER_BUNKER_URL or local-dev --private-key/NOSTR_PRIVATE_KEY"))
 	}
 	return nil, false, nil
 }

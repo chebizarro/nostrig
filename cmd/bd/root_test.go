@@ -32,10 +32,18 @@ type invocation struct {
 
 func run(t *testing.T, args ...string) invocation {
 	t.Helper()
+	return runWithStdin(t, "", args...)
+}
+
+// runWithStdin is run with piped standard input, for the commands that read a
+// stream (import, and the interchange round trip).
+func runWithStdin(t *testing.T, stdin string, args ...string) invocation {
+	t.Helper()
 	root, options := newRootCmd()
 	var stdout, stderr bytes.Buffer
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
+	root.SetIn(strings.NewReader(stdin))
 	root.SetArgs(args)
 
 	err := root.ExecuteContext(context.Background())

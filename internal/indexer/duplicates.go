@@ -14,6 +14,16 @@ import (
 	"github.com/chebizarro/nostrig/internal/search"
 )
 
+// DefaultDuplicateThresholdPPM is the similarity a pair must reach to be
+// reported when the caller supplies no threshold.
+//
+// Scores are parts per million of the frozen lexical similarity, so this is
+// 0.5. It is deliberately mid-range: low enough that near-duplicates surface,
+// high enough that two tasks merely sharing common vocabulary do not. A caller
+// that wants a different trade-off sets one explicitly; an unset threshold is a
+// request for the documented default, not an error.
+const DefaultDuplicateThresholdPPM = int32(500_000)
+
 const (
 	defaultFindDuplicatesLimit = 100
 	maxFindDuplicatesLimit     = 500
@@ -343,6 +353,9 @@ func normalizeFindDuplicatesQuery(input FindDuplicatesQuery) (FindDuplicatesQuer
 	query.Cursor = strings.TrimSpace(query.Cursor)
 	if query.Repository == "" {
 		return query, "", fmt.Errorf("repository is required")
+	}
+	if query.ThresholdPPM == 0 {
+		query.ThresholdPPM = DefaultDuplicateThresholdPPM
 	}
 	if query.ThresholdPPM < 1 || query.ThresholdPPM > search.DuplicateScoreMaxPPM {
 		return query, "", fmt.Errorf("duplicate threshold must be between 1 and %d ppm", search.DuplicateScoreMaxPPM)

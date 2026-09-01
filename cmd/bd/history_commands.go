@@ -11,6 +11,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/history"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/search"
 	"github.com/spf13/cobra"
 )
 
@@ -175,6 +176,14 @@ func newFindDuplicatesCmd(options *globalOptions) *cobra.Command {
 		Args:  noArgs(),
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		// An out-of-range threshold is a bad argument, not an internal failure.
+		// Validating here keeps the classification honest: unset means "use the
+		// documented default", and anything else must name a real score.
+		if threshold < 0 || threshold > search.DuplicateScoreMaxPPM {
+			return bdcompat.WithCommand("find-duplicates", cliapp.Usage("invalid_threshold",
+				fmt.Errorf("--threshold-ppm must be between 1 and %d, or omitted for the default of %d",
+					search.DuplicateScoreMaxPPM, indexer.DefaultDuplicateThresholdPPM)))
+		}
 		return withStore(cmd, options, func(ctx context.Context, store indexstore.Store, config bdcompat.ResolvedConfig) error {
 			result, err := options.runtime().FindDuplicates(ctx, store, indexer.FindDuplicatesQuery{
 				Repository: config.RepositoryAddr, ThresholdPPM: threshold,
@@ -203,7 +212,9 @@ func newFindDuplicatesCmd(options *globalOptions) *cobra.Command {
 			})
 		})
 	}
-	cmd.Flags().Int32Var(&threshold, "threshold-ppm", 0, "Minimum similarity score in parts per million")
+	cmd.Flags().Int32Var(&threshold, "threshold-ppm", 0,
+		fmt.Sprintf("Minimum similarity score in parts per million (1-%d; default %d)",
+			search.DuplicateScoreMaxPPM, indexer.DefaultDuplicateThresholdPPM))
 	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum candidate pairs to return")
 	cmd.Flags().BoolVar(&includeLinked, "include-linked", false, "Include pairs already linked as duplicates")
 	return cmd

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/testsupport/bdfixture"
 )
 
@@ -121,12 +120,9 @@ func (b *WorkspaceBuilder) seedIndex(ctx context.Context, workspace *fileWorkspa
 // the shared spec so the cmd/bd unit fixtures stay exactly as they are.
 func CorpusSeedSpec(complete bool) bdfixture.SeedSpec {
 	spec := bdfixture.SharedSeedSpec(complete)
-	// Display-alias certification needs coordination authority. Without it that
-	// operation is refused and everything chained after it is parked on a
-	// missing parent, so the workflow corpus would silently read an empty graph.
-	spec.Capabilities = []materializer.AuthorityCapability{
-		materializer.CapabilityMutation, materializer.CapabilityCoordination,
-	}
+	// Coordination authority (for display-alias certification) now comes from
+	// the shared spec, so the corpus and the cmd/bd unit fixtures certify the
+	// same index instead of diverging on that one operation.
 	spec.Dependencies = []bdfixture.DependencySeed{
 		{EdgeID: "edge-alpha-beta", Source: "task-alpha", Target: "task-beta", Type: "blocks", CreatedAt: 500},
 		{EdgeID: "edge-delta-alpha", Source: "task-delta", Target: "task-alpha", Type: "blocks", CreatedAt: 510},

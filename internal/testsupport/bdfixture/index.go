@@ -131,10 +131,14 @@ type SeedSpec struct {
 	ProtocolVersion     string
 
 	// Capabilities are the authority capabilities granted to every seeded
-	// operation. It defaults to mutation only, which is what the compatibility
-	// unit fixtures have always used: an operation that needs more, such as
-	// display-alias certification, is then refused and reported in
-	// Fixture.Rejected rather than silently materialized.
+	// operation. SharedSeedSpec grants mutation and coordination, because
+	// display-alias certification requires coordination authority and a fixture
+	// that cannot certify exercises the alias-fallback path instead of the
+	// certification it claims to seed.
+	//
+	// A caller that wants to observe an unprivileged projection sets this to
+	// mutation only; the refused operation is then reported in Fixture.Rejected
+	// rather than silently materialized.
 	Capabilities []materializer.AuthorityCapability
 
 	// Complete records proven coverage for the seeded range. Without it a read
@@ -228,6 +232,14 @@ func (f Fixture) Task(id string) (TaskEvidence, bool) {
 func SharedSeedSpec(complete bool) SeedSpec {
 	return SeedSpec{
 		Complete: complete,
+		// task-alpha certifies bd-a3f8 as its permanent display alias, which is
+		// a coordinated operation. Without coordination authority that one
+		// operation is refused and the fixture silently exercises alias
+		// fallback, so the grant is part of the shared spec rather than
+		// something each caller remembers to add.
+		Capabilities: []materializer.AuthorityCapability{
+			materializer.CapabilityMutation, materializer.CapabilityCoordination,
+		},
 		Tasks: []TaskSeed{
 			{
 				ID: "task-alpha", Title: "Alpha task", Status: "open",

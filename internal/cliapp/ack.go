@@ -8,6 +8,10 @@ import (
 	gonostr "fiatjaf.com/nostr"
 )
 
+// taskOperationPrefix is the CLI operation prefix for task-scoped mutations,
+// as emitted by the method registry (task-create, task-close, ...).
+const taskOperationPrefix = "task-"
+
 // validateMutationACKPayload checks that a task acknowledgement carries a
 // consistent revision.
 //
@@ -15,8 +19,13 @@ import (
 // revision is what a subsequent mutation bases itself on, so accepting an ACK
 // without one would let a caller build the next mutation on nothing.
 // Non-task operations have their own payload shapes and are not checked here.
+//
+// The prefix is the hyphenated CLI operation name ("task-close"), which is what
+// the method registry actually emits; this gate previously tested for "task."
+// and so never fired. Every task-* operation that reaches the mutation publish
+// path is a task or comment mutation, and both carry event_id/revision.
 func validateMutationACKPayload(operation string, raw json.RawMessage) error {
-	if !strings.HasPrefix(operation, "task.") {
+	if !strings.HasPrefix(operation, taskOperationPrefix) {
 		return nil
 	}
 	var result struct {

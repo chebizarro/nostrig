@@ -66,13 +66,27 @@ func newRememberCmd(options *globalOptions) *cobra.Command {
 		}
 		policy, policyEventID := identity.resolved()
 
-		signer, _, err := cliapp.ResolveSigner(cmd.Context(), cliapp.SignerOptions{}, true)
+		// A dry run renders the request offline, exactly as every task mutation
+		// does. The signer is therefore optional here: when one is configured
+		// the rendered event is the signed event that would be published, and
+		// when none is, the operation is built unsigned against an explicitly
+		// declared --owner.
+		//
+		// The owner cannot be defaulted away, because it feeds the derived
+		// memory key and memory ID: rendering a request under a guessed author
+		// would print identifiers that differ from what publishing produces.
+		signer, _, err := cliapp.ResolveSigner(cmd.Context(), cliapp.SignerOptions{}, !options.dryRun)
 		if err != nil {
 			return bdcompat.WithCommand("remember", err)
 		}
-		pubkey, err := cliapp.PublicKeyFromSigner(cmd.Context(), signer)
-		if err != nil {
-			return bdcompat.WithCommand("remember", err)
+		var pubkey string
+		if signer != nil {
+			if pubkey, err = cliapp.PublicKeyFromSigner(cmd.Context(), signer); err != nil {
+				return bdcompat.WithCommand("remember", err)
+			}
+		} else if strings.TrimSpace(identity.owner) == "" {
+			return bdcompat.UsageError("remember", "owner_required",
+				fmt.Errorf("--owner is required for --dry-run without a configured signer, because the owner determines the memory key and ID"))
 		}
 		payload, err := cliapp.BuildMemoryAppendPayload(cliapp.MemoryAppendRequest{
 			Repository: config.RepositoryAddr, Key: key, Title: title, Body: positional[0],
