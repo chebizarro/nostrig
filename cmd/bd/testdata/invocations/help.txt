@@ -71,6 +71,7 @@ Flags:
       --index-db string            Path to the local task index (overrides MANIFEST_INDEX_DB)
       --json                       Emit one manifest.bd.command.v1 object on stdout
       --no-wait                    Publish without waiting for the acknowledgement; the outcome is reported as ambiguous
+      --queue                      Sign and durably queue an eligible mutation locally; inspect and flush it with manifest queue
       --recipient string           Coordinator public key for signed mutations
       --relay stringArray          Relay URL; repeat to supply a set
       --repo string                Alias for --repo-addr

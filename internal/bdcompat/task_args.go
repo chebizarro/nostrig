@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
 
 // CreateArgs is the bd create surface.
@@ -98,6 +99,81 @@ func (a CreateArgs) Fields() (map[string]any, error) {
 		fields["acceptance_criteria"] = acceptance
 	}
 	return fields, nil
+}
+
+// CreateRequest is everything a bd create needs beyond its own flags.
+type CreateRequest struct {
+	// Repository is the resolved workspace repository address. task/create is
+	// the one task method that cannot infer it, because there is no task yet
+	// to resolve it from.
+	Repository string
+	// Fields is the rendered bd create surface.
+	Fields map[string]any
+	// At is the invocation clock, which seeds the minted canonical ID.
+	At time.Time
+}
+
+// CreateParams renders a bd create into coordinator parameters.
+//
+// Two values are supplied here rather than by the caller's flags, because bd
+// has no flag for either and a coordinator refuses a create without them:
+//
+//   - repo_addr, resolved from the workspace;
+//   - task_id, the canonical identity Manifest tasks are addressed by.
+//
+// A bd `--id` remains a requested display alias. Canonical identity is never
+// caller-chosen: it is derived here exactly as Manifest derives canonical IDs
+// elsewhere, so a task created through bd is addressable by every other
+// Manifest surface.
+func CreateParams(request CreateRequest) (map[string]any, error) {
+	repository := strings.TrimSpace(request.Repository)
+	if repository == "" {
+		return nil, cliapp.Usage("repository_required",
+			fmt.Errorf("creating a task requires --repo-addr or MANIFEST_REPO_ADDR"))
+	}
+	title, _ := request.Fields["title"].(string)
+	alias, _ := request.Fields["preferred_alias"].(string)
+	taskID, err := MintTaskID(repository, title, alias, request.At)
+	if err != nil {
+		return nil, err
+	}
+	params := map[string]any{"repo_addr": repository, "task_id": taskID}
+	for key, value := range request.Fields {
+		if key == "repo_addr" || key == "task_id" {
+			// Neither is part of the bd create surface, so a field map that
+			// carried one could only have come from a bug.
+			return nil, cliapp.Usage("create_field_reserved",
+				fmt.Errorf("%s is derived, not a bd create field", key))
+		}
+		params[key] = value
+	}
+	return params, nil
+}
+
+// MintTaskID derives the canonical task ID for one create.
+//
+// The derivation matches how Manifest already mints canonical IDs from a
+// repository address and a seed: a short base36 digest under the repository's
+// own prefix. The seed binds the repository, the title, any requested alias,
+// and the invocation instant, so two creates never collide while one create is
+// a pure function of its inputs and therefore reproducible in a fixture.
+func MintTaskID(repository, title, alias string, at time.Time) (string, error) {
+	coordinate, err := nip34.ParseRepositoryAddress(strings.TrimSpace(repository))
+	if err != nil {
+		return "", cliapp.Usage("repository_invalid", fmt.Errorf("invalid repository address: %w", err))
+	}
+	prefix := nip34.DefaultBeadsPrefix(coordinate.RepoID, coordinate.Owner)
+	seed := strings.Join([]string{
+		strings.TrimSpace(repository),
+		strings.TrimSpace(title),
+		strings.TrimSpace(alias),
+		strconv.FormatInt(at.UTC().UnixNano(), 10),
+	}, "|")
+	taskID, err := nip34.BeadsIssueID(prefix, strings.TrimSpace(repository), seed)
+	if err != nil {
+		return "", cliapp.Usage("task_id_underivable", err)
+	}
+	return taskID, nil
 }
 
 // UpdateArgs is the bd update surface. Set booleans keep explicitly supplied

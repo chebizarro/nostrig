@@ -377,9 +377,12 @@ func (r *Runtime) QueueMutation(ctx context.Context, request QueueMutationReques
 	}
 
 	// Only after the atomic commit does the caller learn the queue id.
+	//
+	// No published event ID is reported: the gift wrap exists, but nothing has
+	// published it, and reporting one would invite an operator to look for a
+	// relay record that does not exist. The entry retains it for the flush.
 	result.Entry = stored
 	result.MutationResult.RequestEventID = stored.RequestEventID
-	result.MutationResult.PublishedEventID = stored.PublishedEventID
 	result.MutationResult.CorrelationID = stored.CorrelationID
 	result.MutationResult.Queued = true
 	result.MutationResult.QueueID = stored.QueueID
@@ -775,7 +778,7 @@ func (r *Runtime) RebaseQueuedMutation(ctx context.Context, request RebaseQueued
 	result.Entry = stored
 	result.MutationResult = MutationResult{
 		Operation: stored.CLIOperation, RequestEventID: stored.RequestEventID,
-		PublishedEventID: stored.PublishedEventID, CorrelationID: stored.CorrelationID,
+		CorrelationID:        stored.CorrelationID,
 		SubmittedEvidenceIDs: []string{}, EvidenceIDs: []string{},
 		Queued: true, QueueID: stored.QueueID, QueueState: string(stored.State),
 	}
@@ -823,6 +826,16 @@ func (r *Runtime) openQueue(workspaceRoot string) (QueueStore, error) {
 		return nil, classifyQueueError("queue_unavailable", err)
 	}
 	return store, nil
+}
+
+// ResolveSigner resolves the signing identity through the runtime's seam.
+//
+// Commands that build and sign their own payload -- a memory operation event,
+// for example -- must resolve identity here rather than calling the package
+// function directly, so one invocation can never end up signing its payload
+// with one identity and its request with another.
+func (r *Runtime) ResolveSigner(ctx context.Context, options SignerOptions, required bool) (nip34.Signer, bool, error) {
+	return r.resolveSigner(ctx, options, required)
 }
 
 func (r *Runtime) resolveSigner(ctx context.Context, options SignerOptions, required bool) (nip34.Signer, bool, error) {

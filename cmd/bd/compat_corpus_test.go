@@ -72,6 +72,13 @@ func TestBDCompatibilityCorpus(t *testing.T) {
 			continue
 		}
 		t.Run(scenario.Name, func(t *testing.T) {
+			// A scenario that needs an injected backend gets one for exactly
+			// its own run; every other scenario keeps running against the
+			// production seams.
+			if offlineScenarioActive(scenario.Name) {
+				restoreBackend := injectOfflineBackend(t)
+				defer restoreBackend()
+			}
 			result := corpus.Runner{}.Run(context.Background(), scenario, corpusExecutor{}, corpus.RunOptions{
 				CorpusRoot: root,
 				Factory:    corpus.NewWorkspaceBuilder(repoRoot()),
@@ -105,6 +112,15 @@ func TestBDCompatibilityCorpus(t *testing.T) {
 type corpusExecutor struct{}
 
 func (corpusExecutor) Execute(ctx context.Context, invocation corpus.Invocation) (corpus.Capture, error) {
+	// A reserved test-only action moves the injected backend before the
+	// command runs, and is stripped so no bd process ever observes it.
+	invocation, action := takeBackendAction(invocation)
+	if action != "" {
+		if err := applyBackendAction(ctx, action, invocation.Dir); err != nil {
+			return corpus.Capture{}, err
+		}
+	}
+
 	restoreEnv, err := applyEnvironment(invocation.Env, invocation.Unset)
 	if err != nil {
 		return corpus.Capture{}, err
@@ -142,6 +158,23 @@ func (corpusExecutor) Execute(ctx context.Context, invocation corpus.Invocation)
 		Stderr:   stderr.Bytes(),
 		ExitCode: bdcompat.ExitCode(runErr),
 	}, nil
+}
+
+// injectOfflineBackend installs the disconnectable coordinator, the
+// deterministic signer, and the evidence probe the offline scenario needs, and
+// returns the undo so the injection cannot leak into another scenario.
+func injectOfflineBackend(t *testing.T) func() {
+	t.Helper()
+	backend, err := newOfflineQueueBackend()
+	if err != nil {
+		t.Fatalf("build offline backend: %v", err)
+	}
+	previousBackend, previousDependencies := activeOfflineBackend, runtimeDependencies
+	activeOfflineBackend = backend
+	runtimeDependencies = backend.dependencies
+	return func() {
+		activeOfflineBackend, runtimeDependencies = previousBackend, previousDependencies
+	}
 }
 
 // isolateEnvironment removes every ambient variable that could change what bd

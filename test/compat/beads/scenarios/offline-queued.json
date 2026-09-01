@@ -1,0 +1,315 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "offline-queued",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "complete-index"
+  },
+  "criteria": [
+    "an eligible bd mutation issued while the coordinator is unreachable is signed and durably queued in the workspace, and nothing is published, indexed, or projected by the enqueue",
+    "operations whose outcome only an authority can decide -- claiming and destructive lifecycle -- refuse offline queueing deterministically and leave the queue untouched",
+    "a controlled reconnect republishes each stored request exactly once by identity, and an entry converges only when the acknowledged revision is locally proven",
+    "after convergence the workspace reads the offline work back through ordinary qualified reads (nostrig-dj3, Phase 1 criterion 9)"
+  ],
+  "steps": [
+    {
+      "id": "setup-workspace",
+      "argv": [
+        "--json",
+        "setup",
+        "--repo-addr",
+        "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bd-tests",
+        "--relay",
+        "wss://relay.example"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/offline-queued/setup-workspace.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "workspace-path",
+          "replacement": "<workspace>"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "setup",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "absent": [
+          ".beads/issues.jsonl"
+        ]
+      }
+    },
+    {
+      "id": "create-queued",
+      "argv": [
+        "--json",
+        "--queue",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "create",
+        "Offline created task"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/offline-queued/create-queued.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          "index.db"
+        ],
+        "exists": [
+          ".manifest/mutation-queue.json"
+        ],
+        "absent": [
+          ".beads/issues.jsonl"
+        ]
+      }
+    },
+    {
+      "id": "comment-queued",
+      "argv": [
+        "--json",
+        "--queue",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "comment",
+        "add",
+        "bd-a3f8",
+        "queued while disconnected"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/offline-queued/comment-queued.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "comment add",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          "index.db"
+        ],
+        "absent": [
+          ".beads/issues.jsonl"
+        ]
+      }
+    },
+    {
+      "id": "remember-queued",
+      "argv": [
+        "--json",
+        "--queue",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "remember",
+        "queued memory written while disconnected",
+        "--key",
+        "offline-note",
+        "--title",
+        "Offline note",
+        "--policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Abd-tests:current",
+        "--policy-event-id",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "--sensitivity",
+        "internal"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/offline-queued/remember-queued.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "remember",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          "index.db"
+        ],
+        "absent": [
+          ".beads/issues.jsonl"
+        ]
+      }
+    },
+    {
+      "id": "claim-refused",
+      "argv": [
+        "--json",
+        "--queue",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "claim",
+        "bd-a3f8"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/offline-queued/claim-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "claim",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          "index.db",
+          ".manifest/mutation-queue.json"
+        ]
+      }
+    },
+    {
+      "id": "destructive-refused",
+      "argv": [
+        "--json",
+        "--queue",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "delete",
+        "bd-a3f8"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/offline-queued/destructive-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "delete",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          "index.db",
+          ".manifest/mutation-queue.json"
+        ]
+      }
+    },
+    {
+      "id": "materialized-show",
+      "argv": [
+        "--json",
+        "show",
+        "bd-test-ueuvf7lh"
+      ],
+      "env": {
+        "set": {
+          "BD_COMPAT_BACKEND": "connected"
+        }
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/offline-queued/materialized-show.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "show",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "absent": [
+          ".beads/issues.jsonl"
+        ]
+      }
+    },
+    {
+      "id": "materialized-comments",
+      "argv": [
+        "--json",
+        "comment",
+        "list",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/offline-queued/materialized-comments.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "comment list",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    }
+  ]
+}

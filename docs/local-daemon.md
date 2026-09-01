@@ -91,7 +91,7 @@ Signer status is only `signer_reference_configured: true|false`. Relay credentia
 
 Restart resumes durable cursors and inclusive boundaries, so same-second events may be seen again but verified ingestion remains idempotent.
 
-## Daemon versus serve and deferred offline writes
+## Daemon versus serve and the offline mutation queue
 
 The boundary is deliberate:
 
@@ -99,7 +99,14 @@ The boundary is deliberate:
 | --- | --- | --- | --- | --- |
 | `manifest daemon` | Read-side verified index maintenance | No | No | No |
 | `manifest serve` | ContextVM mutation arbitration and publication | Yes | Yes | Arbiter outbox/journal only |
+| `manifest`/`bd` invocation | Client intent only | Yes, on explicit queue and flush | No | Client queue in `.manifest/mutation-queue.json` |
 
 `manifest serve` does not acquire `index-maintainer.lock` and is unchanged by this work. If its optional hierarchy index points at the same SQLite database, existing SQLite WAL/serialized-writer and row-revision contracts govern coexistence.
 
-**Offline mutation queueing is explicitly deferred.** No current CLI mutation is converted into a locally accepted pending write, and the daemon never stores or republishes mutation intent. Offline-safe operation drafting, lifecycle states, rebase/conflict UX, and coordination rules require a separate follow-up workstream; until that lands, mutation commands require their existing online path and must fail rather than imply that a write was queued. The design placeholder remains in [the replacement plan's offline mutation rules](designs/nostrig-linear-beads-replacement-plan.md#offline-mutation-rules); no separate follow-up bead identifier is currently recorded in this repository.
+**Offline mutation queueing has landed, and the flush boundary is explicit.** An eligible mutation issued with `--queue` is signed and durably stored in the workspace's own client queue; it is published only when an operator runs `manifest queue flush`. See [the offline mutation queue](offline-mutation-queue.md) for eligibility, states, commands, and recovery.
+
+The daemon is deliberately outside that boundary:
+
+- It remains **signer-free**. It never signs, publishes, or republishes a queued request.
+- It never **flushes**. A queued mutation leaves the workspace only through an explicit operator command, because publication is a signing decision and a background process must never make one on the operator's behalf.
+- It never reads the queue. The queue is client state; the daemon maintains read-side index evidence, which is what later *proves* a flushed mutation materialized.

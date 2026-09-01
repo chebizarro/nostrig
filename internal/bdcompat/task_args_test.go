@@ -1,7 +1,9 @@
 package bdcompat
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 )
@@ -133,5 +135,66 @@ func TestPinAndHookOperationPairs(t *testing.T) {
 	}
 	if HookOperation(false) != cliapp.OpTaskHook || HookOperation(true) != cliapp.OpTaskUnhook {
 		t.Error("hook pair is wrong")
+	}
+}
+
+// A coordinator refuses task/create without a repository and a canonical ID.
+// Both are derived rather than asked of the caller, so bd creates land.
+func TestCreateParamsSupplyRepositoryAndCanonicalIdentity(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	fields, err := CreateArgs{Title: "Offline task", ID: "bd-9999"}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	params, err := CreateParams(CreateRequest{
+		Repository: "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bd-tests",
+		Fields:     fields, At: at,
+	})
+	if err != nil {
+		t.Fatalf("CreateParams: %v", err)
+	}
+	if params["repo_addr"] == "" {
+		t.Fatal("create must carry the resolved repository")
+	}
+	taskID, _ := params["task_id"].(string)
+	if !strings.HasPrefix(taskID, "bd-test-") || len(taskID) <= len("bd-test-") {
+		t.Fatalf("task_id = %q, want a derived canonical ID under the repository prefix", taskID)
+	}
+	if taskID == "bd-9999" || params["preferred_alias"] != "bd-9999" {
+		t.Fatalf("a requested alias must stay an alias: task_id=%q alias=%v", taskID, params["preferred_alias"])
+	}
+	if params["title"] != "Offline task" {
+		t.Fatalf("title = %v", params["title"])
+	}
+}
+
+// Minting is a pure function of its inputs, so a fixture can pin it, and it
+// separates creates that differ in any of them.
+func TestMintTaskIDIsDeterministicAndDistinct(t *testing.T) {
+	repository := "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bd-tests"
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	first, err := MintTaskID(repository, "Title", "", at)
+	if err != nil {
+		t.Fatalf("MintTaskID: %v", err)
+	}
+	repeated, err := MintTaskID(repository, "Title", "", at)
+	if err != nil || repeated != first {
+		t.Fatalf("minting is not reproducible: %q vs %q (%v)", first, repeated, err)
+	}
+	for name, variant := range map[string][3]any{
+		"title":   {"Other title", "", at},
+		"alias":   {"Title", "bd-1", at},
+		"instant": {"Title", "", at.Add(time.Nanosecond)},
+	} {
+		id, err := MintTaskID(repository, variant[0].(string), variant[1].(string), variant[2].(time.Time))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if id == first {
+			t.Errorf("a different %s must mint a different canonical ID", name)
+		}
+	}
+	if _, err := MintTaskID("not-a-repository", "Title", "", at); cliapp.Classify(err) != cliapp.ErrorUsage {
+		t.Fatalf("an invalid repository must be a usage error, got %v", err)
 	}
 }

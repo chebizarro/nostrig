@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"claim","error":{"code":"queue_ineligible","message":"operation \"task-claim\" cannot be queued offline: the operation requires an authoritative response at submission time","remediation":"review the command's supported arguments with --help","ambiguous":false,"request_event_id":""}}

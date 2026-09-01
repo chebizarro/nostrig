@@ -75,7 +75,7 @@ func newRememberCmd(options *globalOptions) *cobra.Command {
 		// The owner cannot be defaulted away, because it feeds the derived
 		// memory key and memory ID: rendering a request under a guessed author
 		// would print identifiers that differ from what publishing produces.
-		signer, _, err := cliapp.ResolveSigner(cmd.Context(), cliapp.SignerOptions{}, !options.dryRun)
+		signer, _, err := options.runtime().ResolveSigner(cmd.Context(), cliapp.SignerOptions{}, !options.dryRun)
 		if err != nil {
 			return bdcompat.WithCommand("remember", err)
 		}
@@ -199,17 +199,30 @@ func singleMemoryID(raw json.RawMessage, key string) (string, error) {
 func submitMemoryMutation(cmd *cobra.Command, options *globalOptions, command, operation string,
 	params map[string]any, payload protocol.MemoryAppendPayload) error {
 
-	result, runErr := options.runtime().ExecuteMutation(cmd.Context(), cliapp.MutationRequest{
+	request := cliapp.MutationRequest{
 		CLIOperation: operation, Params: params, Recipient: options.recipient,
 		Relays: options.relays, Timeout: options.timeout,
 		DryRun: options.dryRun, NoWait: options.noWait,
-	})
+	}
+	var result cliapp.MutationResult
+	var runErr error
+	if options.queue {
+		// The memory operation event is already signed, so the queued request
+		// is complete: a later flush republishes it rather than re-signing a
+		// new operation under a new identity.
+		result, runErr = queueMutation(cmd, options, command, request)
+	} else {
+		result, runErr = options.runtime().ExecuteMutation(cmd.Context(), request)
+	}
 	view := map[string]any{
 		"operation": result.Operation, "dry_run": result.DryRun,
 		"memory_id": payload.MemoryID, "key": payload.Key,
 		"scope": string(payload.Scope), "owner": payload.Owner,
 		"request_event_id": result.RequestEventID, "correlation_id": result.CorrelationID,
 		"acknowledged": result.Acknowledged, "ambiguous": result.Ambiguous,
+	}
+	if result.Queued {
+		view["queued"], view["queue_id"], view["queue_state"] = true, result.QueueID, result.QueueState
 	}
 	if result.DryRun {
 		view["request"] = result.Event
@@ -221,6 +234,12 @@ func submitMemoryMutation(cmd *cobra.Command, options *globalOptions, command, o
 		rows := [][2]string{
 			{"operation", result.Operation}, {"key", payload.Key}, {"memory_id", payload.MemoryID},
 			{"request_event_id", result.RequestEventID}, {"acknowledged", boolCell(result.Acknowledged)},
+		}
+		if result.Queued {
+			rows = append(rows,
+				[2]string{"queue_id", result.QueueID},
+				[2]string{"queue_state", result.QueueState},
+				[2]string{"queued", "yes"})
 		}
 		for _, row := range rows {
 			if row[1] == "" {

@@ -33,12 +33,20 @@ func newCreateCmd(options *globalOptions) *cobra.Command {
 			args.Title = title
 		}
 		args.EstimateSet = cmd.Flags().Changed("estimate")
-		return withMutation(cmd, options, "", func(mutationContext) (string, map[string]any, error) {
+		return withMutation(cmd, options, "", func(mutation mutationContext) (string, map[string]any, error) {
 			fields, err := args.Fields()
 			if err != nil {
 				return "", nil, err
 			}
-			return cliapp.OpTaskCreate, fields, nil
+			// task/create is the only task method with no existing task to
+			// resolve its repository and identity from, so both are supplied
+			// here. Without them a real coordinator refuses the request.
+			params, err := bdcompat.CreateParams(bdcompat.CreateRequest{
+				Repository: mutation.config.RepositoryAddr,
+				Fields:     fields,
+				At:         options.runtime().Now(),
+			})
+			return cliapp.OpTaskCreate, params, err
 		})
 	}
 	flags := cmd.Flags()

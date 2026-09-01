@@ -7,6 +7,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/bdcompat"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
+	"github.com/chebizarro/nostrig/internal/testsupport/bdfixture"
 )
 
 // bdTestRecipient is a syntactically valid ContextVM recipient. A dry run never
@@ -239,11 +240,46 @@ func TestCreateTreatsSuppliedIDAsAnAliasRequest(t *testing.T) {
 	if params["preferred_alias"] != "bd-9999" {
 		t.Errorf("preferred_alias = %v, want bd-9999", params["preferred_alias"])
 	}
-	if _, present := params["task_id"]; present {
-		t.Errorf("create must not choose a canonical ID, got %v", params["task_id"])
+	if params["task_id"] == "bd-9999" {
+		t.Error("a caller-supplied alias must never become the canonical ID")
 	}
 	if params["title"] != "New task" {
 		t.Errorf("title = %v", params["title"])
+	}
+}
+
+// A create with no repository and no canonical ID is refused by any real
+// coordinator, so bd must supply both. This is the regression guard for a gap
+// the live tier found: task/create is the one task method with no existing
+// task to resolve either value from.
+func TestCreateSuppliesRepositoryAndCanonicalIdentity(t *testing.T) {
+	withFixedClock(t)
+	fixture := seedIndex(t, true)
+	method, params := dryRunParams(t, fixture.runMutation(t, "create", "New task"))
+	if method != "task/create" {
+		t.Fatalf("method = %q, want task/create", method)
+	}
+	repository, _ := params["repo_addr"].(string)
+	if repository != bdfixture.DefaultRepository {
+		t.Errorf("repo_addr = %q, want the resolved workspace repository %q", repository, bdfixture.DefaultRepository)
+	}
+	taskID, _ := params["task_id"].(string)
+	if strings.TrimSpace(taskID) == "" {
+		t.Fatal("create must mint a canonical task ID")
+	}
+	if !strings.HasPrefix(taskID, "bd-test-") {
+		t.Errorf("task_id = %q, want the repository's canonical prefix", taskID)
+	}
+
+	// The same create at the same instant is reproducible; a different title is
+	// a different task.
+	_, repeated := dryRunParams(t, fixture.runMutation(t, "create", "New task"))
+	if repeated["task_id"] != taskID {
+		t.Errorf("minting is not reproducible: %v then %v", taskID, repeated["task_id"])
+	}
+	_, other := dryRunParams(t, fixture.runMutation(t, "create", "Another task"))
+	if other["task_id"] == taskID {
+		t.Error("two different creates must not mint the same canonical ID")
 	}
 }
 

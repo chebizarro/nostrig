@@ -33,6 +33,12 @@ func TestBDCompatibilityCatalogCoverage(t *testing.T) {
 
 	for _, scenario := range scenarios {
 		for _, step := range scenario.Steps {
+			if step.Control != nil {
+				// A control step drives the backend instead of running a
+				// command, so it has no argv to resolve and claims no
+				// command coverage.
+				continue
+			}
 			where := scenario.Name + "/" + step.ID
 			resolved, err := resolveStepCommand(step.Argv)
 			if err != nil {
@@ -496,6 +502,9 @@ func TestEveryScenarioStepResolvesToARegisteredLeaf(t *testing.T) {
 	registered := registeredCommandPaths(t)
 	for _, scenario := range scenarios {
 		for _, step := range scenario.Steps {
+			if step.Control != nil {
+				continue
+			}
 			resolved, err := resolveStepCommand(step.Argv)
 			if err != nil {
 				t.Errorf("%s/%s: %v", scenario.Name, step.ID, err)

@@ -31,6 +31,12 @@ type mutationView struct {
 	Result           json.RawMessage `json:"result,omitempty"`
 	EvidenceIDs      []string        `json:"evidence_ids"`
 	Request          any             `json:"request,omitempty"`
+	// Queued reports that the request was durably held locally instead of
+	// published. The fields are omitted entirely on every online and dry-run
+	// path, so existing output is unchanged.
+	Queued     bool   `json:"queued,omitempty"`
+	QueueID    string `json:"queue_id,omitempty"`
+	QueueState string `json:"queue_state,omitempty"`
 }
 
 // mutationContext is everything a bd mutation needs after identifier and
@@ -89,11 +95,18 @@ func withMutation(cmd *cobra.Command, options *globalOptions, identifier string,
 func submitMutation(cmd *cobra.Command, options *globalOptions, command, operation string,
 	params map[string]any, revision cliapp.ResolvedRevision) error {
 
-	result, runErr := options.runtime().ExecuteMutation(cmd.Context(), cliapp.MutationRequest{
+	request := cliapp.MutationRequest{
 		CLIOperation: operation, Params: params, Recipient: options.recipient,
 		Relays: options.relays, Timeout: options.timeout,
 		DryRun: options.dryRun, NoWait: options.noWait,
-	})
+	}
+	var result cliapp.MutationResult
+	var runErr error
+	if options.queue {
+		result, runErr = queueMutation(cmd, options, command, request)
+	} else {
+		result, runErr = options.runtime().ExecuteMutation(cmd.Context(), request)
+	}
 
 	view := mutationView{
 		Operation: result.Operation, DryRun: result.DryRun,
@@ -105,6 +118,7 @@ func submitMutation(cmd *cobra.Command, options *globalOptions, command, operati
 		ResponseEventID: result.ResponseEventID, Acknowledged: result.Acknowledged,
 		Ambiguous: result.Ambiguous, Result: result.Result,
 		EvidenceIDs: nonNilStrings(result.EvidenceIDs),
+		Queued:      result.Queued, QueueID: result.QueueID, QueueState: result.QueueState,
 	}
 	view.Revision = revisionFromACK(result.Result)
 	if result.DryRun {
@@ -124,6 +138,31 @@ func submitMutation(cmd *cobra.Command, options *globalOptions, command, operati
 	return bdcompat.WithCommand(command, runErr)
 }
 
+// queueMutation holds one eligible mutation in the workspace queue.
+//
+// The request is built before queueing so the stored bytes are exactly the
+// bytes a later flush republishes; nothing contacts a relay on this path, and
+// nothing is rendered until the durable commit succeeded.
+func queueMutation(cmd *cobra.Command, options *globalOptions, command string,
+	request cliapp.MutationRequest) (cliapp.MutationResult, error) {
+
+	workspace, err := options.queueContext(cmd)
+	if err != nil {
+		return cliapp.MutationResult{}, err
+	}
+	event, err := cliapp.BuildMutationCommand(request.CLIOperation, request.Recipient,
+		request.Params, options.runtime().Now())
+	if err != nil {
+		return cliapp.MutationResult{}, bdcompat.WithCommand(command, err)
+	}
+	queued, err := options.runtime().ExecuteOrQueueMutation(cmd.Context(), request, event,
+		cliapp.QueueAlways, workspace)
+	if err != nil {
+		return queued.MutationResult, bdcompat.WithCommand(command, err)
+	}
+	return queued.MutationResult, nil
+}
+
 func writeMutationText(w io.Writer, view mutationView) error {
 	rows := [][2]string{
 		{"operation", view.Operation},
@@ -133,6 +172,12 @@ func writeMutationText(w io.Writer, view mutationView) error {
 		{"request_event_id", view.RequestEventID},
 		{"revision", view.Revision},
 		{"acknowledged", boolCell(view.Acknowledged)},
+	}
+	if view.Queued {
+		rows = append(rows,
+			[2]string{"queue_id", view.QueueID},
+			[2]string{"queue_state", view.QueueState},
+			[2]string{"queued", "yes"})
 	}
 	if view.Ambiguous {
 		rows = append(rows, [2]string{"ambiguous", "yes"})

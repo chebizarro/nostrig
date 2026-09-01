@@ -34,6 +34,13 @@ type globalOptions struct {
 	dryRun   bool
 	noWait   bool
 
+	// queue holds an eligible mutation in the workspace's durable client queue
+	// instead of publishing it. bd adds no queue-management commands: the
+	// returned queue ID is managed through manifest queue pending|status|
+	// flush|rebase, so the compatibility surface never grows a second
+	// vocabulary for the same state.
+	queue bool
+
 	// config caches the resolved workspace for the invocation. It stays nil
 	// for stubs, which must never read configuration.
 	config *bdcompat.ResolvedConfig
@@ -48,11 +55,22 @@ type globalOptions struct {
 // ContextVM request embeds the time it was built.
 var mutationClock cliapp.Clock
 
+// runtimeDependencies customizes the invocation-scoped runtime.
+//
+// It is nil in production. The hermetic corpus adapter sets it so an offline
+// scenario can run against a deterministic signer and a controllable backend
+// without a secret-bearing environment variable in a committed manifest.
+var runtimeDependencies func(cliapp.Dependencies) cliapp.Dependencies
+
 // runtime returns the invocation-scoped shared runtime, creating it on first
 // use so tests can inject dependencies before any command runs.
 func (o *globalOptions) runtime() *cliapp.Runtime {
 	if o.shared == nil {
-		o.shared = cliapp.NewRuntime(cliapp.Dependencies{Clock: mutationClock})
+		dependencies := cliapp.Dependencies{Clock: mutationClock}
+		if runtimeDependencies != nil {
+			dependencies = runtimeDependencies(dependencies)
+		}
+		o.shared = cliapp.NewRuntime(dependencies)
 	}
 	return o.shared
 }
@@ -111,6 +129,8 @@ func newRootCmd() (*cobra.Command, *globalOptions) {
 		"Build and print the signed request without publishing it")
 	flags.BoolVar(&options.noWait, "no-wait", false,
 		"Publish without waiting for the acknowledgement; the outcome is reported as ambiguous")
+	flags.BoolVar(&options.queue, "queue", false,
+		"Sign and durably queue an eligible mutation locally; inspect and flush it with manifest queue")
 
 	registerReadCommands(root, options)
 	registerMutationCommands(root, options)

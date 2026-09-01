@@ -1,10 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/chebizarro/nostrig/internal/bdcompat"
+	"github.com/chebizarro/nostrig/internal/cliapp"
+	"github.com/chebizarro/nostrig/internal/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -34,6 +38,35 @@ func (o *globalOptions) resolveWorkspace(cmd *cobra.Command) (bdcompat.ResolvedC
 	emitWarnings(cmd.ErrOrStderr(), config.Warnings)
 	o.config = &config
 	return config, nil
+}
+
+// queueContext resolves where a queued mutation is durably stored.
+//
+// Queueing requires strict .manifest discovery, not the .beads location hint
+// bd otherwise tolerates: a queued mutation is durable local state that a later
+// flush must find again, and a Beads projection is a hint about where a
+// workspace might be, never a place to write signed requests. A corrupt
+// .manifest therefore stays a hard failure here exactly as it is everywhere
+// else, and an absent workspace returns initialization guidance.
+func (o *globalOptions) queueContext(cmd *cobra.Command) (cliapp.QueueContext, error) {
+	config, err := o.resolveWorkspace(cmd)
+	if err != nil {
+		return cliapp.QueueContext{}, err
+	}
+	command := commandPathOf(cmd)
+	cwd, err := os.Getwd()
+	if err != nil {
+		return cliapp.QueueContext{}, bdcompat.WithCommand(command, err)
+	}
+	discovery, err := workspace.Discover(cwd)
+	if err != nil {
+		if errors.Is(err, workspace.ErrWorkspaceNotFound) {
+			return cliapp.QueueContext{}, bdcompat.UsageError(command, "queue_workspace_required",
+				fmt.Errorf("--queue needs a Manifest workspace to store the request in; run bd setup or manifest init"))
+		}
+		return cliapp.QueueContext{}, bdcompat.WithCommand(command, err)
+	}
+	return cliapp.QueueContext{WorkspaceRoot: discovery.Root, Repository: config.RepositoryAddr}, nil
 }
 
 func emitWarnings(stderr io.Writer, warnings []string) {
