@@ -1,6 +1,10 @@
 package taskfabric
 
-import "strings"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
 // ResourceExpectation describes which repository-scoped resource a method
 // resolves before its handler is invoked.
@@ -84,6 +88,30 @@ const (
 	handleBeadsRevert
 )
 
+// OfflineQueuePolicy states whether a client may durably hold a signed request
+// for this method locally before any relay has seen it.
+//
+// The policy lives on the descriptor because the registry is the only
+// authoritative mapping from a stable CLI operation to a ContextVM method: a
+// CLI-local allowlist would silently drift from the method surface it claims to
+// describe. The zero value is deliberately invalid so a newly registered method
+// cannot become queueable by omission.
+type OfflineQueuePolicy string
+
+const (
+	// OfflineQueueNever refuses local queueing. Anything whose outcome depends
+	// on authoritative state at submission time — leases, status transitions,
+	// protected or destructive lifecycle, coordinator-ordered queues — is never
+	// queueable, because a locally accepted intent would misrepresent an
+	// authority decision that has not happened.
+	OfflineQueueNever OfflineQueuePolicy = "never"
+	// OfflineQueueAllowed permits queueing for any accepted parameter set.
+	OfflineQueueAllowed OfflineQueuePolicy = "allowed"
+	// OfflineQueueValidateParams permits queueing only for parameter sets that
+	// pass the method's queue-specific validation.
+	OfflineQueueValidateParams OfflineQueuePolicy = "validate-params"
+)
+
 // MethodDescriptor is the single source of truth for the supported ContextVM
 // method surface.
 type MethodDescriptor struct {
@@ -97,37 +125,38 @@ type MethodDescriptor struct {
 	Handler            methodHandler
 	Mutation           MutationKind
 	CLIOperation       string
+	OfflineQueue       OfflineQueuePolicy
 }
 
 var methodRegistry = []MethodDescriptor{
 	{
-		Name: "beads/revert-plan", CLIOperation: "beads-revert-plan", Handler: handleBeadsRevert,
+		Name: "beads/revert-plan", CLIOperation: "beads-revert-plan", Handler: handleBeadsRevert, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceImport, Revision: RevisionNone,
 		Parameters: ParameterExpectations{Required: []string{"repo_addr", "resource", "resource_id", "command_id", "generation_token", "at", "policy", "policy_event_id", "original_batch_id", "revert_batch_id", "plan_digest"},
 			Optional: []string{"base_event_id", "projection_digest", "original_event_id", "operation_event"}},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
-		Name: "beads/revert-apply", CLIOperation: "beads-revert-apply", Handler: handleBeadsRevert, Mutation: MutationImport,
+		Name: "beads/revert-apply", CLIOperation: "beads-revert-apply", Handler: handleBeadsRevert, Mutation: MutationImport, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceImport, Revision: RevisionNone,
 		Parameters: ParameterExpectations{Required: []string{"repo_addr", "resource", "resource_id", "command_id", "generation_token", "at", "policy", "policy_event_id", "original_batch_id", "revert_batch_id", "plan_digest"},
 			Optional: []string{"base_event_id", "projection_digest", "original_event_id", "operation_event"}},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
-		Name: "beads/import-plan", CLIOperation: "beads-import-plan", Handler: handleBeadsImport,
+		Name: "beads/import-plan", CLIOperation: "beads-import-plan", Handler: handleBeadsImport, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceImport, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "resource", "command_id", "generation_token", "at", "policy", "policy_event_id", "import"}, Optional: []string{"desired", "task_id", "base_event_id", "comment", "operation_event"}},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
-		Name: "beads/import-apply", CLIOperation: "beads-import-apply", Handler: handleBeadsImport, Mutation: MutationImport,
+		Name: "beads/import-apply", CLIOperation: "beads-import-apply", Handler: handleBeadsImport, Mutation: MutationImport, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceImport, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "resource", "command_id", "generation_token", "at", "policy", "policy_event_id", "import"}, Optional: []string{"desired", "task_id", "base_event_id", "comment", "operation_event"}},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
-		Name: "task/create", CLIOperation: "task-create", Handler: handleTaskCreate, Mutation: MutationTask,
+		Name: "task/create", CLIOperation: "task-create", Handler: handleTaskCreate, Mutation: MutationTask, OfflineQueue: OfflineQueueValidateParams,
 		Resource: ResourceTaskCreate, Revision: RevisionNone,
 		Parameters: ParameterExpectations{
 			Required: []string{"repo_addr", "task_id", "title"},
@@ -136,26 +165,26 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/claim", CLIOperation: "task-claim", Handler: handleClaim, Mutation: MutationTask,
+		Name: "task/claim", CLIOperation: "task-claim", Handler: handleClaim, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "claimer", "lease_seconds", "dispatch", "execution_attempt_id", "agent_session_id", "branch"}},
 		AllowedRoles:       append(allWriteRoles(), RoleWorker),
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true, AllowUnassigned: true, EnforceWorkerIdentity: true}},
 	},
 	{
-		Name: "task/release", CLIOperation: "task-release", Handler: handleTaskRelease, Mutation: MutationTask,
+		Name: "task/release", CLIOperation: "task-release", Handler: handleTaskRelease, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "lease_id", "base_event_id"}, Optional: []string{"repo_addr", "queue"}},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
 	},
 	{
-		Name: "task/assign", CLIOperation: "task-assign", Handler: handleTaskAssign, Mutation: MutationTask,
+		Name: "task/assign", CLIOperation: "task-assign", Handler: handleTaskAssign, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "assignee", "base_event_id"}, Optional: []string{"repo_addr", "execution_attempt_id", "agent_session_id", "branch"}},
 		AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/update", CLIOperation: "task-update", Handler: handleTaskUpdate, Mutation: MutationTask,
+		Name: "task/update", CLIOperation: "task-update", Handler: handleTaskUpdate, Mutation: MutationTask, OfflineQueue: OfflineQueueValidateParams,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{
 			Required: []string{"task_id", "base_event_id"},
@@ -168,14 +197,14 @@ var methodRegistry = []MethodDescriptor{
 		},
 	},
 	{
-		Name: "task/close", CLIOperation: "task-close", Handler: handleTaskClose, Mutation: MutationTask,
+		Name: "task/close", CLIOperation: "task-close", Handler: handleTaskClose, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "close_reason", "acceptance_evidence_ids"}},
 		AllowedRoles:       append(append(allWriteRoles(), RoleWorker), RoleReviewer),
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true}},
 	},
 	{
-		Name: "epic/close-eligible", CLIOperation: "epic-close-eligible", Handler: handleEpicCloseEligible, Mutation: MutationTask,
+		Name: "epic/close-eligible", CLIOperation: "epic-close-eligible", Handler: handleEpicCloseEligible, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionNone,
 		Parameters: ParameterExpectations{
 			Required: []string{"repo_addr", "epic_task_id", "expected_generation", "expected_hierarchy_digest", "expected_projection_revision"},
@@ -185,77 +214,77 @@ var methodRegistry = []MethodDescriptor{
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true}},
 	},
 	{
-		Name: "task/defer", CLIOperation: "task-defer", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/defer", CLIOperation: "task-defer", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "defer_until"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/undefer", CLIOperation: "task-undefer", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/undefer", CLIOperation: "task-undefer", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "status"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/reopen", CLIOperation: "task-reopen", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/reopen", CLIOperation: "task-reopen", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "status", "reason"}}, AllowedRoles: protectedTransitionRoles(),
 	},
 	{
-		Name: "task/archive", CLIOperation: "task-archive", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/archive", CLIOperation: "task-archive", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: protectedTransitionRoles(),
 	},
 	{
-		Name: "task/unarchive", CLIOperation: "task-unarchive", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/unarchive", CLIOperation: "task-unarchive", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: protectedTransitionRoles(),
 	},
 	{
-		Name: "task/pin", CLIOperation: "task-pin", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/pin", CLIOperation: "task-pin", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/unpin", CLIOperation: "task-unpin", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/unpin", CLIOperation: "task-unpin", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/hook", CLIOperation: "task-hook", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/hook", CLIOperation: "task-hook", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/unhook", CLIOperation: "task-unhook", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/unhook", CLIOperation: "task-unhook", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/duplicate", CLIOperation: "task-duplicate", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/duplicate", CLIOperation: "task-duplicate", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "duplicate_of"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/duplicate-merge", CLIOperation: "task-duplicate-merge", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/duplicate-merge", CLIOperation: "task-duplicate-merge", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "duplicate_of"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: protectedTransitionRoles(),
 	},
 	{
-		Name: "task/delete", CLIOperation: "task-delete", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/delete", CLIOperation: "task-delete", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "recover_until", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/restore", CLIOperation: "task-restore", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/restore", CLIOperation: "task-restore", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "task/purge", CLIOperation: "task-purge", Handler: handleTaskRichMutation, Mutation: MutationTask,
+		Name: "task/purge", CLIOperation: "task-purge", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "reason"}, Optional: []string{"repo_addr"}}, AllowedRoles: []Role{RoleAdmin, RoleMaintainer},
 	},
 	{
-		Name: "task/supersede", CLIOperation: "task-supersede", Handler: handleTaskSupersede, Mutation: MutationTask,
+		Name: "task/supersede", CLIOperation: "task-supersede", Handler: handleTaskSupersede, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{
 			Required: []string{"task_id", "base_event_id", "replacement_task_id", "replacement_base_event_id"},
@@ -264,61 +293,61 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: protectedTransitionRoles(),
 	},
 	{
-		Name: "task/comment-add", CLIOperation: "task-comment-add", Handler: handleCommentMutation, Mutation: MutationComment,
+		Name: "task/comment-add", CLIOperation: "task-comment-add", Handler: handleCommentMutation, Mutation: MutationComment, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "body"}, Optional: []string{"repo_addr", "parent_id", "format", "evidence_ids"}},
 		AllowedRoles: commentWriteRoles(),
 	},
 	{
-		Name: "task/comment-edit", CLIOperation: "task-comment-edit", Handler: handleCommentMutation, Mutation: MutationComment,
+		Name: "task/comment-edit", CLIOperation: "task-comment-edit", Handler: handleCommentMutation, Mutation: MutationComment, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "comment_id", "body"}, Optional: []string{"repo_addr", "format", "evidence_ids"}},
 		AllowedRoles: commentWriteRoles(),
 	},
 	{
-		Name: "task/comment-delete", CLIOperation: "task-comment-delete", Handler: handleCommentMutation, Mutation: MutationComment,
+		Name: "task/comment-delete", CLIOperation: "task-comment-delete", Handler: handleCommentMutation, Mutation: MutationComment, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "comment_id"}, Optional: []string{"repo_addr"}},
 		AllowedRoles: commentWriteRoles(),
 	},
 	{
-		Name: "task/note-add", CLIOperation: "task-note-add", Handler: handleCommentMutation, Mutation: MutationComment,
+		Name: "task/note-add", CLIOperation: "task-note-add", Handler: handleCommentMutation, Mutation: MutationComment, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "body"}, Optional: []string{"repo_addr", "format", "evidence_ids"}},
 		AllowedRoles: commentWriteRoles(),
 	},
 	{
-		Name: "task/quality-status", CLIOperation: "task-quality-status", Handler: handleTaskQualityStatus,
+		Name: "task/quality-status", CLIOperation: "task-quality-status", Handler: handleTaskQualityStatus, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTaskSet, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"task_id", "task_ids", "queue"}},
 		AllowedRoles: append(append(append(allWriteRoles(), RoleWorker), RoleReviewer), RoleReadOnly),
 	},
 	{
-		Name: "queue/enqueue", CLIOperation: "queue-enqueue", Handler: handleQueueEnqueue, Mutation: MutationQueue,
+		Name: "queue/enqueue", CLIOperation: "queue-enqueue", Handler: handleQueueEnqueue, Mutation: MutationQueue, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceQueueTask, Revision: RevisionQueue,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "task_id", "base_event_id"}, Optional: []string{"queue"}},
 		AllowedRoles: allWriteRoles(),
 	},
 	{
-		Name: "queue/claim-next", Aliases: []string{"queue/dequeue"}, CLIOperation: "queue-claim-next", Handler: handleClaim, Mutation: MutationTask,
+		Name: "queue/claim-next", Aliases: []string{"queue/dequeue"}, CLIOperation: "queue-claim-next", Handler: handleClaim, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceQueue, Revision: RevisionQueue,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "base_event_id"}, Optional: []string{"queue", "lease_seconds"}},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
 	},
 	{
-		Name: "queue/list", CLIOperation: "queue-list", Handler: handleQueueList,
+		Name: "queue/list", CLIOperation: "queue-list", Handler: handleQueueList, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceQueue, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"queue"}},
 		AllowedRoles: append(append(append(allWriteRoles(), RoleWorker), RoleReviewer), RoleReadOnly),
 	},
 	{
-		Name: "formula/publish", CLIOperation: "formula-publish", Handler: handleFormulaPublish, Mutation: MutationFormula,
+		Name: "formula/publish", CLIOperation: "formula-publish", Handler: handleFormulaPublish, Mutation: MutationFormula, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceFormula, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "formula_event"}, Optional: []string{"expected_event_id"}},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
-		Name: "molecule/pour", CLIOperation: "molecule-pour", Handler: handleMoleculePour, Mutation: MutationMolecule,
+		Name: "molecule/pour", CLIOperation: "molecule-pour", Handler: handleMoleculePour, Mutation: MutationMolecule, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceMolecule, Revision: RevisionNone,
 		Parameters: ParameterExpectations{
 			Required: []string{"repo_addr", "proto", "bindings", "instance_key", "category", "mode", "evaluation_time", "policy", "policy_event_id"},
@@ -327,45 +356,45 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
-		Name: "molecule/promote", CLIOperation: "molecule-promote", Handler: handleMoleculePromote, Mutation: MutationMolecule,
+		Name: "molecule/promote", CLIOperation: "molecule-promote", Handler: handleMoleculePromote, Mutation: MutationMolecule, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceMolecule, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "run_id", "expected_run_event_id", "expected_run_revision", "expected_generation", "plan_digest", "task_base_revisions", "evaluation_time", "policy", "policy_event_id"}},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
-		Name: "molecule/burn", CLIOperation: "molecule-burn", Handler: handleMoleculeBurn, Mutation: MutationMolecule,
+		Name: "molecule/burn", CLIOperation: "molecule-burn", Handler: handleMoleculeBurn, Mutation: MutationMolecule, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceMolecule, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "run_id", "expected_run_event_id", "expected_run_revision", "expected_generation", "plan_digest", "task_base_revisions", "evaluation_time", "policy", "policy_event_id"}},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{
-		Name: "molecule/gate-respond", CLIOperation: "molecule-gate-respond", Handler: handleMoleculeGateRespond, Mutation: MutationGate,
+		Name: "molecule/gate-respond", CLIOperation: "molecule-gate-respond", Handler: handleMoleculeGateRespond, Mutation: MutationGate, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceGate, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "operation_event"}},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleReviewer},
 	},
 	{
-		Name: "memory/remember", CLIOperation: "memory-remember", Handler: handleMemoryMutation, Mutation: MutationMemory,
+		Name: "memory/remember", CLIOperation: "memory-remember", Handler: handleMemoryMutation, Mutation: MutationMemory, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceMemory, Revision: RevisionNone,
 		Parameters: ParameterExpectations{Required: []string{"repo_addr", "operation_event"}}, AllowedRoles: memoryWriteRoles(),
 	},
 	{
-		Name: "memory/forget", CLIOperation: "memory-forget", Handler: handleMemoryMutation, Mutation: MutationMemory,
+		Name: "memory/forget", CLIOperation: "memory-forget", Handler: handleMemoryMutation, Mutation: MutationMemory, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceMemory, Revision: RevisionNone,
 		Parameters: ParameterExpectations{Required: []string{"repo_addr", "operation_event"}}, AllowedRoles: memoryWriteRoles(),
 	},
 	{
-		Name: "memory/list", CLIOperation: "memory-list", Handler: handleMemoryQuery,
+		Name: "memory/list", CLIOperation: "memory-list", Handler: handleMemoryQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceMemory, Revision: RevisionNone,
 		Parameters: ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "scope_ref", "owner", "tags", "search"}}, AllowedRoles: memoryReadRoles(),
 	},
 	{
-		Name: "memory/recall", CLIOperation: "memory-recall", Handler: handleMemoryQuery,
+		Name: "memory/recall", CLIOperation: "memory-recall", Handler: handleMemoryQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceMemory, Revision: RevisionNone,
 		Parameters: ParameterExpectations{Required: []string{"repo_addr", "identifier"}, Optional: []string{"scope", "scope_ref", "owner"}}, AllowedRoles: memoryReadRoles(),
 	},
 	{
-		Name: "memory/prime", CLIOperation: "memory-prime", Handler: handleMemoryQuery,
+		Name: "memory/prime", CLIOperation: "memory-prime", Handler: handleMemoryQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceMemory, Revision: RevisionNone,
 		Parameters: ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "scope_ref", "owner", "tags", "query", "max_bytes", "max_tokens"}}, AllowedRoles: memoryReadRoles(),
 	},
@@ -439,6 +468,171 @@ func MethodDescriptors() []MethodDescriptor {
 func MethodNameForCLIOperation(operation string) (string, bool) {
 	descriptor, ok := methodDescriptorForCLI(operation)
 	return descriptor.Name, ok
+}
+
+// ErrQueueIneligible is the sentinel every offline-queue refusal wraps, so a
+// caller can classify the refusal without matching on message text.
+var ErrQueueIneligible = errors.New("operation is not eligible for offline queueing")
+
+// QueueEligibilityError explains exactly which operation, and where relevant
+// which parameter, made an offline queue request ineligible.
+type QueueEligibilityError struct {
+	Operation string
+	Reason    string
+	Field     string
+}
+
+func (e *QueueEligibilityError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if strings.TrimSpace(e.Field) != "" {
+		return fmt.Sprintf("operation %q cannot be queued offline: %s (%s)", e.Operation, e.Reason, e.Field)
+	}
+	return fmt.Sprintf("operation %q cannot be queued offline: %s", e.Operation, e.Reason)
+}
+
+func (e *QueueEligibilityError) Unwrap() error { return ErrQueueIneligible }
+
+func queueRefusal(operation, reason, field string) error {
+	return &QueueEligibilityError{Operation: strings.TrimSpace(operation), Reason: reason, Field: field}
+}
+
+// queueRoutingParameters are addressing inputs rather than mutated content, so
+// they never count as a changed field when a queued request is evaluated.
+var queueRoutingParameters = map[string]struct{}{
+	"task_id": {}, "base_event_id": {}, "repo_addr": {},
+}
+
+// queueableTaskUpdateFields is the settled scalar/set/dependency/design/date/
+// estimate/skill/spec surface a client may hold locally. Everything outside it
+// — status, assignee, checkpoint, execution, review, and every unknown key — is
+// refused fail-closed, because those fields either encode an authority decision
+// or have no reviewed offline semantics yet.
+var queueableTaskUpdateFields = map[string]struct{}{
+	"title": {}, "description": {}, "priority": {}, "epic": {}, "notes": {},
+	"set_labels": {}, "add_labels": {}, "remove_labels": {},
+	"add_dependencies": {}, "remove_dependencies": {},
+	"add_typed_dependencies": {}, "remove_typed_dependencies": {},
+	"add_edges": {}, "remove_edge_ids": {},
+	"design": {}, "due_at": {}, "expires_at": {}, "estimate_points": {},
+	"set_skills": {}, "add_skills": {}, "remove_skills": {},
+	"set_spec_ids": {}, "add_spec_ids": {}, "remove_spec_ids": {},
+	"clear_fields": {},
+}
+
+// queueDeniedTaskCreateFields are display-identity and certification requests.
+// They allocate scarce authoritative names, so an offline client must not hold
+// an intent that presumes an allocation the coordinator never made.
+var queueDeniedTaskCreateFields = map[string]struct{}{
+	"alias": {}, "provisional_alias": {}, "display_prefix": {},
+	"allocation_id": {}, "allocate_display_id": {}, "allocate_display_ids": {},
+	"root_alias": {},
+}
+
+// QueueEligibilityForCLIOperation reports whether a stable CLI operation and
+// its parameters may be durably queued by a client before publication.
+//
+// It is fail-closed by construction: an unknown operation, a method with no
+// declared policy, and any parameter the policy does not explicitly accept are
+// all refusals.
+func QueueEligibilityForCLIOperation(operation string, params map[string]any) error {
+	operation = strings.TrimSpace(operation)
+	descriptor, ok := methodDescriptorForCLI(operation)
+	if !ok {
+		return queueRefusal(operation, "unknown CLI operation", "")
+	}
+	switch descriptor.OfflineQueue {
+	case OfflineQueueAllowed:
+		return nil
+	case OfflineQueueValidateParams:
+		return queueParameterEligibility(descriptor, params)
+	case OfflineQueueNever:
+		return queueRefusal(operation, "the operation requires an authoritative response at submission time", "")
+	default:
+		return queueRefusal(operation, "the method declares no offline queue policy", "")
+	}
+}
+
+func queueParameterEligibility(descriptor MethodDescriptor, params map[string]any) error {
+	switch descriptor.Name {
+	case "task/create":
+		for key := range params {
+			normalized := strings.TrimSpace(key)
+			if _, denied := queueDeniedTaskCreateFields[normalized]; denied {
+				return queueRefusal(descriptor.CLIOperation, "display identity allocation cannot be requested offline", normalized)
+			}
+			if strings.Contains(normalized, "certif") {
+				return queueRefusal(descriptor.CLIOperation, "certification cannot be requested offline", normalized)
+			}
+		}
+		return nil
+	case "task/update":
+		changed := 0
+		for key := range params {
+			normalized := strings.TrimSpace(key)
+			if _, routing := queueRoutingParameters[normalized]; routing {
+				continue
+			}
+			if _, allowed := queueableTaskUpdateFields[normalized]; !allowed {
+				return queueRefusal(descriptor.CLIOperation, "field cannot be updated offline", normalized)
+			}
+			changed++
+		}
+		if changed == 0 {
+			return queueRefusal(descriptor.CLIOperation, "no queueable field was requested", "")
+		}
+		return queueableClearFields(descriptor, params)
+	default:
+		return queueRefusal(descriptor.CLIOperation, "the method declares parameter validation but implements none", "")
+	}
+}
+
+// queueableClearFields holds clear_fields to exactly the same allowed surface as
+// a set: clearing a field a client may not set would be an equivalent bypass.
+func queueableClearFields(descriptor MethodDescriptor, params map[string]any) error {
+	raw, present := params["clear_fields"]
+	if !present || raw == nil {
+		return nil
+	}
+	values, err := queueClearFieldValues(raw)
+	if err != nil {
+		return queueRefusal(descriptor.CLIOperation, err.Error(), "clear_fields")
+	}
+	if len(values) == 0 {
+		return queueRefusal(descriptor.CLIOperation, "clear_fields must not be empty", "clear_fields")
+	}
+	for _, value := range values {
+		normalized := strings.TrimSpace(value)
+		if normalized == "" || normalized == "clear_fields" {
+			return queueRefusal(descriptor.CLIOperation, "clear_fields values must name a clearable field", normalized)
+		}
+		if _, allowed := queueableTaskUpdateFields[normalized]; !allowed {
+			return queueRefusal(descriptor.CLIOperation, "field cannot be cleared offline", normalized)
+		}
+	}
+	return nil
+}
+
+func queueClearFieldValues(raw any) ([]string, error) {
+	switch typed := raw.(type) {
+	case []string:
+		return append([]string(nil), typed...), nil
+	case string:
+		return []string{typed}, nil
+	case []any:
+		values := make([]string, 0, len(typed))
+		for _, item := range typed {
+			value, ok := item.(string)
+			if !ok {
+				return nil, errors.New("clear_fields values must be strings")
+			}
+			values = append(values, value)
+		}
+		return values, nil
+	default:
+		return nil, errors.New("clear_fields must be a string list")
+	}
 }
 
 func fieldAuthorizationFor(descriptor MethodDescriptor, role Role) (FieldAuthorization, bool) {
