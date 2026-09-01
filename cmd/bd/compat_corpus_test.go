@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/bdcompat"
-	"github.com/chebizarro/nostrig/internal/materializer"
-	"github.com/chebizarro/nostrig/internal/testsupport/bdfixture"
 	corpus "github.com/chebizarro/nostrig/test/compat/beads"
 )
 
@@ -31,10 +29,12 @@ import (
 
 var updateCorpus = flag.Bool("update", false, "author corpus goldens from the current behavior")
 
-// corpusRoot resolves the corpus directory from the package directory captured
-// before any test changes the working directory.
+// repoRoot and corpusRoot resolve from the package directory captured before
+// any test changes the working directory.
+func repoRoot() string { return filepath.Join(packageDir, "..", "..") }
+
 func corpusRoot() string {
-	return filepath.Join(packageDir, "..", "..", "test", "compat", "beads")
+	return filepath.Join(repoRoot(), "test", "compat", "beads")
 }
 
 // managedEnvPrefixes are the variable families that can change what bd does. A
@@ -74,7 +74,7 @@ func TestBDCompatibilityCorpus(t *testing.T) {
 		t.Run(scenario.Name, func(t *testing.T) {
 			result := corpus.Runner{}.Run(context.Background(), scenario, corpusExecutor{}, corpus.RunOptions{
 				CorpusRoot: root,
-				Factory:    &corpusWorkspaceFactory{t: t},
+				Factory:    corpus.NewWorkspaceBuilder(repoRoot()),
 				Update:     *updateCorpus,
 			})
 			if !result.Failed() {
@@ -142,176 +142,6 @@ func (corpusExecutor) Execute(ctx context.Context, invocation corpus.Invocation)
 		Stderr:   stderr.Bytes(),
 		ExitCode: bdcompat.ExitCode(runErr),
 	}, nil
-}
-
-// corpusWorkspaceFactory builds the backend profile a scenario declares.
-type corpusWorkspaceFactory struct{ t *testing.T }
-
-type corpusWorkspace struct {
-	root string
-	env  map[string]string
-}
-
-func (w corpusWorkspace) Root() string           { return w.root }
-func (w corpusWorkspace) Env() map[string]string { return w.env }
-func (w corpusWorkspace) Close() error           { return nil }
-
-func (f *corpusWorkspaceFactory) Create(ctx context.Context, scenario corpus.Scenario) (corpus.Workspace, error) {
-	// The canonical path matters: on macOS a temporary directory is reached
-	// through a symlink, and a command that prints its own working directory
-	// prints the resolved form. Normalizing the workspace path out of a golden
-	// requires the two to be the same string.
-	root, err := filepath.EvalSymlinks(f.t.TempDir())
-	if err != nil {
-		return nil, err
-	}
-	// Every workspace carries a nested directory so a scenario can certify
-	// upward discovery without the factory having to know which one does.
-	if err := os.MkdirAll(filepath.Join(root, "nested"), 0o755); err != nil {
-		return nil, err
-	}
-	env := map[string]string{}
-
-	switch scenario.Backend.Profile {
-	case corpus.ProfileCompleteIndex:
-		if err := seedCorpusIndex(ctx, root, env, true); err != nil {
-			return nil, err
-		}
-	case corpus.ProfileIncompleteIndex:
-		if err := seedCorpusIndex(ctx, root, env, false); err != nil {
-			return nil, err
-		}
-	case corpus.ProfileFormulaLocal:
-		if err := seedCorpusIndex(ctx, root, env, true); err != nil {
-			return nil, err
-		}
-		if err := copyFormulaSources(filepath.Join(root, "formula")); err != nil {
-			return nil, err
-		}
-	case corpus.ProfileEmptyWorkspace:
-		// Nothing: the absence of configuration is the fixture.
-	case corpus.ProfileCorruptManifest:
-		if err := writeCorruptWorkspace(root); err != nil {
-			return nil, err
-		}
-	case corpus.ProfileBeadsHintOnly:
-		if err := writeBeadsSentinel(root); err != nil {
-			return nil, err
-		}
-	default:
-		return nil, fmt.Errorf("backend profile %q has no in-process adapter", scenario.Backend.Profile)
-	}
-	return corpusWorkspace{root: root, env: env}, nil
-}
-
-// seedCorpusIndex builds the shared deterministic index plus the strict
-// dependency policy the graph and hygiene surface requires.
-func seedCorpusIndex(ctx context.Context, root string, env map[string]string, complete bool) error {
-	fixture, err := bdfixture.Seed(ctx, filepath.Join(root, "index.db"), corpusSeedSpec(complete))
-	if err != nil {
-		return fmt.Errorf("seed index: %w", err)
-	}
-	// A refused operation would leave the scenario reading evidence it thinks
-	// it seeded, so the corpus requires every operation to have landed.
-	if err := fixture.RejectionError(); err != nil {
-		return err
-	}
-	for name, value := range fixture.Env {
-		env[name] = value
-	}
-	policy := filepath.Join(root, "dependency-policy.json")
-	if err := os.WriteFile(policy, []byte(corpusDependencyPolicy(fixture.Repository)), 0o600); err != nil {
-		return err
-	}
-	env["MANIFEST_DEPENDENCY_POLICY"] = policy
-	return nil
-}
-
-// corpusSeedSpec extends the shared fixture with the graph and annotation
-// evidence the workflow scenarios read. The additions are declared here rather
-// than in the shared spec so the cmd/bd unit fixtures stay exactly as they are.
-func corpusSeedSpec(complete bool) bdfixture.SeedSpec {
-	spec := bdfixture.SharedSeedSpec(complete)
-	// Display-alias certification needs coordination authority. Without it that
-	// operation is refused and everything chained after it is parked on a
-	// missing parent, so the workflow corpus would silently read an empty graph.
-	spec.Capabilities = []materializer.AuthorityCapability{
-		materializer.CapabilityMutation, materializer.CapabilityCoordination,
-	}
-	spec.Dependencies = []bdfixture.DependencySeed{
-		{EdgeID: "edge-alpha-beta", Source: "task-alpha", Target: "task-beta", Type: "blocks", CreatedAt: 500},
-		{EdgeID: "edge-delta-alpha", Source: "task-delta", Target: "task-alpha", Type: "blocks", CreatedAt: 510},
-	}
-	spec.Comments = []bdfixture.CommentSeed{
-		{TaskID: "task-alpha", Body: "review requested", CreatedAt: 600},
-		{TaskID: "task-alpha", Body: "checkpoint reached", CreatedAt: 610},
-	}
-	return spec
-}
-
-func corpusDependencyPolicy(repository string) string {
-	return `{
-	"schema":"manifest.dependency-policy.v1",
-	"repository":"` + repository + `",
-	"relations":[{"relation":"blocks","acyclic":true,"affects_readiness":true,"missing_target_behavior":"blocking","allowed_gate_modes":["none"]}],
-	"ready_status_categories":["backlog","started","triage","unstarted"],
-	"canceled_target_satisfies":false,
-	"require_review_gate":false,
-	"require_quality_gate":false,
-	"require_claim_resolver":false
-}`
-}
-
-// copyFormulaSources copies the shared formula testdata so `cook` has local
-// inputs. The corpus does not author its own formula language fixtures.
-func copyFormulaSources(destination string) error {
-	sources, err := filepath.Glob(filepath.Join(packageDir, "..", "..",
-		"internal", "formula", "testdata", "equivalent", "*.yaml"))
-	if err != nil {
-		return err
-	}
-	if len(sources) == 0 {
-		return fmt.Errorf("formula testdata is unavailable")
-	}
-	if err := os.MkdirAll(destination, 0o755); err != nil {
-		return err
-	}
-	for _, source := range sources {
-		body, err := os.ReadFile(source)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(destination, filepath.Base(source)), body, 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// writeCorruptWorkspace poisons the workspace marker. A command that must not
-// read configuration has to fail with its own diagnostic here, not with a
-// configuration error.
-func writeCorruptWorkspace(root string) error {
-	directory := filepath.Join(root, ".manifest")
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(directory, "workspace.json"),
-		[]byte("{not json at all"), 0o600); err != nil {
-		return err
-	}
-	return writeBeadsSentinel(root)
-}
-
-// writeBeadsSentinel writes the Beads projection sentinel. It is a location
-// hint only: no bd command may read it as task authority or modify it.
-func writeBeadsSentinel(root string) error {
-	directory := filepath.Join(root, ".beads")
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(directory, "issues.jsonl"),
-		[]byte(`{"id":"bd-sentinel","title":"never imported"}`+"\n"), 0o600)
 }
 
 // isolateEnvironment removes every ambient variable that could change what bd

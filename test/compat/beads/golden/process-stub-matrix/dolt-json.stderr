@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"dolt","error":{"code":"not_implemented","message":"dolt is N/A: Manifest state is signed Nostr events on relays, not a Dolt database","remediation":"use manifest sync and manifest daemon to reconcile relay state into the local index","ambiguous":false,"request_event_id":""}}

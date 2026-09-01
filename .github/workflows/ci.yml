@@ -41,6 +41,51 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The hermetic bd compatibility gate. It builds the binaries, runs the
+  # in-process workflow corpus and the catalog coverage gate, and exercises the
+  # real process boundary against the built bin/bd. It never invokes Docker and
+  # never passes -update: a job that could rewrite the expectations it verifies
+  # would prove nothing. The live relay tier is not part of this job and a
+  # skipped live tier is never reported as passed.
+  compat:
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: 1.25.12
+          cache-dependency-path: go.sum
+
+      - name: Run the hermetic and process compatibility corpus
+        run: make compat GO_TOOLCHAIN=local
+
+      - name: Record catalog coverage
+        if: always()
+        run: make compat-coverage GO_TOOLCHAIN=local
+
+      - name: Upload catalog coverage summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: compat-coverage-${{ github.sha }}
+          path: build/compat-coverage.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload compatibility failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: compat-failures-${{ github.sha }}
+          path: build/compat-failures/**
+          if-no-files-found: ignore
+          retention-days: 14
+
   extended:
     needs: quality
     runs-on: ubuntu-24.04
@@ -59,7 +104,7 @@ jobs:
         run: make fuzz-smoke acceptance-contract acceptance-smoke GO_TOOLCHAIN=local
 
   image:
-    needs: [quality, extended]
+    needs: [quality, extended, compat]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source

@@ -281,6 +281,60 @@ func TestCoverageGateFailsForAnUncoveredCatalogRow(t *testing.T) {
 	}
 }
 
+// TestCatalogCoverageSummary emits a compact record of what the corpus covers.
+//
+// It asserts nothing the coverage gate does not already assert; it exists so a
+// CI run retains a readable artifact of the coverage it achieved, rather than
+// only the fact that a gate passed.
+func TestCatalogCoverageSummary(t *testing.T) {
+	scenarios, err := corpus.LoadCorpus(corpusRoot())
+	if err != nil {
+		t.Fatalf("load corpus: %v", err)
+	}
+	covered := map[string][]string{}
+	steps, tiers := 0, map[corpus.Tier]int{}
+	for _, scenario := range scenarios {
+		tiers[scenario.Tier]++
+		steps += len(scenario.Steps)
+		for _, command := range scenario.CoveredCommands() {
+			covered[command] = append(covered[command], scenario.Name)
+		}
+	}
+
+	specs := bdcompat.Catalog().Specs()
+	served, stubs := 0, 0
+	for _, spec := range specs {
+		if spec.IsStub() {
+			stubs++
+			continue
+		}
+		served++
+	}
+	t.Logf("catalog rows=%d served=%d stubs=%d", len(specs), served, stubs)
+	t.Logf("scenarios=%d steps=%d hermetic=%d process=%d live=%d",
+		len(scenarios), steps, tiers[corpus.TierHermetic], tiers[corpus.TierProcess], tiers[corpus.TierLive])
+	t.Logf("commands covered=%d uncovered=%v", len(covered), uncoveredServedCommands(specs, boolKeys(covered)))
+
+	names := make([]string, 0, len(covered))
+	for command := range covered {
+		names = append(names, command)
+	}
+	sort.Strings(names)
+	for _, command := range names {
+		scenarioNames := append([]string(nil), covered[command]...)
+		sort.Strings(scenarioNames)
+		t.Logf("  %-18s %s", command, strings.Join(scenarioNames, ","))
+	}
+}
+
+func boolKeys(values map[string][]string) map[string]bool {
+	keys := make(map[string]bool, len(values))
+	for key := range values {
+		keys[key] = true
+	}
+	return keys
+}
+
 // Every stub is generated from the catalog rather than from a second list, so a
 // new stub is certified the moment it is cataloged.
 //

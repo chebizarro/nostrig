@@ -170,16 +170,41 @@ func TestDryRunScenariosNeverPublish(t *testing.T) {
 	}
 }
 
-// Only the live tier may reach a relay, and nothing in the committed corpus is
-// live yet: the process and live tiers land with their own adapters.
-func TestCommittedCorpusIsHermetic(t *testing.T) {
+// Every committed scenario must have an adapter that can run it. The live tier
+// is not committed yet, so a live scenario would be a manifest nothing
+// executes, which reads as coverage while proving nothing.
+func TestEveryCommittedScenarioHasAnAdapter(t *testing.T) {
+	hermetic, process := 0, 0
 	for _, scenario := range loadCommittedCorpus(t) {
-		if scenario.Tier != TierHermetic {
-			t.Errorf("%s declares tier %s, but no adapter for it is committed yet", scenario.Name, scenario.Tier)
+		switch scenario.Tier {
+		case TierHermetic:
+			hermetic++
+		case TierProcess:
+			process++
+		default:
+			t.Errorf("%s declares tier %s, for which no adapter is committed yet", scenario.Name, scenario.Tier)
 		}
 		if scenario.Backend.Profile == ProfileRelay {
 			t.Errorf("%s declares a relay backend outside the live tier", scenario.Name)
 		}
+	}
+	if hermetic == 0 || process == 0 {
+		t.Errorf("the corpus must exercise both committed tiers, got %d hermetic and %d process", hermetic, process)
+	}
+}
+
+// The process tier exists to prove that crossing the operating-system boundary
+// changes nothing. Where a process scenario runs the same command against the
+// same evidence as a hermetic one, the two goldens must be byte-identical: a
+// difference would be a real finding about argv, streams, or the environment.
+func TestProcessTierMatchesTheInProcessTier(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"golden/process-smoke/show-text.stdout", "golden/solo-lifecycle/show-text.stdout"},
+		{"golden/process-smoke/export-streams.stdout", "golden/interchange-roundtrip/export.stdout"},
+		{"golden/process-smoke/export-streams.stderr", "golden/interchange-roundtrip/export.stderr"},
+		{"golden/process-stub-matrix/dolt-json.stderr", "golden/stub-matrix/dolt.stderr"},
+	} {
+		assertGoldensIdentical(t, pair[0], pair[1])
 	}
 }
 

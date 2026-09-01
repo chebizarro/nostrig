@@ -37,7 +37,7 @@ A corpus failure is triaged into exactly one of three buckets:
 |---|---|---|
 | `hermetic` | In process, through the Cobra tree `cmd/bd` builds | Isolated workspace, seeded index, dry-run mutation requests |
 | `process` | A real built `bin/bd` | Certifies argv, cwd, environment, stdin, stdout, stderr, exit code across the OS process boundary |
-| `live` | Build-tagged, real relay stack | Signs and publishes the exact request event `bd --dry-run` emits |
+| `live` | Build-tagged, real relay stack | Signs and publishes the exact request event `bd --dry-run` emits. **Not landed yet (`nostrig-9h7`)**; `TestEveryCommittedScenarioHasAnAdapter` rejects a committed live scenario until the harness that runs it exists |
 
 `hermetic` scenarios are untagged and always run. The harness itself never
 implements a task transition: coordinated outcomes, cycle rejection, journal
@@ -59,6 +59,10 @@ The adapters that execute the corpus live beside the command tree:
   factory that builds each backend profile.
 * `cmd/bd/compat_catalog_test.go` — the catalog coverage gate and the stub
   matrix generated from `Catalog().Stubs()`.
+* `process.go` and `process_test.go` — the real-process executor and the tier
+  that runs the built binary named by `MANIFEST_COMPAT_BD_BINARY`.
+* `workspace.go` — the backend-profile builder both tiers share, so a difference
+  between them is never a fixture difference.
 * `test/compat/beads/corpus_validation_test.go` — everything provable from the
   files alone, with no dependency on `cmd/bd`.
 
@@ -79,6 +83,19 @@ The adapters that execute the corpus live beside the command tree:
 
 Together they cover every row of the disposition catalog: all 47 served rows
 and all 12 stubs.
+
+Three more run the built binary as a real process:
+
+| Scenario | Profile | Certifies |
+|---|---|---|
+| `process-smoke` | complete-index | Same result across the process boundary; stdout and stderr genuinely separate; unknown flag and wrong argument count |
+| `process-bootstrap` | empty-workspace | Unconfigured refusal and `setup` initializing a fresh directory |
+| `process-stub-matrix` | corrupt-manifest | A stub failing exit 9 in text and JSON as a real process, touching nothing |
+
+Where a process scenario runs the same command against the same evidence as a
+hermetic one, `TestProcessTierMatchesTheInProcessTier` requires the two goldens
+to be byte-identical. A difference there would be a real finding about argv,
+streams, or the environment rather than a fixture difference.
 
 ## Backend profiles
 
@@ -194,7 +211,15 @@ streams carry the same data.
 ## Refreshing goldens
 
 ```sh
+make compat-update
+```
+
+which runs both tiers' refresh commands:
+
+```sh
 go test ./cmd/bd -run '^TestBDCompatibilityCorpus$' -update
+MANIFEST_COMPAT_BD_BINARY=$PWD/bin/bd MANIFEST_COMPAT_REQUIRE_PROCESS=1 \
+  go test ./test/compat/beads -run '^TestBDCompatibilityProcessCorpus$' -update-process
 ```
 
 * Refresh is **local only**. It fails when `CI` is set, because a job that can

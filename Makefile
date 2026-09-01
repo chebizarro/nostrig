@@ -26,7 +26,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries bd-name-review-gate image release-image sbom clean
+.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-coverage compat-update bd-name-review-gate image release-image sbom clean
 
 proto:
 	$(GO_CMD) generate ./...
@@ -61,6 +61,39 @@ fuzz-smoke:
 
 acceptance-contract:
 	$(GO_CMD) test -mod=readonly -run='^TestThreeAgentAcceptanceContract$$' ./test/acceptance
+
+# The hermetic bd compatibility gate: the whole cmd/bd suite (which contains the
+# in-process workflow corpus and the catalog coverage gate), the corpus package
+# itself, and the process tier against the freshly built binary.
+#
+# It never invokes Docker and never passes -update: a job that could rewrite the
+# expectations it verifies would prove nothing. The live relay tier is a
+# separate, explicit target and is not part of this one.
+compat: test-binaries
+	$(GO_CMD) test -mod=readonly ./cmd/bd
+	MANIFEST_COMPAT_BD_BINARY="$(abspath $(BIN_DIR)/$(COMPAT_BINARY_NAME))" \
+	  MANIFEST_COMPAT_REQUIRE_PROCESS=1 \
+	  $(GO_CMD) test -mod=readonly ./test/compat/beads
+
+# A compact, machine-readable record of what the corpus covers, for CI to retain
+# alongside the run.
+compat-coverage:
+	@mkdir -p $(BUILD_DIR)
+	$(GO_CMD) test -mod=readonly -run='^TestCatalogCoverageSummary$$' -v ./cmd/bd \
+	  > $(BUILD_DIR)/compat-coverage.txt 2>&1 || (cat $(BUILD_DIR)/compat-coverage.txt; exit 1)
+	@printf 'wrote %s\n' "$(BUILD_DIR)/compat-coverage.txt"
+
+# Local-only fixture refresh. CI must never reach this target, so it refuses
+# outright rather than relying on the in-test guard alone.
+compat-update: test-binaries
+	@if [ -n "$$CI" ]; then \
+	  echo "compat-update is local-only: CI must never rewrite the expectations it verifies" >&2; \
+	  exit 1; \
+	fi
+	$(GO_CMD) test -mod=readonly -run='^TestBDCompatibilityCorpus$$' ./cmd/bd -update
+	MANIFEST_COMPAT_BD_BINARY="$(abspath $(BIN_DIR)/$(COMPAT_BINARY_NAME))" \
+	  MANIFEST_COMPAT_REQUIRE_PROCESS=1 \
+	  $(GO_CMD) test -mod=readonly -run='^TestBDCompatibilityProcessCorpus$$' ./test/compat/beads -update-process
 
 # Compile and execute the tagged package; live tests skip unless their explicit
 # environment is present. This is not a live acceptance result.

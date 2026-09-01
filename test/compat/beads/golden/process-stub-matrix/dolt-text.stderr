@@ -1,0 +1,2 @@
+bd: dolt is N/A: Manifest state is signed Nostr events on relays, not a Dolt database
+bd: remediation: use manifest sync and manifest daemon to reconcile relay state into the local index

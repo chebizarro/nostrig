@@ -1,0 +1,79 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "process-bootstrap",
+  "tier": "process",
+  "backend": {
+    "profile": "empty-workspace"
+  },
+  "criteria": [
+    "a served read in a directory with no Manifest configuration refuses with actionable guidance rather than inventing an answer",
+    "setup initializes a workspace in a fresh directory when run as a real process"
+  ],
+  "steps": [
+    {
+      "id": "list-unconfigured",
+      "argv": [
+        "--json",
+        "list"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/process-bootstrap/list-unconfigured.stderr"
+      },
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup-fresh",
+      "argv": [
+        "--json",
+        "setup",
+        "--repo-addr",
+        "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bd-tests",
+        "--relay",
+        "wss://relay.example"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/process-bootstrap/setup-fresh.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "setup",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "workspace-path",
+          "replacement": "<workspace>"
+        }
+      ],
+      "state": {
+        "exists": [
+          ".manifest/workspace.json"
+        ]
+      }
+    }
+  ]
+}

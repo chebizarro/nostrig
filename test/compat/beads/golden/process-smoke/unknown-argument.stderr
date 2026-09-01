@@ -1,0 +1,2 @@
+bd: accepts 1 arg(s), received 2
+bd: remediation: review the command's supported arguments with --help

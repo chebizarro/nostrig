@@ -1,0 +1,109 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "process-smoke",
+  "tier": "process",
+  "backend": {
+    "profile": "complete-index"
+  },
+  "criteria": [
+    "the built bd binary produces the same result across a real process boundary as it does in process",
+    "stdout and stderr stay genuinely separate streams when export writes JSONL and its report at the same time",
+    "an unknown flag and a wrong argument count are usage errors that write nothing to stdout"
+  ],
+  "steps": [
+    {
+      "id": "show-text",
+      "argv": [
+        "show",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/process-smoke/show-text.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "show",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "export-streams",
+      "argv": [
+        "export"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/process-smoke/export-streams.stdout"
+      },
+      "stderr": {
+        "golden": "golden/process-smoke/export-streams.stderr"
+      },
+      "coverage": [
+        {
+          "command": "export",
+          "asserts": [
+            "exit",
+            "stdout",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unknown-flag",
+      "argv": [
+        "show",
+        "--not-a-flag",
+        "bd-a3f8"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/process-smoke/unknown-flag.stderr"
+      },
+      "coverage": [
+        {
+          "command": "show",
+          "asserts": [
+            "exit",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unknown-argument",
+      "argv": [
+        "show",
+        "bd-a3f8",
+        "extra"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/process-smoke/unknown-argument.stderr"
+      },
+      "coverage": [
+        {
+          "command": "show",
+          "asserts": [
+            "exit",
+            "stderr"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "process-stub-matrix",
+  "tier": "process",
+  "backend": {
+    "profile": "corrupt-manifest"
+  },
+  "criteria": [
+    "a stub fails with exit 9 as a real process, in text and JSON form, from a workspace whose Manifest marker is unparseable",
+    "a stub never reads configuration and never touches the Beads compatibility projection"
+  ],
+  "steps": [
+    {
+      "id": "dolt-text",
+      "argv": [
+        "dolt",
+        "push"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/process-stub-matrix/dolt-text.stderr"
+      },
+      "coverage": [
+        {
+          "command": "dolt",
+          "asserts": [
+            "exit",
+            "stderr",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "dolt-json",
+      "argv": [
+        "--json",
+        "dolt",
+        "push"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/process-stub-matrix/dolt-json.stderr"
+      },
+      "coverage": [
+        {
+          "command": "dolt",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    }
+  ]
+}
