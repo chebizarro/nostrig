@@ -266,8 +266,14 @@ func (c *ClaimCoordinator) PrepareRelease(ctx context.Context, command ReleaseCo
 		if grant == nil || grant.LeaseID != command.LeaseID {
 			return ClaimMutationResult{}, &ConflictError{Resource: "task", Reason: "lease_not_current", LeaseID: command.LeaseID}
 		}
-		if callerWorker != grant.Worker && !stringInSorted(resolved.Policy.Coordination.Authorities, command.CallerPubKey) {
-			return ClaimMutationResult{}, fmt.Errorf("release caller is neither lease worker nor policy coordinator")
+		if callerWorker != grant.Worker {
+			// The contract allows release by the lease worker or "a coordinator
+			// declared by the current policy"; that coordinator is the single epoch
+			// authority, so an epoch-unsafe policy grants no release authority.
+			authority, epochErr := resolved.Policy.Coordination.EpochAuthority()
+			if epochErr != nil || authority != command.CallerPubKey {
+				return ClaimMutationResult{}, fmt.Errorf("release caller is neither lease worker nor the policy coordination authority")
+			}
 		}
 		releaseBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, grant.Worker, duration, now, true, command.LeaseID, command.ProjectV2Lifecycle)
 		if err != nil {
@@ -547,11 +553,6 @@ func releaseReason(explicit bool) string {
 		return "released"
 	}
 	return "expired"
-}
-
-func stringInSorted(values []string, value string) bool {
-	_, found := slices.BinarySearch(values, value)
-	return found
 }
 
 func (c *ClaimCoordinator) repositoryLock(repository string) *sync.Mutex {

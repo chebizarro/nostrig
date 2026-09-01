@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"testing"
@@ -101,6 +102,110 @@ func TestValidateRepositoryPolicyCoordinationInvariants(t *testing.T) {
 				t.Fatal("invalid coordination policy was accepted")
 			}
 		})
+	}
+}
+
+// TestTwoCoordinatorsCannotBeConfiguredForOneEpoch is the proving test for the
+// Phase 1 coordinator-epoch-safety criterion: two coordinators cannot be
+// configured for one coordination epoch without an explicit threshold/election
+// policy, and the reserved declarations that would express one are not
+// implemented in this contract revision, so every multi-coordinator policy
+// fails closed at validation.
+func TestTwoCoordinatorsCannotBeConfiguredForOneEpoch(t *testing.T) {
+	keys := policyTestKeys(3)
+	coordinated := func(epoch CoordinationEpochPolicy, authorities ...string) RepositoryPolicy {
+		policy := validRepositoryPolicy(keys[0])
+		policy.Coordination.Authorities = append([]string(nil), authorities...)
+		policy.Coordination.EpochPolicy = epoch
+		return policy
+	}
+
+	// One coordinator is the only configuration that yields coordination
+	// capability, with or without the explicit single declaration.
+	for name, policy := range map[string]RepositoryPolicy{
+		"implicit single": coordinated("", keys[0]),
+		"explicit single": coordinated(EpochPolicySingle, keys[0]),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := ValidateRepositoryPolicy(policy); err != nil {
+				t.Fatalf("single-authority policy was rejected: %v", err)
+			}
+			authority, err := policy.Coordination.EpochAuthority()
+			if err != nil || authority != keys[0] {
+				t.Fatalf("epoch authority=%q err=%v want %q", authority, err, keys[0])
+			}
+		})
+	}
+
+	// Every way of naming more than one coordinator for one epoch is refused.
+	for name, policy := range map[string]RepositoryPolicy{
+		"two undeclared":      coordinated("", keys[0], keys[1]),
+		"three undeclared":    coordinated("", keys[0], keys[1], keys[2]),
+		"two claiming single": coordinated(EpochPolicySingle, keys[0], keys[1]),
+		"two via threshold":   coordinated(EpochPolicyThreshold, keys[0], keys[1]),
+		"two via election":    coordinated(EpochPolicyElection, keys[0], keys[1]),
+		"two via unknown":     coordinated("quorum", keys[0], keys[1]),
+		"one via threshold":   coordinated(EpochPolicyThreshold, keys[0]),
+		"one via election":    coordinated(EpochPolicyElection, keys[0]),
+		"zero authorities":    coordinated(""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := ValidateRepositoryPolicy(policy); err == nil {
+				t.Fatal("epoch-unsafe coordination policy was accepted")
+			}
+			if _, err := policy.Coordination.EpochAuthority(); !errors.Is(err, ErrCoordinationEpochUnsafe) {
+				t.Fatalf("epoch authority error=%v want ErrCoordinationEpochUnsafe", err)
+			}
+		})
+	}
+
+	// The reserved declarations are additive schema, not accidental acceptance:
+	// they decode, and they are refused for want of an implementation rather
+	// than for being unrecognized.
+	for _, epoch := range []CoordinationEpochPolicy{EpochPolicyThreshold, EpochPolicyElection} {
+		policy := coordinated(epoch, keys[0], keys[1])
+		_, err := policy.Coordination.EpochAuthority()
+		if err == nil || !strings.Contains(err.Error(), "no implementation in this contract revision") {
+			t.Fatalf("reserved epoch policy %q error=%v", epoch, err)
+		}
+	}
+
+	// An eventual repository has no coordination epoch to declare.
+	eventual := validRepositoryPolicy(keys[0])
+	eventual.Coordination.Mode = CoordinationEventual
+	eventual.Coordination.Authorities = []string{}
+	eventual.Coordination.EpochPolicy = EpochPolicySingle
+	if err := ValidateRepositoryPolicy(eventual); err == nil {
+		t.Fatal("eventual policy declaring an epoch policy was accepted")
+	}
+}
+
+// TestRepositoryPolicyEpochFieldIsAdditive pins that epoch_policy is an additive
+// field: policy JSON written before it still decodes and still means "single".
+func TestRepositoryPolicyEpochFieldIsAdditive(t *testing.T) {
+	key := policyTestKeys(1)[0]
+	legacy := `{"schema":"` + SchemaRepositoryPolicyV1 + `","writers":[],"checkpoint_publishers":[],` +
+		`"coordination":{"mode":"coordinated","authorities":["` + key + `"],` +
+		`"default_lease_seconds":300,"max_lease_seconds":3600}}`
+	policy, err := DecodeRepositoryPolicy(policyEntity([]byte(legacy), key))
+	if err != nil {
+		t.Fatalf("pre-epoch policy did not decode: %v", err)
+	}
+	if policy.Coordination.EpochPolicy != "" {
+		t.Fatalf("absent epoch_policy decoded as %q", policy.Coordination.EpochPolicy)
+	}
+	authority, err := policy.Coordination.EpochAuthority()
+	if err != nil || authority != key {
+		t.Fatalf("pre-epoch policy authority=%q err=%v want %q", authority, err, key)
+	}
+
+	// The same document naming a second coordinator is refused at decode.
+	twoKeys := policyTestKeys(2)
+	unsafe := `{"schema":"` + SchemaRepositoryPolicyV1 + `","writers":[],"checkpoint_publishers":[],` +
+		`"coordination":{"mode":"coordinated","authorities":["` + twoKeys[0] + `","` + twoKeys[1] + `"],` +
+		`"default_lease_seconds":300,"max_lease_seconds":3600}}`
+	if _, err := DecodeRepositoryPolicy(policyEntity([]byte(unsafe), twoKeys[0])); err == nil {
+		t.Fatal("two-coordinator policy document was decoded as usable policy evidence")
 	}
 }
 

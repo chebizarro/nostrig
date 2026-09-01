@@ -11,8 +11,14 @@ the frozen [V3 materializer](./v3-materializer-contract.md),
 
 Phase 0 coordinates only task claims and releases. It does not define a general
 workflow policy engine, threshold authorities, leader election, or shared-key
-multi-process exclusion. Exactly-one confirmation assumes every claim for a
-coordinated repository reaches the single active policy authority instance.
+multi-process exclusion.
+
+Exactly-one confirmation therefore requires that a coordinated repository have
+exactly one coordination authority, and that requirement is **enforced at
+configuration time, not assumed**. A policy naming two coordinators for one
+coordination epoch is refused; it does not become usable policy evidence, and no
+signer acquires coordination capability under it. See
+[Coordination epoch safety](#coordination-epoch-safety).
 
 ## Policy evidence and trust
 
@@ -24,8 +30,8 @@ address. A usable policy event must:
 - have a valid event ID and signature;
 - be signed by the repository owner (the owner component of the address);
 - pass strict schema decoding with sorted, unique canonical pubkeys; and
-- declare either `coordinated` with at least one authority or `eventual` with no
-  authorities.
+- declare either `coordinated` with exactly one coordination authority, or
+  `eventual` with no authorities and no `epoch_policy`.
 
 Current-policy resolution queries every configured policy relay independently.
 If any current query fails, the result is unresolved; an older permissive event
@@ -40,6 +46,59 @@ current policy and changes an in-flight command. New commands resolve current
 policy after the cache TTL and therefore observe authority additions, changes,
 or removal. Historical grants remain replayable under their formerly valid
 pinned revision.
+
+## Coordination epoch safety
+
+A **coordination epoch** is the span over which one signer is the sole arbiter of
+grants for a repository. Two coordinators cannot be configured for one epoch.
+
+`manifest.repository-policy.v1` carries an additive optional
+`coordination.epoch_policy` string. It is a closed enum:
+
+| Value | Meaning | Status |
+|---|---|---|
+| absent or `single` | one authority owns the epoch | implemented |
+| `threshold` | threshold authorities | **reserved, no implementation** |
+| `election` | leader election | **reserved, no implementation** |
+
+The field is additive: policy documents written before it decode unchanged and
+mean `single`. Adding it is not a contract break, and unknown values are refused
+rather than ignored.
+
+The resulting rule, applied uniformly:
+
+- `coordinated` with `epoch_policy` absent or `single` requires **exactly one**
+  authority. Zero and two-or-more are both refused.
+- `coordinated` naming two or more authorities requires an explicit
+  `threshold`/`election` declaration — and both declarations are reserved names
+  with no implementation in this revision, so they are refused too. A
+  multi-coordinator policy is consequently never usable, and the refusal names
+  the missing mechanism instead of silently permitting the unbounded
+  any-listed-authority behavior it replaces.
+- `eventual` forbids both authorities and `epoch_policy`.
+
+`RepositoryCoordinationPolicy.EpochAuthority()` is the single chokepoint that
+returns the epoch owner or fails closed with `ErrCoordinationEpochUnsafe`. Every
+seam that could widen an epoch passes through it:
+
+1. **Policy validation/decoding** — an epoch-unsafe policy event fails strict
+   decoding, so it never resolves as current or as a pinned revision. A newer,
+   owner-signed two-coordinator revision does not supersede a safe one.
+2. **Authorizer** — coordination capability is derived from the epoch authority,
+   never from membership in a list. This is defense in depth for any seam holding
+   an unvalidated policy.
+3. **Grant issuance** — the coordinator authorizes every operation through the
+   authorizer before signing it into a bundle, so an epoch-unsafe policy yields
+   no signed `claim/grant`. Two configured coordinators issue **none**, not one
+   each.
+4. **Coordinator release** — the "coordinator declared by the current policy" who
+   may release another worker's lease is the epoch authority.
+5. **Service startup** — `manifest serve` refuses to run as coordinator for a
+   repository whose policy is not epoch-safe, or that names a different signer.
+
+Rotation is unaffected: replacing the sole authority with a different sole
+authority is a safe single-authority revision, and pinned history remains
+replayable under its formerly valid revision.
 
 ## Coordinated claim transaction
 
@@ -136,6 +195,8 @@ Phase 0 acceptance is:
   exactly one confirmed grant and two conflicts naming it;
 - restart at request and grant boundaries produces no second grant;
 - an expired lease can be explicitly released and re-granted;
+- a policy naming two coordination authorities is refused at validation, never
+  becomes current, and grants no coordination capability to either named signer;
 - policy additions/changes/removal affect only new commands while pinned history
   remains replayable; and
 - eventual-mode permutations converge without manufacturing safe V2 claim state.
@@ -145,3 +206,8 @@ Phase 0 acceptance is:
 Threshold authorities, election, cross-host coordinator exclusion, revocation
 chains, delegated roles, clock-skew policy, and indexed read-path claim exposure
 are intentionally deferred beyond this frozen Phase 0 contract.
+
+`epoch_policy` reserves the names `threshold` and `election` for the first two so
+that a future revision can implement them additively. Until one does, declaring
+either fails closed. Deferral is expressed as a refusal, not as a permissive
+default.

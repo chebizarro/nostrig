@@ -44,10 +44,20 @@ func (a *PolicyAuthorizer) decideOperationResult(ctx context.Context, event inde
 	requiresCoordination := operation.Op == protocol.OpClaimGrant ||
 		((operation.Op == protocol.OpFieldSet || operation.Op == protocol.OpFieldClear) && operation.Field == "metadata/"+protocol.DisplayAliasMetadataKey)
 	if requiresCoordination {
-		if contains(resolved.Policy.Coordination.Authorities, event.PubKey) {
+		// Coordination capability is derived from the single epoch authority, never
+		// from membership in an unbounded list. Policy validation already refuses
+		// an epoch-unsafe policy; repeating the check here means no seam that
+		// reaches the authorizer with an unvalidated policy can widen the epoch.
+		// Grant issuance runs every operation through this decision before signing
+		// it into a bundle, so two configured coordinators cannot both grant.
+		authority, err := resolved.Policy.Coordination.EpochAuthority()
+		if err != nil {
+			return deniedResult(resolved, fmt.Sprintf("pinned policy revision does not establish an exclusive coordination epoch: %v", err)), nil
+		}
+		if authority == event.PubKey {
 			return allowedResult(resolved, materializer.CapabilityCoordination, materializer.CapabilityMutation), nil
 		}
-		return deniedResult(resolved, "signer is not a coordination authority for the pinned policy revision"), nil
+		return deniedResult(resolved, "signer is not the coordination authority for the pinned policy revision"), nil
 	}
 	if event.PubKey == resolved.RepositoryOwner || contains(resolved.Policy.Writers, event.PubKey) {
 		return allowedResult(resolved, materializer.CapabilityMutation), nil
@@ -121,19 +131,30 @@ func (a *IndexerAuthorizer) decideCurrentEntity(ctx context.Context, event index
 }
 
 // CoordinationAuthorities exposes a defensive copy of the authority pubkeys
-// declared by one exact verified policy revision.
+// declared by one exact verified policy revision. It fails closed rather than
+// reporting an epoch-unsafe authority set as if it were usable.
 func (a *PolicyAuthorizer) CoordinationAuthorities(ctx context.Context, repository, policyEventID string) ([]string, error) {
-	if a == nil || a.resolver == nil {
-		return nil, fmt.Errorf("%w: policy resolver is not configured", ErrPolicyUnresolved)
-	}
-	resolved, err := a.resolver.ResolveRevision(ctx, repository, policyEventID)
+	authority, err := a.CoordinationEpochAuthority(ctx, repository, policyEventID)
 	if err != nil {
 		return nil, err
 	}
-	if resolved.Repository != repository || resolved.EventID != policyEventID {
-		return nil, fmt.Errorf("%w: policy resolver returned inconsistent evidence", ErrPolicyUnresolved)
+	return []string{authority}, nil
+}
+
+// CoordinationEpochAuthority returns the single signer that owns the
+// coordination epoch of one exact verified policy revision.
+func (a *PolicyAuthorizer) CoordinationEpochAuthority(ctx context.Context, repository, policyEventID string) (string, error) {
+	if a == nil || a.resolver == nil {
+		return "", fmt.Errorf("%w: policy resolver is not configured", ErrPolicyUnresolved)
 	}
-	return append([]string(nil), resolved.Policy.Coordination.Authorities...), nil
+	resolved, err := a.resolver.ResolveRevision(ctx, repository, policyEventID)
+	if err != nil {
+		return "", err
+	}
+	if resolved.Repository != repository || resolved.EventID != policyEventID {
+		return "", fmt.Errorf("%w: policy resolver returned inconsistent evidence", ErrPolicyUnresolved)
+	}
+	return resolved.Policy.Coordination.EpochAuthority()
 }
 
 func (a *PolicyAuthorizer) resolve(ctx context.Context, event indexer.AuthorizedEvent, repository, policyCoordinate, policyEventID string) (ResolvedPolicy, indexer.AuthorizationResult, error) {

@@ -21,6 +21,8 @@ func TestRepositoryPolicyAuthorityTransitionsPreservePinnedHistory(t *testing.T)
 	repository := nip34.RepoAddress(owner.Public().Hex(), "repo")
 
 	original := signedPolicyEvent(t, owner, repository, 10, policyWithAuthorities(authorityA))
+	// Owner-signed, structurally well-formed, and newer than the current policy
+	// -- and still never usable, because it names two coordinators for one epoch.
 	added := signedPolicyEvent(t, owner, repository, 20, policyWithAuthorities(authorityA, authorityB))
 	changed := signedPolicyEvent(t, owner, repository, 30, policyWithAuthorities(authorityB))
 	removed := signedPolicyEvent(t, owner, repository, 40, eventualRepositoryPolicy())
@@ -38,14 +40,20 @@ func TestRepositoryPolicyAuthorityTransitionsPreservePinnedHistory(t *testing.T)
 	}
 	assertGrantDecision(t, authorizer, current, authorityA, materializer.AuthorizationAllow)
 
+	// Coordinator epoch safety. Publishing a second coordination authority does
+	// not widen the epoch: the two-authority revision is not usable policy
+	// evidence, so current selection stays on the single-authority revision and
+	// the would-be second coordinator never receives coordination capability.
+	// This step previously asserted that BOTH A and B were allowed to grant,
+	// which is exactly the unsafe behavior the criterion forbids.
 	fetcher.events["wss://policy"] = []*gonostr.Event{original, added}
 	now = now.Add(2 * time.Second)
 	current, err = loader.ResolveCurrent(context.Background(), repository)
-	if err != nil || current.EventID != added.ID.Hex() {
-		t.Fatalf("authority-added current=%#v err=%v", current, err)
+	if err != nil || current.EventID != original.ID.Hex() {
+		t.Fatalf("two-authority policy became current=%#v err=%v", current, err)
 	}
 	assertGrantDecision(t, authorizer, current, authorityA, materializer.AuthorizationAllow)
-	assertGrantDecision(t, authorizer, current, authorityB, materializer.AuthorizationAllow)
+	assertGrantDecision(t, authorizer, current, authorityB, materializer.AuthorizationDeny)
 
 	fetcher.events["wss://policy"] = []*gonostr.Event{original, added, changed}
 	now = now.Add(2 * time.Second)

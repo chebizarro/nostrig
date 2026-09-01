@@ -183,6 +183,67 @@ func TestPolicyAuthorizerExposesDefensiveAuthorityPubKeys(t *testing.T) {
 	}
 }
 
+// TestPolicyAuthorizerDeniesCoordinationForEpochUnsafePolicy is the
+// defense-in-depth half of coordinator epoch safety. Policy validation already
+// refuses a two-coordinator policy, so this constructs one directly to prove
+// that a seam reaching the authorizer with unvalidated evidence still cannot
+// widen the epoch: neither named coordinator is granted coordination
+// capability, and the display-alias operations that also require coordination
+// are refused on the same basis.
+func TestPolicyAuthorizerDeniesCoordinationForEpochUnsafePolicy(t *testing.T) {
+	keys := sortedGeneratedPubKeys(3)
+	owner, first, second := keys[0], keys[1], keys[2]
+
+	for name, mutate := range map[string]func(*protocol.RepositoryCoordinationPolicy){
+		"two authorities": func(c *protocol.RepositoryCoordinationPolicy) {
+			c.Authorities = []string{first, second}
+		},
+		"two authorities claiming single": func(c *protocol.RepositoryCoordinationPolicy) {
+			c.Authorities = []string{first, second}
+			c.EpochPolicy = protocol.EpochPolicySingle
+		},
+		"reserved threshold": func(c *protocol.RepositoryCoordinationPolicy) {
+			c.Authorities = []string{first, second}
+			c.EpochPolicy = protocol.EpochPolicyThreshold
+		},
+		"reserved election": func(c *protocol.RepositoryCoordinationPolicy) {
+			c.Authorities = []string{first}
+			c.EpochPolicy = protocol.EpochPolicyElection
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resolved := authorizerResolvedPolicy(owner, first, first)
+			mutate(&resolved.Policy.Coordination)
+			authorizer := NewPolicyAuthorizer(&fakePolicyResolver{resolved: resolved})
+
+			for _, signer := range []string{first, second, owner} {
+				for _, operation := range []protocol.OperationName{protocol.OpClaimGrant} {
+					decision, err := authorizer.DecideOperation(context.Background(),
+						authorizedEvent(signer, resolved.Repository),
+						authorizerOperation(resolved, operation))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if decision.Outcome != materializer.AuthorizationDeny {
+						t.Fatalf("signer %s got %s for %s under an epoch-unsafe policy", signer, decision.Outcome, operation)
+					}
+					if !strings.Contains(decision.Reason, "does not establish an exclusive coordination epoch") {
+						t.Fatalf("unexpected denial reason: %s", decision.Reason)
+					}
+				}
+			}
+
+			// The accessors fail closed rather than reporting a usable authority.
+			if _, err := authorizer.CoordinationEpochAuthority(context.Background(), resolved.Repository, resolved.EventID); !errors.Is(err, protocol.ErrCoordinationEpochUnsafe) {
+				t.Fatalf("epoch authority accessor error=%v want ErrCoordinationEpochUnsafe", err)
+			}
+			if _, err := authorizer.CoordinationAuthorities(context.Background(), resolved.Repository, resolved.EventID); err == nil {
+				t.Fatal("authority accessor reported an epoch-unsafe authority set as usable")
+			}
+		})
+	}
+}
+
 func authorizerResolvedPolicy(owner, writer, authority string) ResolvedPolicy {
 	repository := "30617:" + owner + ":repo"
 	eventID := strings.Repeat("a", 64)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -340,6 +341,89 @@ func (l staleFrontierClaimLedger) PrepareClaimMutation(ctx context.Context, requ
 		resources.Frontier = []string{strings.Repeat("f", 64)}
 		return mutate(resources)
 	})
+}
+
+// TestClaimCoordinatorRefusesGrantWhenPolicyNamesTwoCoordinators proves the
+// grant-issuance half of coordinator epoch safety. The control case is a
+// single-authority policy under which this coordinator legitimately grants. The
+// only change in the failing cases is a second coordinator named for the same
+// epoch: coordination then belongs to nobody, so this coordinator -- which was
+// authorized a moment earlier -- signs no grant at all. Two configured
+// coordinators therefore cannot both issue grants for one epoch; they issue
+// none, rather than one each.
+func TestClaimCoordinatorRefusesGrantWhenPolicyNamesTwoCoordinators(t *testing.T) {
+	secret := gonostr.Generate()
+	caller := secret.Public().Hex()
+	second := gonostr.Generate().Public().Hex()
+
+	// Control: exactly one coordination authority issues exactly one grant.
+	control := newClaimFixture(t, protocol.CoordinationCoordinated, secret)
+	controlPlan, err := control.coordinator.PrepareClaim(context.Background(), ClaimCommand{
+		Repository: control.resolver.resolved.Repository, TaskID: "task-1",
+		CommandEventID: strings.Repeat("7", 64), CallerPubKey: caller,
+	})
+	if err != nil {
+		t.Fatalf("single-authority policy did not grant: %v", err)
+	}
+	if !controlPlan.Confirmed || controlPlan.GrantEventID == "" {
+		t.Fatalf("control plan is not a confirmed grant: %#v", controlPlan)
+	}
+
+	epochUnsafe := map[string]func(*protocol.RepositoryCoordinationPolicy){
+		"second coordinator added": func(c *protocol.RepositoryCoordinationPolicy) {
+			authorities := []string{caller, second}
+			sort.Strings(authorities)
+			c.Authorities = authorities
+		},
+		"second coordinator claiming single": func(c *protocol.RepositoryCoordinationPolicy) {
+			authorities := []string{caller, second}
+			sort.Strings(authorities)
+			c.Authorities = authorities
+			c.EpochPolicy = protocol.EpochPolicySingle
+		},
+		"reserved threshold declaration": func(c *protocol.RepositoryCoordinationPolicy) {
+			authorities := []string{caller, second}
+			sort.Strings(authorities)
+			c.Authorities = authorities
+			c.EpochPolicy = protocol.EpochPolicyThreshold
+		},
+		"reserved election declaration": func(c *protocol.RepositoryCoordinationPolicy) {
+			authorities := []string{caller, second}
+			sort.Strings(authorities)
+			c.Authorities = authorities
+			c.EpochPolicy = protocol.EpochPolicyElection
+		},
+	}
+	for name, mutate := range epochUnsafe {
+		t.Run(name, func(t *testing.T) {
+			fixture := newClaimFixture(t, protocol.CoordinationCoordinated, secret)
+			mutate(&fixture.resolver.resolved.Policy.Coordination)
+
+			plan, err := fixture.coordinator.PrepareClaim(context.Background(), ClaimCommand{
+				Repository: fixture.resolver.resolved.Repository, TaskID: "task-1",
+				CommandEventID: strings.Repeat("8", 64), CallerPubKey: caller,
+			})
+			if err == nil {
+				t.Fatalf("two configured coordinators produced a grant: %#v", plan)
+			}
+			if plan != nil {
+				t.Fatalf("refused claim still returned a plan: %#v", plan)
+			}
+			if !strings.Contains(err.Error(), "does not establish an exclusive coordination epoch") {
+				t.Fatalf("unexpected refusal: %v", err)
+			}
+
+			// A coordinator that cannot grant also cannot seize someone else's
+			// lease by way of the coordinator release path.
+			releasePlan, releaseErr := fixture.coordinator.PrepareRelease(context.Background(), ReleaseCommand{
+				Repository: fixture.resolver.resolved.Repository, TaskID: "task-1",
+				LeaseID: controlPlan.LeaseID, CommandEventID: strings.Repeat("9", 64), CallerPubKey: caller,
+			})
+			if releaseErr == nil {
+				t.Fatalf("epoch-unsafe policy authorized a coordinator release: %#v", releasePlan)
+			}
+		})
+	}
 }
 
 func TestClaimCoordinatorRejectsStaleFrontier(t *testing.T) {

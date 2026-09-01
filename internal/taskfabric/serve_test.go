@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -172,7 +173,15 @@ func TestClaimPolicyUnresolvedAndDeniedFailAfterLocalACLAllow(t *testing.T) {
 		{name: "unresolved", setup: func(f *claimFixture) { f.resolver.err = coordination.ErrPolicyUnresolved }, want: coordination.ErrPolicyUnresolved.Error()},
 		{name: "authority denied", setup: func(f *claimFixture) {
 			f.resolver.resolved.Policy.Coordination.Authorities = []string{gonostr.Generate().Public().Hex()}
-		}, want: "not a coordination authority"},
+		}, want: "not the coordination authority"},
+		// Epoch safety is enforced at the claim seam too: a policy naming two
+		// coordinators authorizes neither, so no grant is ever signed.
+		{name: "epoch unsafe", setup: func(f *claimFixture) {
+			second := gonostr.Generate().Public().Hex()
+			authorities := []string{f.secret.Public().Hex(), second}
+			sort.Strings(authorities)
+			f.resolver.resolved.Policy.Coordination.Authorities = authorities
+		}, want: "does not establish an exclusive coordination epoch"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})

@@ -145,29 +145,78 @@ CI run.
   revision fails locally as a conflict rather than being rebased
   (`cmd/bd/concurrency_contract_test.go`).
 
-### 1.8 Two coordinators cannot be configured for one coordination epoch without an explicit threshold/election policy — **BLOCKED (`nostrig-afb`)**
+### 1.8 Two coordinators cannot be configured for one coordination epoch without an explicit threshold/election policy — **PASS**
 
-`internal/protocol/repository_policy.go` accepts `coordinated` mode with an
-unbounded list of authorities. There is no threshold or election field and
-nothing rejects a policy naming two authorities, while
-`internal/coordination/authorizer.go` grants coordination capability to any
-pubkey in that list. `docs/designs/v3-coordination-contract.md` records the gap
-as an assumption — "exactly-one confirmation assumes every claim … reaches the
-single active policy authority instance" — but the criterion asks for a
-configuration-time guarantee, and an assumption is not one.
+This is now a configuration-time control rather than an operational assumption.
+`manifest.repository-policy.v1` carries an additive optional
+`coordination.epoch_policy` closed enum: absent or `single` (implemented),
+`threshold` and `election` (reserved names, no implementation in this contract
+revision). A `coordinated` policy with `epoch_policy` absent or `single` requires
+**exactly one** authority; naming two or more requires an explicit
+`threshold`/`election` declaration, and both declarations fail closed. A
+multi-coordinator policy is therefore never usable, and the refusal names the
+missing mechanism rather than silently permitting the previous unbounded
+any-listed-authority behavior. `eventual` forbids both authorities and
+`epoch_policy`. The field is additive, so pre-existing policy documents decode
+unchanged and mean `single`.
 
-What *is* proved is the single-authority race: exactly one winner among competing
-claims (`internal/taskfabric/claim_coordinator_test.go`,
-`TestClaimCoordinatorIdempotencyAndCompetitorConflict`,
-`TestClaimCoordinatorSerializesConcurrentGrantIssuanceWithoutDeadlock`) and the
+`RepositoryCoordinationPolicy.EpochAuthority()`
+(`internal/protocol/repository_policy.go`) is the single chokepoint, failing
+closed with `ErrCoordinationEpochUnsafe`. It is enforced at five seams: policy
+validation/decoding, the authorizer's coordination-capability branch
+(`internal/coordination/authorizer.go`), grant issuance, the coordinator release
+path (`internal/taskfabric/claim_coordinator.go`), and `manifest serve` startup
+(`internal/taskfabric/relay.go`).
+
+**Proving tests.**
+
+* `internal/protocol/repository_policy_test.go`,
+  `TestTwoCoordinatorsCannotBeConfiguredForOneEpoch` — the criterion stated
+  directly: one authority validates and yields an epoch owner; two undeclared,
+  two claiming `single`, two or one via the reserved `threshold`/`election`
+  names, an unknown enum value, and zero authorities are each refused with
+  `ErrCoordinationEpochUnsafe`. Also pins that the reserved names are refused for
+  want of an implementation, not for being unrecognized, and that an `eventual`
+  policy cannot declare an epoch policy.
+* `TestRepositoryPolicyEpochFieldIsAdditive` (same file) — policy JSON written
+  before `epoch_policy` still decodes and still means `single`; the same document
+  naming a second coordinator is refused at decode.
+* `internal/coordination/policy_integration_test.go`,
+  `TestRepositoryPolicyAuthorityTransitionsPreservePinnedHistory` — end to end:
+  an owner-signed, structurally well-formed, *newer* two-authority revision does
+  not become current, and the would-be second coordinator is denied coordination
+  capability. Safe single-authority rotation and pinned-history replay are
+  unaffected.
+* `internal/coordination/authorizer_test.go`,
+  `TestPolicyAuthorizerDeniesCoordinationForEpochUnsafePolicy` — defense in
+  depth: given an epoch-unsafe policy constructed directly (bypassing
+  validation), every named coordinator and the repository owner are denied, and
+  the authority accessors fail closed instead of reporting a usable set.
+* `internal/taskfabric/claim_coordinator_test.go`,
+  `TestClaimCoordinatorRefusesGrantWhenPolicyNamesTwoCoordinators` — grant
+  issuance. A single-authority control grants normally; the only change is a
+  second coordinator named for the same epoch, after which this coordinator signs
+  no grant at all and cannot take the coordinator release path. Two configured
+  coordinators issue **none**, not one each.
+* `internal/taskfabric/serve_test.go`,
+  `TestClaimPolicyUnresolvedAndDeniedFailAfterLocalACLAllow/epoch_unsafe` — the
+  same refusal observed through the `task/claim` handler seam.
+
+Previously proved and still holding: exactly one winner among competing claims
+(`TestClaimCoordinatorIdempotencyAndCompetitorConflict`,
+`TestClaimCoordinatorSerializesConcurrentGrantIssuanceWithoutDeadlock`), the
 pinned-authority requirement for grants
-(`TestPolicyAuthorizerClaimGrantRequiresExactPinnedAuthority`). At the `bd`
-boundary, `agent-fleet/claim-first` and `agent-fleet/claim-second` are required to
-be byte-identical (`TestCompetingClaimsShareOneBaseRevision`), so two racing agents
-demonstrably submit the same base revision and the coordinator is the only
-arbiter.
+(`TestPolicyAuthorizerClaimGrantRequiresExactPinnedAuthority`), and byte-identical
+`agent-fleet/claim-first` / `agent-fleet/claim-second`
+(`TestCompetingClaimsShareOneBaseRevision`).
 
-That is not the criterion. Recorded as **blocked**.
+**Deliberately updated test.** The authority-transition step of
+`TestRepositoryPolicyAuthorityTransitionsPreservePinnedHistory` previously
+asserted that after publishing a two-authority policy, *both* authorities were
+allowed to issue grants. That assertion encoded the unsafe behavior this
+criterion forbids, so it was changed to require that the two-authority revision
+never becomes current and that the second authority is denied. Contract detail in
+[`v3-coordination-contract.md`](../designs/v3-coordination-contract.md#coordination-epoch-safety).
 
 ### 1.9 Local mode functions with the network disconnected for reads and safe queued operations — **BLOCKED (`nostrig-dj3`)**
 
@@ -223,11 +272,11 @@ Recorded as **blocked**.
 | 5 | `ready --explain` accounting | PASS | — |
 | 6 | Different-field convergence | PASS | — |
 | 7 | Same-field audit and resolution | PASS | — |
-| 8 | Coordinator epoch safety | **BLOCKED** | `nostrig-afb` |
+| 8 | Coordinator epoch safety | PASS | — |
 | 9 | Disconnected local behavior | **BLOCKED** | `nostrig-dj3` |
 | 10 | Native `manifest` and V2 compatibility | PASS | — |
 
-**Declaration: Beads functional parity is NOT declared.** Criteria 8 and 9 are
+**Declaration: Beads functional parity is NOT declared.** Criterion 9 is
 unproven, and criteria 3 and 4 lack end-to-end proof through the `bd` surface.
 
 ---
@@ -274,7 +323,6 @@ scenario, and the `process-stub-matrix` scenario.
 
 | Bead | Severity | Effect on parity |
 |---|---|---|
-| `nostrig-afb` | P1 | Blocks criterion 8: multiple coordination authorities are configurable with no threshold/election policy |
 | `nostrig-dj3` | P2 | Blocks criterion 9: offline queued mutation is unimplemented |
 | `nostrig-9h7` | P2 | Live relay tier not landed; criteria 3 and 4 lack end-to-end `bd` proof |
 | `nostrig-b6v` | P2 | `bd import` and `bd remember` acquire a signer despite `--dry-run` and fail exit 1 `internal`; blocks offline certification of their request translation |

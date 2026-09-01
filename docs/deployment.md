@@ -194,8 +194,14 @@ The complete gate, rollback matrix, canary list, and evidence checklist are in
 
 Configure policy relays for every served repository and publish a strict,
 owner-signed kind-30910 `RepositoryPolicy` entity. A coordinated repository must
-list the service signer in `coordination.authorities`; startup fails closed when
-a configured coordinated repository names another authority. The local ACL
+name **exactly one** entry in `coordination.authorities`, and it must be the
+service signer; startup fails closed when a configured coordinated repository
+names another authority, or when it names two or more (see
+[coordination epoch safety](./designs/v3-coordination-contract.md#coordination-epoch-safety)).
+Configuring a second coordinator for one epoch is refused rather than tolerated:
+the optional `coordination.epoch_policy` values `threshold` and `election` are
+reserved names with no implementation in this revision, so declaring one also
+fails closed. Rotation is therefore always sole-authority to sole-authority. The local ACL
 remains a deny/worker-identity overlay and cannot grant coordination authority.
 An eventual repository lists no authorities and returns only unsafe candidates.
 A missing, malformed, partially queried, or expired-current policy is unresolved

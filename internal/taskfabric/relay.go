@@ -1353,8 +1353,17 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 			if resolveErr != nil {
 				return fmt.Errorf("resolve coordination policy for %s: %w", repository, resolveErr)
 			}
-			if resolved.Policy.Coordination.Mode == protocol.CoordinationCoordinated && !contains(cleanStrings(resolved.Policy.Coordination.Authorities), pubkey) {
-				return fmt.Errorf("service signer is not a coordination authority for repository %s", repository)
+			// Startup is the configuration boundary: refuse to run as a coordinator
+			// for a repository whose policy does not name exactly one epoch
+			// authority, so a second coordinator cannot be stood up for one epoch.
+			if resolved.Policy.Coordination.Mode == protocol.CoordinationCoordinated {
+				authority, epochErr := resolved.Policy.Coordination.EpochAuthority()
+				if epochErr != nil {
+					return fmt.Errorf("coordination policy for repository %s is not epoch-safe: %w", repository, epochErr)
+				}
+				if authority != pubkey {
+					return fmt.Errorf("service signer is not the coordination authority for repository %s", repository)
+				}
 			}
 		}
 		coordinator = NewClaimCoordinator(ClaimCoordinatorOptions{
