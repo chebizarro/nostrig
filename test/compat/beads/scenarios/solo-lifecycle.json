@@ -1,0 +1,514 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "solo-lifecycle",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "complete-index",
+    "dry_run": true
+  },
+  "criteria": [
+    "a solo agent reads one task by canonical ID and by display alias, and every lifecycle mutation it issues is a signed request rather than a local edit",
+    "bd status and priority vocabulary normalizes onto Manifest lifecycle categories"
+  ],
+  "steps": [
+    {
+      "id": "show-text",
+      "argv": [
+        "show",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/show-text.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "show",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "show-json",
+      "argv": [
+        "--json",
+        "show",
+        "task-alpha"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/show-json.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "show",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "list-open",
+      "argv": [
+        "--json",
+        "list",
+        "--status",
+        "open",
+        "--sort",
+        "id"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/list-open.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "count-all",
+      "argv": [
+        "count"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/count-all.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "count",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "search-alpha",
+      "argv": [
+        "search",
+        "Alpha"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/search-alpha.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "search",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "create",
+        "New corpus task",
+        "--priority",
+        "P2"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/create.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "update",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "update",
+        "bd-a3f8",
+        "--status",
+        "in_progress",
+        "--priority",
+        "0"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/update.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "update",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claim",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "claim",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/claim.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "claim",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "close",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "close",
+        "bd-a3f8",
+        "--reason",
+        "corpus run"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/close.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "close",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reopen",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "reopen",
+        "task-beta"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/reopen.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "reopen",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delete",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "delete",
+        "task-beta"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/delete.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "delete",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "restore",
+        "task-beta"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/restore.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "restore",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "purge",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "purge",
+        "task-beta",
+        "--reason",
+        "corpus run"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/purge.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "purge",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "defer",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "defer",
+        "bd-a3f8",
+        "--until",
+        "2026-06-01T00:00:00Z"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/defer.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "defer",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "undefer",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "undefer",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/undefer.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "undefer",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "supersede",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "supersede",
+        "task-gamma",
+        "--with",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/supersede.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "supersede",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pin",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "pin",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/pin.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "pin",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hook",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "hook",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/hook.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "hook",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"mol bond","error":{"code":"not_implemented","message":"mol bond is not implemented: Manifest has no molecule bonding backend","remediation":"compose work with formula components and manifest molecule pour; Manifest will not invent bonding semantics","ambiguous":false,"request_event_id":""}}

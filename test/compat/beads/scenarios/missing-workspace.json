@@ -1,0 +1,86 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "missing-workspace",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "empty-workspace"
+  },
+  "criteria": [
+    "with no Manifest configuration every served read refuses with actionable initialization guidance instead of inventing an empty answer",
+    "onboard always publishes its checks and the exact steps that would fix the workspace"
+  ],
+  "steps": [
+    {
+      "id": "list-refused",
+      "argv": [
+        "--json",
+        "list"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/missing-workspace/list-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "export-refused",
+      "argv": [
+        "--json",
+        "export"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/missing-workspace/export-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "export",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "onboard-steps",
+      "argv": [
+        "--json",
+        "onboard"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/missing-workspace/onboard-steps.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "onboard",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    }
+  ]
+}

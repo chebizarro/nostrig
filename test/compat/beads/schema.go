@@ -55,31 +55,51 @@ func (t Tier) Valid() bool {
 	}
 }
 
-// BackendKind is the evidence a scenario runs against.
-type BackendKind string
+// BackendProfile is the workspace and evidence a scenario runs against. The
+// set is closed, and the adapter that builds each profile lives beside the
+// command tree in cmd/bd, so a scenario never describes how to build its own
+// evidence.
+type BackendProfile string
 
 const (
-	// BackendSeededIndex is a deterministic on-disk index built by
-	// internal/testsupport/bdfixture.
-	BackendSeededIndex BackendKind = "seeded-index"
-	// BackendEmptyWorkspace is a bare directory with no Manifest configuration,
-	// used to certify discovery and initialization behavior.
-	BackendEmptyWorkspace BackendKind = "empty-workspace"
-	// BackendRelay is real relay infrastructure and is valid only in the live
+	// ProfileCompleteIndex is a seeded index with proven coverage: reads are
+	// authoritative.
+	ProfileCompleteIndex BackendProfile = "complete-index"
+	// ProfileIncompleteIndex is the same evidence without proven coverage, so
+	// every read must qualify or withhold itself.
+	ProfileIncompleteIndex BackendProfile = "incomplete-index"
+	// ProfileEmptyWorkspace is a bare directory with no Manifest configuration.
+	ProfileEmptyWorkspace BackendProfile = "empty-workspace"
+	// ProfileFormulaLocal is a complete index plus local formula sources, for
+	// the composition surface.
+	ProfileFormulaLocal BackendProfile = "formula-local"
+	// ProfileCorruptManifest holds an unparseable .manifest/workspace.json, so
+	// a command that must not read configuration can be proved not to.
+	ProfileCorruptManifest BackendProfile = "corrupt-manifest"
+	// ProfileBeadsHintOnly holds a .beads projection and no Manifest
+	// workspace. The projection is a location hint and never task authority.
+	ProfileBeadsHintOnly BackendProfile = "beads-hint-only"
+	// ProfileRelay is real relay infrastructure and is valid only in the live
 	// tier.
-	BackendRelay BackendKind = "relay"
+	ProfileRelay BackendProfile = "relay"
 )
+
+func (p BackendProfile) Valid() bool {
+	switch p {
+	case ProfileCompleteIndex, ProfileIncompleteIndex, ProfileEmptyWorkspace,
+		ProfileFormulaLocal, ProfileCorruptManifest, ProfileBeadsHintOnly, ProfileRelay:
+		return true
+	default:
+		return false
+	}
+}
 
 // BackendSpec selects the evidence a scenario runs against.
 type BackendSpec struct {
-	Kind BackendKind `json:"kind"`
-	// Fixture names the shared seed a seeded-index backend uses.
-	Fixture string `json:"fixture,omitempty"`
-	// Complete records whether the seeded index carries proven coverage. An
-	// incomplete index is the offline/unproven-evidence case.
-	Complete bool `json:"complete,omitempty"`
-	// DryRun declares that mutation steps must not publish. It is a scenario
-	// assertion, not a flag: the step's own argv still carries --dry-run.
+	Profile BackendProfile `json:"profile"`
+	// DryRun declares that every mutation in the scenario must be a dry run.
+	// It is an assertion the catalog gate checks against the steps' argv, not
+	// a flag the harness injects.
 	DryRun bool `json:"dry_run,omitempty"`
 }
 
@@ -197,6 +217,36 @@ type SemanticJSONL struct {
 	IgnoreFields    []string `json:"ignore_fields,omitempty"`
 }
 
+// StateAssertion pins workspace side effects a step may or may not have.
+//
+// It exists because some of the contract is filesystem behavior rather than
+// output: `bd setup` must create a Manifest workspace and must leave a Beads
+// projection byte-identical, and no amount of stdout comparison proves that.
+// Paths are relative to the scenario workspace root.
+type StateAssertion struct {
+	// Unchanged files must exist before the step and be byte-identical after.
+	Unchanged []string `json:"unchanged,omitempty"`
+	// Exists files must exist after the step.
+	Exists []string `json:"exists,omitempty"`
+	// Absent files must not exist after the step.
+	Absent []string `json:"absent,omitempty"`
+}
+
+func (s StateAssertion) empty() bool {
+	return len(s.Unchanged) == 0 && len(s.Exists) == 0 && len(s.Absent) == 0
+}
+
+func (s StateAssertion) validate() error {
+	for _, group := range [][]string{s.Unchanged, s.Exists, s.Absent} {
+		for _, path := range group {
+			if err := validRelativePath(path); err != nil {
+				return fmt.Errorf("state: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
 // Step is one bd invocation and everything asserted about it.
 type Step struct {
 	// ID is stable and unique within the scenario; failure artifacts and
@@ -218,6 +268,8 @@ type Step struct {
 	Normalize []Normalization `json:"normalize,omitempty"`
 	// SemanticJSONL optionally compares this step's stdout to an earlier one.
 	SemanticJSONL *SemanticJSONL `json:"semantic_jsonl,omitempty"`
+	// State pins the workspace side effects the step may or may not have.
+	State StateAssertion `json:"state,omitempty"`
 	// Coverage names the cataloged commands this step certifies.
 	Coverage []CoverageDeclaration `json:"coverage"`
 }
@@ -335,24 +387,13 @@ func (s Scenario) Validate() error {
 }
 
 func (b BackendSpec) validate(tier Tier) error {
-	switch b.Kind {
-	case BackendSeededIndex:
-		if strings.TrimSpace(b.Fixture) == "" {
-			return fmt.Errorf("a seeded-index backend must name a fixture")
-		}
-		if tier == TierLive {
-			return fmt.Errorf("the live tier reads relay evidence, not a seeded index")
-		}
-	case BackendEmptyWorkspace:
-		if b.Fixture != "" {
-			return fmt.Errorf("an empty-workspace backend must not name a fixture")
-		}
-	case BackendRelay:
-		if tier != TierLive {
-			return fmt.Errorf("a relay backend is only valid in the live tier")
-		}
-	default:
-		return fmt.Errorf("backend kind %q is not recognized", b.Kind)
+	if !b.Profile.Valid() {
+		return fmt.Errorf("backend profile %q is not recognized", b.Profile)
+	}
+	// A relay is the only backend that leaves the machine, and the live tier is
+	// the only tier allowed to.
+	if (b.Profile == ProfileRelay) != (tier == TierLive) {
+		return fmt.Errorf("backend profile %q and tier %q disagree about relay access", b.Profile, tier)
 	}
 	return nil
 }
@@ -397,7 +438,31 @@ func (s Step) validate() error {
 	if s.SemanticJSONL != nil && strings.TrimSpace(s.SemanticJSONL.CompareWithStep) == "" {
 		return fmt.Errorf("semantic_jsonl requires compare_with_step")
 	}
-	return validateCoverage(s.Coverage)
+	if err := s.State.validate(); err != nil {
+		return err
+	}
+	if err := validateCoverage(s.Coverage); err != nil {
+		return err
+	}
+	// An assertion the step does not actually make would inflate the coverage
+	// report, so the two are required to agree.
+	for _, declaration := range s.Coverage {
+		for _, assertion := range declaration.Asserts {
+			switch {
+			case assertion == AssertState && s.State.empty():
+				return fmt.Errorf("command %q asserts state but the step pins none", declaration.Command)
+			case assertion == AssertSemanticEquivalence && s.SemanticJSONL == nil:
+				return fmt.Errorf("command %q asserts semantic equivalence but the step declares no comparison", declaration.Command)
+			}
+		}
+	}
+	if !s.State.empty() && !s.declaresAssertion(AssertState) {
+		return fmt.Errorf("the step pins state but no coverage declaration asserts it")
+	}
+	if s.SemanticJSONL != nil && !s.declaresAssertion(AssertSemanticEquivalence) {
+		return fmt.Errorf("the step compares streams but no coverage declaration asserts semantic equivalence")
+	}
+	return nil
 }
 
 func (e EnvDelta) validate() error {
@@ -491,6 +556,19 @@ func validateCoverage(declarations []CoverageDeclaration) error {
 		}
 	}
 	return nil
+}
+
+// declaresAssertion reports whether any coverage declaration on the step makes
+// the given assertion.
+func (s Step) declaresAssertion(assertion Assertion) bool {
+	for _, declaration := range s.Coverage {
+		for _, declared := range declaration.Asserts {
+			if declared == assertion {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // CoveredCommands returns every catalog key the scenario declares, sorted. The

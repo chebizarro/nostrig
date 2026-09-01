@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"squash","error":{"code":"not_implemented","message":"squash is not implemented: Manifest has no relay-history compaction backend","remediation":"durable signed history is retained; use manifest task history to inspect it","ambiguous":false,"request_event_id":""}}

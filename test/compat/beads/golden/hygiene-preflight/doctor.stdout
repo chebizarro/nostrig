@@ -1,0 +1,14 @@
+schema_state	current
+passed	6
+warnings	0
+failed	0
+skipped	2
+code	status	severity	subject	remediation	detail
+coverage_complete	pass	info	live-v1		
+dependency_graph_clean	pass	info			
+dependency_policy_resolved	pass	info	cef13c5dfc8c0f9ecdf505f5df68a76e94f1e0f4732590dfe6dd2d76855f3071		
+projection_integrity_ok	pass	info			
+relay_probe_skipped	skip	info			no relays were configured
+repository_policy_probe_skipped	skip	info			no coordination policy relays were configured
+schema_current	pass	info			version 9 of 9
+sqlite_integrity_ok	pass	info			

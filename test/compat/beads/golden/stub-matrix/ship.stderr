@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"ship","error":{"code":"not_implemented","message":"ship is not implemented: Manifest has no cross-project capability shipment backend","remediation":"publish a formula and pour it in the target workspace instead","ambiguous":false,"request_event_id":""}}

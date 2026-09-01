@@ -1,0 +1,142 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "workspace-bootstrap",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "beads-hint-only"
+  },
+  "criteria": [
+    "a .beads directory selects the workspace root and is never read as task authority or modified",
+    "setup creates the Manifest workspace once and reports a repeat as an explicit no-op"
+  ],
+  "steps": [
+    {
+      "id": "onboard-unconfigured",
+      "argv": [
+        "--json",
+        "onboard"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/workspace-bootstrap/onboard-unconfigured.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "onboard",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "workspace-path",
+          "replacement": "<workspace>"
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl"
+        ],
+        "absent": [
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "setup-created",
+      "argv": [
+        "--json",
+        "setup",
+        "--repo-addr",
+        "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bd-tests",
+        "--relay",
+        "wss://relay.example"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/workspace-bootstrap/setup-created.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "setup",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "cwd": "nested",
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "workspace-path",
+          "replacement": "<workspace>"
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl"
+        ],
+        "exists": [
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "setup-unchanged",
+      "argv": [
+        "--json",
+        "setup",
+        "--repo-addr",
+        "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bd-tests",
+        "--relay",
+        "wss://relay.example"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/workspace-bootstrap/setup-unchanged.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "setup",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "cwd": "nested",
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "workspace-path",
+          "replacement": "<workspace>"
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    }
+  ]
+}

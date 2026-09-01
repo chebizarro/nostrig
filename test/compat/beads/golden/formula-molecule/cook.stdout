@@ -1,0 +1,1 @@
+{"command":"cook","data":{"artifact_path":"<artifact>","dependencies":1,"formula_id":"root","formula_revision":"d614b57795cac76365cde31708aa86f9751b4f9ed2b8feec7b9e308370bad57f","proto_digest":"b9204575e932bad74fc7f9da328e5b23913f786af7362d0f1258cc8ea3f06dcb","steps":2,"variables":1},"schema":"manifest.bd.command.v1"}

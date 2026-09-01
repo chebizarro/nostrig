@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"mol distill","error":{"code":"not_implemented","message":"mol distill is not implemented: Manifest has no molecule distillation backend","remediation":"inspect the run with manifest molecule show and promote or burn it explicitly","ambiguous":false,"request_event_id":""}}

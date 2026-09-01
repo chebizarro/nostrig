@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"forget","error":{"code":"relay_required","message":"at least one --relay or NOSTR_RELAY is required","remediation":"review the command's supported arguments with --help","ambiguous":false,"request_event_id":""}}

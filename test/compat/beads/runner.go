@@ -2,6 +2,7 @@ package beads
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -165,6 +166,14 @@ func (Runner) Run(ctx context.Context, scenario Scenario, executor Executor, opt
 			return result
 		}
 
+		// Digests are taken before the command runs, because "unchanged" can
+		// only be proved against the bytes that were there beforehand.
+		before, err := digestState(workspace.Root(), step.State.Unchanged)
+		if err != nil {
+			result.Aborted, result.Err = true, fmt.Errorf("step %s: %w", step.ID, err)
+			return result
+		}
+
 		capture, err := executor.Execute(ctx, invocation)
 		if err != nil {
 			result.Aborted, result.Err = true, fmt.Errorf("step %s: execute: %w", step.ID, err)
@@ -176,6 +185,7 @@ func (Runner) Run(ctx context.Context, scenario Scenario, executor Executor, opt
 
 		stepResult := StepResult{Step: step, Capture: capture}
 		stepResult.evaluate(step, capture, captured, normalizeCtx, options)
+		stepResult.Failures = append(stepResult.Failures, verifyState(workspace.Root(), step.State, before)...)
 		captured[step.ID] = capture.Stdout
 		result.Steps = append(result.Steps, stepResult)
 
@@ -237,6 +247,64 @@ func (r *StepResult) evaluate(step Step, capture Capture, previous map[string][]
 		r.Failures = append(r.Failures, fmt.Sprintf("semantic comparison with %s: %v",
 			step.SemanticJSONL.CompareWithStep, err))
 	}
+}
+
+// digestState hashes the files a step promises not to change.
+func digestState(root string, paths []string) (map[string]string, error) {
+	digests := make(map[string]string, len(paths))
+	for _, relative := range paths {
+		resolved, err := resolveCorpusPath(root, relative)
+		if err != nil {
+			return nil, err
+		}
+		body, err := os.ReadFile(resolved)
+		if err != nil {
+			return nil, fmt.Errorf("state: %q must exist before the step: %w", relative, err)
+		}
+		digests[relative] = fmt.Sprintf("%x", sha256.Sum256(body))
+	}
+	return digests, nil
+}
+
+// verifyState checks the workspace side effects a step declared.
+func verifyState(root string, assertion StateAssertion, before map[string]string) []string {
+	var failures []string
+	for _, relative := range assertion.Unchanged {
+		resolved, err := resolveCorpusPath(root, relative)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("state: %v", err))
+			continue
+		}
+		body, err := os.ReadFile(resolved)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("state: %q must still exist: %v", relative, err))
+			continue
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256(body)); got != before[relative] {
+			failures = append(failures, fmt.Sprintf("state: %q changed", relative))
+		}
+	}
+	for _, relative := range assertion.Exists {
+		resolved, err := resolveCorpusPath(root, relative)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("state: %v", err))
+			continue
+		}
+		if _, err := os.Stat(resolved); err != nil {
+			failures = append(failures, fmt.Sprintf("state: %q must exist after the step: %v", relative, err))
+		}
+	}
+	for _, relative := range assertion.Absent {
+		resolved, err := resolveCorpusPath(root, relative)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("state: %v", err))
+			continue
+		}
+		if _, err := os.Stat(resolved); err == nil {
+			failures = append(failures, fmt.Sprintf("state: %q must not exist after the step", relative))
+		}
+	}
+	return failures
 }
 
 func buildInvocation(step Step, workspace Workspace, corpusRoot string) (Invocation, error) {

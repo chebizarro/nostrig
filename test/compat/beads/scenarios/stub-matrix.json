@@ -1,0 +1,392 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "stub-matrix",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "corrupt-manifest"
+  },
+  "criteria": [
+    "every cataloged stub fails with exit 9, an empty stdout, and a remediation naming a native alternative",
+    "a stub never reads configuration: it fails identically from a workspace whose Manifest marker is unparseable",
+    "no stub touches the Beads compatibility projection"
+  ],
+  "steps": [
+    {
+      "id": "compact",
+      "argv": [
+        "--json",
+        "compact"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/compact.stderr"
+      },
+      "coverage": [
+        {
+          "command": "compact",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "dolt",
+      "argv": [
+        "--json",
+        "dolt",
+        "push"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/dolt.stderr"
+      },
+      "coverage": [
+        {
+          "command": "dolt",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "gc",
+      "argv": [
+        "--json",
+        "gc"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/gc.stderr"
+      },
+      "coverage": [
+        {
+          "command": "gc",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "human",
+      "argv": [
+        "--json",
+        "human"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/human.stderr"
+      },
+      "coverage": [
+        {
+          "command": "human",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "label-group",
+      "argv": [
+        "--json",
+        "label",
+        "group"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/label-group.stderr"
+      },
+      "coverage": [
+        {
+          "command": "label group",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "label-propagate",
+      "argv": [
+        "--json",
+        "label",
+        "propagate"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/label-propagate.stderr"
+      },
+      "coverage": [
+        {
+          "command": "label propagate",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "mol-bond",
+      "argv": [
+        "--json",
+        "mol",
+        "bond"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/mol-bond.stderr"
+      },
+      "coverage": [
+        {
+          "command": "mol bond",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "mol-distill",
+      "argv": [
+        "--json",
+        "mol",
+        "distill"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/mol-distill.stderr"
+      },
+      "coverage": [
+        {
+          "command": "mol distill",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "prune",
+      "argv": [
+        "--json",
+        "prune"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/prune.stderr"
+      },
+      "coverage": [
+        {
+          "command": "prune",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "ship",
+      "argv": [
+        "--json",
+        "ship"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/ship.stderr"
+      },
+      "coverage": [
+        {
+          "command": "ship",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "squash",
+      "argv": [
+        "--json",
+        "squash"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/squash.stderr"
+      },
+      "coverage": [
+        {
+          "command": "squash",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    },
+    {
+      "id": "sync",
+      "argv": [
+        "--json",
+        "sync"
+      ],
+      "expected_exit": 9,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/stub-matrix/sync.stderr"
+      },
+      "coverage": [
+        {
+          "command": "sync",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          ".beads/issues.jsonl",
+          ".manifest/workspace.json"
+        ]
+      }
+    }
+  ]
+}

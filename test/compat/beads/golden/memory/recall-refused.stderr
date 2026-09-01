@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"recall","error":{"code":"recipient_required","message":"--recipient or MANIFEST_RECIPIENT is required","remediation":"review the command's supported arguments with --help","ambiguous":false,"request_event_id":""}}

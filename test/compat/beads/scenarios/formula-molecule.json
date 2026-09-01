@@ -1,0 +1,148 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "formula-molecule",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "formula-local",
+    "dry_run": true
+  },
+  "criteria": [
+    "cooking a local formula needs no workspace and produces the same proto digest every time",
+    "a pour is a signed request against a cooked proto, and an unknown run is reported as not found"
+  ],
+  "steps": [
+    {
+      "id": "cook",
+      "argv": [
+        "--json",
+        "cook",
+        "formula/root.yaml",
+        "--formula-root",
+        "formula",
+        "--out",
+        "proto.json"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/formula-molecule/cook.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "cook",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ],
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/artifact_path",
+          "replacement": "<artifact>"
+        }
+      ]
+    },
+    {
+      "id": "cook-again",
+      "argv": [
+        "--json",
+        "cook",
+        "formula/root.yaml",
+        "--formula-root",
+        "formula",
+        "--out",
+        "proto-again.json"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/formula-molecule/cook-again.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "cook",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ],
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/artifact_path",
+          "replacement": "<artifact>"
+        }
+      ]
+    },
+    {
+      "id": "mol-pour",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "mol",
+        "pour",
+        "proto.json",
+        "--instance-key",
+        "corpus-run-1",
+        "--policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "--policy-event-id",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/formula-molecule/mol-pour.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "mol pour",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mol-show-missing",
+      "argv": [
+        "mol",
+        "show",
+        "corpus-run-1"
+      ],
+      "expected_exit": 4,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/formula-molecule/mol-show-missing.stderr"
+      },
+      "coverage": [
+        {
+          "command": "mol show",
+          "asserts": [
+            "exit",
+            "stderr"
+          ]
+        }
+      ]
+    }
+  ]
+}

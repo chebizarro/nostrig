@@ -1,0 +1,173 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "hygiene-preflight",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "complete-index"
+  },
+  "criteria": [
+    "an authoritative hygiene failure publishes its findings on stdout and only then exits 8",
+    "a check whose evidence is not authoritative withholds output and exits 7 until the caller explicitly qualifies it"
+  ],
+  "steps": [
+    {
+      "id": "stale",
+      "argv": [
+        "stale"
+      ],
+      "expected_exit": 8,
+      "stdout": {
+        "golden": "golden/hygiene-preflight/stale.stdout"
+      },
+      "stderr": {
+        "golden": "golden/hygiene-preflight/stale.stderr"
+      },
+      "coverage": [
+        {
+          "command": "stale",
+          "asserts": [
+            "exit",
+            "stdout",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lint",
+      "argv": [
+        "lint"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/hygiene-preflight/lint.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "lint",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doctor",
+      "argv": [
+        "doctor"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/hygiene-preflight/doctor.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "doctor",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stats",
+      "argv": [
+        "stats"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/hygiene-preflight/stats.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "stats",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orphans-withheld",
+      "argv": [
+        "orphans"
+      ],
+      "expected_exit": 7,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/hygiene-preflight/orphans-withheld.stderr"
+      },
+      "coverage": [
+        {
+          "command": "orphans",
+          "asserts": [
+            "exit",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orphans-qualified",
+      "argv": [
+        "orphans",
+        "--allow-incomplete"
+      ],
+      "expected_exit": 7,
+      "stdout": {
+        "golden": "golden/hygiene-preflight/orphans-qualified.stdout"
+      },
+      "stderr": {
+        "golden": "golden/hygiene-preflight/orphans-qualified.stderr"
+      },
+      "coverage": [
+        {
+          "command": "orphans",
+          "asserts": [
+            "exit",
+            "stdout",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "preflight-qualified",
+      "argv": [
+        "preflight",
+        "--allow-incomplete"
+      ],
+      "expected_exit": 7,
+      "stdout": {
+        "golden": "golden/hygiene-preflight/preflight-qualified.stdout"
+      },
+      "stderr": {
+        "golden": "golden/hygiene-preflight/preflight-qualified.stderr"
+      },
+      "coverage": [
+        {
+          "command": "preflight",
+          "asserts": [
+            "exit",
+            "stdout",
+            "stderr"
+          ]
+        }
+      ]
+    }
+  ]
+}

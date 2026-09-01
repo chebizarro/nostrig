@@ -1,0 +1,97 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "interchange-roundtrip",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "complete-index"
+  },
+  "criteria": [
+    "export streams JSONL on stdout and its report on stderr, so stdout stays a clean interchange stream",
+    "two exports of the same evidence carry the same interchange data",
+    "import is a batch of signed mutations and refuses to run without a signer rather than writing locally; it cannot render a dry-run request offline (nostrig-b6v)"
+  ],
+  "steps": [
+    {
+      "id": "export",
+      "argv": [
+        "export"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/interchange-roundtrip/export.stdout"
+      },
+      "stderr": {
+        "golden": "golden/interchange-roundtrip/export.stderr"
+      },
+      "coverage": [
+        {
+          "command": "export",
+          "asserts": [
+            "exit",
+            "stdout",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "export-again",
+      "argv": [
+        "export"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/interchange-roundtrip/export-again.stdout"
+      },
+      "stderr": {
+        "golden": "golden/interchange-roundtrip/export-again.stderr"
+      },
+      "coverage": [
+        {
+          "command": "export",
+          "asserts": [
+            "exit",
+            "stdout",
+            "semantic-equivalence"
+          ]
+        }
+      ],
+      "semantic_jsonl": {
+        "compare_with_step": "export"
+      }
+    },
+    {
+      "id": "import-refused",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "import",
+        "-",
+        "--policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "--policy-event-id",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "expected_exit": 1,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/interchange-roundtrip/import-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "import",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ],
+      "stdin_fixture": "inputs/interchange-import.jsonl"
+    }
+  ]
+}

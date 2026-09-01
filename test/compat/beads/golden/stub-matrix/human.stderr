@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"human","error":{"code":"not_implemented","message":"human is not implemented: Manifest has no human decision queue backend","remediation":"use molecule gates, which carry a signed decision record","ambiguous":false,"request_event_id":""}}

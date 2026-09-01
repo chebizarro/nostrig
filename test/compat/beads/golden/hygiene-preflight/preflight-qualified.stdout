@@ -1,0 +1,5 @@
+component	status	findings	not_executed	detail
+doctor	pass	0	no	passed=3 warned=0 failed=0 skipped=3
+lint	warn	4	no	rule set manifest-description-lint-v1
+orphans	incomplete	0	no	incomplete scan: not_a_repository
+stale	fail	3	no	30 day cutoff

@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"list","error":{"code":"evidence_incomplete","message":"task history evidence is incomplete: task evidence is not authoritative (coverage stale, completeness stale)","remediation":"rerun with --allow-incomplete for explicitly qualified output, or sync the index","ambiguous":false,"request_event_id":""}}

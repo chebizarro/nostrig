@@ -103,7 +103,10 @@ func (c corpus) writeScenario(t *testing.T, scenario Scenario) Scenario {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(c.root, scenario.Name+ScenarioSuffix)
+	path := filepath.Join(c.root, ScenarioDir, scenario.Name+".json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, encoded, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -141,11 +144,11 @@ func (c corpus) golden(t *testing.T, name string) string {
 func multiStepScenario() Scenario {
 	return Scenario{
 		Schema: ScenarioSchema, Name: "harness-self-check", Tier: TierHermetic,
-		Backend:  BackendSpec{Kind: BackendSeededIndex, Fixture: "shared", Complete: true},
+		Backend:  BackendSpec{Profile: ProfileCompleteIndex, DryRun: true},
 		Criteria: []string{"the harness captures and compares every part of an invocation"},
 		Steps: []Step{
 			{
-				ID: "import", Argv: []string{"import", "-"}, StdinFixture: "input/issues.jsonl",
+				ID: "import", Argv: []string{"import", "-"}, StdinFixture: "inputs/issues.jsonl",
 				Cwd: "sub", Env: EnvDelta{Set: map[string]string{"MANIFEST_SIGNER_SECRET": "shhh"}, Unset: []string{"CI"}},
 				ExpectedExit: 0,
 				Stdout:       Expectation{Golden: "golden/import.stdout"},
@@ -193,7 +196,7 @@ func runScenario(t *testing.T, ctx context.Context, c corpus, scenario Scenario,
 // while an explicit local refresh updates it.
 func TestMultiStepScenarioCapturesAndComparesEveryPart(t *testing.T) {
 	c := newCorpus(t)
-	c.writeStdin(t, "input/issues.jsonl", `{"_type":"issue","id":"bd-a3f8"}`+"\n")
+	c.writeStdin(t, "inputs/issues.jsonl", `{"_type":"issue","id":"bd-a3f8"}`+"\n")
 	scenario := c.writeScenario(t, multiStepScenario())
 
 	authored := &fakeExecutor{responses: multiStepResponses()}
@@ -307,7 +310,7 @@ func TestUndeclaredVolatilityFailsUntilItIsDeclared(t *testing.T) {
 // Cancellation stops before the next command and keeps what already ran.
 func TestCancellationStopsBeforeTheNextStepAndRetainsCaptures(t *testing.T) {
 	c := newCorpus(t)
-	c.writeStdin(t, "input/issues.jsonl", "{}\n")
+	c.writeStdin(t, "inputs/issues.jsonl", "{}\n")
 	scenario := c.writeScenario(t, multiStepScenario())
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -334,7 +337,7 @@ func TestCancellationStopsBeforeTheNextStepAndRetainsCaptures(t *testing.T) {
 // the failed one was supposed to establish, so their failures are noise.
 func TestAFailedStepStopsTheRunUnlessAskedToContinue(t *testing.T) {
 	c := newCorpus(t)
-	c.writeStdin(t, "input/issues.jsonl", "{}\n")
+	c.writeStdin(t, "inputs/issues.jsonl", "{}\n")
 	scenario := c.writeScenario(t, multiStepScenario())
 	if result := runScenario(t, context.Background(), c, scenario, &fakeExecutor{responses: multiStepResponses()}, true); result.Failed() {
 		t.Fatalf("authoring must succeed:\n%s", result.FailureSummary())
@@ -355,7 +358,7 @@ func TestAFailedStepStopsTheRunUnlessAskedToContinue(t *testing.T) {
 // An empty expectation is an assertion, not an absence.
 func TestUnexpectedOutputOnAStreamDeclaredEmptyFails(t *testing.T) {
 	c := newCorpus(t)
-	c.writeStdin(t, "input/issues.jsonl", "{}\n")
+	c.writeStdin(t, "inputs/issues.jsonl", "{}\n")
 	scenario := c.writeScenario(t, multiStepScenario())
 	if result := runScenario(t, context.Background(), c, scenario, &fakeExecutor{responses: multiStepResponses()}, true); result.Failed() {
 		t.Fatalf("authoring must succeed:\n%s", result.FailureSummary())
@@ -382,7 +385,7 @@ func TestGoldenRefreshIsRefusedInCI(t *testing.T) {
 // Loading validates the whole corpus, not one manifest at a time.
 func TestLoadCorpusValidatesEveryManifest(t *testing.T) {
 	c := newCorpus(t)
-	c.writeStdin(t, "input/issues.jsonl", "{}\n")
+	c.writeStdin(t, "inputs/issues.jsonl", "{}\n")
 	c.writeScenario(t, multiStepScenario())
 
 	scenarios, err := LoadCorpus(c.root)
@@ -411,7 +414,7 @@ func TestLoadCorpusValidatesEveryManifest(t *testing.T) {
 // than it is.
 func TestOrphanedGoldensAreReported(t *testing.T) {
 	c := newCorpus(t)
-	c.writeStdin(t, "input/issues.jsonl", "{}\n")
+	c.writeStdin(t, "inputs/issues.jsonl", "{}\n")
 	scenario := c.writeScenario(t, multiStepScenario())
 	if result := runScenario(t, context.Background(), c, scenario, &fakeExecutor{responses: multiStepResponses()}, true); result.Failed() {
 		t.Fatalf("authoring must succeed:\n%s", result.FailureSummary())
@@ -435,7 +438,7 @@ func TestOrphanedGoldensAreReported(t *testing.T) {
 // Failure artifacts must be safe to attach to a build.
 func TestFailureArtifactsRecordStreamsWithoutSecrets(t *testing.T) {
 	c := newCorpus(t)
-	c.writeStdin(t, "input/issues.jsonl", "{}\n")
+	c.writeStdin(t, "inputs/issues.jsonl", "{}\n")
 	scenario := c.writeScenario(t, multiStepScenario())
 	result := runScenario(t, context.Background(), c, scenario, &fakeExecutor{responses: multiStepResponses()}, false)
 	if !result.Failed() {

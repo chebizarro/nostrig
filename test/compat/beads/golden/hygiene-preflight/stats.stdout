@@ -1,0 +1,15 @@
+total_tasks	4
+ready	2
+group	key	count
+status	closed	1
+status	in_progress	1
+status	open	2
+status_category	backlog	1
+status_category	completed	1
+status_category	started	1
+status_category	unstarted	1
+priority	1	1
+priority	3	1
+priority	none	2
+issue_type	<unset>	4
+assignee	unassigned	4

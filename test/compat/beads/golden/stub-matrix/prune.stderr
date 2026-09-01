@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"prune","error":{"code":"not_implemented","message":"prune is not implemented: the compatibility shell does not delete durable evidence","remediation":"use manifest task delete and manifest task purge, which are signed and coordinated","ambiguous":false,"request_event_id":""}}

@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"export","error":{"code":"workspace_uninitialized","message":"no Manifest workspace was found: missing --repo-addr or MANIFEST_REPO_ADDR and --index-db or MANIFEST_INDEX_DB","remediation":"review the command's supported arguments with --help","ambiguous":false,"request_event_id":""}}

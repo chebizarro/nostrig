@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"sync","error":{"code":"not_implemented","message":"bd sync is not implemented: there is no Dolt remote to push or pull","remediation":"reconcile relay state into the local index with manifest sync or manifest daemon","ambiguous":false,"request_event_id":""}}

@@ -1,0 +1,151 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "offline-local",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "incomplete-index",
+    "dry_run": true
+  },
+  "criteria": [
+    "unproven evidence is withheld and exits 7; the same read qualifies itself when the caller opts in",
+    "a coordinated mutation refuses to base itself on unproven evidence and never writes the local index or a Beads projection (the exit-7 refusal is not yet in the catalog row: nostrig-7tm)"
+  ],
+  "steps": [
+    {
+      "id": "list-withheld",
+      "argv": [
+        "--json",
+        "list"
+      ],
+      "expected_exit": 7,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/offline-local/list-withheld.stderr"
+      },
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "list-qualified",
+      "argv": [
+        "--json",
+        "--allow-incomplete",
+        "list",
+        "--sort",
+        "id"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/offline-local/list-qualified.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "show-qualified",
+      "argv": [
+        "--json",
+        "--allow-incomplete",
+        "show",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/offline-local/show-qualified.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "show",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stale-withheld",
+      "argv": [
+        "stale"
+      ],
+      "expected_exit": 7,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/offline-local/stale-withheld.stderr"
+      },
+      "coverage": [
+        {
+          "command": "stale",
+          "asserts": [
+            "exit",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claim-offline",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "claim",
+        "bd-a3f8"
+      ],
+      "expected_exit": 7,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/offline-local/claim-offline.stderr"
+      },
+      "coverage": [
+        {
+          "command": "claim",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope",
+            "state"
+          ]
+        }
+      ],
+      "state": {
+        "unchanged": [
+          "index.db"
+        ],
+        "absent": [
+          ".beads/issues.jsonl"
+        ]
+      }
+    }
+  ]
+}

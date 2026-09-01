@@ -1,0 +1,385 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "agent-fleet",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "complete-index",
+    "dry_run": true
+  },
+  "criteria": [
+    "a fleet of agents can see what is ready and why every other task is not",
+    "two agents racing for the same task compute the same base revision, so exactly one can win coordination",
+    "review and checkpoint traffic is visible through comments, notes, and history",
+    "find-duplicates currently fails with exit 1 and no usable threshold flag; the corpus pins that gap (nostrig-mbx)"
+  ],
+  "steps": [
+    {
+      "id": "ready-explain",
+      "argv": [
+        "ready",
+        "--explain",
+        "--at",
+        "2026-01-01T00:00:00Z"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/ready-explain.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "ready",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dep-tree",
+      "argv": [
+        "dep",
+        "tree",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/dep-tree.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "dep tree",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dep-cycles",
+      "argv": [
+        "dep",
+        "cycles"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/dep-cycles.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "dep cycles",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dep-add",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "dep",
+        "add",
+        "bd-a3f8",
+        "task-gamma"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/dep-add.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "dep add",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dep-remove",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "dep",
+        "remove",
+        "bd-a3f8",
+        "task-beta"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/dep-remove.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "dep remove",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claim-first",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "claim",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/claim-first.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "claim",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claim-second",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "claim",
+        "task-alpha"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/claim-second.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "claim",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "comment-list",
+      "argv": [
+        "comment",
+        "list",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/comment-list.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "comment list",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "comment-add",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "comment",
+        "add",
+        "bd-a3f8",
+        "a corpus comment"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/comment-add.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "comment add",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "note-add",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "note",
+        "bd-a3f8",
+        "a corpus note"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/note-add.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "note",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "argv": [
+        "history",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/history.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "history",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "diff-revisions",
+      "argv": [
+        "diff",
+        "bd-a3f8",
+        "--from",
+        "819aca8e3b5af6b5687bff4a30525d1b33bbfef4c9319552b27244469696cfde",
+        "--to",
+        "3ed62cff41cadf9a033de563cc943dea7ff8fef1be27c1e866bed8e35ea5eb02"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/diff-revisions.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "diff",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "duplicates",
+      "argv": [
+        "duplicates",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/agent-fleet/duplicates.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "duplicates",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "find-duplicates",
+      "argv": [
+        "--json",
+        "find-duplicates"
+      ],
+      "expected_exit": 1,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/agent-fleet/find-duplicates.stderr"
+      },
+      "coverage": [
+        {
+          "command": "find-duplicates",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    }
+  ]
+}

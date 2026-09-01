@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"label propagate","error":{"code":"not_implemented","message":"label propagate is not implemented: Manifest has no label propagation semantics","remediation":"set labels explicitly per task; propagation would create unsigned derived state","ambiguous":false,"request_event_id":""}}

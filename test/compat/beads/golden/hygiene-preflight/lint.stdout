@@ -1,0 +1,5 @@
+task_id	code	severity	issue_type	section	remediation
+task-alpha	unknown_issue_type	warning			complete_description_template
+task-beta	unknown_issue_type	warning			complete_description_template
+task-delta	unknown_issue_type	warning			complete_description_template
+task-gamma	unknown_issue_type	warning			complete_description_template

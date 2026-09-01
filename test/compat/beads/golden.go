@@ -12,11 +12,16 @@ import (
 	"strings"
 )
 
-// ScenarioSuffix is the manifest file suffix LoadCorpus recognizes.
-const ScenarioSuffix = ".scenario.json"
+// ScenarioDir is the corpus subdirectory holding scenario manifests. Keeping
+// manifests in their own directory means LoadCorpus can accept plain .json
+// without having to guess whether an input fixture is a manifest.
+const ScenarioDir = "scenarios"
 
 // GoldenDir is the corpus subdirectory holding expected stream fixtures.
 const GoldenDir = "golden"
+
+// InputDir is the corpus subdirectory holding stdin and file inputs.
+const InputDir = "inputs"
 
 // ArtifactDirEnv names the directory failure artifacts are written to.
 const ArtifactDirEnv = "MANIFEST_COMPAT_ARTIFACT_DIR"
@@ -31,11 +36,11 @@ const DefaultArtifactDir = "build/compat-failures"
 // empty stdin.
 func LoadCorpus(root string) ([]Scenario, error) {
 	var scenarios []Scenario
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(filepath.Join(root, ScenarioDir), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ScenarioSuffix) {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			return nil
 		}
 		data, err := os.ReadFile(path)
@@ -47,6 +52,11 @@ func LoadCorpus(root string) ([]Scenario, error) {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		scenario.SourcePath = path
+		// A manifest whose name and file disagree makes failure output point
+		// at the wrong file.
+		if base := strings.TrimSuffix(entry.Name(), ".json"); base != scenario.Name {
+			return fmt.Errorf("%s: scenario name %q does not match its file name", path, scenario.Name)
+		}
 		for _, step := range scenario.Steps {
 			if step.StdinFixture == "" {
 				continue
@@ -183,7 +193,17 @@ func OrphanedGoldens(root string, scenarios []Scenario) ([]string, error) {
 			}
 			return err
 		}
-		if entry.IsDir() || used[path] {
+		if entry.IsDir() {
+			return nil
+		}
+		// Both sides are compared as absolute paths: the corpus root is
+		// relative when the corpus package tests itself and absolute when
+		// cmd/bd drives it, and "golden/x" must match either way.
+		absolute, absErr := filepath.Abs(path)
+		if absErr != nil {
+			return absErr
+		}
+		if used[absolute] {
 			return nil
 		}
 		relative, relErr := filepath.Rel(root, path)

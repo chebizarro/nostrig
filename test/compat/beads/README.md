@@ -47,11 +47,50 @@ replay, and relay mutation behavior come from the existing services.
 
 ```
 test/compat/beads/
-  <name>.scenario.json     one workflow manifest
-  input/                   stdin fixtures a step pipes in
-  golden/                  expected stream fixtures
-  *.go                     the harness (schema, runner, normalize, golden, jsonl)
+  scenarios/<name>.json      one workflow manifest; the file name is the scenario name
+  inputs/                    stdin and file inputs a step supplies
+  golden/<scenario>/<step>.stdout|.stderr
+  *.go                       the harness (schema, runner, normalize, golden, jsonl)
 ```
+
+The adapters that execute the corpus live beside the command tree:
+
+* `cmd/bd/compat_corpus_test.go` — the in-process executor and the workspace
+  factory that builds each backend profile.
+* `cmd/bd/compat_catalog_test.go` — the catalog coverage gate and the stub
+  matrix generated from `Catalog().Stubs()`.
+* `test/compat/beads/corpus_validation_test.go` — everything provable from the
+  files alone, with no dependency on `cmd/bd`.
+
+## Committed scenarios
+
+| Scenario | Profile | Certifies |
+|---|---|---|
+| `solo-lifecycle` | complete-index | One agent reading a task and issuing every lifecycle mutation as a signed request |
+| `agent-fleet` | complete-index | Readiness accounting, the dependency graph, annotation traffic, and identical competing claim bases |
+| `memory` | complete-index | Offline guidance and the deterministic refusal of coordinator-served memory reads |
+| `formula-molecule` | formula-local | Local cooking, proto digest stability, pour request translation, unknown-run reporting |
+| `hygiene-preflight` | complete-index | Findings published before exit 8; unproven evidence withheld until qualified |
+| `interchange-roundtrip` | complete-index | JSONL on stdout with the report on stderr, and semantic equality across two exports |
+| `offline-local` | incomplete-index | Exit 7 qualification rules and a mutation that refuses unproven evidence without writing locally |
+| `workspace-bootstrap` | beads-hint-only | `.beads` selects the root, is never read as authority, and is never modified by `setup` |
+| `missing-workspace` | empty-workspace | Unconfigured refusals and the onboarding steps that fix them |
+| `stub-matrix` | corrupt-manifest | Every cataloged stub failing exit 9 from a workspace whose configuration is poisoned |
+
+Together they cover every row of the disposition catalog: all 47 served rows
+and all 12 stubs.
+
+## Backend profiles
+
+| Profile | Workspace |
+|---|---|
+| `complete-index` | Seeded index with proven coverage plus a strict dependency policy |
+| `incomplete-index` | The same evidence without proven coverage |
+| `empty-workspace` | A bare directory with no Manifest configuration |
+| `formula-local` | `complete-index` plus local formula sources |
+| `corrupt-manifest` | An unparseable `.manifest/workspace.json` and a `.beads` sentinel |
+| `beads-hint-only` | A `.beads` projection and no Manifest workspace |
+| `relay` | Real relay infrastructure; live tier only |
 
 ## Manifest format
 
@@ -63,14 +102,14 @@ drift between the corpus and the harness and fails the load.
   "schema": "manifest.bd.compat-scenario.v1",
   "name": "solo-lifecycle",
   "tier": "hermetic",
-  "backend": { "kind": "seeded-index", "fixture": "shared", "complete": true },
+  "backend": { "profile": "complete-index", "dry_run": true },
   "criteria": ["a solo agent can drive one issue through its whole lifecycle"],
   "steps": [
     {
       "id": "show",
       "argv": ["--json", "show", "bd-a3f8"],
       "cwd": "sub",
-      "stdin_fixture": "input/issues.jsonl",
+      "stdin_fixture": "inputs/issues.jsonl",
       "env": { "set": { "MANIFEST_ALLOW_INCOMPLETE": "1" }, "unset": ["CI"] },
       "expected_exit": 0,
       "stdout": { "golden": "golden/solo/show.stdout" },
@@ -100,6 +139,28 @@ Rules the loader enforces:
   from `exit`, `stdout`, `stderr`, `json-envelope`, `state`, and
   `semantic-equivalence`. A command may be covered by several steps, but not
   declared twice within one step.
+* A declared command must be the leaf the step's argv actually resolves to in
+  the real Cobra tree, so a scenario cannot take credit for a command it never
+  ran. Command groups are not contract rows and may not be declared.
+* Asserting `state` or `semantic-equivalence` requires the step to actually pin
+  one, and pinning one requires the matching assertion.
+
+## State assertions
+
+Some of the contract is filesystem behavior rather than output: `bd setup` must
+create a Manifest workspace and leave a Beads projection byte-identical, and no
+amount of stdout comparison proves that. A step may pin it directly:
+
+```json
+"state": {
+  "unchanged": [".beads/issues.jsonl"],
+  "exists": [".manifest/workspace.json"],
+  "absent": ["index.db"]
+}
+```
+
+`unchanged` files are hashed before the step and compared afterwards, so they
+must already exist. Paths are relative to the scenario workspace root.
 
 ## Permitted normalizations
 
@@ -133,7 +194,7 @@ streams carry the same data.
 ## Refreshing goldens
 
 ```sh
-go test ./test/compat/beads -run TestCorpus -update
+go test ./cmd/bd -run '^TestBDCompatibilityCorpus$' -update
 ```
 
 * Refresh is **local only**. It fails when `CI` is set, because a job that can
@@ -142,6 +203,21 @@ go test ./test/compat/beads -run TestCorpus -update
   directory and renamed.
 * A refresh also reports goldens no scenario references, so a deleted step
   cannot leave residue that makes the corpus look broader than it is.
+
+## Quarantined discrepancies
+
+Where the shipped behavior and the frozen catalog disagree about an exit code,
+the corpus pins the current behavior and `cmd/bd/compat_catalog_test.go` records
+the disagreement in `knownExitDiscrepancies`, naming the bead that tracks it.
+That list is not a tolerance:
+
+* A new disagreement is not admitted and fails the gate.
+* An entry that stops occurring fails
+  `TestQuarantinedExitDiscrepanciesAreStillReal`, so the list cannot outlive the
+  bugs it describes.
+
+Fixing one of those product gaps is therefore a visible diff: a golden changes
+and a quarantine entry is deleted.
 
 ## Failure artifacts
 

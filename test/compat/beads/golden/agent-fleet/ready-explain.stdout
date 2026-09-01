@@ -1,0 +1,5 @@
+id	status	priority	pinned	hooked	title
+bd-a3f8	open	1	no	no	Alpha task
+task-gamma	open	-	no	no	Gamma task
+excluded	task-beta	status_not_ready				closed
+excluded	task-delta	dependency_unsatisfied	blocks	edge-delta-alpha	task-alpha	local target is not complete

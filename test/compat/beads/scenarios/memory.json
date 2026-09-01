@@ -1,0 +1,152 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "memory",
+  "tier": "hermetic",
+  "backend": {
+    "profile": "complete-index",
+    "dry_run": true
+  },
+  "criteria": [
+    "bd prime works entirely offline and pins the guidance every agent surface shares",
+    "memory reads are coordinator-served, so without a recipient they refuse deterministically instead of answering from a local projection",
+    "bd remember cannot produce a dry-run request offline because it acquires a signer first; the corpus pins that gap (nostrig-b6v)"
+  ],
+  "steps": [
+    {
+      "id": "prime-offline",
+      "argv": [
+        "prime",
+        "--no-memory"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/memory/prime-offline.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "prime",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memories-refused",
+      "argv": [
+        "--json",
+        "memories"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/memory/memories-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "memories",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "recall-refused",
+      "argv": [
+        "--json",
+        "recall",
+        "fixture-key"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/memory/recall-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "recall",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "remember-refused",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "remember",
+        "a corpus memory",
+        "--policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "--policy-event-id",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "expected_exit": 1,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/memory/remember-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "remember",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "forget-refused",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "forget",
+        "a-key",
+        "--policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "--policy-event-id",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/memory/forget-refused.stderr"
+      },
+      "coverage": [
+        {
+          "command": "forget",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    }
+  ]
+}

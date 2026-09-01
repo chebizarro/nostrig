@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"remember","error":{"code":"internal","message":"signing requires --signer-bunker-url/MANIFEST_SIGNER_BUNKER_URL or local-dev --private-key/NOSTR_PRIVATE_KEY","remediation":"","ambiguous":false,"request_event_id":""}}

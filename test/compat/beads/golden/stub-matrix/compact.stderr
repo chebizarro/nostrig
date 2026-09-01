@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"compact","error":{"code":"not_implemented","message":"compact is not implemented: the compatibility shell does not delete durable evidence","remediation":"close or archive tasks instead; signed history remains addressable","ambiguous":false,"request_event_id":""}}

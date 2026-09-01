@@ -10,7 +10,7 @@ func validManifest(t *testing.T) map[string]any {
 	t.Helper()
 	encoded, err := json.Marshal(Scenario{
 		Schema: ScenarioSchema, Name: "solo-lifecycle", Tier: TierHermetic,
-		Backend:  BackendSpec{Kind: BackendSeededIndex, Fixture: "shared", Complete: true},
+		Backend:  BackendSpec{Profile: ProfileCompleteIndex},
 		Criteria: []string{"a solo agent can drive one issue through its whole lifecycle"},
 		Steps: []Step{{
 			ID: "show", Argv: []string{"--json", "show", "bd-a3f8"}, ExpectedExit: 0,
@@ -74,10 +74,23 @@ func TestInvalidManifestsAreRejected(t *testing.T) {
 		"no criteria":  func(m map[string]any) { m["criteria"] = []any{} },
 		"no steps":     func(m map[string]any) { m["steps"] = []any{} },
 		"relay backend outside the live tier": func(m map[string]any) {
-			m["backend"] = map[string]any{"kind": "relay"}
+			m["backend"] = map[string]any{"profile": "relay"}
 		},
-		"seeded index without a fixture": func(m map[string]any) {
-			m["backend"] = map[string]any{"kind": "seeded-index"}
+		"live tier without a relay backend": func(m map[string]any) {
+			m["tier"] = "live"
+		},
+		"unknown backend profile": func(m map[string]any) {
+			m["backend"] = map[string]any{"profile": "sqlite-memory"}
+		},
+		"state asserted but not pinned": func(m map[string]any) {
+			step(m)["coverage"] = []any{map[string]any{"command": "show", "asserts": []any{"state"}}}
+		},
+		"state pinned but not asserted": func(m map[string]any) {
+			step(m)["state"] = map[string]any{"exists": []any{".manifest/workspace.json"}}
+		},
+		"state path escaping the workspace": func(m map[string]any) {
+			step(m)["state"] = map[string]any{"exists": []any{"../../etc/passwd"}}
+			step(m)["coverage"] = []any{map[string]any{"command": "show", "asserts": []any{"state"}}}
 		},
 		"duplicate step id": func(m map[string]any) {
 			steps := m["steps"].([]any)

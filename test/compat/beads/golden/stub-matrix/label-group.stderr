@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"label group","error":{"code":"not_implemented","message":"label group is not implemented: Manifest has ordinary labels but no label grouping semantics","remediation":"set labels with bd update --label and filter with bd list --label","ambiguous":false,"request_event_id":""}}

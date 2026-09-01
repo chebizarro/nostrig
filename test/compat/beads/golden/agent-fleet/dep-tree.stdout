@@ -1,0 +1,4 @@
+depth	id	status	boundary	missing	title
+0	task-alpha	open	no	no	Alpha task
+1	  task-beta	closed	no	no	Beta task
+edge	task-alpha	task-beta	blocks	edge-alpha-beta
