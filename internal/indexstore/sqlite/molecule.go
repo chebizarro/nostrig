@@ -47,7 +47,7 @@ func (r *readTx) ListMoleculeRuns(ctx context.Context, generation string, query 
 		column string
 		value  any
 		set    bool
-	}{{"run_id", query.RunID, query.RunID != ""}, {"formula_id", query.FormulaID, query.FormulaID != ""}, {"category", query.Category, query.Category != ""}, {"mode", query.Mode, query.Mode != ""}, {"lifecycle", query.Lifecycle, query.Lifecycle != ""}} {
+	}{{"run_id", query.RunID, query.RunID != ""}, {"instance_key", query.InstanceKey, query.InstanceKey != ""}, {"formula_id", query.FormulaID, query.FormulaID != ""}, {"category", query.Category, query.Category != ""}, {"mode", query.Mode, query.Mode != ""}, {"lifecycle", query.Lifecycle, query.Lifecycle != ""}} {
 		if f.set {
 			statement += ` AND ` + f.column + `=?`
 			args = append(args, f.value)

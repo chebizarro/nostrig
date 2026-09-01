@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -53,6 +54,33 @@ func TestIndexStoreHierarchyCoordinatorValidatesAndReserves(t *testing.T) {
 	}
 	if _, err := coordinator.PrepareHierarchyMutation(ctx, HierarchyMutationRequest{Repository: "repo", TaskID: "new", ParentIdentifier: "missing"}); !errors.Is(err, indexstore.ErrHierarchyInvalid) {
 		t.Fatalf("missing parent preflight error=%v", err)
+	}
+	groupRequest := HierarchyGroupRequest{Repository: "repo", ExpectedGeneration: "generation", Members: []HierarchyGroupMember{
+		{TaskID: "mol-root", IssueType: "epic", AllocateDisplayID: true, Prefix: "mol", AllocationID: "group-root"},
+		{TaskID: "mol-s-child", ParentTaskID: "mol-root", IssueType: "task", AllocateDisplayID: true, AllocationID: "group-child"},
+	}}
+	group, err := coordinator.PrepareHierarchyGroup(ctx, groupRequest)
+	if err != nil || len(group.Reservations) != 2 || group.Reservations[0].TaskID != "mol-root" || group.Reservations[1].TaskID != "mol-s-child" {
+		t.Fatalf("hierarchy group=%#v err=%v", group, err)
+	}
+	retried, err := coordinator.PrepareHierarchyGroup(ctx, groupRequest)
+	if err != nil || len(retried.Reservations) != 2 || retried.Reservations[0].Alias != group.Reservations[0].Alias || retried.Reservations[1].Alias != group.Reservations[1].Alias {
+		t.Fatalf("hierarchy retry=%#v err=%v", retried, err)
+	}
+	invalid := HierarchyGroupRequest{Repository: "repo", Members: []HierarchyGroupMember{
+		{TaskID: "bad-root", IssueType: "task", AllocateDisplayID: true, Prefix: "bad", AllocationID: "bad-root"},
+		{TaskID: "bad-child", ParentTaskID: "bad-root", IssueType: "task", AllocateDisplayID: true, AllocationID: "bad-child"},
+	}}
+	if _, err := coordinator.PrepareHierarchyGroup(ctx, invalid); !errors.Is(err, indexstore.ErrHierarchyInvalid) {
+		t.Fatalf("invalid hierarchy group error=%v", err)
+	}
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		if _, found, err := tx.DisplayAliasReservation(ctx, "repo", "bad-root"); err != nil || found {
+			return fmt.Errorf("validation failure reserved alias: found=%t err=%v", found, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

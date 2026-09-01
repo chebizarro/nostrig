@@ -1666,9 +1666,13 @@ func buildAgentCommand(operation string, opts mutationOptions, params map[string
 }
 
 func runAgentCommand(cmd *cobra.Command, operation string, event *gonostr.Event, opts mutationOptions, evidenceIDs []string) error {
+	return runAgentCommandWithSchema(cmd, "nostrig.mutation.v1", operation, event, opts, evidenceIDs)
+}
+
+func runAgentCommandWithSchema(cmd *cobra.Command, schema, operation string, event *gonostr.Event, opts mutationOptions, evidenceIDs []string) error {
 	evidenceIDs = cleanStrings(evidenceIDs)
 	envelope := mutationEnvelope{
-		Schema: "nostrig.mutation.v1", Operation: operation, DryRun: opts.dryRun,
+		Schema: schema, Operation: operation, DryRun: opts.dryRun,
 		SubmittedEvidenceIDs: evidenceIDs, EvidenceIDs: []string{},
 	}
 	if opts.dryRun {

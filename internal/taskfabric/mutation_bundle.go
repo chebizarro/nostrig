@@ -29,9 +29,10 @@ type BundleStage string
 type MutationResourceKind string
 
 const (
-	ResourceKindTask    MutationResourceKind = "task"
-	ResourceKindMemory  MutationResourceKind = "memory"
-	ResourceKindFormula MutationResourceKind = "formula"
+	ResourceKindTask        MutationResourceKind = "task"
+	ResourceKindMemory      MutationResourceKind = "memory"
+	ResourceKindFormula     MutationResourceKind = "formula"
+	ResourceKindMoleculeRun MutationResourceKind = "molecule-run"
 )
 
 const (
@@ -77,6 +78,7 @@ type MutationBundle struct {
 	ResultIssue            *beadspb.Issue             `json:"result_issue,omitempty"`
 	ResultMemory           *protocol.MemorySnapshotV1 `json:"result_memory,omitempty"`
 	ResultFormula          *protocol.FormulaV1        `json:"result_formula,omitempty"`
+	ResultMolecule         *protocol.MoleculeRunV1    `json:"result_molecule,omitempty"`
 	MemoryReplayBasis      json.RawMessage            `json:"memory_replay_basis,omitempty"`
 	MemoryPreviousDigest   string                     `json:"memory_previous_digest,omitempty"`
 	ExpectedFrontier       []string                   `json:"expected_frontier"`

@@ -14,6 +14,7 @@ const (
 	ResourceQueueTask  ResourceExpectation = "queue-task"
 	ResourceMemory     ResourceExpectation = "memory"
 	ResourceFormula    ResourceExpectation = "formula"
+	ResourceMolecule   ResourceExpectation = "molecule"
 	ResourceImport     ResourceExpectation = "import"
 )
 
@@ -44,13 +45,14 @@ type FieldAuthorization struct {
 type MutationKind string
 
 const (
-	MutationNone    MutationKind = ""
-	MutationTask    MutationKind = "task"
-	MutationQueue   MutationKind = "queue"
-	MutationComment MutationKind = "comment"
-	MutationMemory  MutationKind = "memory"
-	MutationFormula MutationKind = "formula"
-	MutationImport  MutationKind = "import"
+	MutationNone     MutationKind = ""
+	MutationTask     MutationKind = "task"
+	MutationQueue    MutationKind = "queue"
+	MutationComment  MutationKind = "comment"
+	MutationMemory   MutationKind = "memory"
+	MutationFormula  MutationKind = "formula"
+	MutationMolecule MutationKind = "molecule"
+	MutationImport   MutationKind = "import"
 )
 
 type methodHandler uint8
@@ -72,6 +74,7 @@ const (
 	handleMemoryMutation
 	handleMemoryQuery
 	handleFormulaPublish
+	handleMoleculePour
 	handleBeadsImport
 	handleBeadsRevert
 )
@@ -307,6 +310,15 @@ var methodRegistry = []MethodDescriptor{
 		Name: "formula/publish", CLIOperation: "formula-publish", Handler: handleFormulaPublish, Mutation: MutationFormula,
 		Resource: ResourceFormula, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "formula_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
+	},
+	{
+		Name: "molecule/pour", CLIOperation: "molecule-pour", Handler: handleMoleculePour, Mutation: MutationMolecule,
+		Resource: ResourceMolecule, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "proto", "bindings", "instance_key", "category", "mode", "evaluation_time", "policy", "policy_event_id"},
+			Optional: []string{"ttl_seconds", "expected_generation", "allocate_display_ids", "display_prefix", "root_alias", "team_id"},
+		},
 		AllowedRoles: []Role{RoleAdmin, RoleOperator, RoleMaintainer},
 	},
 	{

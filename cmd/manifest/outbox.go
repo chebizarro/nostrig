@@ -22,14 +22,20 @@ type outboxEntryStatus struct {
 }
 
 type journalCommandStatus struct {
-	EventID        string                            `json:"event_id"`
-	RequestKey     string                            `json:"request_key,omitempty"`
-	Phase          taskfabric.CommandPhase           `json:"phase"`
-	BundleProgress taskfabric.BundleProgress         `json:"bundle_progress,omitempty"`
-	WorkflowError  *taskfabric.MutationWorkflowError `json:"workflow_error,omitempty"`
-	BundleReleased bool                              `json:"bundle_released,omitempty"`
-	UpdatedAt      time.Time                         `json:"updated_at"`
-	CompletedAt    time.Time                         `json:"completed_at,omitempty"`
+	EventID           string                            `json:"event_id"`
+	RequestKey        string                            `json:"request_key,omitempty"`
+	Phase             taskfabric.CommandPhase           `json:"phase"`
+	GroupKind         taskfabric.MutationGroupKind      `json:"group_kind,omitempty"`
+	GroupID           string                            `json:"group_id,omitempty"`
+	GroupPlanDigest   string                            `json:"group_plan_digest,omitempty"`
+	OrderedBundleIDs  []string                          `json:"ordered_bundle_ids,omitempty"`
+	ActiveBundleIndex int                               `json:"active_bundle_index,omitempty"`
+	GroupComplete     bool                              `json:"group_complete,omitempty"`
+	BundleProgress    taskfabric.BundleProgress         `json:"bundle_progress,omitempty"`
+	WorkflowError     *taskfabric.MutationWorkflowError `json:"workflow_error,omitempty"`
+	BundleReleased    bool                              `json:"bundle_released,omitempty"`
+	UpdatedAt         time.Time                         `json:"updated_at"`
+	CompletedAt       time.Time                         `json:"completed_at,omitempty"`
 }
 
 type commandJournalStatusDisk struct {

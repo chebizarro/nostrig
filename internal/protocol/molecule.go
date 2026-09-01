@@ -172,7 +172,7 @@ func CanonicalMoleculeRunV1(input MoleculeRunV1) (MoleculeRunV1, error) {
 	sort.Slice(run.Steps, func(i, j int) bool { return run.Steps[i].StepKey < run.Steps[j].StepKey })
 	seenSteps, seenTasks := map[string]struct{}{}, map[string]struct{}{}
 	for _, step := range run.Steps {
-		if !formulaStepKey(step.StepKey) || !validIdentifier(step.TaskID) || strings.TrimSpace(step.Queue) == "" || !utf8.ValidString(step.Queue) || !validIdentifier(step.TemplateID) {
+		if !formulaStepKey(step.StepKey) || !validIdentifier(step.TaskID) || strings.TrimSpace(step.Queue) == "" || !utf8.ValidString(step.Queue) || !validFormulaTemplateID(step.TemplateID) {
 			return MoleculeRunV1{}, fmt.Errorf("molecule step binding is invalid")
 		}
 		if step.DisplayAlias != "" && (!utf8.ValidString(step.DisplayAlias) || len(step.DisplayAlias) > MaxFormulaFieldBytes) {
@@ -187,9 +187,6 @@ func CanonicalMoleculeRunV1(input MoleculeRunV1) (MoleculeRunV1, error) {
 		}
 		seenTasks[step.TaskID] = struct{}{}
 	}
-	if _, ok := seenTasks[run.RootTaskID]; !ok {
-		return MoleculeRunV1{}, fmt.Errorf("root_task_id is not bound by a step")
-	}
 	run.Edges = append([]MoleculeEdgeBindingV1(nil), input.Edges...)
 	sort.Slice(run.Edges, func(i, j int) bool { return run.Edges[i].EdgeID < run.Edges[j].EdgeID })
 	seenEdges := map[string]struct{}{}
@@ -200,14 +197,17 @@ func CanonicalMoleculeRunV1(input MoleculeRunV1) (MoleculeRunV1, error) {
 		if _, ok := seenTasks[edge.SourceTaskID]; !ok {
 			return MoleculeRunV1{}, fmt.Errorf("edge source task is not bound")
 		}
-		if _, ok := seenTasks[edge.TargetTaskID]; !ok {
-			return MoleculeRunV1{}, fmt.Errorf("edge target task is not bound")
-		}
-		if edge.GateMode != "" && (!edge.GateMode.Valid() || !validIdentifier(edge.GateID)) {
-			return MoleculeRunV1{}, fmt.Errorf("gated edge requires valid gate mode and gate_id")
-		}
-		if edge.GateMode == "" && edge.GateID != "" {
-			return MoleculeRunV1{}, fmt.Errorf("ungated edge cannot define gate_id")
+		if edge.GateMode != "" {
+			if !edge.GateMode.Valid() || !validIdentifier(edge.GateID) || edge.TargetTaskID != "external:molecule:"+edge.GateID {
+				return MoleculeRunV1{}, fmt.Errorf("gated edge requires valid gate identity and external molecule target")
+			}
+		} else {
+			if edge.GateID != "" {
+				return MoleculeRunV1{}, fmt.Errorf("ungated edge cannot define gate_id")
+			}
+			if _, ok := seenTasks[edge.TargetTaskID]; !ok {
+				return MoleculeRunV1{}, fmt.Errorf("edge target task is not bound")
+			}
 		}
 		if _, ok := seenEdges[edge.EdgeID]; ok {
 			return MoleculeRunV1{}, fmt.Errorf("duplicate molecule edge %q", edge.EdgeID)
@@ -215,4 +215,8 @@ func CanonicalMoleculeRunV1(input MoleculeRunV1) (MoleculeRunV1, error) {
 		seenEdges[edge.EdgeID] = struct{}{}
 	}
 	return run, nil
+}
+
+func validFormulaTemplateID(value string) bool {
+	return value != "" && len(value) <= MaxFormulaFieldBytes && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\x00\r\n") && utf8.ValidString(value)
 }

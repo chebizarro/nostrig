@@ -17,10 +17,11 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	cascadia "git.sharegap.net/cascadia/cascadia-go"
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
+	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/durable"
 )
 
-const commandJournalVersion = 4
+const commandJournalVersion = 5
 
 const defaultCommandRetention = 30 * 24 * time.Hour
 
@@ -130,37 +131,42 @@ type MutationWorkflowError struct {
 }
 
 type CommandRecord struct {
-	EventID              string                 `json:"event_id"`
-	SourceEventID        string                 `json:"source_event_id"`
-	CommandEventIDs      []string               `json:"command_event_ids,omitempty"`
-	SourceEventIDs       []string               `json:"source_event_ids,omitempty"`
-	RequestKey           string                 `json:"request_key,omitempty"`
-	RequestID            json.RawMessage        `json:"request_id,omitempty"`
-	Fingerprint          string                 `json:"fingerprint"`
-	Wrapped              bool                   `json:"wrapped,omitempty"`
-	Source               gonostr.Event          `json:"source"`
-	Command              gonostr.Event          `json:"command"`
-	Response             *gonostr.Event         `json:"response,omitempty"`
-	ResponseJSON         string                 `json:"response_json,omitempty"`
-	MutationBundle       *MutationBundle        `json:"mutation_bundle,omitempty"`
-	BundleFingerprint    string                 `json:"bundle_fingerprint,omitempty"`
-	BundleProgress       BundleProgress         `json:"bundle_progress,omitempty"`
-	MutationReceipt      *MutationReceipt       `json:"mutation_receipt,omitempty"`
-	MutationBundles      []*MutationBundle      `json:"mutation_bundles,omitempty"`
-	BundleFingerprints   []string               `json:"bundle_fingerprints,omitempty"`
-	BundleProgresses     []BundleProgress       `json:"bundle_progresses,omitempty"`
-	MutationReceipts     []*MutationReceipt     `json:"mutation_receipts,omitempty"`
-	BundleReleasedFlags  []bool                 `json:"bundle_released_flags,omitempty"`
-	ActiveBundleIndex    int                    `json:"active_bundle_index,omitempty"`
-	GroupComplete        bool                   `json:"group_complete,omitempty"`
-	GroupCleanupComplete bool                   `json:"group_cleanup_complete,omitempty"`
-	WorkflowError        *MutationWorkflowError `json:"workflow_error,omitempty"`
-	BundleReleased       bool                   `json:"bundle_released,omitempty"`
-	PreparedAt           time.Time              `json:"prepared_at,omitempty"`
-	Phase                CommandPhase           `json:"phase"`
-	ReceivedAt           time.Time              `json:"received_at"`
-	UpdatedAt            time.Time              `json:"updated_at"`
-	CompletedAt          time.Time              `json:"completed_at,omitempty"`
+	EventID              string                             `json:"event_id"`
+	SourceEventID        string                             `json:"source_event_id"`
+	CommandEventIDs      []string                           `json:"command_event_ids,omitempty"`
+	SourceEventIDs       []string                           `json:"source_event_ids,omitempty"`
+	RequestKey           string                             `json:"request_key,omitempty"`
+	RequestID            json.RawMessage                    `json:"request_id,omitempty"`
+	Fingerprint          string                             `json:"fingerprint"`
+	Wrapped              bool                               `json:"wrapped,omitempty"`
+	Source               gonostr.Event                      `json:"source"`
+	Command              gonostr.Event                      `json:"command"`
+	Response             *gonostr.Event                     `json:"response,omitempty"`
+	ResponseJSON         string                             `json:"response_json,omitempty"`
+	MutationBundle       *MutationBundle                    `json:"mutation_bundle,omitempty"`
+	BundleFingerprint    string                             `json:"bundle_fingerprint,omitempty"`
+	BundleProgress       BundleProgress                     `json:"bundle_progress,omitempty"`
+	MutationReceipt      *MutationReceipt                   `json:"mutation_receipt,omitempty"`
+	MutationBundles      []*MutationBundle                  `json:"mutation_bundles,omitempty"`
+	BundleFingerprints   []string                           `json:"bundle_fingerprints,omitempty"`
+	BundleProgresses     []BundleProgress                   `json:"bundle_progresses,omitempty"`
+	MutationReceipts     []*MutationReceipt                 `json:"mutation_receipts,omitempty"`
+	BundleReleasedFlags  []bool                             `json:"bundle_released_flags,omitempty"`
+	ActiveBundleIndex    int                                `json:"active_bundle_index,omitempty"`
+	GroupKind            MutationGroupKind                  `json:"group_kind,omitempty"`
+	GroupID              string                             `json:"group_id,omitempty"`
+	GroupPlanDigest      string                             `json:"group_plan_digest,omitempty"`
+	GroupProof           *dependency.ValidatedMutationGroup `json:"group_proof,omitempty"`
+	OrderedBundleIDs     []string                           `json:"ordered_bundle_ids,omitempty"`
+	GroupComplete        bool                               `json:"group_complete,omitempty"`
+	GroupCleanupComplete bool                               `json:"group_cleanup_complete,omitempty"`
+	WorkflowError        *MutationWorkflowError             `json:"workflow_error,omitempty"`
+	BundleReleased       bool                               `json:"bundle_released,omitempty"`
+	PreparedAt           time.Time                          `json:"prepared_at,omitempty"`
+	Phase                CommandPhase                       `json:"phase"`
+	ReceivedAt           time.Time                          `json:"received_at"`
+	UpdatedAt            time.Time                          `json:"updated_at"`
+	CompletedAt          time.Time                          `json:"completed_at,omitempty"`
 }
 
 type commandJournalDisk struct {
@@ -351,12 +357,26 @@ func (j *CommandJournal) LatestDependencyBundle(repository, excludeEventID strin
 // SaveBundle persists the fully signed immutable plan before any publication.
 // Repeating the exact bundle is idempotent; changing it is a stable conflict.
 func (j *CommandJournal) SaveBundle(eventID string, bundle *MutationBundle, now time.Time) (*CommandRecord, error) {
-	return j.SaveBundleGroup(eventID, []*MutationBundle{bundle}, now)
+	return j.saveBundleGroup(eventID, []*MutationBundle{bundle}, nil, now)
 }
 
 // SaveBundleGroup atomically journals every immutable child before any child is
 // eligible for publication. Exact retries are idempotent; order is significant.
 func (j *CommandJournal) SaveBundleGroup(eventID string, bundles []*MutationBundle, now time.Time) (*CommandRecord, error) {
+	return j.saveBundleGroup(eventID, bundles, nil, now)
+}
+
+// SaveMutationGroup atomically persists group evidence and all immutable signed
+// bundles before the first bundle becomes eligible for outbox release.
+func (j *CommandJournal) SaveMutationGroup(eventID string, group *MutationGroup, now time.Time) (*CommandRecord, error) {
+	canonical, err := canonicalMutationGroup(group)
+	if err != nil {
+		return nil, err
+	}
+	return j.saveBundleGroup(eventID, canonical.Bundles, canonical, now)
+}
+
+func (j *CommandJournal) saveBundleGroup(eventID string, bundles []*MutationBundle, group *MutationGroup, now time.Time) (*CommandRecord, error) {
 	if len(bundles) == 0 {
 		return nil, fmt.Errorf("at least one mutation bundle is required")
 	}
@@ -404,6 +424,9 @@ func (j *CommandJournal) SaveBundleGroup(eventID string, bundles []*MutationBund
 		if string(existing) != string(incoming) {
 			return nil, &BundleFingerprintConflictError{EventID: eventID, ExistingFingerprint: string(existing), IncomingFingerprint: string(incoming)}
 		}
+		if err := verifyJournalGroupRetry(record, group); err != nil {
+			return nil, err
+		}
 		return cloneCommandRecord(record), nil
 	}
 	if record.Phase != CommandReceived {
@@ -418,6 +441,14 @@ func (j *CommandJournal) SaveBundleGroup(eventID string, bundles []*MutationBund
 		record.BundleProgresses[i] = initialBundleProgress(bundle)
 	}
 	record.ActiveBundleIndex = 0
+	if group != nil {
+		proof := group.Proof
+		record.GroupKind = group.Kind
+		record.GroupID = group.GroupID
+		record.GroupPlanDigest = group.PlanDigest
+		record.GroupProof = &proof
+		record.OrderedBundleIDs = append([]string(nil), group.BundleIDs...)
+	}
 	record.GroupComplete = false
 	allUnchanged := true
 	for _, bundle := range bundles {
@@ -436,6 +467,23 @@ func (j *CommandJournal) SaveBundleGroup(eventID string, bundles []*MutationBund
 		return nil, err
 	}
 	return cloneCommandRecord(record), nil
+}
+
+func verifyJournalGroupRetry(record *CommandRecord, group *MutationGroup) error {
+	if group == nil {
+		if record.GroupKind != "" || record.GroupID != "" || len(record.OrderedBundleIDs) != 0 {
+			return fmt.Errorf("command %s mutation group metadata conflicts with durable group", record.EventID)
+		}
+		return nil
+	}
+	proofRaw, _ := json.Marshal(group.Proof)
+	existingProof, _ := json.Marshal(record.GroupProof)
+	orderedRaw, _ := json.Marshal(group.BundleIDs)
+	existingOrdered, _ := json.Marshal(record.OrderedBundleIDs)
+	if record.GroupKind != group.Kind || record.GroupID != group.GroupID || record.GroupPlanDigest != group.PlanDigest || string(proofRaw) != string(existingProof) || string(orderedRaw) != string(existingOrdered) {
+		return fmt.Errorf("command %s mutation group metadata conflicts with durable group", record.EventID)
+	}
+	return nil
 }
 
 // AdvanceMutation is the only mutation-phase transition API. It requires an
@@ -863,6 +911,7 @@ func (j *CommandJournal) loadLocked() (commandJournalDisk, error) {
 	if err != nil {
 		return commandJournalDisk{}, err
 	}
+	loadedVersion := disk.Version
 	if disk.Version == 0 {
 		disk.Version = commandJournalVersion
 	}
@@ -884,6 +933,16 @@ func (j *CommandJournal) loadLocked() (commandJournalDisk, error) {
 		for _, record := range disk.Commands {
 			ensureBundleGroup(record)
 			migrateJournalRecordV4(record)
+		}
+		disk.Version = 4
+	}
+	if disk.Version == 4 {
+		if loadedVersion == 4 {
+			for _, record := range disk.Commands {
+				if record.Phase != CommandComplete {
+					return commandJournalDisk{}, fmt.Errorf("%w: command %s is at phase %s", ErrLegacyInFlightJournal, record.EventID, record.Phase)
+				}
+			}
 		}
 		disk.Version = commandJournalVersion
 	}

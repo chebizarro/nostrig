@@ -29,12 +29,13 @@ type MoleculeRunRecord struct {
 }
 
 type MoleculeRunQuery struct {
-	Repository string                     `json:"repository"`
-	RunID      string                     `json:"run_id,omitempty"`
-	FormulaID  string                     `json:"formula_id,omitempty"`
-	Category   protocol.FormulaCategory   `json:"category,omitempty"`
-	Mode       protocol.MoleculeMode      `json:"mode,omitempty"`
-	Lifecycle  protocol.MoleculeLifecycle `json:"lifecycle,omitempty"`
+	Repository  string                     `json:"repository"`
+	RunID       string                     `json:"run_id,omitempty"`
+	InstanceKey string                     `json:"instance_key,omitempty"`
+	FormulaID   string                     `json:"formula_id,omitempty"`
+	Category    protocol.FormulaCategory   `json:"category,omitempty"`
+	Mode        protocol.MoleculeMode      `json:"mode,omitempty"`
+	Lifecycle   protocol.MoleculeLifecycle `json:"lifecycle,omitempty"`
 }
 
 type MoleculeRunPage struct {

@@ -131,6 +131,7 @@ func TestV3OnlyDependenciesDoNotChangeV2CompatibilityRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	state.TemplateID = "formula@revision/step"
 	state.Dependencies = []protocol.TaskDependency{
 		{EdgeID: "tracks", Source: state.ID, Target: "task-b", Type: "tracks"},
 		{EdgeID: "external", Source: state.ID, Target: "external:project:capability", Type: "blocks"},

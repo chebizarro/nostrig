@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
@@ -43,6 +44,140 @@ type HierarchyCoordinatorService interface {
 // indexed generation and reserves aliases before journal preparation.
 type IndexStoreHierarchyCoordinator struct {
 	Store indexstore.Store
+}
+
+type HierarchyGroupMember struct {
+	TaskID            string `json:"task_id"`
+	ParentTaskID      string `json:"parent_task_id,omitempty"`
+	IssueType         string `json:"issue_type"`
+	TeamID            string `json:"team_id,omitempty"`
+	Prefix            string `json:"prefix,omitempty"`
+	PreferredAlias    string `json:"preferred_alias,omitempty"`
+	AllocationID      string `json:"allocation_id,omitempty"`
+	AllocateDisplayID bool   `json:"allocate_display_id,omitempty"`
+}
+
+type HierarchyGroupRequest struct {
+	Repository         string                 `json:"repository"`
+	ExpectedGeneration string                 `json:"expected_generation,omitempty"`
+	Members            []HierarchyGroupMember `json:"members"`
+}
+
+type HierarchyGroupResult struct {
+	GenerationID string                               `json:"generation_id"`
+	Reservations []indexstore.DisplayAliasReservation `json:"reservations"`
+}
+
+type HierarchyGroupCoordinatorService interface {
+	PrepareHierarchyGroup(context.Context, HierarchyGroupRequest) (HierarchyGroupResult, error)
+}
+
+// PrepareHierarchyGroup validates the complete proposed hierarchy before one
+// transactional, task-ID-ordered reservation pass.
+func (c IndexStoreHierarchyCoordinator) PrepareHierarchyGroup(ctx context.Context, request HierarchyGroupRequest) (HierarchyGroupResult, error) {
+	request.Repository = strings.TrimSpace(request.Repository)
+	if c.Store == nil || request.Repository == "" || len(request.Members) == 0 {
+		return HierarchyGroupResult{}, fmt.Errorf("hierarchy group store, repository, and members are required")
+	}
+	members := append([]HierarchyGroupMember(nil), request.Members...)
+	for index := range members {
+		members[index].TaskID = strings.TrimPrefix(strings.TrimSpace(members[index].TaskID), "task:")
+		members[index].ParentTaskID = strings.TrimPrefix(strings.TrimSpace(members[index].ParentTaskID), "task:")
+		members[index].IssueType = strings.TrimSpace(members[index].IssueType)
+		if members[index].TaskID == "" || members[index].IssueType == "" {
+			return HierarchyGroupResult{}, fmt.Errorf("hierarchy group task ID is required")
+		}
+	}
+	sort.Slice(members, func(i, j int) bool { return members[i].TaskID < members[j].TaskID })
+	proposed := make(map[string]HierarchyGroupMember, len(members))
+	for _, member := range members {
+		if _, duplicate := proposed[member.TaskID]; duplicate {
+			return HierarchyGroupResult{}, fmt.Errorf("duplicate hierarchy group task %s", member.TaskID)
+		}
+		proposed[member.TaskID] = member
+	}
+	result := HierarchyGroupResult{}
+	if err := c.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, found, err := tx.ActiveGeneration(ctx, request.Repository)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("%w: repository has no active generation", indexstore.ErrHierarchyInvalid)
+		}
+		if request.ExpectedGeneration != "" && request.ExpectedGeneration != generation {
+			return fmt.Errorf("%w: active generation changed", indexstore.ErrGenerationChanged)
+		}
+		result.GenerationID = generation
+		for _, member := range members {
+			if _, found, err := tx.Task(ctx, indexstore.TaskKey{Repository: request.Repository, TaskID: member.TaskID}, generation); err != nil {
+				return err
+			} else if found {
+				return fmt.Errorf("%w: task %s already exists", indexstore.ErrHierarchyInvalid, member.TaskID)
+			}
+			seen := map[string]struct{}{member.TaskID: {}}
+			parent := member.ParentTaskID
+			for depth := 1; parent != ""; depth++ {
+				if depth > indexstore.MaxHierarchyDepth {
+					return indexstore.ErrHierarchyDepthLimit
+				}
+				if _, cycle := seen[parent]; cycle {
+					return indexstore.ErrHierarchyCycle
+				}
+				seen[parent] = struct{}{}
+				if proposedParent, ok := proposed[parent]; ok {
+					if depth == 1 && proposedParent.IssueType != "epic" {
+						return fmt.Errorf("%w: parent %s is not an epic", indexstore.ErrHierarchyInvalid, parent)
+					}
+					parent = proposedParent.ParentTaskID
+					continue
+				}
+				record, found, err := tx.Task(ctx, indexstore.TaskKey{Repository: request.Repository, TaskID: parent}, generation)
+				if err != nil {
+					return err
+				}
+				if !found {
+					return fmt.Errorf("%w: hierarchy ancestor %s is missing", indexstore.ErrHierarchyInvalid, parent)
+				}
+				state, err := hierarchyTaskState(record)
+				if err != nil {
+					return err
+				}
+				if depth == 1 {
+					if state.IssueType != "epic" {
+						return fmt.Errorf("%w: parent %s is not an epic", indexstore.ErrHierarchyInvalid, parent)
+					}
+					if state.DeletedAt != nil || strings.EqualFold(strings.TrimSpace(state.Status), "purged") {
+						return fmt.Errorf("%w: parent %s is deleted or purged", indexstore.ErrHierarchyInvalid, parent)
+					}
+				}
+				parent = state.ParentID
+			}
+		}
+		return nil
+	}); err != nil {
+		return HierarchyGroupResult{}, err
+	}
+	if err := c.Store.Write(ctx, func(tx indexstore.WriteTx) error {
+		for _, member := range members {
+			if !member.AllocateDisplayID {
+				continue
+			}
+			allocationID := strings.TrimSpace(member.AllocationID)
+			if allocationID == "" {
+				return fmt.Errorf("allocation ID is required for task %s", member.TaskID)
+			}
+			reservation, err := tx.ReserveDisplayAlias(ctx, indexstore.DisplayAliasRequest{Repository: request.Repository, ExpectedGeneration: result.GenerationID, TeamID: member.TeamID, TaskID: member.TaskID, ParentTaskID: member.ParentTaskID, Prefix: member.Prefix, PreferredAlias: member.PreferredAlias, AllocationID: allocationID})
+			if err != nil {
+				return err
+			}
+			result.Reservations = append(result.Reservations, reservation)
+		}
+		return nil
+	}); err != nil {
+		return HierarchyGroupResult{}, err
+	}
+	return result, nil
 }
 
 func (c IndexStoreHierarchyCoordinator) PrepareHierarchyMutation(ctx context.Context, request HierarchyMutationRequest) (HierarchyMutationResult, error) {

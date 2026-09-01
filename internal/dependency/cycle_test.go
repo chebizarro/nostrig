@@ -42,6 +42,38 @@ func task(id, frontier string) GraphTask {
 	return GraphTask{TaskID: id, FrontierDigest: frontier, Completeness: indexstore.CompletenessComplete}
 }
 
+func TestValidateMutationGroupRejectsCyclesAmongProposedTasks(t *testing.T) {
+	validator := testValidator(GraphSnapshot{})
+	_, err := validator.ValidateMutationGroup(context.Background(), GroupMutationRequest{
+		Repository: testRepository, CommandID: "group", ProposedTaskIDs: []string{"a", "b"},
+		Deltas: map[string]EdgeDelta{
+			"a": {Adds: []protocol.DependencyEdge{{ID: "a-b", Source: "a", Target: "b", Type: "blocks"}}},
+			"b": {Adds: []protocol.DependencyEdge{{ID: "b-a", Source: "b", Target: "a", Type: "blocks"}}},
+		},
+	})
+	var cycle *CycleError
+	if !errors.As(err, &cycle) {
+		t.Fatalf("expected group cycle error, got %v", err)
+	}
+}
+
+func TestValidateMutationGroupProducesRevalidatableProof(t *testing.T) {
+	validator := testValidator(GraphSnapshot{})
+	validated, err := validator.ValidateMutationGroup(context.Background(), GroupMutationRequest{
+		Repository: testRepository, CommandID: "group", ProposedTaskIDs: []string{"a", "b"},
+		Deltas: map[string]EdgeDelta{"b": {Adds: []protocol.DependencyEdge{{ID: "b-a", Source: "b", Target: "a", Type: "blocks"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if validated.ProofDigest == "" || len(validated.ProposedTaskIDs) != 2 || len(validated.Deltas) != 1 {
+		t.Fatalf("validated group=%#v", validated)
+	}
+	if err := validator.RevalidateGroup(context.Background(), validated); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestValidateMutationRejectsDeterministicCycles(t *testing.T) {
 	tests := []struct {
 		name  string

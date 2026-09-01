@@ -1,6 +1,6 @@
 # Formula and Molecule Runtime Contract
 
-Status: Phase 1 item 1 implemented; publication and runtime sections remain provisional until their corresponding work items land.
+Status: Phase 1 items 1–3 implemented. Gate resolution, proof-derived progress, and wisp lifecycle remain provisional until item 4 lands.
 
 ## Scope and authority
 
@@ -95,12 +95,21 @@ Formula, molecule-run, and gate-state projections are disposable and generation-
 
 `manifest formula list` is local-index-only, supports exact formula ID/category filters, emits `nostrig.formula-list.v1`, and rejects incomplete evidence unless `--allow-incomplete` is explicit.
 
-## Deferred runtime sections
+## Persistent molecule pour and recovery
 
-Later independently committable items will freeze:
+`manifest molecule pour <proto-file|proto-digest>` requires a stable instance key, final typed bindings, repository policy evidence, and a ContextVM recipient. Persistent mode is the only executable mode in item 3; TTL-bearing wisps remain reserved for item 4. The same repository and instance key derive the same run ID. Re-pouring the same plan returns the durable group, while changed inputs under that instance key fail with `molecule_plan_conflict` before new signing.
 
-1. authorized formula publication, formula/run/gate wire projections, and offline indexed reads;
-2. deterministic pour planning, real task materialization, and crash-safe bounded mutation groups;
-3. canonical human/timer gates, proof-derived progress/readiness, and wisp promotion, burn, and expiry cleanup.
+A pour validates the complete proposed hierarchy and dependency graph before journaling. It reserves requested display aliases in one index transaction, signs real task operations/checkpoints/V2 projections through the normal task mutation planner, and records a journal-v5 mutation group with its dependency proof and immutable bundle order:
 
-Until those items land, no formula or proto artifact is execution authority and no local file operation claims relay publication or task creation.
+1. lifecycle `preparing` MoleculeRun entity;
+2. root epic;
+3. child tasks sorted by step key;
+4. lifecycle `active` MoleculeRun entity.
+
+Only one bundle is active at a time. The active run cannot enter the outbox until every task bundle reaches its normal publication and compatibility quorum. A crash resumes from the durable active bundle using the exact signed events. Partial visibility is deliberate: observers may see the preparing run and a prefix of real tasks, but the API does not report success until the active entity and response are complete. Operator retry republishes the same signed bytes; it does not claim relay-atomic rollback.
+
+`manifest molecule show <run-id|instance-key>` reads only the active local SQLite generation and emits `nostrig.molecule-show.v1` with the exact run entity plus generation, completeness, and gap evidence. Incomplete evidence is rejected unless `--allow-incomplete` is explicit.
+
+## Deferred runtime section
+
+Item 4 will freeze canonical human/timer gate decisions, proof-derived progress/readiness, and complete wisp promotion, burn, and expiry cleanup. Until then formulas and protos remain declarative inputs, adapter gate execution is unavailable, and wisp pours fail before signing.

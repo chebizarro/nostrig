@@ -381,6 +381,8 @@ func currentRichScalar(state protocol.TaskStateV3, field protocol.TaskMutationFi
 		}
 	case protocol.TaskFieldDesign:
 		value, present = state.Design, state.Design != ""
+	case protocol.TaskFieldTemplateID:
+		value, present = state.TemplateID, state.TemplateID != ""
 	case protocol.TaskFieldParentID:
 		value, present = state.ParentID, state.ParentID != ""
 	case protocol.TaskFieldPinned:

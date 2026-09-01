@@ -27,6 +27,7 @@ const (
 	TaskFieldRecoverUntil   TaskMutationField = "recover_until"
 	TaskFieldExpiresAt      TaskMutationField = "expires_at"
 	TaskFieldDesign         TaskMutationField = "design"
+	TaskFieldTemplateID     TaskMutationField = "template_id"
 	TaskFieldSkills         TaskMutationField = "skills"
 	TaskFieldSpecIDs        TaskMutationField = "spec_ids"
 	TaskFieldParentID       TaskMutationField = "parent_id"
@@ -67,7 +68,7 @@ func (field TaskMutationField) Valid() bool {
 	switch field {
 	case TaskFieldEstimatePoints, TaskFieldDueAt, TaskFieldDeferUntil,
 		TaskFieldArchivedAt, TaskFieldDeletedAt, TaskFieldRecoverUntil,
-		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldSkills, TaskFieldSpecIDs,
+		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldTemplateID, TaskFieldSkills, TaskFieldSpecIDs,
 		TaskFieldParentID, TaskFieldAliases, TaskFieldDuplicateOf,
 		TaskFieldSupersededBy, TaskFieldPinned, TaskFieldHooked,
 		TaskFieldStatus, TaskFieldStatusCategory:
@@ -83,7 +84,7 @@ func (field TaskMutationField) Valid() bool {
 func (field TaskMutationField) DirectRichScalar() bool {
 	switch field {
 	case TaskFieldEstimatePoints, TaskFieldDueAt, TaskFieldExpiresAt,
-		TaskFieldDesign, TaskFieldParentID, TaskFieldPinned, TaskFieldHooked:
+		TaskFieldDesign, TaskFieldTemplateID, TaskFieldParentID, TaskFieldPinned, TaskFieldHooked:
 		return true
 	default:
 		return false
@@ -159,6 +160,12 @@ func canonicalRichScalarValue(field TaskMutationField, raw json.RawMessage) (jso
 		text, ok := value.(string)
 		if !ok {
 			return nil, fmt.Errorf("field %q requires a string", field)
+		}
+		return json.Marshal(text)
+	case TaskFieldTemplateID:
+		text, ok := value.(string)
+		if !ok || text == "" || text != strings.TrimSpace(text) || len(text) > MaxFormulaFieldBytes || strings.ContainsAny(text, "\x00\r\n") {
+			return nil, fmt.Errorf("field %q requires a canonical non-empty identifier", field)
 		}
 		return json.Marshal(text)
 	case TaskFieldParentID:

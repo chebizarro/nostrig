@@ -109,6 +109,7 @@ type PreparedIntent struct {
 	Mutation     MutationKind
 	Bundle       *MutationBundle
 	Bundles      []*MutationBundle
+	Group        *MutationGroup
 	LegacyResult json.RawMessage
 }
 
@@ -328,6 +329,41 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			Bundle: cloneMutationBundle(plan.Bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...),
 		}, nil
 	}
+	if descriptor.Mutation == MutationMolecule {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		pour, err := decodeMoleculePourRequest(params, event.ID.Hex())
+		if err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("molecule pour requires durable dual-write execution")
+		}
+		configured := h.DualWrite.PolicyReferences[pour.Repository]
+		if configured != pour.Policy {
+			return nil, fmt.Errorf("molecule policy evidence does not match configured repository policy")
+		}
+		preparer := h.MoleculeMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(MoleculePreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support molecule pour preparation")
+		}
+		group, err := preparer.PrepareMoleculePour(ctx, pour)
+		if err != nil {
+			return nil, err
+		}
+		if group == nil || len(group.Bundles) == 0 {
+			return nil, fmt.Errorf("method %s did not prepare a molecule mutation group", request.Method)
+		}
+		primary := group.Bundles[len(group.Bundles)-1]
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(primary), Bundles: cloneMutationBundles(group.Bundles), Group: cloneMutationGroup(group),
+			LegacyResult: append(json.RawMessage(nil), primary.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationFormula {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
@@ -518,6 +554,10 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 			object["formula_event_id"] = receipt.ProjectionEventID
 			object["formula_id"] = receipt.ResourceID
 			object["formula_digest"] = receipt.SnapshotDigest
+		} else if receipt.ResourceKind == ResourceKindMoleculeRun {
+			object["molecule_event_id"] = receipt.ProjectionEventID
+			object["run_id"] = receipt.ResourceID
+			object["projection_digest"] = receipt.SnapshotDigest
 		} else {
 			object["v3_revision"] = receipt.CheckpointEventID
 			object["compatibility_revision"] = receipt.CompatibilityRevision
@@ -534,6 +574,12 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 func (h *Handler) ResponseForGroup(prepared *PreparedIntent, receipts []*MutationReceipt, now time.Time) (*gonostr.Event, error) {
 	if prepared == nil {
 		return nil, fmt.Errorf("prepared intent is required")
+	}
+	if prepared.Group != nil {
+		if len(receipts) != len(prepared.Bundles) || len(receipts) == 0 {
+			return nil, fmt.Errorf("mutation group receipts do not match durable bundles")
+		}
+		return h.ResponseFor(prepared, receipts[len(receipts)-1], now)
 	}
 	if len(prepared.Bundles) <= 1 {
 		if len(receipts) == 0 {
@@ -697,6 +743,15 @@ func (e *MutationExecutor) prepareAndPersist(ctx context.Context, current *Comma
 			}
 		}
 	}
+	if prepared.Group != nil {
+		if e.DependencyValidator == nil {
+			return nil, &ConflictError{Resource: "dependency", Reason: "dependency_policy_unresolved"}
+		}
+		if err := e.DependencyValidator.RevalidateGroup(ctx, prepared.Group.Proof); err != nil {
+			return nil, dependencyConflict(err)
+		}
+		return e.Journal.SaveMutationGroup(current.EventID, prepared.Group, e.now())
+	}
 	return e.Journal.SaveBundleGroup(current.EventID, bundles, e.now())
 }
 
@@ -712,12 +767,19 @@ func (e *MutationExecutor) dependencyRequestRepository(ctx context.Context, even
 		request.Method, _ = nip34.TagFirst(event, "method")
 	}
 	descriptor, ok := methodDescriptor(request.Method)
-	if !ok || descriptor.Mutation != MutationTask {
+	if !ok {
 		return "", false, false, nil
 	}
 	params, err := decodeParamObject(request.Params)
 	if err != nil {
 		return "", false, false, err
+	}
+	if descriptor.Mutation == MutationMolecule {
+		repository, _, err := e.Handler.resolveAuthorizationRepo(ctx, request.Method, params)
+		return repository, true, true, err
+	}
+	if descriptor.Mutation != MutationTask {
+		return "", false, false, nil
 	}
 	dependencyRequest := descriptor.Handler == handleTaskSupersede
 	for _, key := range []string{
@@ -948,7 +1010,16 @@ func preparedFromRecord(record *CommandRecord) (*PreparedIntent, error) {
 		return nil, err
 	}
 	descriptor, _ := methodDescriptor(request.Method)
-	return &PreparedIntent{Command: cloneNostrEvent(record.Command), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(record.MutationBundle), Bundles: cloneMutationBundles(record.MutationBundles), LegacyResult: append(json.RawMessage(nil), record.MutationBundle.LegacyResult...)}, nil
+	prepared := &PreparedIntent{Command: cloneNostrEvent(record.Command), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(record.MutationBundle), Bundles: cloneMutationBundles(record.MutationBundles), LegacyResult: append(json.RawMessage(nil), record.MutationBundle.LegacyResult...)}
+	if record.GroupKind != "" {
+		group := &MutationGroup{GroupID: record.GroupID, Kind: record.GroupKind, Repository: record.MutationBundles[0].Repository, ResourceID: record.MutationBundles[0].ResourceID, PlanDigest: record.GroupPlanDigest, BundleIDs: append([]string(nil), record.OrderedBundleIDs...), Bundles: cloneMutationBundles(record.MutationBundles)}
+		if record.GroupProof != nil {
+			group.Proof = *record.GroupProof
+			group.SnapshotToken, group.PolicyRevision = group.Proof.SnapshotToken, group.Proof.PolicyRevision
+		}
+		prepared.Group = group
+	}
+	return prepared, nil
 }
 
 func cloneMutationBundles(bundles []*MutationBundle) []*MutationBundle {

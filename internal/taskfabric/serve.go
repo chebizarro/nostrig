@@ -26,21 +26,22 @@ type ClaimCoordinatorService interface {
 }
 
 type Handler struct {
-	Ledger           Ledger
-	Quality          QualityLookup
-	RepoAddrs        []string
-	Recipient        string
-	ACL              map[string]CallerPolicy
-	ClosePolicy      ClosePolicy
-	Audit            AuthzAuditSink
-	DualWrite        *DualWriteConfig
-	Coordinator      ClaimCoordinatorService
-	Hierarchy        HierarchyCoordinatorService
-	EpicClose        EpicCloseEligibilityService
-	MemoryPolicy     MemoryPolicyResolver
-	MemoryQueries    *memorysvc.QueryService
-	MemoryMutations  MemoryPreparingLedger
-	FormulaMutations FormulaPreparingLedger
+	Ledger            Ledger
+	Quality           QualityLookup
+	RepoAddrs         []string
+	Recipient         string
+	ACL               map[string]CallerPolicy
+	ClosePolicy       ClosePolicy
+	Audit             AuthzAuditSink
+	DualWrite         *DualWriteConfig
+	Coordinator       ClaimCoordinatorService
+	Hierarchy         HierarchyCoordinatorService
+	EpicClose         EpicCloseEligibilityService
+	MemoryPolicy      MemoryPolicyResolver
+	MemoryQueries     *memorysvc.QueryService
+	MemoryMutations   MemoryPreparingLedger
+	FormulaMutations  FormulaPreparingLedger
+	MoleculeMutations MoleculePreparingLedger
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -178,6 +179,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("memory mutations require durable dual-write execution")
 	case handleFormulaPublish:
 		return nil, fmt.Errorf("formula publication requires durable dual-write execution")
+	case handleMoleculePour:
+		return nil, fmt.Errorf("molecule pour requires durable grouped dual-write execution")
 	case handleEpicCloseEligible:
 		return nil, fmt.Errorf("epic close eligibility requires durable dual-write execution")
 	case handleMemoryQuery:

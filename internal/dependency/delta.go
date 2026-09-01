@@ -43,6 +43,24 @@ type ValidatedDelta struct {
 	PolicyRevision         string    `json:"policy_revision"`
 }
 
+// GroupMutationRequest validates every new task edge against one immutable
+// graph/policy read. ProposedTaskIDs includes tasks without outgoing edges.
+type GroupMutationRequest struct {
+	Repository      string               `json:"repository"`
+	CommandID       string               `json:"command_id"`
+	ProposedTaskIDs []string             `json:"proposed_task_ids"`
+	Deltas          map[string]EdgeDelta `json:"deltas"`
+}
+
+type ValidatedMutationGroup struct {
+	Repository      string           `json:"repository"`
+	ProposedTaskIDs []string         `json:"proposed_task_ids"`
+	Deltas          []ValidatedDelta `json:"deltas"`
+	SnapshotToken   string           `json:"snapshot_token"`
+	PolicyRevision  string           `json:"policy_revision"`
+	ProofDigest     string           `json:"proof_digest"`
+}
+
 // Validator checks dependency mutations and full-graph hygiene against one
 // generation-consistent graph source and repository policy provider.
 type Validator struct {
@@ -202,6 +220,120 @@ func (v *Validator) Revalidate(ctx context.Context, validated ValidatedDelta) er
 		return fmt.Errorf("%w: expected %s, found %s", ErrPolicyChanged, validated.PolicyRevision, policy.Revision)
 	}
 	return nil
+}
+
+// ValidateMutationGroup applies every canonical delta to one private graph and
+// produces durable evidence binding the complete proposed task set.
+func (v *Validator) ValidateMutationGroup(ctx context.Context, request GroupMutationRequest) (ValidatedMutationGroup, error) {
+	request.Repository = strings.TrimSpace(request.Repository)
+	if request.Repository == "" || strings.TrimSpace(request.CommandID) == "" {
+		return ValidatedMutationGroup{}, fmt.Errorf("group repository and command ID are required")
+	}
+	taskIDs := append([]string(nil), request.ProposedTaskIDs...)
+	for index := range taskIDs {
+		taskIDs[index] = strings.TrimPrefix(strings.TrimSpace(taskIDs[index]), "task:")
+		if target, err := NormalizeTarget(taskIDs[index]); err != nil || target.Kind != TargetLocalTask {
+			return ValidatedMutationGroup{}, fmt.Errorf("invalid proposed task ID %q", taskIDs[index])
+		}
+	}
+	if len(taskIDs) == 0 {
+		return ValidatedMutationGroup{}, fmt.Errorf("at least one proposed task ID is required")
+	}
+	sort.Strings(taskIDs)
+	for index := 1; index < len(taskIDs); index++ {
+		if taskIDs[index] == taskIDs[index-1] {
+			return ValidatedMutationGroup{}, fmt.Errorf("duplicate proposed task ID %q", taskIDs[index])
+		}
+	}
+	snapshot, policy, err := v.load(ctx, request.Repository, true)
+	if err != nil {
+		return ValidatedMutationGroup{}, err
+	}
+	existing := make(map[string]struct{}, len(snapshot.Tasks))
+	for _, task := range snapshot.Tasks {
+		existing[task.TaskID] = struct{}{}
+	}
+	for _, taskID := range taskIDs {
+		if _, found := existing[taskID]; found {
+			return ValidatedMutationGroup{}, fmt.Errorf("proposed task %s already exists", taskID)
+		}
+	}
+	group := ValidatedMutationGroup{Repository: request.Repository, ProposedTaskIDs: taskIDs, SnapshotToken: snapshot.SnapshotToken, PolicyRevision: policy.Revision}
+	proposed := make(map[string]struct{}, len(taskIDs))
+	for _, taskID := range taskIDs {
+		proposed[taskID] = struct{}{}
+	}
+	for source := range request.Deltas {
+		canonicalSource := strings.TrimPrefix(strings.TrimSpace(source), "task:")
+		if _, ok := proposed[canonicalSource]; !ok || canonicalSource != source {
+			return ValidatedMutationGroup{}, fmt.Errorf("dependency delta source %q is not a canonical proposed task", source)
+		}
+	}
+	all := EdgeDelta{}
+	seenEdges := map[string]struct{}{}
+	for _, source := range taskIDs {
+		delta, present := request.Deltas[source]
+		if !present || delta.Empty() {
+			continue
+		}
+		canonical, err := NormalizeDelta(MutationRequest{Repository: request.Repository, SourceTaskID: source, CommandID: request.CommandID, Delta: delta})
+		if err != nil {
+			return ValidatedMutationGroup{}, err
+		}
+		if err := validateDeltaPolicy(canonical, policy); err != nil {
+			return ValidatedMutationGroup{}, err
+		}
+		for _, edge := range canonical.Adds {
+			if _, duplicate := seenEdges[edge.ID]; duplicate {
+				return ValidatedMutationGroup{}, fmt.Errorf("duplicate dependency edge ID %q across group", edge.ID)
+			}
+			seenEdges[edge.ID] = struct{}{}
+			all.Adds = append(all.Adds, cloneDependencyEdge(edge))
+		}
+		all.Removes = append(all.Removes, canonical.Removes...)
+		group.Deltas = append(group.Deltas, ValidatedDelta{Repository: request.Repository, SourceTaskID: source, Delta: cloneEdgeDelta(canonical), SnapshotToken: snapshot.SnapshotToken, PolicyRevision: policy.Revision})
+	}
+	if err := validateCycles(snapshot, policy, all); err != nil {
+		return ValidatedMutationGroup{}, err
+	}
+	group.ProofDigest, err = mutationGroupProofDigest(group)
+	if err != nil {
+		return ValidatedMutationGroup{}, err
+	}
+	return group, nil
+}
+
+func (v *Validator) RevalidateGroup(ctx context.Context, validated ValidatedMutationGroup) error {
+	proofDigest, err := mutationGroupProofDigest(validated)
+	if err != nil || proofDigest != validated.ProofDigest {
+		return fmt.Errorf("dependency group proof digest is invalid")
+	}
+	snapshot, policy, err := v.load(ctx, validated.Repository, true)
+	if err != nil {
+		return err
+	}
+	if snapshot.SnapshotToken != validated.SnapshotToken {
+		return &SnapshotChangedError{Expected: validated.SnapshotToken, Actual: snapshot.SnapshotToken}
+	}
+	if policy.Revision != validated.PolicyRevision {
+		return fmt.Errorf("%w: expected %s, found %s", ErrPolicyChanged, validated.PolicyRevision, policy.Revision)
+	}
+	return nil
+}
+
+func mutationGroupProofDigest(group ValidatedMutationGroup) (string, error) {
+	proofBody, err := json.Marshal(struct {
+		Repository      string
+		ProposedTaskIDs []string
+		Deltas          []ValidatedDelta
+		SnapshotToken   string
+		PolicyRevision  string
+	}{group.Repository, group.ProposedTaskIDs, group.Deltas, group.SnapshotToken, group.PolicyRevision})
+	if err != nil {
+		return "", err
+	}
+	proof := sha256.Sum256(proofBody)
+	return hex.EncodeToString(proof[:]), nil
 }
 
 // LoadSnapshot exposes the same complete, policy-consistent read used by

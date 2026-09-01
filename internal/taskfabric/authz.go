@@ -342,7 +342,7 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
-	case ResourceTaskCreate, ResourceImport:
+	case ResourceTaskCreate, ResourceImport, ResourceMolecule:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")
 		}

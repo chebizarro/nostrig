@@ -1321,6 +1321,11 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.Hierarchy = IndexStoreHierarchyCoordinator{Store: hierarchyStore}
 		handler.EpicClose = IndexStoreEpicCloseService{Store: hierarchyStore}
 		handler.FormulaMutations = &FormulaMutationPreparer{State: IndexstoreFormulaStateRepository{Store: hierarchyStore}}
+		handler.MoleculeMutations = &MoleculeMutationPreparer{
+			State: IndexstoreMoleculeStateRepository{Store: hierarchyStore}, Hierarchy: IndexStoreHierarchyCoordinator{Store: hierarchyStore},
+			DependencyValidator: opts.DependencyValidator, Signer: opts.Signer,
+			MaterializerConfig: opts.DualWrite.materializerConfig(), Authorization: opts.DualWrite.MigrationAuthorization,
+		}
 	}
 	coordinator := opts.ClaimCoordinator
 	if coordinator == nil && opts.DualWrite.Enabled {
