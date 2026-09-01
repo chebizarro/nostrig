@@ -26,6 +26,16 @@ kind-30900 event and projecting the acknowledged checkpoint must produce the sam
 canonical V2 document. Old and V3-aware clients therefore observe equivalent V2
 fields after every ACK.
 
+A prepared mutation is stamped at the resolution the protocol carries. Both
+destinations of a dual-write hold whole seconds -- the replaceable event's
+`created_at` and the V3 scalar registry -- so a legacy document stamped with
+sub-second precision could not equal its own projection, and strict shadow
+equivalence would refuse every mutation for a difference no field disagreement
+explains. Preparation therefore truncates its clock to the second before the
+legacy callback runs.
+
+A shadow mismatch names the V2 fields that disagree, and never their values.
+
 ## Durable order and recovery
 
 The command journal has exactly nine phases:

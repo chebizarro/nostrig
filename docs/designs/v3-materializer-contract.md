@@ -102,6 +102,14 @@ is an exact CRDT continuation.
 
 ## Additive rich-task lifecycle extension (Phase 1)
 
+The closed scalar registry carries `created_by` and `updated_at` alongside
+`created_at`. Neither is derivable from operation provenance: a dual-write
+operation is signed by the coordinator, not by the caller the V2 document names
+as creator, and a V2 `updated_at` deliberately does not advance for mutations
+(dependency edges) that the legacy model does not treat as task changes. Because
+the V2 compatibility document is projected from V3 alone, a field V3 does not
+carry is a field every V2 reader loses.
+
 The closed scalar registry additionally includes `estimate_points`, `due_at`,
 `defer_until`, `archived_at`, `deleted_at`, `recover_until`, `expires_at`,
 `design`, `duplicate_of`, `superseded_by`, `pinned`, `hooked`, `status`, and

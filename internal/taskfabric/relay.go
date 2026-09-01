@@ -46,6 +46,11 @@ type RelayLedger struct {
 
 	claimTaskLoader  func(context.Context, string) (*TaskRecord, error)
 	claimQueueLoader func(context.Context, string, string) (*QueueRecord, error)
+	// taskLoader replaces the relay read of current canonical task state. It
+	// exists so a preparation test can drive the real mutation handlers,
+	// planner, and shadow-equivalence gate without a relay; production leaves
+	// it nil and reads from the configured relays.
+	taskLoader func(context.Context, string) (*TaskRecord, error)
 }
 
 var relayMutationLocks sync.Map
@@ -94,6 +99,9 @@ func (l *RelayLedger) getTaskRecord(ctx context.Context, id string) (*TaskRecord
 	id = strings.TrimPrefix(strings.TrimSpace(id), "task:")
 	if id == "" {
 		return nil, fmt.Errorf("task id is required")
+	}
+	if l.taskLoader != nil {
+		return l.taskLoader(ctx, id)
 	}
 	events, err := FetchTaskStateEvents(ctx, l.client(), SyncOptions{Relays: l.Relays, TaskIDs: []string{id}, Authors: []string{l.CanonicalAuthor}})
 	if err != nil {

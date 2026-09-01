@@ -197,6 +197,12 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	if h == nil || h.Ledger == nil || event == nil {
 		return nil, fmt.Errorf("handler, ledger, and intent are required")
 	}
+	// A prepared mutation is stamped at the resolution the protocol carries.
+	// Both destinations of a dual-write -- the replaceable event's created_at
+	// and the V3 scalar registry -- hold whole seconds, so a legacy document
+	// stamped with sub-second precision could never equal its own projection
+	// and would fail strict shadow equivalence for every mutation.
+	now = now.UTC().Truncate(time.Second)
 	var request cascontextvm.Request
 	if err := json.Unmarshal([]byte(event.Content), &request); err != nil {
 		return nil, err
@@ -1316,6 +1322,33 @@ func (e *MutationExecutor) materializeTask(ctx context.Context, bundle *Mutation
 	return nil
 }
 
+// documentFieldDifferences names the V2 fields two encoded documents disagree
+// on. It reports field names only.
+func documentFieldDifferences(expected, projected []byte) []string {
+	var left, right map[string]json.RawMessage
+	if json.Unmarshal(expected, &left) != nil || json.Unmarshal(projected, &right) != nil {
+		return []string{"undecodable document"}
+	}
+	names := map[string]struct{}{}
+	for field := range left {
+		names[field] = struct{}{}
+	}
+	for field := range right {
+		names[field] = struct{}{}
+	}
+	differences := make([]string, 0, len(names))
+	for field := range names {
+		if string(left[field]) != string(right[field]) {
+			differences = append(differences, field)
+		}
+	}
+	sort.Strings(differences)
+	if len(differences) == 0 {
+		return []string{"field order or encoding"}
+	}
+	return differences
+}
+
 func assertV2ShadowEquivalent(expected *beadspb.Issue, bundle *MutationBundle) error {
 	if expected == nil || bundle == nil || bundle.ResultIssue == nil || bundle.CompatibilityEvent == nil {
 		return fmt.Errorf("shadow equivalence requires expected, projected, and compatibility task state")
@@ -1339,7 +1372,12 @@ func assertV2ShadowEquivalent(expected *beadspb.Issue, bundle *MutationBundle) e
 	expectedJSON, _ := json.Marshal(expectedDocument)
 	projectedJSON, _ := json.Marshal(projectedDocument)
 	if string(expectedJSON) != string(projectedJSON) {
-		return fmt.Errorf("V2 shadow mismatch between legacy callback and V3 projection")
+		// Naming the fields costs nothing and is the whole diagnosis: a bare
+		// mismatch says only that dual-write refuses every mutation, and the
+		// field names say which projection to repair. Values are never
+		// reported, so no task content reaches a log or a caller.
+		return fmt.Errorf("V2 shadow mismatch between legacy callback and V3 projection: %s",
+			strings.Join(documentFieldDifferences(expectedJSON, projectedJSON), ", "))
 	}
 	if taskmodel.MaterialRevision(projectedDocument) != bundle.CompatibilityRevision {
 		return fmt.Errorf("V2 projected material revision differs from checkpoint compatibility revision")

@@ -197,7 +197,7 @@ by this tier and filed separately; one is already fixed:
 |---|---|
 | ~~`nostrig-br5`~~ | **Fixed** in `8c16925`: `bd create` omitted `repo_addr` and `task_id`, so a real coordinator refused every create as `repo_unresolved`. |
 | ~~`nostrig-n5h`~~ | **Fixed**: `bd import` waited out its timeout and reported an ambiguous outcome for a request the coordinator had definitively rejected. The coordinator does publish the refusal; the caller could not see it, because NIP-59 requires the gift wrap's `created_at` to be randomized into the past (up to ten hours here) and the response waiter asked relays for wraps `since` its own command. See *Response timestamps* above. |
-| `nostrig-qcb` | With dual-write enabled — the only configuration that emits the V3 operations `bd` reads — a plain `task/create` fails strict V2 shadow equivalence. |
+| ~~`nostrig-qcb`~~ | **Fixed**: with dual-write enabled — the only configuration that emits the V3 operations `bd` reads — a plain `task/create` failed strict V2 shadow equivalence. V3 declared `created_by` and `updated_at` but carried neither, so the projection dropped them, and the legacy document was stamped with sub-second precision the protocol cannot represent. Both projections now agree, and a mismatch names the fields that differ. |
 | `nostrig-no7` | A verified refresh against an unreachable relay reports complete coverage over zero events. |
 
 When the open ones land, the remaining steps extend `live-relay-readback` (or replace

@@ -25,6 +25,7 @@ const (
 var scalarFields = map[string]scalarKind{
 	"title": scalarRequiredString,
 
+	"created_by":  scalarOptionalString,
 	"description": scalarOptionalString, "issue_type": scalarOptionalString,
 	"assignee": scalarOptionalString, "owner": scalarOptionalString,
 	"blocker_description": scalarOptionalString, "acceptance_criteria": scalarOptionalString,
@@ -39,7 +40,7 @@ var scalarFields = map[string]scalarKind{
 	"priority":        scalarPriority,
 	"estimate_points": scalarNonNegativeInt32,
 
-	"created_at": scalarUnixSeconds, "due_at": scalarUnixSeconds,
+	"created_at": scalarUnixSeconds, "updated_at": scalarUnixSeconds, "due_at": scalarUnixSeconds,
 	"defer_until": scalarUnixSeconds, "archived_at": scalarUnixSeconds,
 	"recover_until": scalarUnixSeconds, "expires_at": scalarUnixSeconds,
 	"next_occurrence": scalarUnixSeconds,
@@ -212,6 +213,8 @@ func setStringField(task *protocol.TaskStateV3, field, value string) {
 		task.Description = value
 	case "issue_type":
 		task.IssueType = value
+	case "created_by":
+		task.CreatedBy = value
 	case "assignee":
 		task.Assignee = value
 	case "owner":
@@ -254,6 +257,8 @@ func setTimeField(task *protocol.TaskStateV3, field string, value *int64) {
 	switch field {
 	case "created_at":
 		task.CreatedAt = value
+	case "updated_at":
+		task.UpdatedAt = value
 	case "due_at":
 		task.DueAt = value
 	case "defer_until":

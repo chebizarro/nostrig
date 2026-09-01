@@ -145,6 +145,7 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 		desired        any
 		desiredPresent bool
 	}{
+		{"created_by", intent.Current.CreatedBy, intent.Current.CreatedBy != "", intent.Desired.CreatedBy, intent.Desired.CreatedBy != ""},
 		{"description", intent.Current.Description, intent.Current.Description != "", intent.Desired.Description, intent.Desired.Description != ""},
 		{"issue_type", intent.Current.IssueType, intent.Current.IssueType != "", intent.Desired.IssueType, intent.Desired.IssueType != ""},
 		{"assignee", intent.Current.Assignee, intent.Current.Assignee != "", intent.Desired.Assignee, intent.Desired.Assignee != ""},
@@ -170,6 +171,16 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	currentCreated := int64Value(intent.Current.CreatedAt)
 	desiredCreated, desiredCreatedSet := timestampValue(intent.Desired.Created)
 	if err := appendScalar("created_at", currentCreated, intent.Current.CreatedAt != nil, desiredCreated, desiredCreatedSet); err != nil {
+		return nil, err
+	}
+	// The V2 model records who created a task and when it last changed, and the
+	// compatibility projection is read back from V3 alone. Both are therefore
+	// carried explicitly, exactly like created_at: neither is derivable from
+	// operation provenance, because a dual-write operation is signed by the
+	// coordinator rather than by the caller the legacy document names.
+	currentUpdated := int64Value(intent.Current.UpdatedAt)
+	desiredUpdated, desiredUpdatedSet := timestampValue(intent.Desired.Updated)
+	if err := appendScalar("updated_at", currentUpdated, intent.Current.UpdatedAt != nil, desiredUpdated, desiredUpdatedSet); err != nil {
 		return nil, err
 	}
 

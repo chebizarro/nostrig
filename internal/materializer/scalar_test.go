@@ -244,3 +244,37 @@ func TestCanonicalConflictJSONIsStable(t *testing.T) {
 		t.Fatalf("conflicts changed: %s != %s", left, right)
 	}
 }
+
+// The V2 compatibility document names a creator and a last-change time, and it
+// is read back from V3 alone. Both must therefore be carriable operations in
+// the closed scalar registry: while they were not, every projection dropped
+// them and no legacy document could equal its own projection.
+func TestCreatorAndUpdateTimeAreCarriedIntoTheV2Projection(t *testing.T) {
+	m := newTestMaterializer(t)
+	author := "6731ca60e85154d295a4e81fa476f433b277dbf7a59e06a092ff837a61322375"
+	requireStatus(t, m.Apply(scalarSetEvent(t, "creator-title", 10, "title", `"carried"`), allowMutation()), StatusApplied)
+	requireStatus(t, m.Apply(scalarSetEvent(t, "creator-by", 10, "created_by", `"`+author+`"`), allowMutation()), StatusApplied)
+	requireStatus(t, m.Apply(scalarSetEvent(t, "creator-at", 10, "created_at", `1700000000`), allowMutation()), StatusApplied)
+	requireStatus(t, m.Apply(scalarSetEvent(t, "creator-updated", 10, "updated_at", `1700000600`), allowMutation()), StatusApplied)
+
+	snapshot, err := snapshotForReducerTest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Task.CreatedBy != author || snapshot.Task.UpdatedAt == nil || *snapshot.Task.UpdatedAt != 1700000600 {
+		t.Fatalf("V3 state lost creator or update time: %#v", snapshot.Task)
+	}
+	projected, err := ProjectV3ToV2(snapshot.Task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projected.CreatedBy != author {
+		t.Fatalf("V2 projection created_by = %q, want %q", projected.CreatedBy, author)
+	}
+	if projected.Updated == nil || projected.Updated.AsTime().Unix() != 1700000600 {
+		t.Fatalf("V2 projection updated = %v, want 1700000600", projected.Updated)
+	}
+	if projected.Created == nil || projected.Created.AsTime().Unix() != 1700000000 {
+		t.Fatalf("V2 projection created = %v, want 1700000000", projected.Created)
+	}
+}
