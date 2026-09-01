@@ -308,7 +308,7 @@ func memorySpecs() []CommandSpec {
 			NativeAlternative: "manifest memory prime", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitIncomplete},
 			Divergence: "Guidance is Manifest-specific; the default context budget is 2048 tokens and --no-memory skips the query.",
-			Item:       ItemComposition,
+			Item:       ItemMutations,
 		},
 	}
 }

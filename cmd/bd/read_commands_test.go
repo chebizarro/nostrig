@@ -510,3 +510,13 @@ func TestMissingWorkspaceExitsUsageWithEmptyStdout(t *testing.T) {
 		t.Fatalf("stdout must stay empty, got %q", result.stdout)
 	}
 }
+
+// readFileBytes reads a file for byte-identity assertions.
+func readFileBytes(t *testing.T, path string) []byte {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return body
+}

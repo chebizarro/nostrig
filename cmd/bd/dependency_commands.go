@@ -131,7 +131,7 @@ func newDepCmd(options *globalOptions) *cobra.Command {
 				fmt.Errorf("unknown command %q for %q", args[0], cmd.CommandPath()))
 		},
 	}
-	cmd.AddCommand(newDepTreeCmd(options), newDepCyclesCmd(options))
+	cmd.AddCommand(newDepTreeCmd(options), newDepCyclesCmd(options), newDepAddCmd(options), newDepRemoveCmd(options))
 	return cmd
 }
 

@@ -11,8 +11,6 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
-	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
-	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/dependency"
@@ -1550,6 +1548,9 @@ func typedDependencyCLIParams(values []string) ([]map[string]any, error) {
 	return out, nil
 }
 
+// edgeCLIParams decodes the native --add-edge JSON objects and normalizes them
+// through the shared edge normalizer, so a native edge and a bd `dep add` edge
+// produce byte-identical mutation parameters.
 func edgeCLIParams(values []string) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(values))
 	for _, value := range values {
@@ -1557,213 +1558,113 @@ func edgeCLIParams(values []string) ([]map[string]any, error) {
 		if value == "" {
 			continue
 		}
-		var raw map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(value), &raw); err != nil || raw == nil {
-			return nil, fmt.Errorf("edge %q must be a JSON object", value)
-		}
-		for field := range raw {
-			switch field {
-			case "edge_id", "target", "type", "gate_mode", "metadata":
-			default:
-				return nil, fmt.Errorf("unknown edge field %q", field)
-			}
-		}
-		readString := func(field string, required bool) (string, error) {
-			encoded, present := raw[field]
-			if !present {
-				if required {
-					return "", fmt.Errorf("edge requires %s", field)
-				}
-				return "", nil
-			}
-			var text string
-			if err := json.Unmarshal(encoded, &text); err != nil || text != strings.TrimSpace(text) || (required && text == "") {
-				return "", fmt.Errorf("edge %s must be a canonical string", field)
-			}
-			return text, nil
-		}
-		targetText, err := readString("target", true)
+		spec, err := cliapp.DecodeEdgeJSON(value)
 		if err != nil {
 			return nil, err
 		}
-		target, err := dependency.NormalizeTarget(targetText)
+		edge, err := cliapp.NormalizeEdge(spec)
 		if err != nil {
 			return nil, err
-		}
-		relationText, err := readString("type", true)
-		if err != nil {
-			return nil, err
-		}
-		relation, err := dependency.NormalizeRelation(relationText)
-		if err != nil {
-			return nil, err
-		}
-		gateText, err := readString("gate_mode", false)
-		if err != nil {
-			return nil, err
-		}
-		gate, err := dependency.NormalizeGateMode(gateText)
-		if err != nil {
-			return nil, err
-		}
-		edge := map[string]any{"target": target.Canonical, "type": string(relation)}
-		if edgeID, err := readString("edge_id", false); err != nil {
-			return nil, err
-		} else if edgeID != "" {
-			edge["edge_id"] = edgeID
-		}
-		if gate != dependency.GateNone {
-			edge["gate_mode"] = string(gate)
-		}
-		if encoded, present := raw["metadata"]; present {
-			var metadata map[string]any
-			if err := json.Unmarshal(encoded, &metadata); err != nil || metadata == nil {
-				return nil, fmt.Errorf("edge metadata must be a JSON object")
-			}
-			edge["metadata"] = metadata
 		}
 		out = append(out, edge)
 	}
 	return out, nil
 }
 
+// buildAgentCommand resolves the operation through the shared registry-backed
+// builder. It is retained as a thin adapter so the native usage exit code and
+// message stay exactly as the frozen tests expect.
 func buildAgentCommand(operation string, opts mutationOptions, params map[string]any) (*gonostr.Event, error) {
-	recipient := strings.ToLower(strings.TrimSpace(opts.recipient))
-	if recipient == "" {
-		return nil, exitError(exitUsage, fmt.Errorf("--recipient or MANIFEST_RECIPIENT is required"))
-	}
-	pubkey, err := gonostr.PubKeyFromHex(recipient)
+	event, err := cliapp.BuildMutationCommand(operation, opts.recipient, params, time.Now().UTC())
 	if err != nil {
-		return nil, exitError(exitUsage, fmt.Errorf("invalid ContextVM recipient pubkey: %w", err))
+		if cliapp.Classify(err) == cliapp.ErrorUsage {
+			return nil, exitError(exitUsage, err)
+		}
+		return nil, err
 	}
-	return buildCLIContextVMCommand(operation, pubkey.Hex(), params, time.Now().UTC())
+	return event, nil
 }
 
 func runAgentCommand(cmd *cobra.Command, operation string, event *gonostr.Event, opts mutationOptions, evidenceIDs []string) error {
 	return runAgentCommandWithSchema(cmd, "nostrig.mutation.v1", operation, event, opts, evidenceIDs)
 }
 
+// runAgentCommandWithSchema renders the native mutation envelope over the
+// shared transport.
+//
+// The transport, correlation, ambiguity accounting, ACK validation, and remote
+// rejection classification all live in cliapp so manifest and bd cannot drift.
+// This function owns only the native envelope, its text form, and the native
+// exit table.
 func runAgentCommandWithSchema(cmd *cobra.Command, schema, operation string, event *gonostr.Event, opts mutationOptions, evidenceIDs []string) error {
-	evidenceIDs = cleanStrings(evidenceIDs)
+	result, runErr := cliapp.NewRuntime(cliapp.Dependencies{}).ExecuteSignedMutation(cmd.Context(), cliapp.MutationRequest{
+		CLIOperation: operation, Recipient: opts.recipient, Relays: opts.relays,
+		Timeout: opts.timeout, DryRun: opts.dryRun, NoWait: opts.noWait, EvidenceIDs: evidenceIDs,
+	}, event)
+
 	envelope := mutationEnvelope{
-		Schema: schema, Operation: operation, DryRun: opts.dryRun,
-		SubmittedEvidenceIDs: evidenceIDs, EvidenceIDs: []string{},
+		Schema: schema, Operation: result.Operation, DryRun: result.DryRun,
+		SubmittedEvidenceIDs: result.SubmittedEvidenceIDs, EvidenceIDs: result.EvidenceIDs,
+		Event: result.Event, RequestEventID: result.RequestEventID,
+		PublishedEventID: result.PublishedEventID, CorrelationID: result.CorrelationID,
+		ResponseEventID: result.ResponseEventID, Acknowledged: result.Acknowledged,
+		Ambiguous: result.Ambiguous, Result: result.Result,
+		Error: result.Error, ErrorCode: result.ErrorCode, ErrorData: result.ErrorData,
 	}
-	if opts.dryRun {
-		envelope.Event = event
+	switch {
+	case opts.dryRun && runErr == nil:
+		// A dry run publishes nothing and always emits the request shape.
 		return writeJSON(cmd.OutOrStdout(), envelope)
-	}
-	if opts.timeout <= 0 {
-		return exitError(exitUsage, fmt.Errorf("--response-timeout must be positive"))
-	}
-	relays := relaysWithEnv(opts.relays)
-	if len(relays) == 0 {
-		return exitError(exitUsage, fmt.Errorf("at least one --relay or NOSTR_RELAY is required"))
-	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), opts.timeout)
-	defer cancel()
-	signer, _, err := signerFromOptions(ctx, signingOptions{}, true)
-	if err != nil {
-		return err
-	}
-	contextSigner, err := commandContextVMSigner(signer)
-	if err != nil {
-		return err
-	}
-	recipient, _ := nip34.TagFirst(event, "p")
-	var request cascontextvm.Request
-	if err := json.Unmarshal([]byte(event.Content), &request); err != nil {
-		return err
-	}
-	outer, inner, err := cascontextvm.WrapEventNIP59(ctx, contextSigner, recipient, event, cascontextvm.StoredGiftWrap)
-	if err != nil {
-		return err
-	}
-	envelope.RequestEventID = inner.ID.Hex()
-	envelope.PublishedEventID = outer.ID.Hex()
-	envelope.CorrelationID = strings.Trim(strings.TrimSpace(string(request.ID)), "\"")
-	var waiter *taskfabric.ContextVMResponseWaiter
-	if !opts.noWait {
-		waiter, err = taskfabric.PrepareWrappedContextVMResponseWait(ctx, relays, (*gonostr.Event)(inner), recipient, opts.timeout, contextSigner)
-		if err != nil {
-			return err
-		}
-		defer waiter.Close()
-	}
-	accepted, err := casnostr.Publish(ctx, relays, *outer)
-	if err != nil {
-		envelope.Ambiguous = accepted > 0
-		envelope.Error = err.Error()
+
+	case runErr != nil && result.RequestEventID == "":
+		// Validation, signer, or wrapping failed before anything was published,
+		// so there is no correlation to report.
+		return nativeMutationExit(runErr)
+
+	case runErr != nil && !result.Acknowledged:
+		// Published but unacknowledged: the outcome is ambiguous, so the
+		// request identifiers are reported in JSON mode for reconciliation.
 		if agentJSON(cmd) {
-			if writeErr := writeJSON(cmd.OutOrStdout(), envelope); writeErr != nil {
-				return writeErr
+			if err := writeJSON(cmd.OutOrStdout(), envelope); err != nil {
+				return err
 			}
 		}
-		return err
+		return nativeMutationExit(runErr)
 	}
-	if accepted == 0 {
-		envelope.Error = "no relay accepted ContextVM gift wrap"
-		if agentJSON(cmd) {
-			if writeErr := writeJSON(cmd.OutOrStdout(), envelope); writeErr != nil {
-				return writeErr
-			}
-		}
-		return fmt.Errorf("no relay accepted ContextVM gift wrap")
-	}
-	if !opts.noWait {
-		response, waitErr := waiter.Wait()
-		if waitErr != nil {
-			envelope.Ambiguous = true
-			envelope.Error = waitErr.Error()
-			if agentJSON(cmd) {
-				if writeErr := writeJSON(cmd.OutOrStdout(), envelope); writeErr != nil {
-					return writeErr
-				}
-			}
-			if errors.Is(waitErr, context.DeadlineExceeded) || strings.Contains(strings.ToLower(waitErr.Error()), "deadline exceeded") {
-				return exitError(exitTimeout, waitErr)
-			}
-			return waitErr
-		}
-		envelope.Acknowledged = true
-		if response.Event != nil {
-			envelope.ResponseEventID = response.Event.ID.Hex()
-		}
-		if response.Result != nil {
-			envelope.Result = append(json.RawMessage(nil), (*response.Result)...)
-			envelope.EvidenceIDs = mergeStrings(envelope.EvidenceIDs, evidenceIDsFromResult(envelope.Result))
-		}
-		if response.Error != "" {
-			envelope.Error, envelope.ErrorCode = response.Error, response.ErrorCode
-			envelope.ErrorData = append(json.RawMessage(nil), response.ErrorData...)
-		} else if err := validateMutationACK(operation, envelope.Result); err != nil {
-			envelope.Error = err.Error()
-		}
-	} else {
-		envelope.Ambiguous = true
-	}
+
 	if agentJSON(cmd) {
 		if err := writeJSON(cmd.OutOrStdout(), envelope); err != nil {
 			return err
 		}
-	} else {
-		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", operation, envelope.RequestEventID); err != nil {
-			return err
-		}
+	} else if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", operation, envelope.RequestEventID); err != nil {
+		return err
 	}
-	if envelope.Error != "" {
-		code := exitRejected
-		lower := strings.ToLower(envelope.Error)
-		if envelope.ErrorCode == taskfabric.ConflictErrorCode || strings.Contains(lower, "conflict") || strings.Contains(lower, "stale") || strings.Contains(lower, "already_claimed") {
-			code = exitConflict
-		} else if strings.Contains(lower, "not found") {
-			code = exitNotFound
-		} else if strings.Contains(lower, "incomplete") {
-			code = exitIncomplete
-		}
-		return exitError(code, fmt.Errorf("remote command rejected: %s", envelope.Error))
+	return nativeMutationExit(runErr)
+}
+
+// nativeMutationExit maps a shared mutation outcome onto the native exit table.
+// An unclassified failure keeps its original error so the native general exit
+// and message are unchanged.
+func nativeMutationExit(err error) error {
+	if err == nil {
+		return nil
 	}
-	return nil
+	switch cliapp.Classify(err) {
+	case cliapp.ErrorUsage:
+		return exitError(exitUsage, err)
+	case cliapp.ErrorConflict:
+		return exitError(exitConflict, err)
+	case cliapp.ErrorNotFound:
+		return exitError(exitNotFound, err)
+	case cliapp.ErrorTimeout:
+		return exitError(exitTimeout, err)
+	case cliapp.ErrorRejected:
+		return exitError(exitRejected, err)
+	case cliapp.ErrorIncomplete:
+		return exitError(exitIncomplete, err)
+	default:
+		return err
+	}
 }
 
 func issueEvidenceIDs(issue *beadspb.Issue) []string {

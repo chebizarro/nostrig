@@ -28,6 +28,12 @@ type globalOptions struct {
 	// tree, cycle, stats, and doctor checks.
 	dependencyPolicy string
 
+	// Mutation controls. revision asserts the revision the caller believes it
+	// is editing; dryRun and noWait mirror the native mutation options.
+	revision string
+	dryRun   bool
+	noWait   bool
+
 	// config caches the resolved workspace for the invocation. It stays nil
 	// for stubs, which must never read configuration.
 	config *bdcompat.ResolvedConfig
@@ -37,11 +43,16 @@ type globalOptions struct {
 	shared *cliapp.Runtime
 }
 
+// mutationClock overrides the shared runtime's clock. It is nil in production
+// and set only by tests that need deterministic request fixtures, because a
+// ContextVM request embeds the time it was built.
+var mutationClock cliapp.Clock
+
 // runtime returns the invocation-scoped shared runtime, creating it on first
 // use so tests can inject dependencies before any command runs.
 func (o *globalOptions) runtime() *cliapp.Runtime {
 	if o.shared == nil {
-		o.shared = cliapp.NewRuntime(cliapp.Dependencies{})
+		o.shared = cliapp.NewRuntime(cliapp.Dependencies{Clock: mutationClock})
 	}
 	return o.shared
 }
@@ -94,8 +105,15 @@ func newRootCmd() (*cobra.Command, *globalOptions) {
 	flags.StringVar(&options.dependencyPolicy, "dependency-policy",
 		envutil.Get("MANIFEST_DEPENDENCY_POLICY"),
 		"Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY")
+	flags.StringVar(&options.revision, "revision", "",
+		"Assert the task revision being edited; a mismatch fails locally as a conflict")
+	flags.BoolVar(&options.dryRun, "dry-run", false,
+		"Build and print the signed request without publishing it")
+	flags.BoolVar(&options.noWait, "no-wait", false,
+		"Publish without waiting for the acknowledgement; the outcome is reported as ambiguous")
 
 	registerReadCommands(root, options)
+	registerMutationCommands(root, options)
 	registerStubCommands(root, catalog)
 	return root, options
 }
@@ -112,6 +130,19 @@ func registerReadCommands(root *cobra.Command, options *globalOptions) {
 		newStaleCmd(options), newOrphansCmd(options), newLintCmd(options),
 		newDoctorCmd(options), newStatsCmd(options), newPreflightCmd(options),
 	)
+}
+
+// registerMutationCommands registers the landed mutation surface. Every one of
+// these resolves through the unified taskfabric method registry.
+func registerMutationCommands(root *cobra.Command, options *globalOptions) {
+	root.AddCommand(
+		newCreateCmd(options), newUpdateCmd(options), newClaimCmd(options), newCloseCmd(options),
+		newSupersedeCmd(options),
+		newCommentCmd(options), newNoteCmd(options),
+		newRememberCmd(options), newMemoriesCmd(options), newRecallCmd(options),
+		newForgetCmd(options), newPrimeCmd(options),
+	)
+	root.AddCommand(newLifecycleCommands(options)...)
 }
 
 // registerStubCommands adds every cataloged stub so a recognized bd command

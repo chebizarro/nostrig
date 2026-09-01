@@ -10,44 +10,67 @@ Usage:
   bd [command]
 
 Available Commands:
+  claim           Claim a task through coordinated leasing
+  close           Close a task
+  comment         Add or list task comments
   compact         Compact closed issues (no landed Manifest backend)
   count           Count tasks matching a filter
+  create          Create a task through a signed coordinated mutation
+  defer           Defer a task until an RFC3339 deadline
+  delete          Recoverably delete a task
   dep             Inspect the dependency graph
   diff            Diff two task revisions or local against relay
   doctor          Audit index schema, integrity, coverage, dependency policy, and relay health
   dolt            Dolt database operations (not applicable to Manifest)
   duplicates      List recorded duplicate links for a task
   find-duplicates Score likely duplicate task pairs lexically
+  forget          Tombstone a durable memory
   gc              Garbage collect (no landed Manifest backend)
   help            Help about any command
   history         Show the indexed timeline for a task
+  hook            Hook or unhook a task
   human           Human decision queue (no landed Manifest backend)
   label           label subcommands
   lint            Check task descriptions against the frozen template rules
   list            List tasks from the local index
+  memories        List durable memories
   mol             mol subcommands
+  note            Append an immutable note to a task
   orphans         Report still-open tasks referenced by reachable commits
+  pin             Pin or unpin a task
   preflight       Run the pre-review hygiene bundle
+  prime           Emit Manifest agent guidance and primed memory context
   prune           Prune records (no landed Manifest backend)
+  purge           Purge a deleted task with a recorded reason
   ready           List ready tasks, optionally with --explain reasons
+  recall          Recall one durable memory by key
+  remember        Append a signed durable memory
+  reopen          Reopen a closed task
+  restore         Restore a deleted task
   search          Search tasks lexically in the local index
   ship            Ship capabilities across projects (no landed Manifest backend)
   show            Show one task from the local index
   squash          Squash history (no landed Manifest backend)
   stale           Report open work with no recent activity
   stats           Report task statistics
+  supersede       Supersede one task with another
   sync            Dolt-style sync (use Manifest relay sync instead)
+  undefer         Undefer a deferred task
+  update          Update task fields through a signed coordinated mutation
 
 Flags:
       --allow-incomplete           Emit qualified output when evidence is incomplete and exit 7 instead of failing early
       --dependency-policy string   Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY
+      --dry-run                    Build and print the signed request without publishing it
   -h, --help                       help for bd
       --index-db string            Path to the local task index (overrides MANIFEST_INDEX_DB)
       --json                       Emit one manifest.bd.command.v1 object on stdout
+      --no-wait                    Publish without waiting for the acknowledgement; the outcome is reported as ambiguous
       --recipient string           Coordinator public key for signed mutations
       --relay stringArray          Relay URL; repeat to supply a set
       --repo string                Alias for --repo-addr
       --repo-addr string           Manifest repository address (overrides MANIFEST_REPO_ADDR)
+      --revision string            Assert the task revision being edited; a mismatch fails locally as a conflict
       --timeout duration           Per-invocation timeout (default 30s)
 
 Use "bd [command] --help" for more information about a command.

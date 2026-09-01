@@ -1,0 +1,175 @@
+package cliapp
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
+	"github.com/chebizarro/nostrig/internal/envutil"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+)
+
+// SignerOptions is explicit signer configuration. Empty fields fall back to the
+// existing Manifest environment variables.
+//
+// The compatibility shell deliberately exposes no flag for any of these: a bd
+// invocation inherits the signer from the environment exactly as the native
+// command does, so a secret can never appear in a bd command line or in shell
+// history.
+type SignerOptions struct {
+	PrivateKey      string
+	BunkerURL       string
+	ClientSecretKey string
+}
+
+// ResolveSigner selects exactly one signing identity.
+//
+// Signet/NIP-46 and a local-dev raw key are mutually exclusive, and a raw key is
+// refused outright in production. Both binaries resolve identity through this
+// one function so a compatibility caller cannot obtain a weaker signer than the
+// native command would.
+func ResolveSigner(ctx context.Context, options SignerOptions, required bool) (nip34.Signer, bool, error) {
+	bunkerURL := strings.TrimSpace(options.BunkerURL)
+	if bunkerURL == "" {
+		bunkerURL = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_BUNKER_URL"))
+	}
+	key, err := ResolvePrivateKey(options.PrivateKey)
+	if err != nil {
+		return nil, false, err
+	}
+	production := IsProductionEnv()
+	if bunkerURL != "" && key != "" {
+		return nil, false, fmt.Errorf("configure either Signet/NIP-46 (--signer-bunker-url) or local-dev --private-key, not both")
+	}
+	if key != "" {
+		if production {
+			return nil, false, fmt.Errorf("raw --private-key/NOSTR_PRIVATE_KEY is forbidden when MANIFEST_ENV=production; use --signer-bunker-url")
+		}
+		signer, err := nip34.NewPrivateKeySigner(key)
+		if err != nil {
+			return nil, false, err
+		}
+		return signer, true, ctx.Err()
+	}
+	if bunkerURL != "" {
+		clientSecretKey, err := ResolveClientSecretKey(options.ClientSecretKey)
+		if err != nil {
+			return nil, false, err
+		}
+		signer, err := nip34.ConnectNIP46Signer(ctx, bunkerURL, clientSecretKey)
+		if err != nil {
+			return nil, false, err
+		}
+		return signer, true, ctx.Err()
+	}
+	if required {
+		if production {
+			return nil, false, fmt.Errorf("production signing requires --signer-bunker-url or MANIFEST_SIGNER_BUNKER_URL")
+		}
+		return nil, false, fmt.Errorf("signing requires --signer-bunker-url/MANIFEST_SIGNER_BUNKER_URL or local-dev --private-key/NOSTR_PRIVATE_KEY")
+	}
+	return nil, false, nil
+}
+
+// ContextVMSigner narrows a signer to the NIP-59 encryption capability the
+// ContextVM transport requires.
+func ContextVMSigner(signer nip34.Signer) (casnostr.Signer, error) {
+	keyer, ok := signer.(casnostr.Signer)
+	if !ok {
+		return nil, fmt.Errorf("signer does not support ContextVM NIP-59 encryption")
+	}
+	return keyer, nil
+}
+
+// PublicKeyFromSigner reads the signer's own public key.
+func PublicKeyFromSigner(ctx context.Context, signer nip34.Signer) (string, error) {
+	provider, ok := signer.(nip34.PublicKeyProvider)
+	if !ok {
+		return "", fmt.Errorf("signer cannot provide a public key; set --claimer explicitly")
+	}
+	pub, err := provider.PublicKey(ctx)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(pub) == "" {
+		return "", fmt.Errorf("signer returned empty public key")
+	}
+	return pub, nil
+}
+
+// ResolvePrivateKey reads the local-dev key from the flag or NOSTR_PRIVATE_KEY.
+func ResolvePrivateKey(privateKey string) (string, error) {
+	key := strings.TrimSpace(privateKey)
+	if key == "" {
+		key = strings.TrimSpace(os.Getenv("NOSTR_PRIVATE_KEY"))
+	}
+	return normalizeSecretKey(key)
+}
+
+// ResolveClientSecretKey reads the NIP-46 client secret, optionally from a file
+// so it never needs to appear in the environment of a long-lived process.
+func ResolveClientSecretKey(clientSecretKey string) (string, error) {
+	key := strings.TrimSpace(clientSecretKey)
+	if key == "" {
+		key = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CLIENT_SECRET_KEY"))
+	}
+	if key == "" {
+		key = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_SECRET_KEY"))
+	}
+	if key == "" {
+		path := strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE"))
+		if path != "" {
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				return "", fmt.Errorf("read MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err)
+			}
+			key = strings.TrimSpace(string(contents))
+		}
+	}
+	return normalizeSecretKey(key)
+}
+
+func normalizeSecretKey(key string) (string, error) { return strings.TrimSpace(key), nil }
+
+// IsProductionEnv reports whether raw local-dev keys must be refused.
+func IsProductionEnv() bool {
+	env := strings.ToLower(strings.TrimSpace(envutil.Get("MANIFEST_ENV")))
+	return env == "production" || env == "prod"
+}
+
+// RelaysWithEnv falls back to the existing relay environment variables only
+// when no relay was supplied explicitly.
+func RelaysWithEnv(relays []string) []string {
+	out := append([]string(nil), relays...)
+	if len(CleanStrings(out)) == 0 {
+		out = append(out, splitEnvList(os.Getenv("NOSTR_RELAYS"))...)
+		out = append(out, splitEnvList(os.Getenv("NOSTR_RELAY"))...)
+	}
+	return CleanStrings(out)
+}
+
+// CleanStrings trims, drops empties, and deduplicates while preserving order.
+func CleanStrings(input []string) []string {
+	seen := make(map[string]struct{}, len(input))
+	out := make([]string, 0, len(input))
+	for _, value := range input {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
+}
+
+func splitEnvList(value string) []string {
+	return strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\n' || r == '\t'
+	})
+}

@@ -18,6 +18,7 @@ import (
 	"fiatjaf.com/nostr/nip19"
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/converter"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/materializer"
@@ -994,11 +995,7 @@ func publishContextVMCommand(cmd *cobra.Command, event *gonostr.Event, relays []
 }
 
 func commandContextVMSigner(s nip34.Signer) (casnostr.Signer, error) {
-	keyer, ok := s.(casnostr.Signer)
-	if !ok {
-		return nil, fmt.Errorf("signer does not support ContextVM NIP-59 encryption")
-	}
-	return keyer, nil
+	return cliapp.ContextVMSigner(s)
 }
 func addFetchFlags(cmd *cobra.Command, repoID *string, owner *string, relays *[]string, idFormat *string, idPrefix *string) {
 	cmd.Flags().StringVar(repoID, "repo-id", "", "Repository id (d tag) to fetch (required)")
@@ -1073,99 +1070,25 @@ func resolveOwner(owner string) (string, error) {
 }
 
 func resolvePrivateKey(privateKey string) (string, error) {
-	key := strings.TrimSpace(privateKey)
-	if key == "" {
-		key = strings.TrimSpace(os.Getenv("NOSTR_PRIVATE_KEY"))
-	}
-	return normalizeSecretKey(key)
+	return cliapp.ResolvePrivateKey(privateKey)
 }
 
 func resolveClientSecretKey(clientSecretKey string) (string, error) {
-	key := strings.TrimSpace(clientSecretKey)
-	if key == "" {
-		key = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CLIENT_SECRET_KEY"))
-	}
-	if key == "" {
-		key = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_SECRET_KEY"))
-	}
-	if key == "" {
-		path := strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE"))
-		if path != "" {
-			contents, err := os.ReadFile(path)
-			if err != nil {
-				return "", fmt.Errorf("read MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err)
-			}
-			key = strings.TrimSpace(string(contents))
-		}
-	}
-	return normalizeSecretKey(key)
+	return cliapp.ResolveClientSecretKey(clientSecretKey)
 }
 
-func normalizeSecretKey(key string) (string, error) {
-	return strings.TrimSpace(key), nil
-}
-
+// signerFromOptions delegates to the shared signer resolution both binaries
+// use, so a compatibility caller can never obtain a weaker signing identity
+// than the native command would.
 func signerFromOptions(ctx context.Context, opts signingOptions, required bool) (nip34.Signer, bool, error) {
-	bunkerURL := strings.TrimSpace(opts.bunkerURL)
-	if bunkerURL == "" {
-		bunkerURL = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_BUNKER_URL"))
-	}
-	key, err := resolvePrivateKey(opts.privateKey)
-	if err != nil {
-		return nil, false, err
-	}
-	production := isProductionEnv()
-	if bunkerURL != "" && key != "" {
-		return nil, false, fmt.Errorf("configure either Signet/NIP-46 (--signer-bunker-url) or local-dev --private-key, not both")
-	}
-	if key != "" {
-		if production {
-			return nil, false, fmt.Errorf("raw --private-key/NOSTR_PRIVATE_KEY is forbidden when MANIFEST_ENV=production; use --signer-bunker-url")
-		}
-		signer, err := nip34.NewPrivateKeySigner(key)
-		if err != nil {
-			return nil, false, err
-		}
-		return signer, true, ctx.Err()
-	}
-	if bunkerURL != "" {
-		clientSecretKey, err := resolveClientSecretKey(opts.clientSecretKey)
-		if err != nil {
-			return nil, false, err
-		}
-		signer, err := nip34.ConnectNIP46Signer(ctx, bunkerURL, clientSecretKey)
-		if err != nil {
-			return nil, false, err
-		}
-		return signer, true, ctx.Err()
-	}
-	if required {
-		if production {
-			return nil, false, fmt.Errorf("production signing requires --signer-bunker-url or MANIFEST_SIGNER_BUNKER_URL")
-		}
-		return nil, false, fmt.Errorf("signing requires --signer-bunker-url/MANIFEST_SIGNER_BUNKER_URL or local-dev --private-key/NOSTR_PRIVATE_KEY")
-	}
-	return nil, false, nil
+	return cliapp.ResolveSigner(ctx, cliapp.SignerOptions{
+		PrivateKey: opts.privateKey, BunkerURL: opts.bunkerURL, ClientSecretKey: opts.clientSecretKey,
+	}, required)
 }
-
-func isProductionEnv() bool {
-	env := strings.ToLower(strings.TrimSpace(envutil.Get("MANIFEST_ENV")))
-	return env == "production" || env == "prod"
-}
+func isProductionEnv() bool { return cliapp.IsProductionEnv() }
 
 func publicKeyFromSigner(ctx context.Context, signer nip34.Signer) (string, error) {
-	provider, ok := signer.(nip34.PublicKeyProvider)
-	if !ok {
-		return "", fmt.Errorf("signer cannot provide a public key; set --claimer explicitly")
-	}
-	pub, err := provider.PublicKey(ctx)
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(pub) == "" {
-		return "", fmt.Errorf("signer returned empty public key")
-	}
-	return pub, nil
+	return cliapp.PublicKeyFromSigner(ctx, signer)
 }
 
 func signEvents(ctx context.Context, signer nip34.Signer, events []*gonostr.Event) error {
@@ -1204,15 +1127,7 @@ func maybeWaitForResponse(cmd *cobra.Command, relays []string, event *gonostr.Ev
 	return json.NewEncoder(cmd.OutOrStdout()).Encode(resp)
 }
 
-func relaysWithEnv(relays []string) []string {
-	out := make([]string, 0, len(relays)+2)
-	out = append(out, relays...)
-	if len(cleanStrings(out)) == 0 {
-		out = append(out, splitEnvList(os.Getenv("NOSTR_RELAYS"))...)
-		out = append(out, splitEnvList(os.Getenv("NOSTR_RELAY"))...)
-	}
-	return cleanStrings(out)
-}
+func relaysWithEnv(relays []string) []string { return cliapp.RelaysWithEnv(relays) }
 
 func repoAddrsWithEnv(repoAddrs []string) []string {
 	out := append([]string(nil), repoAddrs...)
