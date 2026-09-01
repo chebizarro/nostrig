@@ -3,6 +3,7 @@ package beads
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -470,5 +471,286 @@ func TestArtifactDirDefaultsUnderBuild(t *testing.T) {
 	}
 	if got := ArtifactDir(func(string) string { return "/tmp/elsewhere" }); got != "/tmp/elsewhere" {
 		t.Errorf("artifact dir = %q, want the configured directory", got)
+	}
+}
+
+// controlledWorkspace is a workspace that also performs backend actions. The
+// harness must be provable without Docker, a relay, or a real index, or the
+// corpus tests would depend on the infrastructure they exist to drive.
+type controlledWorkspace struct {
+	tempWorkspace
+	log       *[]BackendAction
+	responses map[BackendActionKind]scriptedResponse
+}
+
+func (w controlledWorkspace) ExecuteControl(_ context.Context, workspace Workspace,
+	action BackendAction) (Capture, error) {
+	*w.log = append(*w.log, action)
+	response := w.responses[action.Kind]
+	if response.err != nil {
+		return Capture{}, response.err
+	}
+	return Capture{
+		Stdout:   []byte(strings.ReplaceAll(response.stdout, workspaceToken, workspace.Root())),
+		Stderr:   []byte(response.stderr),
+		ExitCode: response.exit,
+	}, nil
+}
+
+type controlledFactory struct {
+	base       string
+	log        *[]BackendAction
+	responses  map[BackendActionKind]scriptedResponse
+	withoutAny bool
+}
+
+func (f *controlledFactory) Create(context.Context, Scenario) (Workspace, error) {
+	root := filepath.Join(f.base, "ws")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, err
+	}
+	base := tempWorkspace{root: root, env: map[string]string{"MANIFEST_REPO_ADDR": "30617:aa:corpus"}}
+	if f.withoutAny {
+		// A tier whose workspace performs no control actions at all.
+		return base, nil
+	}
+	return controlledWorkspace{tempWorkspace: base, log: f.log, responses: f.responses}, nil
+}
+
+// roundTripScenario is the shape a live interchange proof takes: prepare a
+// fresh destination, export from the source, wait for the destination to hold
+// qualified evidence, then import the stream the export actually produced.
+func roundTripScenario() Scenario {
+	return Scenario{
+		Schema: ScenarioSchema, Name: "control-round-trip", Tier: TierHermetic,
+		Backend:  BackendSpec{Profile: ProfileCompleteIndex},
+		Criteria: []string{"a scenario can drive backend state between commands and pipe one stream into the next"},
+		Steps: []Step{
+			{
+				ID: "create-destination", ExpectedExit: 0,
+				Control: &BackendAction{
+					Kind: BackendCreateWorkspace, Workspace: "destination",
+					Repository: "30617:aa:destination",
+				},
+				Stdout: Expectation{Golden: "golden/create-destination.stdout"},
+				Stderr: Expectation{Empty: true},
+			},
+			{
+				ID: "export", Argv: []string{"export"},
+				Env:          EnvDelta{Set: map[string]string{"NOSTR_PRIVATE_KEY": liveSecretFixture}},
+				ExpectedExit: 0,
+				Stdout:       Expectation{Golden: "golden/export.stdout"},
+				Stderr:       Expectation{Empty: true},
+				Coverage:     []CoverageDeclaration{{Command: "export", Asserts: []Assertion{AssertExit, AssertStdout}}},
+			},
+			{
+				ID: "sync-destination", ExpectedExit: 0,
+				Control: &BackendAction{
+					Kind: BackendSyncWorkspace, Workspace: "destination", RequireComplete: true,
+				},
+				Stdout: Expectation{Golden: "golden/sync-destination.stdout"},
+				Stderr: Expectation{Empty: true},
+			},
+			{
+				ID: "import", Argv: []string{"import", "-"}, StdinFromStep: "export",
+				ExpectedExit: 0,
+				Stdout:       Expectation{Golden: "golden/import.stdout"},
+				Stderr:       Expectation{Empty: true},
+				Coverage:     []CoverageDeclaration{{Command: "import", Asserts: []Assertion{AssertExit, AssertStdout}}},
+			},
+		},
+	}
+}
+
+// liveSecretFixture stands in for the signing key a live step really receives.
+const liveSecretFixture = "0000000000000000000000000000000000000000000000000000000000000abc"
+
+const exportedStream = `{"_type":"issue","id":"bd-a3f8","title":"round trip"}` + "\n"
+
+func roundTripResponses() (map[string]scriptedResponse, map[BackendActionKind]scriptedResponse) {
+	return map[string]scriptedResponse{
+			"export": {stdout: exportedStream},
+			"import": {stdout: "imported\t1\n"},
+		}, map[BackendActionKind]scriptedResponse{
+			BackendCreateWorkspace: {stdout: "workspace\tdestination\n"},
+			BackendSyncWorkspace:   {stdout: "coverage\tcomplete\n"},
+		}
+}
+
+func runControlled(t *testing.T, ctx context.Context, c corpus, scenario Scenario, executor *fakeExecutor,
+	factory *controlledFactory, update bool) ScenarioResult {
+	t.Helper()
+	return Runner{}.Run(ctx, scenario, executor, RunOptions{
+		CorpusRoot: c.root, Factory: factory, Update: update,
+	})
+}
+
+// The work item's acceptance criterion: a scenario runs
+// workspace-create -> command -> sync -> command-with-prior-stdout, retains an
+// explicit capture for all four steps, refuses catalog coverage on a control
+// step, and exposes no signing key.
+func TestControlStepsDriveTheBackendBetweenCommands(t *testing.T) {
+	c := newCorpus(t)
+	scenario := c.writeScenario(t, roundTripScenario())
+	commandResponses, controlResponses := roundTripResponses()
+
+	var authoredLog []BackendAction
+	authoring := &controlledFactory{base: t.TempDir(), log: &authoredLog, responses: controlResponses}
+	if result := runControlled(t, context.Background(), c, scenario,
+		&fakeExecutor{responses: commandResponses}, authoring, true); result.Failed() {
+		t.Fatalf("authoring the goldens must succeed:\n%s", result.FailureSummary())
+	}
+
+	var log []BackendAction
+	executor := &fakeExecutor{responses: commandResponses}
+	factory := &controlledFactory{base: t.TempDir(), log: &log, responses: controlResponses}
+	result := runControlled(t, context.Background(), c, scenario, executor, factory, false)
+	if result.Failed() {
+		t.Fatalf("the authored corpus must verify:\n%s", result.FailureSummary())
+	}
+
+	// Every step is retained, in order, control and command alike.
+	if len(result.Steps) != 4 {
+		t.Fatalf("retained %d captures, want 4", len(result.Steps))
+	}
+	var ids []string
+	for _, step := range result.Steps {
+		ids = append(ids, step.Capture.StepID)
+	}
+	if got := strings.Join(ids, ","); got != "create-destination,export,sync-destination,import" {
+		t.Errorf("capture order = %s", got)
+	}
+	// Only the commands reached the executor.
+	if got := strings.Join(executor.stepIDs(), ","); got != "export,import" {
+		t.Errorf("executed commands = %s, want export,import", got)
+	}
+	// Only the control actions reached the controller, in order and intact.
+	if len(log) != 2 {
+		t.Fatalf("control actions = %#v, want two", log)
+	}
+	if log[0].Kind != BackendCreateWorkspace || log[0].Workspace != "destination" ||
+		log[0].Repository != "30617:aa:destination" {
+		t.Errorf("first control action = %#v", log[0])
+	}
+	if log[1].Kind != BackendSyncWorkspace || !log[1].RequireComplete {
+		t.Errorf("second control action = %#v", log[1])
+	}
+
+	// A control capture records the action it performed and claims no
+	// invocation it never made.
+	create := result.Steps[0].Capture
+	if create.Control == nil || create.Control.Kind != BackendCreateWorkspace {
+		t.Errorf("control capture = %#v", create)
+	}
+	if len(create.Argv) != 0 || len(create.EnvSet) != 0 || len(create.EnvUnset) != 0 || len(create.Stdin) != 0 {
+		t.Errorf("a control capture must claim no invocation: %#v", create)
+	}
+	if string(create.Stdout) != "workspace\tdestination\n" {
+		t.Errorf("control stdout = %q", create.Stdout)
+	}
+
+	// The import received the bytes the export actually produced.
+	if string(result.Steps[3].Capture.Stdin) != exportedStream {
+		t.Errorf("piped stdin = %q, want the exported stream", result.Steps[3].Capture.Stdin)
+	}
+	if string(executor.seen[1].Stdin) != exportedStream {
+		t.Errorf("the executor received %q as stdin", executor.seen[1].Stdin)
+	}
+
+	// The signing key reached the command and nothing else.
+	if executor.seen[0].Env["NOSTR_PRIVATE_KEY"] != liveSecretFixture {
+		t.Error("the declared key must reach the invocation")
+	}
+	for _, step := range result.Steps {
+		encoded, err := json.Marshal(step.Capture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(encoded), liveSecretFixture) {
+			t.Errorf("%s capture leaked the signing key: %s", step.Step.ID, encoded)
+		}
+	}
+	dir := t.TempDir()
+	if err := WriteFailureArtifacts(dir, result); err != nil {
+		t.Fatal(err)
+	}
+	artifacts, err := os.ReadDir(filepath.Join(dir, scenario.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range artifacts {
+		body, err := os.ReadFile(filepath.Join(dir, scenario.Name, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(body), liveSecretFixture) {
+			t.Errorf("artifact %s leaked the signing key", entry.Name())
+		}
+	}
+
+	// A control step certifies no cataloged command, however many it drove.
+	invalid := roundTripScenario()
+	invalid.Steps[0].Coverage = []CoverageDeclaration{{Command: "sync", Asserts: []Assertion{AssertExit}}}
+	if err := invalid.Validate(); err == nil {
+		t.Error("a control step declaring catalog coverage must be refused")
+	}
+	if got := strings.Join(scenario.CoveredCommands(), ","); got != "export,import" {
+		t.Errorf("covered commands = %s, want only the command steps", got)
+	}
+}
+
+// A control action that could not be performed leaves the backend in an
+// unknown state, so the run stops rather than comparing later steps against
+// evidence that was never established.
+func TestAFailedControlActionAbortsTheRun(t *testing.T) {
+	c := newCorpus(t)
+	scenario := c.writeScenario(t, roundTripScenario())
+	commandResponses, controlResponses := roundTripResponses()
+	if result := runControlled(t, context.Background(), c, scenario, &fakeExecutor{responses: commandResponses},
+		&controlledFactory{base: t.TempDir(), log: new([]BackendAction), responses: controlResponses}, true); result.Failed() {
+		t.Fatalf("authoring must succeed:\n%s", result.FailureSummary())
+	}
+
+	controlResponses[BackendSyncWorkspace] = scriptedResponse{err: errors.New("coverage never qualified")}
+	executor := &fakeExecutor{responses: commandResponses}
+	result := runControlled(t, context.Background(), c, scenario, executor,
+		&controlledFactory{base: t.TempDir(), log: new([]BackendAction), responses: controlResponses}, false)
+
+	if !result.Failed() || !result.Aborted {
+		t.Fatal("a failed control action must fail and stop the run")
+	}
+	if result.Err == nil || !strings.Contains(result.Err.Error(), "coverage never qualified") {
+		t.Errorf("the failure must carry the controller's reason: %v", result.Err)
+	}
+	if !strings.Contains(result.Err.Error(), "sync-destination") {
+		t.Errorf("the failure must name the step: %v", result.Err)
+	}
+	if len(executor.seen) != 1 {
+		t.Errorf("ran %d commands after a failed control action, want 1", len(executor.seen))
+	}
+	// The two steps that did complete are retained, so the run still explains
+	// how far the workflow got.
+	if len(result.Steps) != 2 {
+		t.Errorf("retained %d captures, want the completed steps", len(result.Steps))
+	}
+}
+
+// The hermetic and process tiers perform no control actions. A manifest that
+// asks them to must say so plainly rather than appearing to succeed.
+func TestAControlStepOnATierWithoutAControllerIsReported(t *testing.T) {
+	c := newCorpus(t)
+	scenario := c.writeScenario(t, roundTripScenario())
+	commandResponses, _ := roundTripResponses()
+	result := runControlled(t, context.Background(), c, scenario, &fakeExecutor{responses: commandResponses},
+		&controlledFactory{base: t.TempDir(), withoutAny: true}, false)
+
+	if !result.Aborted || result.Err == nil {
+		t.Fatal("a control step on an uncontrolled tier must abort the run")
+	}
+	if !strings.Contains(result.Err.Error(), "performs no backend control actions") {
+		t.Errorf("the failure must explain the tier mismatch: %v", result.Err)
+	}
+	if len(result.Steps) != 0 {
+		t.Errorf("no step can have completed, got %d", len(result.Steps))
 	}
 }

@@ -151,10 +151,13 @@ func TestChildEnvironmentIsAllowlistedAndDisposable(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin")
 
 	executor := &ProcessExecutor{Binary: "/bin/true", Home: "/tmp/disposable-home"}
-	environment := executor.childEnvironment(Invocation{
+	environment, err := executor.childEnvironment(Invocation{
 		Env:   map[string]string{"MANIFEST_INDEX_DB": "/tmp/index.db"},
 		Unset: []string{"TZ"},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	values := map[string]string{}
 	for _, entry := range environment {
@@ -251,4 +254,58 @@ func mustLookPath(t *testing.T, name string) string {
 		t.Skipf("%s is unavailable: %v", name, err)
 	}
 	return path
+}
+
+// The child environment is validated before launch, not diagnosed afterwards.
+//
+// The live tier hands the child a real signing key through this path, so an
+// unusable value must be reported as a harness configuration error rather than
+// as whatever the operating system happens to do with it: silently dropping
+// the variable would make bd run unsigned and fail with a product diagnostic
+// that named the wrong cause.
+func TestChildEnvironmentIsValidatedBeforeLaunch(t *testing.T) {
+	executor := &ProcessExecutor{Binary: "/bin/true", Home: t.TempDir()}
+	cases := map[string]Invocation{
+		"unsafe name":        {StepID: "probe", Env: map[string]string{"manifest_index_db": "/tmp/index.db"}},
+		"embedded NUL":       {StepID: "probe", Env: map[string]string{"MANIFEST_INDEX_DB": "/tmp/index\x00.db"}},
+		"embedded newline":   {StepID: "probe", Env: map[string]string{"MANIFEST_INDEX_DB": "/tmp/index\n.db"}},
+		"name with an equal": {StepID: "probe", Env: map[string]string{"MANIFEST=INDEX": "value"}},
+	}
+	for name, invocation := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := executor.childEnvironment(invocation); err == nil {
+				t.Fatal("an unusable child environment must be refused")
+			}
+			capture, err := executor.Execute(context.Background(), invocation)
+			if err == nil {
+				t.Fatal("Execute must refuse the invocation rather than launching it")
+			}
+			if capture.StepID != "probe" {
+				t.Errorf("a refused capture must still name its step, got %q", capture.StepID)
+			}
+			if len(capture.EnvSet) != 0 {
+				t.Errorf("a refused capture must record no environment, got %v", capture.EnvSet)
+			}
+		})
+	}
+}
+
+// The executor never records the environment it applied. The runner redacts and
+// records it, so a live signing key cannot reach a retained artifact even if a
+// future executor change forgot to think about it.
+func TestExecuteRecordsNoEnvironmentOfItsOwn(t *testing.T) {
+	executor := &ProcessExecutor{Binary: "/bin/echo", Home: t.TempDir()}
+	capture, err := executor.Execute(context.Background(), Invocation{
+		StepID: "probe", Argv: []string{"ok"}, Dir: t.TempDir(),
+		Env: map[string]string{"NOSTR_PRIVATE_KEY": "0123456789abcdef"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(capture.EnvSet) != 0 || len(capture.EnvUnset) != 0 {
+		t.Fatalf("the executor recorded an environment: set=%v unset=%v", capture.EnvSet, capture.EnvUnset)
+	}
+	if strings.Contains(string(capture.Stdout)+string(capture.Stderr), "0123456789abcdef") {
+		t.Error("the captured streams carry the signing key")
+	}
 }

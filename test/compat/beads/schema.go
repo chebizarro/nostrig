@@ -103,6 +103,78 @@ type BackendSpec struct {
 	DryRun bool `json:"dry_run,omitempty"`
 }
 
+// BackendActionKind is the closed set of backend operations a scenario may
+// drive between commands.
+//
+// A live workflow needs state that no bd invocation establishes: a second,
+// empty repository to import into, and the moment at which a mutation has
+// actually propagated far enough for a fresh read to be authoritative. Letting
+// a scenario express that as "run this shell command" or "sleep" would put
+// backend semantics into the manifest, so the vocabulary is closed and each
+// entry names an operation the tier's adapter already knows how to perform.
+type BackendActionKind string
+
+const (
+	// BackendCreateWorkspace initializes one named, isolated workspace with
+	// its own strict marker and empty index.
+	BackendCreateWorkspace BackendActionKind = "workspace-create"
+	// BackendSyncWorkspace runs the existing verified refresh against the
+	// workspace's relays until its evidence qualifies.
+	BackendSyncWorkspace BackendActionKind = "sync"
+)
+
+func (k BackendActionKind) Valid() bool {
+	switch k {
+	case BackendCreateWorkspace, BackendSyncWorkspace:
+		return true
+	default:
+		return false
+	}
+}
+
+// BackendAction is one explicit control operation.
+//
+// It is deliberately not a general escape hatch: it names a workspace and an
+// operation, and everything else — which relays, which signer, how long to
+// wait, what "qualified" means — belongs to the adapter, which reuses the
+// product's own paths for all of it.
+type BackendAction struct {
+	Kind BackendActionKind `json:"kind"`
+	// Workspace is the named workspace the action applies to.
+	Workspace string `json:"workspace"`
+	// Repository is the address a newly created workspace is bound to.
+	Repository string `json:"repository,omitempty"`
+	// RequireComplete demands that a sync end with complete, gap-free
+	// coverage rather than reporting whatever it reached.
+	RequireComplete bool `json:"require_complete,omitempty"`
+}
+
+func (a BackendAction) validate() error {
+	if !a.Kind.Valid() {
+		return fmt.Errorf("control kind %q is not a recognized backend action", a.Kind)
+	}
+	if !identifierPattern.MatchString(a.Workspace) {
+		return fmt.Errorf("control %s: workspace %q must be a lowercase dotted or dashed identifier", a.Kind, a.Workspace)
+	}
+	switch a.Kind {
+	case BackendCreateWorkspace:
+		if strings.TrimSpace(a.Repository) == "" {
+			return fmt.Errorf("control %s: a new workspace must declare the repository it is bound to", a.Kind)
+		}
+		if a.RequireComplete {
+			// A workspace that was just created has no evidence at all, so
+			// demanding complete coverage of it could only ever pass by
+			// accident.
+			return fmt.Errorf("control %s cannot require complete coverage; a new workspace has no evidence yet", a.Kind)
+		}
+	case BackendSyncWorkspace:
+		if strings.TrimSpace(a.Repository) != "" {
+			return fmt.Errorf("control %s takes no repository; the workspace already declares one", a.Kind)
+		}
+	}
+	return nil
+}
+
 // Stream names one captured output stream.
 type Stream string
 
@@ -247,15 +319,25 @@ func (s StateAssertion) validate() error {
 	return nil
 }
 
-// Step is one bd invocation and everything asserted about it.
+// Step is one bd invocation, or one backend control action, and everything
+// asserted about it.
 type Step struct {
 	// ID is stable and unique within the scenario; failure artifacts and
 	// cross-step references name it.
 	ID string `json:"id"`
-	// Argv excludes the executable name.
-	Argv []string `json:"argv"`
+	// Argv excludes the executable name. Exactly one of Argv and Control is
+	// present.
+	Argv []string `json:"argv,omitempty"`
+	// Control is the backend action this step performs instead of running a
+	// command.
+	Control *BackendAction `json:"control,omitempty"`
 	// StdinFixture is a corpus-relative file piped to the command.
 	StdinFixture string `json:"stdin_fixture,omitempty"`
+	// StdinFromStep pipes an earlier command step's captured stdout into this
+	// one. It exists so an export/import round trip feeds the real stream the
+	// product produced rather than an authored copy of it, which would prove
+	// only that the fixture and the golden agreed with each other.
+	StdinFromStep string `json:"stdin_from_step,omitempty"`
 	// Cwd is relative to the scenario workspace root.
 	Cwd string `json:"cwd,omitempty"`
 	// Env is the explicit environment delta for this step.
@@ -302,10 +384,13 @@ type Capture struct {
 	EnvSet map[string]string `json:"env_set,omitempty"`
 	// EnvUnset lists the variables removed for the step.
 	EnvUnset []string `json:"env_unset,omitempty"`
-	Stdin    []byte   `json:"stdin,omitempty"`
-	Stdout   []byte   `json:"stdout"`
-	Stderr   []byte   `json:"stderr"`
-	ExitCode int      `json:"exit_code"`
+	// Control is the backend action this capture records, when the step
+	// performed one instead of running a command.
+	Control  *BackendAction `json:"control,omitempty"`
+	Stdin    []byte         `json:"stdin,omitempty"`
+	Stdout   []byte         `json:"stdout"`
+	Stderr   []byte         `json:"stderr"`
+	ExitCode int            `json:"exit_code"`
 	// ExecError is the executor's own error, if any. It is distinct from a
 	// non-zero exit: a command that exits 9 succeeded at running.
 	ExecError string `json:"exec_error,omitempty"`
@@ -366,6 +451,10 @@ func (s Scenario) Validate() error {
 	}
 
 	seen := map[string]int{}
+	// commands records the preceding steps that actually produced a stream. A
+	// control action produces none, so a reference to one would compare
+	// against nothing and silently pass.
+	commands := map[string]bool{}
 	for index, step := range s.Steps {
 		if _, duplicate := seen[step.ID]; duplicate {
 			return fmt.Errorf("scenario %s: duplicate step ID %q", s.Name, step.ID)
@@ -376,12 +465,24 @@ func (s Scenario) Validate() error {
 		if step.SemanticJSONL != nil {
 			// A forward reference would compare against output that does not
 			// exist yet, so the reference must already have run.
-			if _, ok := seen[step.SemanticJSONL.CompareWithStep]; !ok {
-				return fmt.Errorf("scenario %s step %s: semantic comparison references %q, which does not precede it",
+			if !commands[step.SemanticJSONL.CompareWithStep] {
+				return fmt.Errorf("scenario %s step %s: semantic comparison references %q, which is not a preceding command step",
 					s.Name, step.ID, step.SemanticJSONL.CompareWithStep)
 			}
 		}
+		if step.StdinFromStep != "" && !commands[step.StdinFromStep] {
+			return fmt.Errorf("scenario %s step %s: stdin_from_step references %q, which is not a preceding command step",
+				s.Name, step.ID, step.StdinFromStep)
+		}
 		seen[step.ID] = index
+		if step.Control == nil {
+			commands[step.ID] = true
+		}
+	}
+	if len(commands) == 0 {
+		// A scenario of nothing but control actions would drive the backend
+		// and certify no bd behavior at all.
+		return fmt.Errorf("scenario %s: at least one step must run a command", s.Name)
 	}
 	return nil
 }
@@ -402,27 +503,17 @@ func (s Step) validate() error {
 	if !identifierPattern.MatchString(s.ID) {
 		return fmt.Errorf("step ID %q must be a lowercase dotted or dashed identifier", s.ID)
 	}
-	if len(s.Argv) == 0 {
-		return fmt.Errorf("argv is required")
+	// A step that carried both would have no defined meaning, and a step that
+	// carried neither would silently do nothing while still being counted.
+	runsCommand, runsControl := len(s.Argv) != 0, s.Control != nil
+	if runsCommand == runsControl {
+		return fmt.Errorf("a step must declare exactly one of argv and control")
 	}
-	if s.Argv[0] == "bd" || s.Argv[0] == "manifest" {
-		return fmt.Errorf("argv excludes the executable name, got %q first", s.Argv[0])
-	}
+	// Both kinds pin the same things: a control action is not exempt from
+	// declaring its streams and its exit, because an adapter that started
+	// printing to stderr would otherwise pass unnoticed.
 	if s.ExpectedExit < 0 || s.ExpectedExit > 125 {
 		return fmt.Errorf("expected_exit %d is outside the usable exit-code range", s.ExpectedExit)
-	}
-	if s.StdinFixture != "" {
-		if err := validRelativePath(s.StdinFixture); err != nil {
-			return fmt.Errorf("stdin_fixture: %w", err)
-		}
-	}
-	if s.Cwd != "" {
-		if err := validRelativePath(s.Cwd); err != nil {
-			return fmt.Errorf("cwd: %w", err)
-		}
-	}
-	if err := s.Env.validate(); err != nil {
-		return err
 	}
 	if err := s.Stdout.validate("stdout"); err != nil {
 		return err
@@ -435,11 +526,74 @@ func (s Step) validate() error {
 			return err
 		}
 	}
-	if s.SemanticJSONL != nil && strings.TrimSpace(s.SemanticJSONL.CompareWithStep) == "" {
-		return fmt.Errorf("semantic_jsonl requires compare_with_step")
-	}
 	if err := s.State.validate(); err != nil {
 		return err
+	}
+	if runsControl {
+		return s.validateControl()
+	}
+	return s.validateCommand()
+}
+
+// validateControl rejects everything a backend action cannot mean.
+//
+// The restrictions are not tidiness. A control step that declared coverage
+// would let a live manifest claim a cataloged command was certified by an
+// operation that never invoked bd, and that is precisely the inflation the
+// coverage gate exists to prevent.
+func (s Step) validateControl() error {
+	if err := s.Control.validate(); err != nil {
+		return err
+	}
+	if len(s.Coverage) != 0 {
+		return fmt.Errorf("a control step runs no command, so it can certify no cataloged command; it declares %d",
+			len(s.Coverage))
+	}
+	if s.StdinFixture != "" || s.StdinFromStep != "" {
+		return fmt.Errorf("a control step reads no stdin")
+	}
+	if s.Cwd != "" {
+		return fmt.Errorf("a control step runs in no working directory")
+	}
+	if len(s.Env.Set) != 0 || len(s.Env.Unset) != 0 {
+		return fmt.Errorf("a control step launches no process, so it takes no environment delta")
+	}
+	if s.SemanticJSONL != nil {
+		return fmt.Errorf("a control step produces no interchange stream to compare")
+	}
+	// State assertions are allowed and useful here: a workspace-create action
+	// is exactly the thing whose evidence is a file on disk. They carry no
+	// coverage declaration because there is no command to attribute them to.
+	return nil
+}
+
+func (s Step) validateCommand() error {
+	if s.Argv[0] == "bd" || s.Argv[0] == "manifest" {
+		return fmt.Errorf("argv excludes the executable name, got %q first", s.Argv[0])
+	}
+	// Two stdin sources have no defined winner, so it is a manifest error
+	// rather than a precedence rule nobody would remember.
+	if s.StdinFixture != "" && s.StdinFromStep != "" {
+		return fmt.Errorf("stdin_fixture and stdin_from_step are mutually exclusive")
+	}
+	if s.StdinFixture != "" {
+		if err := validRelativePath(s.StdinFixture); err != nil {
+			return fmt.Errorf("stdin_fixture: %w", err)
+		}
+	}
+	if s.StdinFromStep != "" && !identifierPattern.MatchString(s.StdinFromStep) {
+		return fmt.Errorf("stdin_from_step %q must name a step", s.StdinFromStep)
+	}
+	if s.Cwd != "" {
+		if err := validRelativePath(s.Cwd); err != nil {
+			return fmt.Errorf("cwd: %w", err)
+		}
+	}
+	if err := s.Env.validate(); err != nil {
+		return err
+	}
+	if s.SemanticJSONL != nil && strings.TrimSpace(s.SemanticJSONL.CompareWithStep) == "" {
+		return fmt.Errorf("semantic_jsonl requires compare_with_step")
 	}
 	if err := validateCoverage(s.Coverage); err != nil {
 		return err
@@ -571,9 +725,26 @@ func (s Step) declaresAssertion(assertion Assertion) bool {
 	return false
 }
 
-// CoveredCommands returns every catalog key the scenario declares, sorted. The
-// catalog-coverage gate consumes it.
+// CoveredCommands returns the catalog keys this scenario may be counted for by
+// the mandatory coverage gate, sorted.
+//
+// A live scenario contributes nothing here, even though it declares coverage.
+// The mandatory gate runs untagged, on every machine, with no Docker and no
+// relays, so a live scenario is validated but not executed there. If its
+// declarations counted, adding a live manifest would silently satisfy the gate
+// for a command nothing had run — coverage on paper. Live declarations are
+// supplemental evidence and are reported through DeclaredCommands.
 func (s Scenario) CoveredCommands() []string {
+	if s.Tier == TierLive {
+		return nil
+	}
+	return s.DeclaredCommands()
+}
+
+// DeclaredCommands returns every catalog key the scenario declares, sorted,
+// whatever its tier. It is the record of what a scenario claims to certify,
+// including the live evidence the mandatory gate deliberately ignores.
+func (s Scenario) DeclaredCommands() []string {
 	seen := map[string]bool{}
 	for _, step := range s.Steps {
 		for _, declaration := range step.Coverage {

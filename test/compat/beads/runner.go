@@ -34,6 +34,19 @@ type Executor interface {
 	Execute(ctx context.Context, invocation Invocation) (Capture, error)
 }
 
+// BackendController performs the explicit control actions a scenario declares
+// between commands.
+//
+// It is a separate interface from Workspace, asserted for only when a control
+// step is actually reached, so the hermetic and process tiers stay exactly as
+// they are: their workspaces perform no control actions, and a manifest that
+// asked them to fails with a clear diagnostic instead of silently doing
+// nothing. The controller owns the operation; the runner owns only its order
+// and the comparison of what it produced.
+type BackendController interface {
+	ExecuteControl(ctx context.Context, workspace Workspace, action BackendAction) (Capture, error)
+}
+
 // Workspace is one scenario's isolated filesystem root.
 type Workspace interface {
 	// Root is the absolute workspace directory.
@@ -160,33 +173,35 @@ func (Runner) Run(ctx context.Context, scenario Scenario, executor Executor, opt
 			result.Aborted, result.Err = true, ctx.Err()
 			return result
 		}
-		invocation, err := buildInvocation(step, workspace, options.CorpusRoot)
-		if err != nil {
-			result.Aborted, result.Err = true, fmt.Errorf("step %s: %w", step.ID, err)
-			return result
-		}
-
-		// Digests are taken before the command runs, because "unchanged" can
-		// only be proved against the bytes that were there beforehand.
+		// Digests are taken before the step runs, because "unchanged" can only
+		// be proved against the bytes that were there beforehand.
 		before, err := digestState(workspace.Root(), step.State.Unchanged)
 		if err != nil {
 			result.Aborted, result.Err = true, fmt.Errorf("step %s: %w", step.ID, err)
 			return result
 		}
 
-		capture, err := executor.Execute(ctx, invocation)
+		var capture Capture
+		if step.Control != nil {
+			capture, err = runControl(ctx, step, workspace)
+		} else {
+			capture, err = runCommand(ctx, step, workspace, executor, options.CorpusRoot, captured)
+		}
 		if err != nil {
-			result.Aborted, result.Err = true, fmt.Errorf("step %s: execute: %w", step.ID, err)
+			// A control action that could not be performed leaves the backend
+			// in an unknown state, so it aborts on exactly the same terms an
+			// executor failure does rather than being compared as an outcome.
+			result.Aborted, result.Err = true, fmt.Errorf("step %s: %w", step.ID, err)
 			return result
 		}
 		capture.StepID = step.ID
-		capture.EnvSet = sanitizeEnv(invocation.Env)
-		capture.EnvUnset = invocation.Unset
 
 		stepResult := StepResult{Step: step, Capture: capture}
 		stepResult.evaluate(step, capture, captured, normalizeCtx, options)
 		stepResult.Failures = append(stepResult.Failures, verifyState(workspace.Root(), step.State, before)...)
-		captured[step.ID] = capture.Stdout
+		if step.Control == nil {
+			captured[step.ID] = capture.Stdout
+		}
 		result.Steps = append(result.Steps, stepResult)
 
 		if len(stepResult.Failures) != 0 && !options.ContinueAfterFailure {
@@ -195,6 +210,45 @@ func (Runner) Run(ctx context.Context, scenario Scenario, executor Executor, opt
 		}
 	}
 	return result
+}
+
+// runCommand builds and executes one bd invocation.
+func runCommand(ctx context.Context, step Step, workspace Workspace, executor Executor,
+	corpusRoot string, captured map[string][]byte) (Capture, error) {
+	invocation, err := buildInvocation(step, workspace, corpusRoot, captured)
+	if err != nil {
+		return Capture{}, err
+	}
+	capture, err := executor.Execute(ctx, invocation)
+	if err != nil {
+		return capture, fmt.Errorf("execute: %w", err)
+	}
+	// The record is built here, not by the executor: an executor that forgot
+	// to redact would otherwise write a secret into a retained artifact.
+	capture.EnvSet = sanitizeEnv(invocation.Env)
+	capture.EnvUnset = invocation.Unset
+	return capture, nil
+}
+
+// runControl performs one backend action through the workspace's controller.
+func runControl(ctx context.Context, step Step, workspace Workspace) (Capture, error) {
+	controller, ok := workspace.(BackendController)
+	if !ok {
+		return Capture{}, fmt.Errorf("control %s: this tier's workspace performs no backend control actions",
+			step.Control.Kind)
+	}
+	capture, err := controller.ExecuteControl(ctx, workspace, *step.Control)
+	if err != nil {
+		return capture, fmt.Errorf("control %s on workspace %s: %w",
+			step.Control.Kind, step.Control.Workspace, err)
+	}
+	// The action is recorded in place of argv, and no environment is claimed:
+	// a control step launches no process, so reporting one would be a fiction
+	// a reader of the artifact would have to disbelieve.
+	action := *step.Control
+	capture.Control = &action
+	capture.Argv, capture.EnvSet, capture.EnvUnset, capture.Stdin = nil, nil, nil, nil
+	return capture, nil
 }
 
 // evaluate compares one capture against everything its step declared.
@@ -307,7 +361,8 @@ func verifyState(root string, assertion StateAssertion, before map[string]string
 	return failures
 }
 
-func buildInvocation(step Step, workspace Workspace, corpusRoot string) (Invocation, error) {
+func buildInvocation(step Step, workspace Workspace, corpusRoot string,
+	captured map[string][]byte) (Invocation, error) {
 	dir := workspace.Root()
 	if step.Cwd != "" {
 		resolved, err := resolveCorpusPath(workspace.Root(), step.Cwd)
@@ -326,7 +381,8 @@ func buildInvocation(step Step, workspace Workspace, corpusRoot string) (Invocat
 	}
 
 	var stdin []byte
-	if step.StdinFixture != "" {
+	switch {
+	case step.StdinFixture != "":
 		path, err := resolveCorpusPath(corpusRoot, step.StdinFixture)
 		if err != nil {
 			return Invocation{}, fmt.Errorf("stdin_fixture: %w", err)
@@ -334,6 +390,15 @@ func buildInvocation(step Step, workspace Workspace, corpusRoot string) (Invocat
 		if stdin, err = os.ReadFile(path); err != nil {
 			return Invocation{}, fmt.Errorf("stdin_fixture: %w", err)
 		}
+	case step.StdinFromStep != "":
+		// The raw captured stdout, not the normalized form: normalization
+		// exists to make a golden comparable, and feeding a redacted stream
+		// back into the product would import placeholder tokens.
+		previous, ok := captured[step.StdinFromStep]
+		if !ok {
+			return Invocation{}, fmt.Errorf("stdin_from_step: %q produced no capture", step.StdinFromStep)
+		}
+		stdin = append([]byte(nil), previous...)
 	}
 
 	return Invocation{

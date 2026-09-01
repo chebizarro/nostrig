@@ -200,3 +200,210 @@ func TestSanitizeEnvRedactsOnlySecretBearingNames(t *testing.T) {
 func step(manifest map[string]any) map[string]any {
 	return manifest["steps"].([]any)[0].(map[string]any)
 }
+
+// controlManifest is a two-step scenario: one backend action followed by the
+// command it prepared for. A control step alone would never be legal.
+func controlManifest(t *testing.T) map[string]any {
+	t.Helper()
+	encoded, err := json.Marshal(Scenario{
+		Schema: ScenarioSchema, Name: "live-relay-roundtrip", Tier: TierLive,
+		Backend:  BackendSpec{Profile: ProfileRelay},
+		Criteria: []string{"a fresh repository receives a signed import and re-exports the same interchange data"},
+		Steps: []Step{
+			{
+				ID: "create-destination", ExpectedExit: 0,
+				Control: &BackendAction{
+					Kind: BackendCreateWorkspace, Workspace: "destination",
+					Repository: "30617:aa:destination",
+				},
+				Stdout: Expectation{Golden: "golden/live-relay-roundtrip/create-destination.stdout"},
+				Stderr: Expectation{Empty: true},
+			},
+			{
+				ID: "export", Argv: []string{"export"}, ExpectedExit: 0,
+				Stdout:   Expectation{Golden: "golden/live-relay-roundtrip/export.stdout"},
+				Stderr:   Expectation{Empty: true},
+				Coverage: []CoverageDeclaration{{Command: "export", Asserts: []Assertion{AssertExit, AssertStdout}}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(encoded, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	return manifest
+}
+
+func TestAControlStepDecodesAlongsideCommandSteps(t *testing.T) {
+	scenario, err := decodeManifest(t, controlManifest(t))
+	if err != nil {
+		t.Fatalf("a valid control manifest must decode: %v", err)
+	}
+	control := scenario.Steps[0].Control
+	if control == nil || control.Kind != BackendCreateWorkspace || control.Workspace != "destination" {
+		t.Fatalf("decoded control = %#v", control)
+	}
+	if len(scenario.Steps[0].Argv) != 0 {
+		t.Error("a control step must carry no argv")
+	}
+}
+
+// A control step drives the backend; it never invokes bd. Every rule below
+// exists so a manifest cannot quietly claim otherwise.
+func TestInvalidControlStepsAreRejected(t *testing.T) {
+	cases := map[string]func(map[string]any){
+		"both argv and control": func(m map[string]any) {
+			step(m)["argv"] = []any{"show", "bd-a3f8"}
+		},
+		"neither argv nor control": func(m map[string]any) {
+			delete(step(m), "control")
+		},
+		"unknown control kind": func(m map[string]any) {
+			step(m)["control"] = map[string]any{"kind": "restart-relay", "workspace": "destination"}
+		},
+		"control without a workspace": func(m map[string]any) {
+			step(m)["control"] = map[string]any{"kind": "sync"}
+		},
+		"unsafe workspace name": func(m map[string]any) {
+			step(m)["control"] = map[string]any{"kind": "sync", "workspace": "../escape"}
+		},
+		"workspace-create without a repository": func(m map[string]any) {
+			step(m)["control"] = map[string]any{"kind": "workspace-create", "workspace": "destination"}
+		},
+		"workspace-create requiring complete coverage": func(m map[string]any) {
+			step(m)["control"] = map[string]any{
+				"kind": "workspace-create", "workspace": "destination",
+				"repository": "30617:aa:destination", "require_complete": true,
+			}
+		},
+		"sync declaring a repository": func(m map[string]any) {
+			step(m)["control"] = map[string]any{
+				"kind": "sync", "workspace": "destination", "repository": "30617:aa:destination",
+			}
+		},
+		"control declaring catalog coverage": func(m map[string]any) {
+			step(m)["coverage"] = []any{map[string]any{"command": "sync", "asserts": []any{"exit"}}}
+		},
+		"control reading a stdin fixture": func(m map[string]any) {
+			step(m)["stdin_fixture"] = "inputs/issues.jsonl"
+		},
+		"control reading a prior stream": func(m map[string]any) {
+			step(m)["stdin_from_step"] = "export"
+		},
+		"control declaring a working directory": func(m map[string]any) {
+			step(m)["cwd"] = "nested"
+		},
+		"control declaring an environment delta": func(m map[string]any) {
+			step(m)["env"] = map[string]any{"set": map[string]any{"CI": "1"}}
+		},
+		"control comparing interchange streams": func(m map[string]any) {
+			step(m)["semantic_jsonl"] = map[string]any{"compare_with_step": "export"}
+		},
+		"control leaving a stream undeclared": func(m map[string]any) {
+			step(m)["stderr"] = map[string]any{}
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			manifest := controlManifest(t)
+			mutate(manifest)
+			if _, err := decodeManifest(t, manifest); err == nil {
+				t.Fatal("the manifest must be rejected")
+			}
+		})
+	}
+}
+
+// A scenario made only of control actions would drive the backend and certify
+// no bd behavior at all, while still appearing in the corpus as a scenario.
+func TestAScenarioOfOnlyControlStepsIsRejected(t *testing.T) {
+	manifest := controlManifest(t)
+	manifest["steps"] = []any{manifest["steps"].([]any)[0]}
+	if _, err := decodeManifest(t, manifest); err == nil {
+		t.Fatal("a scenario with no command step must be rejected")
+	}
+}
+
+// A stream can only be piped from a step that produced one, and only after it
+// ran.
+func TestStdinFromStepMustReferenceAPrecedingCommandStep(t *testing.T) {
+	valid := controlManifest(t)
+	steps := valid["steps"].([]any)
+	importStep := map[string]any{
+		"id": "import", "argv": []any{"import", "-"}, "stdin_from_step": "export",
+		"expected_exit": 0,
+		"stdout":        map[string]any{"golden": "golden/live-relay-roundtrip/import.stdout"},
+		"stderr":        map[string]any{"empty": true},
+		"coverage":      []any{map[string]any{"command": "import", "asserts": []any{"exit", "stdout"}}},
+	}
+	valid["steps"] = []any{steps[0], steps[1], importStep}
+	if _, err := decodeManifest(t, valid); err != nil {
+		t.Fatalf("a backward reference to a command step must decode: %v", err)
+	}
+
+	cases := map[string]string{
+		"forward reference":      "not-yet-run",
+		"reference to a control": "create-destination",
+		"reference to itself":    "import",
+		"reference to no step":   "absent",
+	}
+	for name, reference := range cases {
+		t.Run(name, func(t *testing.T) {
+			manifest := controlManifest(t)
+			steps := manifest["steps"].([]any)
+			broken := map[string]any{}
+			for key, value := range importStep {
+				broken[key] = value
+			}
+			broken["stdin_from_step"] = reference
+			manifest["steps"] = []any{steps[0], steps[1], broken}
+			if _, err := decodeManifest(t, manifest); err == nil {
+				t.Fatal("the manifest must be rejected")
+			}
+		})
+	}
+
+	// Two stdin sources have no defined winner.
+	manifest := controlManifest(t)
+	steps = manifest["steps"].([]any)
+	both := map[string]any{}
+	for key, value := range importStep {
+		both[key] = value
+	}
+	both["stdin_fixture"] = "inputs/issues.jsonl"
+	manifest["steps"] = []any{steps[0], steps[1], both}
+	if _, err := decodeManifest(t, manifest); err == nil {
+		t.Fatal("declaring two stdin sources must be rejected")
+	}
+}
+
+// A live scenario is validated everywhere and executed only behind Docker, so
+// its declarations must never satisfy the mandatory catalog gate. If they did,
+// adding a live manifest would mark a command as certified that nothing in the
+// untagged build had run.
+func TestLiveDeclarationsAreSupplementalNotMandatoryCoverage(t *testing.T) {
+	live, err := decodeManifest(t, controlManifest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := live.CoveredCommands(); len(got) != 0 {
+		t.Errorf("live mandatory coverage = %v, want none", got)
+	}
+	if got := strings.Join(live.DeclaredCommands(), "|"); got != "export" {
+		t.Errorf("live declared coverage = %s, want export", got)
+	}
+
+	hermetic, err := decodeManifest(t, validManifest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(hermetic.CoveredCommands(), "|"); got != "show" {
+		t.Errorf("hermetic mandatory coverage = %s, want show", got)
+	}
+	if got := strings.Join(hermetic.DeclaredCommands(), "|"); got != "show" {
+		t.Errorf("hermetic declared coverage = %s, want show", got)
+	}
+}

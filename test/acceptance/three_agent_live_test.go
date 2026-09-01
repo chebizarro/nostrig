@@ -7,10 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +23,7 @@ import (
 	manifestNostr "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
+	"github.com/chebizarro/nostrig/internal/testsupport/liveacceptance"
 )
 
 const (
@@ -34,20 +32,19 @@ const (
 	acceptanceProject = "nostrig-crm"
 )
 
-type acceptanceActor struct {
-	name   string
-	pubkey string
-	signer *manifestNostr.PrivateKeySigner
-}
+// acceptanceActor is the shared ephemeral identity. The type is an alias so
+// this suite keeps reading in its own vocabulary while the generation,
+// redaction, and child-process handoff rules live in one place with the
+// compatibility live tier.
+type acceptanceActor = liveacceptance.Actor
 
 func newAcceptanceActor(t *testing.T, name string) acceptanceActor {
 	t.Helper()
-	secret := gonostr.Generate()
-	signer, err := manifestNostr.NewPrivateKeySigner(secret.Hex())
+	actor, err := liveacceptance.NewActor(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return acceptanceActor{name: name, pubkey: secret.Public().Hex(), signer: signer}
+	return actor
 }
 
 type acceptanceAudit struct {
@@ -68,94 +65,51 @@ func (a *acceptanceAudit) snapshot() []taskfabric.AuthzAuditRecord {
 	return append([]taskfabric.AuthzAuditRecord(nil), a.records...)
 }
 
-type runningAcceptanceService struct {
-	cancel  context.CancelFunc
-	done    chan error
-	stopped bool
-}
+// runningAcceptanceService is the shared supervised service. Readiness,
+// exit-before-ready detection, and idempotent shutdown are infrastructure
+// concerns, so they are certified once in the harness package rather than
+// separately here and in the compatibility live tier.
+type runningAcceptanceService = liveacceptance.Service
 
 func startAcceptanceService(t *testing.T, opts taskfabric.ServeOptions, readyAddr string) *runningAcceptanceService {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- taskfabric.Serve(ctx, opts)
-	}()
-	service := &runningAcceptanceService{cancel: cancel, done: done}
+	service, err := liveacceptance.StartService(context.Background(), opts, readyAddr)
+	if err != nil {
+		t.Fatalf("start Nostrig service: %v", err)
+	}
 	waitAcceptanceReady(t, service, readyAddr, 45*time.Second)
 	return service
 }
 
-func (s *runningAcceptanceService) stop(t *testing.T) {
+func stopAcceptanceService(t *testing.T, service *runningAcceptanceService) {
 	t.Helper()
-	if s == nil || s.stopped {
-		return
-	}
-	s.stopped = true
-	s.cancel()
-	select {
-	case err := <-s.done:
-		if err != nil && !errors.Is(err, context.Canceled) && !strings.Contains(err.Error(), "subscription closed") {
-			t.Fatalf("stop Nostrig service: %v", err)
-		}
-	case <-time.After(15 * time.Second):
-		t.Fatal("Nostrig service did not stop before deadline")
+	if err := service.Close(context.Background()); err != nil {
+		t.Fatalf("stop Nostrig service: %v", err)
 	}
 }
 
 func waitAcceptanceReady(t *testing.T, service *runningAcceptanceService, addr string, timeout time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	url := "http://" + addr + "/readyz"
-	for time.Now().Before(deadline) {
-		select {
-		case err := <-service.done:
-			t.Fatalf("Nostrig service exited before readiness: %v", err)
-		default:
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		resp, err := http.DefaultClient.Do(req)
-		cancel()
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
-			}
-		}
-		time.Sleep(250 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := service.WaitReady(ctx); err != nil {
+		t.Fatalf("Nostrig service readiness at %s: %v", addr, err)
 	}
-	t.Fatalf("Nostrig service did not become ready at %s", url)
 }
 
 func waitAcceptanceRelay(t *testing.T, relayURL string, signer manifestNostr.Signer, timeout time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	var lastErr error
-	for time.Now().Before(deadline) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		probe := &gonostr.Event{
-			Kind: gonostr.Kind(1), CreatedAt: gonostr.Timestamp(time.Now().Unix()),
-			Content: "nostrig-crm relay readiness probe",
-		}
-		lastErr = manifestNostr.NewPublisher().Publish(ctx, []string{relayURL}, signer, []*gonostr.Event{probe})
-		cancel()
-		if lastErr == nil {
-			return
-		}
-		time.Sleep(250 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := liveacceptance.WaitRelay(ctx, relayURL, signer); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("relay %s did not acknowledge a readiness event: %v", relayURL, lastErr)
 }
 
 func freeAcceptanceAddr(t *testing.T) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	addr, err := liveacceptance.FreeLoopbackAddress()
 	if err != nil {
-		t.Fatal(err)
-	}
-	addr := listener.Addr().String()
-	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
 	return addr
@@ -202,14 +156,14 @@ func (r *acceptanceCommandRunner) run(step string, actor acceptanceActor, method
 	if err != nil {
 		r.t.Fatalf("%s build %s: %v", step, method, err)
 	}
-	if err := actor.signer.SignEvent(context.Background(), command); err != nil {
+	if err := actor.Signer.SignEvent(context.Background(), command); err != nil {
 		r.t.Fatalf("%s sign %s: %v", step, method, err)
 	}
 	waiter, err := taskfabric.PrepareContextVMResponseWait(context.Background(), relays, command, r.serverPubkey, 30*time.Second)
 	if err != nil {
 		r.t.Fatalf("%s prepare response wait: %v", step, err)
 	}
-	if err := r.publisher.Publish(context.Background(), relays, actor.signer, []*gonostr.Event{command}); err != nil {
+	if err := r.publisher.Publish(context.Background(), relays, actor.Signer, []*gonostr.Event{command}); err != nil {
 		waiter.Close()
 		r.t.Fatalf("%s publish %s: %v", step, method, err)
 	}
@@ -217,13 +171,13 @@ func (r *acceptanceCommandRunner) run(step string, actor acceptanceActor, method
 	if err != nil {
 		r.t.Fatalf("%s wait for %s response: %v", step, method, err)
 	}
-	record := acceptanceCommand{step: step, actor: actor.name, method: method, signer: actor.signer, event: command, response: response}
+	record := acceptanceCommand{step: step, actor: actor.Name, method: method, signer: actor.Signer, event: command, response: response}
 	if response.Event != nil {
 		record.responseEvent = response.Event.ID.Hex()
 	}
 	waitAcceptanceCommandComplete(r.t, r.journalPath, command.ID.Hex(), 15*time.Second)
 	r.commands = append(r.commands, record)
-	r.t.Logf("%s actor=%s method=%s command=%s response=%s error_code=%d", step, actor.name, method, command.ID.Hex(), record.responseEvent, response.ErrorCode)
+	r.t.Logf("%s actor=%s method=%s command=%s response=%s error_code=%d", step, actor.Name, method, command.ID.Hex(), record.responseEvent, response.ErrorCode)
 	return record
 }
 
@@ -354,7 +308,7 @@ func buildPassingQualityEvent(t *testing.T, actor acceptanceActor, project, task
 		},
 		Content: string(content),
 	}
-	if err := actor.signer.SignEvent(context.Background(), event); err != nil {
+	if err := actor.Signer.SignEvent(context.Background(), event); err != nil {
 		t.Fatal(err)
 	}
 	return event
@@ -386,7 +340,7 @@ func waitAcceptanceQuality(t *testing.T, relays []string, author, taskID string,
 func TestPassingQualityAcceptanceFixture(t *testing.T) {
 	gus := newAcceptanceActor(t, "Gus")
 	event := buildPassingQualityEvent(t, gus, acceptanceProject, "fixture-task", time.Now().UTC())
-	state, err := taskfabric.ProjectQualityState([]*gonostr.Event{event}, []string{gus.pubkey}, acceptanceProject)
+	state, err := taskfabric.ProjectQualityState([]*gonostr.Event{event}, []string{gus.PubKey}, acceptanceProject)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,16 +454,16 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	opts := taskfabric.ServeOptions{
 		Relays:            relays,
 		RepoAddrs:         []string{acceptanceRepo},
-		Signer:            server.signer,
-		PubKey:            server.pubkey,
+		Signer:            server.Signer,
+		PubKey:            server.PubKey,
 		QualityProject:    acceptanceProject,
-		QualityAuthors:    []string{gus.pubkey},
+		QualityAuthors:    []string{gus.PubKey},
 		ObservabilityAddr: readyAddr,
 		Authorization: taskfabric.AuthorizationConfig{
 			Callers: map[string]taskfabric.CallerPolicy{
-				stew.pubkey:    {Roles: []taskfabric.Role{taskfabric.RoleMaintainer}, Repositories: []string{acceptanceRepo}, WorkerID: stew.pubkey},
-				netward.pubkey: {Roles: []taskfabric.Role{taskfabric.RoleWorker}, Repositories: []string{acceptanceRepo}, WorkerID: netward.pubkey},
-				gus.pubkey:     {Roles: []taskfabric.Role{taskfabric.RoleAdmin, taskfabric.RoleReviewer}, Repositories: []string{acceptanceRepo}, WorkerID: gus.pubkey},
+				stew.PubKey:    {Roles: []taskfabric.Role{taskfabric.RoleMaintainer}, Repositories: []string{acceptanceRepo}, WorkerID: stew.PubKey},
+				netward.PubKey: {Roles: []taskfabric.Role{taskfabric.RoleWorker}, Repositories: []string{acceptanceRepo}, WorkerID: netward.PubKey},
+				gus.PubKey:     {Roles: []taskfabric.Role{taskfabric.RoleAdmin, taskfabric.RoleReviewer}, Repositories: []string{acceptanceRepo}, WorkerID: gus.PubKey},
 			},
 			ClosePolicy: taskfabric.ClosePolicy{RequireQuality: true, RequireReviewer: true},
 		},
@@ -531,12 +485,12 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	serviceRunning := true
 	t.Cleanup(func() {
 		if serviceRunning {
-			service.stop(t)
+			stopAcceptanceService(t, service)
 		}
 	})
 
 	runner := &acceptanceCommandRunner{
-		t: t, serverPubkey: server.pubkey, allRelays: relays,
+		t: t, serverPubkey: server.PubKey, allRelays: relays,
 		publisher: manifestNostr.NewPublisher(), journalPath: journalPath,
 	}
 	t.Logf("infrastructure relays=%s compose=%s signer_mode=ephemeral-local-test service=in-process journal=%s outbox=%s", strings.Join(relays, ","), composeFile, journalPath, outboxPath)
@@ -550,7 +504,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	}, nil)
 	createRevision := resultString(t, commandResult(t, create), "revision")
 	assign := runner.run("step-1-assign", stew, "task/assign", map[string]any{
-		"task_id": taskID, "assignee": netward.pubkey, "base_event_id": createRevision,
+		"task_id": taskID, "assignee": netward.PubKey, "base_event_id": createRevision,
 		"execution_attempt_id": attemptID, "agent_session_id": sessionID, "branch": branch,
 	}, nil)
 	assignRevision := resultString(t, commandResult(t, assign), "revision")
@@ -560,8 +514,8 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	commandResult(t, enqueue)
 
 	// 2. Netward independently receives the assignment and records a durable ACK.
-	received := waitAgentTaskRevision(t, "Netward-receive", relays, server.pubkey, taskID, assignRevision, 20*time.Second)
-	if received.issue.Assignee != netward.pubkey || received.eventID != assignRevision {
+	received := waitAgentTaskRevision(t, "Netward-receive", relays, server.PubKey, taskID, assignRevision, 20*time.Second)
+	if received.issue.Assignee != netward.PubKey || received.eventID != assignRevision {
 		t.Fatalf("Netward did not receive assigned revision: %#v", received)
 	}
 	ack := runner.run("step-2-ack", netward, "task/update", map[string]any{
@@ -574,21 +528,21 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 
 	// 3. Netward atomically claims the assigned dispatch.
 	claim := runner.run("step-3-atomic-claim", netward, "task/claim", map[string]any{
-		"task_id": taskID, "claimer": netward.pubkey, "base_event_id": ackRevision,
+		"task_id": taskID, "claimer": netward.PubKey, "base_event_id": ackRevision,
 		"execution_attempt_id": attemptID, "agent_session_id": sessionID, "branch": branch,
 	}, nil)
 	claimResult := commandResult(t, claim)
 	claimRevision := resultString(t, claimResult, "revision")
-	if claimResult["status"] != "in_progress" || claimResult["assignee"] != netward.pubkey {
+	if claimResult["status"] != "in_progress" || claimResult["assignee"] != netward.PubKey {
 		t.Fatalf("unexpected winning claim: %#v", claimResult)
 	}
 
 	// 4. Gus's authorized competing attempt reaches CAS and loses.
 	competing := runner.run("step-4-competing-claim", gus, "task/claim", map[string]any{
-		"task_id": taskID, "claimer": gus.pubkey, "base_event_id": claimRevision,
+		"task_id": taskID, "claimer": gus.PubKey, "base_event_id": claimRevision,
 	}, nil)
 	if competing.response.ErrorCode != taskfabric.ConflictErrorCode || !strings.Contains(competing.response.Error, "already_claimed") ||
-		!strings.Contains(string(competing.response.ErrorData), netward.pubkey) {
+		!strings.Contains(string(competing.response.ErrorData), netward.PubKey) {
 		t.Fatalf("competing claim was not a structured conflict: %#v", competing.response)
 	}
 
@@ -615,7 +569,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	blockedRevision := resultString(t, commandResult(t, blocked), "revision")
 
 	// 12 (performed mid-flow). Restart Nostrig, then stop one relay while work continues.
-	service.stop(t)
+	stopAcceptanceService(t, service)
 	serviceRunning = false
 	service = startAcceptanceService(t, opts, readyAddr)
 	serviceRunning = true
@@ -637,7 +591,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	unblockedRevision := resultString(t, commandResult(t, unblocked), "revision")
 	runCompose(t, composeFile, "start", "relay-3")
 	relayStopped = false
-	waitAcceptanceRelay(t, relays[2], server.signer, 45*time.Second)
+	waitAcceptanceRelay(t, relays[2], server.Signer, 45*time.Second)
 	waitAcceptanceReady(t, service, readyAddr, 45*time.Second)
 	// The agent publisher intentionally observed a severed socket. Rotate that
 	// disposable client pool; the service retains and drains its durable outbox.
@@ -663,18 +617,18 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 		"execution_attempt_id":    attemptID, "attempt_status": "completed",
 		"agent_session_status": "completed", "attempt_commits": []string{"aacb65a", "acceptance-final"},
 		"attempt_evidence_ids": []string{"test:three-agent:pre-review"},
-		"request_validation":   true, "reviewer": gus.pubkey,
+		"request_validation":   true, "reviewer": gus.PubKey,
 		"review_requirements": []string{"PSTF pass", "review evidence"},
 	}, nil)
 	completedRevision := resultString(t, commandResult(t, completed), "revision")
 
 	// 8. Gus publishes trusted review/PSTF quality evidence and observes it through Nostrig.
 	qualityEvent := buildPassingQualityEvent(t, gus, acceptanceProject, taskID, runner.nextTime())
-	if err := runner.publisher.Publish(context.Background(), relays, gus.signer, []*gonostr.Event{qualityEvent}); err != nil {
+	if err := runner.publisher.Publish(context.Background(), relays, gus.Signer, []*gonostr.Event{qualityEvent}); err != nil {
 		t.Fatalf("step-8 publish PSTF evidence: %v", err)
 	}
 	t.Logf("step-8 quality_event=%s review_evidence=%s", qualityEvent.ID.Hex(), reviewEvidenceID)
-	projectedQuality := waitAcceptanceQuality(t, relays, gus.pubkey, taskID, 20*time.Second)
+	projectedQuality := waitAcceptanceQuality(t, relays, gus.PubKey, taskID, 20*time.Second)
 	if projectedQuality.EventID != qualityEvent.ID.Hex() {
 		t.Fatalf("relay quality projection selected %s, want %s", projectedQuality.EventID, qualityEvent.ID.Hex())
 	}
@@ -695,7 +649,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	if unauthorized.response.ErrorCode == 0 || !strings.Contains(unauthorized.response.Error, "reviewer_required") {
 		t.Fatalf("unauthorized close was not rejected by reviewer policy: %#v", unauthorized.response)
 	}
-	afterDenied := waitAgentTaskRevision(t, "after-denied-close", relays, server.pubkey, taskID, completedRevision, 20*time.Second)
+	afterDenied := waitAgentTaskRevision(t, "after-denied-close", relays, server.PubKey, taskID, completedRevision, 20*time.Second)
 	if afterDenied.eventID != completedRevision || afterDenied.issue.Status == beadspb.Status_STATUS_CLOSED {
 		t.Fatalf("unauthorized close changed canonical state: %#v", afterDenied)
 	}
@@ -714,9 +668,9 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 
 	// 11. Three fresh clients independently list exactly the same canonical state.
 	views := []agentTaskView{
-		waitAgentTaskRevision(t, stew.name, relays, server.pubkey, taskID, finalRevision, 20*time.Second),
-		waitAgentTaskRevision(t, netward.name, relays, server.pubkey, taskID, finalRevision, 20*time.Second),
-		waitAgentTaskRevision(t, gus.name, relays, server.pubkey, taskID, finalRevision, 20*time.Second),
+		waitAgentTaskRevision(t, stew.Name, relays, server.PubKey, taskID, finalRevision, 20*time.Second),
+		waitAgentTaskRevision(t, netward.Name, relays, server.PubKey, taskID, finalRevision, 20*time.Second),
+		waitAgentTaskRevision(t, gus.Name, relays, server.PubKey, taskID, finalRevision, 20*time.Second),
 	}
 	for _, view := range views {
 		if view.eventID != finalRevision || view.digest != views[0].digest {
@@ -728,7 +682,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	// original signed ephemeral command. The restarted processor must return cached
 	// responses without re-authorizing or mutating canonical state.
 	auditBeforeReplay := len(audit.snapshot())
-	service.stop(t)
+	stopAcceptanceService(t, service)
 	serviceRunning = false
 
 	// CAS intent responses are ephemeral kind 25910 events. Subscribe before
@@ -737,7 +691,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	replayWaiters := make([]*taskfabric.ContextVMResponseWaiter, 0, len(runner.commands))
 	for _, command := range runner.commands {
 		waiter, err := taskfabric.PrepareContextVMResponseWait(
-			context.Background(), relays, command.event, server.pubkey, 60*time.Second,
+			context.Background(), relays, command.event, server.PubKey, 60*time.Second,
 		)
 		if err != nil {
 			t.Fatalf("prepare replay response wait for %s: %v", command.step, err)
@@ -768,13 +722,13 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	}
 
 	// 14. Verify final state, history, queue, responses, journal, and audit.
-	final := waitAgentTaskRevision(t, "post-replay", relays, server.pubkey, taskID, finalRevision, 20*time.Second)
+	final := waitAgentTaskRevision(t, "post-replay", relays, server.PubKey, taskID, finalRevision, 20*time.Second)
 	if final.eventID != finalRevision || final.digest != views[0].digest {
 		t.Fatalf("replay changed final task: before=%#v after=%#v", views[0], final)
 	}
 	issue := final.issue
-	if issue.Status != beadspb.Status_STATUS_CLOSED || issue.Assignee != netward.pubkey ||
-		issue.GetReview().GetState() != "approved" || issue.GetReview().GetReviewer() != gus.pubkey {
+	if issue.Status != beadspb.Status_STATUS_CLOSED || issue.Assignee != netward.PubKey ||
+		issue.GetReview().GetState() != "approved" || issue.GetReview().GetReviewer() != gus.PubKey {
 		t.Fatalf("incorrect final task state: %#v", issue)
 	}
 	if len(issue.Checkpoints) != 5 {
@@ -805,7 +759,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 		}
 	}
 
-	queueLedger := &taskfabric.RelayLedger{Relays: relays, CanonicalAuthor: server.pubkey}
+	queueLedger := &taskfabric.RelayLedger{Relays: relays, CanonicalAuthor: server.PubKey}
 	queueRecord, err := queueLedger.GetQueue(context.Background(), acceptanceRepo, acceptanceQueue)
 	if err != nil {
 		t.Fatal(err)

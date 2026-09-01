@@ -265,3 +265,55 @@ func contains(values []string, want string) bool {
 	}
 	return false
 }
+
+// A backend control action is performed by the tier's adapter, and only the
+// live adapter implements one. A control step in a hermetic or process
+// scenario would therefore be a manifest nothing can execute, which reads as
+// coverage while proving nothing.
+func TestBackendControlStepsOnlyAppearInTheLiveTier(t *testing.T) {
+	for _, scenario := range loadCommittedCorpus(t) {
+		for _, step := range scenario.Steps {
+			if step.Control == nil {
+				continue
+			}
+			if scenario.Tier != TierLive {
+				t.Errorf("%s/%s declares a %s control action in the %s tier",
+					scenario.Name, step.ID, step.Control.Kind, scenario.Tier)
+			}
+			if len(step.Coverage) != 0 {
+				t.Errorf("%s/%s is a control step and must certify no cataloged command",
+					scenario.Name, step.ID)
+			}
+		}
+		// Piping one step's output into the next is only meaningful when both
+		// really ran, so the reference must stay inside its own scenario.
+		ids := map[string]bool{}
+		for _, step := range scenario.Steps {
+			ids[step.ID] = true
+		}
+		for _, step := range scenario.Steps {
+			if step.StdinFromStep != "" && !ids[step.StdinFromStep] {
+				t.Errorf("%s/%s pipes stdin from %q, which is not a step of this scenario",
+					scenario.Name, step.ID, step.StdinFromStep)
+			}
+		}
+	}
+}
+
+// The mandatory catalog gate runs untagged, with no Docker and no relays, so a
+// live scenario is validated there but never executed. Its declarations must
+// stay supplemental: if they counted, committing a live manifest would mark a
+// command as certified that nothing in the untagged build had run.
+func TestLiveScenariosContributeNoMandatoryCoverage(t *testing.T) {
+	for _, scenario := range loadCommittedCorpus(t) {
+		if scenario.Tier != TierLive {
+			continue
+		}
+		if covered := scenario.CoveredCommands(); len(covered) != 0 {
+			t.Errorf("%s contributes %v to the mandatory coverage gate", scenario.Name, covered)
+		}
+		if declared := scenario.DeclaredCommands(); len(declared) == 0 {
+			t.Errorf("%s declares no supplemental live evidence at all", scenario.Name)
+		}
+	}
+}

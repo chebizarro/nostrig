@@ -86,11 +86,20 @@ func ResolveBinary(binary string) (string, error) {
 
 // Execute runs one step and captures everything the process produced.
 func (e *ProcessExecutor) Execute(ctx context.Context, invocation Invocation) (Capture, error) {
+	// The child environment is checked before launch rather than after a
+	// confusing failure: a malformed name is silently dropped by the operating
+	// system on some platforms and rejected on others, so the same manifest
+	// would certify different environments depending on where it ran.
+	environment, err := e.childEnvironment(invocation)
+	if err != nil {
+		return Capture{StepID: invocation.StepID}, fmt.Errorf("step %s: %w", invocation.StepID, err)
+	}
+
 	// exec.CommandContext, not a shell: argv reaches the program exactly as the
 	// scenario wrote it, with no word splitting, globbing, or quoting.
 	command := exec.CommandContext(ctx, e.Binary, invocation.Argv...)
 	command.Dir = invocation.Dir
-	command.Env = e.childEnvironment(invocation)
+	command.Env = environment
 	command.Stdin = bytes.NewReader(invocation.Stdin)
 
 	// Separate buffers: merging them would destroy the contract that a result
@@ -99,6 +108,10 @@ func (e *ProcessExecutor) Execute(ctx context.Context, invocation Invocation) (C
 	command.Stdout = &stdout
 	command.Stderr = &stderr
 
+	// EnvSet and EnvUnset are deliberately left empty. The applied environment
+	// carries the live signing key in the live tier, and the runner is the one
+	// place that records it, through sanitizeEnv. An executor that populated
+	// them here would write the raw value into every retained artifact.
 	capture := Capture{
 		StepID: invocation.StepID,
 		Argv:   invocation.Argv,
@@ -136,7 +149,7 @@ func (e *ProcessExecutor) Execute(ctx context.Context, invocation Invocation) (C
 
 // childEnvironment builds the child's environment from the allowlist, the
 // disposable HOME, and the step's declared delta.
-func (e *ProcessExecutor) childEnvironment(invocation Invocation) []string {
+func (e *ProcessExecutor) childEnvironment(invocation Invocation) ([]string, error) {
 	values := map[string]string{"HOME": e.Home}
 	for _, name := range processEnvAllowlist {
 		if value, ok := os.LookupEnv(name); ok {
@@ -144,6 +157,14 @@ func (e *ProcessExecutor) childEnvironment(invocation Invocation) []string {
 		}
 	}
 	for name, value := range invocation.Env {
+		if !envNamePattern.MatchString(name) {
+			return nil, fmt.Errorf("environment name %q is not a safe upper-case identifier", name)
+		}
+		// A NUL cannot survive the C-string environment block, and an embedded
+		// newline would corrupt anything parsing the child's environment.
+		if strings.ContainsAny(value, "\x00\n") {
+			return nil, fmt.Errorf("environment variable %q holds an unusable control character", name)
+		}
 		values[name] = value
 	}
 	for _, name := range invocation.Unset {
@@ -161,5 +182,5 @@ func (e *ProcessExecutor) childEnvironment(invocation Invocation) []string {
 	for _, name := range names {
 		environment = append(environment, name+"="+values[name])
 	}
-	return environment
+	return environment, nil
 }
