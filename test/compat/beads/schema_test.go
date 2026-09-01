@@ -1,0 +1,189 @@
+package beads
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func validManifest(t *testing.T) map[string]any {
+	t.Helper()
+	encoded, err := json.Marshal(Scenario{
+		Schema: ScenarioSchema, Name: "solo-lifecycle", Tier: TierHermetic,
+		Backend:  BackendSpec{Kind: BackendSeededIndex, Fixture: "shared", Complete: true},
+		Criteria: []string{"a solo agent can drive one issue through its whole lifecycle"},
+		Steps: []Step{{
+			ID: "show", Argv: []string{"--json", "show", "bd-a3f8"}, ExpectedExit: 0,
+			Stdout:   Expectation{Golden: "golden/solo/show.stdout"},
+			Stderr:   Expectation{Empty: true},
+			Coverage: []CoverageDeclaration{{Command: "show", Asserts: []Assertion{AssertExit, AssertStdout}}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(encoded, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	return manifest
+}
+
+func decodeManifest(t *testing.T, manifest map[string]any) (Scenario, error) {
+	t.Helper()
+	encoded, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return DecodeScenario(encoded)
+}
+
+func TestAValidManifestDecodes(t *testing.T) {
+	scenario, err := decodeManifest(t, validManifest(t))
+	if err != nil {
+		t.Fatalf("a valid manifest must decode: %v", err)
+	}
+	if scenario.Name != "solo-lifecycle" || scenario.Tier != TierHermetic {
+		t.Errorf("decoded = %#v", scenario)
+	}
+}
+
+// An unrecognized field is drift between the corpus and the harness, so it
+// fails rather than being ignored.
+func TestUnknownFieldsAreRejected(t *testing.T) {
+	manifest := validManifest(t)
+	manifest["retries"] = 3
+	if _, err := decodeManifest(t, manifest); err == nil {
+		t.Fatal("an unknown scenario field must be rejected")
+	}
+
+	manifest = validManifest(t)
+	steps := manifest["steps"].([]any)
+	steps[0].(map[string]any)["timeout_seconds"] = 5
+	if _, err := decodeManifest(t, manifest); err == nil {
+		t.Fatal("an unknown step field must be rejected")
+	}
+}
+
+// Every rule below turns a manifest the runner could not execute
+// deterministically into a load-time failure instead of a confusing run.
+func TestInvalidManifestsAreRejected(t *testing.T) {
+	cases := map[string]func(map[string]any){
+		"wrong schema": func(m map[string]any) { m["schema"] = "manifest.bd.compat-scenario.v2" },
+		"unknown tier": func(m map[string]any) { m["tier"] = "staging" },
+		"no criteria":  func(m map[string]any) { m["criteria"] = []any{} },
+		"no steps":     func(m map[string]any) { m["steps"] = []any{} },
+		"relay backend outside the live tier": func(m map[string]any) {
+			m["backend"] = map[string]any{"kind": "relay"}
+		},
+		"seeded index without a fixture": func(m map[string]any) {
+			m["backend"] = map[string]any{"kind": "seeded-index"}
+		},
+		"duplicate step id": func(m map[string]any) {
+			steps := m["steps"].([]any)
+			m["steps"] = []any{steps[0], steps[0]}
+		},
+		"argv naming the executable": func(m map[string]any) {
+			step(m)["argv"] = []any{"bd", "show"}
+		},
+		"empty argv": func(m map[string]any) { step(m)["argv"] = []any{} },
+		"absolute stdin fixture": func(m map[string]any) {
+			step(m)["stdin_fixture"] = "/etc/passwd"
+		},
+		"escaping golden path": func(m map[string]any) {
+			step(m)["stdout"] = map[string]any{"golden": "../../../etc/passwd"}
+		},
+		"stream with no expectation": func(m map[string]any) {
+			step(m)["stdout"] = map[string]any{}
+		},
+		"stream with two expectations": func(m map[string]any) {
+			step(m)["stdout"] = map[string]any{"golden": "golden/x.stdout", "empty": true}
+		},
+		"unsafe environment name": func(m map[string]any) {
+			step(m)["env"] = map[string]any{"set": map[string]any{"path": "/tmp"}}
+		},
+		"variable both set and unset": func(m map[string]any) {
+			step(m)["env"] = map[string]any{"set": map[string]any{"CI": "1"}, "unset": []any{"CI"}}
+		},
+		"no coverage": func(m map[string]any) { step(m)["coverage"] = []any{} },
+		"duplicate coverage in one step": func(m map[string]any) {
+			declaration := map[string]any{"command": "show", "asserts": []any{"exit"}}
+			step(m)["coverage"] = []any{declaration, declaration}
+		},
+		"unknown assertion": func(m map[string]any) {
+			step(m)["coverage"] = []any{map[string]any{"command": "show", "asserts": []any{"vibes"}}}
+		},
+		"normalization without a selector": func(m map[string]any) {
+			step(m)["normalize"] = []any{map[string]any{
+				"stream": "stdout", "kind": "json-pointer", "replacement": "<x>",
+			}}
+		},
+		"workspace normalization with a selector": func(m map[string]any) {
+			step(m)["normalize"] = []any{map[string]any{
+				"stream": "stdout", "kind": "workspace-path", "selector": "/a", "replacement": "<x>",
+			}}
+		},
+		"regex normalization": func(m map[string]any) {
+			step(m)["normalize"] = []any{map[string]any{
+				"stream": "stdout", "kind": "regexp", "selector": "/a", "replacement": "<x>",
+			}}
+		},
+		"forward semantic reference": func(m map[string]any) {
+			step(m)["semantic_jsonl"] = map[string]any{"compare_with_step": "later"}
+		},
+		"exit code outside the usable range": func(m map[string]any) {
+			step(m)["expected_exit"] = 300
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			manifest := validManifest(t)
+			mutate(manifest)
+			if _, err := decodeManifest(t, manifest); err == nil {
+				t.Fatal("the manifest must be rejected")
+			}
+		})
+	}
+}
+
+// The coverage gate reads this, so it must report every declared command once.
+func TestCoveredCommandsAreDeduplicatedAndSorted(t *testing.T) {
+	scenario, err := decodeManifest(t, validManifest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := scenario.Steps[0]
+	second.ID = "show-again"
+	second.Coverage = []CoverageDeclaration{
+		{Command: "show", Asserts: []Assertion{AssertExit}},
+		{Command: "dep add", Asserts: []Assertion{AssertExit}},
+	}
+	scenario.Steps = append(scenario.Steps, second)
+
+	if got := strings.Join(scenario.CoveredCommands(), "|"); got != "dep add|show" {
+		t.Errorf("covered commands = %s, want dep add|show", got)
+	}
+}
+
+// Secret-bearing values never reach a capture, and ordinary configuration is
+// preserved so an artifact is still diagnosable.
+func TestSanitizeEnvRedactsOnlySecretBearingNames(t *testing.T) {
+	sanitized := sanitizeEnv(map[string]string{
+		"MANIFEST_REPO_ADDR":     "30617:aa:corpus",
+		"MANIFEST_SIGNER_SECRET": "shhh",
+		"NOSTR_NSEC":             "nsec1...",
+		"GITHUB_TOKEN":           "ghp_x",
+	})
+	if sanitized["MANIFEST_REPO_ADDR"] != "30617:aa:corpus" {
+		t.Errorf("ordinary configuration must survive, got %q", sanitized["MANIFEST_REPO_ADDR"])
+	}
+	for _, name := range []string{"MANIFEST_SIGNER_SECRET", "NOSTR_NSEC", "GITHUB_TOKEN"} {
+		if sanitized[name] != "[redacted]" {
+			t.Errorf("%s = %q, want it redacted", name, sanitized[name])
+		}
+	}
+}
+
+func step(manifest map[string]any) map[string]any {
+	return manifest["steps"].([]any)[0].(map[string]any)
+}

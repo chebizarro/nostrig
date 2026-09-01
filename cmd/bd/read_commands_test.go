@@ -8,18 +8,12 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
-	gonostr "fiatjaf.com/nostr"
 	"github.com/chebizarro/nostrig/internal/bdcompat"
-	"github.com/chebizarro/nostrig/internal/indexer"
-	"github.com/chebizarro/nostrig/internal/indexstore"
-	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
-	"github.com/chebizarro/nostrig/internal/materializer"
-	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/testsupport/bdfixture"
 )
 
-const bdTestRepository = "30617:" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + ":bd-tests"
+const bdTestRepository = bdfixture.DefaultRepository
 
 // seededIndex is one deterministic on-disk index plus the environment a bd
 // invocation needs to read it.
@@ -28,121 +22,12 @@ type seededIndex struct {
 	env  map[string]string
 }
 
-type bdTestAuthorizer struct{}
-
-func (bdTestAuthorizer) result() indexer.AuthorizationResult {
-	return indexer.AuthorizationResult{
-		Resolution: indexstore.AuthorizationAllowed,
-		Decision: materializer.AuthorizationDecision{
-			Outcome:      materializer.AuthorizationAllow,
-			Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation},
-		},
-	}
-}
-
-func (a bdTestAuthorizer) DecideOperation(context.Context, indexer.AuthorizedEvent, protocol.Operation) (indexer.AuthorizationResult, error) {
-	return a.result(), nil
-}
-
-func (a bdTestAuthorizer) DecideCheckpoint(context.Context, indexer.AuthorizedEvent, protocol.TaskCheckpointV3) (indexer.AuthorizationResult, error) {
-	return a.result(), nil
-}
-
-func mustJSON(t testing.TB, value any) json.RawMessage {
-	t.Helper()
-	raw, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
-}
-
-func bdOperation(t testing.TB, taskID string, createdAt int64, operation protocol.Operation) *gonostr.Event {
-	t.Helper()
-	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, bdTestRepository, "current")
-	if err != nil {
-		t.Fatal(err)
-	}
-	operation.Schema = protocol.SchemaOperationV1
-	if operation.Domain == "" {
-		operation.Domain = protocol.DomainTask
-	}
-	operation.Repository, operation.TaskID = bdTestRepository, taskID
-	operation.Policy = "30910:" + strings.Repeat("b", 64) + ":" + policyD
-	operation.PolicyEventID = strings.Repeat("c", 64)
-	sort.Strings(operation.Parents)
-	content, err := json.Marshal(operation)
-	if err != nil {
-		t.Fatal(err)
-	}
-	event := &gonostr.Event{
-		CreatedAt: gonostr.Timestamp(createdAt), Kind: gonostr.Kind(protocol.KindOperation),
-		Content: string(content),
-		Tags: gonostr.Tags{
-			{protocol.TagSchema, operation.Schema},
-			{protocol.TagTopic, operation.Domain.Topic()},
-			{protocol.TagOp, string(operation.Op)},
-			{protocol.TagAddress, operation.Repository},
-			{protocol.TagAddress, operation.Policy},
-		},
-	}
-	secret := [32]byte{byte(createdAt), byte(len(taskID))}
-	if err := event.Sign(secret); err != nil {
-		t.Fatal(err)
-	}
-	return event
-}
-
-// bdTaskEvents builds the operation chain for one task: title, lifecycle, an
-// optional alias set plus its certification, and an optional priority.
-func bdTaskEvents(t testing.TB, taskID, title, status string, category protocol.StatusCategory,
-	base int64, aliases []string, displayAlias string, priority *int32) []*gonostr.Event {
-	t.Helper()
-
-	titleEvent := bdOperation(t, taskID, base, protocol.Operation{
-		Op: protocol.OpFieldSet, Field: "title", Value: mustJSON(t, title),
-	})
-	lifecycle := bdOperation(t, taskID, base+1, protocol.Operation{
-		Op:      protocol.OpLifecycleTransition,
-		Value:   mustJSON(t, materializer.LifecycleTransitionPayload{Status: status, StatusCategory: category}),
-		Parents: []string{titleEvent.ID.Hex()},
-	})
-	events := []*gonostr.Event{titleEvent, lifecycle}
-	parent := lifecycle.ID.Hex()
-
-	if priority != nil {
-		priorityEvent := bdOperation(t, taskID, base+2, protocol.Operation{
-			Op: protocol.OpFieldSet, Field: "priority", Value: mustJSON(t, *priority),
-			Parents: []string{parent},
-		})
-		events = append(events, priorityEvent)
-		parent = priorityEvent.ID.Hex()
-	}
-
-	for index, alias := range aliases {
-		aliasEvent := bdOperation(t, taskID, base+3+int64(index), protocol.Operation{
-			Op: protocol.OpSetAdd, Field: "aliases", ElementID: alias,
-			Value: mustJSON(t, alias), Parents: []string{parent},
-		})
-		events = append(events, aliasEvent)
-		parent = aliasEvent.ID.Hex()
-	}
-	if displayAlias != "" {
-		certify := bdOperation(t, taskID, base+20, protocol.Operation{
-			Op: protocol.OpFieldSet, Field: "metadata/" + protocol.DisplayAliasMetadataKey,
-			Value: mustJSON(t, displayAlias), Parents: []string{parent},
-		})
-		events = append(events, certify)
-		parent = certify.ID.Hex()
-	}
-	return events
-}
-
-func int32Ptr(value int32) *int32 { return &value }
-
 // seedIndex builds the shared fixture: one task with a certified display alias
 // and a hierarchical alias, one closed task, and one pair sharing an ambiguous
 // provisional alias.
+//
+// The evidence itself is built by internal/testsupport/bdfixture so the
+// workflow corpus certifies the same index these unit tests read.
 func seedIndex(t testing.TB, complete bool) seededIndex {
 	t.Helper()
 	return seedIndexWithOrder(t, complete, false)
@@ -150,78 +35,13 @@ func seedIndex(t testing.TB, complete bool) seededIndex {
 
 func seedIndexWithOrder(t testing.TB, complete, reversed bool) seededIndex {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "index.db")
-	store, err := indexsqlite.Open(context.Background(), path, indexsqlite.Options{})
+	spec := bdfixture.SharedSeedSpec(complete)
+	spec.Reversed = reversed
+	fixture, err := bdfixture.Seed(context.Background(), filepath.Join(t.TempDir(), "index.db"), spec)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("seed index: %v", err)
 	}
-	idx, err := indexer.New(store, bdTestAuthorizer{}, nil, indexer.Options{
-		Materializer: materializer.Config{ProtocolVersion: "3", MaterializerVersion: "bd-read-test"},
-	})
-	if err != nil {
-		store.Close()
-		t.Fatal(err)
-	}
-
-	var events []*gonostr.Event
-	events = append(events, bdTaskEvents(t, "task-alpha", "Alpha task", "open", protocol.StatusUnstarted,
-		100, []string{"bd-a3f8", "bd-a3f8.1.1"}, "bd-a3f8", int32Ptr(1))...)
-	events = append(events, bdTaskEvents(t, "task-beta", "Beta task", "closed", protocol.StatusCompleted,
-		200, nil, "", int32Ptr(3))...)
-	// Two tasks share one uncertified alias, so it must resolve ambiguously.
-	events = append(events, bdTaskEvents(t, "task-gamma", "Gamma task", "open", protocol.StatusBacklog,
-		300, []string{"bd-dupe"}, "", nil)...)
-	events = append(events, bdTaskEvents(t, "task-delta", "Delta task", "in_progress", protocol.StatusStarted,
-		400, []string{"bd-dupe"}, "", nil)...)
-
-	if reversed {
-		for left, right := 0, len(events)-1; left < right; left, right = left+1, right-1 {
-			events[left], events[right] = events[right], events[left]
-		}
-	}
-	for _, event := range events {
-		raw, err := json.Marshal(event)
-		if err != nil {
-			store.Close()
-			t.Fatal(err)
-		}
-		if _, err := idx.Ingest(context.Background(), indexer.SourceEnvelope{
-			Relay: "wss://relay.example", Event: event, Raw: raw,
-			Encoding: indexstore.RawEncodingCanonicalNostrJSON, Stream: indexstore.RelayStreamOperations,
-			FilterDigest: "bd-read", ScanGeneration: "bd-read", ReceivedAt: time.Unix(100, 0).UTC(),
-		}); err != nil {
-			store.Close()
-			t.Fatalf("ingest %s: %v", event.ID.Hex(), err)
-		}
-	}
-	if complete {
-		key := indexstore.CursorKey{
-			Relay: "wss://relay.example", Repository: bdTestRepository,
-			Stream: indexstore.RelayStreamOperations, FilterDigest: "bd-read",
-		}
-		if err := store.Write(context.Background(), func(tx indexstore.WriteTx) error {
-			return tx.PutCoverage(context.Background(), indexstore.Coverage{
-				Key: key, NetworkState: indexstore.CompletenessComplete,
-				SemanticState: indexstore.CompletenessComplete, ScanGeneration: "bd-read",
-				LowerBound: 0, UpperBound: 1000,
-				Cursor: indexstore.RelayCursor{
-					Key: key, ScanGeneration: "bd-read", LowerBound: 0, UpperBound: 1000,
-					LastSuccessAt: time.Unix(1000, 0).UTC(),
-				},
-				ObservedAt: time.Unix(1000, 0).UTC(),
-			})
-		}); err != nil {
-			store.Close()
-			t.Fatal(err)
-		}
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return seededIndex{path: path, env: map[string]string{
-		"MANIFEST_REPO_ADDR": bdTestRepository,
-		"MANIFEST_INDEX_DB":  path,
-	}}
+	return seededIndex{path: fixture.IndexPath, env: fixture.Env}
 }
 
 // runIn executes bd with the fixture's environment applied.
