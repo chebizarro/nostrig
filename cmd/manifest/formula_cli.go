@@ -11,6 +11,7 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/formula"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -252,52 +253,20 @@ func addFormulaSourceFlags(cmd *cobra.Command, opts *formulaSourceOptions) {
 	cmd.Flags().StringVar(&opts.formulaRoot, "formula-root", "", "Root directory allowed for local component paths")
 }
 
+// loadFormulaSource delegates to the shared loader so native and compatibility
+// cooking bind variables and confine component roots identically.
 func loadFormulaSource(ctx context.Context, stdin io.Reader, path string, opts formulaSourceOptions) (formula.SourceFormula, map[string]json.RawMessage, formula.Resolver, error) {
-	if err := ctx.Err(); err != nil {
-		return formula.SourceFormula{}, nil, nil, err
-	}
-	source, _, err := formula.ReadSource(path, opts.format, stdin)
+	loaded, err := cliapp.LoadFormulaSource(ctx, stdin, cliapp.FormulaSourceRequest{
+		Path: path, Format: opts.format, Variables: opts.variables, Root: opts.formulaRoot,
+	})
 	if err != nil {
 		return formula.SourceFormula{}, nil, nil, err
 	}
-	bindings, err := parseFormulaVariables(opts.variables)
-	if err != nil {
-		return formula.SourceFormula{}, nil, nil, err
-	}
-	root, err := formula.FormulaRoot(source, opts.formulaRoot)
-	if err != nil {
-		return formula.SourceFormula{}, nil, nil, err
-	}
-	return source, bindings, formula.FileResolver{Root: root}, nil
+	return loaded.Source, loaded.Bindings, loaded.Resolver, nil
 }
 
 func parseFormulaVariables(values []string) (map[string]json.RawMessage, error) {
-	output := make(map[string]json.RawMessage, len(values))
-	for _, value := range values {
-		name, encoded, ok := strings.Cut(value, "=")
-		name = strings.TrimSpace(name)
-		if !ok || name == "" || encoded == "" {
-			return nil, fmt.Errorf("--var must use name=json-value")
-		}
-		if _, duplicate := output[name]; duplicate {
-			return nil, fmt.Errorf("duplicate --var %q", name)
-		}
-		decoder := json.NewDecoder(strings.NewReader(encoded))
-		decoder.UseNumber()
-		var typed any
-		if err := decoder.Decode(&typed); err != nil {
-			return nil, fmt.Errorf("--var %s must contain valid JSON", name)
-		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			return nil, fmt.Errorf("--var %s must contain one JSON value", name)
-		}
-		canonical, err := json.Marshal(typed)
-		if err != nil {
-			return nil, fmt.Errorf("encode --var %s: %w", name, err)
-		}
-		output[name] = canonical
-	}
-	return output, nil
+	return cliapp.ParseFormulaVariables(values)
 }
 
 func formulaIssue(err error) formula.ValidationIssue {

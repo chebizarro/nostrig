@@ -14,6 +14,7 @@ Available Commands:
   close           Close a task
   comment         Add or list task comments
   compact         Compact closed issues (no landed Manifest backend)
+  cook            Cook a local formula into a deterministic proto
   count           Count tasks matching a filter
   create          Create a task through a signed coordinated mutation
   defer           Defer a task until an RFC3339 deadline
@@ -23,6 +24,7 @@ Available Commands:
   doctor          Audit index schema, integrity, coverage, dependency policy, and relay health
   dolt            Dolt database operations (not applicable to Manifest)
   duplicates      List recorded duplicate links for a task
+  export          Export the Beads interchange projection as JSONL
   find-duplicates Score likely duplicate task pairs lexically
   forget          Tombstone a durable memory
   gc              Garbage collect (no landed Manifest backend)
@@ -30,12 +32,14 @@ Available Commands:
   history         Show the indexed timeline for a task
   hook            Hook or unhook a task
   human           Human decision queue (no landed Manifest backend)
+  import          Import a Beads interchange file through signed mutations
   label           label subcommands
   lint            Check task descriptions against the frozen template rules
   list            List tasks from the local index
   memories        List durable memories
-  mol             mol subcommands
+  mol             Molecule operations
   note            Append an immutable note to a task
+  onboard         Validate the workspace and print Manifest agent onboarding steps
   orphans         Report still-open tasks referenced by reachable commits
   pin             Pin or unpin a task
   preflight       Run the pre-review hygiene bundle
@@ -48,6 +52,7 @@ Available Commands:
   reopen          Reopen a closed task
   restore         Restore a deleted task
   search          Search tasks lexically in the local index
+  setup           Initialize a Manifest workspace and local index
   ship            Ship capabilities across projects (no landed Manifest backend)
   show            Show one task from the local index
   squash          Squash history (no landed Manifest backend)

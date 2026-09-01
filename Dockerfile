@@ -13,6 +13,16 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -buildvcs=false \
     -ldflags="-s -w -buildid=" \
     -o /out/manifest ./cmd/manifest
+# The Beads compatibility shell ships in the image for local and CI use. The
+# image entry point stays `manifest`; naming approval for distributing `bd` is
+# tracked in docs/legal/bd-binary-name-review.md and gates release packaging,
+# not this build.
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -mod=readonly \
+    -trimpath \
+    -buildvcs=false \
+    -ldflags="-s -w -buildid=" \
+    -o /out/bd ./cmd/bd
 
 FROM alpine:3.22.5@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 RUN addgroup -S -g 65532 manifest \
@@ -20,6 +30,7 @@ RUN addgroup -S -g 65532 manifest \
     && install -d -m 0700 -o manifest -g manifest /tmp/manifest /var/lib/manifest
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/manifest /usr/local/bin/manifest
+COPY --from=build /out/bd /usr/local/bin/bd
 RUN ln -s manifest /usr/local/bin/nostrig
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/manifest"]

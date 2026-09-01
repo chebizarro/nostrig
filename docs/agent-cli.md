@@ -500,3 +500,16 @@ quality-author contract is documented in `docs/harbormaster-pstf.md`.
 
 The OpenClaw skill enforcing the lifecycle is at
 `skills/nostrig-agent/SKILL.md`.
+
+## Beads compatibility shell
+
+A second binary, `bd`, runs inventoried Beads workflows against the same
+Manifest services. It has its own argument grammar, its own `manifest.bd.*.v1`
+schemas, and its own exit table.
+
+**The native schemas and exits documented above are unchanged by it.** `bd`
+never renders native envelopes and `manifest` never renders Beads envelopes;
+they share application services, not renderers.
+
+See `docs/designs/bd-compatibility-contract.md` for the frozen disposition
+matrix, identifier rules, and configuration precedence.

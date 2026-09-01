@@ -57,6 +57,29 @@ manifest --help
 
 `make install` also installs a deprecated `nostrig` symlink that dispatches to the same binary and command tree.
 
+### Beads compatibility shell (`bd`)
+
+`make build` and `make install` also produce `bd`, a compatibility shell that
+runs inventoried Beads 1.0.3 workflows against Manifest. It shares every
+application service with `manifest` — it is a translation and rendering layer,
+not a second implementation.
+
+Non-goals, stated plainly:
+
+- It is **not** a Beads reimplementation: no Dolt database, no local mutation
+  store, no bd on-disk format.
+- It is **not** byte-compatible with bd output. Scripts that scrape bd's exact
+  text will need adjusting.
+- `.beads/issues.jsonl` remains a **projection**, never task authority.
+- Commands with no landed Manifest backend (`bd mol bond`, `bd squash`,
+  `bd dolt`, ...) fail deterministically with exit 9 and name a native
+  alternative rather than pretending to work.
+
+Distributing a binary named `bd` is gated on an unresolved naming/trademark
+review; see [docs/legal/bd-binary-name-review.md](./docs/legal/bd-binary-name-review.md).
+The full contract is in
+[docs/designs/bd-compatibility-contract.md](./docs/designs/bd-compatibility-contract.md).
+
 `go install ...@latest` is not supported while the canonical Cascadia module is
 available only from the authenticated ShareGap host. See
 [docs/build.md](./docs/build.md) for dependency provenance, quality gates, and

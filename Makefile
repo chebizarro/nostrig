@@ -1,6 +1,12 @@
 BINARY_NAME := manifest
 LEGACY_BINARY_NAME := nostrig
+# The Beads compatibility shell. Distributing a binary under this name is
+# gated on an unresolved external naming/trademark review; see
+# docs/legal/bd-binary-name-review.md. Local and CI builds are unaffected.
+COMPAT_BINARY_NAME := bd
 CMD_DIR := ./cmd/manifest
+COMPAT_CMD_DIR := ./cmd/bd
+NAME_REVIEW_DOC := docs/legal/bd-binary-name-review.md
 BIN_DIR := ./bin
 BUILD_DIR ?= ./build
 
@@ -20,7 +26,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check image release-image sbom clean
+.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries bd-name-review-gate image release-image sbom clean
 
 proto:
 	$(GO_CMD) generate ./...
@@ -28,10 +34,12 @@ proto:
 build:
 	@mkdir -p $(BIN_DIR)
 	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(BINARY_NAME) $(CMD_DIR)
+	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(COMPAT_BINARY_NAME) $(COMPAT_CMD_DIR)
 	@ln -sfn $(BINARY_NAME) $(BIN_DIR)/$(LEGACY_BINARY_NAME)
 
 install:
 	$(GO_CMD) install -mod=readonly $(CMD_DIR)
+	$(GO_CMD) install -mod=readonly $(COMPAT_CMD_DIR)
 	@bin_dir="$$(GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) env GOBIN)"; \
 	if [ -z "$$bin_dir" ]; then bin_dir="$$(GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) env GOPATH)/bin"; fi; \
 	ln -sfn $(BINARY_NAME) "$$bin_dir/$(LEGACY_BINARY_NAME)"
@@ -97,6 +105,26 @@ acceptance-three-agent:
 		status=$$?; cat "$$log"; exit $$status; \
 	fi
 
+# Compile all three invocation names and smoke-test that each responds. It
+# proves the binaries link and dispatch; it is not a distribution approval.
+test-binaries: build
+	@$(BIN_DIR)/$(BINARY_NAME) --help >/dev/null
+	@$(BIN_DIR)/$(LEGACY_BINARY_NAME) --help >/dev/null
+	@$(BIN_DIR)/$(COMPAT_BINARY_NAME) --help >/dev/null
+	@$(BIN_DIR)/$(COMPAT_BINARY_NAME) dolt >/dev/null 2>&1; \
+	  status=$$?; \
+	  if [ "$$status" -ne 9 ]; then \
+	    echo "bd dolt exited $$status, want the documented not-implemented code 9" >&2; \
+	    exit 1; \
+	  fi
+	@printf 'built %s, %s, and %s\n' "$(BINARY_NAME)" "$(LEGACY_BINARY_NAME)" "$(COMPAT_BINARY_NAME)"
+
+# Release packaging is blocked until the bd naming/trademark review is
+# externally approved. Approving it is a legal and product decision, not an
+# engineering one, so this gate reads the review document rather than a flag.
+bd-name-review-gate:
+	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
+
 check: test vet race
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
@@ -106,7 +134,7 @@ image:
 
 # Produces an OCI archive with BuildKit SBOM and provenance attestations. The
 # digest file is the immutable OCI manifest digest recorded by BuildKit.
-release-image:
+release-image: bd-name-review-gate
 	@mkdir -p $(BUILD_DIR)
 	docker buildx build --pull \
 		--platform $(OCI_PLATFORM) \

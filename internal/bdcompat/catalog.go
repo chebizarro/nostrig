@@ -93,6 +93,11 @@ type CommandSpec struct {
 	// StubRemediation points at the native alternative or the reason no
 	// backend exists.
 	StubRemediation string `json:"stub_remediation,omitempty"`
+	// NoWorkspace marks a command that does not require a resolved Manifest
+	// workspace. The zero value requires one, so a new command fails closed
+	// rather than silently running unconfigured. A command marked here must
+	// acquire configuration itself on any path that actually needs it.
+	NoWorkspace bool `json:"no_workspace,omitempty"`
 	// Item is the work item that lands the command's behavior.
 	Item WorkItem `json:"item"`
 }

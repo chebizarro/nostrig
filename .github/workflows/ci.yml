@@ -24,6 +24,23 @@ jobs:
       - name: Verify
         run: make check GO_TOOLCHAIN=local
 
+      # Compiles manifest, bd, and the nostrig alias and smoke-tests that each
+      # dispatches. Successful compilation is explicitly NOT distribution
+      # approval for the `bd` name; release packaging is gated separately by
+      # bd-name-review-gate.
+      - name: Build and smoke-test all invocation names
+        run: make test-binaries GO_TOOLCHAIN=local
+
+      - name: Upload built binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: binaries-${{ github.sha }}
+          path: |
+            bin/manifest
+            bin/bd
+          if-no-files-found: error
+          retention-days: 14
+
   extended:
     needs: quality
     runs-on: ubuntu-24.04

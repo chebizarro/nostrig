@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/formula"
@@ -76,7 +77,7 @@ func newMoleculeCookCmd() *cobra.Command {
 			if err != nil {
 				return exitError(exitConflict, err)
 			}
-			proto, err := formula.Cook(cmd.Context(), source, bindings, resolver)
+			proto, err := cliapp.Cook(cmd.Context(), cliapp.LoadedFormula{Source: source, Bindings: bindings, Resolver: resolver})
 			if err != nil {
 				if errors.Is(err, cmd.Context().Err()) {
 					return err
@@ -577,27 +578,10 @@ func loadMoleculeProto(input string) (formula.ProtoV1, error) {
 	return (formula.FileArtifactStore{Root: filepath.Join(discovery.Root, statepath.CanonicalDir, "protos")}).Get(input)
 }
 
+// writeCookedProto delegates to the shared artifact writer so a proto cooked by
+// either binary lands in the same place with the same atomicity guarantees.
 func writeCookedProto(outputPath string, proto formula.ProtoV1) (string, error) {
-	if strings.TrimSpace(outputPath) != "" {
-		absolute, err := filepath.Abs(outputPath)
-		if err != nil {
-			return "", err
-		}
-		if err := formula.WriteProtoAtomic(absolute, proto); err != nil {
-			return "", err
-		}
-		return absolute, nil
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	discovery, err := workspace.Discover(cwd)
-	if err != nil {
-		return "", fmt.Errorf("discover workspace for proto artifact: %w", err)
-	}
-	store := formula.FileArtifactStore{Root: filepath.Join(discovery.Root, statepath.CanonicalDir, "protos")}
-	return store.Put(proto)
+	return cliapp.WriteCookedProto(outputPath, proto)
 }
 
 func decodeCookEnvelope(body []byte) (moleculeCookEnvelope, error) {

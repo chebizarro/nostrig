@@ -61,7 +61,12 @@ Note: Context 7 MCP was unavailable (unauthenticated); external inventories came
 
 ### vs Beads (closer, but still substantial)
 **Critical**
-- B1: No `bd` command compatibility (show/search/diff/doctor/stale/mol/remember...); JSONL/protobuf compat ≠ CLI compat.
+- B1: **Partially closed.** A `bd` compatibility shell (`cmd/bd`) now serves the
+  inventoried command surface over the same application services as `manifest`;
+  see `docs/designs/bd-compatibility-contract.md`. Commands with no landed
+  backend remain explicit exit-9 stubs. Comprehensive external golden
+  certification (`nostrig-bbt`) and legal approval to distribute the `bd` name
+  both remain open, so this is not a closed parity claim.
 - B2: No Dolt-equivalent merge model — no cell-level merges, branches, SQL query, history/diff, push/pull, server mode, federation, backups.
 - B3: Rich query/search/history/audit UX was absent at the time of this snapshot (full-text search, issue history timeline, diff, duplicate detection, stats/doctor).
   - **2026-08-30 update**: native Manifest indexed show/history/diff/search/count and deterministic duplicate reverse/detection reads now exist with versioned envelopes and completeness evidence. The `bd` compatibility shell, semantic/embedding detection, and stats/doctor remain gaps.

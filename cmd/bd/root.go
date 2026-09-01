@@ -114,6 +114,7 @@ func newRootCmd() (*cobra.Command, *globalOptions) {
 
 	registerReadCommands(root, options)
 	registerMutationCommands(root, options)
+	registerCompositionCommands(root, options)
 	registerStubCommands(root, catalog)
 	return root, options
 }
@@ -145,6 +146,16 @@ func registerMutationCommands(root *cobra.Command, options *globalOptions) {
 	root.AddCommand(newLifecycleCommands(options)...)
 }
 
+// registerCompositionCommands registers the formula, molecule, interchange, and
+// workspace-guidance surface.
+func registerCompositionCommands(root *cobra.Command, options *globalOptions) {
+	root.AddCommand(
+		newCookCmd(options), newMolCmd(options),
+		newExportCmd(options), newImportCmd(options),
+		newSetupCmd(options), newOnboardCmd(options),
+	)
+}
+
 // registerStubCommands adds every cataloged stub so a recognized bd command
 // fails with a documented diagnostic instead of an unknown-command usage error.
 // Commands with landed backends are registered by later work items; the catalog
@@ -166,6 +177,15 @@ func registerStubCommands(root *cobra.Command, catalog *bdcompat.CommandCatalog)
 func stubGroup(root *cobra.Command, groups map[string]*cobra.Command, name string) *cobra.Command {
 	if existing, ok := groups[name]; ok {
 		return existing
+	}
+	// A served group such as `mol` is already registered by the composition
+	// surface; its stub subcommands must join it rather than creating a second
+	// command with the same name.
+	for _, command := range root.Commands() {
+		if command.Name() == name {
+			groups[name] = command
+			return command
+		}
 	}
 	group := &cobra.Command{
 		Use:           name,

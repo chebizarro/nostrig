@@ -114,7 +114,7 @@ func newPrimeCmd(options *globalOptions) *cobra.Command {
 		// does not implement.
 		if noMemory {
 			return emit(cmd, options, "prime",
-				map[string]any{"guidance": primeGuidance(), "memories": []any{}},
+				map[string]any{"guidance": bdcompat.AgentGuidance(), "memories": []any{}},
 				func(w io.Writer) error { return writeGuidance(w, primeGuidance()) })
 		}
 		params, err := memoryQueryParams(options, cmd, flags, map[string]any{"budget_tokens": budget})
@@ -132,7 +132,7 @@ func newPrimeCmd(options *globalOptions) *cobra.Command {
 		if json.Unmarshal(raw, &memories) != nil {
 			memories = json.RawMessage(raw)
 		}
-		payload := map[string]any{"guidance": primeGuidance(), "memories": memories}
+		payload := map[string]any{"guidance": bdcompat.AgentGuidance(), "memories": memories}
 		return emit(cmd, options, "prime", payload, func(w io.Writer) error {
 			if err := writeGuidance(w, primeGuidance()); err != nil {
 				return err
@@ -146,19 +146,10 @@ func newPrimeCmd(options *globalOptions) *cobra.Command {
 	return cmd
 }
 
-// primeGuidance is Manifest-appropriate agent guidance. It deliberately points
-// at Manifest concepts rather than repeating Beads workflow advice that would
-// not apply here.
-func primeGuidance() []string {
-	return []string{
-		"Manifest state is signed Nostr events reconciled into a local index; there is no Dolt database.",
-		"Reads are served from the local index and are qualified by evidence; use --allow-incomplete to accept unproven output.",
-		"Mutations are signed, coordinated commands: bd claim requires online coordination and never edits local state.",
-		"Every mutation is based on the task's current revision; a competing write returns a conflict rather than being rebased.",
-		".beads/issues.jsonl is a sync-maintained compatibility projection and is never read as task authority.",
-		"Commands without a landed Manifest backend fail with exit 9 and name a native alternative.",
-	}
-}
+// primeGuidance returns the frozen agent guidance shared with setup and
+// onboard, so an agent never receives three inconsistent explanations of the
+// same system.
+func primeGuidance() []string { return bdcompat.AgentGuidance().Facts }
 
 func writeGuidance(w io.Writer, lines []string) error {
 	for _, line := range lines {

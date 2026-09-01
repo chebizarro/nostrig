@@ -51,10 +51,15 @@ func emitWarnings(stderr io.Writer, warnings []string) {
 // Cataloged stubs are deliberately exempt: a command with no landed backend
 // must fail with its documented not-implemented diagnostic regardless of where
 // it runs, and it must never read the workspace, a relay, or the index.
+//
+// Commands the catalog marks NoWorkspace are also exempt, because they either
+// create the workspace (setup), diagnose its absence (onboard), or operate on
+// purely local inputs (cook). They resolve configuration themselves on the
+// paths that genuinely need it.
 func workspaceGate(catalog *bdcompat.CommandCatalog, options *globalOptions) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, _ []string) error {
 		spec, ok := catalog.Lookup(commandPathFields(cmd)...)
-		if !ok || spec.IsStub() {
+		if !ok || spec.IsStub() || spec.NoWorkspace {
 			return nil
 		}
 		_, err := options.resolveWorkspace(cmd)

@@ -320,7 +320,10 @@ func compositionSpecs() []CommandSpec {
 			Disposition: DispositionAlias, SharedService: "formula.Cook",
 			NativeAlternative: "manifest molecule cook", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitUsage, ExitConflict},
-			Item:      ItemComposition,
+			Divergence: "Cooking a local formula needs no workspace; a published coordinate or the " +
+				"default proto store resolves one on demand.",
+			NoWorkspace: true,
+			Item:        ItemComposition,
 		},
 		{
 			Path: []string{"mol", "pour"}, Summary: "Instantiate a molecule run from a proto",
@@ -414,15 +417,20 @@ func interchangeSpecs() []CommandSpec {
 			NativeAlternative: "manifest init", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitUsage},
 			Divergence: "Never imports .beads/issues.jsonl implicitly; the projection is output, not authority.",
-			Item:       ItemComposition,
+			// setup creates the workspace, so it cannot require one first.
+			NoWorkspace: true,
+			Item:        ItemComposition,
 		},
 		{
 			Path: []string{"onboard"}, Summary: "Print Manifest agent onboarding steps",
 			Disposition: DispositionAlias, SharedService: "cliapp.Workspace.Validate",
 			NativeAlternative: "manifest workspace show", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitIncomplete},
-			Divergence: "Writes no external Beads configuration.",
-			Item:       ItemComposition,
+			ExitCodes: []int{ExitSuccess, ExitIncomplete},
+			Divergence: "Writes no external Beads configuration; an unconfigured workspace is reported " +
+				"as actionable steps rather than a hard failure.",
+			// onboard diagnoses a missing workspace, so it must run without one.
+			NoWorkspace: true,
+			Item:        ItemComposition,
 		},
 	}
 }
