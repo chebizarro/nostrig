@@ -250,6 +250,31 @@ pinned-authority requirement for grants
 `agent-fleet/claim-first` / `agent-fleet/claim-second`
 (`TestCompetingClaimsShareOneBaseRevision`).
 
+**Now proved live** (`nostrig-uh7`). Every citation above is a package test; the
+three-agent live suite configured none of what coordinated claiming requires, so
+its claim step was refused as unconfigured and no live proof existed. It now
+stands up a real coordinator over the disposable relays --- a repository owned by
+the serving identity, an owner-signed kind-30910 policy naming that identity as
+the single coordination epoch authority, and the dual-write materializer state
+grants are derived from --- and proves against it, through the handler `Serve`
+builds rather than a hand-assembled one
+(`proveCoordinatedClaim`, `test/acceptance/coordinated_claim_live_test.go`,
+`make acceptance-three-agent`):
+
+* three signed claims for one unassigned task, released together, yield exactly
+  one confirmed grant and two refusals;
+* each refusal names the winning grant, lease, worker, and expiry, so a losing
+  agent can tell a lost race from a broken coordinator;
+* an independent reader of the canonical state agrees with all three answers;
+* a later claim loses to the same durable grant;
+* `task/release` frees the task and the next claim is granted a *new* lease and
+  grant, so a lease is not permanent.
+
+Starting the service is itself part of the proof: `Serve` refuses to coordinate a
+repository whose published policy does not name it as the single epoch authority,
+so a coordinator that came up did so against real policy evidence. The run is
+repeatable and the winner varies between runs.
+
 **Deliberately updated test.** The authority-transition step of
 `TestRepositoryPolicyAuthorityTransitionsPreservePinnedHistory` previously
 asserted that after publishing a two-authority policy, *both* authorities were
@@ -386,9 +411,8 @@ bd 1.0.3 (no upstream binary is executed — see §5), and a live round trip for
 memory records, which round-trip at the package level only. Comments are now
 proved live end to end (§1.3).
 
-The one defect this report named as open against the certified behavior is now
-closed. What remains filed (§4) is a test-configuration gap, described below;
-it is not a defect of what is certified here.
+Every defect this report named as open against the certified behavior is now
+closed.
 
 `nostrig-no7` -- a verified refresh against a relay that was never reached
 reporting complete, gap-free coverage over zero events, so an outage read as
@@ -413,10 +437,14 @@ the parameter display identity is reserved from, and the live tier creates a
 task by a chosen short name, reads it back by that name, and refuses a second
 task that asks for it (`create-aliased`, `show-aliased`, `create-alias-taken`).
 
-`nostrig-uh7` (P2) is a test-configuration gap in the three-agent live
-acceptance suite, not a product defect; criterion 8 is proved by the tests cited
-in §1.8. The `bd` name itself remains subject to legal review, which is a
-release gate rather than a technical one.
+Coordinated claiming is now proved live too. `nostrig-uh7` -- the three-agent
+acceptance suite never enabling dual-write, addressing a repository coordinate
+that parses as nothing, and publishing no policy, so its claim step was refused
+as unconfigured -- is fixed: a real coordinator now arbitrates three simultaneous
+claims over the disposable relays, and exactly one is granted (§1.8).
+
+The `bd` name itself remains subject to legal review, which is a release gate
+rather than a technical one.
 
 ---
 
@@ -461,9 +489,28 @@ scenario, and the `process-stub-matrix` scenario.
 
 ## 4. Open filed gaps
 
-| Bead | Severity | Effect on parity |
-|---|---|---|
-| `nostrig-uh7` | P2 | Coordinated claim needs dual-write, a valid coordinate, and a published policy; the three-agent acceptance test configures none |
+**None against the certified behavior.** Every bead this report has named as an
+open defect of Phase 1 parity is fixed and listed below.
+
+Three representation gaps are known and named here rather than left for a reader
+to discover. None of them affects a criterion: each is a legacy field the
+compatibility path records and the frozen V3 operation vocabulary cannot yet
+express, so a service running dual-write refuses the mutation that carries one
+rather than projecting it wrongly. They were found by enabling dual-write for the
+coordinated-claim proof (§1.8) and are Phase 2 vocabulary work:
+
+* **agent sessions** — `TaskStateV3` declares an agent-session list and the V2
+  projection renders one, but no operation writes it, so no reducer can produce
+  the session a legacy dispatch records;
+* **reference-only evidence artifacts** — the `*_evidence_ids` parameters record
+  artifacts by reference, while a V3 artifact requires a URL and a SHA-256;
+* **a required, undecided quality gate** — `quality_required` on create asks for
+  a gate that is required but not yet answered, and the vocabulary has only a
+  gate *response*.
+
+The three-agent ceremony exercises all three through the compatibility path, and
+the coordinated-claim proof runs on its own dual-write coordinator, so neither
+surface is thinned to accommodate the other.
 
 `knownExitDiscrepancies` (`cmd/bd/compat_catalog_test.go`) **is now empty.**
 Every entry it held was fixed rather than tolerated. The mechanism is retained
@@ -489,6 +536,7 @@ whose scenario happened to disagree.
 | `nostrig-m3x` | A restarted coordinator resumed stored commands from the newest NIP-59 gift-wrap `created_at` it had seen, as both a relay `since` and a skip predicate. That timestamp is randomized into the past, so a command published later is routinely stamped earlier: roughly half of all pending commands were silently never processed, and each caller waited out its timeout on a command that was never run. The scan is now backed off by the randomization bound, what has been handled is decided by the journal's identity of record, and the replay retention window is held to at least the history a restart re-scans. Standing up the live proof also exposed that `bd create` can exit 5 while its catalog row admitted only success — systematically, across 22 of the 24 rows that name a service operation. | `TestRestartProcessesCommandsWrappedOutOfOrderExactlyOnce`, `TestRestartAdmitsRecoveredCommandsByIdentityNotByWrapTimestamp`, `TestCommandRetentionCoversTheGiftWrapScanWindow`, `TestEveryCoordinatedCommandListsExitTimeout`, and the `live-relay-restart` scenario |
 | `nostrig-no7` | A verified refresh against a relay that was never reached returned no error, complete coverage and zero open gaps, so a network outage silently degraded into "this repository has no tasks" instead of into a withheld read. The relay transport treated a failed connection as an empty result set, because `Pool.FetchMany` ends a subscription identically whether it received end-of-stored-events or died connecting. A query is now answered only by an explicit end-of-stored-events acknowledgement per relay; a refused connection, a CLOSED, a stream that ends early, and the fabricated EOSE go-nostr dispatches on a timer are each failures, and the indexer opens `relay_unreachable` or `subscription_lost` gaps accordingly. A reachable relay holding nothing is still complete. | `TestRefreshAgainstAnUnreachableRelayWithholdsCoverage`, `TestRefreshAgainstAReachableEmptyRelayRecordsCompleteCoverage`, `TestRefreshAgainstARelayThatDiesMidStreamWithholdsCoverage`, `TestRefreshAgainstAnUnreachableRelayStaysReportableWhenIncompleteIsAllowed` (`internal/localindex`), and `TestFetchAgainstAClosedPortIsNotAnEmptyResult`, `TestFetchAgainstAReachableEmptyRelayIsAnAnswer`, `TestFetchDoesNotAcceptAFabricatedEndOfStoredEvents` (`internal/nostr`) |
 | `nostrig-8va` | `bd create --id` was accepted and ignored. The flag rendered the requested display alias as `preferred_alias`, which the coordinator reads nowhere: `prepareHierarchyMutation` reserves display identity from `alias`, so the create succeeded, reserved nothing, and left the task addressable only by the canonical ID it had just minted. The request now carries `alias`. Two requests that could not be honoured are refused as usage errors before anything is signed -- a name outside the root display-alias grammar, and `--id` with `--parent`, since a child's identifier is derived from its parent's -- and a name another task already holds is refused by the coordinator as a conflict, which `bd create`'s row now declares. | `TestTaskCreateReservesTheRequestedDisplayAlias`, `TestTaskCreateRefusesADisplayAliasAnotherTaskHolds` (`internal/taskfabric`), `TestCreateRefusesAMalformedRequestedAlias`, `TestCreateRefusesARequestedAliasUnderAParent`, `TestARequestedDisplayAliasConflictExitsAsAConflict` (`internal/bdcompat`), the `create-with-alias`, `create-alias-malformed` and `create-alias-under-parent` corpus steps, and the live `create-aliased` / `show-aliased` / `create-alias-taken` steps |
+| `nostrig-uh7` | Coordinated claiming had no live proof. The three-agent acceptance suite never enabled dual-write, addressed `30617:nostrig-acceptance:three-agent` -- a coordinate whose owner is not a public key and so parses as nothing -- and published no repository policy, so `Serve` recorded at startup that it could not coordinate and refused every claim as unconfigured. The suite now derives its coordinate from the serving identity, publishes the owner-signed policy that names that identity as the single coordination epoch authority, and runs a second coordinator with dual-write for the claim proof: three simultaneous claims, one confirmed grant, two refusals naming it, a durable late refusal, and a release that frees the task for a new grant. Enabling dual-write also exposed that `task/create` never recorded the state and instant of a requested review, so a review-bearing create could not equal its own V3 projection; the compatibility path now writes what `task/update` already did. | `proveCoordinatedClaim` (`test/acceptance/coordinated_claim_live_test.go`, `make acceptance-three-agent`, three consecutive runs with differing winners), `liveacceptance.PublishCoordinationPolicy`, and the unchanged ceremony assertions of `TestFinalThreeAgentLiveAcceptance` |
 | `nostrig-7tm` | The omission was systematic, not specific to `claim`: all 14 mutation rows that resolve a base revision omitted `ExitIncomplete`. All now list it; `create`, `mol pour`, and `remember` resolve no base revision and correctly still do not. | `TestEveryRevisionResolvingMutationListsExitIncomplete` |
 
 ---

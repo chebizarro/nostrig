@@ -80,6 +80,17 @@ for port in 17001 17002 17003; do
 	done
 done
 
+# Authoring live goldens is the same local-only operation as compat-update:
+# a run that rewrote the expectations it verifies would certify nothing. The
+# in-test guard refuses under CI as well; this one refuses before the relays
+# are even used.
+update_flag=""
+if [ -n "${MANIFEST_COMPAT_LIVE_UPDATE:-}" ]; then
+	[ -z "${CI:-}" ] || fail "live golden refresh is local-only: CI must never rewrite the expectations it verifies"
+	update_flag="-update-live"
+	printf 'compat-live: authoring goldens from this run\n'
+fi
+
 printf 'compat-live: running the live corpus\n'
 set +e
 MANIFEST_COMPAT_BD_BINARY="$binary" \
@@ -87,7 +98,7 @@ MANIFEST_COMPAT_BD_BINARY="$binary" \
 	MANIFEST_COMPAT_LIVE_ARTIFACTS="$artifact_root" \
 	go test -mod=readonly -count=1 -tags=manifest_compat_live \
 	-timeout="$test_timeout" -run='^TestBDCompatibilityLiveCorpus$' -v \
-	./test/compat/beads 2>&1 | tee "$artifact_root/test.log"
+	./test/compat/beads ${update_flag:+$update_flag} 2>&1 | tee "$artifact_root/test.log"
 status="${PIPESTATUS[0]}"
 set -e
 

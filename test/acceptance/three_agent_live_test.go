@@ -27,7 +27,12 @@ import (
 )
 
 const (
-	acceptanceRepo    = "30617:nostrig-acceptance:three-agent"
+	// acceptanceRepoID names the repository; the coordinate itself is derived
+	// per run from the serving identity, because a repository address is
+	// `30617:<owner pubkey>:<id>` and coordination resolves policy by that
+	// owner. A fixed placeholder owner parses as nothing, so no policy could be
+	// published for it and no claim could be coordinated (nostrig-uh7).
+	acceptanceRepoID  = "three-agent"
 	acceptanceQueue   = "acceptance"
 	acceptanceProject = "nostrig-crm"
 )
@@ -179,6 +184,103 @@ func (r *acceptanceCommandRunner) run(step string, actor acceptanceActor, method
 	r.commands = append(r.commands, record)
 	r.t.Logf("%s actor=%s method=%s command=%s response=%s error_code=%d", step, actor.Name, method, command.ID.Hex(), record.responseEvent, response.ErrorCode)
 	return record
+}
+
+// acceptanceRequest is one signed command a concurrent group will publish.
+type acceptanceRequest struct {
+	step   string
+	actor  acceptanceActor
+	method string
+	params map[string]any
+}
+
+// runConcurrent signs a group of commands, subscribes for every response, and
+// then releases all of the publications at once.
+//
+// Sequencing the claims would prove only that the second caller lost to a claim
+// it could already see. Arbitration is a property of simultaneous requests, so
+// the commands are built ahead of time and the publications are released
+// together; which one the coordinator sees first is left to the network, which
+// is the point.
+//
+// Building, signing, and every assertion stay on the test goroutine: only the
+// publication itself is concurrent, because t.Fatalf from another goroutine is
+// not a failure the test framework can honour.
+func (r *acceptanceCommandRunner) runConcurrent(requests []acceptanceRequest) []acceptanceCommand {
+	r.t.Helper()
+	events := make([]*gonostr.Event, len(requests))
+	waiters := make([]*taskfabric.ContextVMResponseWaiter, len(requests))
+	for index, request := range requests {
+		command, err := manifestNostr.BuildContextVMCommand(request.method, r.serverPubkey, request.params, r.nextTime())
+		if err != nil {
+			r.t.Fatalf("%s build %s: %v", request.step, request.method, err)
+		}
+		if err := request.actor.Signer.SignEvent(context.Background(), command); err != nil {
+			r.t.Fatalf("%s sign %s: %v", request.step, request.method, err)
+		}
+		waiter, err := taskfabric.PrepareContextVMResponseWait(context.Background(), r.allRelays, command, r.serverPubkey, 60*time.Second)
+		if err != nil {
+			r.t.Fatalf("%s prepare response wait: %v", request.step, err)
+		}
+		defer waiter.Close()
+		events[index], waiters[index] = command, waiter
+	}
+
+	release := make(chan struct{})
+	publishErrors := make([]error, len(requests))
+	var publishing sync.WaitGroup
+	for index, request := range requests {
+		publishing.Add(1)
+		go func(index int, request acceptanceRequest) {
+			defer publishing.Done()
+			<-release
+			publishErrors[index] = r.publisher.Publish(
+				context.Background(), r.allRelays, request.actor.Signer, []*gonostr.Event{events[index]})
+		}(index, request)
+	}
+	close(release)
+	publishing.Wait()
+	for index, err := range publishErrors {
+		if err != nil {
+			r.t.Fatalf("%s publish %s: %v", requests[index].step, requests[index].method, err)
+		}
+	}
+
+	commands := make([]acceptanceCommand, len(requests))
+	for index, request := range requests {
+		response, err := waiters[index].Wait()
+		if err != nil {
+			r.t.Fatalf("%s wait for %s response: %v", request.step, request.method, err)
+		}
+		record := acceptanceCommand{
+			step: request.step, actor: request.actor.Name, method: request.method,
+			signer: request.actor.Signer, event: events[index], response: response,
+		}
+		if response.Event != nil {
+			record.responseEvent = response.Event.ID.Hex()
+		}
+		waitAcceptanceCommandComplete(r.t, r.journalPath, events[index].ID.Hex(), 30*time.Second)
+		commands[index] = record
+		r.commands = append(r.commands, record)
+		r.t.Logf("%s actor=%s method=%s command=%s response=%s error_code=%d", request.step, request.actor.Name,
+			request.method, events[index].ID.Hex(), record.responseEvent, response.ErrorCode)
+	}
+	return commands
+}
+
+// acceptanceConflict decodes the structured refusal a losing command carries.
+// A conflict that named no winner would leave a caller unable to tell a lost
+// race from a broken service.
+func acceptanceConflict(t *testing.T, command acceptanceCommand) taskfabric.ConflictError {
+	t.Helper()
+	if command.response == nil || command.response.ErrorCode != taskfabric.ConflictErrorCode {
+		t.Fatalf("%s was not a structured conflict: %#v", command.step, command.response)
+	}
+	var conflict taskfabric.ConflictError
+	if err := json.Unmarshal(command.response.ErrorData, &conflict); err != nil {
+		t.Fatalf("%s decode conflict data %q: %v", command.step, command.response.ErrorData, err)
+	}
+	return conflict
 }
 
 func commandResult(t *testing.T, command acceptanceCommand) map[string]any {
@@ -440,6 +542,19 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	stew := newAcceptanceActor(t, "Stew")
 	netward := newAcceptanceActor(t, "Netward")
 	gus := newAcceptanceActor(t, "Gus")
+
+	// The serving identity owns the repository it coordinates, so the coordinate
+	// is fresh for every run and the policy this run publishes is signed by the
+	// address's own owner.
+	acceptanceRepo := manifestNostr.RepoAddress(server.PubKey, acceptanceRepoID)
+
+	// Every relay must be able to answer before anything is published: policy
+	// resolution refuses to call a policy current while any configured relay
+	// query failed, so a half-ready relay set would read as "no policy".
+	for _, relay := range relays {
+		waitAcceptanceRelay(t, relay, server.Signer, 60*time.Second)
+	}
+
 	taskID := fmt.Sprintf("nostrig-crm-%d", time.Now().UnixNano())
 	attemptID := "attempt:" + taskID
 	sessionID := "session:" + taskID
@@ -526,29 +641,28 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	}, nil)
 	ackRevision := resultString(t, commandResult(t, ack), "revision")
 
-	// 3. Netward atomically claims the assigned dispatch.
-	claim := runner.run("step-3-atomic-claim", netward, "task/claim", map[string]any{
-		"task_id": taskID, "claimer": netward.PubKey, "base_event_id": ackRevision,
-		"execution_attempt_id": attemptID, "agent_session_id": sessionID, "branch": branch,
-	}, nil)
-	claimResult := commandResult(t, claim)
-	claimRevision := resultString(t, claimResult, "revision")
-	if claimResult["status"] != "in_progress" || claimResult["assignee"] != netward.PubKey {
-		t.Fatalf("unexpected winning claim: %#v", claimResult)
-	}
-
-	// 4. Gus's authorized competing attempt reaches CAS and loses.
-	competing := runner.run("step-4-competing-claim", gus, "task/claim", map[string]any{
-		"task_id": taskID, "claimer": gus.PubKey, "base_event_id": claimRevision,
-	}, nil)
-	if competing.response.ErrorCode != taskfabric.ConflictErrorCode || !strings.Contains(competing.response.Error, "already_claimed") ||
-		!strings.Contains(string(competing.response.ErrorData), netward.PubKey) {
-		t.Fatalf("competing claim was not a structured conflict: %#v", competing.response)
-	}
+	// 3 and 4. Coordinated claiming, proved on its own coordinator.
+	//
+	// A claim is only ever coordinated: the service refuses one unless it is the
+	// single coordination epoch authority of an owner-signed policy and holds
+	// the V3 materializer state grants are derived from, which is dual-write.
+	// Dual-write cannot be turned on for the ceremony service, because three of
+	// the fields this ceremony records -- agent sessions, reference-only
+	// evidence artifacts, and a required-but-undecided quality gate -- have no
+	// representation in the frozen V3 operation vocabulary, and strict shadow
+	// equivalence refuses every mutation that carries one. Those gaps are filed
+	// rather than absorbed by thinning this ceremony.
+	//
+	// So the claim runs where it can be real: a second coordinator, its own
+	// repository and published policy, serving the same three agents. What it
+	// proves is stronger than what stood here before -- a confirmed grant, an
+	// exactly-one winner among three simultaneous claimants, refusals that name
+	// the winning grant, and a release that frees the task for the next agent.
+	proveCoordinatedClaim(t, relays, stew, netward, gus)
 
 	// 5. Netward publishes progress, then blocks with evidence.
 	progress := runner.run("step-5-checkpoint", netward, "task/update", map[string]any{
-		"task_id": taskID, "base_event_id": claimRevision,
+		"task_id": taskID, "base_event_id": ackRevision,
 		"checkpoint_id": "checkpoint:progress:" + taskID, "checkpoint_status": "running",
 		"checkpoint_summary":      "Implementation checkpoint before dependency discovery",
 		"checkpoint_evidence_ids": []string{"commit:acceptance-progress"},

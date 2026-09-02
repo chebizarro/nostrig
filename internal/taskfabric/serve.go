@@ -17,6 +17,7 @@ import (
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -248,7 +249,19 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			Repository:         get("repo_addr"),
 		}
 		if strings.EqualFold(get("review_required"), "true") || len(paramList(p, "review_requirements")) > 0 {
-			issue.Review = &beadspb.Review{Required: true, Requirements: cleanStrings(paramList(p, "review_requirements"))}
+			// A requested review is "requested", and the instant it was requested
+			// is part of it. The V3 review register records both, and under
+			// dual-write the compatibility projection has to carry exactly what
+			// V3 projects: a create that recorded the requirement without the
+			// state and the instant could never equal its own projection, so
+			// every review-bearing create was refused (found by nostrig-uh7).
+			// task/update's request_validation already wrote the state; only the
+			// create had drifted.
+			issue.Review = &beadspb.Review{
+				Required: true, State: "requested",
+				Requirements: cleanStrings(paramList(p, "review_requirements")),
+			}
+			issue.ReviewedAt = timestamppb.New(now)
 		}
 		if strings.EqualFold(get("quality_required"), "true") {
 			issue.QualityGate = &beadspb.QualityGate{Required: true, State: "pending"}
@@ -446,13 +459,20 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 				})
 			}
 			if strings.EqualFold(get("request_validation"), "true") {
-				if issue.Review == nil {
-					issue.Review = &beadspb.Review{}
+				requested := &beadspb.Review{
+					Required: true, State: "requested", Reviewer: get("reviewer"),
+					Requirements: cleanStrings(paramList(p, "review_requirements")),
 				}
-				issue.Review.Required = true
-				issue.Review.State = "requested"
-				issue.Review.Reviewer = get("reviewer")
-				issue.Review.Requirements = cleanStrings(paramList(p, "review_requirements"))
+				// The V3 review register is stamped with the instant it last
+				// changed, and a request is a change. Stamping only when the
+				// review actually changes keeps that agreement in both
+				// directions: a repeated identical request compiles to no V3
+				// operation, so it must not move the compatibility timestamp
+				// either.
+				if !proto.Equal(issue.Review, requested) {
+					issue.Review = requested
+					issue.ReviewedAt = timestamppb.New(now)
+				}
 			}
 			actor, restricted := h.mutationActor(caller)
 			if err := applyExecutionUpdate(issue, p, actor, restricted, now); err != nil {

@@ -30,20 +30,22 @@
       "id": 3,
       "actor": "netward",
       "operation": "atomic_claim",
-      "expected": "claim succeeds and task becomes in_progress",
+      "expected": "exactly one of three simultaneous claims is granted, and the task becomes in_progress for that worker",
       "evidence": [
-        "winning revision",
-        "lease or claim event id"
+        "confirmed grant event id",
+        "lease id",
+        "winning revision"
       ]
     },
     {
       "id": 4,
       "actor": "gus",
       "operation": "competing_claim",
-      "expected": "competing claim is rejected with structured conflict",
+      "expected": "every losing claim is refused with a structured conflict naming the winning grant, lease, worker, and expiry",
       "evidence": [
         "conflict code",
-        "winning assignee and revision"
+        "winning grant, lease, and worker",
+        "canonical revision after the grant"
       ]
     },
     {
