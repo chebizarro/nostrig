@@ -81,8 +81,51 @@ func TestUpdateDistinguishesClearFromMistake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fields: %v", err)
 	}
-	if cleared["clear_due_at"] != true {
-		t.Errorf("an explicit empty due date must clear it, got %v", cleared)
+	clearing, present := cleared["clear_fields"].([]string)
+	if !present || len(clearing) != 1 || clearing[0] != "due_at" {
+		t.Errorf("an explicit empty due date must clear it through clear_fields, got %v", cleared)
+	}
+}
+
+// --parent has to reach the coordinator under the name it resolves a parent
+// from. `parent_id` is the projected field name and is read by no method, so a
+// request carrying it was signed, acknowledged, and dropped (nostrig-j1c).
+func TestParentReachesTheNameTheCoordinatorResolves(t *testing.T) {
+	created, err := CreateArgs{Title: "T", Parent: "task:bd-a3f8"}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	if created["parent"] != "bd-a3f8" {
+		t.Errorf("create parent = %v, want the bare identifier under \"parent\"", created)
+	}
+	if _, present := created["parent_id"]; present {
+		t.Error("create still sends parent_id, which the coordinator reads nowhere")
+	}
+	updated, err := UpdateArgs{ParentSet: true, Parent: "bd-a3f8"}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	if updated["parent"] != "bd-a3f8" {
+		t.Errorf("update parent = %v, want the identifier under \"parent\"", updated)
+	}
+	detached, err := UpdateArgs{ParentSet: true, Parent: ""}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	if value, present := detached["parent"]; !present || value != "" {
+		t.Errorf("an explicit empty parent must detach the task, got %v", detached)
+	}
+}
+
+// bd update --type and --acceptance are ordinary field edits, and task/update
+// now reads both; before nostrig-j1c only task/create did.
+func TestUpdateSendsClassificationAndAcceptanceCriteria(t *testing.T) {
+	fields, err := UpdateArgs{IssueType: "bug", AcceptanceSet: true, Acceptance: "criteria"}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	if fields["issue_type"] != "bug" || fields["acceptance_criteria"] != "criteria" {
+		t.Errorf("update fields = %v", fields)
 	}
 }
 

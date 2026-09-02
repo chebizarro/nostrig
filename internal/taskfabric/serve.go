@@ -424,6 +424,17 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			if _, ok := p["priority"]; ok {
 				issue.Priority = updatePriority
 			}
+			// task/create has always accepted both of these, and the compiler
+			// already diffs both into V3 field operations; only the update path
+			// never read them, so bd update --type and --acceptance were signed
+			// and dropped (nostrig-j1c). An explicitly empty value clears the
+			// field, exactly as it does for description and notes.
+			if _, ok := p["issue_type"]; ok {
+				issue.IssueType = get("issue_type")
+			}
+			if _, ok := p["acceptance_criteria"]; ok {
+				issue.AcceptanceCriteria = get("acceptance_criteria")
+			}
 			applyHierarchyResult(issue, hierarchyResult, parentSpecified || epicSpecified)
 			if _, ok := p["set_labels"]; ok {
 				issue.Labels = cleanStrings(paramList(p, "set_labels"))

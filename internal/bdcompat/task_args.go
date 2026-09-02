@@ -73,7 +73,11 @@ func (a CreateArgs) Fields() (map[string]any, error) {
 		fields["assignee"] = assignee
 	}
 	if parent := strings.TrimSpace(a.Parent); parent != "" {
-		fields["parent_id"] = strings.TrimPrefix(parent, "task:")
+		// `parent` is the name the coordinator resolves a parent identifier
+		// from. `parent_id` is the name the projected record uses, and no method
+		// reads it as an input: a --parent sent under it was accepted, signed,
+		// and dropped, leaving the task a root (nostrig-j1c).
+		fields["parent"] = strings.TrimPrefix(parent, "task:")
 	}
 	if labels := cleanList(a.Labels); len(labels) > 0 {
 		fields["labels"] = labels
@@ -288,7 +292,10 @@ func (a UpdateArgs) Fields() (map[string]any, error) {
 		fields["assignee"] = strings.TrimSpace(a.Assignee)
 	}
 	if a.ParentSet {
-		fields["parent_id"] = strings.TrimPrefix(strings.TrimSpace(a.Parent), "task:")
+		// The same name the create surface sends, for the same reason: an
+		// empty value is a deliberate detach, which the coordinator represents
+		// as clearing the parent scalar rather than as an absent parameter.
+		fields["parent"] = strings.TrimPrefix(strings.TrimSpace(a.Parent), "task:")
 	}
 	if labels := cleanList(a.AddLabels); len(labels) > 0 {
 		fields["add_labels"] = labels
@@ -298,7 +305,11 @@ func (a UpdateArgs) Fields() (map[string]any, error) {
 	}
 	if a.DueSet {
 		if due := strings.TrimSpace(a.Due); due == "" {
-			fields["clear_due_at"] = true
+			// clear_fields is the one mechanism task/update clears a rich scalar
+			// through, and it is held to the same allowed surface as a set.
+			// `clear_due_at` was read by nothing, so an explicit empty --due
+			// published a mutation that changed nothing (nostrig-j1c).
+			fields["clear_fields"] = []string{"due_at"}
 		} else {
 			seconds, err := parseRFC3339Seconds("--due", due)
 			if err != nil {

@@ -192,11 +192,21 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters: ParameterExpectations{
 			Required: []string{"task_id", "base_event_id"},
-			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "epic", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields"},
+			// parent, issue_type and acceptance_criteria are declared because the
+			// handler reads them: an undeclared parameter is exactly how a flag
+			// comes to be signed and silently dropped (nostrig-8va, nostrig-j1c).
+			// `parent` is the hierarchy input; the projected `parent_id` is not an
+			// input name and is deliberately absent.
+			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "parent", "epic", "issue_type", "acceptance_criteria", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields"},
 		},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
 		FieldAuthorization: []FieldAuthorization{
-			{Role: RoleWorker, RequireAssignee: true, DeniedFields: []string{"assignee", "priority", "title", "epic", "feature_id", "nip34_event_id", "nip34_kind", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields", "status:closed"}},
+			// A worker may report on the work it holds, never redefine it: the
+			// three fields joined here place the task in the hierarchy, classify
+			// it, and state what closing it has to satisfy. `parent` is denied
+			// alongside its deprecated `epic` spelling, so the new name cannot
+			// become a way around the old denial.
+			{Role: RoleWorker, RequireAssignee: true, DeniedFields: []string{"assignee", "priority", "title", "parent", "epic", "issue_type", "acceptance_criteria", "feature_id", "nip34_event_id", "nip34_kind", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields", "status:closed"}},
 			{Role: RoleDispatcher, AllowedFields: []string{"task_id", "repo_addr", "priority"}},
 		},
 	},
@@ -513,6 +523,15 @@ var queueRoutingParameters = map[string]struct{}{
 // — status, assignee, checkpoint, execution, review, and every unknown key — is
 // refused fail-closed, because those fields either encode an authority decision
 // or have no reviewed offline semantics yet.
+//
+// `parent` is deliberately outside it: a parent change is decided by a
+// coordinator preflight against one active generation — the cycle, depth, and
+// epic rules — so an offline client holding one would be holding a placement no
+// authority has agreed to. `issue_type` is outside it for the same reason at
+// one remove: it is what makes a task eligible to be a parent.
+// `acceptance_criteria` stays outside it as the fail-closed default this list
+// is built on: it is admitted when its offline semantics are reviewed, not
+// because it happens to be a string.
 var queueableTaskUpdateFields = map[string]struct{}{
 	"title": {}, "description": {}, "priority": {}, "epic": {}, "notes": {},
 	"set_labels": {}, "add_labels": {}, "remove_labels": {},

@@ -90,6 +90,35 @@ Native `manifest` keeps its own separate exit table, unchanged.
   for a specific short identifier and got a different one would go looking for
   the wrong task.
 
+## Flags reach the coordinator under the names it reads
+
+A flag is either honoured or refused. It is never accepted, signed, published,
+acknowledged as a success, and then dropped because it travelled under a
+parameter name no method reads — which is indistinguishable, from the caller's
+side, from a flag that worked.
+
+The rule is asserted, not merely stated: **every parameter the bd surface can
+emit is declared by the descriptor of the method it is addressed to**
+(`TestEveryParameterTheBDSurfaceEmitsIsDeclaredByItsMethod` over the rendered
+maximal flag set, and `TestEveryGoldenRequestParameterIsDeclaredByItsMethod`
+over the signed requests the corpus goldens capture). Where a handler reads a
+parameter its descriptor omitted, the descriptor is corrected — never the
+reader.
+
+| bd flag | Parameter | Note |
+|---|---|---|
+| `create --parent`, `update --parent` | `parent` | The identifier the coordinator resolves a parent from; `parent_id` is a projected field, not an input. An empty `update --parent` detaches the task. |
+| `update --type` | `issue_type` | An ordinary field edit, read by `task/update` as well as `task/create`. |
+| `update --acceptance` | `acceptance_criteria` | The same. An explicitly empty value clears it. |
+| `update --due ''` | `clear_fields: ["due_at"]` | `clear_fields` is the one mechanism `task/update` clears a rich scalar through. |
+| `supersede --with` | `replacement_task_id`, `replacement_base_event_id` | The superseding task is resolved to a revision, so the link is revision-bound at both ends. |
+
+A parent change is a coordinated decision, not a field write: it is validated
+against one active generation for cycles, depth, and the rule that a parent is
+an epic, and it is refused rather than recorded when any of them fails. For the
+same reason `parent` and `issue_type` are not offline-queueable — an offline
+client would be holding a placement no authority has agreed to.
+
 ## Status and priority
 
 | Beads status | Manifest source |

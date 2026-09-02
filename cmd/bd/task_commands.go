@@ -282,15 +282,22 @@ func newSupersedeCmd(options *globalOptions) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		var replacement cliapp.ResolvedTaskIdentifier
+		// The superseding task is resolved to a revision, not merely to an
+		// identity: task/supersede links two tasks and checks both against the
+		// revisions the caller believed it was linking, which is the
+		// revision-bound link the contract promises. Sending only the
+		// replacement's ID under `superseded_by` -- a name the method reads
+		// nowhere -- left the coordinator with neither half of the link
+		// (nostrig-j1c).
+		var replacement cliapp.ResolvedRevision
 		resolved := cliapp.ResolvedIndexedRead{
 			RepositoryAddr: config.RepositoryAddr, IndexPath: config.IndexPath,
 			Relays: config.Relays, Timeout: options.timeout,
 		}
 		if err := options.runtime().WithIndexedStore(cmd.Context(), resolved,
 			func(ctx context.Context, store indexstore.Store) error {
-				replacement, err = options.runtime().ResolveTaskIdentifier(ctx, store,
-					cliapp.ResolveTaskIdentifierRequest{Repository: config.RepositoryAddr, Identifier: with})
+				replacement, err = options.runtime().ResolveRevision(ctx, store,
+					cliapp.ResolveRevisionRequest{Repository: config.RepositoryAddr, Identifier: with})
 				return err
 			}); err != nil {
 			return bdcompat.WithCommand("supersede", err)
@@ -299,7 +306,10 @@ func newSupersedeCmd(options *globalOptions) *cobra.Command {
 			params, err := cliapp.TaskParams(cliapp.TaskMutationRequest{
 				TaskID:      mutation.revision.Identifier.Key.TaskID,
 				BaseEventID: mutation.revision.BaseEventID,
-				Fields:      map[string]any{"superseded_by": replacement.Key.TaskID},
+				Fields: map[string]any{
+					"replacement_task_id":       replacement.Identifier.Key.TaskID,
+					"replacement_base_event_id": replacement.BaseEventID,
+				},
 			})
 			return cliapp.OpTaskSupersede, params, err
 		})

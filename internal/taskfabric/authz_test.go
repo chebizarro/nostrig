@@ -53,6 +53,11 @@ func TestAuthorizationMatrix(t *testing.T) {
 		{"worker assigned update", RoleWorker, "task/update", map[string]any{"task_id": "task-1", "status": "blocked"}, authzTestIssue("task-1", repo, caller), true, ""},
 		{"worker other task", RoleWorker, "task/update", map[string]any{"task_id": "task-1", "status": "blocked"}, authzTestIssue("task-1", repo, other), false, "worker_not_assignee"},
 		{"worker cannot reprioritize", RoleWorker, "task/update", map[string]any{"task_id": "task-1", "priority": "P0"}, authzTestIssue("task-1", repo, caller), false, "field_denied"},
+		// A worker reports on the work it holds; it does not place it in the
+		// hierarchy, reclassify it, or restate what closing it must satisfy.
+		{"worker cannot reparent", RoleWorker, "task/update", map[string]any{"task_id": "task-1", "parent": "task-epic"}, authzTestIssue("task-1", repo, caller), false, "field_denied"},
+		{"worker cannot reclassify", RoleWorker, "task/update", map[string]any{"task_id": "task-1", "issue_type": "epic"}, authzTestIssue("task-1", repo, caller), false, "field_denied"},
+		{"worker cannot restate acceptance", RoleWorker, "task/update", map[string]any{"task_id": "task-1", "acceptance_criteria": "anything"}, authzTestIssue("task-1", repo, caller), false, "field_denied"},
 		{"reviewer quality read", RoleReviewer, "task/quality-status", map[string]any{"repo_addr": repo, "task_id": "task-1"}, authzTestIssue("task-1", repo, ""), true, ""},
 		{"read only queue", RoleReadOnly, "queue/list", map[string]any{"repo_addr": repo, "queue": "backlog"}, nil, true, ""},
 		{"read only create denied", RoleReadOnly, "task/create", map[string]any{"repo_addr": repo, "task_id": "new", "title": "new"}, nil, false, "method_denied"},

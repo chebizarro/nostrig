@@ -288,6 +288,98 @@
       ]
     },
     {
+      "id": "update-parent",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "update",
+        "task-gamma",
+        "--parent",
+        "bd-a3f8"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/update-parent.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "update",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "update-classification",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "update",
+        "task-gamma",
+        "--type",
+        "bug",
+        "--acceptance",
+        "The corpus proves the flag reaches the coordinator"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/update-classification.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "update",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "update-clear-due",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "update",
+        "task-gamma",
+        "--due",
+        ""
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/update-clear-due.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "update",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
       "id": "claim",
       "argv": [
         "--json",
