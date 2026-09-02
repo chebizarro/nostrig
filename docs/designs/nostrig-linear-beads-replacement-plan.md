@@ -180,7 +180,7 @@ Needs:
 Default deployment:
 
 ```text
-web/PWA/CLI → API/indexer cluster → relay quorum
+web/PWA → relays directly (Nostr-first; no API dependency) · CLI/integrations → API/indexer cluster → relay quorum
      ↕ IndexedDB      ↘ notification/integration workers
      ↘ NIP-46 or delegated device key
 ```
@@ -676,6 +676,8 @@ The idempotency key is based on recipient, source event, rule revision, and chan
 
 ## 11. API and integration layer
 
+> **Nostr-first directive (operator, 2026-09-02):** this API layer serves THIRD-PARTY INTEGRATIONS ONLY. The web client (§12) is a first-class Nostr peer and must never depend on it — every capability the web app needs must be expressible in signed Nostr events, not API endpoints.
+
 ### GraphQL and subscriptions
 
 Add `internal/api/graphql` and `cmd/manifest-api`.
@@ -723,12 +725,14 @@ Each adapter declares field authority and echo-suppression policy. Reuse the exi
 
 ### Web client
 
+> **Nostr-first directive (operator, 2026-09-02):** the web app interacts ONLY via Nostr events and must function entirely without the backend/CLI/API: direct relay reads with client-side materialization (WASM build of the Go materializer, or a TS fold certified byte-equivalent against the golden vectors), mutations as caller-signed NIP-59-wrapped ContextVM commands published to relays, NIP-07/NIP-46 signing. The indexer/API mode below is struck for the web client; it remains available to integration tooling.
+
 Create a TypeScript PWA under `web/` with:
 
 - IndexedDB event and materialized-state cache.
 - Web Worker materializer or shared WASM-compatible validation core.
 - Inbox, task detail, list, board, timeline, cycle, roadmap, triage, search, settings, and conflict views.
-- Direct-relay mode and indexer/API mode.
+- Direct-relay mode ONLY (per the Nostr-first directive; indexer/API mode removed from the web client's scope).
 - NIP-46 login plus delegated device keys.
 - Offline read support and offline-safe operation drafting.
 
