@@ -73,6 +73,28 @@ const (
 	ReasonSubscriptionLost        ReasonCode = "subscription_lost"
 	ReasonSubscriptionOverflow    ReasonCode = "subscription_overflow"
 	ReasonFilterChanged           ReasonCode = "filter_changed"
+
+	// Team-policy reason codes. Each one distinguishes "the evidence does not
+	// support this" from "the evidence says no", so no caller can read an
+	// incomplete projection as either a denial or an allow.
+	ReasonMissingGrantParent      ReasonCode = "missing_grant_parent"
+	ReasonTeamHierarchyCycle      ReasonCode = "team_hierarchy_cycle"
+	ReasonTeamHierarchyDepth      ReasonCode = "team_hierarchy_depth"
+	ReasonTeamHierarchyUnresolved ReasonCode = "team_hierarchy_unresolved"
+	ReasonDelegationCycle         ReasonCode = "delegation_cycle"
+	ReasonDelegationDepth         ReasonCode = "delegation_depth"
+	ReasonScopeEscalation         ReasonCode = "scope_escalation"
+	ReasonGrantExpired            ReasonCode = "grant_expired"
+	ReasonGrantRevoked            ReasonCode = "grant_revoked"
+	ReasonGrantAbsent             ReasonCode = "grant_absent"
+	ReasonEpochFork               ReasonCode = "epoch_fork"
+	ReasonRotationRequired        ReasonCode = "rotation_required"
+	ReasonRecipientDigestMismatch ReasonCode = "recipient_digest_mismatch"
+	ReasonIncompleteTeamEvidence  ReasonCode = "incomplete_team_evidence"
+	ReasonTeamPolicyAbsent        ReasonCode = "team_policy_absent"
+	ReasonClockSkew               ReasonCode = "clock_skew"
+	ReasonSnapshotDisagreement    ReasonCode = "snapshot_disagreement"
+	ReasonPrivateDeliveryOnly     ReasonCode = "private_delivery_only"
 )
 
 // RawEncoding states exactly what byte representation Raw contains.
@@ -140,22 +162,28 @@ const (
 
 // ValidEventRecord is a globally deduplicated, signature- and structure-valid event.
 type ValidEventRecord struct {
-	EventID           string                   `json:"event_id"`
-	Kind              int                      `json:"kind"`
-	PubKey            string                   `json:"pubkey"`
-	CreatedAt         int64                    `json:"created_at"`
-	Repository        string                   `json:"repository"`
-	TaskID            string                   `json:"task_id,omitempty"`
-	MemoryID          string                   `json:"memory_id,omitempty"`
-	EntityType        protocol.EntityType      `json:"entity_type,omitempty"`
-	OperationDomain   protocol.OperationDomain `json:"operation_domain,omitempty"`
-	OperationSelector protocol.OperationName   `json:"operation_selector,omitempty"`
-	Import            *protocol.ImportMetadata `json:"import,omitempty"`
-	Raw               []byte                   `json:"raw"`
-	RawDigest         string                   `json:"raw_digest"`
-	Encoding          RawEncoding              `json:"encoding"`
-	InputSequence     uint64                   `json:"input_sequence"`
-	FirstSeenAt       time.Time                `json:"first_seen_at"`
+	EventID    string `json:"event_id"`
+	Kind       int    `json:"kind"`
+	PubKey     string `json:"pubkey"`
+	CreatedAt  int64  `json:"created_at"`
+	Repository string `json:"repository"`
+	TaskID     string `json:"task_id,omitempty"`
+	MemoryID   string `json:"memory_id,omitempty"`
+	// Logical team-policy coordinates extracted at verification time so replay
+	// and projection can select one team's security DAG without re-decoding
+	// every event in a repository.
+	OrganizationCoordinate string                   `json:"organization_coordinate,omitempty"`
+	TeamCoordinate         string                   `json:"team_coordinate,omitempty"`
+	GrantPrincipal         string                   `json:"grant_principal,omitempty"`
+	EntityType             protocol.EntityType      `json:"entity_type,omitempty"`
+	OperationDomain        protocol.OperationDomain `json:"operation_domain,omitempty"`
+	OperationSelector      protocol.OperationName   `json:"operation_selector,omitempty"`
+	Import                 *protocol.ImportMetadata `json:"import,omitempty"`
+	Raw                    []byte                   `json:"raw"`
+	RawDigest              string                   `json:"raw_digest"`
+	Encoding               RawEncoding              `json:"encoding"`
+	InputSequence          uint64                   `json:"input_sequence"`
+	FirstSeenAt            time.Time                `json:"first_seen_at"`
 }
 
 // ImportContributionRecord is an immutable secondary index entry derived only
@@ -253,6 +281,7 @@ type DispositionRecord struct {
 	EventID      string           `json:"event_id"`
 	Task         TaskKey          `json:"task"`
 	Memory       MemoryKey        `json:"memory"`
+	Team         string           `json:"team,omitempty"`
 	Disposition  EventDisposition `json:"disposition"`
 	Reason       ReasonCode       `json:"reason,omitempty"`
 	AppliedAt    time.Time        `json:"applied_at"`
@@ -328,14 +357,18 @@ type TaskRecord struct {
 // RepositoryProjectionSnapshot is a deterministic repository-wide view of one
 // projection generation. Both slices are caller-owned and sorted canonically.
 type RepositoryProjectionSnapshot struct {
-	Repository   string              `json:"repository"`
-	GenerationID string              `json:"generation_id"`
-	Tasks        []TaskRecord        `json:"tasks"`
-	Memories     []MemoryRecord      `json:"memories"`
-	Formulas     []FormulaRecord     `json:"formulas"`
-	MoleculeRuns []MoleculeRunRecord `json:"molecule_runs"`
-	GateStates   []GateStateRecord   `json:"gate_states"`
-	Dependencies []DependencyRecord  `json:"dependencies"`
+	Repository    string               `json:"repository"`
+	GenerationID  string               `json:"generation_id"`
+	Tasks         []TaskRecord         `json:"tasks"`
+	Memories      []MemoryRecord       `json:"memories"`
+	Formulas      []FormulaRecord      `json:"formulas"`
+	MoleculeRuns  []MoleculeRunRecord  `json:"molecule_runs"`
+	GateStates    []GateStateRecord    `json:"gate_states"`
+	Dependencies  []DependencyRecord   `json:"dependencies"`
+	Organizations []OrganizationRecord `json:"organizations"`
+	Teams         []TeamRecord         `json:"teams"`
+	RoleGrants    []RoleGrantRecord    `json:"role_grants"`
+	TeamSecurity  []TeamSecurityRecord `json:"team_security"`
 }
 
 // CheckpointCandidate preserves every authorized, structurally valid checkpoint.
@@ -421,11 +454,13 @@ type ReplayInput struct {
 
 // ReplayQuery describes a store ordering request, never causal semantics.
 type ReplayQuery struct {
-	Repository           string     `json:"repository"`
-	Task                 *TaskKey   `json:"task,omitempty"`
-	Memory               *MemoryKey `json:"memory,omitempty"`
-	AfterInputSequence   uint64     `json:"after_input_sequence,omitempty"`
-	ThroughInputSequence uint64     `json:"through_input_sequence,omitempty"`
+	Repository             string     `json:"repository"`
+	Task                   *TaskKey   `json:"task,omitempty"`
+	Memory                 *MemoryKey `json:"memory,omitempty"`
+	TeamCoordinate         string     `json:"team_coordinate,omitempty"`
+	OrganizationCoordinate string     `json:"organization_coordinate,omitempty"`
+	AfterInputSequence     uint64     `json:"after_input_sequence,omitempty"`
+	ThroughInputSequence   uint64     `json:"through_input_sequence,omitempty"`
 }
 
 // CanonicalJSON returns deterministic JSON with recursively sorted object keys.

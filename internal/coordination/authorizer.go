@@ -79,7 +79,8 @@ func (a *PolicyAuthorizer) decideCheckpointResult(ctx context.Context, event ind
 // IndexerAuthorizer adapts the minimal policy decisions to the frozen indexer
 // evidence seam without changing policy semantics.
 type IndexerAuthorizer struct {
-	policy *PolicyAuthorizer
+	policy     *PolicyAuthorizer
+	delegation DelegationResolver
 }
 
 func NewIndexerAuthorizer(resolver RepositoryPolicyResolver) *IndexerAuthorizer {

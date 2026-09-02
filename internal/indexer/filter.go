@@ -77,8 +77,31 @@ func OperationFilters(repository string, bounds QueryBounds) (FilterSet, error) 
 		operationFilter(repository, protocol.DomainComment, []protocol.OperationName{protocol.OpCommentAppend}, bounds),
 		operationFilter(repository, protocol.DomainGate, []protocol.OperationName{protocol.OpGateRespond}, bounds),
 		operationFilter(repository, protocol.DomainMemory, []protocol.OperationName{protocol.OpMemoryAppend}, bounds),
+		operationFilter(repository, protocol.DomainSecurity, securityOperations(), bounds),
 	}
 	return NewFilterSet(indexstore.RelayStreamOperations, filters)
+}
+
+// securityOperations is the publishable security vocabulary. Key distribution
+// is excluded on purpose: it exists only inside NIP-59 delivery, so asking a
+// relay for it would only ever surface a contract violation.
+func securityOperations() []protocol.OperationName {
+	all := protocol.DomainOperations(protocol.DomainSecurity)
+	selectors := make([]protocol.OperationName, 0, len(all))
+	for _, name := range all {
+		if name == protocol.OpSecurityKeyDistribute {
+			continue
+		}
+		selectors = append(selectors, name)
+	}
+	return selectors
+}
+
+// TeamPolicyEntityFilters is the exact organization, team, and grant entity query.
+func TeamPolicyEntityFilters(repository string, bounds QueryBounds) (FilterSet, error) {
+	return CollaborationEntityFilters(repository, []protocol.EntityType{
+		protocol.EntityOrganization, protocol.EntityTeam, protocol.EntityRoleGrantSnapshot,
+	}, bounds)
 }
 
 // CollaborationEntityFilters builds an exact kind-30910 query for a closed

@@ -20,8 +20,8 @@ func TestOperationFiltersExactProtocolProfile(t *testing.T) {
 	if set.Stream != indexstore.RelayStreamOperations || set.Digest == "" {
 		t.Fatalf("unexpected filter identity: %#v", set)
 	}
-	if len(set.Filters) != 4 {
-		t.Fatalf("got %d domain filters, want 4", len(set.Filters))
+	if len(set.Filters) != 5 {
+		t.Fatalf("got %d domain filters, want 5", len(set.Filters))
 	}
 
 	var selectors []string
@@ -42,13 +42,14 @@ func TestOperationFiltersExactProtocolProfile(t *testing.T) {
 		seenTopics[filter.Tags[protocol.TagTopic][0]] = true
 		selectors = append(selectors, filter.Tags[protocol.TagOp]...)
 	}
-	for _, topic := range []string{protocol.DomainTask.Topic(), protocol.DomainComment.Topic(), protocol.DomainGate.Topic(), protocol.DomainMemory.Topic()} {
+	for _, topic := range []string{protocol.DomainTask.Topic(), protocol.DomainComment.Topic(), protocol.DomainGate.Topic(), protocol.DomainMemory.Topic(), protocol.DomainSecurity.Topic()} {
 		if !seenTopics[topic] {
 			t.Errorf("missing topic %q", topic)
 		}
 	}
 	sort.Strings(selectors)
 	wantSelectors := append(MaterializedOperationSelectors(), protocol.OpMemoryAppend)
+	wantSelectors = append(wantSelectors, securityOperations()...)
 	sort.Slice(wantSelectors, func(i, j int) bool { return wantSelectors[i] < wantSelectors[j] })
 	want := make([]string, len(wantSelectors))
 	for i := range wantSelectors {

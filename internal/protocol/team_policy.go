@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -326,6 +327,79 @@ func TeamKeyRecipientDigest(epoch uint64, recipients []string) string {
 		h.Write([]byte{'\n'})
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// GrantScopeDigest is the deterministic commitment to one grant's effective
+// capability surface. It is the identity a projection compares and a delegation
+// hop narrows; it contains no key material.
+func GrantScopeDigest(roles []GrantRole, repositoryScopes, projectScopes, methodScopes []string, workerIdentity, reviewerIdentity string) string {
+	h := sha256.New()
+	writeDigestSection(h, "roles", grantRoleStrings(roles))
+	writeDigestSection(h, "repository_scopes", repositoryScopes)
+	writeDigestSection(h, "project_scopes", projectScopes)
+	writeDigestSection(h, "method_scopes", methodScopes)
+	writeDigestSection(h, "worker_identity", []string{workerIdentity})
+	writeDigestSection(h, "reviewer_identity", []string{reviewerIdentity})
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// GrantOperationFrontierDigest is the commitment to a team's security-DAG
+// frontier. It uses the same shape as the task frontier digest so one reader
+// can verify either without a second convention.
+func GrantOperationFrontierDigest(frontier []string) string {
+	sorted := append([]string(nil), frontier...)
+	sort.Strings(sorted)
+	return FrontierDigest(sorted)
+}
+
+// TeamKeyDelivery names one recipient and the inner key-distribution event
+// prepared for them. It never carries key bytes.
+type TeamKeyDelivery struct {
+	Recipient    string `json:"recipient"`
+	InnerEventID string `json:"inner_event_id"`
+}
+
+// TeamKeyDistributionCommitment is the deterministic commitment over a rotation
+// and its sorted (recipient, inner event) deliveries. It lets a reader prove
+// every authorized recipient was addressed without learning any key.
+func TeamKeyDistributionCommitment(rotationEventID string, deliveries []TeamKeyDelivery) string {
+	sorted := append([]TeamKeyDelivery(nil), deliveries...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].Recipient != sorted[j].Recipient {
+			return sorted[i].Recipient < sorted[j].Recipient
+		}
+		return sorted[i].InnerEventID < sorted[j].InnerEventID
+	})
+	h := sha256.New()
+	h.Write([]byte(strings.ToLower(rotationEventID)))
+	h.Write([]byte{'\n'})
+	for _, delivery := range sorted {
+		h.Write([]byte(strings.ToLower(delivery.Recipient)))
+		h.Write([]byte{'\t'})
+		h.Write([]byte(strings.ToLower(delivery.InnerEventID)))
+		h.Write([]byte{'\n'})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func writeDigestSection(h io.Writer, name string, values []string) {
+	fmt.Fprintf(h, "%s\n", name)
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		h.Write([]byte(value))
+		h.Write([]byte{'\n'})
+	}
+	h.Write([]byte{'\x00'})
+}
+
+func grantRoleStrings(roles []GrantRole) []string {
+	out := make([]string, len(roles))
+	for index, role := range roles {
+		out[index] = string(role)
+	}
+	return out
 }
 
 // ParseOrganizationCoordinate decomposes a kind-30910 organization coordinate

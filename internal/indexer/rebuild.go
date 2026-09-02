@@ -336,7 +336,187 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 			return err
 		}
 	}
-	return i.rebuildFormulaMoleculeGateProjections(ctx, generation, corpus.inputs)
+	if err := i.rebuildFormulaMoleculeGateProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	return i.rebuildTeamPolicyProjections(ctx, generation, corpus.inputs)
+}
+
+// rebuildTeamPolicyProjections reconstructs organization, team, grant, and
+// security state for a staging generation from the same retained inputs live
+// ingestion used, so a rebuild is a re-derivation rather than a copy.
+func (i *Indexer) rebuildTeamPolicyProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	organizations := map[indexstore.OrganizationKey]indexstore.OrganizationRecord{}
+	teams := map[indexstore.TeamKey]indexstore.TeamRecord{}
+	securityByTeam := map[string][]indexstore.ReplayInput{}
+	snapshotAttestations := map[indexstore.RoleGrantKey]protocol.RoleGrantSnapshotV1{}
+	snapshotEvents := map[indexstore.RoleGrantKey]string{}
+	var repository string
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		repository = input.Event.Repository
+		var event gonostr.Event
+		if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+			return fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+		}
+		decoded, err := protocol.DecodeEvent(&event)
+		if err != nil {
+			return fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+		}
+		evidence := evidenceCoordinate(input.Authorization)
+		switch body := decoded.(type) {
+		case *protocol.CollaborationEntity:
+			switch body.Type {
+			case protocol.EntityOrganization, protocol.EntityTeam:
+				payload, err := protocol.DecodeOrganizationTeam(*body)
+				if err != nil {
+					return err
+				}
+				coordinate, err := protocol.EntityCoordinate(body.Type, input.Event.PubKey, body.Scope, body.ID)
+				if err != nil {
+					return err
+				}
+				if body.Type == protocol.EntityOrganization {
+					key := indexstore.OrganizationKey{Repository: payload.AuthorityRepository, Coordinate: coordinate}
+					candidate, err := indexstore.CanonicalOrganizationRecord(indexstore.OrganizationRecord{
+						Key: key, ProjectionGeneration: generation, Organization: payload, EventID: input.Event.EventID,
+						Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+						AuthorizationEvidenceCoordinate: evidence, Completeness: indexstore.CompletenessComplete,
+					})
+					if err != nil {
+						return err
+					}
+					current, ok := organizations[key]
+					if !ok || replaceableEntityWins(current.CreatedAt, current.EventID, candidate.CreatedAt, candidate.EventID) {
+						organizations[key] = candidate
+					}
+					continue
+				}
+				key := indexstore.TeamKey{Repository: payload.AuthorityRepository, Coordinate: coordinate}
+				candidate, err := indexstore.CanonicalTeamRecord(indexstore.TeamRecord{
+					Key: key, ProjectionGeneration: generation, Team: payload, HierarchyDepth: 1, EventID: input.Event.EventID,
+					Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+					AuthorizationEvidenceCoordinate: evidence, Completeness: indexstore.CompletenessPendingParents,
+					Reason: indexstore.ReasonTeamHierarchyUnresolved,
+				})
+				if err != nil {
+					return err
+				}
+				current, ok := teams[key]
+				if !ok || replaceableEntityWins(current.CreatedAt, current.EventID, candidate.CreatedAt, candidate.EventID) {
+					teams[key] = candidate
+				}
+			case protocol.EntityRoleGrantSnapshot:
+				payload, err := protocol.DecodeRoleGrantSnapshot(*body)
+				if err != nil {
+					return err
+				}
+				anchor, err := protocol.TeamAnchorRepository(payload.Team)
+				if err != nil {
+					return err
+				}
+				key := indexstore.RoleGrantKey{Repository: anchor, Team: payload.Team, Principal: payload.Principal}
+				snapshotAttestations[key] = payload
+				snapshotEvents[key] = input.Event.EventID
+			}
+		case *protocol.Operation:
+			if body.Domain != protocol.DomainSecurity {
+				continue
+			}
+			payload, err := protocol.DecodeSecurityOperation(*body, input.Event.CreatedAt)
+			if err != nil {
+				return err
+			}
+			team := payload.TeamCoordinate()
+			securityByTeam[team] = append(securityByTeam[team], input)
+		}
+	}
+	if repository == "" {
+		return nil
+	}
+	err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		for _, key := range sortedOrganizationKeys(organizations) {
+			if _, err := tx.ReplaceOrganizationProjection(ctx, organizations[key], 0); err != nil {
+				return err
+			}
+		}
+		for _, key := range sortedTeamKeys(teams) {
+			if _, err := tx.ReplaceTeamProjection(ctx, teams[key], 0); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, team := range sortedTeamCoordinates(securityByTeam) {
+		projection, err := foldSecurityInputs(team, securityByTeam[team], nil)
+		if err != nil {
+			return err
+		}
+		anchor, err := protocol.TeamAnchorRepository(team)
+		if err != nil {
+			return err
+		}
+		security, grants := teamPolicyRecords(anchor, generation, team, projection)
+		err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, grant := range grants {
+				if attestation, ok := snapshotAttestations[grant.Key]; ok && teamPolicySnapshotAgrees(grant, attestation) {
+					grant.SnapshotEventID = snapshotEvents[grant.Key]
+					canonical, err := indexstore.CanonicalRoleGrantRecord(grant)
+					if err != nil {
+						return err
+					}
+					grant = canonical
+				}
+				if _, err := tx.ReplaceRoleGrantProjection(ctx, grant, 0); err != nil {
+					return err
+				}
+			}
+			_, err := tx.ReplaceTeamSecurityProjection(ctx, security, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return i.refreshTeamHierarchy(ctx, repository, generation)
+}
+
+func teamPolicySnapshotAgrees(record indexstore.RoleGrantRecord, payload protocol.RoleGrantSnapshotV1) bool {
+	return record.GrantID == payload.GrantID && record.State == payload.State &&
+		record.ScopeDigest == protocol.GrantScopeDigest(payload.Roles, payload.RepositoryScopes, payload.ProjectScopes, payload.MethodScopes, payload.WorkerIdentity, payload.ReviewerIdentity) &&
+		protocol.GrantOperationFrontierDigest(record.SecurityFrontier) == protocol.GrantOperationFrontierDigest(payload.GrantOperationFrontier)
+}
+
+func sortedOrganizationKeys(values map[indexstore.OrganizationKey]indexstore.OrganizationRecord) []indexstore.OrganizationKey {
+	keys := make([]indexstore.OrganizationKey, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i].Coordinate < keys[j].Coordinate })
+	return keys
+}
+
+func sortedTeamKeys(values map[indexstore.TeamKey]indexstore.TeamRecord) []indexstore.TeamKey {
+	keys := make([]indexstore.TeamKey, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i].Coordinate < keys[j].Coordinate })
+	return keys
+}
+
+func sortedTeamCoordinates(values map[string][]indexstore.ReplayInput) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func (i *Indexer) rebuildFormulaMoleculeGateProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {

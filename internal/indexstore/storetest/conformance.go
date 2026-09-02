@@ -23,6 +23,7 @@ func Run(t *testing.T, factory Factory) {
 	t.Helper()
 	runMemoryContract(t, factory)
 	runFormulaMoleculeGateContract(t, factory)
+	runTeamPolicyContract(t, factory)
 	runQueryContract(t, factory)
 	runHygieneContract(t, factory)
 	runImportContributionContract(t, factory)

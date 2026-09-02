@@ -234,7 +234,21 @@ A delegated device key always requires `expires_at` strictly after its issuing e
 
 `security/key-rotate` is public metadata: it commits to a strictly incrementing epoch, a rotation reason (`membership-change`, `delegated-key-change`, `manual-recovery`), a `recipient_count`, and a `recipient_digest`. The digest is SHA-256 over the decimal epoch and each sorted lowercase recipient key, every component followed by one LF byte. The membership list itself is never published. Concurrent same-parent rotations are a deterministic unresolved fork rather than an authorization input; a later coordination-authority event resolves it by naming every fork head as a parent.
 
-`security/key-distribute` exists only as an inner rumor inside NIP-59 gift wrap; publishing one directly is a contract violation. Its `key_ciphertext` MUST be a NIP-44 version-2 payload encrypted to the named recipient, so no epoch key ever appears in plaintext in an event body, journal, outbox record, index, audit trail, log, or fixture. `not_after` bounds replay to at most 24 hours after the issuing instant.
+`security/key-distribute` exists only as an inner rumor inside NIP-59 gift wrap; publishing one directly is a contract violation. Its `key_ciphertext` MUST be a NIP-44 version-2 payload encrypted to the named recipient, so no epoch key ever appears in plaintext in an event body, journal, outbox record, index, audit trail, log, or fixture. `not_after` bounds replay to at most 24 hours after the issuing instant. A consumer that observes a published key distribution MUST refuse it; it never becomes projected state.
+
+### 4.6 Security reduction and convergence
+
+A team's security operations form an append-only DAG that every consumer reduces the same way. The reduction repeatedly applies the ready operation with the smallest `(created_at, event_id)` whose causal parents are all already applied, so any permutation of the same input set yields byte-identical state.
+
+- An operation whose parent has not been observed stays **pending** and changes nothing. Missing evidence is never folded around.
+- A grant's identity is its own event ID. Issuing a new grant for a principal **supersedes** that principal's previous grant, so a principal holds at most one live grant per team and a projection keyed by principal is unambiguous.
+- Revoking a grant is terminal for that grant ID and cascades to every grant delegated from it: capability cannot outlive the grant it was derived from.
+- A delegation hop must narrow. A committed grant's roles and repository, project, method, worker, and reviewer scopes must be a subset of its delegate proposal's, which must be a subset of its parent's, and it may not outlive its parent.
+- A delegate proposal is authorized only when signed by the parent principal or by a delegated device key that grant still certifies at the proposal's instant.
+
+The **recipient set** for an epoch is derived, not declared: every active unexpired principal of the team plus each of their still-certified device keys, sorted and deduplicated. A `security/key-rotate` is applied only when its `recipient_digest` and `recipient_count` equal what the reduced grant state produces at that point in the DAG; a rotation committing to any other set is refused rather than applied. When the derived recipient set has changed since the current epoch was committed, a private team's authorization state is **unsettled**: consumers report it unresolved until a rotation commits the new set.
+
+**Delivery deduplication.** A recipient identifies a delivery by `(rotation_event_id, recipient)`. A second envelope for the same pair is a duplicate and yields no second key, so retries and relay duplication cannot be mistaken for a new distribution. A delivery whose `not_after` has passed is refused even by its rightful recipient. Whether a recipient actually received its envelope is reported separately from authorization completeness: a dropped distribution grants nothing and exposes nothing.
 
 ## 5. Collaboration entities: kind 30910
 
@@ -424,6 +438,8 @@ Kind-30617 repository advertisements MAY add task protocol version, active polic
 ## 11. Security considerations
 
 Sharing a kind does not confer authority. Consumers MUST verify signatures, resolve the referenced policy revision, validate authorization chains, and enforce protected-operation requirements. Security grant and revocation operations require signer-chain validation. Security-sensitive timestamps require configurable skew limits, bounded above by 300 seconds. Encrypted team content and private notifications use existing Nostr encryption and NIP-59 mechanisms; ephemeral presence should disclose no more than necessary.
+
+A consumer distinguishes three outcomes and never conflates them. **Denied** means complete evidence supports no capability: no signed team policy exists for the repository, the signer holds no grant, the chain is revoked or expired, or the request is outside the effective scope. **Unresolved** means the evidence is not complete enough to decide: a causal parent, a parent grant, a team entity, or an organization is unobserved; a team's projection is incomplete; the key epoch is forked; or a private team is awaiting the rotation that commits a membership change. **Allowed** requires every layer to allow. An unresolved result is retryable and must never be reported as a denial, and a denial must never be reported as unresolved.
 
 Structural validation of the security domain proves shape only. It deliberately does not prove that the signer is the repository owner or the coordination epoch authority, that a delegation chain resolves, that a grant is unexpired or unrevoked, that a frontier is current, or that an epoch fork is resolved. Those are stateful authorization decisions taken after signature verification; missing parents, unresolved policy, incomplete projections, ambiguous hierarchy, and unresolved rotation forks fail closed as unresolved rather than as allow.
 

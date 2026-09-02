@@ -26,6 +26,7 @@ type Indexer struct {
 	formulas   sync.Map // map[indexstore.FormulaKey]*formulaOwner
 	molecules  sync.Map // map[indexstore.MoleculeRunKey]*moleculeOwner
 	gates      sync.Map // map[indexstore.GateKey]*gateOwner
+	teamPolicy sync.Map // map[string]*teamPolicyOwner, keyed by repository+coordinate
 	repos      sync.Map // map[string]*sync.RWMutex
 }
 
@@ -34,6 +35,11 @@ type memoryOwner struct{ mu sync.Mutex }
 type formulaOwner struct{ mu sync.Mutex }
 type moleculeOwner struct{ mu sync.Mutex }
 type gateOwner struct{ mu sync.Mutex }
+
+// teamPolicyOwner serializes one logical organization, team, or team security
+// DAG. The repository gate remains the outer boundary, so a generation cannot
+// activate while one team is mid-fold.
+type teamPolicyOwner struct{ mu sync.Mutex }
 
 // New constructs an indexer. A nil authorizer is permitted but always resolves
 // fail-closed to retryable quarantine. Relay methods require a non-nil source.
@@ -97,6 +103,86 @@ func (i *Indexer) moleculeOwner(key indexstore.MoleculeRunKey) *moleculeOwner {
 func (i *Indexer) gateOwner(key indexstore.GateKey) *gateOwner {
 	value, _ := i.gates.LoadOrStore(key, &gateOwner{})
 	return value.(*gateOwner)
+}
+
+func (i *Indexer) teamPolicyOwner(repository, coordinate string) *teamPolicyOwner {
+	value, _ := i.teamPolicy.LoadOrStore(repository+"\x00"+coordinate, &teamPolicyOwner{})
+	return value.(*teamPolicyOwner)
+}
+
+// Organization reads one organization projection from the active generation.
+func (i *Indexer) Organization(ctx context.Context, key indexstore.OrganizationKey) (indexstore.OrganizationRecord, bool, error) {
+	var record indexstore.OrganizationRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Organization(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// Team reads one team projection from the active generation.
+func (i *Indexer) Team(ctx context.Context, key indexstore.TeamKey) (indexstore.TeamRecord, bool, error) {
+	var record indexstore.TeamRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Team(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// RoleGrant reads one reduced grant from the active generation.
+func (i *Indexer) RoleGrant(ctx context.Context, key indexstore.RoleGrantKey) (indexstore.RoleGrantRecord, bool, error) {
+	var record indexstore.RoleGrantRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.RoleGrant(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// TeamSecurity reads one team's reduced security state from the active generation.
+func (i *Indexer) TeamSecurity(ctx context.Context, key indexstore.TeamSecurityKey) (indexstore.TeamSecurityRecord, bool, error) {
+	var record indexstore.TeamSecurityRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.TeamSecurity(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// TeamPolicyEvidence reads every team-policy projection for a repository from
+// one transaction snapshot of the active generation.
+func (i *Indexer) TeamPolicyEvidence(ctx context.Context, repository string, query indexstore.PermissionEvidenceQuery) (indexstore.TeamPolicySnapshot, error) {
+	var snapshot indexstore.TeamPolicySnapshot
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, repository)
+		if e != nil || !ok {
+			return e
+		}
+		snapshot, e = tx.TeamPolicySnapshot(ctx, repository, generation, query)
+		return e
+	})
+	return snapshot, err
 }
 
 func (i *Indexer) repositoryGate(repository string) *sync.RWMutex {

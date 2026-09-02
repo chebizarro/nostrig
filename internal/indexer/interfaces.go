@@ -51,6 +51,27 @@ type CollaborationEntityAuthorizer interface {
 	DecideMoleculeRun(context.Context, AuthorizedEvent, protocol.MoleculeRunV1) (AuthorizationResult, error)
 }
 
+// OrganizationTeamAuthorizer is the fail-closed extension for owner-signed
+// organization and team entities. It is a separate optional interface so every
+// landed Authorizer implementation keeps compiling and keeps failing closed.
+type OrganizationTeamAuthorizer interface {
+	DecideOrganization(context.Context, AuthorizedEvent, protocol.OrganizationTeamV1) (AuthorizationResult, error)
+	DecideTeam(context.Context, AuthorizedEvent, protocol.OrganizationTeamV1) (AuthorizationResult, error)
+}
+
+// RoleGrantAuthorizer is the fail-closed extension for coordination-authority
+// signed grant snapshots.
+type RoleGrantAuthorizer interface {
+	DecideRoleGrant(context.Context, AuthorizedEvent, protocol.RoleGrantSnapshotV1) (AuthorizationResult, error)
+}
+
+// SecurityOperationAuthorizer is the fail-closed extension for typed security
+// operations. The payload is closed, so an implementation cannot be handed an
+// operation it has no rule for.
+type SecurityOperationAuthorizer interface {
+	DecideSecurityOperation(context.Context, AuthorizedEvent, protocol.Operation, protocol.SecurityOperationPayload) (AuthorizationResult, error)
+}
+
 // FailClosedAuthorization converts missing, erroneous, or inconsistent policy
 // results to retryable unresolved decisions. It never manufactures an allow.
 func FailClosedAuthorization(result AuthorizationResult, resolverErr error) AuthorizationResult {

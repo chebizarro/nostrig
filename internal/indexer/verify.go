@@ -54,6 +54,7 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	}
 
 	var repository, taskID, memoryID string
+	var organizationCoordinate, teamCoordinate, grantPrincipal string
 	var domain protocol.OperationDomain
 	var selector protocol.OperationName
 	var importMetadata *protocol.ImportMetadata
@@ -64,6 +65,16 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		if body.Import != nil {
 			copy := *body.Import
 			importMetadata = &copy
+		}
+		if body.Domain == protocol.DomainSecurity {
+			payload, payloadErr := protocol.DecodeSecurityOperation(*body, int64(source.Event.CreatedAt))
+			if payloadErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			teamCoordinate = payload.TeamCoordinate()
+			if organization, _, coordErr := protocol.ParseTeamCoordinate(teamCoordinate); coordErr == nil {
+				organizationCoordinate = organization
+			}
 		}
 		if body.Domain == protocol.DomainMemory && body.Op == protocol.OpMemoryAppend {
 			payload, _, payloadErr := protocol.CanonicalMemoryAppendPayload(body, source.Event.PubKey.Hex())
@@ -96,6 +107,34 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = run.Repository
+		case protocol.EntityOrganization, protocol.EntityTeam:
+			payload, decodeErr := protocol.DecodeOrganizationTeam(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = payload.AuthorityRepository
+			coordinate, coordErr := protocol.EntityCoordinate(body.Type, source.Event.PubKey.Hex(), body.Scope, body.ID)
+			if coordErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonCoordinateMismatch)
+			}
+			if body.Type == protocol.EntityOrganization {
+				organizationCoordinate = coordinate
+			} else {
+				organizationCoordinate, teamCoordinate = payload.Organization, coordinate
+			}
+		case protocol.EntityRoleGrantSnapshot:
+			payload, decodeErr := protocol.DecodeRoleGrantSnapshot(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			anchor, anchorErr := protocol.TeamAnchorRepository(payload.Team)
+			if anchorErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonCoordinateMismatch)
+			}
+			repository, teamCoordinate, grantPrincipal = anchor, payload.Team, payload.Principal
+			if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
+				organizationCoordinate = organization
+			}
 		default:
 			repository = body.Scope
 		}
@@ -105,7 +144,9 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	record := indexstore.ValidEventRecord{
 		EventID: source.Event.ID.Hex(), Kind: int(source.Event.Kind), PubKey: source.Event.PubKey.Hex(),
 		CreatedAt: int64(source.Event.CreatedAt), Repository: repository, TaskID: taskID,
-		MemoryID: memoryID, EntityType: entityType, OperationDomain: domain, OperationSelector: selector, Import: importMetadata,
+		MemoryID: memoryID, OrganizationCoordinate: organizationCoordinate, TeamCoordinate: teamCoordinate,
+		GrantPrincipal: grantPrincipal,
+		EntityType:     entityType, OperationDomain: domain, OperationSelector: selector, Import: importMetadata,
 		Raw: append([]byte(nil), raw...), RawDigest: digest,
 		Encoding: encoding, InputSequence: i.nextInputSequence(), FirstSeenAt: receivedAt(source),
 	}
@@ -145,6 +186,12 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityMoleculeRun:
 			run, _ := protocol.DecodeMoleculeRun(*body)
 			return i.processMoleculeRun(ctx, source, record, run, 1)
+		case protocol.EntityOrganization, protocol.EntityTeam:
+			payload, _ := protocol.DecodeOrganizationTeam(*body)
+			return i.processOrganizationTeam(ctx, source, record, *body, payload, 1)
+		case protocol.EntityRoleGrantSnapshot:
+			payload, _ := protocol.DecodeRoleGrantSnapshot(*body)
+			return i.processRoleGrantSnapshot(ctx, source, record, payload, 1)
 		default:
 			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
 		}

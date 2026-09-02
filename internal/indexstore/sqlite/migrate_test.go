@@ -15,7 +15,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
-func TestFreshMigrationToVersionNine(t *testing.T) {
+func TestFreshMigrationToVersionTen(t *testing.T) {
 	store, err := Open(context.Background(), t.TempDir()+"/index.db", Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -25,12 +25,12 @@ func TestFreshMigrationToVersionNine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
-		t.Fatalf("schema version = %d, want 9", version)
+	if version != 10 {
+		t.Fatalf("schema version = %d, want 10", version)
 	}
 }
 
-func TestMigrationVersionOneToNine(t *testing.T) {
+func TestMigrationVersionOneToTen(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -52,7 +52,7 @@ func TestMigrationVersionOneToNine(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if version, err := store.SchemaVersion(ctx); err != nil || version != 9 {
+	if version, err := store.SchemaVersion(ctx); err != nil || version != 10 {
 		t.Fatalf("upgraded schema: version=%d err=%v", version, err)
 	}
 }

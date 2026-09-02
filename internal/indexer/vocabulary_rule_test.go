@@ -47,3 +47,56 @@ func TestMaterializedSelectorsCoverTheTaskVocabulary(t *testing.T) {
 		}
 	}
 }
+
+// Every publishable security-domain operation the protocol defines must be one
+// this indexer asks relays for.
+//
+// A security operation missing from the query is one no reader ever sees: the
+// coordination authority signs it, the relay stores it, and every grant
+// projection is built as though the revocation or rotation never happened.
+// Key distribution is the one deliberate exclusion — it exists only inside
+// NIP-59 delivery, so querying for it could only ever surface a violation.
+func TestEverySecurityOperationIsFetchedByTheIndexer(t *testing.T) {
+	selected := make(map[protocol.OperationName]bool)
+	for _, name := range securityOperations() {
+		if domain, ok := name.Domain(); !ok || domain != protocol.DomainSecurity {
+			t.Errorf("selector %q is not a security-domain operation", name)
+		}
+		if selected[name] {
+			t.Errorf("selector %q is listed twice", name)
+		}
+		selected[name] = true
+	}
+	if selected[protocol.OpSecurityKeyDistribute] {
+		t.Error("security/key-distribute must never be requested from a relay")
+	}
+	for _, name := range protocol.DomainOperations(protocol.DomainSecurity) {
+		if name == protocol.OpSecurityKeyDistribute {
+			continue
+		}
+		if !selected[name] {
+			t.Errorf("security operation %q is never fetched, so nothing a relay holds of it is ever read", name)
+		}
+	}
+}
+
+// The team-policy entity query must cover every entity type the team-policy
+// projection consumes, for the same reason.
+func TestTeamPolicyEntityFiltersCoverEveryProjectedEntity(t *testing.T) {
+	set, err := TeamPolicyEntityFilters(testRepository, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Filters) != 1 {
+		t.Fatalf("got %d filters, want 1", len(set.Filters))
+	}
+	topics := map[string]bool{}
+	for _, topic := range set.Filters[0].Tags[protocol.TagTopic] {
+		topics[topic] = true
+	}
+	for _, entity := range []protocol.EntityType{protocol.EntityOrganization, protocol.EntityTeam, protocol.EntityRoleGrantSnapshot} {
+		if !topics[entity.Topic()] {
+			t.Errorf("team policy query omits %q", entity.Topic())
+		}
+	}
+}

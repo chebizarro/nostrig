@@ -56,6 +56,42 @@ func (i *Indexer) decideMoleculeRun(ctx context.Context, event AuthorizedEvent, 
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideOrganization(ctx context.Context, event AuthorizedEvent, payload protocol.OrganizationTeamV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(OrganizationTeamAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("organization authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideOrganization(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideTeam(ctx context.Context, event AuthorizedEvent, payload protocol.OrganizationTeamV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(OrganizationTeamAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("team authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideTeam(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideRoleGrant(ctx context.Context, event AuthorizedEvent, payload protocol.RoleGrantSnapshotV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(RoleGrantAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("role grant authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideRoleGrant(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideSecurityOperation(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.SecurityOperationPayload) AuthorizationResult {
+	authorizer, ok := i.authorizer.(SecurityOperationAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("security authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideSecurityOperation(ctx, event, operation, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideCheckpoint(ctx context.Context, event AuthorizedEvent, checkpoint protocol.TaskCheckpointV3) AuthorizationResult {
 	if i.authorizer == nil {
 		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("authorization resolver is unavailable"))
@@ -214,6 +250,18 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored molecule run %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processMoleculeRun(ctx, source, record, run, attempt)
+		case protocol.EntityOrganization, protocol.EntityTeam:
+			payload, err := protocol.DecodeOrganizationTeam(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored %s %s: %v", indexstore.ErrIntegrityViolation, body.Type, eventID, err)
+			}
+			return i.processOrganizationTeam(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityRoleGrantSnapshot:
+			payload, err := protocol.DecodeRoleGrantSnapshot(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored role grant snapshot %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processRoleGrantSnapshot(ctx, source, record, payload, attempt)
 		}
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)

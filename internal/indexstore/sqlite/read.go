@@ -212,6 +212,7 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	result := indexstore.RepositoryProjectionSnapshot{
 		Repository: repository, GenerationID: generationID,
 		Tasks: []indexstore.TaskRecord{}, Memories: []indexstore.MemoryRecord{}, Formulas: []indexstore.FormulaRecord{}, MoleculeRuns: []indexstore.MoleculeRunRecord{}, GateStates: []indexstore.GateStateRecord{}, Dependencies: []indexstore.DependencyRecord{},
+		Organizations: []indexstore.OrganizationRecord{}, Teams: []indexstore.TeamRecord{}, RoleGrants: []indexstore.RoleGrantRecord{}, TeamSecurity: []indexstore.TeamSecurityRecord{},
 	}
 	rows, err := r.q.QueryContext(ctx, `SELECT task_id, record_json FROM task_projections
 		WHERE repository=? AND generation_id=? ORDER BY task_id`, repository, generationID)
@@ -389,6 +390,17 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	if err := rows.Close(); err != nil {
 		return indexstore.RepositoryProjectionSnapshot{}, err
 	}
+	// Team-policy projections join the repository snapshot so a rebuild
+	// comparison cannot declare two generations equivalent while their
+	// organization, team, grant, or security state differs.
+	teamPolicy, err := r.TeamPolicySnapshot(ctx, repository, generationID, indexstore.PermissionEvidenceQuery{})
+	if err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	result.Organizations = teamPolicy.Organizations
+	result.Teams = teamPolicy.Teams
+	result.RoleGrants = teamPolicy.RoleGrants
+	result.TeamSecurity = teamPolicy.TeamSecurity
 	return result, nil
 }
 
@@ -410,6 +422,14 @@ func (r *readTx) ListReplayInputs(ctx context.Context, query indexstore.ReplayQu
 	if query.Memory != nil {
 		statement += ` AND v.memory_id=?`
 		args = append(args, query.Memory.MemoryID)
+	}
+	if query.TeamCoordinate != "" {
+		statement += ` AND v.team_coordinate=?`
+		args = append(args, query.TeamCoordinate)
+	}
+	if query.OrganizationCoordinate != "" {
+		statement += ` AND v.organization_coordinate=?`
+		args = append(args, query.OrganizationCoordinate)
 	}
 	if query.AfterInputSequence != 0 {
 		statement += ` AND v.input_sequence>?`

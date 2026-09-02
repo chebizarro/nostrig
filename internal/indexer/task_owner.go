@@ -31,6 +31,13 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 		}
 		return i.processGateResponse(ctx, source, record, operation, response, attempt)
 	}
+	if operation.Domain == protocol.DomainSecurity {
+		payload, err := protocol.DecodeSecurityOperation(operation, record.CreatedAt)
+		if err != nil {
+			return IngestResult{}, err
+		}
+		return i.processSecurityOperation(ctx, source, record, operation, payload, attempt)
+	}
 	decision := i.decideOperation(ctx, authorizationEvent(record, source), operation)
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, record, decision, attempt, false)

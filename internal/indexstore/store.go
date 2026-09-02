@@ -28,6 +28,16 @@ type ReadTx interface {
 	MoleculeRun(context.Context, MoleculeRunKey, string) (MoleculeRunRecord, bool, error)
 	ListMoleculeRuns(context.Context, string, MoleculeRunQuery) (MoleculeRunPage, error)
 	GateState(context.Context, GateKey, string) (GateStateRecord, bool, error)
+	Organization(context.Context, OrganizationKey, string) (OrganizationRecord, bool, error)
+	ListOrganizations(context.Context, string, OrganizationQuery) ([]OrganizationRecord, error)
+	Team(context.Context, TeamKey, string) (TeamRecord, bool, error)
+	ListTeams(context.Context, string, TeamQuery) ([]TeamRecord, error)
+	RoleGrant(context.Context, RoleGrantKey, string) (RoleGrantRecord, bool, error)
+	ListRoleGrants(context.Context, string, RoleGrantQuery) ([]RoleGrantRecord, error)
+	TeamSecurity(context.Context, TeamSecurityKey, string) (TeamSecurityRecord, bool, error)
+	// TeamPolicySnapshot returns every team-policy projection an authorization
+	// decision may consult, from one transaction snapshot.
+	TeamPolicySnapshot(context.Context, string, string, PermissionEvidenceQuery) (TeamPolicySnapshot, error)
 	ListExpiredWisps(context.Context, string, string, time.Time) ([]MoleculeRunRecord, error)
 	ListImportContributions(context.Context, string, ImportContributionQuery) (ImportContributionPage, error)
 	ListComments(context.Context, TaskKey, string, CommentQuery) ([]CommentProjection, error)
@@ -74,6 +84,10 @@ type WriteTx interface {
 	ReplaceFormulaProjection(context.Context, FormulaRecord, uint64) (uint64, error)
 	ReplaceMoleculeRunProjection(context.Context, MoleculeRunRecord, uint64) (uint64, error)
 	ReplaceGateStateProjection(context.Context, GateStateRecord, uint64) (uint64, error)
+	ReplaceOrganizationProjection(context.Context, OrganizationRecord, uint64) (uint64, error)
+	ReplaceTeamProjection(context.Context, TeamRecord, uint64) (uint64, error)
+	ReplaceRoleGrantProjection(context.Context, RoleGrantRecord, uint64) (uint64, error)
+	ReplaceTeamSecurityProjection(context.Context, TeamSecurityRecord, uint64) (uint64, error)
 	// ReserveDisplayAlias atomically serializes root collisions and sibling
 	// ordinals outside disposable projection generations.
 	ReserveDisplayAlias(context.Context, DisplayAliasRequest) (DisplayAliasReservation, error)

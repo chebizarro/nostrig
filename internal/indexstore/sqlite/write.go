@@ -66,10 +66,13 @@ func (w *writeTx) PutValidEvent(ctx context.Context, record indexstore.ValidEven
 	}
 	result, err := w.q.ExecContext(ctx, `INSERT OR IGNORE INTO valid_events(
 		event_id, kind, pubkey, created_at, repository, task_id, memory_id, entity_type, operation_selector,
+		organization_coordinate, team_coordinate, grant_principal,
 		raw, raw_digest, encoding, input_sequence, first_seen_ns, record_json
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.EventID, record.Kind, record.PubKey, record.CreatedAt, record.Repository,
-		record.TaskID, record.MemoryID, record.EntityType, record.OperationSelector, record.Raw, record.RawDigest, record.Encoding,
+		record.TaskID, record.MemoryID, record.EntityType, record.OperationSelector,
+		record.OrganizationCoordinate, record.TeamCoordinate, record.GrantPrincipal,
+		record.Raw, record.RawDigest, record.Encoding,
 		record.InputSequence, record.FirstSeenAt.UnixNano(), body)
 	if err != nil {
 		return false, mapSQLError(err)
@@ -564,7 +567,14 @@ func (w *writeTx) ResetGeneration(ctx context.Context, repository, generationID 
 			return err
 		}
 	}
-	for _, table := range []string{"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections", "formula_projections", "molecule_run_projections", "gate_state_projections"} {
+	// Every generation-scoped projection table must appear here. A table left
+	// out would survive a reset and let a rebuilt generation inherit rows it
+	// never re-derived.
+	for _, table := range []string{
+		"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections",
+		"formula_projections", "molecule_run_projections", "gate_state_projections",
+		"organization_projections", "team_projections", "role_grant_projections", "team_security_projections",
+	} {
 		column := "generation_id"
 		if table == "rebuild_runs" {
 			column = "staging_generation"
