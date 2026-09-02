@@ -610,6 +610,96 @@
       ]
     },
     {
+      "id": "undefer-started",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "undefer",
+        "bd-a3f8",
+        "--status",
+        "in-progress"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/undefer-started.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "undefer",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "undefer-terminal-destination",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "undefer",
+        "bd-a3f8",
+        "--status",
+        "closed"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/solo-lifecycle/undefer-terminal-destination.stderr"
+      },
+      "coverage": [
+        {
+          "command": "undefer",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "update-clear-design",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "update",
+        "task-gamma",
+        "--design",
+        ""
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/update-clear-design.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "update",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
       "id": "supersede",
       "argv": [
         "--json",

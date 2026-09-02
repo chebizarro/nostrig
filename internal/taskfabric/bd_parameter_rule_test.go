@@ -39,10 +39,7 @@ type bdEmission struct {
 // declaration is the check. Where a handler genuinely reads a parameter the
 // descriptor omitted, the fix is to declare it -- never to delete the reader.
 //
-// The converse rule -- that every declared *required* parameter is emitted --
-// is deliberately not asserted here, because it does not hold today: `bd
-// undefer` sends no `status`, which task/undefer requires. That is a separate
-// defect of a different class and is not silently folded into this one.
+// The converse rule is asserted immediately below, over the same table.
 func TestEveryParameterTheBDSurfaceEmitsIsDeclaredByItsMethod(t *testing.T) {
 	descriptors := make(map[string]taskfabric.MethodDescriptor)
 	for _, descriptor := range taskfabric.MethodDescriptors() {
@@ -66,6 +63,45 @@ func TestEveryParameterTheBDSurfaceEmitsIsDeclaredByItsMethod(t *testing.T) {
 		for _, name := range sortedKeys(emission.params) {
 			if _, ok := declared[name]; !ok {
 				t.Errorf("%s emits %q, which %s does not declare: the coordinator reads it nowhere, so the flag that produced it is accepted and dropped",
+					emission.command, name, method)
+			}
+		}
+	}
+}
+
+// The converse: every parameter a method requires must be emitted by the bd
+// surface that addresses it.
+//
+// The two directions fail in opposite ways and both fail silently from the
+// caller's side. A parameter that is emitted but not declared is dropped; a
+// parameter that is required but not emitted is a request the coordinator
+// refuses for a reason the caller has no flag to fix. `bd create` sent neither
+// `repo_addr` nor `task_id` and every create was refused (nostrig-br5); `bd
+// undefer` sent no `status` and every undeferral was refused (nostrig-cbm).
+// Both were invisible to a corpus whose mutation steps are dry runs, because a
+// dry run builds the request and never has it authorized.
+//
+// Neither direction sees a parameter sent under the right name in the wrong
+// shape, because a descriptor states names and not value types: `bd defer` sent
+// Unix seconds where `defer_until` is an RFC3339 string, and was refused just as
+// silently (nostrig-cbm). That third form is caught by executing the mutations
+// against the coordinator instead of rendering them -- see
+// TestUndeferIsAcceptedWithTheDestinationBDSends and
+// TestDueDateIsAcceptedInTheFormBDSends.
+func TestEveryParameterAMethodRequiresIsEmittedByItsBDSurface(t *testing.T) {
+	descriptors := make(map[string]taskfabric.MethodDescriptor)
+	for _, descriptor := range taskfabric.MethodDescriptors() {
+		descriptors[descriptor.Name] = descriptor
+	}
+	for _, emission := range bdTaskEmissions(t) {
+		method, ok := taskfabric.MethodNameForCLIOperation(emission.operation)
+		if !ok {
+			t.Errorf("%s: operation %q is not registered", emission.command, emission.operation)
+			continue
+		}
+		for _, name := range descriptors[method].Parameters.Required {
+			if _, present := emission.params[name]; !present {
+				t.Errorf("%s emits no %q, which %s requires: the coordinator refuses the request, and no flag the caller has can supply it",
 					emission.command, name, method)
 			}
 		}
@@ -160,7 +196,8 @@ func bdTaskEmissions(t *testing.T) []bdEmission {
 		Notes: "notes", NotesSet: true,
 	}
 	clearingUpdate := bdcompat.UpdateArgs{
-		DueSet: true, Due: "", AssigneeSet: true, Assignee: "", ParentSet: true, Parent: "",
+		DueSet: true, Due: "", DesignSet: true, Design: "",
+		AssigneeSet: true, Assignee: "", ParentSet: true, Parent: "",
 	}
 
 	edge, err := cliapp.NormalizeEdge(cliapp.EdgeSpec{Target: "task-2", Type: "blocks"})
@@ -196,6 +233,14 @@ func bdTaskEmissions(t *testing.T) []bdEmission {
 	if err != nil {
 		t.Fatalf("bd defer fields: %v", err)
 	}
+	undeferFields, err := bdcompat.LifecycleArgs{}.UndeferFields()
+	if err != nil {
+		t.Fatalf("bd undefer fields: %v", err)
+	}
+	undeferToStarted, err := bdcompat.LifecycleArgs{Status: "in_progress"}.UndeferFields()
+	if err != nil {
+		t.Fatalf("bd undefer --status fields: %v", err)
+	}
 	purgeFields, err := bdcompat.LifecycleArgs{Reason: "reason"}.PurgeFields()
 	if err != nil {
 		t.Fatalf("bd purge fields: %v", err)
@@ -211,7 +256,8 @@ func bdTaskEmissions(t *testing.T) []bdEmission {
 		{command: "bd claim", operation: cliapp.OpTaskClaim, params: taskFields("bd claim", nil, nil)},
 		lifecycle("bd close", cliapp.OpTaskClose, bdcompat.LifecycleArgs{Reason: "reason"}.CloseFields()),
 		lifecycle("bd defer", cliapp.OpTaskDefer, deferFields),
-		lifecycle("bd undefer", cliapp.OpTaskUndefer, nil),
+		lifecycle("bd undefer", cliapp.OpTaskUndefer, undeferFields),
+		lifecycle("bd undefer --status", cliapp.OpTaskUndefer, undeferToStarted),
 		lifecycle("bd reopen", cliapp.OpTaskReopen, nil),
 		lifecycle("bd delete", cliapp.OpTaskDelete, nil),
 		lifecycle("bd restore", cliapp.OpTaskRestore, nil),

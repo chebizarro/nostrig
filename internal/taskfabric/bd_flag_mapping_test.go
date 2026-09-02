@@ -257,6 +257,121 @@ func TestTaskUpdateUnderDualWriteCarriesClassificationAcceptanceAndParent(t *tes
 	}
 }
 
+// An undeferral is only real if the coordinator accepts it, and the corpus
+// mutation steps are dry runs: they build the request and never have it
+// authorized, which is why bd sent no destination status for as long as it did
+// (nostrig-cbm). This defers and then undefers a task for real, through the
+// handler, the V3 materializer's lifecycle rules, and strict shadow
+// equivalence, with exactly the parameters bd emits.
+//
+// `status: "open"` is bd's default destination and the RFC3339 `defer_until`
+// is what bd renders; both are asserted against the renderer by
+// TestUndeferNamesADestinationStatus and TestDeferRequiresRFC3339
+// (`internal/bdcompat`), which this package cannot import because the
+// compatibility shell is built on top of it.
+func TestUndeferIsAcceptedWithTheDestinationBDSends(t *testing.T) {
+	fixture := newDualWriteCreateFixture(t)
+	created := fixture.prepareCreate(t, map[string]any{
+		"repo_addr": fixture.repository, "task_id": "task-1", "title": "created",
+	})
+	fixture.commit(t, created)
+
+	fixture.now = fixture.now.Add(1500 * time.Millisecond)
+	deferred := fixture.prepare(t, "task/defer", map[string]any{
+		"repo_addr": fixture.repository, "task_id": "task-1",
+		"base_event_id": created.Bundle.CompatibilityEvent.ID.Hex(),
+		// The RFC3339 string bd renders, not the Unix seconds it used to send:
+		// the coordinator's date parameters are strings and it converts them.
+		"defer_until": fixture.now.Add(time.Hour).UTC().Format(time.RFC3339),
+	})
+	if deferred.Bundle.ResultIssue.Status != beadspb.Status_STATUS_DEFERRED {
+		t.Fatalf("defer did not project a deferred task: %#v", deferred.Bundle.ResultIssue)
+	}
+	fixture.commit(t, deferred)
+
+	fixture.now = fixture.now.Add(1500 * time.Millisecond)
+	undeferred := fixture.prepare(t, "task/undefer", map[string]any{
+		"repo_addr": fixture.repository, "task_id": "task-1",
+		"base_event_id": deferred.Bundle.CompatibilityEvent.ID.Hex(),
+		"status":        "open",
+	})
+	if undeferred.Bundle.ResultIssue.Status != beadspb.Status_STATUS_OPEN {
+		t.Fatalf("undefer did not project an open task: %#v", undeferred.Bundle.ResultIssue)
+	}
+	var checkpoint protocol.TaskCheckpointV3
+	if err := json.Unmarshal([]byte(undeferred.Bundle.CheckpointEvent.Content), &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if checkpoint.Task.Status != "open" || checkpoint.Task.DeferUntil != nil {
+		t.Fatalf("V3 state is still deferred: status=%q defer_until=%v", checkpoint.Task.Status, checkpoint.Task.DeferUntil)
+	}
+}
+
+// A due date is the same contract: bd sends the RFC3339 string the coordinator
+// parses, and the V3 register holds the Unix seconds it converts to. Sending
+// the seconds directly was refused, so no bd task ever carried a due date.
+func TestDueDateIsAcceptedInTheFormBDSends(t *testing.T) {
+	fixture := newDualWriteCreateFixture(t)
+	due := fixture.now.Add(48 * time.Hour).UTC().Truncate(time.Second)
+	created := fixture.prepareCreate(t, map[string]any{
+		"repo_addr": fixture.repository, "task_id": "task-1", "title": "created",
+		"due_at": due.Format(time.RFC3339),
+	})
+	var checkpoint protocol.TaskCheckpointV3
+	if err := json.Unmarshal([]byte(created.Bundle.CheckpointEvent.Content), &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if checkpoint.Task.DueAt == nil || *checkpoint.Task.DueAt != due.Unix() {
+		t.Fatalf("V3 state carries no due date: %v", checkpoint.Task.DueAt)
+	}
+	fixture.commit(t, created)
+
+	fixture.now = fixture.now.Add(1500 * time.Millisecond)
+	cleared := fixture.prepare(t, "task/update", map[string]any{
+		"repo_addr": fixture.repository, "task_id": "task-1",
+		"base_event_id": created.Bundle.CompatibilityEvent.ID.Hex(),
+		"clear_fields":  []string{"due_at"},
+	})
+	// A fresh value, because decoding into the first would leave a field the
+	// cleared state no longer carries exactly as it was.
+	var afterClear protocol.TaskCheckpointV3
+	if err := json.Unmarshal([]byte(cleared.Bundle.CheckpointEvent.Content), &afterClear); err != nil {
+		t.Fatal(err)
+	}
+	if afterClear.Task.DueAt != nil {
+		t.Fatalf("an explicitly emptied --due left the date in place: %v", *afterClear.Task.DueAt)
+	}
+}
+
+// The destination is checked by the materializer too, so a terminal one is
+// refused by the coordinator even if a client found a way to send it. bd
+// refuses it before signing; this is the authority behind that refusal.
+func TestUndeferRefusesATerminalDestination(t *testing.T) {
+	ledger := &memoryLedger{
+		tasks:        map[string]*beadspb.Issue{"task-1": {Id: "task-1", Title: "work", Status: beadspb.Status_STATUS_DEFERRED}},
+		taskEventIDs: map[string]string{"task-1": "base-event"},
+		queues:       map[string][]string{},
+	}
+	handler := testHandler(ledger)
+	intent, err := nip34.BuildContextVMCommand("task/undefer", "server", map[string]any{
+		"task_id": "task-1", "base_event_id": "base-event", "status": "closed",
+	}, time.Unix(10, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent.ID, intent.PubKey = testID(7), testPubKey(1)
+	response, err := handler.HandleIntent(context.Background(), intent, time.Unix(11, 0))
+	if err != nil {
+		t.Fatalf("transport error: %v", err)
+	}
+	if refusal := aliasResponseError(t, response); refusal == "" {
+		t.Fatal("a terminal undefer destination was accepted")
+	}
+	if ledger.tasks["task-1"].Status != beadspb.Status_STATUS_DEFERRED {
+		t.Fatal("the refused undeferral still changed the task")
+	}
+}
+
 // seededEpicIndex is one active generation holding a single epic, which is the
 // authoritative state a parent change is validated against.
 func seededEpicIndex(t *testing.T, repository string) indexstore.Store {

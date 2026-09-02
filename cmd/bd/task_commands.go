@@ -220,6 +220,7 @@ func lifecycleCommand(options *globalOptions, name, short, operation string,
 
 func newLifecycleCommands(options *globalOptions) []*cobra.Command {
 	deferArgs := bdcompat.LifecycleArgs{}
+	undeferArgs := bdcompat.LifecycleArgs{}
 	purgeArgs := bdcompat.LifecycleArgs{}
 	var pinOff, hookOff bool
 
@@ -261,7 +262,12 @@ func newLifecycleCommands(options *globalOptions) []*cobra.Command {
 			func(cmd *cobra.Command) {
 				cmd.Flags().StringVar(&deferArgs.Until, "until", "", "Required RFC3339 deadline")
 			}),
-		lifecycleCommand(options, "undefer", "Undefer a deferred task", cliapp.OpTaskUndefer, nil, nil),
+		lifecycleCommand(options, "undefer", "Undefer a deferred task", cliapp.OpTaskUndefer,
+			func(mutationContext) (map[string]any, error) { return undeferArgs.UndeferFields() },
+			func(cmd *cobra.Command) {
+				cmd.Flags().StringVar(&undeferArgs.Status, "status", "",
+					"Destination status: open (the default), in_progress, or blocked")
+			}),
 		pin, hook,
 	}
 }

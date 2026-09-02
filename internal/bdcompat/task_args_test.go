@@ -163,12 +163,91 @@ func TestDeferRequiresRFC3339(t *testing.T) {
 	if _, err := (LifecycleArgs{Until: "next tuesday"}).DeferFields(); cliapp.Classify(err) != cliapp.ErrorUsage {
 		t.Errorf("loose date parsing must not be emulated, got %v", err)
 	}
+	// The coordinator's date parameters are RFC3339 strings and it converts
+	// them itself; Unix seconds were refused outright, so every bd defer was
+	// signed and rejected (nostrig-cbm). An offset spelling normalizes to the
+	// one canonical UTC instant.
 	fields, err := LifecycleArgs{Until: "2027-01-01T00:00:00Z"}.DeferFields()
 	if err != nil {
 		t.Fatalf("DeferFields: %v", err)
 	}
-	if fields["defer_until"] != int64(1798761600) {
-		t.Errorf("defer_until = %v", fields["defer_until"])
+	if fields["defer_until"] != "2027-01-01T00:00:00Z" {
+		t.Errorf("defer_until = %v, want the RFC3339 string the coordinator parses", fields["defer_until"])
+	}
+	offset, err := LifecycleArgs{Until: "2026-12-31T19:00:00-05:00"}.DeferFields()
+	if err != nil {
+		t.Fatalf("DeferFields: %v", err)
+	}
+	if offset["defer_until"] != fields["defer_until"] {
+		t.Errorf("defer_until = %v, want the same canonical instant as %v", offset["defer_until"], fields["defer_until"])
+	}
+}
+
+// The same contract on the flag that carries a due date, on both surfaces.
+func TestDueDateIsSentAsTheTimestampTheCoordinatorParses(t *testing.T) {
+	created, err := CreateArgs{Title: "T", Due: "2027-01-01T00:00:00Z"}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	if created["due_at"] != "2027-01-01T00:00:00Z" {
+		t.Errorf("create due_at = %v", created["due_at"])
+	}
+	updated, err := UpdateArgs{DueSet: true, Due: "2027-01-01T00:00:00Z"}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	if updated["due_at"] != "2027-01-01T00:00:00Z" {
+		t.Errorf("update due_at = %v", updated["due_at"])
+	}
+}
+
+// An explicitly emptied design is a clear, not an invalid value the
+// coordinator refuses late (nostrig-cbm).
+func TestUpdateClearsDesignThroughClearFields(t *testing.T) {
+	fields, err := UpdateArgs{DesignSet: true, Design: ""}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	clearing, ok := fields["clear_fields"].([]string)
+	if !ok || len(clearing) != 1 || clearing[0] != "design" {
+		t.Fatalf("clear_fields = %v, want design", fields)
+	}
+	if _, present := fields["design"]; present {
+		t.Error("an emptied design must not also be sent as a value")
+	}
+	both, err := UpdateArgs{DesignSet: true, Design: "", DueSet: true, Due: ""}.Fields()
+	if err != nil {
+		t.Fatalf("Fields: %v", err)
+	}
+	if got := both["clear_fields"].([]string); len(got) != 2 || got[0] != "due_at" || got[1] != "design" {
+		t.Errorf("clear_fields = %v, want a fixed-order list of both", got)
+	}
+}
+
+// bd undefer names a destination because task/undefer requires one and nothing
+// records what the status was before the deferral.
+func TestUndeferNamesADestinationStatus(t *testing.T) {
+	fields, err := LifecycleArgs{}.UndeferFields()
+	if err != nil {
+		t.Fatalf("UndeferFields: %v", err)
+	}
+	if fields["status"] != "open" {
+		t.Errorf("status = %v, want the default destination open", fields["status"])
+	}
+	started, err := LifecycleArgs{Status: "in-progress"}.UndeferFields()
+	if err != nil {
+		t.Fatalf("UndeferFields: %v", err)
+	}
+	if started["status"] != "in_progress" {
+		t.Errorf("status = %v, want the normalized destination", started["status"])
+	}
+	for _, terminal := range []string{"closed", "deferred"} {
+		if _, err := (LifecycleArgs{Status: terminal}).UndeferFields(); cliapp.Classify(err) != cliapp.ErrorUsage {
+			t.Errorf("--status %s: Classify = %q, want usage", terminal, cliapp.Classify(err))
+		}
+	}
+	if _, err := (LifecycleArgs{Status: "nonsense"}).UndeferFields(); cliapp.Classify(err) != cliapp.ErrorUsage {
+		t.Errorf("an unknown status must be a usage error, got %v", err)
 	}
 }
 

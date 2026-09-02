@@ -112,6 +112,18 @@ reader.
 | `update --acceptance` | `acceptance_criteria` | The same. An explicitly empty value clears it. |
 | `update --due ''` | `clear_fields: ["due_at"]` | `clear_fields` is the one mechanism `task/update` clears a rich scalar through. |
 | `supersede --with` | `replacement_task_id`, `replacement_base_event_id` | The superseding task is resolved to a revision, so the link is revision-bound at both ends. |
+| `update --design ''` | `clear_fields: ["design"]` | Every explicitly emptied rich scalar joins one `clear_fields` list, in a fixed field order. |
+| `undefer` | `status` | Required by the method; `open` by default, `--status` names another non-terminal destination. |
+| `defer --until`, `--due` | `defer_until`, `due_at` | **RFC3339 strings**, normalized to UTC. The coordinator's date parameters are strings and it converts them itself; Unix seconds are refused. |
+
+The rule has a converse, asserted the same two ways
+(`TestEveryParameterAMethodRequiresIsEmittedByItsBDSurface`,
+`TestEveryGoldenRequestCarriesTheParametersItsMethodRequires`): **every
+parameter a method requires is emitted by the bd surface that addresses it**. A
+parameter that is emitted but not declared is dropped; one that is required but
+not emitted is a refusal the caller has no flag to fix. Neither is visible to a
+corpus whose mutation steps are dry runs, so both are additionally proved by
+running the mutations for real against the coordinator.
 
 A parent change is a coordinated decision, not a field write: it is validated
 against one active generation for cycles, depth, and the rule that a parent is
@@ -240,7 +252,7 @@ cataloged.
 | `bd stats` | implement | hygiene.Service.Stats | manifest stats | text, json | 0, 7, 8 | An authoritative hygiene failure prints its report on stdout and then exits with the distinct hygiene code. |
 | `bd supersede` | implement | cliapp.TaskMutations.Supersede (`task-supersede`) | manifest task supersede | text, json | 0, 3, 6 | Both canonical IDs are reported; the link is revision-bound. |
 | `bd sync` | stub-with-error | — | manifest sync, manifest daemon | none, json | 9 | bd sync is not implemented: there is no Dolt remote to push or pull — reconcile relay state into the local index with manifest sync or manifest daemon |
-| `bd undefer` | implement | cliapp.TaskMutations.Lifecycle (`task-undefer`) | manifest task undefer | text, json | 0, 3, 6 |  |
+| `bd undefer` | implement | cliapp.TaskMutations.Lifecycle (`task-undefer`) | manifest task undefer | text, json | 0, 2, 3, 6 | Restores an open task by default: nothing records the status a task held before it was deferred, so --status names another non-terminal destination when the caller knows it. |
 | `bd update` | implement | cliapp.TaskMutations.Update (`task-update`) | manifest task update | text, json | 0, 3, 6 | A stale revision is never retried automatically; the conflict is reported to the caller. |
 
 ## Deferred and explicitly out of scope

@@ -143,8 +143,11 @@ func lifecycleSpecs() []CommandSpec {
 			Path: []string{"undefer"}, Summary: "Undefer a deferred task",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-undefer",
 			NativeAlternative: "manifest task undefer", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
-			Item:      ItemMutations,
+			// ExitUsage is reachable through --status: leaving a deferral is a
+			// choice of destination, and a terminal one is refused before signing.
+			ExitCodes:  []int{ExitSuccess, ExitUsage, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
+			Divergence: "Restores an open task by default: nothing records the status a task held before it was deferred, so --status names another non-terminal destination when the caller knows it.",
+			Item:       ItemMutations,
 		},
 		{
 			Path: []string{"supersede"}, Summary: "Supersede one task with another",

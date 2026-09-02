@@ -83,11 +83,11 @@ func (a CreateArgs) Fields() (map[string]any, error) {
 		fields["labels"] = labels
 	}
 	if due := strings.TrimSpace(a.Due); due != "" {
-		seconds, err := parseRFC3339Seconds("--due", due)
+		timestamp, err := canonicalTimestamp("--due", due)
 		if err != nil {
 			return nil, err
 		}
-		fields["due_at"] = seconds
+		fields["due_at"] = timestamp
 	}
 	if a.EstimateSet {
 		if a.Estimate < 0 {
@@ -303,19 +303,20 @@ func (a UpdateArgs) Fields() (map[string]any, error) {
 	if labels := cleanList(a.RemoveLabels); len(labels) > 0 {
 		fields["remove_labels"] = labels
 	}
+	// clear_fields is the one mechanism task/update clears a rich scalar
+	// through, and it is held to the same allowed surface as a set. Every
+	// explicitly emptied rich scalar joins one list, in a fixed field order so
+	// two identical invocations render identically (nostrig-j1c, nostrig-cbm).
+	var clearing []string
 	if a.DueSet {
 		if due := strings.TrimSpace(a.Due); due == "" {
-			// clear_fields is the one mechanism task/update clears a rich scalar
-			// through, and it is held to the same allowed surface as a set.
-			// `clear_due_at` was read by nothing, so an explicit empty --due
-			// published a mutation that changed nothing (nostrig-j1c).
-			fields["clear_fields"] = []string{"due_at"}
+			clearing = append(clearing, "due_at")
 		} else {
-			seconds, err := parseRFC3339Seconds("--due", due)
+			timestamp, err := canonicalTimestamp("--due", due)
 			if err != nil {
 				return nil, err
 			}
-			fields["due_at"] = seconds
+			fields["due_at"] = timestamp
 		}
 	}
 	if a.EstimateSet {
@@ -325,7 +326,18 @@ func (a UpdateArgs) Fields() (map[string]any, error) {
 		fields["estimate_points"] = a.Estimate
 	}
 	if a.DesignSet {
-		fields["design"] = a.Design
+		// An explicitly emptied design is a request to erase it, and the
+		// coordinator only erases through clear_fields: sending an empty string
+		// was refused as an invalid value, which reads as a broken flag rather
+		// than as the clear it was (nostrig-cbm).
+		if strings.TrimSpace(a.Design) == "" {
+			clearing = append(clearing, "design")
+		} else {
+			fields["design"] = a.Design
+		}
+	}
+	if len(clearing) > 0 {
+		fields["clear_fields"] = clearing
 	}
 	if a.AcceptanceSet {
 		fields["acceptance_criteria"] = a.Acceptance
@@ -344,6 +356,7 @@ func (a UpdateArgs) Fields() (map[string]any, error) {
 type LifecycleArgs struct {
 	Until  string
 	Reason string
+	Status string
 }
 
 // DeferFields validates the mandatory RFC3339 deadline.
@@ -355,11 +368,41 @@ func (a LifecycleArgs) DeferFields() (map[string]any, error) {
 	if until == "" {
 		return nil, cliapp.Usage("until_required", fmt.Errorf("--until is required and must be an RFC3339 timestamp"))
 	}
-	seconds, err := parseRFC3339Seconds("--until", until)
+	timestamp, err := canonicalTimestamp("--until", until)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"defer_until": seconds}, nil
+	return map[string]any{"defer_until": timestamp}, nil
+}
+
+// UndeferFields renders the destination status an undeferral must name.
+//
+// task/undefer requires one, and refuses without it, because leaving a deferred
+// task is a decision rather than an inverse: nothing in the protocol records
+// what the task's status was before it was deferred -- deferring writes
+// `deferred` over it and stores only the deadline -- so no authority can
+// restore it. bd's own semantics are to come back open, and that is the
+// default here; `--status` names another non-terminal destination for a caller
+// who knows the work was already under way.
+//
+// Sending nothing was the one option that could not work: every bd undefer was
+// signed, published, and refused by the coordinator for a missing parameter the
+// caller had no flag to supply (nostrig-cbm).
+func (a LifecycleArgs) UndeferFields() (map[string]any, error) {
+	raw := strings.TrimSpace(a.Status)
+	if raw == "" {
+		return map[string]any{"status": string(StatusOpen)}, nil
+	}
+	status, err := ParseStatus(raw)
+	if err != nil {
+		return nil, err
+	}
+	switch status {
+	case StatusOpen, StatusInProgress, StatusBlocked:
+		return map[string]any{"status": string(status)}, nil
+	}
+	return nil, cliapp.Usage("status_not_a_destination", fmt.Errorf(
+		"--status must name a non-terminal destination -- open, in_progress, or blocked -- and %q is not one; deferring again requires bd defer and closing requires bd close", raw))
 }
 
 // PurgeFields validates the mandatory purge reason.
@@ -396,14 +439,21 @@ func HookOperation(off bool) string {
 	return cliapp.OpTaskHook
 }
 
-// parseRFC3339Seconds converts an explicit RFC3339 timestamp to Unix seconds.
-func parseRFC3339Seconds(flag, value string) (int64, error) {
+// canonicalTimestamp validates an explicit RFC3339 timestamp and renders the
+// canonical form the coordinator's date parameters are stated in.
+//
+// The coordinator takes RFC3339 strings and converts them itself; sending Unix
+// seconds instead was refused outright -- `defer_until must be an RFC3339
+// string` -- so every bd defer and every --due was signed and rejected
+// (nostrig-cbm). It is normalized to UTC rather than passed through, so two
+// spellings of one instant render one request.
+func canonicalTimestamp(flag, value string) (string, error) {
 	parsed, err := time.Parse(time.RFC3339, value)
 	if err != nil {
-		return 0, cliapp.Usage("timestamp_invalid",
+		return "", cliapp.Usage("timestamp_invalid",
 			fmt.Errorf("%s must be an RFC3339 timestamp: %w", flag, err))
 	}
-	return parsed.UTC().Unix(), nil
+	return parsed.UTC().Format(time.RFC3339), nil
 }
 
 // ParseEstimate accepts a plain integer point estimate.
