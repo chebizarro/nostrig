@@ -47,6 +47,21 @@ type ReadTx interface {
 	// scope ordered by (created_at, event_id), so a fold sees the same input set
 	// regardless of arrival order.
 	ListWorkflowConfigurationRevisions(context.Context, string, WorkflowConfigurationQuery) ([]WorkflowConfigurationRecord, error)
+	// Project returns the current projection for one logical project identity.
+	Project(context.Context, ProjectKey, string) (ProjectRecord, bool, error)
+	// ProjectRevision returns one retained revision by exact event ID. It stays
+	// answerable after the project has moved on, which is what makes a health
+	// update's pinned revision verifiable at replay time.
+	ProjectRevision(context.Context, string, string, string) (ProjectRecord, bool, error)
+	ListProjects(context.Context, string, ProjectQuery) ([]ProjectRecord, error)
+	// ListProjectRevisions returns every retained revision for a query, ordered
+	// by the same (created_at, event_id) total order replaceable resolution uses.
+	ListProjectRevisions(context.Context, string, ProjectQuery) ([]ProjectRecord, error)
+	// ProjectHealth returns one project's folded health.
+	ProjectHealth(context.Context, ProjectHealthKey, string) (ProjectHealthProjectionRecord, bool, error)
+	// ListProjectHealthUpdates returns retained health updates in (created_at,
+	// event_id) order.
+	ListProjectHealthUpdates(context.Context, string, ProjectHealthQuery) ([]ProjectHealthRecord, error)
 	// TeamPolicySnapshot returns every team-policy projection an authorization
 	// decision may consult, from one transaction snapshot.
 	TeamPolicySnapshot(context.Context, string, string, PermissionEvidenceQuery) (TeamPolicySnapshot, error)
@@ -105,6 +120,14 @@ type WriteTx interface {
 	// second revision.
 	PutWorkflowConfigurationRevision(context.Context, WorkflowConfigurationRecord) error
 	ReplaceWorkflowConfigurationProjection(context.Context, WorkflowConfigurationRecord, uint64) (uint64, error)
+	// PutProjectRevision retains one authorized project revision. It is keyed by
+	// its own event ID, so a repeated ingest of the same bytes updates only the
+	// completeness qualification the fold owns.
+	PutProjectRevision(context.Context, ProjectRecord) error
+	ReplaceProjectProjection(context.Context, ProjectRecord, uint64) (uint64, error)
+	// PutProjectHealthUpdate retains one authorized health update.
+	PutProjectHealthUpdate(context.Context, ProjectHealthRecord) error
+	ReplaceProjectHealthProjection(context.Context, ProjectHealthProjectionRecord, uint64) (uint64, error)
 	// ReserveDisplayAlias atomically serializes root collisions and sibling
 	// ordinals outside disposable projection generations.
 	ReserveDisplayAlias(context.Context, DisplayAliasRequest) (DisplayAliasReservation, error)

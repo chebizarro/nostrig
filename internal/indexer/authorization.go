@@ -92,6 +92,24 @@ func (i *Indexer) decideWorkflowConfiguration(ctx context.Context, event Authori
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideProject(ctx context.Context, event AuthorizedEvent, payload protocol.ProjectV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(ProjectAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("project authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideProject(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideProjectHealth(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.ProjectHealthAppendV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(ProjectHealthAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("project health authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideProjectHealth(ctx, event, operation, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideSecurityOperation(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.SecurityOperationPayload) AuthorizationResult {
 	authorizer, ok := i.authorizer.(SecurityOperationAuthorizer)
 	if !ok {
@@ -277,6 +295,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored workflow configuration %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityProject, protocol.EntityInitiative:
+			payload, err := protocol.DecodeProject(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored %s %s: %v", indexstore.ErrIntegrityViolation, body.Type, eventID, err)
+			}
+			return i.processProject(ctx, source, record, *body, payload, attempt)
 		}
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)

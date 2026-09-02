@@ -18,8 +18,10 @@ import (
 )
 
 var (
-	newSyncRelaySource   = func() indexer.RelaySource { return indexer.NewDefaultNostrSource() }
-	newSyncAuthorizer    = func(relays []string) indexer.Authorizer { return localindex.NewPolicyAuthorizer(relays) }
+	newSyncRelaySource = func() indexer.RelaySource { return indexer.NewDefaultNostrSource() }
+	newSyncAuthorizer  = func(relays []string, store indexstore.Store) indexer.Authorizer {
+		return localindex.NewIndexedPolicyAuthorizer(relays, store)
+	}
 	runCompatibilitySync = func(ctx context.Context, options taskfabric.SyncOptions) (localindex.CompatibilityReport, error) {
 		result, err := taskfabric.Sync(ctx, nip34.NewClient(), options)
 		if err != nil {
@@ -120,7 +122,7 @@ func newSyncCmd() *cobra.Command {
 				Repository: resolved.RepositoryAddr, Relays: resolved.Relays, IndexPath: resolved.IndexPath,
 				MaxEvents: maxEvents, AllowIncomplete: allowIncomplete,
 			}, localindex.Dependencies{
-				Store: store, Relay: newSyncRelaySource(), Authorizer: newSyncAuthorizer(resolved.Relays),
+				Store: store, Relay: newSyncRelaySource(), Authorizer: newSyncAuthorizer(resolved.Relays, store),
 				FTS5Available: features.FTS5Available, FTS5Enabled: features.FTS5Enabled,
 				Compatibility: compatibility,
 			})

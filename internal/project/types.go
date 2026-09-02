@@ -42,6 +42,9 @@ type ResolutionRequest struct {
 	// IncludeArchived admits archived projects into a listing. Archived
 	// projects stay readable, so excluding them is a default rather than a rule.
 	IncludeArchived bool `json:"include_archived,omitempty"`
+	// Limit bounds a health listing. Zero returns the whole retained stream,
+	// which is what a fold has to be read over.
+	Limit int `json:"limit,omitempty"`
 	// RequireComplete refuses a qualified projection. A caller that is about to
 	// authorize a mutation sets it; a caller that is only displaying state
 	// need not.

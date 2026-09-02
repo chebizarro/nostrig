@@ -401,7 +401,41 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	result.Teams = teamPolicy.Teams
 	result.RoleGrants = teamPolicy.RoleGrants
 	result.TeamSecurity = teamPolicy.TeamSecurity
+	// Project projections join for the same reason: a rebuild that re-derived a
+	// different current project or a different folded health must not be able to
+	// compare equal to the generation it replaces.
+	if result.Projects, err = r.ListProjects(ctx, generationID, indexstore.ProjectQuery{Repository: repository, IncludeArchived: true}); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	if result.ProjectHealth, err = r.listProjectHealthProjections(ctx, repository, generationID); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
 	return result, nil
+}
+
+// listProjectHealthProjections returns every folded health row for a
+// generation, ordered by project coordinate so a snapshot comparison is stable.
+func (r *readTx) listProjectHealthProjections(ctx context.Context, repository, generationID string) ([]indexstore.ProjectHealthProjectionRecord, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT project,record_json FROM project_health_projections WHERE repository=? AND generation_id=? ORDER BY project`,
+		repository, generationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := []indexstore.ProjectHealthProjectionRecord{}
+	for rows.Next() {
+		var coordinate string
+		var body []byte
+		if err := rows.Scan(&coordinate, &body); err != nil {
+			return nil, err
+		}
+		record, err := decodeProjectHealthProjection(body, indexstore.ProjectHealthKey{Repository: repository, Project: coordinate}, generationID)
+		if err != nil {
+			return nil, err
+		}
+		output = append(output, record)
+	}
+	return output, rows.Err()
 }
 
 func dependencyKey(sourceTaskID, edgeID string) string { return sourceTaskID + "\x00" + edgeID }

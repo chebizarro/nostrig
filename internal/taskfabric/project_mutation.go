@@ -41,6 +41,10 @@ const (
 	// ProjectConflictNotArchiving means an archive command submitted an entity
 	// that does not actually set archived_at.
 	ProjectConflictNotArchiving = "project_not_archiving"
+	// ProjectConflictIdentityConflict means the logical identity this project
+	// claims is already held by a different author's root. Only the winning
+	// root's coordinate resolves as canonical.
+	ProjectConflictIdentityConflict = "project_identity_conflict"
 )
 
 // ProjectEntityPublishRequest carries one caller-signed project-family entity
@@ -72,6 +76,92 @@ type ProjectPreparingLedger interface {
 type ProjectStateRepository interface {
 	LoadProject(ctx context.Context, repository, coordinate string) (project.Revision, bool, error)
 	ListProjects(ctx context.Context, query project.ListQuery) ([]project.Revision, error)
+}
+
+// IndexstoreProjectStateRepository reads projected project state from the same
+// index the indexer writes, always from the active generation and always inside
+// one transaction snapshot.
+//
+// It closes the read seam item 1 declared: the preparer states what it needs,
+// and this is the projection that satisfies it.
+type IndexstoreProjectStateRepository struct{ Store indexstore.Store }
+
+func (r IndexstoreProjectStateRepository) LoadProject(ctx context.Context, repository, coordinate string) (project.Revision, bool, error) {
+	if r.Store == nil {
+		return project.Revision{}, false, fmt.Errorf("project indexstore is unavailable")
+	}
+	key, err := indexstore.ProjectKeyForCoordinate(coordinate)
+	if err != nil {
+		return project.Revision{}, false, err
+	}
+	if key.Repository != repository {
+		return project.Revision{}, false, fmt.Errorf("project %s is not anchored in repository %s", coordinate, repository)
+	}
+	var record indexstore.ProjectRecord
+	var found bool
+	var generation string
+	err = r.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		var ok bool
+		var e error
+		generation, ok, e = tx.ActiveGeneration(ctx, repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Project(ctx, key, generation)
+		return e
+	})
+	if err != nil || !found {
+		return project.Revision{}, false, err
+	}
+	// The returned revision carries its own coordinate. When the identity is
+	// projected but its canonical root is another author's, the caller sees the
+	// winner and can refuse with a real conflict; reporting "not found" would
+	// let a losing root be created a second time.
+	return projectRevisionFromRecord(record, generation), true, nil
+}
+
+func (r IndexstoreProjectStateRepository) ListProjects(ctx context.Context, query project.ListQuery) ([]project.Revision, error) {
+	if r.Store == nil {
+		return nil, fmt.Errorf("project indexstore is unavailable")
+	}
+	var records []indexstore.ProjectRecord
+	var generation string
+	err := r.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		var ok bool
+		var e error
+		generation, ok, e = tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListProjects(ctx, generation, indexstore.ProjectQuery{
+			Repository: query.Repository, Variant: query.Variant, Team: query.Team,
+			Parent: query.Parent, IncludeArchived: query.IncludeArchived, Limit: query.Limit,
+		})
+		return e
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]project.Revision, 0, len(records))
+	for _, record := range records {
+		out = append(out, projectRevisionFromRecord(record, generation))
+	}
+	return out, nil
+}
+
+func projectRevisionFromRecord(record indexstore.ProjectRecord, generation string) project.Revision {
+	clone := record.Clone()
+	return project.Revision{
+		Key:             project.Key{Repository: clone.Key.Repository, Coordinate: clone.Coordinate},
+		EventID:         clone.EventID,
+		PreviousEventID: clone.PreviousEventID,
+		Author:          clone.Author,
+		CreatedAt:       clone.CreatedAt,
+		Project:         clone.Project,
+		Generation:      generation,
+		Completeness:    clone.Completeness,
+		Reason:          clone.Reason,
+	}
 }
 
 // ProjectMutationPreparer verifies caller-signed project entities and assembles
@@ -143,6 +233,16 @@ func (p *ProjectMutationPreparer) prepare(ctx context.Context, request ProjectEn
 	expected := strings.TrimSpace(request.ExpectedEventID)
 	unchanged := false
 
+	if found && current.Key.Coordinate != coordinate {
+		// The identity exists under another author's root. Publishing here would
+		// produce an event at a `d` value that root already owns, so a relay
+		// would keep only one of them and this workspace would report a project
+		// no reader could resolve.
+		return nil, &ConflictError{
+			Resource: projectConflictResource(coordinate), Reason: ProjectConflictIdentityConflict,
+			ActualEventID: current.EventID,
+		}
+	}
 	switch {
 	case found && current.EventID == submitted:
 		// An exact resubmission is the same statement, so a retried command is

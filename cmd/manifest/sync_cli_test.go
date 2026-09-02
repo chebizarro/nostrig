@@ -168,7 +168,7 @@ func installSyncCLIFakes(t *testing.T, source indexer.RelaySource, compatibility
 	t.Helper()
 	oldSource, oldAuthorizer, oldCompatibility := newSyncRelaySource, newSyncAuthorizer, runCompatibilitySync
 	newSyncRelaySource = func() indexer.RelaySource { return source }
-	newSyncAuthorizer = func([]string) indexer.Authorizer { return nil }
+	newSyncAuthorizer = func([]string, indexstore.Store) indexer.Authorizer { return nil }
 	runCompatibilitySync = compatibility
 	t.Cleanup(func() {
 		newSyncRelaySource, newSyncAuthorizer, runCompatibilitySync = oldSource, oldAuthorizer, oldCompatibility

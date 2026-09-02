@@ -101,6 +101,28 @@ const (
 	// resolution to that predecessor, or it removes or redefines a state or
 	// label that settled task data already records.
 	ReasonWorkflowSuccessionInvalid ReasonCode = "workflow_succession_invalid"
+
+	// Project reason codes. Each distinguishes evidence that is missing from
+	// evidence that says no, for the same reason the team-policy codes do.
+	//
+	// ReasonProjectSuccessionInvalid reports a revision that claims a predecessor
+	// it may not legally replace: it loses replaceable resolution to that
+	// predecessor, or it changes an identity or the initial health that settled
+	// references already record, or it succeeds an archived project.
+	ReasonProjectSuccessionInvalid ReasonCode = "project_succession_invalid"
+	// ReasonProjectIdentityConflict reports a logical project identity claimed by
+	// more than one root revision. Non-winning roots stay readable, so the
+	// conflict is reported rather than resolved out of view.
+	ReasonProjectIdentityConflict ReasonCode = "project_identity_conflict"
+	// ReasonProjectRevisionUnknown reports a pinned project revision this
+	// workspace has not retained.
+	ReasonProjectRevisionUnknown ReasonCode = "project_revision_unknown"
+	// ReasonProjectAbsent reports a decided no: the repository has been indexed
+	// and holds no such project.
+	ReasonProjectAbsent ReasonCode = "project_absent"
+	// ReasonIncompleteProjectEvidence reports a project answer that rests on a
+	// projection or a health fold that has not settled.
+	ReasonIncompleteProjectEvidence ReasonCode = "incomplete_project_evidence"
 )
 
 // RawEncoding states exactly what byte representation Raw contains.
@@ -375,6 +397,12 @@ type RepositoryProjectionSnapshot struct {
 	Teams         []TeamRecord         `json:"teams"`
 	RoleGrants    []RoleGrantRecord    `json:"role_grants"`
 	TeamSecurity  []TeamSecurityRecord `json:"team_security"`
+	// Projects and ProjectHealth are additive: a consumer that predates them
+	// reads the same task graph it always did, and a snapshot comparison that
+	// includes them proves a rebuild re-derived project state rather than
+	// copying it.
+	Projects      []ProjectRecord                 `json:"projects"`
+	ProjectHealth []ProjectHealthProjectionRecord `json:"project_health"`
 }
 
 // CheckpointCandidate preserves every authorized, structurally valid checkpoint.

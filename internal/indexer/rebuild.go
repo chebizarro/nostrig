@@ -12,6 +12,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
+	"github.com/chebizarro/nostrig/internal/project"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -342,10 +343,198 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildTeamPolicyProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
-	// Workflow rebuild runs last because a team-scoped configuration is read
-	// against the team projection, which the team-policy rebuild has just
-	// re-derived.
-	return i.rebuildWorkflowConfigurationProjections(ctx, generation, corpus.inputs)
+	if err := i.rebuildWorkflowConfigurationProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	// Projects rebuild before health because a health fold's seed is the winning
+	// project revision's immutable initial health. Folding health first would
+	// seed it from a projection this rebuild has not written yet.
+	if err := i.rebuildProjectProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	return i.rebuildProjectHealthProjections(ctx, generation, corpus.inputs)
+}
+
+// rebuildProjectProjections re-derives every project identity for a staging
+// generation from the same retained inputs live ingestion folded, so a rebuild
+// reaches the same current revision rather than copying one.
+func (i *Indexer) rebuildProjectProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	revisions := map[indexstore.ProjectKey][]indexstore.ProjectRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		entity, payload, err := replayProjectEntity(input)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			continue
+		}
+		key, err := indexstore.ProjectKeyForCoordinate(payload.ProjectCoordinate)
+		if err != nil {
+			return err
+		}
+		record, err := indexstore.CanonicalProjectRecord(indexstore.ProjectRecord{
+			Key: key, ProjectionGeneration: generation, Project: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		revisions[key] = append(revisions[key], record)
+	}
+	for _, key := range sortedProjectKeys(revisions) {
+		fold := foldProjectRevisions(revisions[key], indexstore.ProjectRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutProjectRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasWinner {
+				return nil
+			}
+			_, err := tx.ReplaceProjectProjection(ctx, fold.winner, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rebuildProjectHealthProjections re-derives every project's health fold from
+// the same retained updates live ingestion folded.
+func (i *Indexer) rebuildProjectHealthProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	updates := map[string][]indexstore.ProjectHealthRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		if input.Event.Kind != protocol.KindOperation || input.Event.OperationDomain != protocol.DomainProjectHealth {
+			continue
+		}
+		var event gonostr.Event
+		if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+			return fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+		}
+		operation, err := protocol.ValidateOperationEvent(&event)
+		if err != nil {
+			return fmt.Errorf("%w: revalidate project health event %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+		}
+		payload, err := protocol.DecodeProjectHealthAppend(*operation, input.Event.CreatedAt)
+		if err != nil {
+			return fmt.Errorf("%w: decode project health payload %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+		}
+		record, err := indexstore.CanonicalProjectHealthRecord(indexstore.ProjectHealthRecord{
+			Repository: input.Event.Repository, ProjectionGeneration: generation, EventID: input.Event.EventID,
+			Project: payload.Project, ProjectEventID: payload.ProjectEventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt, Health: payload.Health,
+			Narrative: payload.Narrative, Parents: operation.Parents,
+			PreviousFrontierDigest:          payload.PreviousFrontierDigest,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		updates[payload.Project] = append(updates[payload.Project], record)
+	}
+	for _, coordinate := range sortedProjectCoordinates(updates) {
+		repository, err := protocol.ProjectCoordinateRepository(coordinate)
+		if err != nil {
+			return err
+		}
+		seed, err := i.stagingProjectHealthSeed(ctx, generation, coordinate)
+		if err != nil {
+			return err
+		}
+		fold := project.FoldHealth(healthUpdates(updates[coordinate], indexstore.ProjectHealthRecord{}), seed)
+		err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			return writeProjectHealthFold(ctx, tx, repository, generation, coordinate,
+				updates[coordinate], indexstore.ProjectHealthRecord{}, fold,
+				indexstore.ProjectHealthProjectionRecord{}, false)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stagingProjectHealthSeed reads the seed from the staging generation this
+// rebuild has just written, not from the active one.
+func (i *Indexer) stagingProjectHealthSeed(ctx context.Context, generation, coordinate string) (protocol.ProjectHealth, error) {
+	key, err := indexstore.ProjectKeyForCoordinate(coordinate)
+	if err != nil {
+		return "", err
+	}
+	var record indexstore.ProjectRecord
+	var found bool
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		record, found, e = tx.Project(ctx, key, generation)
+		return e
+	}); err != nil {
+		return "", err
+	}
+	if !found || record.Coordinate != coordinate {
+		return protocol.ProjectHealthOnTrack, nil
+	}
+	return record.Project.Health, nil
+}
+
+// replayProjectEntity decodes one replay input as a project-family entity, or
+// reports that it is not one.
+func replayProjectEntity(input indexstore.ReplayInput) (*protocol.CollaborationEntity, protocol.ProjectV1, error) {
+	if input.Event.Kind != protocol.KindCollaborationEntity {
+		return nil, protocol.ProjectV1{}, nil
+	}
+	if input.Event.EntityType != protocol.EntityProject && input.Event.EntityType != protocol.EntityInitiative {
+		return nil, protocol.ProjectV1{}, nil
+	}
+	var event gonostr.Event
+	if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+		return nil, protocol.ProjectV1{}, fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+	}
+	decoded, err := protocol.DecodeEvent(&event)
+	if err != nil {
+		return nil, protocol.ProjectV1{}, fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+	}
+	entity, ok := decoded.(*protocol.CollaborationEntity)
+	if !ok || (entity.Type != protocol.EntityProject && entity.Type != protocol.EntityInitiative) {
+		return nil, protocol.ProjectV1{}, nil
+	}
+	payload, err := protocol.DecodeProject(*entity)
+	if err != nil {
+		return nil, protocol.ProjectV1{}, err
+	}
+	return entity, payload, nil
+}
+
+func sortedProjectKeys(values map[indexstore.ProjectKey][]indexstore.ProjectRecord) []indexstore.ProjectKey {
+	keys := make([]indexstore.ProjectKey, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if keys[a].EntityType != keys[b].EntityType {
+			return keys[a].EntityType < keys[b].EntityType
+		}
+		return keys[a].ID < keys[b].ID
+	})
+	return keys
+}
+
+func sortedProjectCoordinates(values map[string][]indexstore.ProjectHealthRecord) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // rebuildWorkflowConfigurationProjections re-derives every workflow scope for a

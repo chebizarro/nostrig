@@ -15,7 +15,23 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
-func TestFreshMigrationToVersionEleven(t *testing.T) {
+// latestSchemaVersion is the highest compiled migration. Asserting against it
+// rather than a literal is deliberate: a hard-coded number turns every new
+// migration into an unrelated test edit, and an edit made to silence a failure
+// is not evidence that the migration ran.
+func latestSchemaVersion(t *testing.T) int {
+	t.Helper()
+	migrations, err := compiledMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(migrations) == 0 {
+		t.Fatal("no migrations are compiled in")
+	}
+	return migrations[len(migrations)-1].version
+}
+
+func TestFreshMigrationReachesTheLatestSchemaVersion(t *testing.T) {
 	store, err := Open(context.Background(), t.TempDir()+"/index.db", Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -25,12 +41,12 @@ func TestFreshMigrationToVersionEleven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 11 {
-		t.Fatalf("schema version = %d, want 11", version)
+	if want := latestSchemaVersion(t); version != want {
+		t.Fatalf("schema version = %d, want %d", version, want)
 	}
 }
 
-func TestMigrationVersionOneToEleven(t *testing.T) {
+func TestMigrationVersionOneUpgradesToLatest(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/index.db"
 	db := openRawDatabase(t, path)
@@ -52,7 +68,7 @@ func TestMigrationVersionOneToEleven(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if version, err := store.SchemaVersion(ctx); err != nil || version != 11 {
+	if version, err := store.SchemaVersion(ctx); err != nil || version != latestSchemaVersion(t) {
 		t.Fatalf("upgraded schema: version=%d err=%v", version, err)
 	}
 }

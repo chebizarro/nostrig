@@ -28,7 +28,12 @@ type Indexer struct {
 	gates      sync.Map // map[indexstore.GateKey]*gateOwner
 	teamPolicy sync.Map // map[string]*teamPolicyOwner, keyed by repository+coordinate
 	workflows  sync.Map // map[string]*workflowConfigurationOwner, keyed by repository+scope
-	repos      sync.Map // map[string]*sync.RWMutex
+	// projects and projectHealth are keyed separately because a project entity
+	// and its health stream converge independently: an entity revision never
+	// changes the fold, and a health update never changes the entity.
+	projects      sync.Map // map[string]*projectOwner, keyed by repository+entity type+id
+	projectHealth sync.Map // map[string]*projectHealthOwner, keyed by repository+project coordinate
+	repos         sync.Map // map[string]*sync.RWMutex
 }
 
 type taskOwner struct{ mu sync.Mutex }
@@ -114,6 +119,61 @@ func (i *Indexer) teamPolicyOwner(repository, coordinate string) *teamPolicyOwne
 func (i *Indexer) workflowConfigurationOwner(repository, scope string) *workflowConfigurationOwner {
 	value, _ := i.workflows.LoadOrStore(repository+"\x00"+scope, &workflowConfigurationOwner{})
 	return value.(*workflowConfigurationOwner)
+}
+
+func (i *Indexer) projectOwner(key indexstore.ProjectKey) *projectOwner {
+	value, _ := i.projects.LoadOrStore(key.Repository+"\x00"+string(key.EntityType)+"\x00"+key.ID, &projectOwner{})
+	return value.(*projectOwner)
+}
+
+func (i *Indexer) projectHealthOwner(repository, coordinate string) *projectHealthOwner {
+	value, _ := i.projectHealth.LoadOrStore(repository+"\x00"+coordinate, &projectHealthOwner{})
+	return value.(*projectHealthOwner)
+}
+
+// Project reads the current projection of one project from the active
+// generation.
+func (i *Indexer) Project(ctx context.Context, key indexstore.ProjectKey) (indexstore.ProjectRecord, bool, error) {
+	var record indexstore.ProjectRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Project(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// ListProjects reads projected projects from the active generation.
+func (i *Indexer) ListProjects(ctx context.Context, query indexstore.ProjectQuery) ([]indexstore.ProjectRecord, error) {
+	var records []indexstore.ProjectRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListProjects(ctx, generation, query)
+		return e
+	})
+	return records, err
+}
+
+// ProjectHealth reads one project's folded health from the active generation.
+func (i *Indexer) ProjectHealth(ctx context.Context, key indexstore.ProjectHealthKey) (indexstore.ProjectHealthProjectionRecord, bool, error) {
+	var record indexstore.ProjectHealthProjectionRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.ProjectHealth(ctx, key, generation)
+		return e
+	})
+	return record, found, err
 }
 
 // WorkflowConfiguration reads the current configuration for one scope from the

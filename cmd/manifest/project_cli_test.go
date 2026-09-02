@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -284,4 +287,164 @@ func errorText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// seedProjectProjection writes projected projects into the fixture's index so
+// the local read commands answer from real projection rows.
+func seedProjectProjection(t *testing.T, f teamPolicyCLIFixture, completeness indexstore.Completeness) (coordinate, archivedCoordinate, eventID string) {
+	t.Helper()
+	ctx := context.Background()
+	store, err := indexsqlite.Open(ctx, f.indexDB, indexsqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const generation = "live-v1"
+	// Event IDs are lowercase hex, so they come from an explicit hex seed
+	// rather than from the project id.
+	build := func(id, eventSeed string, archived bool, rank int64) indexstore.ProjectRecord {
+		payload := protocol.ProjectV1{
+			Schema: protocol.SchemaProjectV1, Variant: protocol.ProjectVariantProject, ID: id,
+			Repository: f.repository, Policy: f.policy, PolicyEventID: f.policyEvent,
+			Name: "Project " + id, Owner: f.owner,
+			Status: protocol.ProjectStatusInProgress, Health: protocol.ProjectHealthOnTrack, Priority: 2,
+			RollupPolicy: protocol.ProjectRollupPolicy{IncludeTasks: true, Subprojects: protocol.ProjectSubprojectRollupDirect},
+			RoadmapRank:  rank,
+		}
+		payload.ProjectCoordinate, err = protocol.ProjectCoordinate(protocol.EntityProject, f.owner, f.repository, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if archived {
+			at := int64(1_700_000_500)
+			payload.ArchivedAt = &at
+		}
+		key, keyErr := indexstore.ProjectKeyForCoordinate(payload.ProjectCoordinate)
+		if keyErr != nil {
+			t.Fatal(keyErr)
+		}
+		record, recordErr := indexstore.CanonicalProjectRecord(indexstore.ProjectRecord{
+			Key: key, ProjectionGeneration: generation, Project: payload,
+			EventID: strings.Repeat(eventSeed, 64), Author: f.owner, CreatedAt: 1_700_000_000,
+			Completeness: completeness,
+		})
+		if recordErr != nil {
+			t.Fatal(recordErr)
+		}
+		return record
+	}
+	live, archived := build("roadmap", "a", false, 100), build("sunset", "b", true, 200)
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+		for _, record := range []indexstore.ProjectRecord{live, archived} {
+			if err := tx.PutProjectRevision(ctx, record); err != nil {
+				return err
+			}
+			if _, err := tx.ReplaceProjectProjection(ctx, record, 0); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return live.Coordinate, archived.Coordinate, live.EventID
+}
+
+// project get answers from the local index and reports the evidence its answer
+// rests on, so a caller can tell a settled project from a qualified one.
+func TestProjectGetCLIReadsTheLocalProjection(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	coordinate, _, eventID := seedProjectProjection(t, f, indexstore.CompletenessComplete)
+
+	output, err := runWorkflowCLI("project", "get", coordinate, "--json")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	var envelope projectReadEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatalf("output=%s err=%v", output, err)
+	}
+	if !envelope.Found || envelope.Coordinate != coordinate || envelope.EventID != eventID {
+		t.Fatalf("envelope=%#v", envelope)
+	}
+	if envelope.Health != protocol.ProjectHealthOnTrack {
+		t.Fatalf("health = %q, want the signed seed when no update exists", envelope.Health)
+	}
+
+	// A coordinate nothing projects is not-found, which is a different exit
+	// from evidence that has not settled.
+	missing, err := protocol.ProjectCoordinate(protocol.EntityProject, f.owner, f.repository, "absent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err = runWorkflowCLI("project", "get", missing, "--json")
+	if commandErrorExitCode(err) != exitNotFound {
+		t.Fatalf("absent project code=%d err=%v output=%s", commandErrorExitCode(err), err, output)
+	}
+}
+
+// Qualified evidence exits 7 unless the caller accepted it, which is the same
+// contract every other indexed read honours.
+func TestProjectGetCLIQualifiesIncompleteEvidence(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	coordinate, _, _ := seedProjectProjection(t, f, indexstore.CompletenessPendingParents)
+
+	output, err := runWorkflowCLI("project", "get", coordinate, "--json")
+	if commandErrorExitCode(err) != exitIncomplete {
+		t.Fatalf("code=%d err=%v output=%s", commandErrorExitCode(err), err, output)
+	}
+	if _, err := runWorkflowCLI("project", "get", coordinate, "--json", "--allow-incomplete"); err != nil {
+		t.Fatalf("an explicitly accepted qualification still failed: %v", err)
+	}
+}
+
+// A listing excludes archived projects by default and admits them explicitly.
+func TestProjectListCLIExcludesArchivedByDefault(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	coordinate, archivedCoordinate, _ := seedProjectProjection(t, f, indexstore.CompletenessComplete)
+
+	output, err := runWorkflowCLI("project", "list", "--json")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	var envelope projectListEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if len(envelope.Projects) != 1 || envelope.Projects[0].Coordinate != coordinate {
+		t.Fatalf("default listing=%#v", envelope.Projects)
+	}
+
+	output, err = runWorkflowCLI("project", "list", "--json", "--include-archived")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if len(envelope.Projects) != 2 {
+		t.Fatalf("archived listing=%#v", envelope.Projects)
+	}
+	found := false
+	for _, entry := range envelope.Projects {
+		if entry.Coordinate == archivedCoordinate {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the archived project was still excluded")
+	}
+
+	// The initiative listing fixes its variant, so a repository holding only
+	// projects lists nothing rather than listing them as initiatives.
+	output, err = runWorkflowCLI("initiative", "list", "--json")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if len(envelope.Projects) != 0 {
+		t.Fatalf("initiative listing returned projects: %#v", envelope.Projects)
+	}
 }

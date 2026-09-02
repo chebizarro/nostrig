@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/indexer"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/localdaemon"
 )
 
@@ -151,7 +152,7 @@ func installDaemonCLIFakes(
 	t.Helper()
 	oldSource, oldAuthorizer, oldRun := newDaemonRelaySource, newDaemonAuthorizer, runDaemonSupervisor
 	newDaemonRelaySource = source
-	newDaemonAuthorizer = func([]string) indexer.Authorizer { return nil }
+	newDaemonAuthorizer = func([]string, indexstore.Store) indexer.Authorizer { return nil }
 	runDaemonSupervisor = run
 	t.Cleanup(func() {
 		newDaemonRelaySource, newDaemonAuthorizer, runDaemonSupervisor = oldSource, oldAuthorizer, oldRun

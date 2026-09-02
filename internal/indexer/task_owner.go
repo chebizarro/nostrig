@@ -38,6 +38,16 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 		}
 		return i.processSecurityOperation(ctx, source, record, operation, payload, attempt)
 	}
+	if operation.Domain == protocol.DomainProjectHealth {
+		// Project health has its own reducer. Routing it here rather than into the
+		// generic path below is what keeps it out of task materialization: a
+		// project's health is not a field of any task.
+		payload, err := protocol.DecodeProjectHealthAppend(operation, record.CreatedAt)
+		if err != nil {
+			return IngestResult{}, err
+		}
+		return i.processProjectHealth(ctx, source, record, operation, payload, attempt)
+	}
 	decision := i.decideOperation(ctx, authorizationEvent(record, source), operation)
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, record, decision, attempt, false)

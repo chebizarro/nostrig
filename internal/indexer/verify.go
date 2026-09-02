@@ -136,6 +136,21 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+		case protocol.EntityProject, protocol.EntityInitiative:
+			payload, decodeErr := protocol.DecodeProject(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			// A project is repository-anchored, so the entity scope is already the
+			// repository; the team is recorded because a team-scoped project's
+			// evidence belongs to that team like every other team-scoped input.
+			repository = payload.Repository
+			teamCoordinate = payload.Team
+			if payload.Team != "" {
+				if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
+					organizationCoordinate = organization
+				}
+			}
 		case protocol.EntityRoleGrantSnapshot:
 			payload, decodeErr := protocol.DecodeRoleGrantSnapshot(*body)
 			if decodeErr != nil {
@@ -209,6 +224,9 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityWorkflowConfiguration:
 			payload, _ := protocol.DecodeWorkflowConfiguration(*body)
 			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, 1)
+		case protocol.EntityProject, protocol.EntityInitiative:
+			payload, _ := protocol.DecodeProject(*body)
+			return i.processProject(ctx, source, record, *body, payload, 1)
 		default:
 			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
 		}

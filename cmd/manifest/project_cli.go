@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -14,7 +13,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/project"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -291,93 +293,211 @@ func submitProject(cmd *cobra.Command, operation string, payload protocol.Projec
 	})
 }
 
+// openProjectIndex opens the local read-only index and a resolver over it.
+func openProjectIndex(cmd *cobra.Command, opts *teamPolicyIndexOptions) (indexstore.Store, *project.Resolver, error) {
+	resolved := indexedReadOptions{indexDB: opts.indexDB, repoAddr: opts.repoAddr, timeout: opts.timeout, allowIncomplete: opts.allowIncomplete}
+	if err := resolveIndexedReadOptions(cmd, &resolved); err != nil {
+		return nil, nil, err
+	}
+	opts.indexDB, opts.repoAddr = resolved.indexDB, resolved.repoAddr
+	store, err := indexsqlite.OpenReadOnly(cmd.Context(), opts.indexDB, indexsqlite.Options{})
+	if err != nil {
+		return nil, nil, exitError(exitIncomplete, fmt.Errorf("open project index: %w", err))
+	}
+	resolver, err := project.NewResolver(store)
+	if err != nil {
+		store.Close()
+		return nil, nil, err
+	}
+	return store, resolver, nil
+}
+
+// projectReadEnvelope is the stable JSON shape of a local project read.
+type projectReadEnvelope struct {
+	Schema       string                 `json:"schema"`
+	Repository   string                 `json:"repository"`
+	Coordinate   string                 `json:"coordinate"`
+	Found        bool                   `json:"found"`
+	Resolution   string                 `json:"resolution"`
+	Generation   string                 `json:"generation,omitempty"`
+	Completeness string                 `json:"completeness"`
+	Health       protocol.ProjectHealth `json:"health,omitempty"`
+	Reason       string                 `json:"reason,omitempty"`
+	Detail       string                 `json:"detail,omitempty"`
+	Project      *protocol.ProjectV1    `json:"project,omitempty"`
+	EventID      string                 `json:"event_id,omitempty"`
+}
+
+type projectListEnvelope struct {
+	Schema     string             `json:"schema"`
+	Repository string             `json:"repository"`
+	Projects   []projectListEntry `json:"projects"`
+}
+
+// projectListEntry is one row of a listing: the signed project plus the
+// evidence the row rests on.
+type projectListEntry struct {
+	Coordinate   string             `json:"coordinate"`
+	EventID      string             `json:"event_id"`
+	Author       string             `json:"author"`
+	CreatedAt    int64              `json:"created_at"`
+	Completeness string             `json:"completeness"`
+	Reason       string             `json:"reason,omitempty"`
+	Project      protocol.ProjectV1 `json:"project"`
+}
+
 func newProjectGetCmd() *cobra.Command {
-	opts := defaultMutationOptions()
-	repository := strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+	opts := defaultTeamPolicyIndexOptions()
 	var eventID string
-	var allowIncomplete bool
 	cmd := &cobra.Command{
 		Use: "get <project-coordinate>", Short: "Read one projected project and its evidence", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(repository) == "" {
-				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
-			}
-			params := map[string]any{"repo_addr": strings.TrimSpace(repository), "project": strings.TrimSpace(args[0])}
-			if trimmed := strings.TrimSpace(eventID); trimmed != "" {
-				params["event_id"] = trimmed
-			}
-			if allowIncomplete {
-				params["allow_incomplete"] = "true"
-			}
-			event, err := buildAgentCommand("project-get", opts, params)
+			store, resolver, err := openProjectIndex(cmd, &opts)
 			if err != nil {
 				return err
 			}
-			return runAgentCommand(cmd, "project.get", event, opts, nil)
+			defer store.Close()
+			request := project.ResolutionRequest{
+				Repository: opts.repoAddr, Coordinate: strings.TrimSpace(args[0]),
+				EventID: strings.TrimSpace(eventID), RequireComplete: !opts.allowIncomplete,
+			}
+			var decision project.ResolutionDecision
+			if request.EventID != "" {
+				decision, err = resolver.ResolveRevision(cmd.Context(), request)
+			} else {
+				decision, err = resolver.ResolveCurrent(cmd.Context(), request)
+			}
+			if err != nil {
+				return err
+			}
+			envelope := projectReadEnvelope{
+				Schema: "manifest.project-get.v1", Repository: decision.Repository, Coordinate: decision.Coordinate,
+				Found: decision.Found, Resolution: string(decision.Resolution), Generation: decision.Evidence.Generation,
+				Completeness: string(decision.Evidence.RecordCompleteness), Health: decision.Health,
+				Reason: string(decision.Evidence.Reason), Detail: decision.Evidence.Detail,
+			}
+			if decision.Found {
+				payload := decision.Project
+				envelope.Project, envelope.EventID = &payload, decision.EventID
+			}
+			if agentJSON(cmd) {
+				if err := writeJSON(cmd.OutOrStdout(), envelope); err != nil {
+					return err
+				}
+			} else if decision.Found {
+				row := projectTextRow(decision.Project, decision.EventID, string(decision.Evidence.RecordCompleteness))
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), row); err != nil {
+					return err
+				}
+			}
+			return projectReadExit(decision, opts.allowIncomplete)
 		},
 	}
-	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
 	cmd.Flags().StringVar(&eventID, "event-id", "", "Exact retained revision to read instead of the current one")
-	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Accept qualified incomplete evidence")
-	addMutationFlags(cmd, &opts)
+	addTeamPolicyIndexFlags(cmd, &opts)
 	return cmd
 }
 
+// projectReadExit maps one resolution onto the native exit table: unresolved
+// evidence is exit 7, an absent project is not-found, and a project that
+// resolved is success.
+func projectReadExit(decision project.ResolutionDecision, allowIncomplete bool) error {
+	switch decision.Resolution {
+	case indexstore.AuthorizationAllowed:
+		return nil
+	case indexstore.AuthorizationDenied:
+		return exitError(exitNotFound, fmt.Errorf("no project is projected for %s", decision.Coordinate))
+	default:
+		if allowIncomplete {
+			return nil
+		}
+		return exitError(exitIncomplete, fmt.Errorf("project evidence is %s: %s %s",
+			decision.Evidence.RecordCompleteness, decision.Evidence.Reason, decision.Evidence.Detail))
+	}
+}
+
 func newProjectListCmd() *cobra.Command {
-	return newProjectListingCmd("project-list", "project.list", "list", "List projected projects and milestones", true)
+	return newProjectListingCmd("list", "List projected projects and milestones", true, "")
 }
 
 func newInitiativeListCmd() *cobra.Command {
-	return newProjectListingCmd("initiative-list", "initiative.list", "list", "List projected initiatives", false)
+	return newProjectListingCmd("list", "List projected initiatives", false, protocol.ProjectVariantInitiative)
 }
 
-func newProjectListingCmd(operation, label, use, short string, variantFlag bool) *cobra.Command {
-	opts := defaultMutationOptions()
-	repository := strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+// newProjectListingCmd builds one listing over the local index. The initiative
+// listing fixes its variant by construction rather than by a caller-supplied
+// filter that could disagree with the command it was typed under.
+func newProjectListingCmd(use, short string, variantFlag bool, forcedVariant protocol.ProjectVariant) *cobra.Command {
+	opts := defaultTeamPolicyIndexOptions()
 	var team, parent, variant string
-	var includeArchived, allowIncomplete bool
+	var includeArchived bool
 	var limit int
 	cmd := &cobra.Command{
 		Use: use, Short: short, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(repository) == "" {
-				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
-			}
 			if limit < 0 {
 				return exitError(exitUsage, fmt.Errorf("--limit must not be negative"))
 			}
-			params := map[string]any{"repo_addr": strings.TrimSpace(repository)}
-			for key, value := range map[string]string{"team": team, "parent": parent, "variant": variant} {
-				if trimmed := strings.TrimSpace(value); trimmed != "" {
-					params[key] = trimmed
-				}
+			selected := protocol.ProjectVariant(strings.TrimSpace(variant))
+			if forcedVariant != "" {
+				selected = forcedVariant
 			}
-			if includeArchived {
-				params["include_archived"] = "true"
+			if selected != "" && !selected.Valid() {
+				return exitError(exitUsage, fmt.Errorf("variant must be one of project, initiative, or milestone"))
 			}
-			if allowIncomplete {
-				params["allow_incomplete"] = "true"
-			}
-			if limit > 0 {
-				params["limit"] = strconv.Itoa(limit)
-			}
-			event, err := buildAgentCommand(operation, opts, params)
+			store, resolver, err := openProjectIndex(cmd, &opts)
 			if err != nil {
 				return err
 			}
-			return runAgentCommand(cmd, label, event, opts, nil)
+			defer store.Close()
+			records, err := resolver.List(cmd.Context(), indexstore.ProjectQuery{
+				Repository: opts.repoAddr, Variant: selected, Team: strings.TrimSpace(team),
+				Parent: strings.TrimSpace(parent), IncludeArchived: includeArchived, Limit: limit,
+			})
+			if err != nil {
+				return err
+			}
+			envelope := projectListEnvelope{
+				Schema: "manifest.project-list.v1", Repository: opts.repoAddr,
+				Projects: make([]projectListEntry, 0, len(records)),
+			}
+			incomplete := false
+			for _, record := range records {
+				if record.Completeness != indexstore.CompletenessComplete {
+					incomplete = true
+				}
+				envelope.Projects = append(envelope.Projects, projectListEntry{
+					Coordinate: record.Coordinate, EventID: record.EventID, Author: record.Author,
+					CreatedAt: record.CreatedAt, Completeness: string(record.Completeness),
+					Reason: string(record.Reason), Project: record.Project,
+				})
+			}
+			if agentJSON(cmd) {
+				if err := writeJSON(cmd.OutOrStdout(), envelope); err != nil {
+					return err
+				}
+			} else {
+				for _, entry := range envelope.Projects {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(),
+						projectTextRow(entry.Project, entry.EventID, entry.Completeness)); err != nil {
+						return err
+					}
+				}
+			}
+			if incomplete && !opts.allowIncomplete {
+				return exitError(exitIncomplete, fmt.Errorf("project projection evidence is incomplete"))
+			}
+			return nil
 		},
 	}
-	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
 	cmd.Flags().StringVar(&team, "team", "", "Restrict the listing to one team coordinate")
 	cmd.Flags().StringVar(&parent, "parent", "", "Restrict the listing to children of one project coordinate")
 	if variantFlag {
 		cmd.Flags().StringVar(&variant, "variant", "", "Restrict the listing to one variant")
 	}
 	cmd.Flags().BoolVar(&includeArchived, "include-archived", false, "Include archived projects")
-	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Accept qualified incomplete evidence")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum number of projects to return")
-	addMutationFlags(cmd, &opts)
+	addTeamPolicyIndexFlags(cmd, &opts)
 	return cmd
 }
 

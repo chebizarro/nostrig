@@ -1494,6 +1494,12 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		workflowState := IndexstoreWorkflowConfigurationStateRepository{Store: hierarchyStore}
 		handler.WorkflowMutations = &WorkflowConfigurationMutationPreparer{State: workflowState}
 		handler.WorkflowConfigurations = workflowState
+		// One project reader serves both the read surface and the publication CAS,
+		// so a get and the update that follows it cannot be taken against
+		// different revisions.
+		projectState := IndexstoreProjectStateRepository{Store: hierarchyStore}
+		handler.ProjectMutations = &ProjectMutationPreparer{State: projectState}
+		handler.Projects = projectState
 		// One resolver serves both the read surface and mutation enforcement, so
 		// a check-transition answer and the mutation that follows it cannot be
 		// taken against different configurations.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexer"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/localdaemon"
 	"github.com/chebizarro/nostrig/internal/localindex"
@@ -19,9 +20,11 @@ import (
 
 var (
 	newDaemonRelaySource = func() indexer.RelaySource { return indexer.NewDefaultNostrSource() }
-	newDaemonAuthorizer  = func(relays []string) indexer.Authorizer { return localindex.NewPolicyAuthorizer(relays) }
-	runDaemonSupervisor  = localdaemon.Run
-	listenDaemonHealth   = net.Listen
+	newDaemonAuthorizer  = func(relays []string, store indexstore.Store) indexer.Authorizer {
+		return localindex.NewIndexedPolicyAuthorizer(relays, store)
+	}
+	runDaemonSupervisor = localdaemon.Run
+	listenDaemonHealth  = net.Listen
 )
 
 func newDaemonCmd() *cobra.Command {
@@ -116,7 +119,7 @@ func newDaemonCmd() *cobra.Command {
 					Repository: resolved.RepositoryAddr, Relays: resolved.Relays, IndexPath: resolved.IndexPath,
 					MaxEvents: maxEvents, SubscriptionBuffer: subscriptionBuffer, RetryBase: retryBase, RetryMax: retryMax,
 				}, localdaemon.Dependencies{
-					Store: store, Relay: source, Authorizer: newDaemonAuthorizer(resolved.Relays), Status: status, CloseStore: true,
+					Store: store, Relay: source, Authorizer: newDaemonAuthorizer(resolved.Relays, store), Status: status, CloseStore: true,
 				})
 			}()
 
