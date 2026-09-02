@@ -373,7 +373,10 @@ func validateAuthorization(operation *protocol.Operation, decision Authorization
 		required = append(required, CapabilityCoordination, CapabilityPurge)
 	case protocol.OpReviewApprove, protocol.OpReviewReject:
 		required = append(required, CapabilityReview)
-	case protocol.OpGateRespond:
+	case protocol.OpGateRespond, protocol.OpQualityRespond:
+		// Answering a gate is an authority decision, exactly as approving a
+		// review is. Requiring one is not: a requirement only says that
+		// something must be answered before the task can close.
 		required = append(required, CapabilityGate)
 	case protocol.OpLifecycleTransition:
 		protected := decision.ProtectedTransition

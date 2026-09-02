@@ -2,7 +2,10 @@
 // wire schemas and signature-agnostic structural validation.
 package protocol
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 const (
 	// KindOperation is a regular, immutable event containing a durable operation.
@@ -99,6 +102,18 @@ const (
 	OpExecutionStart      OperationName = "execution/start"
 	OpExecutionUpdate     OperationName = "execution/update"
 	OpExecutionEnd        OperationName = "execution/end"
+	// The agent-session family is the execution family's counterpart for the
+	// session an agent works within: one session spans the attempts made inside
+	// it, so it starts, changes status, and ends on its own timeline. The task
+	// state has always declared these; nothing could write them (nostrig-i6q).
+	OpSessionStart  OperationName = "session/start"
+	OpSessionUpdate OperationName = "session/update"
+	OpSessionEnd    OperationName = "session/end"
+	// The quality family is the review family's counterpart: a requirement and
+	// an answer are different statements, and only the answer could be made.
+	// `gate/respond` is the molecule gate domain and remains untouched.
+	OpQualityRequire      OperationName = "quality/require"
+	OpQualityRespond      OperationName = "quality/respond"
 	OpDeleteSoft          OperationName = "delete/soft"
 	OpDeleteRestore       OperationName = "delete/restore"
 	OpDeletePurgeMarker   OperationName = "delete/purge-marker"
@@ -120,6 +135,8 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpReviewRequest: DomainTask, OpReviewApprove: DomainTask, OpReviewReject: DomainTask,
 	OpEvidenceAttach: DomainTask,
 	OpExecutionStart: DomainTask, OpExecutionUpdate: DomainTask, OpExecutionEnd: DomainTask,
+	OpSessionStart: DomainTask, OpSessionUpdate: DomainTask, OpSessionEnd: DomainTask,
+	OpQualityRequire: DomainTask, OpQualityRespond: DomainTask,
 	OpDeleteSoft: DomainTask, OpDeleteRestore: DomainTask, OpDeletePurgeMarker: DomainTask,
 	OpCommentAppend: DomainComment,
 	OpMemoryAppend:  DomainMemory,
@@ -127,6 +144,20 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpSecurityGrant: DomainSecurity, OpSecurityRevoke: DomainSecurity,
 	OpProjectHealthAppend: DomainProjectHealth,
 	OpNotificationDeliver: DomainNotification,
+}
+
+// TaskDomainOperations lists every operation in the task domain, sorted, so a
+// consumer of the vocabulary can be checked against it rather than against a
+// hand-maintained copy of it.
+func TaskDomainOperations() []OperationName {
+	out := make([]OperationName, 0, len(operationDomains))
+	for name, domain := range operationDomains {
+		if domain == DomainTask {
+			out = append(out, name)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
 }
 
 func (o OperationName) Valid() bool {

@@ -131,6 +131,9 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 		if intent.Current.Status != desiredStatus || intent.Current.StatusCategory != desiredCategory || intent.Current.StatusReason != intent.Desired.StatusReason {
 			payload, _ := json.Marshal(materializer.LifecycleTransitionPayload{
 				Status: desiredStatus, StatusCategory: desiredCategory, Reason: intent.Desired.StatusReason,
+				// Why the task closed, which the V2 document records apart from
+				// why it is in its current status.
+				CloseReason: intent.Desired.CloseReason,
 			})
 			op := base(protocol.OpLifecycleTransition)
 			op.Value = payload
@@ -300,6 +303,12 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 		return nil, err
 	}
 	operations = append(operations, executionOps...)
+
+	sessionOps, err := compileAgentSessions(base, intent.Current.AgentSessions, intent.Desired.AgentSessions)
+	if err != nil {
+		return nil, err
+	}
+	operations = append(operations, sessionOps...)
 
 	if richPlan.delete != nil {
 		operations = append(operations, *richPlan.delete)
@@ -691,7 +700,9 @@ func compileCheckpoints(base func(protocol.OperationName) protocol.Operation, cu
 		if _, ok := existing[checkpoint.Id]; ok {
 			continue
 		}
-		payload := materializer.CheckpointAppendPayload{ID: checkpoint.Id, Status: checkpoint.Status, Summary: checkpoint.Summary}
+		payload := materializer.CheckpointAppendPayload{
+			ID: checkpoint.Id, Status: checkpoint.Status, Actor: checkpoint.Actor, Summary: checkpoint.Summary,
+		}
 		for _, artifact := range checkpoint.Evidence {
 			payload.Evidence = append(payload.Evidence, protocolArtifact(artifact))
 		}
@@ -811,14 +822,100 @@ func compileQualityGate(base func(protocol.OperationName) protocol.Operation, cu
 	if current != nil && reflect.DeepEqual(*current, wanted) {
 		return nil, nil
 	}
-	if !desired.Required || desired.State == "" || desired.Source == "" {
-		return nil, fmt.Errorf("quality gate mutation requires state and source")
+	if !desired.Required || desired.State == "" {
+		return nil, fmt.Errorf("quality gate mutation requires a required gate with a state")
 	}
-	payload := materializer.GateRespondPayload{State: desired.State, Source: desired.Source, Reason: desired.Reason, Evidence: wanted.Evidence}
+	// A gate with no source has not been answered by anything: it is the
+	// requirement `quality_required` asks for on create, and it compiles to the
+	// requirement operation rather than to an answer nobody gave (nostrig-i6q).
+	name := protocol.OpQualityRespond
+	payload := materializer.QualityGatePayload{State: desired.State, Source: desired.Source, Reason: desired.Reason, Evidence: wanted.Evidence}
+	if strings.TrimSpace(desired.Source) == "" {
+		if len(wanted.Evidence) != 0 {
+			return nil, fmt.Errorf("a quality gate with evidence must name the source that produced it")
+		}
+		name = protocol.OpQualityRequire
+		payload.Evidence = nil
+	}
 	raw, _ := json.Marshal(payload)
-	op := base(protocol.OpGateRespond)
+	op := base(name)
 	op.Value = raw
 	return []protocol.Operation{op}, nil
+}
+
+// compileAgentSessions mirrors compileExecutions for the session family.
+//
+// A dispatch records both: the attempt an agent will make and the session it
+// works within. Only the attempt had operations, so every dispatch that named a
+// session projected a task whose sessions the V3 state could not reproduce, and
+// strict shadow equivalence refused it (nostrig-i6q).
+func compileAgentSessions(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskAgentSession, desired []*beadspb.AgentSessionReference) ([]protocol.Operation, error) {
+	existing := make(map[string]protocol.TaskAgentSession, len(current))
+	for _, session := range current {
+		existing[session.ID] = session
+	}
+	wanted := make(map[string]protocol.TaskAgentSession, len(desired))
+	for _, session := range desired {
+		if session == nil || strings.TrimSpace(session.Id) == "" {
+			continue
+		}
+		converted := protocol.TaskAgentSession{ID: session.Id, Agent: session.Agent, Status: session.Status}
+		if session.StartedAt != nil {
+			started := session.StartedAt.AsTime().Unix()
+			converted.StartedAt = &started
+		}
+		if session.EndedAt != nil {
+			ended := session.EndedAt.AsTime().Unix()
+			converted.EndedAt = &ended
+		}
+		if session.Transcript != nil {
+			transcript := protocolArtifact(session.Transcript)
+			converted.Transcript = &transcript
+		}
+		wanted[converted.ID] = converted
+	}
+	for id := range existing {
+		if _, ok := wanted[id]; !ok {
+			return nil, fmt.Errorf("agent session %s cannot be removed by the frozen operation vocabulary", id)
+		}
+	}
+	ids := make([]string, 0, len(wanted))
+	for id := range wanted {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var operations []protocol.Operation
+	for _, id := range ids {
+		currentSession, exists := existing[id]
+		desiredSession := wanted[id]
+		if exists && reflect.DeepEqual(currentSession, desiredSession) {
+			continue
+		}
+		payload := materializer.AgentSessionPayload{
+			ID: desiredSession.ID, Agent: desiredSession.Agent, Status: desiredSession.Status,
+			Transcript: desiredSession.Transcript,
+		}
+		name := protocol.OpSessionStart
+		if exists {
+			name = protocol.OpSessionUpdate
+		}
+		if desiredSession.EndedAt != nil && (!exists || currentSession.EndedAt == nil) {
+			if !exists {
+				startPayload := payload
+				startPayload.Status = "active"
+				startRaw, _ := json.Marshal(startPayload)
+				start := base(protocol.OpSessionStart)
+				start.Value = startRaw
+				operations = append(operations, start)
+			}
+			name = protocol.OpSessionEnd
+		}
+		raw, _ := json.Marshal(payload)
+		op := base(name)
+		op.Value = raw
+		operations = append(operations, op)
+	}
+	return operations, nil
 }
 
 func compileExecutions(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskExecution, desired []*beadspb.ExecutionAttempt) ([]protocol.Operation, error) {

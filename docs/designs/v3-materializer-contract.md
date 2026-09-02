@@ -134,6 +134,43 @@ V2 projection retains its old shape: deferred maps to V2 deferred, terminal
 duplicate/supersede/purge states map to closed where representable, and all other
 rich-only fields are omitted.
 
+## Additive ceremony-field contract (Phase 1)
+
+Five V2 fields were declared by the task state and writable by no operation, so
+any mutation carrying one projected a V2 document that disagreed with its own V3
+state and was refused under strict shadow equivalence. Each is closed additively:
+existing history reduces unchanged, and no existing rule is weakened.
+
+- **Agent sessions.** `session/start`, `session/update`, and `session/end` carry
+  `AgentSessionPayload` and maintain one `agent_sessions/<id>` register each,
+  exactly as the execution family maintains `execution_attempts/<id>`. Update
+  and end require a causal start. A transcript is an ordinary artifact
+  reference; sessions never embed logs.
+- **Quality requirement and answer.** `quality/require` and `quality/respond`
+  carry `QualityGatePayload` into the existing `quality_gate` register. A
+  requirement states a gate is required and unanswered and therefore has no
+  source, no evidence, and no checked instant; an answer names the source and is
+  stamped. Answering requires the gate capability, as approving a review
+  requires the review capability; requiring does not. `gate/respond` remains the
+  molecule gate domain and is untouched.
+- **Reference artifacts.** An artifact is either content-addressed — a URL and
+  the SHA-256 of what it serves, unchanged and still mandatory together — or a
+  reference that names something this protocol does not host and carries neither
+  a URL nor a digest. The two are told apart structurally; a partial content
+  address is neither and remains invalid.
+- **Checkpoint actor.** `CheckpointAppendPayload` carries the actor that
+  recorded the checkpoint. Under dual-write the signer is the coordinator, so an
+  actor derived from the signer attributed every agent's checkpoint to the
+  service. An omitted actor still defaults to the signer.
+- **Close reason.** `LifecycleTransitionPayload` carries `close_reason` apart
+  from `reason`, because why a task closed and why it is in its current status
+  are different statements the V2 document has always kept apart. An omitted
+  value reuses `reason`, so existing history reduces unchanged.
+
+The V2 lifecycle effect for a started category (`started_at`) and the canonical
+ordering of artifact collections are the compatibility side of the same
+agreement, and are stated in the dual-write runtime contract.
+
 ## Additive hierarchy field contract (Phase 1)
 
 Hierarchy introduces no new CRDT or operation family. `parent_id` uses the

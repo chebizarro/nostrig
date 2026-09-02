@@ -36,6 +36,20 @@ legacy callback runs.
 
 A shadow mismatch names the V2 fields that disagree, and never their values.
 
+Two agreements are the compatibility side of the additive ceremony fields in the
+[materializer contract](v3-materializer-contract.md):
+
+- **`started_at`.** Every lifecycle transition into a started category stamps it
+  in V3. The compatibility path stamps it on the same transitions -- a status or
+  status-reason change, whatever moved it, including an execution attempt that
+  blocks or resumes a task -- rather than only on the first, because the two have
+  to agree exactly and the V3 effect is unconditional.
+- **Artifact order.** Evidence and patch collections are sets. V3 emits them in a
+  canonical order of its own, so the shared V2 normalizer orders them
+  deterministically too; otherwise two projections of one task differ by the
+  sequence their writers happened to append in, which is not a disagreement
+  about the task.
+
 ## What a coordinator reads as task state
 
 The interchange reader restates a canonical-state annotation on every document

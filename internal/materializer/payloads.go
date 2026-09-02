@@ -14,8 +14,14 @@ import (
 
 // CheckpointAppendPayload appends a bounded checkpoint/audit record.
 type CheckpointAppendPayload struct {
-	ID       string                  `json:"id"`
-	Status   string                  `json:"status,omitempty"`
+	ID     string `json:"id"`
+	Status string `json:"status,omitempty"`
+	// Actor is who recorded the checkpoint. It is carried rather than derived
+	// from the signer because under dual-write the signer is the coordinator,
+	// while the checkpoint belongs to the agent that reported it -- the same
+	// reason created_by is carried (nostrig-qcb, nostrig-i6q). It is optional:
+	// a checkpoint from before this field defaults to its signer.
+	Actor    string                  `json:"actor,omitempty"`
 	Summary  string                  `json:"summary"`
 	Evidence []protocol.TaskArtifact `json:"evidence,omitempty"`
 }
@@ -42,8 +48,15 @@ type LifecycleTransitionPayload struct {
 	StatusCategory  protocol.StatusCategory `json:"status_category,omitempty"`
 	WorkflowStateID string                  `json:"workflow_state_id,omitempty"`
 	Reason          string                  `json:"reason,omitempty"`
-	DeferUntil      *int64                  `json:"defer_until,omitempty"`
-	RelatedTaskID   string                  `json:"related_task_id,omitempty"`
+	// CloseReason is why a task reached a terminal state, which is a different
+	// statement from why it is in its current status. The V2 document has
+	// always carried both; a terminal transition that carried only one made
+	// every close with a reason disagree with its own projection
+	// (nostrig-i6q). An omitted value keeps the older behaviour of reusing
+	// Reason, so existing history reduces unchanged.
+	CloseReason   string `json:"close_reason,omitempty"`
+	DeferUntil    *int64 `json:"defer_until,omitempty"`
+	RelatedTaskID string `json:"related_task_id,omitempty"`
 }
 
 // ClaimRequestPayload records a worker's non-authoritative claim request.
@@ -95,6 +108,30 @@ type ExecutionPayload struct {
 	PullRequests []string                `json:"pull_requests,omitempty"`
 	Evidence     []protocol.TaskArtifact `json:"evidence,omitempty"`
 	StatusReason string                  `json:"status_reason,omitempty"`
+}
+
+// AgentSessionPayload is one agent session's identity and state.
+//
+// A session references a transcript rather than embedding one: the transcript
+// is an artifact like any other, and this protocol does not host logs.
+type AgentSessionPayload struct {
+	ID         string                 `json:"id"`
+	Agent      string                 `json:"agent,omitempty"`
+	Status     string                 `json:"status,omitempty"`
+	Transcript *protocol.TaskArtifact `json:"transcript,omitempty"`
+}
+
+// QualityGatePayload carries either a quality requirement or its answer.
+//
+// A requirement states that closing this task must satisfy a quality gate that
+// nothing has answered yet; an answer states what a named source decided. They
+// are separate operations over one payload because they differ in exactly one
+// way that matters: an answer has a source, and a requirement cannot have one.
+type QualityGatePayload struct {
+	State    string                  `json:"state"`
+	Source   string                  `json:"source,omitempty"`
+	Reason   string                  `json:"reason,omitempty"`
+	Evidence []protocol.TaskArtifact `json:"evidence,omitempty"`
 }
 
 // DeleteSoftPayload marks a task deleted with an optional recovery deadline.

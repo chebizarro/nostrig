@@ -247,7 +247,11 @@ func transitionEffects(payload LifecycleTransitionPayload, createdAt int64) []re
 	case protocol.StatusStarted:
 		effects = append(effects, jsonEffect("started_at", createdAt))
 	case protocol.StatusCompleted, protocol.StatusCanceled:
-		effects = append(effects, jsonEffect("closed_at", createdAt), jsonEffect("close_reason", payload.Reason))
+		closeReason := payload.CloseReason
+		if closeReason == "" {
+			closeReason = payload.Reason
+		}
+		effects = append(effects, jsonEffect("closed_at", createdAt), jsonEffect("close_reason", closeReason))
 	default:
 		effects = append(effects, clearEffect("closed_at"), clearEffect("close_reason"))
 	}

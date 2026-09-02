@@ -181,6 +181,14 @@ func applyRegisterValue(task *protocol.TaskStateV3, field string, raw json.RawMe
 			task.ExecutionAttempts = append(task.ExecutionAttempts, value)
 			return nil
 		}
+		if strings.HasPrefix(field, "agent_sessions/") {
+			var value protocol.TaskAgentSession
+			if err := json.Unmarshal(raw, &value); err != nil {
+				return err
+			}
+			task.AgentSessions = append(task.AgentSessions, value)
+			return nil
+		}
 		return fmt.Errorf("unknown internal register %q", field)
 	}
 }

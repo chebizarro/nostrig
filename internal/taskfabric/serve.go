@@ -286,6 +286,9 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		_, parentSpecified := p["parent"]
 		_, epicSpecified := p["epic"]
 		applyHierarchyResult(issue, hierarchyResult, parentSpecified || epicSpecified)
+		// A create states its own first transition, so a task created directly
+		// into a started category records when it started.
+		stampStartedAt(issue, now)
 		normalizedIssue, err := normalizeTaskIssue(issue)
 		if err != nil {
 			return nil, err
@@ -489,6 +492,13 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			if err := applyExecutionUpdate(issue, p, actor, restricted, now); err != nil {
 				return TaskMutationResult{}, err
 			}
+			// A status or reason change is what compiles to a V3 lifecycle
+			// transition, and a transition into a started category stamps the
+			// instant it happened. An execution update can move the status too,
+			// so this is decided after it rather than beside the status param.
+			if issue.Status != current.Issue.Status || issue.StatusReason != current.Issue.StatusReason {
+				stampStartedAt(issue, now)
+			}
 			issue.Updated = timestamppb.New(now)
 			normalizedIssue, normalizeErr := normalizeTaskIssue(issue)
 			if normalizeErr != nil {
@@ -581,6 +591,9 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			issue := cloneIssue(current.Issue)
 			if changesStatus {
 				issue.Status = desiredStatus
+				if issue.Status != current.Issue.Status {
+					stampStartedAt(issue, now)
+				}
 			}
 			return TaskMutationResult{Issue: issue, ProtocolDelta: cloneTaskProtocolDelta(delta)}, nil
 		})
@@ -1099,6 +1112,25 @@ func paramList(p map[string]any, key string) []string {
 		return append([]string(nil), x...)
 	default:
 		return []string{strings.TrimSpace(fmt.Sprint(x))}
+	}
+}
+
+// stampStartedAt mirrors the one V3 lifecycle effect the compatibility path did
+// not record.
+//
+// Every lifecycle transition into a started category stamps `started_at` in V3.
+// The V2 document declares the same field and nothing ever wrote it, so any
+// mutation that moved a task to in_progress or blocked projected a V2 document
+// that disagreed with its own V3 state and was refused under strict shadow
+// equivalence (nostrig-i6q). It is stamped on the transition rather than only
+// the first one, because that is what the V3 effect does and the two have to
+// agree exactly.
+func stampStartedAt(issue *beadspb.Issue, now time.Time) {
+	if issue == nil {
+		return
+	}
+	if _, category, err := v3Lifecycle(issue.Status); err == nil && category == protocol.StatusStarted {
+		issue.StartedAt = timestamppb.New(now)
 	}
 }
 

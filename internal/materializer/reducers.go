@@ -71,6 +71,10 @@ func (m *TaskMaterializer) reduceOperation(node *operationNode, state *reducerSt
 		return reduceReview(node, state)
 	case protocol.OpEvidenceAttach:
 		return reduceEvidence(node, state)
+	case protocol.OpSessionStart, protocol.OpSessionUpdate, protocol.OpSessionEnd:
+		return reduceAgentSession(node, state)
+	case protocol.OpQualityRequire, protocol.OpQualityRespond:
+		return reduceQualityGate(node, state)
 	case protocol.OpExecutionStart, protocol.OpExecutionUpdate, protocol.OpExecutionEnd:
 		return reduceExecution(node, state)
 	case protocol.OpDeleteSoft, protocol.OpDeleteRestore, protocol.OpDeletePurgeMarker:
@@ -273,6 +277,104 @@ func reduceExecution(node *operationNode, state *reducerState) *Rejection {
 	addRegisterVersion(state.registers, field, node, executionJSON, false)
 	addStreamEntry(state.streams, StreamExecution, node, canonical)
 	return nil
+}
+
+// reduceAgentSession maintains one register per session, exactly as the
+// execution family maintains one per attempt.
+//
+// The session is the longer-lived of the two: an agent starts one, works one or
+// more attempts inside it, and ends it. Ending is its own operation rather than
+// a status an update happens to carry, so the instant a session ended is stated
+// by the operation that ended it instead of inferred later.
+func reduceAgentSession(node *operationNode, state *reducerState) *Rejection {
+	var payload AgentSessionPayload
+	canonical, err := canonicalPayload(node.context.Operation.Value, &payload)
+	if err != nil || !validIdentifier(payload.ID) {
+		return rejectionForPayload(node, err, "agent session payload is invalid")
+	}
+	if payload.Transcript != nil {
+		if err := validateArtifact(*payload.Transcript); err != nil {
+			return rejectionForPayload(node, err, "agent session transcript is invalid")
+		}
+	}
+	field := "agent_sessions/" + payload.ID
+	var session protocol.TaskAgentSession
+	switch node.context.Operation.Op {
+	case protocol.OpSessionStart:
+		session = protocol.TaskAgentSession{ID: payload.ID, Agent: payload.Agent, Status: payload.Status}
+		if session.Status == "" {
+			session.Status = "active"
+		}
+		startedAt := node.context.CreatedAt
+		session.StartedAt = &startedAt
+		session.Transcript = cloneArtifactPointer(payload.Transcript)
+	case protocol.OpSessionUpdate, protocol.OpSessionEnd:
+		current, ok := causalRegisterWinner(state.registers[field], node)
+		if !ok || json.Unmarshal(current.value, &session) != nil {
+			rejection := reject(CodeIllegalTransition, false, "%s requires a causal session/start", node.context.Operation.Op)
+			return &rejection
+		}
+		if payload.Agent != "" {
+			session.Agent = payload.Agent
+		}
+		if payload.Status != "" {
+			session.Status = payload.Status
+		}
+		if payload.Transcript != nil {
+			session.Transcript = cloneArtifactPointer(payload.Transcript)
+		}
+		if node.context.Operation.Op == protocol.OpSessionEnd {
+			if session.Status == "" || session.Status == "active" {
+				session.Status = "ended"
+			}
+			endedAt := node.context.CreatedAt
+			session.EndedAt = &endedAt
+		}
+	}
+	sessionJSON, _ := json.Marshal(session)
+	addRegisterVersion(state.registers, field, node, sessionJSON, false)
+	addStreamEntry(state.streams, StreamSession, node, canonical)
+	return nil
+}
+
+// reduceQualityGate records a quality requirement or its answer.
+//
+// The two differ in what they may claim. A requirement says the gate is
+// required and unanswered: it carries no source, no evidence, and no checked
+// instant, because nothing has checked anything. An answer names the source
+// that decided and is stamped with when it did.
+func reduceQualityGate(node *operationNode, state *reducerState) *Rejection {
+	var payload QualityGatePayload
+	canonical, err := canonicalPayload(node.context.Operation.Value, &payload)
+	if err != nil || strings.TrimSpace(payload.State) == "" || validateArtifacts(payload.Evidence) != nil {
+		return rejectionForPayload(node, err, "quality gate requires a state and valid evidence")
+	}
+	gate := protocol.TaskQualityGate{Required: true, State: payload.State, Reason: payload.Reason}
+	if node.context.Operation.Op == protocol.OpQualityRequire {
+		if strings.TrimSpace(payload.Source) != "" || len(payload.Evidence) != 0 {
+			rejection := reject(CodeInvalidValue, false, "a quality requirement has no source or evidence; use quality/respond")
+			return &rejection
+		}
+	} else {
+		if strings.TrimSpace(payload.Source) == "" {
+			rejection := reject(CodeInvalidValue, false, "a quality response requires the source that decided")
+			return &rejection
+		}
+		checkedAt := node.context.CreatedAt
+		gate.Source, gate.CheckedAt, gate.Evidence = payload.Source, &checkedAt, cloneArtifacts(payload.Evidence)
+	}
+	gateJSON, _ := json.Marshal(gate)
+	addRegisterVersion(state.registers, "quality_gate", node, gateJSON, false)
+	addStreamEntry(state.streams, StreamQuality, node, canonical)
+	return nil
+}
+
+func cloneArtifactPointer(artifact *protocol.TaskArtifact) *protocol.TaskArtifact {
+	if artifact == nil {
+		return nil
+	}
+	copy := *artifact
+	return &copy
 }
 
 func mergeExecution(execution *protocol.TaskExecution, payload ExecutionPayload) {

@@ -20,6 +20,8 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/localindex"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	manifestNostr "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
@@ -561,6 +563,24 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	branch := "acceptance/" + taskID
 	reviewEvidenceID := "review:" + taskID + ":gus"
 
+	// The ceremony runs under dual-write: every mutation it publishes is
+	// projected into V3 and read back, and any disagreement refuses the
+	// mutation instead of recording two versions of one task. Three ceremony
+	// fields had no V3 representation and so made that impossible until
+	// nostrig-i6q -- the agent session a dispatch opens, the reference-only
+	// evidence every step attaches, and the required-but-unanswered quality
+	// gate the create asks for -- and proving them here is the point: the
+	// ceremony is unchanged and now runs with the check on.
+	policy, err := liveacceptance.PublishCoordinationPolicy(context.Background(), relays, server, acceptanceRepo,
+		liveacceptance.CoordinationPolicySpec{
+			Writers:              []string{stew.PubKey, netward.PubKey, gus.PubKey},
+			CheckpointPublishers: []string{stew.PubKey, netward.PubKey, gus.PubKey},
+			Authorities:          []string{server.PubKey},
+		})
+	if err != nil {
+		t.Fatalf("publish ceremony policy: %v", err)
+	}
+
 	tempDir := t.TempDir()
 	journalPath := filepath.Join(tempDir, "commands.json")
 	outboxPath := filepath.Join(tempDir, "outbox.json")
@@ -583,6 +603,25 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 			ClosePolicy: taskfabric.ClosePolicy{RequireQuality: true, RequireReviewer: true},
 		},
 		Audit: audit,
+		// The capability set is what this ceremony actually exercises: ordinary
+		// mutation throughout, and review when Gus closes a task whose review he
+		// approves. Sorted, as the service requires.
+		DualWrite: taskfabric.DualWriteConfig{
+			Enabled:                 true,
+			StrictShadowEquivalence: true,
+			MaterializerStatePath:   filepath.Join(tempDir, "materializer.json"),
+			ProtocolVersion:         localindex.DefaultProtocolVersion,
+			MaterializerVersion:     localindex.DefaultMaterializerVersion,
+			MigrationAuthorization: materializer.AuthorizationDecision{
+				Outcome: materializer.AuthorizationAllow,
+				Capabilities: []materializer.AuthorityCapability{
+					materializer.CapabilityMutation, materializer.CapabilityReview,
+				},
+			},
+			PolicyReferences: map[string]taskfabric.PolicyReference{
+				acceptanceRepo: {Coordinate: policy.Coordinate, EventID: policy.EventID},
+			},
+		},
 		Publication: manifestNostr.ReliablePublisherOptions{
 			RequiredRelays:      relays,
 			AckQuorum:           2,
@@ -595,6 +634,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 		},
 		CommandJournalPath: journalPath,
 		CommandRetention:   24 * time.Hour,
+		HierarchyIndexPath: filepath.Join(tempDir, "ceremony-index.db"),
 	}
 	service := startAcceptanceService(t, opts, readyAddr)
 	serviceRunning := true
@@ -643,19 +683,10 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 
 	// 3 and 4. Coordinated claiming, proved on its own coordinator.
 	//
-	// A claim is only ever coordinated: the service refuses one unless it is the
-	// single coordination epoch authority of an owner-signed policy and holds
-	// the V3 materializer state grants are derived from, which is dual-write.
-	// Dual-write cannot be turned on for the ceremony service, because three of
-	// the fields this ceremony records -- agent sessions, reference-only
-	// evidence artifacts, and a required-but-undecided quality gate -- have no
-	// representation in the frozen V3 operation vocabulary, and strict shadow
-	// equivalence refuses every mutation that carries one. Those gaps are filed
-	// rather than absorbed by thinning this ceremony.
-	//
-	// So the claim runs where it can be real: a second coordinator, its own
-	// repository and published policy, serving the same three agents. What it
-	// proves is stronger than what stood here before -- a confirmed grant, an
+	// The claim runs on a second coordinator with its own repository and
+	// published policy, serving the same three agents, because arbitration is a
+	// property of simultaneous claims by several agents on one task rather than
+	// of this task's ordinary progress. What it proves is a confirmed grant, an
 	// exactly-one winner among three simultaneous claimants, refusals that name
 	// the winning grant, and a release that frees the task for the next agent.
 	proveCoordinatedClaim(t, relays, stew, netward, gus)

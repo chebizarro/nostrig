@@ -530,25 +530,36 @@ scenario, and the `process-stub-matrix` scenario.
 **None against the certified behavior.** Every bead this report has named as an
 open defect of Phase 1 parity is fixed and listed below.
 
-Three representation gaps are known and named here rather than left for a reader
-to discover. None of them affects a criterion: each is a legacy field the
-compatibility path records and the frozen V3 operation vocabulary cannot yet
-express, so a service running dual-write refuses the mutation that carries one
-rather than projecting it wrongly. They were found by enabling dual-write for the
-coordinated-claim proof (§1.8) and are Phase 2 vocabulary work:
+The three representation gaps this report named at its first issue are **closed**
+(`nostrig-i6q`), and closing them closed two more that only became visible
+behind them. Every V2 field the compatibility path records is now writable by
+the V3 vocabulary, and **the three-agent ceremony runs under dual-write with
+every one of its original assertions intact** -- three consecutive green runs of
+`make acceptance-three-agent`, with strict shadow equivalence refusing anything
+the two projections disagree about.
 
-* **agent sessions** — `TaskStateV3` declares an agent-session list and the V2
-  projection renders one, but no operation writes it, so no reducer can produce
-  the session a legacy dispatch records;
-* **reference-only evidence artifacts** — the `*_evidence_ids` parameters record
-  artifacts by reference, while a V3 artifact requires a URL and a SHA-256;
-* **a required, undecided quality gate** — `quality_required` on create asks for
-  a gate that is required but not yet answered, and the vocabulary has only a
-  gate *response*.
+The closed gaps and what each needed:
 
-The three-agent ceremony exercises all three through the compatibility path, and
-the coordinated-claim proof runs on its own dual-write coordinator, so neither
-surface is thinned to accommodate the other.
+* **agent sessions** — a `session/start` / `session/update` / `session/end`
+  family and one `agent_sessions/<id>` register each, mirroring the execution
+  family exactly;
+* **reference-only evidence artifacts** — an additive artifact *form*: an
+  artifact is either content-addressed (URL and SHA-256, together, unchanged) or
+  a reference that names something the protocol does not host and carries
+  neither. No fake hashes were minted and the content-addressed rule was not
+  weakened;
+* **a required, undecided quality gate** — a `quality/require` / `quality/respond`
+  pair, as the review family already had a request and a decision;
+* **the checkpoint actor** — carried in the payload rather than derived from the
+  signer, which under dual-write is the coordinator and attributed every agent's
+  checkpoint to the service (the `nostrig-qcb` shape);
+* **the close reason** — carried apart from the status reason, which the V2
+  document has always kept separate.
+
+Two compatibility-side agreements complete it: `started_at` is stamped on the
+same transitions V3 stamps it on, and artifact collections are ordered
+deterministically by the shared V2 normalizer, because a set's append order is
+not a disagreement about the task.
 
 `knownExitDiscrepancies` (`cmd/bd/compat_catalog_test.go`) **is now empty.**
 Every entry it held was fixed rather than tolerated. The mechanism is retained
@@ -579,6 +590,7 @@ whose scenario happened to disagree.
 | `nostrig-cbm` | The converse of `nostrig-j1c`, and the reason its rule test could only be asserted one way at first. `bd undefer` sent no `status`, which `task/undefer` requires and refuses without, so every undeferral was signed and rejected for a parameter the caller had no flag to supply; the corpus never saw it because its mutation steps are dry runs. Undeferring now names a destination -- `open` by default, because nothing in the protocol records the status a task held before it was deferred (deferring writes `deferred` over it and stores only the deadline), with `--status` for a caller who knows the work was already under way, and a terminal destination refused before signing. Fixing it exposed a third form of the same silence: `bd defer --until`, `bd create --due` and `bd update --due` all converted their validated timestamps to Unix seconds, while the coordinator's date parameters are RFC3339 strings it converts itself (`defer_until must be an RFC3339 string`) -- so no bd task could carry a due date and no deferral could be accepted. All three now send the canonical UTC RFC3339 string the native CLI has always sent. `bd update --design ''` also now clears through `clear_fields` rather than being refused as an invalid value. | `TestEveryParameterAMethodRequiresIsEmittedByItsBDSurface` (`internal/taskfabric`), `TestEveryGoldenRequestCarriesTheParametersItsMethodRequires` (`cmd/bd`), the non-dry-run `TestUndeferIsAcceptedWithTheDestinationBDSends`, `TestDueDateIsAcceptedInTheFormBDSends` and `TestUndeferRefusesATerminalDestination` (`internal/taskfabric`, executed against the coordinator under dual-write), `TestUndeferNamesADestinationStatus`, `TestDeferRequiresRFC3339`, `TestDueDateIsSentAsTheTimestampTheCoordinatorParses`, `TestUpdateClearsDesignThroughClearFields` (`internal/bdcompat`), and the `undefer`, `undefer-started`, `undefer-terminal-destination`, `update-clear-design` and refreshed `defer` corpus steps |
 | `nostrig-03q` | The last member of the `nostrig-j1c`/`nostrig-cbm` class, and the one that was quarantined rather than fixed in passing because it was not a rename. `bd mol pour` sent the proto file path or digest as `proto`, which `molecule/pour` decodes as the artifact itself; sent its `--var` bindings as `variables`, which the method does not read; and sent no `category`, `mode`, or `evaluation_time`, all three of which it requires. Every pour was refused with `category must match the proto category`, and no dry-run corpus step could see it. The artifact is now resolved and decoded before anything is signed, by a shared loader that is the exact inverse of the shared cook writer -- so a proto either binary cooked is one either binary pours -- and the category is taken from that decoding rather than asked of the caller. bd pours the persistent molecule it has vocabulary for; a bounded wisp with a TTL remains the native surface. The evaluation time is the invocation clock in Unix seconds, which is what the molecule parameter family is stated in, unlike the task rich-date family that `nostrig-cbm` corrected to RFC3339. | `TestBDPoursACookedFormulaTheCoordinatorAccepts`, `TestAPourThatBindsNothingIsRefusedForTheRequiredVariable`, `TestAPourWhoseCategoryDisagreesWithItsProtoIsRefused` (`cmd/bd`, which cook and pour through the real command tree and then hand the rendered request to the coordinator's own decoding and preparation), the `mol-pour`, `mol-pour-bindings` and `mol-pour-unknown-proto` corpus steps, and the removal of the `molecule/pour` quarantine from `TestEveryGoldenRequestCarriesTheParametersItsMethodRequires` |
 | `nostrig-e3l` | Not a compatibility defect but a formula-pipeline one, found by pouring for real while proving `nostrig-03q`. `$${` escapes a literal `${`, and cooking resolved that escape into the proto -- where it became indistinguishable from a typed slot, so the pour read it as a reference to a variable no formula declares and refused with `substitution_invalid`. The shared `equivalent` fixture cooked to an artifact no surface could pour, native or compatibility. The same gap made the contract's non-recursion rule -- "if a supplied string contains `${other}`, those bytes remain literal data and are not evaluated again" -- hold only within one render: a value carrying `${x}` was re-evaluated by the pour that followed. A cooked proto is now what the contract describes it as, final text plus the slots cooking left, and is still written in the substitution language: cooking escapes literal data and leaves only remaining declared slots live, and pouring is the final render. Cooked digests moved accordingly and were refreshed deliberately; `revision` is unchanged, being taken over the source. | `TestTheSharedFixtureCooksToAProtoThatPours`, `TestEscapedLiteralsSurviveRepeatedRendering`, `TestSuppliedValuesThatLookLikeReferencesStayData`, `TestExpandedListValuesStayData`, `TestCookRetainsRequiredSlotsAndDoesNotRecurse` (extended to pour what it cooks) (`internal/formula`), and `TestBDPoursACookedFormulaTheCoordinatorAccepts` / `TestTheCorpusPourRequestIsOneTheCoordinatorAccepts` (`cmd/bd`), which now cook and pour the shared fixture itself |
+| `nostrig-i6q` | The three representation gaps this report had named as Phase 2 vocabulary work, plus two more that were behind them. Each was a V2 field the compatibility path records and no V3 operation could write, so strict shadow equivalence refused every mutation carrying one -- which is why the three-agent ceremony had to run with dual-write off. Agent sessions gained the `session/start`/`update`/`end` family and one register per session, mirroring executions. Evidence gained an additive artifact *form*: content-addressed (a URL and the SHA-256 of what it serves, unchanged and still required together) or a reference naming something the protocol does not host, told apart structurally rather than by `kind`, with a partial content address still invalid -- no synthesized hashes, no weakening. `quality_required` gained `quality/require` beside `quality/respond`, as review already had a request beside its decision, and only the answer requires the gate capability. Closing those exposed two more: a checkpoint's actor was derived from the signer, which under dual-write is the coordinator, so every agent's checkpoint was attributed to the service; and a terminal transition carried one `reason` where V2 keeps the close reason apart from the status reason. The compatibility side supplies `started_at` on the transitions V3 stamps it on, and orders artifact sets deterministically. **The ceremony now runs under dual-write with all of its original assertions**, proved by three consecutive green runs. | `make acceptance-three-agent` × 3 with `DualWrite` enabled on the ceremony service; `TestTheCeremonySequencePreparesUnderDualWrite` and `TestAQualityGateCompilesToTheHalfThatMatchesIt` (`internal/taskfabric`); `TestAgentSessionFamilyStartsUpdatesAndEnds`, `TestAgentSessionUpdateRequiresACausalStart`, `TestQualityRequirementIsNotAnAnswer`, `TestQualityGateHalvesRefuseEachOthersShape`, `TestReferenceArtifactsAreValidEvidence`, `TestContentAddressedArtifactsStillRequireTheirDigest` (`internal/materializer`) |
 | `nostrig-7tm` | The omission was systematic, not specific to `claim`: all 14 mutation rows that resolve a base revision omitted `ExitIncomplete`. All now list it; `create`, `mol pour`, and `remember` resolve no base revision and correctly still do not. | `TestEveryRevisionResolvingMutationListsExitIncomplete` |
 
 ---

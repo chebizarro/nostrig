@@ -558,6 +558,7 @@ func Normalize(in *IssueDocument) (*IssueDocument, error) {
 		if err := validateArtifacts(c.Evidence, false); err != nil {
 			return nil, err
 		}
+		sortArtifacts(c.Evidence)
 	}
 	if err := validateArtifacts(d.Patches, true); err != nil {
 		return nil, err
@@ -565,6 +566,13 @@ func Normalize(in *IssueDocument) (*IssueDocument, error) {
 	if err := validateArtifacts(d.Evidence, false); err != nil {
 		return nil, err
 	}
+	// Artifact collections are sets: nothing reads an order out of them, and
+	// the V3 projection emits them in a canonical order of its own. Ordering
+	// them here is what lets the two projections of one task be compared as
+	// documents rather than as the sequences their writers happened to append
+	// in (nostrig-i6q).
+	sortArtifacts(d.Patches)
+	sortArtifacts(d.Evidence)
 	if d.QualityGate != nil {
 		if d.QualityGate.Checked, err = normalizeTime(d.QualityGate.Checked); err != nil {
 			return nil, fmt.Errorf("quality_gate checked_at: %w", err)
@@ -572,6 +580,7 @@ func Normalize(in *IssueDocument) (*IssueDocument, error) {
 		if err := validateArtifacts(d.QualityGate.Evidence, false); err != nil {
 			return nil, err
 		}
+		sortArtifacts(d.QualityGate.Evidence)
 	}
 	for i := range d.ExecutionAttempts {
 		a := &d.ExecutionAttempts[i]
@@ -590,6 +599,8 @@ func Normalize(in *IssueDocument) (*IssueDocument, error) {
 		if err := validateArtifacts(a.Evidence, false); err != nil {
 			return nil, err
 		}
+		sortArtifacts(a.Patches)
+		sortArtifacts(a.Evidence)
 	}
 	for i := range d.AgentSessions {
 		s := &d.AgentSessions[i]
@@ -621,6 +632,17 @@ func Normalize(in *IssueDocument) (*IssueDocument, error) {
 		d.Metadata["nip34.repo_addr"] = d.Repository
 	}
 	return &d, nil
+}
+
+// sortArtifacts orders one artifact collection deterministically by its own
+// canonical encoding, so two writers that recorded the same artifacts in
+// different orders produce the same document.
+func sortArtifacts(refs []ArtifactDocument) {
+	sort.SliceStable(refs, func(i, j int) bool {
+		left, _ := json.Marshal(refs[i])
+		right, _ := json.Marshal(refs[j])
+		return string(left) < string(right)
+	})
 }
 
 func validateArtifacts(refs []ArtifactDocument, requireBlossom bool) error {

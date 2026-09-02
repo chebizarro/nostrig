@@ -192,6 +192,8 @@ const (
 	StreamReview     StreamKind = "review"
 	StreamEvidence   StreamKind = "evidence"
 	StreamExecution  StreamKind = "execution"
+	StreamSession    StreamKind = "session"
+	StreamQuality    StreamKind = "quality"
 	StreamDelete     StreamKind = "delete"
 	StreamGate       StreamKind = "gate"
 )

@@ -107,8 +107,15 @@ func projectStreams(task *protocol.TaskStateV3, streams appendStreams, nodes map
 			return err
 		}
 		createdAt := entry.Version.CreatedAt
+		// The actor the checkpoint names, or the signer when it named none.
+		// Under dual-write the signer is the coordinator, so deriving the actor
+		// from it would attribute every agent's checkpoint to the service.
+		actor := payload.Actor
+		if actor == "" {
+			actor = entry.Version.Signer
+		}
 		record := protocol.TaskCheckpointRecord{
-			ID: payload.ID, Actor: entry.Version.Signer, Status: payload.Status,
+			ID: payload.ID, Actor: actor, Status: payload.Status,
 			Summary: payload.Summary, CreatedAt: &createdAt,
 			Evidence: cloneArtifacts(payload.Evidence),
 		}

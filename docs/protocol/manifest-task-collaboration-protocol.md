@@ -150,7 +150,7 @@ Domains are `task`, `comment`, `memory`, `gate`, `security`, `project-health`, a
 
 | Domain | Operations |
 |---|---|
-| `task` | `field/set`, `field/clear`, `set/add`, `set/remove`, `dependency/add`, `dependency/remove`, `checkpoint/append`, `lifecycle/transition`, `claim/request`, `claim/grant`, `claim/release`, `review/request`, `review/approve`, `review/reject`, `evidence/attach`, `execution/start`, `execution/update`, `execution/end`, `delete/soft`, `delete/restore`, `delete/purge-marker` |
+| `task` | `field/set`, `field/clear`, `set/add`, `set/remove`, `dependency/add`, `dependency/remove`, `checkpoint/append`, `lifecycle/transition`, `claim/request`, `claim/grant`, `claim/release`, `review/request`, `review/approve`, `review/reject`, `evidence/attach`, `execution/start`, `execution/update`, `execution/end`, `session/start`, `session/update`, `session/end`, `quality/require`, `quality/respond`, `delete/soft`, `delete/restore`, `delete/purge-marker` |
 | `comment` | `comment/append` |
 | `memory` | `memory/append` |
 | `gate` | `gate/respond` |
@@ -248,6 +248,12 @@ A `memory-snapshot` entity always uses the repository coordinate as generic `sco
 A `formula` entity carries closed `manifest.formula.v1` declarative data, uses the repository as `scope`, its formula ID as `id`, and `d=formula:<encoded-repository>:<formula-id>`. The caller signs the complete entity before submitting `formula/publish`; the service verifies authorization and expected-event CAS, then journals and publishes that exact event without rewriting or re-signing it.
 
 A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
+
+The agent-session family (`session/start`, `session/update`, `session/end`) is the execution family's counterpart for the session an agent works within: one session spans the attempts made inside it, so it starts, changes status, and ends on its own timeline. Update and end require a causal start, and a transcript is an ordinary artifact reference rather than an embedded log.
+
+The quality family states a requirement and its answer separately, as the review family does. `quality/require` says a quality gate must be satisfied before the task closes and therefore carries no source, no evidence, and no checked instant; `quality/respond` names the source that decided and is stamped with when. Answering requires the gate capability; requiring does not.
+
+A task artifact takes one of two forms. A **content-addressed** artifact carries a URL and the lowercase SHA-256 of what that URL serves, and both are required together. A **reference** artifact carries neither and names something this protocol does not host -- a commit, a test run, a review record, an event ID -- in a canonical UTF-8 `reference` of at most 512 bytes. The forms are distinguished structurally rather than by `kind`, which is a category; a partial content address is neither form and is invalid.
 
 `gate/respond` retains the existing kind-1900 gate domain. Its typed value is `manifest.gate-response.v1` with run ID, gate ID, `approved` or `rejected`, bounded optional detail, and an expected proof revision. The operation task ID names the source task and its sorted `parents` are the asserted canonical gate frontier; task field, set, dependency, and checkpoint selectors are forbidden. The caller signs this operation, the command signer must match, and the service journals/publishes the exact unchanged event. Later responses must causally extend the indexed frontier; ordinary progress never creates a run snapshot.
 
