@@ -63,6 +63,12 @@ type Handler struct {
 	GateMutations           GatePreparingLedger
 	TeamPolicyMutations     TeamPolicyPreparingLedger
 	TeamPolicyQueries       *teampolicy.ReadService
+	// WorkflowMutations prepares caller-signed workflow configuration.
+	WorkflowMutations WorkflowConfigurationPreparingLedger
+	// WorkflowConfigurations reads the projected workflow configuration a read
+	// answers from. It is nil until a deployment indexes workflow entities, and
+	// a nil reader refuses rather than reporting an empty configuration.
+	WorkflowConfigurations WorkflowConfigurationStateRepository
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -208,6 +214,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("epic close eligibility requires durable dual-write execution")
 	case handleOrganizationPublish, handleTeamPublish, handleGrantIssue, handleGrantDelegate, handleGrantRevoke, handleGrantRotateKey:
 		return nil, fmt.Errorf("team policy mutation requires durable dual-write execution")
+	case handleWorkflowPublish:
+		return nil, fmt.Errorf("workflow configuration publication requires durable dual-write execution")
+	case handleWorkflowQuery:
+		return h.dispatchWorkflowQuery(ctx, descriptor, p)
 	case handleMemoryQuery:
 		return h.dispatchMemoryQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleTeamPolicyQuery:

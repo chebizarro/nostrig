@@ -81,6 +81,7 @@ func (a *PolicyAuthorizer) decideCheckpointResult(ctx context.Context, event ind
 type IndexerAuthorizer struct {
 	policy     *PolicyAuthorizer
 	delegation DelegationResolver
+	workflow   WorkflowPermissionResolver
 }
 
 func NewIndexerAuthorizer(resolver RepositoryPolicyResolver) *IndexerAuthorizer {

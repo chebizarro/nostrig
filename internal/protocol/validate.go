@@ -120,6 +120,9 @@ func ValidateOperationEvent(event *gonostr.Event) (*Operation, error) {
 	if body.Grant != "" && !isHex(body.Grant, 32) {
 		return nil, invalid("grant must be an event ID")
 	}
+	if err := validateWorkflowPin(&body); err != nil {
+		return nil, err
+	}
 	if body.Import != nil && (body.Import.BatchID == "" || body.Import.Source == "") {
 		return nil, invalid("import metadata requires batch_id and source")
 	}
@@ -136,6 +139,9 @@ func ValidateOperationEvent(event *gonostr.Event) (*Operation, error) {
 		return nil, err
 	}
 	expectedAddresses := append([]string{body.Repository, body.Policy}, body.Targets...)
+	if body.Workflow != "" {
+		expectedAddresses = append(expectedAddresses, body.Workflow)
+	}
 	if err := requireTagSet(event, TagAddress, expectedAddresses); err != nil {
 		return nil, err
 	}
@@ -164,6 +170,9 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	}
 	if body.Type == EntityPolicy && body.ID != "current" {
 		return nil, invalid("policy entity id must be current")
+	}
+	if body.Type == EntityWorkflowConfiguration && body.ID != WorkflowConfigurationEntityID {
+		return nil, invalid("workflow configuration entity id must be %s", WorkflowConfigurationEntityID)
 	}
 	if len(body.Data) > MaxEntityDataBytes || !isJSONObject(body.Data) {
 		return nil, invalid("entity data must be a JSON object no larger than %d bytes", MaxEntityDataBytes)
@@ -204,6 +213,10 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	case EntityRoleGrantSnapshot:
 		if _, err := DecodeRoleGrantSnapshot(body); err != nil {
 			return nil, invalid("role grant snapshot data: %v", err)
+		}
+	case EntityWorkflowConfiguration:
+		if _, err := DecodeWorkflowConfiguration(body); err != nil {
+			return nil, invalid("workflow configuration data: %v", err)
 		}
 	}
 	return &body, nil
@@ -415,6 +428,34 @@ func validateOperationShape(body *Operation, signerPubKey string, createdAt int6
 		if !hasValue {
 			return invalid("operation %q requires value", body.Op)
 		}
+	}
+	return nil
+}
+
+// validateWorkflowPin checks the optional workflow-configuration reference an
+// operation may carry. Operations written before this contract revision omit
+// both fields and remain valid, so a pin is an addition rather than a break.
+func validateWorkflowPin(body *Operation) error {
+	if body.Workflow == "" && body.WorkflowEventID == "" {
+		return nil
+	}
+	if body.Workflow == "" || body.WorkflowEventID == "" {
+		return invalid("workflow and workflow_event_id must be set together")
+	}
+	// Only the task domain has a workflow. Admitting a pin anywhere else would
+	// create a second, unenforced meaning for the same two fields.
+	if body.Domain != DomainTask {
+		return invalid("only task-domain operations may pin a workflow configuration")
+	}
+	_, repository, _, err := ParseWorkflowConfigurationCoordinate(body.Workflow)
+	if err != nil {
+		return invalid("workflow: %v", err)
+	}
+	if repository != body.Repository {
+		return invalid("workflow configuration is not anchored in the operation repository")
+	}
+	if !isHex(body.WorkflowEventID, 32) || body.WorkflowEventID != strings.ToLower(body.WorkflowEventID) {
+		return invalid("workflow_event_id must be a lowercase event ID")
 	}
 	return nil
 }

@@ -494,6 +494,41 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 				LegacyResult: append(json.RawMessage(nil), primary.LegacyResult...)}, nil
 		}
 	}
+	if descriptor.Mutation == MutationWorkflowConfiguration {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("workflow configuration publication requires durable dual-write execution")
+		}
+		preparer := h.WorkflowMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(WorkflowConfigurationPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support workflow configuration preparation")
+		}
+		workflowEvent, err := decodeSignedEventParam(params, "workflow_event")
+		if err != nil {
+			return nil, err
+		}
+		if workflowEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal workflow configuration signer")
+		}
+		bundle, err := preparer.PrepareWorkflowPublish(ctx, WorkflowEntityPublishRequest{
+			Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"),
+			SignedEntity: cloneNostrEvent(*workflowEvent), CommandID: event.ID.Hex(), CommandSigner: caller,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare a workflow configuration bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationFormula {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
@@ -687,6 +722,11 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 		} else if receipt.ResourceKind == ResourceKindMoleculeRun {
 			object["molecule_event_id"] = receipt.ProjectionEventID
 			object["run_id"] = receipt.ResourceID
+			object["projection_digest"] = receipt.SnapshotDigest
+		} else if receipt.ResourceKind == ResourceKindWorkflowConfiguration {
+			object["workflow_event_id"] = receipt.ProjectionEventID
+			object["entity_event_id"] = receipt.ProjectionEventID
+			object["scope"] = receipt.ResourceID
 			object["projection_digest"] = receipt.SnapshotDigest
 		} else if teamPolicyResourceKind(receipt.ResourceKind) {
 			object["resource_kind"] = string(receipt.ResourceKind)

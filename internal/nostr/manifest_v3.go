@@ -55,6 +55,9 @@ func BuildManifestOperationEvent(operation protocol.Operation, at time.Time) (*g
 	for _, target := range operation.Targets {
 		tags = append(tags, gonostr.Tag{protocol.TagAddress, target})
 	}
+	if operation.Workflow != "" {
+		tags = append(tags, gonostr.Tag{protocol.TagAddress, operation.Workflow})
+	}
 	event := &gonostr.Event{
 		Kind:      gonostr.Kind(protocol.KindOperation),
 		CreatedAt: gonostr.Timestamp(at.UTC().Unix()),
@@ -116,6 +119,17 @@ func BuildMoleculeRunEntityEvent(run protocol.MoleculeRunV1, at time.Time) (*gon
 	entity, err := protocol.BuildMoleculeRunEntity(run)
 	if err != nil {
 		return nil, fmt.Errorf("build molecule run entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
+// BuildWorkflowConfigurationEntityEvent constructs an unsigned typed kind-30910
+// workflow-configuration entity. The caller signs it, so a configuration is
+// always the statement of an identified author rather than of the service.
+func BuildWorkflowConfigurationEntityEvent(configuration protocol.WorkflowConfigurationV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildWorkflowConfigurationEntity(configuration)
+	if err != nil {
+		return nil, fmt.Errorf("build workflow configuration entity: %w", err)
 	}
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }

@@ -25,6 +25,8 @@ const (
 	ResourceGate       ResourceExpectation = "gate"
 	ResourceImport     ResourceExpectation = "import"
 
+	ResourceWorkflow ResourceExpectation = "workflow"
+
 	ResourceOrganization ResourceExpectation = "organization"
 	ResourceTeam         ResourceExpectation = "team"
 	ResourceRoleGrant    ResourceExpectation = "role-grant"
@@ -71,6 +73,10 @@ const (
 	// recipient set all depend on evidence that only exists at submission time,
 	// so nothing in this kind is ever offline-queueable.
 	MutationTeamPolicy MutationKind = "team-policy"
+	// MutationWorkflowConfiguration is the caller-signed workflow-configuration
+	// publication. Its CAS basis is the projected current revision, which only
+	// exists at submission time, so it is never offline-queueable either.
+	MutationWorkflowConfiguration MutationKind = "workflow-configuration"
 )
 
 type methodHandler uint8
@@ -105,6 +111,8 @@ const (
 	handleGrantRevoke
 	handleGrantRotateKey
 	handleTeamPolicyQuery
+	handleWorkflowPublish
+	handleWorkflowQuery
 )
 
 // OfflineQueuePolicy states whether a client may durably hold a signed request
@@ -515,6 +523,36 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "signer"}, Optional: []string{"team", "project", "method", "worker_identity", "reviewer_identity", "grant", "at", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
+	// workflow/check-transition is deliberately absent: a read-only transition
+	// decision is only meaningful once the mutation-enforcement rules exist, and
+	// registering the name before then would publish a method that can only
+	// answer "unavailable".
+	{
+		Name: "workflow/publish", CLIOperation: "workflow-publish", Handler: handleWorkflowPublish, Mutation: MutationWorkflowConfiguration, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceWorkflow, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "workflow_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: workflowConfigurationRoles(),
+	},
+	{
+		Name: "workflow/get", CLIOperation: "workflow-get", Handler: handleWorkflowQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceWorkflow, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "scope", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "workflow/list", CLIOperation: "workflow-list", Handler: handleWorkflowQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceWorkflow, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+}
+
+// workflowConfigurationRoles gates workflow publication on the service surface.
+// Holding one of these roles is necessary, never sufficient: the signed entity
+// must independently prove on-Nostr authority (repository owner, or an active
+// grant scoped to workflow/publish) before the indexer projects it.
+func workflowConfigurationRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
 }
 
 // teamPolicyOwnerRoles gates organization and team publication. The hierarchy

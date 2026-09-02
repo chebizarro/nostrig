@@ -84,6 +84,32 @@ func (c RepositoryCoordinationPolicy) EpochAuthority() (string, error) {
 	}
 }
 
+// WorkflowMode declares whether governed task mutations in this repository must
+// carry workflow-configuration evidence. It is an additive
+// `manifest.repository-policy.v1` field: policies written before it decode as
+// WorkflowModeUnset and behave exactly as they did.
+//
+// Workflow configuration deliberately lives in its own replaceable entity, not
+// in this owner-signed anchor: routine workflow edits would otherwise force a
+// policy revision and conflate repository authorization evidence with team
+// configuration. This flag is the one owner-signed statement about it -- when
+// enforcement begins.
+type WorkflowMode string
+
+const (
+	// WorkflowModeUnset is the implicit default: no workflow evidence is
+	// required and no configuration is synthesized.
+	WorkflowModeUnset WorkflowMode = ""
+	// WorkflowModeRequired makes workflow evidence mandatory for governed task
+	// mutations. An operator enables it only after publishing and fully indexing
+	// a configuration, because an unresolvable pin is refused, never guessed.
+	WorkflowModeRequired WorkflowMode = "required"
+)
+
+func (m WorkflowMode) Valid() bool {
+	return m == WorkflowModeUnset || m == WorkflowModeRequired
+}
+
 // RepositoryPolicy is the typed data payload embedded in a kind-30910 policy
 // CollaborationEntity. Repository owners are implicit writers and checkpoint
 // publishers and therefore need not be repeated in either list.
@@ -92,6 +118,17 @@ type RepositoryPolicy struct {
 	Writers              []string                     `json:"writers"`
 	CheckpointPublishers []string                     `json:"checkpoint_publishers"`
 	Coordination         RepositoryCoordinationPolicy `json:"coordination"`
+	WorkflowMode         WorkflowMode                 `json:"workflow_mode,omitempty"`
+}
+
+// ResolvedWorkflowMode reports the workflow mode this policy revision
+// establishes. An unknown non-empty value is refused at validation time, so
+// this accessor never has to guess what a future spelling meant.
+func (p RepositoryPolicy) ResolvedWorkflowMode() WorkflowMode {
+	if p.WorkflowMode == WorkflowModeRequired {
+		return WorkflowModeRequired
+	}
+	return WorkflowModeUnset
 }
 
 // DecodeRepositoryPolicy strictly decodes and validates a repository policy
@@ -152,6 +189,9 @@ func ValidateRepositoryPolicy(policy RepositoryPolicy) error {
 	}
 	if policy.Coordination.DefaultLeaseSeconds > policy.Coordination.MaxLeaseSeconds {
 		return fmt.Errorf("repository policy default_lease_seconds exceeds max_lease_seconds")
+	}
+	if !policy.WorkflowMode.Valid() {
+		return fmt.Errorf("unknown repository policy workflow_mode %q", policy.WorkflowMode)
 	}
 	switch policy.Coordination.Mode {
 	case CoordinationCoordinated:

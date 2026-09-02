@@ -660,6 +660,27 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceWorkflow:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationWorkflowConfiguration {
+			// The repository under authorization is the one the signed
+			// configuration itself names, so a caller cannot have one repository
+			// authorized while publishing configuration for another.
+			event, err := decodeSignedEventParam(p, "workflow_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid workflow configuration entity")
+			}
+			_, payload, _, _, err := validateWorkflowConfigurationEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid workflow configuration entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("workflow configuration repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceFormula:
 		event, entity, _, err := decodeFormulaEntityParam(p)
 		if err != nil || event == nil || entity == nil {

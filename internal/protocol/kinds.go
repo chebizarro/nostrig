@@ -214,6 +214,7 @@ const (
 	EntityFormula                 EntityType = "formula"
 	EntityMoleculeRun             EntityType = "molecule-run"
 	EntityMemorySnapshot          EntityType = "memory-snapshot"
+	EntityWorkflowConfiguration   EntityType = "workflow-configuration"
 	EntityNotificationPreferences EntityType = "notification-preferences"
 	EntityInboxState              EntityType = "inbox-state"
 )
@@ -224,7 +225,7 @@ var entityNamespaces = map[EntityType]string{
 	EntityTeam: "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",
 	EntityIntake: "intake", EntityFormula: "formula", EntityMoleculeRun: "molecule",
 	EntityMemorySnapshot: "memory", EntityNotificationPreferences: "notification-prefs",
-	EntityInboxState: "inbox",
+	EntityInboxState: "inbox", EntityWorkflowConfiguration: "workflow",
 }
 
 func (e EntityType) Valid() bool {

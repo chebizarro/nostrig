@@ -35,6 +35,11 @@ const (
 	ResourceKindMoleculeRun MutationResourceKind = "molecule-run"
 	ResourceKindGate        MutationResourceKind = "gate"
 
+	// ResourceKindWorkflowConfiguration is a caller-signed workflow entity. Like
+	// team policy it has no authoritative local fold: the projection is reduced
+	// by the indexer after relay publication.
+	ResourceKindWorkflowConfiguration MutationResourceKind = "workflow-configuration"
+
 	ResourceKindOrganization MutationResourceKind = "organization"
 	ResourceKindTeam         MutationResourceKind = "team"
 	ResourceKindRoleGrant    MutationResourceKind = "role-grant"

@@ -21,13 +21,19 @@ type Operation struct {
 	Parents        []string        `json:"parents,omitempty"`
 	BaseCheckpoint string          `json:"base_checkpoint,omitempty"`
 	Grant          string          `json:"grant,omitempty"`
-	Field          string          `json:"field,omitempty"`
-	ElementID      string          `json:"element_id,omitempty"`
-	ObservedAdds   []string        `json:"observed_adds,omitempty"`
-	EdgeID         string          `json:"edge_id,omitempty"`
-	Edge           *DependencyEdge `json:"edge,omitempty"`
-	Value          json.RawMessage `json:"value,omitempty"`
-	Import         *ImportMetadata `json:"import,omitempty"`
+	// Workflow and WorkflowEventID pin the exact workflow-configuration
+	// revision a task operation was prepared under. They are set together or
+	// not at all: a coordinate without its revision would name a moving target,
+	// and a revision without its coordinate would name nothing.
+	Workflow        string          `json:"workflow,omitempty"`
+	WorkflowEventID string          `json:"workflow_event_id,omitempty"`
+	Field           string          `json:"field,omitempty"`
+	ElementID       string          `json:"element_id,omitempty"`
+	ObservedAdds    []string        `json:"observed_adds,omitempty"`
+	EdgeID          string          `json:"edge_id,omitempty"`
+	Edge            *DependencyEdge `json:"edge,omitempty"`
+	Value           json.RawMessage `json:"value,omitempty"`
+	Import          *ImportMetadata `json:"import,omitempty"`
 }
 
 // DependencyEdge is the stable edge record used by dependency/add.

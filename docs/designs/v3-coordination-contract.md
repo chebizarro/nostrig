@@ -65,6 +65,22 @@ The field is additive: policy documents written before it decode unchanged and
 mean `single`. Adding it is not a contract break, and unknown values are refused
 rather than ignored.
 
+`manifest.repository-policy.v1` also carries an additive optional
+`workflow_mode` string with the same additive discipline:
+
+| Value | Meaning |
+|---|---|
+| absent | no workflow evidence is required; existing behavior is unchanged |
+| `required` | governed task mutations must carry resolvable workflow-configuration evidence |
+
+Workflow configuration itself lives in its own replaceable kind-30910 entity, not
+in this owner-signed anchor: routine workflow edits would otherwise force a
+policy revision and conflate repository authorization evidence with team
+configuration. `workflow_mode` is the one owner-signed statement about it — when
+enforcement begins. An operator publishes and fully indexes a configuration
+first, because once enforcement is on, unresolvable workflow evidence is refused
+rather than guessed. Unknown non-empty values are refused.
+
 The resulting rule, applied uniformly:
 
 - `coordinated` with `epoch_policy` absent or `single` requires **exactly one**

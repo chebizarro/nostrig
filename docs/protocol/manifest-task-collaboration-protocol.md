@@ -128,7 +128,9 @@ Kind `1900` is regular and immutable. Its required tags are:
 ["a", "<target-coordinate>"]  // repeated for every content target
 ```
 
-The set of all `a` tag values MUST equal `repository + policy + targets` in content.
+The set of all `a` tag values MUST equal `repository + policy + targets` in content, plus `workflow` when the operation pins one.
+
+`workflow` and `workflow_event_id` are additive: operations written before this contract revision carry neither and remain valid. When present they MUST both be present, the operation MUST be in the `task` domain, the coordinate MUST be a `workflow:<scope>:current` entity coordinate anchored in the operation's repository, and the revision MUST be a lowercase event ID. A repository whose pinned policy revision declares `workflow_mode: "required"` refuses a governed task operation that carries no resolvable pin; unresolvable workflow evidence is unresolved, never a silent fallback.
 
 The `manifest.operation.v1` content envelope is:
 
@@ -145,6 +147,8 @@ The `manifest.operation.v1` content envelope is:
 | `parents` | sorted unique event-ID array | optional, maximum 256 |
 | `base_checkpoint` | kind-30911 coordinate | optional |
 | `grant` | event ID | optional security-grant reference |
+| `workflow` | kind-30910 coordinate | optional workflow-configuration pin; task domain only |
+| `workflow_event_id` | event ID | optional exact workflow revision; set with `workflow` or not at all |
 | `field`, `element_id`, `observed_adds` | typed mutation selectors | operation-dependent |
 | `edge_id`, `edge` | dependency selectors or record | operation-dependent |
 | `value` | JSON value | operation-dependent authoritative value |
@@ -297,6 +301,7 @@ Content contains `schema`, `type`, `scope`, `id`, and `data`. `data` MUST be a J
 | memory snapshot | `manifest:memory-snapshot` | `memory` |
 | notification preferences | `manifest:notification-preferences` | `notification-prefs` |
 | inbox state | `manifest:inbox-state` | `inbox` |
+| workflow configuration | `manifest:workflow-configuration` | `workflow` |
 
 A policy entity MUST use ID `current`; policy history remains available by event ID and relay history. Replaceability is only `(kind, author, d)`, so implementations MUST NOT omit the encoded scope or assume author alone provides tenancy. The single scope `a` tag MUST exactly equal content `scope`.
 
@@ -309,6 +314,43 @@ An `organization` entity and a `team` entity share the closed `manifest.organiza
 `visibility` is `public` or `private`. A private team MUST carry `current_group_key_epoch`, an `{epoch, rotation_event_id}` pair naming the `security/key-rotate` operation that committed the epoch; a public entity MUST NOT carry one. Organizations MUST be public in this contract revision, because group-key rotation is defined only for teams; privacy is expressed by making the teams private. A private-team membership or delegated-key change is not effective until a causally linked rotation increments the epoch by exactly one and an owner-signed team snapshot points at that rotation event.
 
 A `role-grant-snapshot` entity carries closed `manifest.role-grant-snapshot.v1` data. Its generic scope is the team coordinate and its generic ID is the principal's public key, so `d` is `grant:<encoded-team-coordinate>:<principal-pubkey>` and the projection identity is logical `(team, principal)` rather than the outer author. It records `grant_id`, `active` or `revoked` state, sorted roles and repository/project/method scopes, optional worker/reviewer identities, an optional delegated key with expiry, an optional `parent_grant_id`, the policy pin, and a non-empty sorted `grant_operation_frontier`. It MUST be signed by the coordination epoch authority of its pinned policy revision. A snapshot is a projection of the append-only security operation DAG; it never confers authority by itself.
+
+### 5.1 Workflow configuration
+
+A `workflow-configuration` entity carries closed `manifest.workflow-configuration.v1` data. It is the team-configurable presentation of the fixed task vocabulary; it introduces no second status-category vocabulary and no new stored priority values.
+
+Its generic ID is always `current`, and its generic scope is exactly one of:
+
+| Governs | `scope` | `d` |
+|---|---|---|
+| tasks with no team | the kind-30617 repository coordinate | `workflow:<encoded-repository>:current` |
+| tasks naming a team | that kind-30910 team coordinate | `workflow:<encoded-team-coordinate>:current` |
+
+A task selects exactly one configuration: its `team_id` when non-empty, otherwise its repository. A teamed task never falls back to the repository configuration, and two configurations are never merged, so no precedence rule is required. The scope's team MUST be anchored in the payload's `repository`.
+
+The payload carries `repository`, optional `team`, a `policy`/`policy_event_id` pin identifying the exact repository-policy revision that authorizes it, an optional `previous_event_id` naming the revision it replaces, a required `initial_state_id`, and the collections below. Every collection is sorted by its stable identity and every empty collection is absent: the wire form is canonical, so one configuration has exactly one encoding.
+
+| Field | Requirement |
+|---|---|
+| `states` | 1..64 entries sorted by `id`; each has a canonical lowercase `id`, a display `name` unique case-insensitively, exactly one fixed `category`, and optional `disabled` |
+| `priorities` | exactly 5 entries sorted by `value`, covering `0..4` once each, with a display `name` and optional lowercase `alias`; names and aliases are unique case-insensitively |
+| `labels` | 0..512 entries sorted by `id`; each has a canonical `id`, a unique `name`, an immutable single-token `compatibility_label`, and optional `disabled` |
+| `label_groups` | 0..64 entries sorted by `id`; each names 1..128 existing labels and optional `required_one`. Groups are disjoint |
+| `transitions` | 0..512 entries sorted by `(from_state_id, to_state_id)`; endpoints must exist, self-loops and duplicates are invalid, a destination may not be disabled, and `actors` is a non-empty sorted set of actor requirements |
+
+`category` is one of the six fixed values `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled`. A configuration MUST NOT introduce a category outside that set.
+
+Configuration graph cycles are legal: reopening work is an edge back to an earlier state. Only self-loops, dangling endpoints, duplicate edges, and edges into disabled states are invalid.
+
+Actor requirements are the closed set `any-authorized`, `assigned-worker`, `reviewer`, `maintainer`, `coordinator`. The listed requirements are an OR within the configuration, and the matched requirement is ANDed with every existing layer: registry roles and field constraints, signed grant scopes, the local narrowing overlay, and the materializer's protected-transition capability. Configuration can require more authority than those layers; it can never make a protected lifecycle action ordinary.
+
+Priority `name` and `alias` are display metadata. The stored task priority remains the canonical numeric P0-P4 value, and an alias is never accepted as a mutation input value.
+
+A label group constrains an authorized mutation batch: after the complete requested batch is applied, at most one label of a group may be selected, and exactly one must be selected when `required_one` is set. Group rules do not change OR-set convergence; they constrain what a coordinator will sign at a proven task and configuration frontier.
+
+Across revisions, state IDs and their categories, and label IDs and their compatibility labels, are immutable and MUST NOT be removed: existing checkpoints already record them, so redefining or dropping one would restate settled task data. Retiring a state or label is expressed by disabling it.
+
+The caller signs the complete entity before submitting `workflow/publish`; the service verifies authorization, that the payload's `previous_event_id` and the caller's expected event ID both name the projected current revision, and that the succession rules hold, then journals and publishes that exact event without rewriting or re-signing it. The authority is the anchor repository owner, or a signer holding an active, unexpired grant for that repository (and team) whose method scope admits `workflow/publish` and whose effective roles are administrative. A local static ACL can narrow that authority; it can never supply it.
 
 A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
 

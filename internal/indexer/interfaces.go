@@ -65,6 +65,15 @@ type RoleGrantAuthorizer interface {
 	DecideRoleGrant(context.Context, AuthorizedEvent, protocol.RoleGrantSnapshotV1) (AuthorizationResult, error)
 }
 
+// WorkflowConfigurationAuthorizer is the fail-closed extension for
+// caller-signed workflow-configuration entities. Like every other typed entity
+// authorizer it is optional and separate, so an Indexer configured with an
+// authorizer that predates workflow configuration keeps compiling and leaves
+// those entities unresolved instead of admitting them.
+type WorkflowConfigurationAuthorizer interface {
+	DecideWorkflowConfiguration(context.Context, AuthorizedEvent, protocol.WorkflowConfigurationV1) (AuthorizationResult, error)
+}
+
 // SecurityOperationAuthorizer is the fail-closed extension for typed security
 // operations. The payload is closed, so an implementation cannot be handed an
 // operation it has no rule for.
