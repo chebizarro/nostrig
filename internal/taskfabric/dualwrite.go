@@ -654,6 +654,10 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	adapter.taskRequest = TaskMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository, TaskID: stringParam(params, "task_id"),
 		At: now.UTC(), Policy: policy, DeleteReason: "task/delete", ExplicitDependencyDelta: explicitDependencyDelta,
+		// The authority the request already proved travels with it. Workflow
+		// enforcement intersects configured actor requirements with this; it
+		// never resolves authority a second time, so the two can never disagree.
+		Actor: h.requestWorkflowActor(ctx, event, request.Method, params, event.PubKey.Hex(), now.UTC()),
 	}
 	adapter.queueRequest = QueueMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository, Queue: queueName(stringParam(params, "queue")), At: now.UTC(),

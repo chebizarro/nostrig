@@ -35,6 +35,39 @@ func TestStatusFilterSelectsRawStatusAndCategories(t *testing.T) {
 	}
 }
 
+// TestCustomWorkflowStatesStayDiscoverableThroughCategories pins the property
+// configurable workflows depend on: a task whose raw status is a team's own
+// state name is still found by the bd status that shares its fixed category.
+// The mapping is unchanged by workflow configuration -- that is the point --
+// so a bd user keeps seeing every task a custom state can hold.
+func TestCustomWorkflowStatesStayDiscoverableThroughCategories(t *testing.T) {
+	for bdStatus, custom := range map[string]protocol.StatusCategory{
+		"open":        protocol.StatusBacklog,
+		"in_progress": protocol.StatusStarted,
+		"closed":      protocol.StatusCanceled,
+	} {
+		query, err := ListFilter{Statuses: []string{bdStatus}}.TaskQuery(filterRepository)
+		if err != nil {
+			t.Fatalf("TaskQuery(%s): %v", bdStatus, err)
+		}
+		found := false
+		for _, category := range query.StatusCategories {
+			if category == custom {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("bd status %q does not select category %q, so a custom state in it would be invisible: %v",
+				bdStatus, custom, query.StatusCategories)
+		}
+		// The raw status filter still names only the legacy spelling; a custom
+		// state is reached through its category, never by renaming bd's terms.
+		if len(query.Statuses) != 1 || query.Statuses[0] != bdStatus {
+			t.Fatalf("bd status %q raw terms = %v", bdStatus, query.Statuses)
+		}
+	}
+}
+
 // Blocked is raw-only: inferring it from a category would present ordinary
 // in-progress work as blocked.
 func TestBlockedFilterIsRawStatusOnly(t *testing.T) {

@@ -303,13 +303,13 @@ func TestWorkflowQueryEvidenceAndScope(t *testing.T) {
 
 	t.Run("unavailable index refuses", func(t *testing.T) {
 		handler := &Handler{}
-		if _, err := handler.dispatchWorkflowQuery(ctx, get, map[string]any{"repo_addr": f.repository}); err == nil {
+		if _, err := handler.dispatchWorkflowQuery(ctx, get, map[string]any{"repo_addr": f.repository}, f.owner, nil, f.at); err == nil {
 			t.Fatal("a handler with no workflow projection must refuse, not report an empty configuration")
 		}
 	})
 
 	handler := &Handler{WorkflowConfigurations: f.state}
-	result, err := handler.dispatchWorkflowQuery(ctx, get, map[string]any{"repo_addr": f.repository, "team": f.team})
+	result, err := handler.dispatchWorkflowQuery(ctx, get, map[string]any{"repo_addr": f.repository, "team": f.team}, f.owner, nil, f.at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,27 +320,28 @@ func TestWorkflowQueryEvidenceAndScope(t *testing.T) {
 
 	if _, err := handler.dispatchWorkflowQuery(ctx, get, map[string]any{
 		"repo_addr": f.repository, "team": f.team, "scope": f.repository,
-	}); err == nil {
+	}, f.owner, nil, f.at); err == nil {
 		t.Fatal("a scope that disagrees with the team must be refused")
 	}
 
 	f.state.record.Completeness = indexstore.CompletenessPendingParents
 	f.state.record.Reason = indexstore.ReasonAuthorizationUnresolved
-	if _, err := handler.dispatchWorkflowQuery(ctx, get, map[string]any{"repo_addr": f.repository, "team": f.team}); err == nil {
+	if _, err := handler.dispatchWorkflowQuery(ctx, get, map[string]any{"repo_addr": f.repository, "team": f.team}, f.owner, nil, f.at); err == nil {
 		t.Fatal("incomplete evidence must be refused unless explicitly accepted")
 	}
 	if _, err := handler.dispatchWorkflowQuery(ctx, get, map[string]any{
 		"repo_addr": f.repository, "team": f.team, "allow_incomplete": true,
-	}); err != nil {
+	}, f.owner, nil, f.at); err != nil {
 		t.Fatalf("qualified evidence may be accepted explicitly: %v", err)
 	}
 }
 
 func TestWorkflowRegistryDescriptors(t *testing.T) {
 	for operation, method := range map[string]string{
-		"workflow-publish": "workflow/publish",
-		"workflow-get":     "workflow/get",
-		"workflow-list":    "workflow/list",
+		"workflow-publish":          "workflow/publish",
+		"workflow-get":              "workflow/get",
+		"workflow-list":             "workflow/list",
+		"workflow-check-transition": "workflow/check-transition",
 	} {
 		resolved, ok := MethodNameForCLIOperation(operation)
 		if !ok || resolved != method {
@@ -364,7 +365,8 @@ func TestWorkflowRegistryDescriptors(t *testing.T) {
 	if publish.Mutation != MutationWorkflowConfiguration {
 		t.Fatalf("workflow/publish mutation=%q", publish.Mutation)
 	}
-	if _, found := methodDescriptor("workflow/check-transition"); found {
-		t.Fatal("workflow/check-transition is reserved for the mutation-enforcement item")
+	check, _ := methodDescriptor("workflow/check-transition")
+	if check.Mutation != MutationNone {
+		t.Fatalf("a transition check must publish nothing, got mutation %q", check.Mutation)
 	}
 }

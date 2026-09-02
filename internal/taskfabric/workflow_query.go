@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
+
+	gonostr "fiatjaf.com/nostr"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/workflow"
 )
 
 // Stable result schemas for the workflow read surface.
@@ -77,8 +81,16 @@ func NewWorkflowConfigurationView(record indexstore.WorkflowConfigurationRecord)
 // An incomplete projection is refused unless the caller explicitly accepted
 // qualified evidence: a partially projected configuration read as settled would
 // be indistinguishable from one that genuinely has fewer states.
-func (h *Handler) dispatchWorkflowQuery(ctx context.Context, descriptor MethodDescriptor, params map[string]any) (any, error) {
-	if h == nil || h.WorkflowConfigurations == nil {
+func (h *Handler) dispatchWorkflowQuery(ctx context.Context, descriptor MethodDescriptor, params map[string]any, caller string, ev *gonostr.Event, now time.Time) (any, error) {
+	if h == nil {
+		return nil, fmt.Errorf("workflow configuration index is unavailable")
+	}
+	// A transition check reads through the resolver; the projection reads go
+	// through the state repository. Each branch requires only what it uses.
+	if descriptor.Name == "workflow/check-transition" {
+		return h.checkWorkflowTransition(ctx, params, caller, ev, now)
+	}
+	if h.WorkflowConfigurations == nil {
 		return nil, fmt.Errorf("workflow configuration index is unavailable")
 	}
 	repository := stringParam(params, "repo_addr")
@@ -132,6 +144,147 @@ func (h *Handler) dispatchWorkflowQuery(ctx context.Context, descriptor MethodDe
 	default:
 		return nil, fmt.Errorf("unsupported workflow query %q", descriptor.Name)
 	}
+}
+
+// WorkflowTransitionCheckSchema is the stable result schema of a read-only
+// transition explanation.
+const WorkflowTransitionCheckSchema = "manifest.workflow-check-transition.v1"
+
+// WorkflowTransitionCheckResult explains one proposed transition. It answers
+// the operator question directly -- may this caller move this task to this
+// state, and if not, why -- and it names the exact evidence the answer rests
+// on, so a later refusal by the coordinator is the same answer, not a surprise.
+//
+// It deliberately carries no grant payload, no overlay contents, and no signer
+// material: an explanation is about the transition, not about the authority
+// system's internals.
+type WorkflowTransitionCheckResult struct {
+	Schema              string                            `json:"schema"`
+	Repository          string                            `json:"repository"`
+	Scope               string                            `json:"scope"`
+	Team                string                            `json:"team,omitempty"`
+	TaskID              string                            `json:"task_id"`
+	Allowed             bool                              `json:"allowed"`
+	Outcome             string                            `json:"outcome"`
+	Reason              string                            `json:"reason,omitempty"`
+	Detail              string                            `json:"detail,omitempty"`
+	Enforced            bool                              `json:"enforced"`
+	WorkflowMode        string                            `json:"workflow_mode"`
+	WorkflowCoordinate  string                            `json:"workflow_coordinate,omitempty"`
+	WorkflowEventID     string                            `json:"workflow_event_id,omitempty"`
+	Generation          string                            `json:"generation,omitempty"`
+	Completeness        string                            `json:"completeness,omitempty"`
+	SourceStateID       string                            `json:"source_state_id,omitempty"`
+	DestinationStateID  string                            `json:"destination_state_id,omitempty"`
+	DestinationStatus   string                            `json:"destination_status,omitempty"`
+	DestinationCategory protocol.StatusCategory           `json:"destination_category,omitempty"`
+	MatchedActor        protocol.WorkflowActorRequirement `json:"matched_actor,omitempty"`
+	RequiredActors      []string                          `json:"required_actors,omitempty"`
+	LegalDestinations   []string                          `json:"legal_destinations,omitempty"`
+	BaseEventID         string                            `json:"base_event_id,omitempty"`
+}
+
+// checkWorkflowTransition answers whether one caller may move one task to one
+// state, without publishing anything.
+func (h *Handler) checkWorkflowTransition(ctx context.Context, params map[string]any, caller string, ev *gonostr.Event, now time.Time) (any, error) {
+	if h.WorkflowResolver == nil {
+		return nil, fmt.Errorf("workflow configuration index is unavailable")
+	}
+	repository := stringParam(params, "repo_addr")
+	taskID := strings.TrimPrefix(strings.TrimSpace(stringParam(params, "task_id")), "task:")
+	destination := strings.TrimSpace(stringParam(params, "to_state_id"))
+	if repository == "" || taskID == "" || destination == "" {
+		return nil, fmt.Errorf("repo_addr, task_id, and to_state_id are required")
+	}
+	if h.Ledger == nil {
+		return nil, fmt.Errorf("task ledger is unavailable")
+	}
+	record, err := h.Ledger.GetTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if record == nil {
+		return nil, fmt.Errorf("task %s not found", taskID)
+	}
+	status, category, err := v3Lifecycle(record.Status)
+	if err != nil {
+		return nil, err
+	}
+	result := WorkflowTransitionCheckResult{
+		Schema: WorkflowTransitionCheckSchema, Repository: repository, TaskID: taskID,
+		Outcome: string(workflow.OutcomeUnresolved), WorkflowMode: string(protocol.WorkflowModeUnset),
+		BaseEventID: strings.TrimSpace(stringParam(params, "base_event_id")),
+	}
+	if h.WorkflowPolicies != nil {
+		policy := PolicyReference{}
+		if h.DualWrite != nil {
+			policy = h.DualWrite.PolicyReferences[repository]
+		}
+		resolved, policyErr := h.WorkflowPolicies.ResolveRevision(ctx, repository, policy.EventID)
+		if policyErr != nil {
+			result.Reason = string(workflow.ReasonConfigUnavailable)
+			result.Detail = fmt.Sprintf("pinned repository policy revision is unresolved: %v", policyErr)
+			return result, nil
+		}
+		result.WorkflowMode = string(resolved.Policy.ResolvedWorkflowMode())
+	}
+
+	team := strings.TrimSpace(stringParam(params, "team"))
+	decision, err := h.WorkflowResolver.ResolveCurrent(ctx, workflow.ResolutionRequest{
+		Repository: repository, Team: team, RequireComplete: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	result.Scope, result.Team, result.Generation = decision.Scope, team, decision.Generation
+	result.Completeness = string(decision.Completeness)
+	switch decision.Resolution {
+	case indexstore.AuthorizationAllowed:
+	case indexstore.AuthorizationDenied:
+		result.Outcome = string(workflow.OutcomeDeny)
+		result.Reason, result.Detail = string(workflow.ReasonConfigRequired), decision.Detail
+		if result.WorkflowMode != string(protocol.WorkflowModeRequired) {
+			// Without activation there is nothing to enforce, so an absent
+			// configuration is not a refusal of anything.
+			result.Allowed, result.Outcome, result.Reason = true, string(workflow.OutcomeAllow), ""
+		}
+		return result, nil
+	default:
+		result.Reason, result.Detail = string(workflow.ReasonConfigIncomplete), decision.Detail
+		return result, nil
+	}
+	result.Enforced = result.WorkflowMode == string(protocol.WorkflowModeRequired)
+	result.WorkflowCoordinate, result.WorkflowEventID = decision.Record.Coordinate, decision.Record.EventID
+
+	configuration := decision.Configuration()
+	current := protocol.TaskStateV3{
+		ID: taskID, Status: status, StatusCategory: category, Assignee: record.Assignee,
+		Labels:          append([]string(nil), record.Labels...),
+		WorkflowStateID: strings.TrimSpace(stringParam(params, "from_state_id")),
+	}
+	// The task's existing labels are stated in their compatibility spelling, so
+	// the check sees the group membership the task actually has rather than
+	// reporting a group violation the caller never asked for.
+	existing := append([]string(nil), current.Labels...)
+	request := workflow.MutationRequest{
+		Task: current, DestinationStateID: destination,
+		Labels: workflow.LabelDelta{CompatibilityLabels: &existing},
+	}
+	engineDecision := workflow.ValidateMutation(configuration, request, h.requestWorkflowActor(ctx, ev, "workflow/check-transition", params, caller, now).context())
+	result.Allowed = engineDecision.Allowed()
+	result.Outcome = string(engineDecision.Outcome)
+	result.Reason, result.Detail = string(engineDecision.Reason), engineDecision.Detail
+	result.SourceStateID, result.DestinationStateID = engineDecision.SourceStateID, engineDecision.DestinationStateID
+	result.DestinationStatus, result.DestinationCategory = engineDecision.DestinationStatus, engineDecision.DestinationCategory
+	result.MatchedActor, result.LegalDestinations = engineDecision.MatchedActor, engineDecision.LegalDestinations
+	if transition, found := configuration.WorkflowTransition(engineDecision.SourceStateID, destination); found {
+		required := make([]string, 0, len(transition.Actors))
+		for _, actor := range transition.Actors {
+			required = append(required, string(actor))
+		}
+		result.RequiredActors = required
+	}
+	return result, nil
 }
 
 // workflowQueryScope resolves the single scope a read addresses. A caller may

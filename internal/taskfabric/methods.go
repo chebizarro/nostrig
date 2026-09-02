@@ -224,7 +224,7 @@ var methodRegistry = []MethodDescriptor{
 			// comes to be signed and silently dropped (nostrig-8va, nostrig-j1c).
 			// `parent` is the hierarchy input; the projected `parent_id` is not an
 			// input name and is deliberately absent.
-			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "parent", "epic", "issue_type", "acceptance_criteria", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields"},
+			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "parent", "epic", "issue_type", "acceptance_criteria", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields", "workflow_state_id", "set_label_ids", "add_label_ids", "remove_label_ids"},
 		},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
 		FieldAuthorization: []FieldAuthorization{
@@ -523,15 +523,19 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "signer"}, Optional: []string{"team", "project", "method", "worker_identity", "reviewer_identity", "grant", "at", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
-	// workflow/check-transition is deliberately absent: a read-only transition
-	// decision is only meaningful once the mutation-enforcement rules exist, and
-	// registering the name before then would publish a method that can only
-	// answer "unavailable".
 	{
 		Name: "workflow/publish", CLIOperation: "workflow-publish", Handler: handleWorkflowPublish, Mutation: MutationWorkflowConfiguration, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceWorkflow, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "workflow_event"}, Optional: []string{"expected_event_id"}},
 		AllowedRoles: workflowConfigurationRoles(),
+	},
+	{
+		// A transition check is read-only and answers from state that only
+		// exists at submission time, so it is never offline-queueable.
+		Name: "workflow/check-transition", CLIOperation: "workflow-check-transition", Handler: handleWorkflowQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceWorkflow, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "task_id", "to_state_id"}, Optional: []string{"team", "from_state_id", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
 	},
 	{
 		Name: "workflow/get", CLIOperation: "workflow-get", Handler: handleWorkflowQuery, OfflineQueue: OfflineQueueNever,

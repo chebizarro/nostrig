@@ -60,7 +60,7 @@ var _ indexer.WorkflowConfigurationAuthorizer = (*IndexerAuthorizer)(nil)
 // refused outright: it asserts a lifecycle change nothing certified.
 func (a *IndexerAuthorizer) verifyWorkflowEvidence(ctx context.Context, operation protocol.Operation, resolved ResolvedPolicy, allowed indexer.AuthorizationResult) (indexer.AuthorizationResult, error) {
 	if operation.Workflow == "" {
-		if resolved.Policy.ResolvedWorkflowMode() == protocol.WorkflowModeRequired && workflowGovernedOperation(operation) {
+		if resolved.Policy.ResolvedWorkflowMode() == protocol.WorkflowModeRequired && protocol.WorkflowGovernedOperation(operation.Op, operation.Field) {
 			return deniedResult(resolved, fmt.Sprintf("pinned policy revision requires workflow evidence for %s", operation.Op)), nil
 		}
 		return allowed, nil
@@ -93,31 +93,6 @@ func (a *IndexerAuthorizer) verifyWorkflowEvidence(ctx context.Context, operatio
 		return deniedResult(resolved, fmt.Sprintf("pinned workflow revision is refused: %s", decision.Detail)), nil
 	default:
 		return unresolvedResult(fmt.Sprintf("pinned workflow revision is unresolved: %s", decision.Detail)), nil
-	}
-}
-
-// workflowGovernedOperation reports whether an operation asserts state a
-// workflow configuration governs: its lifecycle, its status or priority, or its
-// label membership. Claims, reviews, execution attempts, and evidence are
-// untouched by configuration, so requiring a pin for them would refuse work no
-// configuration has anything to say about.
-//
-// Full transition, priority, and label-group enforcement is the mutation
-// workstream's; this predicate only decides when evidence is mandatory.
-func workflowGovernedOperation(operation protocol.Operation) bool {
-	switch operation.Op {
-	case protocol.OpLifecycleTransition:
-		return true
-	case protocol.OpFieldSet, protocol.OpFieldClear:
-		switch protocol.TaskMutationField(operation.Field) {
-		case protocol.TaskFieldStatus, protocol.TaskFieldStatusCategory:
-			return true
-		}
-		return operation.Field == "priority" || operation.Field == "workflow_state_id"
-	case protocol.OpSetAdd, protocol.OpSetRemove:
-		return operation.Field == "labels" || operation.Field == "label_ids"
-	default:
-		return false
 	}
 }
 

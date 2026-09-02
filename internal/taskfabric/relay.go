@@ -26,6 +26,7 @@ import (
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/teampolicy"
+	"github.com/chebizarro/nostrig/internal/workflow"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -45,6 +46,10 @@ type RelayLedger struct {
 	MigrationAuthorization  materializer.AuthorizationDecision
 	StrictShadowEquivalence bool
 	DependencyValidator     *dependency.Validator
+	// Workflow enforces the repository's active workflow configuration before
+	// anything is signed. A nil enforcer leaves every mutation exactly as it
+	// was, which is what a repository that never adopted workflows gets.
+	Workflow *WorkflowEnforcer
 
 	claimTaskLoader  func(context.Context, string) (*TaskRecord, error)
 	claimQueueLoader func(context.Context, string, string) (*QueueRecord, error)
@@ -706,10 +711,19 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 		}
 		validated = &proof
 	}
+	// Workflow enforcement runs here, at the last point where the exact current
+	// state, the complete requested batch, and the caller's proven authority are
+	// all in hand and nothing has been signed yet. A refusal publishes nothing.
+	outcome, enforcedDelta, err := l.enforceWorkflow(ctx, request, repository, policy, currentV3, desired, decision.ProtocolDelta, at)
+	if err != nil {
+		return nil, err
+	}
+	decision.ProtocolDelta = enforcedDelta
 	intent := TaskMutationIntent{
 		CommandID: request.CommandID, Repository: repository, Desired: desired,
 		ProtocolDelta: cloneTaskProtocolDelta(decision.ProtocolDelta), Policy: policy, At: at,
 		Delete: decision.Delete, DeleteReason: request.DeleteReason, Import: cloneImportMetadata(request.Import),
+		Workflow: outcome.Coordinate, WorkflowEventID: outcome.EventID,
 	}
 	if validated != nil {
 		intent.DependencyDelta = &validated.Delta
@@ -1480,6 +1494,18 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		workflowState := IndexstoreWorkflowConfigurationStateRepository{Store: hierarchyStore}
 		handler.WorkflowMutations = &WorkflowConfigurationMutationPreparer{State: workflowState}
 		handler.WorkflowConfigurations = workflowState
+		// One resolver serves both the read surface and mutation enforcement, so
+		// a check-transition answer and the mutation that follows it cannot be
+		// taken against different configurations.
+		if resolver, resolverErr := workflow.NewResolver(hierarchyStore); resolverErr == nil {
+			handler.WorkflowResolver = resolver
+			if policies := opts.RepositoryPolicyResolver; policies != nil {
+				relayLedger.Workflow = &WorkflowEnforcer{
+					Configurations: resolver, Policies: IndexstoreWorkflowPolicyModes{Resolver: policies},
+				}
+				handler.WorkflowPolicies = IndexstoreWorkflowPolicyModes{Resolver: policies}
+			}
+		}
 	}
 	coordinator := opts.ClaimCoordinator
 	if coordinator == nil && !opts.DualWrite.Enabled {

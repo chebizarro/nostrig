@@ -51,7 +51,7 @@ func defaultWorkflowSourceOptions() workflowSourceOptions {
 func newWorkflowCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "workflow", Short: "Publish and read signed workflow configuration"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newWorkflowValidateCmd(), newWorkflowPublishCmd(), newWorkflowGetCmd(), newWorkflowListCmd())
+	cmd.AddCommand(newWorkflowValidateCmd(), newWorkflowPublishCmd(), newWorkflowGetCmd(), newWorkflowListCmd(), newWorkflowCheckTransitionCmd())
 	return cmd
 }
 
@@ -353,6 +353,53 @@ func newWorkflowListCmd() *cobra.Command {
 	cmd.Flags().StringVar(&team, "team", "", "Restrict the listing to one team coordinate")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum number of configurations to return")
 	addTeamPolicyIndexFlags(cmd, &opts)
+	return cmd
+}
+
+// newWorkflowCheckTransitionCmd asks the coordinator whether one transition
+// would be accepted, and why. It publishes nothing: the answer comes from the
+// same configuration and the same rules the mutation would be judged by, so an
+// allowed check is not a promise but it is the same decision.
+func newWorkflowCheckTransitionCmd() *cobra.Command {
+	var repository, team, fromState string
+	opts := defaultMutationOptions()
+	repository = strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+	cmd := &cobra.Command{
+		Use: "check-transition <task-id> --to-state <state-id>", Short: "Explain whether a workflow transition is legal", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			toState, err := cmd.Flags().GetString("to-state")
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(repository) == "" {
+				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
+			}
+			if strings.TrimSpace(toState) == "" {
+				return exitError(exitUsage, fmt.Errorf("--to-state is required"))
+			}
+			params := map[string]any{
+				"repo_addr":   strings.TrimSpace(repository),
+				"task_id":     strings.TrimSpace(args[0]),
+				"to_state_id": strings.TrimSpace(toState),
+			}
+			if trimmed := strings.TrimSpace(team); trimmed != "" {
+				params["team"] = trimmed
+			}
+			if trimmed := strings.TrimSpace(fromState); trimmed != "" {
+				params["from_state_id"] = trimmed
+			}
+			event, err := buildAgentCommand("workflow-check-transition", opts, params)
+			if err != nil {
+				return err
+			}
+			return runAgentCommand(cmd, "workflow.check-transition", event, opts, nil)
+		},
+	}
+	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().String("to-state", "", "Configured destination state identifier")
+	cmd.Flags().StringVar(&fromState, "from-state", "", "Override the source state when the task predates the configuration")
+	cmd.Flags().StringVar(&team, "team", "", "Team coordinate; omit for the repository configuration")
+	addMutationFlags(cmd, &opts)
 	return cmd
 }
 

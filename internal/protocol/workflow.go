@@ -341,6 +341,31 @@ func ValidateWorkflowRevisionSuccession(previous, next WorkflowConfigurationV1) 
 	return nil
 }
 
+// WorkflowGovernedOperation reports whether an operation asserts state a
+// workflow configuration governs: its lifecycle, its status or priority, or its
+// label membership.
+//
+// It is defined once, here, because two independent readers must agree on it:
+// the coordinator decides which operations to pin, and the index decides which
+// operations require a pin. A predicate that drifted between them would either
+// refuse work nothing governs or admit work nothing certified.
+func WorkflowGovernedOperation(operation OperationName, field string) bool {
+	switch operation {
+	case OpLifecycleTransition:
+		return true
+	case OpFieldSet, OpFieldClear:
+		switch TaskMutationField(field) {
+		case TaskFieldStatus, TaskFieldStatusCategory:
+			return true
+		}
+		return field == "priority" || field == "workflow_state_id"
+	case OpSetAdd, OpSetRemove:
+		return field == "labels" || field == string(TaskFieldLabelIDs)
+	default:
+		return false
+	}
+}
+
 // WorkflowState returns the configured state with the given ID.
 func (c WorkflowConfigurationV1) WorkflowState(id string) (WorkflowStateDefinition, bool) {
 	return workflowState(c.States, id)

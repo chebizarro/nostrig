@@ -38,6 +38,10 @@ const (
 	TaskFieldHooked         TaskMutationField = "hooked"
 	TaskFieldStatus         TaskMutationField = "status"
 	TaskFieldStatusCategory TaskMutationField = "status_category"
+	// TaskFieldLabelIDs is the configured-label membership set. It is an
+	// ordinary observed-remove string set: label groups constrain which batches
+	// a coordinator will authorize, never how the set converges.
+	TaskFieldLabelIDs TaskMutationField = "label_ids"
 )
 
 // TaskScalarMutationAction is the closed direct-scalar mutation vocabulary.
@@ -71,7 +75,7 @@ func (field TaskMutationField) Valid() bool {
 		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldTemplateID, TaskFieldSkills, TaskFieldSpecIDs,
 		TaskFieldParentID, TaskFieldAliases, TaskFieldDuplicateOf,
 		TaskFieldSupersededBy, TaskFieldPinned, TaskFieldHooked,
-		TaskFieldStatus, TaskFieldStatusCategory:
+		TaskFieldStatus, TaskFieldStatusCategory, TaskFieldLabelIDs:
 		return true
 	default:
 		return false
@@ -92,7 +96,8 @@ func (field TaskMutationField) DirectRichScalar() bool {
 }
 
 func (field TaskMutationField) RichStringSet() bool {
-	return field == TaskFieldSkills || field == TaskFieldSpecIDs || field == TaskFieldAliases
+	return field == TaskFieldSkills || field == TaskFieldSpecIDs || field == TaskFieldAliases ||
+		field == TaskFieldLabelIDs
 }
 
 func (field TaskMutationField) LifecycleManaged() bool {

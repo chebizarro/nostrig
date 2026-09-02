@@ -43,6 +43,12 @@ type TaskMutationIntent struct {
 	DependencyDelta          *dependency.EdgeDelta
 	DependencySnapshotToken  string
 	DependencyPolicyRevision string
+	// Workflow and WorkflowEventID pin the exact configuration revision this
+	// mutation was validated against. They are set only where a repository has
+	// activated workflow enforcement, so a repository that has not keeps
+	// producing byte-identical operations.
+	Workflow        string
+	WorkflowEventID string
 }
 
 // CompileTaskMutation translates a V2 mutation result into the closed V3
@@ -312,6 +318,17 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 
 	if richPlan.delete != nil {
 		operations = append(operations, *richPlan.delete)
+	}
+	// The pin travels only on the operations a configuration governs. Pinning
+	// unrelated operations would make evidence look broader than the validation
+	// that produced it.
+	if intent.Workflow != "" && intent.WorkflowEventID != "" {
+		for index := range operations {
+			if protocol.WorkflowGovernedOperation(operations[index].Op, operations[index].Field) {
+				operations[index].Workflow = intent.Workflow
+				operations[index].WorkflowEventID = intent.WorkflowEventID
+			}
+		}
 	}
 	return operations, nil
 }

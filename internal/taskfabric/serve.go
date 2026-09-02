@@ -69,6 +69,11 @@ type Handler struct {
 	// answers from. It is nil until a deployment indexes workflow entities, and
 	// a nil reader refuses rather than reporting an empty configuration.
 	WorkflowConfigurations WorkflowConfigurationStateRepository
+	// WorkflowResolver answers the read-only transition explanation from the
+	// same projection the coordinator enforces against.
+	WorkflowResolver WorkflowMutationResolver
+	// WorkflowPolicies reads the activation mode of a pinned policy revision.
+	WorkflowPolicies WorkflowPolicyModeResolver
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -217,7 +222,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	case handleWorkflowPublish:
 		return nil, fmt.Errorf("workflow configuration publication requires durable dual-write execution")
 	case handleWorkflowQuery:
-		return h.dispatchWorkflowQuery(ctx, descriptor, p)
+		return h.dispatchWorkflowQuery(ctx, descriptor, p, caller, ev, now.UTC())
 	case handleMemoryQuery:
 		return h.dispatchMemoryQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleTeamPolicyQuery:

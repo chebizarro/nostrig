@@ -72,6 +72,10 @@ type TaskMutationRequest struct {
 	DeleteReason            string
 	ExplicitDependencyDelta *dependency.EdgeDelta
 	Import                  *protocol.ImportMetadata
+	// Actor is the resolved authority behind a caller-driven mutation. It is
+	// nil for internal callers (imports, molecule lifecycle), which carry the
+	// service's own authority rather than a request's.
+	Actor *TaskWorkflowActor
 }
 
 // CommentMutationRequest supplies immutable command, policy, and typed payload

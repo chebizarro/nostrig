@@ -156,6 +156,14 @@ func projectV3Document(state protocol.TaskStateV3) (*taskmodel.IssueDocument, er
 	return taskmodel.Normalize(doc)
 }
 
+// V2StatusFor exposes the frozen compatibility mapping so a coordinator can
+// keep the V2 document it is about to publish in agreement with the V3 state a
+// configured transition produces. It is the same function the projection uses;
+// there is deliberately no second mapping.
+func V2StatusFor(status string, category protocol.StatusCategory) string {
+	return v2Status(status, category)
+}
+
 func v2Status(status string, category protocol.StatusCategory) string {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "open", "in_progress", "blocked", "closed", "deferred":

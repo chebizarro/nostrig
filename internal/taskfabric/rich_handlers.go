@@ -151,6 +151,7 @@ func richTaskUpdateDelta(params map[string]any) (*TaskProtocolDelta, error) {
 	}{
 		{protocol.TaskFieldSkills, "set_skills", "add_skills", "remove_skills"},
 		{protocol.TaskFieldSpecIDs, "set_spec_ids", "add_spec_ids", "remove_spec_ids"},
+		{protocol.TaskFieldLabelIDs, "set_label_ids", "add_label_ids", "remove_label_ids"},
 	} {
 		_, hasSet := params[item.setKey]
 		_, hasAdd := params[item.addKey]
@@ -182,6 +183,22 @@ func richTaskUpdateDelta(params map[string]any) (*TaskProtocolDelta, error) {
 		}
 		if mutation.Set != nil || len(mutation.Adds) != 0 || len(mutation.Removes) != 0 {
 			delta.Sets = append(delta.Sets, mutation)
+		}
+	}
+	if raw, present := params["workflow_state_id"]; present {
+		state, ok := raw.(string)
+		if !ok || strings.TrimSpace(state) == "" {
+			return nil, fmt.Errorf("workflow_state_id must be a non-empty configured state identifier")
+		}
+		if _, statusPresent := params["status"]; statusPresent {
+			// A state names its own status and category. Accepting both would
+			// let a caller assert a status the configured state does not have.
+			return nil, fmt.Errorf("workflow_state_id and status cannot be combined")
+		}
+		// Only the state travels. The coordinator fills the canonical status and
+		// category from the pinned configuration, so neither can be spoofed.
+		delta.Lifecycle = &TaskLifecycleMutation{
+			Action: materializer.LifecycleActionTransition, WorkflowStateID: strings.TrimSpace(state),
 		}
 	}
 	return normalizeTaskProtocolDelta(delta)
