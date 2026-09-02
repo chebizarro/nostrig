@@ -34,9 +34,19 @@ type Handler struct {
 	Recipient   string
 	ACL         map[string]CallerPolicy
 	ClosePolicy ClosePolicy
-	Audit       AuthzAuditSink
-	DualWrite   *DualWriteConfig
-	Coordinator ClaimCoordinatorService
+	// AuthorizationMode selects the positive authority source. The zero value
+	// is legacy-static, so an unconfigured handler behaves exactly as before.
+	AuthorizationMode AuthorizationMode
+	// Overlay is the signed-mode local narrowing policy.
+	Overlay *LocalAuthorizationOverlay
+	// SignedPermissions is the on-Nostr authority source in signed mode.
+	SignedPermissions SignedPermissionResolver
+	// SignedRepositories bounds which repositories signed mode serves. Empty
+	// means every served repository.
+	SignedRepositories []string
+	Audit              AuthzAuditSink
+	DualWrite          *DualWriteConfig
+	Coordinator        ClaimCoordinatorService
 	// CoordinationUnavailable explains why Coordinator is nil, when Serve knew
 	// the reason at startup. It is diagnostic only: an empty value keeps the
 	// bare refusal callers already match on, and no value here can ever turn a
@@ -1274,7 +1284,7 @@ func (h *Handler) dispatchCommentMutation(ctx context.Context, ev *gonostr.Event
 	}
 	request := CommentMutationRequest{
 		TaskID: taskID, BaseEventID: base, Payload: payload,
-		ModeratorOverride: (payload.Action == protocol.CommentActionEdit || payload.Action == protocol.CommentActionDelete) && h.callerCanModerateComments(caller),
+		ModeratorOverride: (payload.Action == protocol.CommentActionEdit || payload.Action == protocol.CommentActionDelete) && h.callerCanModerateComments(ctx, caller, stringParam(params, "repo_addr"), ev, now),
 	}
 	bundle, err := adapter.prepare(request)
 	if err != nil {
@@ -1311,15 +1321,29 @@ func canonicalEventID(value, field string) (string, error) {
 	return id.Hex(), nil
 }
 
-func (h *Handler) callerCanModerateComments(caller string) bool {
+// callerCanModerateComments answers the moderation capability from the same
+// resolved authority the request was authorized with, rather than from a second
+// direct ACL lookup.
+//
+// A direct lookup would have kept reading the legacy allowlist in signed mode,
+// which is precisely the fallback the mode exists to remove: a caller with no
+// signed grant could still have moderated by appearing in a stale local file.
+func (h *Handler) callerCanModerateComments(ctx context.Context, caller, repository string, ev *gonostr.Event, now time.Time) bool {
 	if h == nil {
 		return false
 	}
-	policy, ok := h.ACL[strings.ToLower(strings.TrimSpace(caller))]
-	if !ok {
+	authority, reason, unresolved := h.resolveAuthority(ctx, ev, caller, repository, "task/comment-edit", map[string]any{}, now)
+	if reason != "" || unresolved != nil {
 		return false
 	}
-	for _, role := range policy.Roles {
+	if h.authorizationMode() == AuthorizationModeSignedGrants {
+		narrowed, overlayReason := narrowByOverlay(h.Overlay, authority, repository, "task/comment-edit", nil)
+		if overlayReason != "" {
+			return false
+		}
+		authority = narrowed
+	}
+	for _, role := range authority.roles {
 		if role == RoleAdmin || role == RoleMaintainer {
 			return true
 		}

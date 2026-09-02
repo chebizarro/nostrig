@@ -803,8 +803,8 @@ threshold/elected coordination, and cross-host exclusion remain later work.
 
 ### Workstreams
 
-| Workstream | Size | Key deliverables | Dependencies |
-|---|---:|---|---|
+| Workstream | Size | Key deliverables | Dependencies | Status |
+|---|---:|---|---|---|
 | `bd` compatibility binary | XL | `cmd/bd`; command parsing, output, exit codes, config discovery | Shared query/mutation services |
 | Rich issue fields/lifecycle | L | Estimate, design, skills, spec IDs, due/defer, reopen, supersede, archive, restore, TTL | V3 materializer |
 | Dependency engine | XL | Full vocabulary, cycles, external capabilities, gate modes, `ready --explain` | Indexer/materializer |
@@ -883,7 +883,7 @@ bd export|import|setup|onboard
 
 | Workstream | Size | Key deliverables | Dependencies |
 |---|---:|---|---|
-| Organization/team policy | XL | Team hierarchy, grants, delegated keys, group-key epoch plumbing | Phase 0 policy/encryption |
+| Organization/team policy | XL | Team hierarchy, grants, delegated keys, group-key epoch plumbing | Phase 0 policy/encryption | ✅ complete |
 | Configurable workflows | L | State/category definitions, priorities, label groups, transition policy | Team policy |
 | Projects/initiatives/milestones | XL | Health updates, dependencies, rollups, roadmap data | Indexer, team policy |
 | Cycles | L | Timeboxes, rollover, capacity, cooldown, velocity source data | Projects/workflows |
@@ -900,6 +900,20 @@ bd export|import|setup|onboard
 - A team can configure workflows, roles, projects, cycles, label groups, templates, and saved views entirely through signed state.
 - Removed members cannot decrypt future private events.
 - A local deny policy cannot expand on-Nostr authorization.
+
+#### Coverage from the organization/team policy workstream
+
+This workstream is complete. What it does and does not satisfy, stated exactly:
+
+| Criterion | Status |
+|---|---|
+| A team can configure **roles** entirely through signed state | **Satisfied.** Owner-signed organizations and teams, coordination-authority grants, bounded delegation, revocation, expiry, and hierarchy all rebuild deterministically from signed events. |
+| A team can configure workflows, projects, cycles, label groups, templates, saved views through signed state | **Not this workstream.** Each is its own Phase 2 workstream. |
+| **Removed members cannot decrypt future private events** | **Partially satisfied, and only for the group-key epoch.** Proven: a member removed from a private team is excluded from the next epoch's recipient set, cannot decrypt the next epoch key, and gains nothing by replaying an envelope it already held (`cmd/team-epoch-prototype`, `docs/investigations/team-epoch-three-client-prototype.md`). **Not proven, because it is not yet true:** task, memory, attachment, notification, and search content are **not encrypted**. Epoch-key groundwork is plumbing; each consumer workstream must adopt the epoch key before "future private events" means more than the key itself. Revocation is forward-only by design: a removed member keeps whatever it already decrypted. |
+| A local deny policy cannot expand on-Nostr authorization | **Satisfied.** In signed-grants mode the overlay is a ceiling on roles, repositories, methods, fields, and worker/reviewer identities, keyed by resolved root principal; every attempted broadening is proven ineffective adversarially, and incomplete evidence resolves to unresolved rather than to the legacy allowlist. |
+| Private task titles and labels do not appear in public relay tags | **Not this workstream.** Depends on the task-content encryption consumer. |
+
+Deferred to separate beads: encrypted task/memory/attachment/notification/search consumption, SCIM/SSO bridges, NIP-98/API tokens, web UI, configurable workflows/projects/cycles, and broad private-content migration.
 - Board/list/cycle/project clients recover subscription gaps before claiming freshness.
 - Notification retries do not create duplicate inbox entries.
 - Triage can accept, decline, merge, snooze, route, and convert intake into a canonical task.

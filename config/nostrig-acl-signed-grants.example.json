@@ -1,0 +1,29 @@
+{
+  "mode": "signed-grants",
+  "overlay": {
+    "default": "allow",
+    "principals": {
+      "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798": {
+        "roles": [
+          "team-member"
+        ],
+        "repositories": [
+          "30617:<owner-pubkey>:<repo-id>"
+        ],
+        "methods": [
+                    "task/claim"
+        ],
+        "denied_fields": [
+          "priority"
+        ]
+      },
+      "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5": {
+        "deny": true
+      }
+    }
+  },
+  "close_policy": {
+    "require_quality": true,
+    "require_reviewer": true
+  }
+}

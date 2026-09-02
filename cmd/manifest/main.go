@@ -742,6 +742,9 @@ func newServeCmd() *cobra.Command {
 	var observabilityAddr string
 	var outboxCriticalThreshold int
 	var aclFile string
+	var authorizationMode, teamPolicyIndexDB string
+	var signedGrantRepos []string
+	var teamAuthMaxSkew time.Duration
 	var ackQuorum int
 	var publishTimeout time.Duration
 	var retryBaseBackoff time.Duration
@@ -785,6 +788,33 @@ func newServeCmd() *cobra.Command {
 		authz, err := taskfabric.LoadAuthorizationConfig(path)
 		if err != nil {
 			return err
+		}
+		// An explicit flag may only tighten the document's own declaration, and
+		// the two must agree. A flag that silently overrode a legacy file into
+		// signed mode would change which authority a running service trusts.
+		if requested := strings.TrimSpace(authorizationMode); requested != "" {
+			mode := taskfabric.AuthorizationMode(requested)
+			if !mode.Valid() {
+				return fmt.Errorf("--authorization-mode must be legacy-static or signed-grants")
+			}
+			if authz.ResolvedMode() != mode {
+				return fmt.Errorf("--authorization-mode %s disagrees with the ACL file, which declares %s", mode, authz.ResolvedMode())
+			}
+		}
+		teamPolicyIndex := strings.TrimSpace(teamPolicyIndexDB)
+		if teamPolicyIndex == "" {
+			teamPolicyIndex = strings.TrimSpace(envutil.Get("MANIFEST_TEAM_POLICY_INDEX_DB"))
+		}
+		if authz.ResolvedMode() == taskfabric.AuthorizationModeSignedGrants {
+			if teamPolicyIndex == "" {
+				teamPolicyIndex = strings.TrimSpace(hierarchyIndexPath)
+			}
+			if teamPolicyIndex == "" {
+				return fmt.Errorf("signed-grants mode requires --team-policy-index-db or --hierarchy-index")
+			}
+		}
+		if teamAuthMaxSkew < 0 {
+			return fmt.Errorf("--team-auth-max-skew must not be negative")
 		}
 		required := cleanStrings(ledgerRelays)
 		if len(required) == 0 {
@@ -831,7 +861,11 @@ func newServeCmd() *cobra.Command {
 			SyncNIP34Status: syncNIP34Status, QualityProject: resolvedQualityProject, QualityAuthors: trustedQualityAuthors, ObservabilityAddr: observabilityAddr,
 			OutboxCriticalThreshold: outboxCriticalThreshold, Authorization: authz, Publication: publication,
 			CommandJournalPath: journalPath, CommandRetention: commandRetention,
-			HierarchyIndexPath: strings.TrimSpace(hierarchyIndexPath),
+			HierarchyIndexPath:  strings.TrimSpace(hierarchyIndexPath),
+			TeamPolicyIndexPath: teamPolicyIndex,
+			SignedGrantRepositories: cleanStrings(append(append([]string(nil), signedGrantRepos...),
+				splitEnvList(envutil.Get("MANIFEST_SIGNED_GRANT_REPOS"))...)),
+			TeamAuthMaxSkew: teamAuthMaxSkew,
 			DependencyPolicyPaths: cleanStrings(append(append([]string(nil), dependencyPolicies...),
 				splitEnvList(envutil.Get("MANIFEST_DEPENDENCY_POLICY"))...)),
 			DualWrite: taskfabric.DualWriteConfig{
@@ -852,6 +886,10 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&observabilityAddr, "observability-addr", "127.0.0.1:8080", "HTTP address for /livez, /readyz, /metrics, and redacted /diagnostics")
 	cmd.Flags().IntVar(&outboxCriticalThreshold, "outbox-critical-threshold", 1000, "Readiness fails at or above this durable outbox depth")
 	cmd.Flags().StringVar(&aclFile, "acl-file", "", "Caller ACL JSON file; defaults to MANIFEST_ACL_FILE")
+	cmd.Flags().StringVar(&authorizationMode, "authorization-mode", "", "Assert the ACL file's mode: legacy-static (default) or signed-grants")
+	cmd.Flags().StringVar(&teamPolicyIndexDB, "team-policy-index-db", "", "SQLite index signed-grant authorization resolves from; defaults to --hierarchy-index")
+	cmd.Flags().StringSliceVar(&signedGrantRepos, "signed-grant-repo", nil, "Repository restricted to signed-grant authorization (repeatable); defaults to every served repository")
+	cmd.Flags().DurationVar(&teamAuthMaxSkew, "team-auth-max-skew", 0, "Narrow the security clock-skew window; clamped to the frozen 5m protocol maximum")
 	cmd.Flags().IntVar(&ackQuorum, "relay-ack-quorum", 0, "Required-relay acknowledgements needed; 0 means all required relays")
 	cmd.Flags().StringVar(&outboxPath, "outbox-path", outboxPath, "Durable outbound spool; defaults to MANIFEST_OUTBOX_PATH")
 	cmd.Flags().StringVar(&commandJournalPath, "command-journal-path", strings.TrimSpace(envutil.Get("MANIFEST_COMMAND_JOURNAL_PATH")), "Durable command ledger; defaults beside the outbox")

@@ -3,6 +3,7 @@ package taskfabric
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -30,6 +31,99 @@ const (
 	RoleReadOnly   Role = "read-only"
 )
 
+// serviceRoles is the closed set a method descriptor may list. It is
+// deliberately unchanged by Phase 2: a signed role narrows onto one of these,
+// and no descriptor grows a new role by adding one to the signed vocabulary.
+func serviceRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly}
+}
+
+// AuthorizationMode is the closed operating mode of the service ACL.
+//
+// There is no automatic transition between the two and no fallback from signed
+// mode to legacy mode. An operator migrates by proving grant evidence complete,
+// changing configuration, and restarting; anything else would let a relay
+// outage silently restore a broader authority.
+type AuthorizationMode string
+
+const (
+	// AuthorizationModeLegacyStatic is the default. The validated static caller
+	// allowlist is the sole positive authority, exactly as before Phase 2.
+	AuthorizationModeLegacyStatic AuthorizationMode = "legacy-static"
+	// AuthorizationModeSignedGrants makes on-Nostr effective permission the sole
+	// positive authority. Local configuration can only narrow it.
+	AuthorizationModeSignedGrants AuthorizationMode = "signed-grants"
+)
+
+func (m AuthorizationMode) Valid() bool {
+	return m == AuthorizationModeLegacyStatic || m == AuthorizationModeSignedGrants
+}
+
+// PrincipalRestriction narrows what one root principal may do locally. Every
+// field is a ceiling, never a grant: an omitted list imposes no restriction, a
+// present list restricts to its members, and a present empty list is invalid
+// because it cannot be told apart from "unset" once decoded.
+type PrincipalRestriction struct {
+	// Deny is the explicit deny-all form.
+	Deny               bool     `json:"deny,omitempty"`
+	Roles              []Role   `json:"roles,omitempty"`
+	Repositories       []string `json:"repositories,omitempty"`
+	Methods            []string `json:"methods,omitempty"`
+	DeniedFields       []string `json:"denied_fields,omitempty"`
+	WorkerIdentities   []string `json:"worker_identities,omitempty"`
+	ReviewerIdentities []string `json:"reviewer_identities,omitempty"`
+}
+
+// LocalAuthorizationOverlay is the signed-mode local policy. It is a separate
+// schema from the legacy caller map on purpose: reinterpreting a positive
+// allowlist as a ceiling would silently change what an existing document means.
+type LocalAuthorizationOverlay struct {
+	// Default is allow or deny for principals with no explicit restriction.
+	Default OverlayDefault `json:"default"`
+	// Principals is keyed by resolved root principal, never by a delegated
+	// device key: a device key is an expression of its principal's authority,
+	// so restricting the principal must restrict every device it certifies.
+	Principals map[string]PrincipalRestriction `json:"principals,omitempty"`
+}
+
+type OverlayDefault string
+
+const (
+	OverlayDefaultAllow OverlayDefault = "allow"
+	OverlayDefaultDeny  OverlayDefault = "deny"
+)
+
+func (d OverlayDefault) Valid() bool {
+	return d == OverlayDefaultAllow || d == OverlayDefaultDeny
+}
+
+// OverlayRoleCeiling normalizes an overlay role to the service role it caps.
+//
+// A signed role such as team-lead is accepted here so an operator can write the
+// vocabulary they granted with; it is normalized through the same matrix the
+// authorizer uses, so it can only ever name a ceiling that already exists.
+func OverlayRoleCeiling(role Role) (Role, bool) {
+	for _, candidate := range serviceRoles() {
+		if role == candidate {
+			return candidate, true
+		}
+	}
+	mapped := ServiceRolesForGrantRoles([]protocol.GrantRole{protocol.GrantRole(role)})
+	switch len(mapped) {
+	case 1:
+		return mapped[0], true
+	case 0:
+		// A reserved signed role with no service implication. It is a valid
+		// ceiling of "nothing", which narrows; it never widens.
+		if protocol.GrantRole(role).Valid() {
+			return "", true
+		}
+		return "", false
+	default:
+		return "", false
+	}
+}
+
 type CallerPolicy struct {
 	Roles        []Role   `json:"roles"`
 	Repositories []string `json:"repositories"`
@@ -43,8 +137,20 @@ type ClosePolicy struct {
 }
 
 type AuthorizationConfig struct {
-	Callers     map[string]CallerPolicy `json:"callers"`
-	ClosePolicy ClosePolicy             `json:"close_policy,omitempty"`
+	// Mode defaults to legacy-static when omitted, so every existing document
+	// keeps its exact current meaning.
+	Mode        AuthorizationMode          `json:"mode,omitempty"`
+	Callers     map[string]CallerPolicy    `json:"callers,omitempty"`
+	Overlay     *LocalAuthorizationOverlay `json:"overlay,omitempty"`
+	ClosePolicy ClosePolicy                `json:"close_policy,omitempty"`
+}
+
+// ResolvedMode returns the configured mode with the legacy default applied.
+func (c AuthorizationConfig) ResolvedMode() AuthorizationMode {
+	if c.Mode == "" {
+		return AuthorizationModeLegacyStatic
+	}
+	return c.Mode
 }
 
 func LoadAuthorizationConfig(path string) (AuthorizationConfig, error) {
@@ -89,6 +195,28 @@ func ensureJSONEOF(dec *json.Decoder) error {
 }
 
 func (c AuthorizationConfig) Validate() error {
+	if c.Mode != "" && !c.Mode.Valid() {
+		return fmt.Errorf("unknown authorization mode %q", c.Mode)
+	}
+	// The two schemas are mutually exclusive. A document carrying both would
+	// have to be read as either a positive allowlist or a ceiling, and reading
+	// a legacy allowlist as signed authority is exactly the mistake this
+	// separation exists to prevent.
+	if len(c.Callers) != 0 && c.Overlay != nil {
+		return fmt.Errorf("caller ACL and signed-grant overlay are mutually exclusive")
+	}
+	if c.ResolvedMode() == AuthorizationModeSignedGrants {
+		if len(c.Callers) != 0 {
+			return fmt.Errorf("signed-grants mode forbids a legacy callers map; use overlay")
+		}
+		if c.Overlay == nil {
+			return fmt.Errorf("signed-grants mode requires an overlay")
+		}
+		return c.Overlay.Validate()
+	}
+	if c.Overlay != nil {
+		return fmt.Errorf("legacy-static mode forbids a signed-grant overlay")
+	}
 	if len(c.Callers) == 0 {
 		return fmt.Errorf("caller ACL must contain at least one caller")
 	}
@@ -116,13 +244,68 @@ func (c AuthorizationConfig) Validate() error {
 	return nil
 }
 
+// validRole is the legacy caller vocabulary. It deliberately does not admit the
+// Phase 2 signed roles: a legacy allowlist is a positive grant, and a role that
+// no descriptor lists would be an entry that grants nothing while looking like
+// it grants something.
 func validRole(role Role) bool {
-	switch role {
-	case RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly:
-		return true
-	default:
-		return false
+	for _, candidate := range serviceRoles() {
+		if role == candidate {
+			return true
+		}
 	}
+	return false
+}
+
+// Validate enforces the overlay's narrowing-only shape.
+func (o *LocalAuthorizationOverlay) Validate() error {
+	if o == nil {
+		return fmt.Errorf("overlay is required in signed-grants mode")
+	}
+	if !o.Default.Valid() {
+		return fmt.Errorf("overlay default must be allow or deny")
+	}
+	for principal, restriction := range o.Principals {
+		key := strings.ToLower(strings.TrimSpace(principal))
+		if _, err := gonostr.PubKeyFromHex(key); err != nil {
+			return fmt.Errorf("overlay principal %q is not a public key", principal)
+		}
+		for _, role := range restriction.Roles {
+			if _, ok := OverlayRoleCeiling(role); !ok {
+				return fmt.Errorf("overlay principal %s names unknown role %q", principal, role)
+			}
+		}
+		for _, method := range restriction.Methods {
+			if !supportedMethod(strings.TrimSpace(method)) {
+				return fmt.Errorf("overlay principal %s names unknown method %q", principal, method)
+			}
+		}
+		// A present empty list cannot be distinguished from an absent one after
+		// decoding, so it is refused rather than silently meaning "no
+		// restriction" when the operator wrote it to mean "nothing allowed".
+		for name, values := range map[string][]string{
+			"repositories": restriction.Repositories, "methods": restriction.Methods,
+			"denied_fields": restriction.DeniedFields, "worker_identities": restriction.WorkerIdentities,
+			"reviewer_identities": restriction.ReviewerIdentities,
+		} {
+			if values != nil && len(cleanStrings(values)) == 0 {
+				return fmt.Errorf("overlay principal %s has an empty %s list; use deny:true for deny-all", principal, name)
+			}
+		}
+		if restriction.Roles != nil && len(restriction.Roles) == 0 {
+			return fmt.Errorf("overlay principal %s has an empty roles list; use deny:true for deny-all", principal)
+		}
+	}
+	return nil
+}
+
+// Restriction returns the ceiling for one root principal.
+func (o *LocalAuthorizationOverlay) Restriction(principal string) (PrincipalRestriction, bool) {
+	if o == nil {
+		return PrincipalRestriction{}, false
+	}
+	restriction, ok := o.Principals[strings.ToLower(strings.TrimSpace(principal))]
+	return restriction, ok
 }
 
 func supportedMethod(method string) bool {
@@ -174,8 +357,17 @@ type AuthzAuditRecord struct {
 	OperationSigner string               `json:"operation_signer,omitempty"`
 	PolicyRevision  string               `json:"policy_revision,omitempty"`
 	Fields          []string             `json:"fields,omitempty"`
-	Decision        string               `json:"decision"`
-	Reason          string               `json:"reason"`
+	// Signed-grant evidence. These are identities and digests only: no grant
+	// payload, no delegated private key, no ciphertext, no secret.
+	Mode                 AuthorizationMode `json:"mode,omitempty"`
+	RootPrincipal        string            `json:"root_principal,omitempty"`
+	DelegatedKey         string            `json:"delegated_key,omitempty"`
+	GrantID              string            `json:"grant_id,omitempty"`
+	GrantChainDigest     string            `json:"grant_chain_digest,omitempty"`
+	ProjectionGeneration string            `json:"projection_generation,omitempty"`
+	SignedRoles          []string          `json:"signed_roles,omitempty"`
+	Decision             string            `json:"decision"`
+	Reason               string            `json:"reason"`
 }
 
 type AuthzAuditSink interface {
@@ -205,9 +397,15 @@ func (s *JSONAuditSink) Record(_ context.Context, record AuthzAuditRecord) error
 
 type AuthorizationError struct {
 	Reason string
+	// Unresolved distinguishes "the evidence does not support a decision" from
+	// "the evidence says no". A caller may retry the first; the second is final.
+	Unresolved bool
 }
 
 func (e *AuthorizationError) Error() string {
+	if e.Unresolved {
+		return "authorization unresolved: " + e.Reason
+	}
 	return "authorization denied: " + e.Reason
 }
 
@@ -216,6 +414,14 @@ type authorizationDecision struct {
 	role Role
 }
 
+// authorize is the single service authorization chokepoint. Its phases are
+// fixed and ordered: resolve the resource, resolve positive authority, validate
+// the registry's role and field rules, narrow locally, then apply close policy.
+//
+// Only the positive-authority phase differs between modes. Everything after it
+// is shared, so a rule can never hold in one mode and quietly lapse in the
+// other, and local policy is applied strictly after authority is established so
+// it can only subtract.
 func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method string, p map[string]any, caller string, now time.Time) error {
 	fields := make([]string, 0, len(p))
 	for field := range p {
@@ -223,6 +429,7 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 	}
 	sort.Strings(fields)
 	record := AuthzAuditRecord{Time: now.UTC(), Caller: caller, Method: method, Fields: fields, Decision: "deny"}
+	record.Mode = h.authorizationMode()
 	if ev != nil {
 		record.EventID = ev.ID.Hex()
 	}
@@ -236,19 +443,51 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 		}
 		return &AuthorizationError{Reason: reason}
 	}
-	if h == nil || len(h.ACL) == 0 {
+	unresolved := func(reason string) error {
+		record.Decision, record.Reason = "unresolved", reason
+		if h != nil && h.Audit != nil {
+			_ = h.Audit.Record(ctx, record)
+		}
+		return &AuthorizationError{Reason: reason, Unresolved: true}
+	}
+	if h == nil {
 		return deny("acl_unconfigured")
 	}
 	if h.Audit == nil {
 		return deny("audit_unconfigured")
 	}
-	policy, ok := h.ACL[strings.ToLower(strings.TrimSpace(caller))]
-	if !ok {
-		return deny("unknown_caller")
-	}
 	if !supportedMethod(method) {
 		return deny("method_denied")
 	}
+
+	repo, issue, err := h.resolveAuthorizationRepo(ctx, method, p)
+	if err != nil {
+		return deny("repo_unresolved")
+	}
+	record.RepoAddr = repo
+	if allowed := cleanStrings(h.RepoAddrs); len(allowed) > 0 && !contains(allowed, repo) {
+		return deny("repo_not_served")
+	}
+
+	authority, reason, unresolvedErr := h.resolveAuthority(ctx, ev, caller, repo, method, p, now)
+	if unresolvedErr != nil {
+		record.RootPrincipal = authority.rootPrincipal
+		return unresolved(unresolvedErr.Error())
+	}
+	if reason != "" {
+		return deny(reason)
+	}
+	record.RootPrincipal, record.DelegatedKey = authority.rootPrincipal, authority.delegatedKey
+	record.GrantID, record.GrantChainDigest = authority.grantID, authority.chainDigest
+	record.ProjectionGeneration = authority.generation
+	if authority.policyRevision != "" {
+		record.PolicyRevision = authority.policyRevision
+	}
+	for _, role := range authority.signedRoles {
+		record.SignedRoles = append(record.SignedRoles, string(role))
+	}
+
+	policy := authority.callerPolicy()
 	if len(policy.Methods) > 0 {
 		allowedMethods := cleanStrings(policy.Methods)
 		descriptor, _ := methodDescriptor(method)
@@ -260,18 +499,21 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 			return deny("method_denied")
 		}
 	}
-
-	repo, issue, err := h.resolveAuthorizationRepo(ctx, method, p)
-	if err != nil {
-		return deny("repo_unresolved")
-	}
-	record.RepoAddr = repo
-	if allowed := cleanStrings(h.RepoAddrs); len(allowed) > 0 && !contains(allowed, repo) {
-		return deny("repo_not_served")
-	}
 	if !contains(cleanStrings(policy.Repositories), repo) && !contains(cleanStrings(policy.Repositories), "*") {
 		return deny("repo_denied")
 	}
+
+	// Local narrowing runs before the role is chosen so a ceiling on roles can
+	// remove the very role that would have satisfied the descriptor.
+	if h.authorizationMode() == AuthorizationModeSignedGrants {
+		narrowed, overlayReason := narrowByOverlay(h.Overlay, authority, repo, method, fields)
+		if overlayReason != "" {
+			return deny(overlayReason)
+		}
+		authority = narrowed
+		policy = authority.callerPolicy()
+	}
+
 	role, ok := allowedRole(policy.Roles, method)
 	if !ok {
 		return deny("method_denied")
@@ -285,40 +527,96 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 			return deny(reason)
 		}
 	}
-	descriptor, _ := methodDescriptor(method)
-	if descriptor.Handler == handleTaskClose || descriptor.Handler == handleEpicCloseEligible {
-		reviewRequired := h.ClosePolicy.RequireReviewer || (issue != nil && issue.ReviewRequired)
-		if reviewRequired && role != RoleReviewer && role != RoleAdmin && role != RoleOperator {
-			return deny("reviewer_required")
-		}
-		if issue != nil && issue.ReviewRequired {
-			reviewerIdentity := strings.TrimSpace(policy.WorkerID)
-			if reviewerIdentity == "" {
-				reviewerIdentity = caller
-			}
-			if issue.Reviewer != "" && issue.Reviewer != caller && issue.Reviewer != reviewerIdentity && role != RoleAdmin && role != RoleOperator {
-				return deny("designated_reviewer_required")
-			}
-			if len(cleanStrings(paramList(p, "acceptance_evidence_ids"))) == 0 {
-				return deny("acceptance_evidence_required")
-			}
-		}
-		qualityRequired := h.ClosePolicy.RequireQuality || (issue != nil && issue.QualityRequired)
-		if qualityRequired {
-			if h.Quality == nil || issue == nil {
-				return deny("quality_required")
-			}
-			quality, err := h.Quality.GetQuality(ctx, []string{issue.Id})
-			if err != nil || quality[issue.Id].State != QualityPassing || quality[issue.Id].BlocksMerge {
-				return deny("quality_required")
-			}
-		}
+	if reason := h.authorizeClosePolicy(ctx, method, p, caller, policy, role, issue); reason != "" {
+		return deny(reason)
 	}
 	record.Decision, record.Reason = "allow", "authorized"
 	if err := h.Audit.Record(ctx, record); err != nil {
 		return &AuthorizationError{Reason: "audit_failed"}
 	}
 	return nil
+}
+
+func (h *Handler) authorizationMode() AuthorizationMode {
+	if h == nil || h.AuthorizationMode == "" {
+		return AuthorizationModeLegacyStatic
+	}
+	return h.AuthorizationMode
+}
+
+// resolveAuthority produces the request's positive authority. It returns a deny
+// reason, or an unresolved error when evidence was insufficient. It never
+// returns an authority assembled from both sources.
+func (h *Handler) resolveAuthority(ctx context.Context, ev *gonostr.Event, caller, repo, method string, p map[string]any, now time.Time) (effectiveAuthority, string, error) {
+	if h.authorizationMode() == AuthorizationModeSignedGrants {
+		commandAt := now.UTC().Unix()
+		if ev != nil && ev.CreatedAt != 0 {
+			commandAt = int64(ev.CreatedAt)
+		}
+		authority, err := h.resolveSignedAuthority(ctx, caller, repo, method, commandAt, signedIdentityAssertions{
+			workerIdentity:   stringParam(p, "worker_identity"),
+			reviewerIdentity: stringParam(p, "reviewer_identity"),
+		})
+		if err != nil {
+			var pending *unresolvedAuthorityError
+			if errors.As(err, &pending) {
+				return effectiveAuthority{rootPrincipal: authority.rootPrincipal}, "", pending
+			}
+			return effectiveAuthority{}, "signed_grant_denied", nil
+		}
+		return authority, "", nil
+	}
+	// Legacy mode is byte-for-byte the behavior that shipped before Phase 2.
+	if len(h.ACL) == 0 {
+		return effectiveAuthority{}, "acl_unconfigured", nil
+	}
+	policy, ok := h.ACL[strings.ToLower(strings.TrimSpace(caller))]
+	if !ok {
+		return effectiveAuthority{}, "unknown_caller", nil
+	}
+	lowered := strings.ToLower(strings.TrimSpace(caller))
+	return effectiveAuthority{
+		mode: AuthorizationModeLegacyStatic, caller: lowered, rootPrincipal: lowered,
+		roles: policy.Roles, repositories: policy.Repositories, methods: policy.Methods,
+		workerIdentity: policy.WorkerID,
+	}, "", nil
+}
+
+// authorizeClosePolicy is the local close and quality requirement. It runs last
+// in both modes: a close requirement is a narrowing rule, so it must never be
+// able to admit a close that authority already refused.
+func (h *Handler) authorizeClosePolicy(ctx context.Context, method string, p map[string]any, caller string, policy CallerPolicy, role Role, issue *beadIssue) string {
+	descriptor, _ := methodDescriptor(method)
+	if descriptor.Handler != handleTaskClose && descriptor.Handler != handleEpicCloseEligible {
+		return ""
+	}
+	reviewRequired := h.ClosePolicy.RequireReviewer || (issue != nil && issue.ReviewRequired)
+	if reviewRequired && role != RoleReviewer && role != RoleAdmin && role != RoleOperator {
+		return "reviewer_required"
+	}
+	if issue != nil && issue.ReviewRequired {
+		reviewerIdentity := strings.TrimSpace(policy.WorkerID)
+		if reviewerIdentity == "" {
+			reviewerIdentity = caller
+		}
+		if issue.Reviewer != "" && issue.Reviewer != caller && issue.Reviewer != reviewerIdentity && role != RoleAdmin && role != RoleOperator {
+			return "designated_reviewer_required"
+		}
+		if len(cleanStrings(paramList(p, "acceptance_evidence_ids"))) == 0 {
+			return "acceptance_evidence_required"
+		}
+	}
+	qualityRequired := h.ClosePolicy.RequireQuality || (issue != nil && issue.QualityRequired)
+	if qualityRequired {
+		if h.Quality == nil || issue == nil {
+			return "quality_required"
+		}
+		quality, err := h.Quality.GetQuality(ctx, []string{issue.Id})
+		if err != nil || quality[issue.Id].State != QualityPassing || quality[issue.Id].BlocksMerge {
+			return "quality_required"
+		}
+	}
+	return ""
 }
 
 func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p map[string]any) (string, *beadIssue, error) {

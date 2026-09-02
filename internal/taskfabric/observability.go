@@ -82,6 +82,10 @@ type serviceObserver struct {
 	histograms     map[string]*latencyHistogram
 	lastProcessed  observedEvent
 	lastPublished  observedEvent
+	// authorization is the redacted signed-grant posture. It holds mode,
+	// repository coordinates, completeness, and counts only: never a grant
+	// payload, a delegated key, ciphertext, or a secret.
+	authorization SignedAuthorizationReadiness
 }
 
 func newServiceObserver(requiredRelays []string, quorum, outboxCritical int) *serviceObserver {
@@ -101,6 +105,26 @@ func newServiceObserver(requiredRelays []string, quorum, outboxCritical int) *se
 		o.checks[name] = readinessCheck{OK: false, Reason: "initializing", CheckedAt: now}
 	}
 	return o
+}
+
+// setAuthorizationReadiness records the signed-grant posture and, in signed
+// mode, gates readiness on it. Degraded evidence never changes the operating
+// mode; it only stops the service from claiming it is ready.
+func (o *serviceObserver) setAuthorizationReadiness(readiness SignedAuthorizationReadiness) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	o.authorization = readiness
+	o.mu.Unlock()
+	if readiness.Mode != AuthorizationModeSignedGrants {
+		return
+	}
+	reason := "signed-grant evidence complete"
+	if !readiness.Ready {
+		reason = "signed-grant evidence is incomplete"
+	}
+	o.setCheck("signed_grant_evidence", readiness.Ready, reason)
 }
 
 func (o *serviceObserver) setCheck(name string, ok bool, reason string) {
@@ -416,6 +440,7 @@ func (o *serviceObserver) handleDiagnostics(w http.ResponseWriter, _ *http.Reque
 		"checks": cloneChecks(o.checks), "required_relay_quorum": o.requiredQuorum,
 		"relays": append([]relayDiagnostic(nil), o.relays...), "outbox": o.outbox,
 		"counters": o.counters, "last_processed": o.lastProcessed, "last_published": o.lastPublished,
+		"authorization": o.authorization,
 	}
 	o.mu.RUnlock()
 	writeJSON(w, http.StatusOK, out)

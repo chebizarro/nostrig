@@ -1241,6 +1241,20 @@ type ServeOptions struct {
 	HierarchyIndexPath    string
 	HierarchyStore        indexstore.Store
 	WispSweeper           *WispSweeper
+	// TeamPolicyIndexPath opens a SQLite index for signed-grant authorization
+	// when TeamPolicyStore is not supplied directly.
+	TeamPolicyIndexPath string
+	// TeamPolicyStore is the index signed-grant authorization resolves from.
+	// It defaults to the hierarchy store, which is the same projection the
+	// indexer writes, so authorization and projection cannot diverge.
+	TeamPolicyStore indexstore.Store
+	// TeamPolicyResolver overrides the resolver built from TeamPolicyStore.
+	TeamPolicyResolver SignedPermissionResolver
+	// SignedGrantRepositories bounds which repositories signed mode serves.
+	SignedGrantRepositories []string
+	// TeamAuthMaxSkew narrows the security clock-skew window. It is clamped to
+	// the frozen protocol maximum; a larger value cannot be configured.
+	TeamAuthMaxSkew time.Duration
 
 	subscribe         serveSubscriber
 	backfill          serveBackfill
@@ -1419,6 +1433,35 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		quality = opts.quality
 	}
 	handler := &Handler{Ledger: ledger, Quality: quality, RepoAddrs: repoAddrs, Recipient: pubkey, ACL: opts.Authorization.Callers, ClosePolicy: opts.Authorization.ClosePolicy, Audit: audit, DualWrite: &opts.DualWrite}
+	handler.AuthorizationMode = opts.Authorization.ResolvedMode()
+	handler.Overlay = opts.Authorization.Overlay
+	handler.SignedRepositories = cleanStrings(opts.SignedGrantRepositories)
+	if handler.AuthorizationMode == AuthorizationModeSignedGrants {
+		teamPolicyStore := opts.TeamPolicyStore
+		if teamPolicyStore == nil && strings.TrimSpace(opts.TeamPolicyIndexPath) != "" {
+			teamPolicyStore, err = sqlite.OpenReadOnly(ctx, strings.TrimSpace(opts.TeamPolicyIndexPath), sqlite.Options{})
+			if err != nil {
+				return fmt.Errorf("open team policy index: %w", err)
+			}
+			defer teamPolicyStore.Close()
+		}
+		resolver, err := buildSignedPermissionResolver(opts, firstNonNilStore(teamPolicyStore, hierarchyStore))
+		if err != nil {
+			// Starting in signed mode without a resolver would leave every
+			// request unresolved forever. Refusing at startup names the missing
+			// configuration instead of degrading silently at runtime.
+			return fmt.Errorf("signed-grant authorization: %w", err)
+		}
+		handler.SignedPermissions = resolver
+		// Readiness reflects evidence, not configuration: a service configured
+		// for signed grants but missing coverage must not report itself ready.
+		observer.setAuthorizationReadiness(handler.AuthorizationReadiness(ctx))
+	}
+	if handler.AuthorizationMode != AuthorizationModeSignedGrants {
+		observer.setAuthorizationReadiness(SignedAuthorizationReadiness{
+			Mode: handler.AuthorizationMode, Ready: true, Repositories: []RepositoryEvidenceReadiness{},
+		})
+	}
 	if hierarchyStore != nil {
 		handler.Hierarchy = IndexStoreHierarchyCoordinator{Store: hierarchyStore}
 		handler.EpicClose = IndexStoreEpicCloseService{Store: hierarchyStore}

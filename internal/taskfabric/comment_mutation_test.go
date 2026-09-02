@@ -26,7 +26,7 @@ func TestCommentRegistryRolesAndLegacyPath(t *testing.T) {
 	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly} {
 		h := &Handler{ACL: map[string]CallerPolicy{"caller": {Roles: []Role{role}}}}
 		want := role == RoleAdmin || role == RoleMaintainer
-		if got := h.callerCanModerateComments("caller"); got != want {
+		if got := h.callerCanModerateComments(context.Background(), "caller", "30617:owner:repo", nil, time.Unix(1, 0)); got != want {
 			t.Errorf("role %s moderation=%v want=%v", role, got, want)
 		}
 	}

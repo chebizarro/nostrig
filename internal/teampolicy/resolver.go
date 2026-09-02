@@ -70,12 +70,16 @@ type PermissionDecision struct {
 	RepositoryScopes []string                           `json:"repository_scopes,omitempty"`
 	ProjectScopes    []string                           `json:"project_scopes,omitempty"`
 	MethodScopes     []string                           `json:"method_scopes,omitempty"`
-	ChainEventIDs    []string                           `json:"chain_event_ids,omitempty"`
-	PolicyRevision   string                             `json:"policy_revision,omitempty"`
-	Generation       string                             `json:"generation,omitempty"`
-	Completeness     indexstore.Completeness            `json:"completeness"`
-	Reason           indexstore.ReasonCode              `json:"reason,omitempty"`
-	Detail           string                             `json:"detail,omitempty"`
+	// WorkerIdentity and ReviewerIdentity are the identities the chain binds
+	// this signer to. A consumer must refuse a request asserting any other.
+	WorkerIdentity   string                  `json:"worker_identity,omitempty"`
+	ReviewerIdentity string                  `json:"reviewer_identity,omitempty"`
+	ChainEventIDs    []string                `json:"chain_event_ids,omitempty"`
+	PolicyRevision   string                  `json:"policy_revision,omitempty"`
+	Generation       string                  `json:"generation,omitempty"`
+	Completeness     indexstore.Completeness `json:"completeness"`
+	Reason           indexstore.ReasonCode   `json:"reason,omitempty"`
+	Detail           string                  `json:"detail,omitempty"`
 }
 
 // EvidenceStatus reports whether a repository has usable signed grant state at
@@ -440,6 +444,7 @@ func (r *EffectivePermissionResolver) evaluate(
 		Resolution: indexstore.AuthorizationAllowed, Completeness: indexstore.CompletenessComplete,
 		RootPrincipal: root.Key.Principal, Team: team, GrantID: leaf.GrantID,
 		EffectiveRoles: roles, RepositoryScopes: repositories, ProjectScopes: projects, MethodScopes: methods,
+		WorkerIdentity: worker, ReviewerIdentity: reviewer,
 		ChainEventIDs: chainIDs, PolicyRevision: leaf.PolicyEventID,
 	}
 }
