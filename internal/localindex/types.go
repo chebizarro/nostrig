@@ -69,20 +69,25 @@ type ScanReport struct {
 
 // SyncReport is stable evidence for both success and qualified partial refresh.
 type SyncReport struct {
-	Schema             string                     `json:"schema"`
-	Repository         string                     `json:"repository"`
-	IndexPath          string                     `json:"index_path"`
-	IndexSchemaVersion int                        `json:"index_schema_version"`
-	FTS5Available      bool                       `json:"fts5_available"`
-	FTS5Enabled        bool                       `json:"fts5_enabled"`
-	UpperBound         int64                      `json:"upper_bound"`
-	StartedAt          time.Time                  `json:"started_at"`
-	CompletedAt        time.Time                  `json:"completed_at"`
-	PreviousGeneration string                     `json:"previous_generation,omitempty"`
-	ActiveGeneration   string                     `json:"active_generation,omitempty"`
-	Scans              []ScanReport               `json:"scans"`
-	Coverage           indexer.RepositoryCoverage `json:"coverage"`
-	Rebuild            indexer.RebuildResult      `json:"rebuild"`
-	Compatibility      CompatibilityReport        `json:"compatibility"`
-	Incomplete         bool                       `json:"incomplete"`
+	Schema             string       `json:"schema"`
+	Repository         string       `json:"repository"`
+	IndexPath          string       `json:"index_path"`
+	IndexSchemaVersion int          `json:"index_schema_version"`
+	FTS5Available      bool         `json:"fts5_available"`
+	FTS5Enabled        bool         `json:"fts5_enabled"`
+	UpperBound         int64        `json:"upper_bound"`
+	StartedAt          time.Time    `json:"started_at"`
+	CompletedAt        time.Time    `json:"completed_at"`
+	PreviousGeneration string       `json:"previous_generation,omitempty"`
+	ActiveGeneration   string       `json:"active_generation,omitempty"`
+	Scans              []ScanReport `json:"scans"`
+	// EntityScopes are the organization and team coordinates the staged entity
+	// bootstrap discovered and then queried. They are reported because a plan
+	// that discovered no team is indistinguishable in its scan list from one
+	// that discovered a team and found it empty.
+	EntityScopes  indexer.EntityScopes       `json:"entity_scopes,omitempty"`
+	Coverage      indexer.RepositoryCoverage `json:"coverage"`
+	Rebuild       indexer.RebuildResult      `json:"rebuild"`
+	Compatibility CompatibilityReport        `json:"compatibility"`
+	Incomplete    bool                       `json:"incomplete"`
 }

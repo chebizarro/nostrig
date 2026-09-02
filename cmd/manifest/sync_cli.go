@@ -163,9 +163,13 @@ func writeSyncReport(cmd *cobra.Command, report localindex.SyncReport, jsonOutpu
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(report)
 	}
+	// The discovered scope counts are reported because they are the difference
+	// between "this repository has no team policy" and "this refresh never
+	// looked for one": the scan count alone cannot tell an operator which.
 	_, err := fmt.Fprintf(cmd.OutOrStdout(),
-		"sync repository=%s index=%s generation=%s coverage=%s incomplete=%t scans=%d compatibility=%s tasks=%d events=%d\n",
+		"sync repository=%s index=%s generation=%s coverage=%s incomplete=%t scans=%d organizations=%d teams=%d compatibility=%s tasks=%d events=%d\n",
 		report.Repository, report.IndexPath, report.ActiveGeneration, report.Coverage.State, report.Incomplete,
-		len(report.Scans), report.Compatibility.State, report.Compatibility.TaskCount, report.Compatibility.EventCount)
+		len(report.Scans), len(report.EntityScopes.Organizations), len(report.EntityScopes.Teams),
+		report.Compatibility.State, report.Compatibility.TaskCount, report.Compatibility.EventCount)
 	return err
 }

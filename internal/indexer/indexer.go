@@ -238,6 +238,42 @@ func (i *Indexer) TeamPolicyEvidence(ctx context.Context, repository string, que
 	return snapshot, err
 }
 
+// DiscoverEntityScopes reads the organization and team coordinates a
+// repository's active projection generation has already proven, which is the
+// input EntityQueryPlan needs to reach team- and grant-anchored evidence.
+//
+// It reports what is projected, not what is settled: a team whose ancestry has
+// not been observed yet is still a coordinate whose grants must be fetched, and
+// withholding it would make evidence gathering wait on the very evidence it is
+// gathering.
+func (i *Indexer) DiscoverEntityScopes(ctx context.Context, repository string) (EntityScopes, error) {
+	snapshot, err := i.TeamPolicyEvidence(ctx, repository, indexstore.PermissionEvidenceQuery{})
+	if err != nil {
+		return EntityScopes{}, err
+	}
+	scopes := EntityScopes{
+		Organizations: make([]string, 0, len(snapshot.Organizations)),
+		Teams:         make([]string, 0, len(snapshot.Teams)+len(snapshot.TeamSecurity)),
+	}
+	for _, record := range snapshot.Organizations {
+		scopes.Organizations = append(scopes.Organizations, record.Key.Coordinate)
+	}
+	for _, record := range snapshot.Teams {
+		scopes.Teams = append(scopes.Teams, record.Key.Coordinate)
+	}
+	// A team's security operations arrive on the repository-anchored operation
+	// stream and name their team directly, so a team can be known from its signed
+	// security DAG before its own entity has been observed. Taking that as a
+	// scope too means grant evidence is reachable in the round the operations
+	// landed rather than the round after.
+	for _, record := range snapshot.TeamSecurity {
+		scopes.Teams = append(scopes.Teams, record.Key.Team)
+	}
+	scopes.Organizations = indexstore.SortedUniqueStrings(scopes.Organizations)
+	scopes.Teams = indexstore.SortedUniqueStrings(scopes.Teams)
+	return scopes, nil
+}
+
 func (i *Indexer) repositoryGate(repository string) *sync.RWMutex {
 	value, _ := i.repos.LoadOrStore(repository, &sync.RWMutex{})
 	return value.(*sync.RWMutex)

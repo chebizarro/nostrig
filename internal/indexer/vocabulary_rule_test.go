@@ -1,8 +1,11 @@
 package indexer
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -80,23 +83,191 @@ func TestEverySecurityOperationIsFetchedByTheIndexer(t *testing.T) {
 	}
 }
 
-// The team-policy entity query must cover every entity type the team-policy
-// projection consumes, for the same reason.
-func TestTeamPolicyEntityFiltersCoverEveryProjectedEntity(t *testing.T) {
-	set, err := TeamPolicyEntityFilters(testRepository, QueryBounds{})
+// projectedEntityFamilies is every collaboration entity family Ingest routes to
+// a typed projection, paired with the anchor family its `a` tag carries. The
+// pairing is the whole point: a family fetched at the wrong anchor is fetched
+// at no anchor, because a relay matches the tag exactly.
+var projectedEntityFamilies = map[protocol.EntityType]string{
+	protocol.EntityMemorySnapshot:        "repository",
+	protocol.EntityFormula:               "repository",
+	protocol.EntityMoleculeRun:           "repository",
+	protocol.EntityOrganization:          "repository",
+	protocol.EntityTeam:                  "organization",
+	protocol.EntityRoleGrantSnapshot:     "team",
+	protocol.EntityWorkflowConfiguration: "repository+team",
+}
+
+// Every entity family the indexer projects must be one the entity query plan
+// asks relays for, at the anchor coordinate the family's own builder writes
+// into its `a` tag.
+//
+// This is the rule nostrig-cog broke. The team-policy query filtered on the
+// repository while a team entity is anchored at its organization and a role
+// grant at its team, so a relay holding signed grant evidence matched nothing:
+// the coordinator published it, the relay stored it, and every read-side
+// resolver decided as though no team policy existed.
+func TestEntityQueryPlanFetchesEveryProjectedFamilyAtItsAnchor(t *testing.T) {
+	scopes := EntityScopes{Organizations: []string{ruleOrganization(t)}, Teams: []string{ruleTeam(t)}}
+	plan, err := EntityQueryPlan(testRepository, scopes, QueryBounds{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Filters) != 1 {
-		t.Fatalf("got %d filters, want 1", len(set.Filters))
-	}
-	topics := map[string]bool{}
-	for _, topic := range set.Filters[0].Tags[protocol.TagTopic] {
-		topics[topic] = true
-	}
-	for _, entity := range []protocol.EntityType{protocol.EntityOrganization, protocol.EntityTeam, protocol.EntityRoleGrantSnapshot} {
-		if !topics[entity.Topic()] {
-			t.Errorf("team policy query omits %q", entity.Topic())
+	// anchorsByTopic records which anchor family each topic was asked for at.
+	anchorsByTopic := map[string]map[string]bool{}
+	for _, set := range plan {
+		if set.Stream != indexstore.RelayStreamEntities {
+			t.Fatalf("entity plan produced stream %q", set.Stream)
+		}
+		if len(set.Filters) != 1 {
+			t.Fatalf("plan entry has %d filters, want 1", len(set.Filters))
+		}
+		addresses := set.Filters[0].Tags[protocol.TagAddress]
+		if len(addresses) != 1 {
+			t.Fatalf("plan entry names %d scopes, want exactly 1 so its digest is stable", len(addresses))
+		}
+		anchor := ruleAnchorFamily(t, addresses[0], scopes)
+		for _, topic := range set.Filters[0].Tags[protocol.TagTopic] {
+			if anchorsByTopic[topic] == nil {
+				anchorsByTopic[topic] = map[string]bool{}
+			}
+			anchorsByTopic[topic][anchor] = true
 		}
 	}
+	for entity, wantAnchors := range projectedEntityFamilies {
+		got := anchorsByTopic[entity.Topic()]
+		if len(got) == 0 {
+			t.Errorf("entity family %q is never fetched, so nothing a relay holds of it is ever read", entity.Topic())
+			continue
+		}
+		for _, want := range strings.Split(wantAnchors, "+") {
+			if !got[want] {
+				t.Errorf("entity family %q is never fetched at its %s anchor", entity.Topic(), want)
+			}
+		}
+	}
+}
+
+// A fresh workspace knows only its repository, so the plan it can run before
+// discovering anything must ask only repository-anchored questions -- and must
+// include organizations, because they are the one team-policy family anchored
+// at the repository and therefore the only entry point into the rest.
+func TestEntityQueryPlanWithoutDiscoveryIsRepositoryAnchoredAndReachesOrganizations(t *testing.T) {
+	plan, err := EntityQueryPlan(testRepository, EntityScopes{}, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 1 {
+		t.Fatalf("undiscovered plan has %d queries, want 1", len(plan))
+	}
+	addresses := plan[0].Filters[0].Tags[protocol.TagAddress]
+	if len(addresses) != 1 || addresses[0] != testRepository {
+		t.Fatalf("undiscovered plan anchors at %v", addresses)
+	}
+	topics := map[string]bool{}
+	for _, topic := range plan[0].Filters[0].Tags[protocol.TagTopic] {
+		topics[topic] = true
+	}
+	if !topics[protocol.EntityOrganization.Topic()] {
+		t.Fatal("the undiscovered plan omits organizations, so discovery can never start")
+	}
+	if topics[protocol.EntityTeam.Topic()] || topics[protocol.EntityRoleGrantSnapshot.Topic()] {
+		t.Fatal("the undiscovered plan asks for scope-anchored families at the repository, which matches nothing")
+	}
+}
+
+// Discovering one more team must not disturb the queries already running for
+// the teams before it: a FilterSet's digest is its cursor and coverage
+// identity, and nothing prunes a superseded digest's evidence.
+func TestEntityQueryPlanKeepsDiscoveredScopeDigestsStable(t *testing.T) {
+	first, err := EntityQueryPlan(testRepository, EntityScopes{Teams: []string{ruleTeam(t)}}, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := EntityQueryPlan(testRepository, EntityScopes{Teams: []string{ruleTeam(t), ruleSecondTeam(t)}}, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != len(first)+1 {
+		t.Fatalf("plan grew from %d to %d queries", len(first), len(second))
+	}
+	digests := map[string]bool{}
+	for _, set := range second {
+		digests[set.Digest] = true
+	}
+	for _, set := range first {
+		if !digests[set.Digest] {
+			t.Fatalf("digest %s was discarded when a second team was discovered", set.Digest)
+		}
+	}
+}
+
+// A coordinate that does not parse as its family is refused rather than sent to
+// a relay: it can only match nothing, and silently matching nothing is the
+// defect being fixed.
+func TestEntityQueryPlanRefusesUnparseableScopes(t *testing.T) {
+	if _, err := EntityQueryPlan(testRepository, EntityScopes{Teams: []string{testRepository}}, QueryBounds{}); err == nil {
+		t.Fatal("a repository coordinate was accepted as a team scope")
+	}
+	if _, err := EntityQueryPlan(testRepository, EntityScopes{Organizations: []string{"not-a-coordinate"}}, QueryBounds{}); err == nil {
+		t.Fatal("a malformed organization coordinate was accepted")
+	}
+	overflow := make([]string, 0, MaxEntityScopesPerFamily+1)
+	for index := 0; index <= MaxEntityScopesPerFamily; index++ {
+		coordinate, err := protocol.EntityCoordinate(protocol.EntityOrganization, ruleOwner, testRepository, fmt.Sprintf("org%d", index))
+		if err != nil {
+			t.Fatal(err)
+		}
+		overflow = append(overflow, coordinate)
+	}
+	if _, err := EntityQueryPlan(testRepository, EntityScopes{Organizations: overflow}, QueryBounds{}); err == nil {
+		t.Fatalf("%d organization scopes were accepted without refusal", len(overflow))
+	}
+}
+
+const ruleOwner = "aa11bb22cc33dd44ee55ff6600112233445566778899aabbccddeeff00112233"
+
+func ruleOrganization(t *testing.T) string {
+	t.Helper()
+	coordinate, err := protocol.EntityCoordinate(protocol.EntityOrganization, ruleOwner, testRepository, "cascadia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return coordinate
+}
+
+func ruleTeam(t *testing.T) string {
+	t.Helper()
+	coordinate, err := protocol.EntityCoordinate(protocol.EntityTeam, ruleOwner, ruleOrganization(t), "fleet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return coordinate
+}
+
+func ruleSecondTeam(t *testing.T) string {
+	t.Helper()
+	coordinate, err := protocol.EntityCoordinate(protocol.EntityTeam, ruleOwner, ruleOrganization(t), "boats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return coordinate
+}
+
+func ruleAnchorFamily(t *testing.T, coordinate string, scopes EntityScopes) string {
+	t.Helper()
+	if coordinate == testRepository {
+		return "repository"
+	}
+	for _, organization := range scopes.Organizations {
+		if coordinate == organization {
+			return "organization"
+		}
+	}
+	for _, team := range scopes.Teams {
+		if coordinate == team {
+			return "team"
+		}
+	}
+	t.Fatalf("query anchored at %q, which is neither the repository nor a discovered scope", coordinate)
+	return ""
 }

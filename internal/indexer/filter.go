@@ -98,50 +98,150 @@ func securityOperations() []protocol.OperationName {
 	return selectors
 }
 
-// TeamPolicyEntityFilters is the exact organization, team, and grant entity query.
-func TeamPolicyEntityFilters(repository string, bounds QueryBounds) (FilterSet, error) {
-	return CollaborationEntityFilters(repository, []protocol.EntityType{
-		protocol.EntityOrganization, protocol.EntityTeam, protocol.EntityRoleGrantSnapshot,
-	}, bounds)
+// EntityBootstrapRounds is how many discovery rounds the collaboration-entity
+// anchor chain is deep. The repository query is answerable with no prior
+// knowledge and yields organizations, the organization query yields teams, and
+// the team query yields grants and team-scoped workflow configurations. A
+// fourth round can only ever repeat the third, so the bootstrap is bounded by
+// the contract's own shape rather than by a timeout.
+const EntityBootstrapRounds = 3
+
+// MaxEntityScopesPerFamily bounds how many discovered coordinates one plan will
+// subscribe to per anchor family. Exceeding it is an error rather than a silent
+// truncation: quietly dropping scopes is precisely the failure this plan exists
+// to remove, and an operator can only act on a refusal they can see.
+const MaxEntityScopesPerFamily = 32
+
+// EntityScopes are the organization and team coordinates a workspace has
+// already proven from signed evidence. They are the input a scope-anchored
+// entity query cannot invent; see EntityQueryPlan.
+type EntityScopes struct {
+	Organizations []string `json:"organizations,omitempty"`
+	Teams         []string `json:"teams,omitempty"`
 }
 
-// WorkflowConfigurationEntityFilters is the exact workflow-configuration entity
-// query for a repository and the team scopes a caller wants covered.
-//
-// A workflow entity's single `a` tag is its own scope, which is the repository
-// for a repository-wide configuration and the team coordinate for a team one.
-// Querying only the repository would therefore silently miss every team
-// configuration, so the team scopes are named explicitly rather than assumed.
-func WorkflowConfigurationEntityFilters(repository string, teamScopes []string, bounds QueryBounds) (FilterSet, error) {
-	if repository == "" {
-		return FilterSet{}, fmt.Errorf("repository coordinate is required")
+// RepositoryAnchoredEntities is every collaboration entity family whose `a` tag
+// is the repository coordinate itself, so a fresh workspace can ask for it
+// knowing nothing beyond its own repository. A repository-wide workflow
+// configuration belongs here; a team-scoped one does not.
+func RepositoryAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{
+		protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun,
+		protocol.EntityWorkflowConfiguration, protocol.EntityOrganization,
 	}
-	scopes := []string{repository}
-	for _, scope := range teamScopes {
-		if strings.TrimSpace(scope) == "" {
+}
+
+// OrganizationAnchoredEntities is every family whose `a` tag is an organization
+// coordinate. A team entity's scope is its owning organization, including a
+// nested team's, so one query per organization reaches the whole team tree.
+func OrganizationAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{protocol.EntityTeam}
+}
+
+// TeamAnchoredEntities is every family whose `a` tag is a team coordinate.
+func TeamAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{protocol.EntityRoleGrantSnapshot, protocol.EntityWorkflowConfiguration}
+}
+
+// EntityQueryPlan is every kind-30910 query a repository's read side must run,
+// given the organization and team coordinates discovered so far.
+//
+// A collaboration entity carries exactly one `a` tag and it is the entity's own
+// scope, which is not the repository for every family: an organization is
+// anchored at its repository, a team at its organization, and a role grant --
+// the signed authorization evidence a resolver decides on -- at its team. A
+// repository-only query therefore returns organizations and nothing else, which
+// is how team and grant evidence came to exist only serve-side (nostrig-cog).
+//
+// Because a fresh workspace cannot name its team coordinates a priori, the plan
+// is staged rather than assumed: callers run it, discover what it landed, and
+// run it again with the wider scope set until it stops growing. That terminates
+// in EntityBootstrapRounds rounds.
+//
+// Each discovered coordinate gets its own FilterSet rather than being merged
+// into one multi-scope filter. A FilterSet's digest is its cursor and coverage
+// identity, so merging would change that identity every time a new team was
+// discovered, discarding the resumption evidence of the teams already proven
+// and stranding the superseded digest's coverage row -- which nothing prunes --
+// as a permanently open incompleteness. Per-scope sets keep each scope's
+// evidence independent and stable.
+func EntityQueryPlan(repository string, scopes EntityScopes, bounds QueryBounds) ([]FilterSet, error) {
+	repositoryScoped, err := CollaborationEntityFilters(repository, RepositoryAnchoredEntities(), bounds)
+	if err != nil {
+		return nil, err
+	}
+	plan := []FilterSet{repositoryScoped}
+
+	organizations, err := canonicalEntityScopes("organization", scopes.Organizations, func(coordinate string) error {
+		_, _, parseErr := protocol.ParseOrganizationCoordinate(coordinate)
+		return parseErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, organization := range organizations {
+		set, setErr := ScopedCollaborationEntityFilters(organization, OrganizationAnchoredEntities(), bounds)
+		if setErr != nil {
+			return nil, setErr
+		}
+		plan = append(plan, set)
+	}
+
+	teams, err := canonicalEntityScopes("team", scopes.Teams, func(coordinate string) error {
+		_, parseErr := protocol.TeamAnchorRepository(coordinate)
+		return parseErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, team := range teams {
+		set, setErr := ScopedCollaborationEntityFilters(team, TeamAnchoredEntities(), bounds)
+		if setErr != nil {
+			return nil, setErr
+		}
+		plan = append(plan, set)
+	}
+	return plan, nil
+}
+
+// canonicalEntityScopes sorts, deduplicates, and proves a discovered scope set.
+// A coordinate that does not parse as its family is refused rather than sent to
+// a relay, because an unparseable scope is evidence of a corrupt projection and
+// a query built from it would silently match nothing.
+func canonicalEntityScopes(family string, coordinates []string, validate func(string) error) ([]string, error) {
+	scopes := make([]string, 0, len(coordinates))
+	for _, coordinate := range coordinates {
+		coordinate = strings.TrimSpace(coordinate)
+		if coordinate == "" {
 			continue
 		}
-		if _, err := protocol.TeamAnchorRepository(scope); err != nil {
-			return FilterSet{}, fmt.Errorf("workflow team scope: %w", err)
+		if err := validate(coordinate); err != nil {
+			return nil, fmt.Errorf("%s scope %q: %w", family, coordinate, err)
 		}
-		scopes = append(scopes, scope)
+		scopes = append(scopes, coordinate)
 	}
-	filter := gonostr.Filter{
-		Kinds: []gonostr.Kind{gonostr.Kind(protocol.KindCollaborationEntity)},
-		Tags: gonostr.TagMap{
-			protocol.TagAddress: indexstore.SortedUniqueStrings(scopes),
-			protocol.TagTopic:   {protocol.EntityWorkflowConfiguration.Topic()},
-		},
+	scopes = indexstore.SortedUniqueStrings(scopes)
+	if len(scopes) > MaxEntityScopesPerFamily {
+		return nil, fmt.Errorf("%d discovered %s scopes exceed the %d one query plan supports", len(scopes), family, MaxEntityScopesPerFamily)
 	}
-	applyBounds(&filter, bounds)
-	return NewFilterSet(indexstore.RelayStreamEntities, []gonostr.Filter{filter})
+	return scopes, nil
 }
 
 // CollaborationEntityFilters builds an exact kind-30910 query for a closed
-// set of typed entity topic tags.
+// set of typed entity topic tags anchored at a repository coordinate.
 func CollaborationEntityFilters(repository string, entityTypes []protocol.EntityType, bounds QueryBounds) (FilterSet, error) {
 	if repository == "" {
 		return FilterSet{}, fmt.Errorf("repository coordinate is required")
+	}
+	return ScopedCollaborationEntityFilters(repository, entityTypes, bounds)
+}
+
+// ScopedCollaborationEntityFilters builds an exact kind-30910 query for a closed
+// set of typed entity topic tags anchored at one scope coordinate, whatever
+// family that coordinate belongs to.
+func ScopedCollaborationEntityFilters(scope string, entityTypes []protocol.EntityType, bounds QueryBounds) (FilterSet, error) {
+	if strings.TrimSpace(scope) == "" {
+		return FilterSet{}, fmt.Errorf("scope coordinate is required")
 	}
 	topics := make([]string, 0, len(entityTypes))
 	for _, entityType := range entityTypes {
@@ -157,7 +257,7 @@ func CollaborationEntityFilters(repository string, entityTypes []protocol.Entity
 	filter := gonostr.Filter{
 		Kinds: []gonostr.Kind{gonostr.Kind(protocol.KindCollaborationEntity)},
 		Tags: gonostr.TagMap{
-			protocol.TagAddress: {repository},
+			protocol.TagAddress: {scope},
 			protocol.TagTopic:   topics,
 		},
 	}

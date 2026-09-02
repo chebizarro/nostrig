@@ -13,7 +13,6 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
-	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 // Dependencies are injected so refresh is deterministic and portable in tests.
@@ -84,34 +83,71 @@ func Refresh(ctx context.Context, config Config, dependencies Dependencies) (rep
 	if err != nil {
 		return report, err
 	}
-	entities, err := indexer.CollaborationEntityFilters(config.Repository, []protocol.EntityType{
-		protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun,
-		// A repository-scoped workflow configuration carries the repository as
-		// its own scope tag, so it is bootstrapped here. A team-scoped one tags
-		// its team coordinate instead and needs the caller to name that scope
-		// through WorkflowConfigurationEntityFilters.
-		protocol.EntityWorkflowConfiguration,
-	}, bounds)
+	entities, err := indexer.EntityQueryPlan(config.Repository, indexer.EntityScopes{}, bounds)
 	if err != nil {
 		return report, err
 	}
-	queries := []indexer.FilterSet{operations, checkpoints, entities}
 
+	executed := map[string]bool{}
 	var scanErr error
-	for _, relay := range config.Relays {
+	scan := func(queries []indexer.FilterSet) error {
+		for _, relay := range config.Relays {
+			for _, query := range queries {
+				if contextErr := ctx.Err(); contextErr != nil {
+					report.Incomplete = true
+					return contextErr
+				}
+				stream := indexer.RepositoryStream{
+					Repository: config.Repository, Relay: relay, Query: query,
+					UpperBound:     config.UpperBound,
+					ScanGeneration: fmt.Sprintf("sync-%d", config.UpperBound),
+				}
+				result, scanError := idx.BackfillStream(ctx, stream)
+				report.Scans = append(report.Scans, summarizeScan(result, relay, query, scanError))
+				scanErr = errors.Join(scanErr, scanError)
+			}
+		}
 		for _, query := range queries {
-			if contextErr := ctx.Err(); contextErr != nil {
-				report.Incomplete = true
-				return report, contextErr
+			executed[queryKey(query)] = true
+		}
+		return nil
+	}
+
+	if err := scan(append([]indexer.FilterSet{operations, checkpoints}, entities...)); err != nil {
+		return report, err
+	}
+
+	// A collaboration entity's `a` tag is its own scope, and only an
+	// organization's is the repository: a team is anchored at its organization
+	// and a role grant at its team. A fresh workspace cannot name those
+	// coordinates before it has read them, so the entity plan is replanned from
+	// what the previous round actually landed until it stops growing. The loop
+	// is bounded by the anchor chain's depth, not by a deadline.
+	for round := 1; round < indexer.EntityBootstrapRounds; round++ {
+		scopes, scopeErr := idx.DiscoverEntityScopes(ctx, config.Repository)
+		if scopeErr != nil {
+			return report, errors.Join(scanErr, scopeErr)
+		}
+		planned, planErr := indexer.EntityQueryPlan(config.Repository, scopes, bounds)
+		if planErr != nil {
+			return report, errors.Join(scanErr, planErr)
+		}
+		// The report carries the last discovery, not the last one that added a
+		// query: a round that found the scopes already covered still found them,
+		// and reporting nothing there would misrepresent a settled bootstrap as
+		// one that never discovered anything.
+		report.EntityScopes = scopes
+		fresh := make([]indexer.FilterSet, 0, len(planned))
+		for _, query := range planned {
+			if !executed[queryKey(query)] {
+				fresh = append(fresh, query)
 			}
-			stream := indexer.RepositoryStream{
-				Repository: config.Repository, Relay: relay, Query: query,
-				UpperBound:     config.UpperBound,
-				ScanGeneration: fmt.Sprintf("sync-%d", config.UpperBound),
-			}
-			scan, scanError := idx.BackfillStream(ctx, stream)
-			report.Scans = append(report.Scans, summarizeScan(scan, relay, query, scanError))
-			scanErr = errors.Join(scanErr, scanError)
+		}
+		if len(fresh) == 0 {
+			break
+		}
+		if err := scan(fresh); err != nil {
+			return report, err
 		}
 	}
 
@@ -148,6 +184,13 @@ func Refresh(ctx context.Context, config Config, dependencies Dependencies) (rep
 		report.Compatibility = compatibility
 	}
 	return report, nil
+}
+
+// queryKey identifies one planned query by the same pair its cursor and
+// coverage evidence are keyed on, so a replanned round re-scans only what the
+// previous rounds had no coordinate for.
+func queryKey(query indexer.FilterSet) string {
+	return string(query.Stream) + "\n" + query.Digest
 }
 
 func summarizeScan(scan indexer.ScanResult, relay string, query indexer.FilterSet, scanErr error) ScanReport {

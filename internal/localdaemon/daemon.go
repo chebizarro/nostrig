@@ -18,7 +18,6 @@ import (
 	"github.com/chebizarro/nostrig/internal/localindex"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
-	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 const (
@@ -28,20 +27,29 @@ const (
 	DefaultRetryMax           = time.Minute
 	DefaultStableRecovery     = 30 * time.Second
 	DefaultHeartbeatInterval  = 5 * time.Second
+	// DefaultScopeDiscoveryInterval is how often the daemon re-plans its entity
+	// subscriptions from the org/team coordinates its projections have proven.
+	// It is slow on purpose: a new team is rare, and the cost of noticing one a
+	// minute late is bounded, while a tight loop would read the index store
+	// continuously for an answer that almost never changes.
+	DefaultScopeDiscoveryInterval = time.Minute
 )
 
 type Config struct {
-	Repository          string
-	Relays              []string
-	IndexPath           string
-	MaxEvents           int
-	SubscriptionBuffer  int
-	RetryBase           time.Duration
-	RetryMax            time.Duration
-	StableRecovery      time.Duration
-	HeartbeatInterval   time.Duration
-	ProtocolVersion     string
-	MaterializerVersion string
+	Repository         string
+	Relays             []string
+	IndexPath          string
+	MaxEvents          int
+	SubscriptionBuffer int
+	RetryBase          time.Duration
+	RetryMax           time.Duration
+	StableRecovery     time.Duration
+	HeartbeatInterval  time.Duration
+	// ScopeDiscoveryInterval is how often the live subscription set is re-planned
+	// against newly discovered organization and team coordinates.
+	ScopeDiscoveryInterval time.Duration
+	ProtocolVersion        string
+	MaterializerVersion    string
 }
 
 type Dependencies struct {
@@ -97,7 +105,7 @@ func Run(ctx context.Context, config Config, dependencies Dependencies) (runErr 
 		status = NewStatus(StatusConfig{Repository: config.Repository, IndexPath: config.IndexPath, Now: now}, dependencies.Store)
 	}
 
-	queries, err := liveQueries(config.Repository)
+	queries, err := liveQueries(config.Repository, indexer.EntityScopes{})
 	if err != nil {
 		return err
 	}
@@ -134,16 +142,15 @@ func Run(ctx context.Context, config Config, dependencies Dependencies) (runErr 
 	}
 
 	var workers sync.WaitGroup
-	for _, relay := range config.Relays {
-		for _, query := range queries {
-			relay, query := relay, query
-			workers.Add(1)
-			go func() {
-				defer workers.Done()
-				runWorker(ctx, idx, status, config, relay, query, now, after, jitter)
-			}()
-		}
+	supervisor := &scopeSupervisor{
+		idx: idx, status: status, config: config, now: now, after: after, jitter: jitter,
+		workers: &workers, running: map[string]bool{},
 	}
+	supervisorDone := make(chan struct{})
+	go func() {
+		defer close(supervisorDone)
+		supervisor.run(ctx)
+	}()
 	heartbeatDone := make(chan struct{})
 	go func() {
 		defer close(heartbeatDone)
@@ -160,9 +167,85 @@ func Run(ctx context.Context, config Config, dependencies Dependencies) (runErr 
 	}()
 
 	<-ctx.Done()
+	// The supervisor is the only producer of workers, so joining it before
+	// waiting on them is what makes the wait a wait rather than a race.
+	<-supervisorDone
 	workers.Wait()
 	<-heartbeatDone
 	return ctx.Err()
+}
+
+// scopeSupervisor keeps the live subscription set equal to the query plan for
+// the scopes the workspace has proven so far.
+//
+// It re-plans rather than planning once because scope discovery is not a
+// startup event: a team created after the daemon started arrives on the
+// organization-anchored subscription, and its grants are anchored at a
+// coordinate no running subscription names. Planning once would leave that
+// team's authorization evidence unreachable until the next restart, which is
+// the same silence this issue is about, only later.
+type scopeSupervisor struct {
+	idx    *indexer.Indexer
+	status *Status
+	config Config
+	now    func() time.Time
+	after  func(time.Duration) <-chan time.Time
+	jitter func(time.Duration) time.Duration
+
+	workers *sync.WaitGroup
+	running map[string]bool
+}
+
+func (s *scopeSupervisor) run(ctx context.Context) {
+	ticker := time.NewTicker(s.config.ScopeDiscoveryInterval)
+	defer ticker.Stop()
+	for {
+		// The repository-anchored queries are startable with no discovery at
+		// all, so a failed read -- or a discovered scope the plan refuses --
+		// narrows the round rather than skipping it and leaving the daemon with
+		// no subscriptions. One corrupt team coordinate must not be able to
+		// silence the operation and checkpoint streams.
+		scopes, err := s.idx.DiscoverEntityScopes(ctx, s.config.Repository)
+		if err != nil {
+			scopes = indexer.EntityScopes{}
+		}
+		if reconcileErr := s.reconcile(ctx, scopes); reconcileErr != nil {
+			_ = s.reconcile(ctx, indexer.EntityScopes{})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// reconcile starts a worker for every planned query not already running.
+// Queries are never stopped: a scope only leaves the plan when its projection
+// is gone, and tearing a subscription down on that basis would discard
+// resumption evidence for a coordinate that may reappear in the next round.
+func (s *scopeSupervisor) reconcile(ctx context.Context, scopes indexer.EntityScopes) error {
+	queries, err := liveQueries(s.config.Repository, scopes)
+	if err != nil {
+		return err
+	}
+	for _, relay := range s.config.Relays {
+		for _, query := range queries {
+			key := relay + "\n" + string(query.Stream) + "\n" + query.Digest
+			if s.running[key] {
+				continue
+			}
+			s.running[key] = true
+			s.status.RegisterSession(relay, query)
+			relay, query := relay, query
+			s.workers.Add(1)
+			go func() {
+				defer s.workers.Done()
+				runWorker(ctx, s.idx, s.status, s.config, relay, query, s.now, s.after, s.jitter)
+			}()
+		}
+	}
+	return nil
 }
 
 func runWorker(
@@ -249,7 +332,15 @@ func stableSession(result indexer.SubscriptionResult, minimum time.Duration) boo
 	return result.Session.CompletedAt.Sub(result.Backfill.Session.CompletedAt) >= minimum
 }
 
-func liveQueries(repository string) ([]indexer.FilterSet, error) {
+// liveQueries is the daemon's whole live subscription set for one repository at
+// one set of discovered scopes.
+//
+// The entity half is scope-anchored, not repository-anchored: a team entity
+// tags its organization and a role grant tags its team, so the coordinates the
+// workspace has already proven are what make that evidence reachable at all.
+// Passing an empty scope set is the honest starting position of a fresh
+// workspace, and yields exactly the repository-anchored queries.
+func liveQueries(repository string, scopes indexer.EntityScopes) ([]indexer.FilterSet, error) {
 	operations, err := indexer.OperationFilters(repository, indexer.QueryBounds{})
 	if err != nil {
 		return nil, err
@@ -258,18 +349,11 @@ func liveQueries(repository string) ([]indexer.FilterSet, error) {
 	if err != nil {
 		return nil, err
 	}
-	entities, err := indexer.CollaborationEntityFilters(repository, []protocol.EntityType{
-		protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun,
-		// A repository-scoped workflow configuration carries the repository as
-		// its own scope tag, so it is bootstrapped here. A team-scoped one tags
-		// its team coordinate instead and needs the caller to name that scope
-		// through WorkflowConfigurationEntityFilters.
-		protocol.EntityWorkflowConfiguration,
-	}, indexer.QueryBounds{})
+	entities, err := indexer.EntityQueryPlan(repository, scopes, indexer.QueryBounds{})
 	if err != nil {
 		return nil, err
 	}
-	return []indexer.FilterSet{operations, checkpoints, entities}, nil
+	return append([]indexer.FilterSet{operations, checkpoints}, entities...), nil
 }
 
 func normalizeConfig(config Config) (Config, error) {
@@ -323,6 +407,9 @@ func normalizeConfig(config Config) (Config, error) {
 	}
 	if config.HeartbeatInterval <= 0 {
 		config.HeartbeatInterval = DefaultHeartbeatInterval
+	}
+	if config.ScopeDiscoveryInterval <= 0 {
+		config.ScopeDiscoveryInterval = DefaultScopeDiscoveryInterval
 	}
 	if config.ProtocolVersion == "" {
 		config.ProtocolVersion = localindex.DefaultProtocolVersion
