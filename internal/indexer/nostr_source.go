@@ -109,6 +109,12 @@ func boundedFilters(request BackfillRequest) []gonostr.Filter {
 }
 
 func relayErrorReason(err error) (indexstore.ReasonCode, bool) {
+	// A relay that was never reached is a different fact from a relay that
+	// answered and then stopped, and the gap that gets opened says which.
+	var unreachable *internalnostr.RelayUnreachableError
+	if errors.As(err, &unreachable) && unreachable.NeverConnected() {
+		return indexstore.ReasonRelayUnreachable, false
+	}
 	var truncated *internalnostr.QueryTruncatedError
 	if errors.As(err, &truncated) {
 		switch truncated.Reason {

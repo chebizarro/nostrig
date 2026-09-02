@@ -315,6 +315,17 @@ An entry converges only when the acknowledged revision is locally proven, so a
 publication whose outcome is ambiguous freezes the entry for inspection instead
 of being retried silently.
 
+**Disconnection is now reported rather than assumed away** (`nostrig-no7`). A
+refresh that cannot reach its relays records incomplete coverage with an open
+gap naming the relay, so the degraded reads above are reached by the same route
+whether the network is absent or merely broken. The criterion's shape is
+unchanged: offline reads still function and still qualify themselves. A refresh
+with `AllowIncomplete` reports the staleness instead of raising it
+(`TestRefreshAgainstAnUnreachableRelayStaysReportableWhenIncompleteIsAllowed`),
+which is what the daemon and `manifest sync --allow-incomplete` rely on, and
+local reads never consult a relay at all. What changed is only that an outage
+can no longer be mistaken for an answer.
+
 Recorded as **pass**.
 
 ### 1.10 Existing `manifest task` (including the `nostrig` alias) and v2 projection contracts remain supported — **PASS**
@@ -375,18 +386,25 @@ bd 1.0.3 (no upstream binary is executed — see §5), and a live round trip for
 memory records, which round-trip at the package level only. Comments are now
 proved live end to end (§1.3).
 
-One filed defect remains open. It does not block a criterion, and it is named
-here rather than left to a reader to discover:
+The one defect this report named as open against the certified behavior is now
+closed. What remains filed (§4) is a test-configuration gap and an ignored
+flag, described below; neither is a defect of what is certified here.
 
-| Bead | Severity | Why it is not a parity blocker |
-|---|---|---|
-| `nostrig-no7` | P2 | A refresh against an unreachable relay reports complete coverage over zero events. Diagnostic quality: every live readback waits for stated evidence, so a refresh that saw nothing fails the run instead of passing it. |
+`nostrig-no7` -- a verified refresh against a relay that was never reached
+reporting complete, gap-free coverage over zero events, so an outage read as
+"this repository has no tasks" -- is fixed. A query is now answered only when a
+relay acknowledges end of stored events; a refused connection, a CLOSED, and a
+stream that dies before that acknowledgement each fail closed with an open gap
+naming which of them happened. The boundary is kept by a control: a relay that
+is reachable and genuinely holds nothing still records complete coverage, so an
+empty repository stays readable. See §1.9 and §4.
 
-Restart recovery is no longer among them. `nostrig-m3x` -- a restarted
-coordinator resuming stored commands from a randomized NIP-59 timestamp, and so
-silently skipping roughly half of everything still pending -- is fixed, and the
-live tier now stops the coordinator, publishes a command into the outage, starts
-it again, and reads the recovered task back (`live-relay-restart`).
+Restart recovery was closed the same way, one report earlier. `nostrig-m3x` --
+a restarted coordinator resuming stored commands from a randomized NIP-59
+timestamp, and so silently skipping roughly half of everything still pending --
+is fixed, and the live tier now stops the coordinator, publishes a command into
+the outage, starts it again, and reads the recovered task back
+(`live-relay-restart`).
 
 `nostrig-uh7` (P2) is a test-configuration gap in the three-agent live
 acceptance suite, not a product defect; criterion 8 is proved by the tests cited
@@ -440,7 +458,6 @@ scenario, and the `process-stub-matrix` scenario.
 
 | Bead | Severity | Effect on parity |
 |---|---|---|
-| `nostrig-no7` | P2 | A verified refresh against an unreachable relay reports complete coverage over zero events |
 | `nostrig-uh7` | P2 | Coordinated claim needs dual-write, a valid coordinate, and a published policy; the three-agent acceptance test configures none |
 | `nostrig-8va` | P2 | `bd create --id` is accepted and ignored: the requested display alias never reaches the coordinator, so a task is addressable only by its canonical ID |
 
@@ -466,6 +483,7 @@ whose scenario happened to disagree.
 | `nostrig-mbx` | `bd find-duplicates` defaulted its threshold to zero, which the service rejected, and the refusal was classified `internal` (exit 1). An unset threshold now means the documented `DefaultDuplicateThresholdPPM`, and an out-of-range one is a usage error. | `TestFindDuplicatesDefaultsItsThresholdAndReportsPairs`, `TestFindDuplicatesRejectsOutOfRangeThresholdAsUsage`, `agent-fleet/find-duplicates` |
 | `nostrig-b6v` | `bd remember` acquired a signer under `--dry-run` and now renders offline like every task mutation. `bd import`'s dry run is a coordinator preflight and genuinely needs a signer, so its missing-signer refusal is reclassified from `internal` to configuration (exit 2), consistent with `bd forget`. | `TestRememberDryRunNeedsNoSigner`, `TestRememberDryRunWithoutSignerRequiresExplicitOwner`, `TestImportDryRunReportsMissingSignerAsConfiguration`, `memory/remember-dry-run`, `interchange-roundtrip/import-refused` |
 | `nostrig-m3x` | A restarted coordinator resumed stored commands from the newest NIP-59 gift-wrap `created_at` it had seen, as both a relay `since` and a skip predicate. That timestamp is randomized into the past, so a command published later is routinely stamped earlier: roughly half of all pending commands were silently never processed, and each caller waited out its timeout on a command that was never run. The scan is now backed off by the randomization bound, what has been handled is decided by the journal's identity of record, and the replay retention window is held to at least the history a restart re-scans. Standing up the live proof also exposed that `bd create` can exit 5 while its catalog row admitted only success — systematically, across 22 of the 24 rows that name a service operation. | `TestRestartProcessesCommandsWrappedOutOfOrderExactlyOnce`, `TestRestartAdmitsRecoveredCommandsByIdentityNotByWrapTimestamp`, `TestCommandRetentionCoversTheGiftWrapScanWindow`, `TestEveryCoordinatedCommandListsExitTimeout`, and the `live-relay-restart` scenario |
+| `nostrig-no7` | A verified refresh against a relay that was never reached returned no error, complete coverage and zero open gaps, so a network outage silently degraded into "this repository has no tasks" instead of into a withheld read. The relay transport treated a failed connection as an empty result set, because `Pool.FetchMany` ends a subscription identically whether it received end-of-stored-events or died connecting. A query is now answered only by an explicit end-of-stored-events acknowledgement per relay; a refused connection, a CLOSED, a stream that ends early, and the fabricated EOSE go-nostr dispatches on a timer are each failures, and the indexer opens `relay_unreachable` or `subscription_lost` gaps accordingly. A reachable relay holding nothing is still complete. | `TestRefreshAgainstAnUnreachableRelayWithholdsCoverage`, `TestRefreshAgainstAReachableEmptyRelayRecordsCompleteCoverage`, `TestRefreshAgainstARelayThatDiesMidStreamWithholdsCoverage`, `TestRefreshAgainstAnUnreachableRelayStaysReportableWhenIncompleteIsAllowed` (`internal/localindex`), and `TestFetchAgainstAClosedPortIsNotAnEmptyResult`, `TestFetchAgainstAReachableEmptyRelayIsAnAnswer`, `TestFetchDoesNotAcceptAFabricatedEndOfStoredEvents` (`internal/nostr`) |
 | `nostrig-7tm` | The omission was systematic, not specific to `claim`: all 14 mutation rows that resolve a base revision omitted `ExitIncomplete`. All now list it; `create`, `mol pour`, and `remember` resolve no base revision and correctly still do not. | `TestEveryRevisionResolvingMutationListsExitIncomplete` |
 
 ---

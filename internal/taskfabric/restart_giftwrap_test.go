@@ -81,7 +81,13 @@ func (f *restartFixture) options() ServeOptions {
 			return &gonostr.Event{ID: testID(200), Kind: gonostr.Kind(cascadia.NIP59_GIFT_WRAP)}, nil
 		},
 		publishWrapped: func(context.Context, []string, *gonostr.Event) error { return nil },
-		now:            func() time.Time { return time.Unix(f.base, 0).UTC() },
+		// A relay that answers and holds no stored commands. The fixture has to
+		// say so explicitly: before nostrig-no7 an unset seam queried
+		// wss://relay.example, which does not resolve, and that silent empty
+		// result was indistinguishable from a relay that answered with nothing.
+		// It no longer is, so a test that means "no stored history" states it.
+		backfill: func(context.Context, []string, gonostr.Filter) ([]*gonostr.Event, error) { return nil, nil },
+		now:      func() time.Time { return time.Unix(f.base, 0).UTC() },
 	}
 }
 

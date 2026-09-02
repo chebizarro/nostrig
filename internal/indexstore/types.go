@@ -69,6 +69,7 @@ const (
 	ReasonEventLimit              ReasonCode = "event_limit"
 	ReasonTimestampBoundary       ReasonCode = "timestamp_boundary"
 	ReasonLegacyFetcherLimit      ReasonCode = "legacy_fetcher_limit"
+	ReasonRelayUnreachable        ReasonCode = "relay_unreachable"
 	ReasonSubscriptionLost        ReasonCode = "subscription_lost"
 	ReasonSubscriptionOverflow    ReasonCode = "subscription_overflow"
 	ReasonFilterChanged           ReasonCode = "filter_changed"

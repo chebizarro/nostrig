@@ -4,18 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
+	"sync"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
 )
 
-// Client wraps a go-nostr Pool and provides higher-level fetch helpers.
-type fetchManyFunc func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent
+// relayFetchFunc queries exactly one relay and either proves the returned
+// result set complete or reports why it could not.
+type relayFetchFunc func(ctx context.Context, relay string, filter gonostr.Filter) ([]gonostr.Event, error)
 type subscribeManyFunc func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent
 
+// Client wraps a go-nostr Pool and provides higher-level fetch helpers.
 type Client struct {
 	pool          *gonostr.Pool
-	fetchMany     fetchManyFunc
+	fetchRelay    relayFetchFunc
 	subscribeMany subscribeManyFunc
 	queryTimeout  time.Duration
 }
@@ -26,9 +31,6 @@ func NewClient() *Client {
 	return &Client{
 		pool:         pool,
 		queryTimeout: 30 * time.Second,
-		fetchMany: func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
-			return pool.FetchMany(ctx, relays, filter, opts)
-		},
 		subscribeMany: func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
 			return pool.SubscribeMany(ctx, relays, filter, opts)
 		},
@@ -61,6 +63,91 @@ func (e *PartialFetchError) Unwrap() error { return e.Cause }
 
 func IsPartialFetch(err error) bool {
 	var target *PartialFetchError
+	return errors.As(err, &target)
+}
+
+// RelayFailureStage names how far a query got before it stopped being
+// provable. The distinction is evidence: a relay that was never reached said
+// nothing at all, while a relay that dropped a live stream said part of
+// something.
+type RelayFailureStage string
+
+const (
+	RelayStageConnect   RelayFailureStage = "connect"
+	RelayStageSubscribe RelayFailureStage = "subscribe"
+	RelayStageStream    RelayFailureStage = "stream"
+	RelayStageClosed    RelayFailureStage = "closed"
+)
+
+// RelayQueryFailure reports that one relay did not prove a query. A query is
+// proven only by an end-of-stored-events acknowledgement: until a relay sends
+// one, an empty result is an absence of evidence, not evidence of absence.
+type RelayQueryFailure struct {
+	Relay string
+	Stage RelayFailureStage
+	Cause error
+}
+
+func (e *RelayQueryFailure) Error() string {
+	if e == nil {
+		return ""
+	}
+	return fmt.Sprintf("relay %s did not prove the query (%s): %v", e.Relay, e.Stage, e.Cause)
+}
+
+func (e *RelayQueryFailure) Unwrap() error { return e.Cause }
+
+// RelayUnreachableError reports that no relay in a query proved its result set.
+// Callers must not treat the returned events as a complete selected result set:
+// the query established nothing about what the relays hold.
+type RelayUnreachableError struct {
+	Relays     []string
+	Failures   []*RelayQueryFailure
+	EventCount int
+}
+
+func (e *RelayUnreachableError) Error() string {
+	if e == nil {
+		return ""
+	}
+	details := make([]string, 0, len(e.Failures))
+	for _, failure := range e.Failures {
+		details = append(details, failure.Error())
+	}
+	return fmt.Sprintf("no relay proved the query (%d relay(s), %d event(s) received): %s",
+		len(e.Relays), e.EventCount, strings.Join(details, "; "))
+}
+
+// Unwrap exposes the per-relay failures to errors.Is and errors.As.
+func (e *RelayUnreachableError) Unwrap() []error {
+	if e == nil {
+		return nil
+	}
+	causes := make([]error, 0, len(e.Failures))
+	for _, failure := range e.Failures {
+		causes = append(causes, failure)
+	}
+	return causes
+}
+
+// NeverConnected reports whether every relay failed before a subscription was
+// ever established, which is the difference between an outage and a stream that
+// died partway through.
+func (e *RelayUnreachableError) NeverConnected() bool {
+	if e == nil || len(e.Failures) == 0 {
+		return false
+	}
+	for _, failure := range e.Failures {
+		if failure.Stage != RelayStageConnect && failure.Stage != RelayStageSubscribe {
+			return false
+		}
+	}
+	return true
+}
+
+// IsRelayUnreachable reports whether err means no relay proved the query.
+func IsRelayUnreachable(err error) bool {
+	var target *RelayUnreachableError
 	return errors.As(err, &target)
 }
 
@@ -198,9 +285,13 @@ func (c *Client) FetchManyPaginated(ctx context.Context, relays []string, filter
 		base := original.Clone()
 		base.Limit = pagination.PageSize
 
-		for _, relay := range relays {
+		targets := distinctRelays(relays)
+		proven := 0
+		failures := make([]*RelayQueryFailure, 0, len(targets))
+		for _, relay := range targets {
 			cursor := base.Until
 			pages := 0
+			unproven := false
 			fetchPage := func(filter gonostr.Filter) ([]*gonostr.Event, error) {
 				if pages >= pagination.MaxPages {
 					return nil, &QueryTruncatedError{
@@ -218,6 +309,10 @@ func (c *Client) FetchManyPaginated(ctx context.Context, relays []string, filter
 				pageFilter.Until = cursor
 				page, err := fetchPage(pageFilter)
 				if err != nil {
+					if unreachable := unprovenRelay(err); unreachable != nil {
+						failures, unproven = append(failures, unreachable.Failures...), true
+						break
+					}
 					return out, err
 				}
 				if err := addEvents(page, pagination, relay, filterIndex, pages, cursor); err != nil {
@@ -243,6 +338,10 @@ func (c *Client) FetchManyPaginated(ctx context.Context, relays []string, filter
 				cursor = oldest
 				boundaryEvents, err := fetchPage(boundary)
 				if err != nil {
+					if unreachable := unprovenRelay(err); unreachable != nil {
+						failures, unproven = append(failures, unreachable.Failures...), true
+						break
+					}
 					return out, err
 				}
 				if err := addEvents(boundaryEvents, pagination, relay, filterIndex, pages, cursor); err != nil {
@@ -260,9 +359,28 @@ func (c *Client) FetchManyPaginated(ctx context.Context, relays []string, filter
 				}
 				cursor = oldest - 1
 			}
+			if !unproven {
+				proven++
+			}
+		}
+		// The same rule the single-shot fetch applies: a filter is answered only
+		// if some relay proved it. Otherwise the traversal established nothing,
+		// and an empty page must not be read as an empty history.
+		if proven == 0 {
+			return out, &RelayUnreachableError{Relays: targets, Failures: failures, EventCount: len(out)}
 		}
 	}
 	return out, nil
+}
+
+// unprovenRelay reports the liveness failure behind err, or nil when err says
+// something else: an explicit truncation, a cancellation, a deadline.
+func unprovenRelay(err error) *RelayUnreachableError {
+	var unreachable *RelayUnreachableError
+	if errors.As(err, &unreachable) {
+		return unreachable
+	}
+	return nil
 }
 
 // Subscribe starts a live subscription using the same relay/filter semantics as
@@ -296,11 +414,18 @@ func (c *Client) Subscribe(ctx context.Context, relays []string, filter gonostr.
 // If the caller context is cancelled, it returns any collected events plus
 // ctx.Err(). If the internal deadline expires first, it returns any collected
 // events plus a PartialFetchError so callers can reject incomplete projections.
+//
+// A result set counts as answered only when at least one relay proved it by
+// acknowledging end of stored events. A relay that could not be reached, or
+// whose stream died before that acknowledgement, contributes no proof; when no
+// relay in the request proved a filter, the collected events are returned with
+// a RelayUnreachableError rather than as a complete empty result. An outage
+// therefore reads as "nothing was established", never as "there is nothing".
 func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonostr.Filter) ([]*gonostr.Event, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
 	}
-	if c == nil || c.pool == nil {
+	if c == nil || (c.pool == nil && c.fetchRelay == nil) {
 		return nil, fmt.Errorf("nostr client is not initialized")
 	}
 	if len(relays) == 0 {
@@ -309,9 +434,10 @@ func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonos
 	if len(filters) == 0 {
 		return nil, fmt.Errorf("no filters provided")
 	}
+	targets := distinctRelays(relays)
 
-	// Use FetchMany which closes the channel after receiving EOSE from all relays.
-	// Add a timeout to avoid hanging if relays don't respond.
+	// Bound the whole query: a relay that accepts a connection and then never
+	// acknowledges end of stored events must not hang a caller forever.
 	timeout := c.queryTimeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
@@ -322,30 +448,54 @@ func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonos
 	seen := make(map[string]struct{}, 1024)
 	out := make([]*gonostr.Event, 0, 256)
 
-	fetchMany := c.fetchMany
-	if fetchMany == nil {
-		fetchMany = func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
-			return c.pool.FetchMany(ctx, relays, filter, opts)
-		}
+	fetch := c.fetchRelay
+	if fetch == nil {
+		fetch = c.fetchFromRelay
 	}
 	for _, filter := range filters {
-		ch := fetchMany(queryCtx, relays, filter, gonostr.SubscriptionOptions{})
-		if ch == nil {
-			return nil, fmt.Errorf("failed to create subscription")
+		events := make([][]gonostr.Event, len(targets))
+		errs := make([]error, len(targets))
+		var wait sync.WaitGroup
+		wait.Add(len(targets))
+		for index, relay := range targets {
+			go func(index int, relay string) {
+				defer wait.Done()
+				events[index], errs[index] = fetch(queryCtx, relay, filter)
+			}(index, relay)
 		}
-		for ie := range ch {
-			ev := ie.Event
-			if ev.ID == gonostr.ZeroID {
+		wait.Wait()
+
+		proven := 0
+		failures := make([]*RelayQueryFailure, 0, len(targets))
+		for index, relay := range targets {
+			for _, event := range events[index] {
+				if event.ID == gonostr.ZeroID {
+					continue
+				}
+				id := event.ID.Hex()
+				if _, exists := seen[id]; exists {
+					continue
+				}
+				seen[id] = struct{}{}
+				eventCopy := event
+				out = append(out, &eventCopy)
+			}
+			if errs[index] == nil {
+				proven++
 				continue
 			}
-			id := ev.ID.Hex()
-			if _, exists := seen[id]; exists {
-				continue
-			}
-			seen[id] = struct{}{}
-			evCopy := ev
-			out = append(out, &evCopy)
+			failures = append(failures, asRelayQueryFailure(relay, errs[index]))
 		}
+		if proven != 0 {
+			continue
+		}
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		if err := queryCtx.Err(); err != nil {
+			return out, &PartialFetchError{Cause: err, EventCount: len(out)}
+		}
+		return out, &RelayUnreachableError{Relays: targets, Failures: failures, EventCount: len(out)}
 	}
 
 	if ctx.Err() != nil {
@@ -355,4 +505,97 @@ func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonos
 		return out, &PartialFetchError{Cause: err, EventCount: len(out)}
 	}
 	return out, nil
+}
+
+// fetchFromRelay queries one relay and returns its events only once the relay
+// has acknowledged end of stored events. Every other termination -- a refused
+// connection, a CLOSED, a stream that ended early -- is reported as a failure,
+// because none of them establishes what the relay holds.
+func (c *Client) fetchFromRelay(ctx context.Context, relayURL string, filter gonostr.Filter) ([]gonostr.Event, error) {
+	relay, err := c.ensureRelay(ctx, relayURL)
+	if err != nil {
+		return nil, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageConnect, Cause: err}
+	}
+	subscriptionCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// The fabricated end-of-stored-events go-nostr dispatches after a timeout is
+	// disabled deliberately: it is indistinguishable from a relay that answered,
+	// which is exactly the confusion this method exists to remove. The caller's
+	// deadline bounds the wait instead.
+	subscription, err := relay.Subscribe(subscriptionCtx, filter, gonostr.SubscriptionOptions{MaxWaitForEOSE: time.Duration(math.MaxInt64)})
+	if err != nil {
+		return nil, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageSubscribe, Cause: err}
+	}
+	events := make([]gonostr.Event, 0, 64)
+	for {
+		select {
+		case <-ctx.Done():
+			return events, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageStream, Cause: ctx.Err()}
+		case <-subscription.EndOfStoredEvents:
+			return events, nil
+		case reason := <-subscription.ClosedReason:
+			return events, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageClosed, Cause: fmt.Errorf("relay closed the subscription: %s", reason)}
+		case event, more := <-subscription.Events:
+			if !more {
+				return events, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageStream, Cause: errors.New("subscription ended before end of stored events")}
+			}
+			events = append(events, event)
+		}
+	}
+}
+
+// ensureRelay connects through the pool without letting a stalled dial outlive
+// the caller's deadline.
+func (c *Client) ensureRelay(ctx context.Context, relayURL string) (*gonostr.Relay, error) {
+	if c.pool == nil {
+		return nil, fmt.Errorf("nostr client is not initialized")
+	}
+	type connection struct {
+		relay *gonostr.Relay
+		err   error
+	}
+	done := make(chan connection, 1)
+	go func() {
+		relay, err := c.pool.EnsureRelay(relayURL)
+		done <- connection{relay: relay, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-done:
+		if result.err != nil {
+			return nil, result.err
+		}
+		if result.relay == nil {
+			return nil, fmt.Errorf("relay %s produced no connection", relayURL)
+		}
+		return result.relay, nil
+	}
+}
+
+func asRelayQueryFailure(relay string, err error) *RelayQueryFailure {
+	var failure *RelayQueryFailure
+	if errors.As(err, &failure) {
+		return failure
+	}
+	return &RelayQueryFailure{Relay: relay, Stage: RelayStageStream, Cause: err}
+}
+
+// distinctRelays normalizes and deduplicates a relay list while preserving the
+// caller's order, so one URL written twice cannot count as two proofs.
+func distinctRelays(relays []string) []string {
+	seen := make(map[string]struct{}, len(relays))
+	out := make([]string, 0, len(relays))
+	for _, relay := range relays {
+		normalized := gonostr.NormalizeURL(relay)
+		if normalized == "" {
+			normalized = strings.TrimSpace(relay)
+		}
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		out = append(out, normalized)
+	}
+	return out
 }

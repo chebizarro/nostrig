@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/testsupport/fakerelay"
 )
 
 // These tests certify the harness itself.
@@ -166,10 +167,13 @@ func TestWorkspaceSetRequiresARootAndRelays(t *testing.T) {
 // that it passed.
 //
 // This exercises the loop's bookkeeping against an empty history, which is the
-// part that belongs to the harness. Whether the relay itself was reachable is
-// a separate question the live suite answers with WaitRelay before it syncs
-// anything: a refresh against a dead relay currently records complete coverage
-// over zero events, so completeness alone is not a liveness proof.
+// part that belongs to the harness. It runs against a relay that is genuinely
+// reachable and genuinely holds nothing, because since nostrig-no7 those are
+// different facts: a refresh that never reached a relay now reports incomplete
+// coverage with an open gap, so completeness is once again a claim about what
+// was seen. The live suite still proves readiness with WaitRelay first, for a
+// stronger reason than liveness -- a relay can accept a connection seconds
+// before it will accept an event.
 func TestSyncUntilQualifiedRecordsTheQualifyingEvidence(t *testing.T) {
 	set := newTestWorkspaceSet(t)
 	ctx := context.Background()
@@ -511,9 +515,11 @@ func TestCountJSONArrayReadsDurableEvidence(t *testing.T) {
 
 func newTestWorkspaceSet(t *testing.T) *WorkspaceSet {
 	t.Helper()
-	// Port 1 is reserved and never listening, so a refresh against it can
-	// never accidentally reach real infrastructure from a unit test.
-	set, err := NewWorkspaceSet(filepath.Join(t.TempDir(), "run"), []string{"ws://127.0.0.1:1", "ws://127.0.0.1:1", " "})
+	// A loopback relay that answers every query and holds nothing: a refresh
+	// here can never reach real infrastructure, and a refresh that could not
+	// reach anything would now correctly refuse to qualify itself.
+	relay := fakerelay.Start(t, fakerelay.Script{})
+	set, err := NewWorkspaceSet(filepath.Join(t.TempDir(), "run"), []string{relay.URL(), relay.URL(), " "})
 	if err != nil {
 		t.Fatal(err)
 	}

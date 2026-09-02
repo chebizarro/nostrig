@@ -15,13 +15,9 @@ func TestFetchManyReturnsPartialFetchErrorOnInternalTimeout(t *testing.T) {
 	client := &Client{
 		pool:         gonostr.NewPool(),
 		queryTimeout: time.Millisecond,
-		fetchMany: func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
-			ch := make(chan gonostr.RelayEvent)
-			go func() {
-				<-ctx.Done()
-				close(ch)
-			}()
-			return ch
+		fetchRelay: func(ctx context.Context, relay string, filter gonostr.Filter) ([]gonostr.Event, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
 		},
 	}
 	events, err := client.FetchMany(context.Background(), []string{"wss://relay.example"}, []gonostr.Filter{{Kinds: []gonostr.Kind{1}}})
@@ -40,12 +36,8 @@ func TestFetchManyDeduplicatesEventsAcrossFilters(t *testing.T) {
 	shared := gonostr.Event{ID: mustID(1)}
 	client := &Client{
 		pool: gonostr.NewPool(),
-		fetchMany: func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
-			ch := make(chan gonostr.RelayEvent, 2)
-			ch <- gonostr.RelayEvent{Event: shared}
-			ch <- gonostr.RelayEvent{Event: shared}
-			close(ch)
-			return ch
+		fetchRelay: func(ctx context.Context, relay string, filter gonostr.Filter) ([]gonostr.Event, error) {
+			return []gonostr.Event{shared, shared}, nil
 		},
 	}
 	events, err := client.FetchMany(context.Background(), []string{"wss://relay.example"}, []gonostr.Filter{{Kinds: []gonostr.Kind{1}}, {Kinds: []gonostr.Kind{2}}})
@@ -131,8 +123,7 @@ func paginatedTestClient(events []gonostr.Event) *Client {
 	pool := gonostr.NewPool()
 	return &Client{
 		pool: pool,
-		fetchMany: func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
-			ch := make(chan gonostr.RelayEvent, len(events))
+		fetchRelay: func(ctx context.Context, relay string, filter gonostr.Filter) ([]gonostr.Event, error) {
 			matches := make([]gonostr.Event, 0, len(events))
 			for _, ev := range events {
 				if ev.Kind != 1 {
@@ -155,11 +146,7 @@ func paginatedTestClient(events []gonostr.Event) *Client {
 			if filter.Limit > 0 && len(matches) > filter.Limit {
 				matches = matches[:filter.Limit]
 			}
-			for _, ev := range matches {
-				ch <- gonostr.RelayEvent{Event: ev}
-			}
-			close(ch)
-			return ch
+			return matches, nil
 		},
 	}
 }

@@ -158,10 +158,12 @@ expresses that with a control step rather than a shell command:
 A control step declares no catalog coverage: it runs no command, so it can
 certify none. The schema refuses one that tries.
 
-**Completeness is not a propagation proof.** A refresh against a relay that is
-not listening currently reports complete coverage over zero events
-(`nostrig-no7`), so this tier proves relay liveness separately, by requiring an
-accepted signed publication before anything syncs.
+**Completeness is not a propagation proof.** A refresh now fails closed when it
+cannot reach a relay (`nostrig-no7`), so complete coverage does mean a relay
+answered. It still does not mean the event this scenario just published has
+arrived, so this tier proves readiness separately and more strongly: every relay
+must accept a signed publication before anything syncs, because a relay can
+accept a connection seconds before it will accept an event.
 
 ## Evidence
 
@@ -308,8 +310,11 @@ coordinator first. And a scenario now fails if the coordinator exited during it:
 a service that died mid-run could previously still be reported as a pass, because
 every step it had already answered still checked out.
 
-`nostrig-no7` (a verified refresh against an unreachable relay reports complete
-coverage over zero events) remains open. It is a diagnostic-quality defect and
-does not weaken this tier: every readback here waits for stated evidence — a
+`nostrig-no7` (a verified refresh against an unreachable relay reported complete
+coverage over zero events) is fixed. A query is answered only by an
+end-of-stored-events acknowledgement from a relay, so an outage now records
+incomplete coverage with an open gap instead of an empty history. This tier is
+unchanged by it: every readback here already waited for stated evidence — a
 repository with the expected number of projected tasks — so a refresh that
-reported complete coverage over nothing would fail the run rather than pass it.
+reported complete coverage over nothing would have failed the run rather than
+passed it. It now also fails earlier, and says why.
