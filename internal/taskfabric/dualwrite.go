@@ -417,6 +417,83 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationTeamPolicy {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("team policy mutation requires durable dual-write execution")
+		}
+		preparer := h.TeamPolicyMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(TeamPolicyPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support team policy preparation")
+		}
+		switch descriptor.Handler {
+		case handleOrganizationPublish, handleTeamPublish:
+			entityParam := "organization_event"
+			expected := protocol.EntityOrganization
+			if descriptor.Handler == handleTeamPublish {
+				entityParam, expected = "team_event", protocol.EntityTeam
+			}
+			entityEvent, err := decodeSignedEventParam(params, entityParam)
+			if err != nil {
+				return nil, err
+			}
+			if entityEvent.PubKey.Hex() != caller {
+				return nil, fmt.Errorf("command signer must equal %s entity signer", expected)
+			}
+			entityRequest := EntityPublishRequest{
+				Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"),
+				SignedEntity: cloneNostrEvent(*entityEvent), CommandID: event.ID.Hex(), CommandSigner: caller,
+			}
+			var bundle *MutationBundle
+			if expected == protocol.EntityOrganization {
+				bundle, err = preparer.PrepareOrganizationPublish(ctx, entityRequest)
+			} else {
+				bundle, err = preparer.PrepareTeamPublish(ctx, entityRequest)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if bundle == nil || bundle.EntityEvent == nil {
+				return nil, fmt.Errorf("method %s did not prepare a team policy publication bundle", request.Method)
+			}
+			return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+				Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+		default:
+			grantRequest, err := decodeGrantMutationRequest(params, event.ID.Hex(), caller)
+			if err != nil {
+				return nil, err
+			}
+			var group *MutationGroup
+			switch descriptor.Handler {
+			case handleGrantIssue:
+				group, err = preparer.PrepareGrantIssue(ctx, grantRequest)
+			case handleGrantDelegate:
+				group, err = preparer.PrepareGrantDelegate(ctx, grantRequest)
+			case handleGrantRevoke:
+				group, err = preparer.PrepareGrantRevoke(ctx, grantRequest)
+			case handleGrantRotateKey:
+				group, err = preparer.PrepareGrantRotateKey(ctx, grantRequest)
+			default:
+				return nil, fmt.Errorf("method %s has no team policy handler", request.Method)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if group == nil || len(group.Bundles) == 0 {
+				return nil, fmt.Errorf("method %s did not prepare a team policy mutation group", request.Method)
+			}
+			primary := group.Bundles[len(group.Bundles)-1]
+			return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+				Bundle: cloneMutationBundle(primary), Bundles: cloneMutationBundles(group.Bundles), Group: cloneMutationGroup(group),
+				LegacyResult: append(json.RawMessage(nil), primary.LegacyResult...)}, nil
+		}
+	}
 	if descriptor.Mutation == MutationFormula {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
@@ -611,6 +688,13 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 			object["molecule_event_id"] = receipt.ProjectionEventID
 			object["run_id"] = receipt.ResourceID
 			object["projection_digest"] = receipt.SnapshotDigest
+		} else if teamPolicyResourceKind(receipt.ResourceKind) {
+			object["resource_kind"] = string(receipt.ResourceKind)
+			object["coordinate"] = receipt.ResourceID
+			if receipt.ProjectionEventID != "" {
+				object["entity_event_id"] = receipt.ProjectionEventID
+				object["projection_digest"] = receipt.SnapshotDigest
+			}
 		} else {
 			object["v3_revision"] = receipt.CheckpointEventID
 			object["compatibility_revision"] = receipt.CompatibilityRevision
@@ -931,7 +1015,8 @@ func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*Com
 			// Gate responses are caller-signed non-task operations. Their canonical
 			// projection is reduced by the indexer after relay publication; unlike
 			// task and memory bundles there is no authoritative local fold to edit.
-			if len(current.MutationBundle.Operations) > 0 && current.MutationBundle.ResourceKind != ResourceKindGate {
+			if len(current.MutationBundle.Operations) > 0 && current.MutationBundle.ResourceKind != ResourceKindGate &&
+				!teamPolicyResourceKind(current.MutationBundle.ResourceKind) {
 				if err := e.materialize(ctx, current.MutationBundle); err != nil {
 					var reconcile *ReconciliationRequiredError
 					if errors.As(err, &reconcile) {
@@ -1091,6 +1176,12 @@ func cloneMutationBundles(bundles []*MutationBundle) []*MutationBundle {
 func signedPublicationBundle(bundle *MutationBundle) nip34.SignedPublicationBundle {
 	out := nip34.SignedPublicationBundle{BundleID: bundle.BundleID}
 	for _, operation := range bundle.Operations {
+		// An epoch-key distribution exists only inside NIP-59 delivery. Refusing
+		// it here means no bundle, however it was assembled or reloaded from the
+		// journal, can put one on a relay as a public operation.
+		if isPublishedKeyDistribution(operation.Event) {
+			continue
+		}
 		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageOperation, Ordinal: operation.LogicalOrdinal, Event: cloneBundleEvent(operation.Event)})
 	}
 	if bundle.CheckpointEvent != nil {
@@ -1116,6 +1207,18 @@ func signedPublicationBundle(bundle *MutationBundle) nip34.SignedPublicationBund
 		out.Events = append(out.Events, nip34.SignedPublication{Stage: nip34.PublicationStageAuxiliary, Ordinal: ordinal, DependsOnStage: dependency, Event: cloneBundleEvent(event.Event)})
 	}
 	return out
+}
+
+// isPublishedKeyDistribution reports whether a signed operation is an epoch-key
+// distribution rumor. It is the last line before publication: the preparer
+// already refuses one, and this refuses it again for any path that did not go
+// through the preparer.
+func isPublishedKeyDistribution(event gonostr.Event) bool {
+	operation, err := protocol.ValidateOperationEvent(&event)
+	if err != nil {
+		return false
+	}
+	return operation.Domain == protocol.DomainSecurity && operation.Op == protocol.OpSecurityKeyDistribute
 }
 
 func progressFromReport(bundle *MutationBundle, report *nip34.BundleReport) BundleProgress {

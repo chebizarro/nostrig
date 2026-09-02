@@ -25,6 +25,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/teampolicy"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -1431,6 +1432,8 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		}
 		handler.MoleculeMutations, handler.MoleculeLifecycle = moleculePreparer, moleculePreparer
 		handler.GateMutations = &GateMutationPreparer{State: IndexstoreGateMutationStateRepository{Store: hierarchyStore}, Authorization: opts.DualWrite.MigrationAuthorization}
+		handler.TeamPolicyMutations = &TeamPolicyMutationPreparer{State: IndexstoreTeamPolicyStateRepository{Store: hierarchyStore}}
+		handler.TeamPolicyQueries = &teampolicy.ReadService{Store: hierarchyStore}
 	}
 	coordinator := opts.ClaimCoordinator
 	if coordinator == nil && !opts.DualWrite.Enabled {

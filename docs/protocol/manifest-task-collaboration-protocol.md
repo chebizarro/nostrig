@@ -250,6 +250,23 @@ The **recipient set** for an epoch is derived, not declared: every active unexpi
 
 **Delivery deduplication.** A recipient identifies a delivery by `(rotation_event_id, recipient)`. A second envelope for the same pair is a duplicate and yields no second key, so retries and relay duplication cannot be mistaken for a new distribution. A delivery whose `not_after` has passed is refused even by its rightful recipient. Whether a recipient actually received its envelope is reported separately from authorization completeness: a dropped distribution grants nothing and exposes nothing.
 
+### 4.7 Publication ordering
+
+One security workflow may carry several signed events. They are published in a fixed order, independent of any RPC that carries them, so a partially published workflow is always a prefix of a valid one rather than an arbitrary subset:
+
+1. the `security/delegate` proposal, when present;
+2. the `security/grant` or `security/revoke` that commits the change;
+3. the `security/key-rotate` that commits the next epoch;
+4. the coordination-authority `role-grant-snapshot` entity;
+5. the owner-signed `team` entity carrying the new epoch reference; and
+6. the encrypted NIP-59 deliveries.
+
+Every event in a workflow is signed by its own author before submission and is published byte-for-byte; a service never signs, rewrites, or reorders one. The command signer MUST equal the signer of the primary security operation. The owner-signed team snapshot is the one deliberate exception: its signer differs, and it is admitted only when it matches the repository owner that authored the indexed team and names this workflow's rotation.
+
+**Partial publication.** Publication is resumable, and repeating the same command with the same signed events is idempotent: identical event IDs, identical signatures, identical proof IDs. A workflow interrupted after stage 3 leaves a valid public rotation whose epoch reference has not yet been republished by the owner; that state is reported as **staged**, and the private team's authorization stays unresolved until stage 5 lands. A workflow interrupted before stage 6 leaves some recipients without their envelope; those recipients report unavailable key material, which is separate from authorization completeness and confers nothing on anyone.
+
+A `security/key-distribute` event MUST NOT occupy a public publication slot under any circumstances. Only a kind-1059 gift wrap may carry one.
+
 ## 5. Collaboration entities: kind 30910
 
 Kind `30910` stores `manifest.collaboration-entity.v1`. Its tags are:

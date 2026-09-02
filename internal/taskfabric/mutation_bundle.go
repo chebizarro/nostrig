@@ -34,7 +34,24 @@ const (
 	ResourceKindFormula     MutationResourceKind = "formula"
 	ResourceKindMoleculeRun MutationResourceKind = "molecule-run"
 	ResourceKindGate        MutationResourceKind = "gate"
+
+	ResourceKindOrganization MutationResourceKind = "organization"
+	ResourceKindTeam         MutationResourceKind = "team"
+	ResourceKindRoleGrant    MutationResourceKind = "role-grant"
+	ResourceKindTeamSecurity MutationResourceKind = "team-security"
 )
+
+// teamPolicyResourceKind reports whether a bundle carries caller-signed team
+// policy. Its canonical projection is reduced by the indexer after relay
+// publication, so like gate responses there is no authoritative local fold.
+func teamPolicyResourceKind(kind MutationResourceKind) bool {
+	switch kind {
+	case ResourceKindOrganization, ResourceKindTeam, ResourceKindRoleGrant, ResourceKindTeamSecurity:
+		return true
+	default:
+		return false
+	}
+}
 
 const (
 	BundleStageOperation       BundleStage = "operation"
@@ -43,6 +60,10 @@ const (
 	BundleStageLegacyDelete    BundleStage = "legacy-delete"
 	BundleStageQueueProjection BundleStage = "queue-projection"
 	BundleStageNIP34Writeback  BundleStage = "nip34-writeback"
+	// BundleStageTeamKeyDelivery is the auxiliary slot a NIP-59 epoch-key gift
+	// wrap occupies. It exists as its own stage so a delivery can never be
+	// mistaken for, or promoted into, a public operation slot.
+	BundleStageTeamKeyDelivery BundleStage = "team-key-delivery"
 )
 
 // PreparedOperation binds a signed operation to the immutable authorization

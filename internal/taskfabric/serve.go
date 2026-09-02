@@ -17,6 +17,7 @@ import (
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
+	"github.com/chebizarro/nostrig/internal/teampolicy"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -50,6 +51,8 @@ type Handler struct {
 	MoleculeMutations       MoleculePreparingLedger
 	MoleculeLifecycle       MoleculeLifecyclePreparingLedger
 	GateMutations           GatePreparingLedger
+	TeamPolicyMutations     TeamPolicyPreparingLedger
+	TeamPolicyQueries       *teampolicy.ReadService
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -193,8 +196,12 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("gate response requires durable dual-write execution")
 	case handleEpicCloseEligible:
 		return nil, fmt.Errorf("epic close eligibility requires durable dual-write execution")
+	case handleOrganizationPublish, handleTeamPublish, handleGrantIssue, handleGrantDelegate, handleGrantRevoke, handleGrantRotateKey:
+		return nil, fmt.Errorf("team policy mutation requires durable dual-write execution")
 	case handleMemoryQuery:
 		return h.dispatchMemoryQuery(ctx, descriptor, p, caller, now.UTC())
+	case handleTeamPolicyQuery:
+		return h.dispatchTeamPolicyQuery(ctx, descriptor, p)
 	case handleCommentMutation:
 		return h.dispatchCommentMutation(ctx, ev, descriptor, p, caller, now.UTC())
 	case handleTaskCreate:

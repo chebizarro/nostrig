@@ -3,7 +3,10 @@ package taskfabric
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 // ResourceExpectation describes which repository-scoped resource a method
@@ -21,6 +24,10 @@ const (
 	ResourceMolecule   ResourceExpectation = "molecule"
 	ResourceGate       ResourceExpectation = "gate"
 	ResourceImport     ResourceExpectation = "import"
+
+	ResourceOrganization ResourceExpectation = "organization"
+	ResourceTeam         ResourceExpectation = "team"
+	ResourceRoleGrant    ResourceExpectation = "role-grant"
 )
 
 // RevisionExpectation records which optimistic-concurrency revision, if any,
@@ -59,6 +66,11 @@ const (
 	MutationMolecule MutationKind = "molecule"
 	MutationGate     MutationKind = "gate"
 	MutationImport   MutationKind = "import"
+	// MutationTeamPolicy covers every caller-signed organization, team, and
+	// grant publication. Its authority, CAS, current frontier, expiry, and
+	// recipient set all depend on evidence that only exists at submission time,
+	// so nothing in this kind is ever offline-queueable.
+	MutationTeamPolicy MutationKind = "team-policy"
 )
 
 type methodHandler uint8
@@ -86,6 +98,13 @@ const (
 	handleMoleculeGateRespond
 	handleBeadsImport
 	handleBeadsRevert
+	handleOrganizationPublish
+	handleTeamPublish
+	handleGrantIssue
+	handleGrantDelegate
+	handleGrantRevoke
+	handleGrantRotateKey
+	handleTeamPolicyQuery
 )
 
 // OfflineQueuePolicy states whether a client may durably hold a signed request
@@ -412,6 +431,186 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceMemory, Revision: RevisionNone,
 		Parameters: ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "scope_ref", "owner", "tags", "query", "max_bytes", "max_tokens"}}, AllowedRoles: memoryReadRoles(),
 	},
+	{
+		Name: "org/publish", CLIOperation: "org-publish", Handler: handleOrganizationPublish, Mutation: MutationTeamPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceOrganization, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "organization_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: teamPolicyOwnerRoles(),
+	},
+	{
+		Name: "org/get", CLIOperation: "org-get", Handler: handleTeamPolicyQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceOrganization, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "organization"}, Optional: []string{"allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "org/list", CLIOperation: "org-list", Handler: handleTeamPolicyQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceOrganization, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "team/publish", CLIOperation: "team-publish", Handler: handleTeamPublish, Mutation: MutationTeamPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTeam, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "team_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: teamPolicyOwnerRoles(),
+	},
+	{
+		Name: "team/get", CLIOperation: "team-get", Handler: handleTeamPolicyQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTeam, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "team"}, Optional: []string{"allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "team/list", CLIOperation: "team-list", Handler: handleTeamPolicyQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTeam, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"organization", "parent", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "grant/issue", CLIOperation: "grant-issue", Handler: handleGrantIssue, Mutation: MutationTeamPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoleGrant, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "team", "security_event"},
+			Optional: []string{"grant_snapshot_event", "rotation_event", "team_snapshot_event", "distribution_events"},
+		},
+		AllowedRoles: teamPolicyCoordinationRoles(),
+	},
+	{
+		Name: "grant/delegate", CLIOperation: "grant-delegate", Handler: handleGrantDelegate, Mutation: MutationTeamPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoleGrant, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "team", "security_event"},
+			Optional: []string{"grant_event", "grant_snapshot_event", "rotation_event", "team_snapshot_event", "distribution_events"},
+		},
+		AllowedRoles: teamPolicyDelegationRoles(),
+	},
+	{
+		Name: "grant/revoke", CLIOperation: "grant-revoke", Handler: handleGrantRevoke, Mutation: MutationTeamPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoleGrant, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "team", "security_event"},
+			Optional: []string{"grant_snapshot_event", "rotation_event", "team_snapshot_event", "distribution_events"},
+		},
+		AllowedRoles: teamPolicyCoordinationRoles(),
+	},
+	{
+		Name: "grant/rotate-key", CLIOperation: "grant-rotate-key", Handler: handleGrantRotateKey, Mutation: MutationTeamPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoleGrant, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "team", "security_event"},
+			Optional: []string{"team_snapshot_event", "distribution_events"},
+		},
+		AllowedRoles: teamPolicyCoordinationRoles(),
+	},
+	{
+		Name: "grant/list", CLIOperation: "grant-list", Handler: handleTeamPolicyQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoleGrant, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "principal", "delegated_key", "state", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "grant/check", CLIOperation: "grant-check", Handler: handleTeamPolicyQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoleGrant, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "signer"}, Optional: []string{"team", "project", "method", "worker_identity", "reviewer_identity", "grant", "at", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+}
+
+// teamPolicyOwnerRoles gates organization and team publication. The hierarchy
+// every grant hangs from is owner-authored on the wire, so the service surface
+// admits only the roles an owner operates under; the signed event's own signer
+// is checked independently by the preparer.
+func teamPolicyOwnerRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator}
+}
+
+// teamPolicyCoordinationRoles gates the security commitments that must be
+// signed by the coordination epoch authority.
+func teamPolicyCoordinationRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator}
+}
+
+// teamPolicyDelegationRoles additionally admits the maintainer and worker roles
+// a delegating principal operates under. Holding the role is not sufficient:
+// the delegate proposal still needs an active scope-matching parent grant.
+func teamPolicyDelegationRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleWorker, RoleReviewer}
+}
+
+func teamPolicyReadRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly}
+}
+
+// CanonicalMethodName reports whether name is a registry method's canonical
+// name rather than an alias or an unknown value.
+//
+// A grant's method scope names a capability, and an alias is a second spelling
+// of one. Accepting an alias would let two scopes that look different mean the
+// same capability — and let a scope written against an alias silently stop
+// matching if that alias is ever retired.
+func CanonicalMethodName(name string) bool {
+	name = strings.TrimSpace(name)
+	for _, descriptor := range methodRegistry {
+		if descriptor.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateGrantMethodScopes refuses any method scope that is not a canonical
+// registry method name. It is the service-side half of the protocol's
+// shape-only method-scope rule, which cannot import this registry.
+func ValidateGrantMethodScopes(scopes []string) error {
+	for _, scope := range scopes {
+		if !CanonicalMethodName(scope) {
+			if _, alias := methodDescriptor(scope); alias {
+				return fmt.Errorf("grant method scope %q is a registry alias; scopes must name canonical methods", scope)
+			}
+			return fmt.Errorf("grant method scope %q is not a registered method", scope)
+		}
+	}
+	return nil
+}
+
+// ServiceRolesForGrantRoles maps the signed role vocabulary onto the service
+// ACL roles. The mapping is deterministic and never manufactures authority: a
+// signed role contributes a service role, and the grant's own scopes still bound
+// what that role may touch.
+//
+// organization-owner is deliberately absent: it is implicit anchor-repository
+// ownership and the protocol refuses to let a signed grant name it.
+func ServiceRolesForGrantRoles(roles []protocol.GrantRole) []Role {
+	mapped := map[Role]struct{}{}
+	for _, role := range roles {
+		switch role {
+		case protocol.GrantRoleAdmin:
+			mapped[RoleAdmin] = struct{}{}
+		case protocol.GrantRoleOperator, protocol.GrantRoleOrganizationAdmin:
+			mapped[RoleOperator] = struct{}{}
+		case protocol.GrantRoleMaintainer, protocol.GrantRoleTeamLead:
+			mapped[RoleMaintainer] = struct{}{}
+		case protocol.GrantRoleDispatcher, protocol.GrantRoleTriager:
+			mapped[RoleDispatcher] = struct{}{}
+		case protocol.GrantRoleWorker, protocol.GrantRoleTeamMember:
+			mapped[RoleWorker] = struct{}{}
+		case protocol.GrantRoleReviewer:
+			mapped[RoleReviewer] = struct{}{}
+		case protocol.GrantRoleReadOnly, protocol.GrantRoleTeamGuest:
+			mapped[RoleReadOnly] = struct{}{}
+		case protocol.GrantRoleIntegrationBot, protocol.GrantRoleNotificationWorker:
+			// Reserved names with no broad implication. A descriptor must list
+			// them explicitly before they authorize anything, so mapping them
+			// to an existing role here would invent capability.
+		}
+	}
+	out := make([]Role, 0, len(mapped))
+	for role := range mapped {
+		out = append(out, role)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
 }
 
 func allWriteRoles() []Role {

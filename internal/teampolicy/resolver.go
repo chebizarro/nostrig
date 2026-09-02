@@ -47,50 +47,50 @@ func (o ResolverOptions) depth() int {
 
 // PermissionRequest is one authorization question about a signed command.
 type PermissionRequest struct {
-	Repository       string
-	Signer           string
-	CommandAt        int64
-	Team             string
-	Project          string
-	Method           string
-	WorkerIdentity   string
-	ReviewerIdentity string
+	Repository       string `json:"repository"`
+	Signer           string `json:"signer"`
+	CommandAt        int64  `json:"command_at"`
+	Team             string `json:"team,omitempty"`
+	Project          string `json:"project,omitempty"`
+	Method           string `json:"method,omitempty"`
+	WorkerIdentity   string `json:"worker_identity,omitempty"`
+	ReviewerIdentity string `json:"reviewer_identity,omitempty"`
 	// GrantReference optionally pins the grant a delegated signer claims. When
 	// set, the resolved chain must contain exactly that grant.
-	GrantReference string
+	GrantReference string `json:"grant,omitempty"`
 }
 
 // PermissionDecision is the fail-closed outcome of one resolution.
 type PermissionDecision struct {
-	Resolution       indexstore.AuthorizationResolution
-	RootPrincipal    string
-	Team             string
-	GrantID          string
-	EffectiveRoles   []protocol.GrantRole
-	RepositoryScopes []string
-	ProjectScopes    []string
-	MethodScopes     []string
-	ChainEventIDs    []string
-	PolicyRevision   string
-	Generation       string
-	Completeness     indexstore.Completeness
-	Reason           indexstore.ReasonCode
-	Detail           string
+	Resolution       indexstore.AuthorizationResolution `json:"resolution"`
+	RootPrincipal    string                             `json:"root_principal,omitempty"`
+	Team             string                             `json:"team,omitempty"`
+	GrantID          string                             `json:"grant_id,omitempty"`
+	EffectiveRoles   []protocol.GrantRole               `json:"effective_roles,omitempty"`
+	RepositoryScopes []string                           `json:"repository_scopes,omitempty"`
+	ProjectScopes    []string                           `json:"project_scopes,omitempty"`
+	MethodScopes     []string                           `json:"method_scopes,omitempty"`
+	ChainEventIDs    []string                           `json:"chain_event_ids,omitempty"`
+	PolicyRevision   string                             `json:"policy_revision,omitempty"`
+	Generation       string                             `json:"generation,omitempty"`
+	Completeness     indexstore.Completeness            `json:"completeness"`
+	Reason           indexstore.ReasonCode              `json:"reason,omitempty"`
+	Detail           string                             `json:"detail,omitempty"`
 }
 
 // EvidenceStatus reports whether a repository has usable signed grant state at
 // all. It is the input to the legacy-versus-signed operating-mode decision;
 // "configured but incomplete" is deliberately distinguishable from "absent".
 type EvidenceStatus struct {
-	Repository    string
-	Generation    string
-	Configured    bool
-	Complete      bool
-	Organizations int
-	Teams         int
-	Grants        int
-	Reason        indexstore.ReasonCode
-	Detail        string
+	Repository    string                `json:"repository"`
+	Generation    string                `json:"generation,omitempty"`
+	Configured    bool                  `json:"configured"`
+	Complete      bool                  `json:"complete"`
+	Organizations int                   `json:"organizations"`
+	Teams         int                   `json:"teams"`
+	Grants        int                   `json:"grants"`
+	Reason        indexstore.ReasonCode `json:"reason,omitempty"`
+	Detail        string                `json:"detail,omitempty"`
 }
 
 // EffectivePermissionResolver answers permission questions from the active
