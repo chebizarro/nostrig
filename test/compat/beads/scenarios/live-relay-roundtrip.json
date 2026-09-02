@@ -8,7 +8,8 @@
   "criteria": [
     "a task created through the bd surface against a real coordinator is materialized by the verified refresh and read back authoritatively",
     "a dependency edge is admitted by the coordinator against its own indexed generation, and the edge that would close a cycle is refused before publication with the repository state unchanged",
-    "an interchange export of that state imports into a second, previously empty repository over real relays and re-exports without material loss"
+    "an interchange export of that state imports into a second, previously empty repository over real relays and re-exports without material loss",
+    "a comment added to a task the coordinator has already mutated is admitted under dual-write, and its record survives export, import into the second repository, and re-export"
   ],
   "steps": [
     {
@@ -505,6 +506,157 @@
       ]
     },
     {
+      "id": "comment-add",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "comment",
+        "add",
+        "{{task.b}}",
+        "a round trip comment"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/comment-add.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/comment-add.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/response_event_id",
+          "replacement": "[response-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/revision",
+          "replacement": "[revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/result",
+          "replacement": "[coordinator-acknowledgement]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/base_event_id",
+          "replacement": "[base-revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.b",
+          "replacement": "{{task.b}}"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "comment add",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sync-comment",
+      "control": {
+        "kind": "sync",
+        "workspace": "source",
+        "require_complete": true,
+        "require_tasks": 2,
+        "require_comments": 1
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/sync-comment.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "comment-list",
+      "argv": [
+        "--json",
+        "comment",
+        "list",
+        "{{task.b}}"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/comment-list.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/comment-list.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.b",
+          "replacement": "{{task.b}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "recipient",
+          "replacement": "{{recipient}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/comments/0/comment_id",
+          "replacement": "[comment]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/comments/0/created_at",
+          "replacement": "[created]"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "comment list",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
       "id": "export",
       "argv": [
         "--json",
@@ -571,8 +723,20 @@
         {
           "stream": "stdout",
           "kind": "jsonl-pointer",
-          "selector": "/metadata/nostr.id",
-          "replacement": "[canonical-state-event]"
+          "selector": "/comments/0/id",
+          "replacement": "[comment]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/comments/0/created_at",
+          "replacement": "[created]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "manifest.comment:/id",
+          "replacement": "[comment]"
         },
         {
           "stream": "stdout",
@@ -730,7 +894,8 @@
         "kind": "sync",
         "workspace": "destination",
         "require_complete": true,
-        "require_tasks": 2
+        "require_tasks": 2,
+        "require_comments": 1
       },
       "expected_exit": 0,
       "stdout": {
@@ -807,12 +972,6 @@
         {
           "stream": "stdout",
           "kind": "jsonl-pointer",
-          "selector": "/metadata/nostr.id",
-          "replacement": "[canonical-state-event]"
-        },
-        {
-          "stream": "stdout",
-          "kind": "jsonl-pointer",
           "selector": "/batch_id",
           "replacement": "[batch]"
         },
@@ -845,6 +1004,24 @@
           "kind": "jsonl-pointer",
           "selector": "/operation_ids",
           "replacement": "[operations]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/comments/0/id",
+          "replacement": "[comment]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "/comments/0/created_at",
+          "replacement": "[created]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "jsonl-pointer",
+          "selector": "manifest.comment:/id",
+          "replacement": "[comment]"
         },
         {
           "stream": "stdout",

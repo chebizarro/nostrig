@@ -190,8 +190,15 @@ same bytes. Only these kinds exist, each naming the exact field it replaces:
 | `workspace-path` | The exact canonical workspace root | The root must appear in the stream |
 | `json-pointer` | One declared field of a single JSON object | The pointer must resolve |
 | `jsonl-pointer` | One declared field in each record that carries it | At least one record must carry it |
+| `jsonl-pointer` scoped as `type:/pointer` | The same, in one record family only | At least one record of that type must carry it |
 | `rfc3339-field` | One declared timestamp the injected clock cannot fix | The value must parse as RFC 3339 |
 | `event-id-field` | One declared event, revision, or evidence identifier | The value must be lowercase hex |
+
+A JSONL selector may name the record type it applies to, in the same
+`manifest.comment:/id` form a semantic comparison uses for an ignored field.
+Scoping only ever narrows a rule: without it, an identity every interchange
+record calls `id` could not be erased on the one family whose identity is
+per-run without erasing it everywhere.
 
 Arbitrary regular expressions, blanket UUID or hash stripping, array
 reordering, diagnostic stripping, and undeclared fields are not available.

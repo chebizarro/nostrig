@@ -151,6 +151,64 @@ func TestCoordinatorSyncControlNamesARepositoryAndNoWorkspace(t *testing.T) {
 	}
 }
 
+// A JSONL selector may name the record type it applies to. Without the scope,
+// the identity every interchange record calls "id" could not be erased on the
+// one family whose identity is per-run without erasing it everywhere.
+func TestJSONLNormalizationScopesASelectorToOneRecordType(t *testing.T) {
+	stream := []byte(`{"_type":"issue","id":"task-a"}` + "\n" + `{"_type":"manifest.comment","id":"ffee","issue_id":"task-a"}` + "\n")
+	scoped := Normalization{Stream: StreamStdout, Kind: NormalizeJSONLPointer, Selector: "manifest.comment:/id", Replacement: "[comment]"}
+	got, err := Normalize(stream, StreamStdout, []Normalization{scoped}, NormalizeContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `"id":"task-a"`) || !strings.Contains(string(got), `"id":"[comment]"`) {
+		t.Fatalf("scoped normalization = %s", got)
+	}
+	// Unscoped, the same pointer erases the issue identity too, which is data.
+	unscoped := Normalization{Stream: StreamStdout, Kind: NormalizeJSONLPointer, Selector: "/id", Replacement: "[any]"}
+	got, err = Normalize(stream, StreamStdout, []Normalization{unscoped}, NormalizeContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), `"id":"task-a"`) {
+		t.Fatalf("unscoped normalization spared a record: %s", got)
+	}
+	// A scope no record carries is stale, exactly like a pointer none carries.
+	absent := Normalization{Stream: StreamStdout, Kind: NormalizeJSONLPointer, Selector: "manifest.label:/id", Replacement: "[x]"}
+	if _, err := Normalize(stream, StreamStdout, []Normalization{absent}, NormalizeContext{}); err == nil {
+		t.Fatal("a scope no record carries was accepted")
+	}
+	step := `{"id":"export","argv":["export"],"expected_exit":0,"stdout":{"empty":true},"stderr":{"empty":true},
+		"normalize":[{"stream":"stdout","kind":"jsonl-pointer","selector":"manifest.comment/id","replacement":"[x]"}],
+		"coverage":[{"command":"export","asserts":["exit"]}]}`
+	if _, err := DecodeScenario(scenario(t, "live", "relay", step)); err == nil ||
+		!strings.Contains(err.Error(), "type:pointer") {
+		t.Fatalf("a malformed scoped selector was accepted: %v", err)
+	}
+}
+
+// A comment arrives on its own schedule, so a step that is about to read one
+// states how many it expects, exactly as it does for tasks.
+func TestSyncControlRequiresProjectedComments(t *testing.T) {
+	ok := `{"id":"sync","control":{"kind":"sync","workspace":"source","require_complete":true,"require_comments":1},
+		"expected_exit":0,"stdout":{"empty":true},"stderr":{"empty":true}}`
+	list := `{"id":"list","argv":["list"],"expected_exit":0,"stdout":{"empty":true},"stderr":{"empty":true},"coverage":[{"command":"list","asserts":["exit"]}]}`
+	if _, err := DecodeScenario(scenario(t, "live", "relay", ok, list)); err != nil {
+		t.Fatalf("a sync requiring comment evidence was rejected: %v", err)
+	}
+	negative := strings.Replace(ok, `"require_comments":1`, `"require_comments":-1`, 1)
+	if _, err := DecodeScenario(scenario(t, "live", "relay", negative, list)); err == nil ||
+		!strings.Contains(err.Error(), "require_comments") {
+		t.Fatalf("a negative comment requirement was accepted: %v", err)
+	}
+	fresh := `{"id":"create-workspace","control":{"kind":"workspace-create","workspace":"source",
+		"repository":"{{repo.source}}","require_comments":1},"expected_exit":0,"stdout":{"empty":true},"stderr":{"empty":true}}`
+	if _, err := DecodeScenario(scenario(t, "live", "relay", fresh, list)); err == nil ||
+		!strings.Contains(err.Error(), "has none yet") {
+		t.Fatalf("a new workspace claimed comment evidence: %v", err)
+	}
+}
+
 func scenario(t *testing.T, tier, profile string, steps ...string) []byte {
 	t.Helper()
 	return []byte(`{"schema":"manifest.bd.compat-scenario.v1","name":"s","tier":"` + tier +

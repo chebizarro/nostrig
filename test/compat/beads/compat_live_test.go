@@ -466,7 +466,7 @@ func (w *LiveWorkspace) ExecuteControl(ctx context.Context, _ Workspace, action 
 		report, err := liveacceptance.RefreshUntilQualified(syncCtx, liveacceptance.IndexTarget{
 			Name: "coordinator", Repository: action.Repository,
 			IndexPath: w.environment.coordinatorIndex, Relays: w.environment.relays,
-			MinTasks: action.RequireTasks,
+			MinTasks: action.RequireTasks, MinComments: action.RequireComments,
 		})
 		if err != nil {
 			return Capture{}, err
@@ -475,7 +475,7 @@ func (w *LiveWorkspace) ExecuteControl(ctx context.Context, _ Workspace, action 
 	case BackendSyncWorkspace:
 		syncCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
-		if err := w.set.SyncUntilQualified(syncCtx, action.Workspace, action.RequireTasks); err != nil {
+		if err := w.set.SyncUntilQualified(syncCtx, action.Workspace, action.RequireTasks, action.RequireComments); err != nil {
 			return Capture{}, err
 		}
 		report, ok := w.set.Report(action.Workspace)

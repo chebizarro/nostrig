@@ -57,7 +57,7 @@ func newDualWriteCreateFixture(t *testing.T) *dualWriteCreateFixture {
 		MigrationAuthorization:  allowA1Mutation(),
 		StrictShadowEquivalence: true,
 		// A fresh create: no canonical state exists yet.
-		taskLoader: func(context.Context, string) (*TaskRecord, error) { return nil, nil },
+		taskStateEvents: func(context.Context, string) ([]*gonostr.Event, error) { return nil, nil },
 	}
 	caller := gonostr.Generate().Public()
 	handler := &Handler{
@@ -192,12 +192,14 @@ func (f *dualWriteCreateFixture) commit(t *testing.T, prepared *PreparedIntent) 
 	if err := ledger.MaterializerState.Store(context.Background(), previous, stored); err != nil {
 		t.Fatal(err)
 	}
-	record := &TaskRecord{
-		Issue: cloneIssue(bundle.ResultIssue), EventID: bundle.CompatibilityEvent.ID.Hex(),
-		CreatedAt: time.Unix(int64(bundle.CompatibilityEvent.CreatedAt), 0).UTC(),
-		event:     cloneBundleEventPointer(bundle.CompatibilityEvent),
+	// The next read is the coordinator's real read: the V2 event this bundle
+	// publishes, assembled by the same interchange reader production uses. A
+	// test that substituted the projection instead would never see what that
+	// reader adds to it.
+	published := cloneBundleEventPointer(bundle.CompatibilityEvent)
+	ledger.taskStateEvents = func(context.Context, string) ([]*gonostr.Event, error) {
+		return []*gonostr.Event{published}, nil
 	}
-	ledger.taskLoader = func(context.Context, string) (*TaskRecord, error) { return cloneTaskRecord(record), nil }
 }
 
 func (f *dualWriteCreateFixture) prepare(t *testing.T, method string, params map[string]any) *PreparedIntent {

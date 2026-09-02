@@ -168,11 +168,20 @@ type BackendAction struct {
 	// sleep -- and a mutation that never propagates fails the run instead of
 	// producing an empty read.
 	RequireTasks int `json:"require_tasks,omitempty"`
+	// RequireComments is the number of comments the refreshed projection must
+	// hold before it is considered current, for the same reason as
+	// RequireTasks: a comment is published as its own operation and arrives on
+	// its own schedule, so a step that is about to read a comment it just
+	// wrote states how many it expects.
+	RequireComments int `json:"require_comments,omitempty"`
 }
 
 func (a BackendAction) validate() error {
 	if !a.Kind.Valid() {
 		return fmt.Errorf("control kind %q is not a recognized backend action", a.Kind)
+	}
+	if a.RequireComments < 0 {
+		return fmt.Errorf("control %s: require_comments %d is negative", a.Kind, a.RequireComments)
 	}
 	if a.RequireTasks < 0 {
 		return fmt.Errorf("control %s: require_tasks %d is negative", a.Kind, a.RequireTasks)
@@ -191,8 +200,8 @@ func (a BackendAction) validate() error {
 		if strings.TrimSpace(a.Repository) == "" {
 			return fmt.Errorf("control %s: a new workspace must declare the repository it is bound to", a.Kind)
 		}
-		if a.RequireTasks != 0 {
-			return fmt.Errorf("control %s cannot require projected tasks; a new workspace has no evidence yet", a.Kind)
+		if a.RequireTasks != 0 || a.RequireComments != 0 {
+			return fmt.Errorf("control %s cannot require projected evidence; a new workspace has none yet", a.Kind)
 		}
 		if a.RequireComplete {
 			// A workspace that was just created has no evidence at all, so
@@ -390,7 +399,9 @@ const (
 	// NormalizeJSONPointer replaces one declared field of a single JSON object.
 	NormalizeJSONPointer NormalizationKind = "json-pointer"
 	// NormalizeJSONLPointer replaces one declared field in each JSONL record
-	// that carries it.
+	// that carries it. Its selector may be scoped to a single record type as
+	// "manifest.comment:/id", which is the same vocabulary a semantic
+	// comparison uses to scope an ignored field.
 	NormalizeJSONLPointer NormalizationKind = "jsonl-pointer"
 	// NormalizeRFC3339Field replaces one declared timestamp field that the
 	// injected clock cannot fix. The existing value must parse as RFC 3339.
@@ -975,6 +986,12 @@ func (n Normalization) validate() error {
 		return fmt.Errorf("normalization %s requires a fixed replacement token", n.Kind)
 	}
 	switch {
+	case n.Kind == NormalizeJSONLPointer:
+		// A JSONL selector may name the record type it applies to, so a
+		// field name two record families share can be erased on one.
+		if _, _, err := scopedSelector(n.Selector); err != nil {
+			return fmt.Errorf("normalization %s: %w", n.Kind, err)
+		}
 	case n.Kind.needsSelector():
 		if !strings.HasPrefix(n.Selector, "/") {
 			return fmt.Errorf("normalization %s requires a JSON pointer selector", n.Kind)

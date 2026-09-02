@@ -217,6 +217,26 @@ func (b *RelayBackend) now() time.Time {
 	return time.Now().UTC()
 }
 
+const (
+	// CanonicalStateSourceKey marks a document as annotated by this reader.
+	CanonicalStateSourceKey = "nostrig.source"
+	// CanonicalStateSourceValue is the only value this reader writes.
+	CanonicalStateSourceValue = "canonical-task-state"
+)
+
+// CanonicalStateAnnotationKeys are the reconciliation keys the interchange
+// reader restates on every document it returns. They describe the event a
+// document was read from -- its ID, its author, its kind, and the fact that the
+// reader is canonical task state -- and they overwrite whatever the content
+// carried under the same names, including a NIP-34 root reference.
+//
+// They are not task state. nostr.id is the identity of the very event whose
+// content would have to carry it, so no projection of task state can reproduce
+// it, and a writer that treats it as task state publishes a stale
+// self-reference. A component that mutates task state must read the document
+// the canonical event carries; see RelayLedger.getTaskRecord.
+var CanonicalStateAnnotationKeys = []string{"nostr.id", "nostr.pubkey", "nostr.kind", CanonicalStateSourceKey}
+
 func ExportFromTaskStateEvents(events []*gonostr.Event) (*pb.Export, error) {
 	type stateRecord struct {
 		issue   *pb.Issue
@@ -254,7 +274,7 @@ func ExportFromTaskStateEvents(events []*gonostr.Event) (*pb.Export, error) {
 		issue.Metadata.Custom["nostr.id"] = ev.ID.Hex()
 		issue.Metadata.Custom["nostr.pubkey"] = author
 		issue.Metadata.Custom["nostr.kind"] = fmt.Sprintf("%d", ev.Kind)
-		issue.Metadata.Custom["nostrig.source"] = "canonical-task-state"
+		issue.Metadata.Custom[CanonicalStateSourceKey] = CanonicalStateSourceValue
 		if issue.Updated == nil && !createdAt.IsZero() {
 			issue.Updated = timestamppb.New(createdAt)
 		}

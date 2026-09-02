@@ -653,8 +653,18 @@ func PlanImport(ctx context.Context, source ImportStateSource, scanned ScannedIm
 				seconds := parsed.Unix()
 				payload.AssertedCreatedAt = &seconds
 			}
-			sid := "comment/" + sourceID + "/" + commentID
-			plan.Comments = append(plan.Comments, PlannedCommentImport{CommandID: stableImportCommand(options.Repository, scanned.BatchID, sid, mapped), GenerationToken: current.GenerationID, SourceID: commentID, TaskID: mapped, At: at, Import: protocol.ImportMetadata{BatchID: scanned.BatchID, Source: MemoryImportSource, SourceID: sid}, Payload: payload, DependsOn: metadata.SourceID})
+			// The command key namespaces a comment against the issue record
+			// of the same batch; the import identity does not. An imported
+			// comment is exported under its import source ID -- that is how a
+			// comment keeps one identity across repositories -- so a composite
+			// provenance key there would re-export every imported comment
+			// under a manufactured ID and lose the round trip.
+			if strings.TrimSpace(commentID) == "" {
+				plan.Diagnostics = append(plan.Diagnostics, importDiagnostic(record.Line, RecordTypeComment, commentID, ImportSeverityError, "missing_identity", "comment record has no id"))
+				continue
+			}
+			command := stableImportCommand(options.Repository, scanned.BatchID, "comment/"+sourceID+"/"+commentID, mapped)
+			plan.Comments = append(plan.Comments, PlannedCommentImport{CommandID: command, GenerationToken: current.GenerationID, SourceID: commentID, TaskID: mapped, At: at, Import: protocol.ImportMetadata{BatchID: scanned.BatchID, Source: MemoryImportSource, SourceID: commentID}, Payload: payload, DependsOn: metadata.SourceID})
 			plannedOps++
 		}
 	}

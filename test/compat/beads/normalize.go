@@ -166,6 +166,16 @@ func normalizeJSONL(payload []byte, rule Normalization) ([]byte, error) {
 	if len(lines) == 0 {
 		return nil, fmt.Errorf("the stream carries no JSONL records")
 	}
+	// A selector may be scoped to one record type as
+	// "manifest.comment:/id" -- the same vocabulary a semantic comparison
+	// uses for ignored fields. Scoping only ever narrows the rule: without
+	// it, a field name two record families share, like the identity every
+	// record calls "id", could not be erased on one of them without erasing
+	// it on the other.
+	scope, selector, err := scopedSelector(rule.Selector)
+	if err != nil {
+		return nil, err
+	}
 	applied := 0
 	rendered := make([][]byte, 0, len(lines))
 	for index, line := range lines {
@@ -173,9 +183,17 @@ func normalizeJSONL(payload []byte, rule Normalization) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("record %d: %w", index+1, err)
 		}
+		if scope != "" && recordType(document) != scope {
+			encoded, err := canonicalJSON(document)
+			if err != nil {
+				return nil, fmt.Errorf("record %d: %w", index+1, err)
+			}
+			rendered = append(rendered, encoded)
+			continue
+		}
 		// Records legitimately differ by type, so a pointer that a record does
 		// not carry is skipped. A pointer no record carries is still an error.
-		switch err := replaceAtPointer(document, rule.Selector, rule.Replacement, acceptAnyValue); {
+		switch err := replaceAtPointer(document, selector, rule.Replacement, acceptAnyValue); {
 		case err == nil:
 			applied++
 		case isMissingPointer(err):
@@ -192,6 +210,20 @@ func normalizeJSONL(payload []byte, rule Normalization) ([]byte, error) {
 		return nil, fmt.Errorf("no record carries the declared field")
 	}
 	return append(bytes.Join(rendered, []byte("\n")), '\n'), nil
+}
+
+// scopedSelector splits an optional record-type scope from a JSONL selector.
+// An unscoped selector applies to every record that carries the pointer.
+func scopedSelector(selector string) (string, string, error) {
+	trimmed := strings.TrimSpace(selector)
+	if strings.HasPrefix(trimmed, "/") {
+		return "", trimmed, nil
+	}
+	scope, pointer, ok := strings.Cut(trimmed, ":")
+	if !ok || strings.TrimSpace(scope) == "" || !strings.HasPrefix(pointer, "/") {
+		return "", "", fmt.Errorf("selector %q must be a JSON pointer or type:pointer", selector)
+	}
+	return strings.TrimSpace(scope), pointer, nil
 }
 
 // missingPointerError distinguishes "this record has no such field" from "this

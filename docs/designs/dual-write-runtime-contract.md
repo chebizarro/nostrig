@@ -36,6 +36,31 @@ legacy callback runs.
 
 A shadow mismatch names the V2 fields that disagree, and never their values.
 
+## What a coordinator reads as task state
+
+The interchange reader restates a canonical-state annotation on every document
+it returns: `nostr.id`, `nostr.pubkey`, and `nostr.kind` describe the event the
+document was read from, and `nostrig.source=canonical-task-state` says so. The
+annotation overwrites whatever the content carried under those names, including
+a NIP-34 root reference.
+
+The annotation is not task state, and V3 does not carry it. `nostr.id` is the
+identity of the very event whose content would have to carry it, so no
+projection of task state can reproduce it; a coordinator that read it as task
+state carried it into V3, republished it as a stale self-reference, destroyed
+any NIP-34 root reference the task actually held, and then refused every later
+comment -- a comment compiles no scalars, so a V2 field V3 cannot reproduce is a
+permanent shadow mismatch. The coordinator therefore reads the document the
+canonical event carries: a task linked to a NIP-34 issue keeps that link, and a
+task with no link carries no reconciliation metadata at all.
+
+Comments are likewise not task scalars. They are their own operation stream, and
+the compatibility projection carries a count and no bodies. A task mutation
+compiles no comment operation, so both the count and the bodies a document
+arrived with -- an interchange export states each comment twice, once embedded
+in its task and once as its own record -- are restated from the V3 comment
+stream before the shadow comparison.
+
 ## Durable order and recovery
 
 The command journal has exactly nine phases:

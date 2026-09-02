@@ -211,9 +211,15 @@ manifest import list-batches --repo-addr <coordinate> --index-db <path>
 ```
 
 Input identity is `sha256(exact_input_bytes)` in lowercase hex; the batch is
-`imp-<digest>` and protocol source is `beads.v1.0.3`. Stable source IDs are
-`issue/<source-id>`, `comment/<issue>/<comment-id>`, and the canonical memory
-key. Command IDs hash repository, batch, source ID, and resource. Imports carry
+`imp-<digest>` and protocol source is `beads.v1.0.3`. Command keys are namespaced
+per resource -- `issue/<source-id>`, `comment/<issue>/<comment-id>`, and the
+canonical memory key -- and hash repository, batch, key, and resource.
+
+An operation's import source ID is the imported record's own identity: the
+source issue ID, the source comment ID, or the memory key. An imported comment
+is exported under its import source ID, which is how one comment keeps one
+identity across repositories, so a namespaced key there would re-export every
+imported comment under a manufactured ID and lose the round trip. Imports carry
 that metadata on every generated operation.
 
 Title deduplication uses

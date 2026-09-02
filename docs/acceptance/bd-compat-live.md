@@ -260,11 +260,14 @@ against real relays:
 3. `bd dep add` refused before publication for the edge that would close a
    cycle — `dependency conflict: dependency_cycle`, exit 3 — with the
    repository listing unchanged afterwards;
-4. `bd export --full`, a second previously empty repository, `bd import` of the
+4. `bd comment add` accepted against a task the coordinator has already
+   mutated, and read back by `bd comment list` from the refreshed index;
+5. `bd export --full`, a second previously empty repository, `bd import` of the
    exact exported stream, and a re-export that is semantically equivalent to the
    original, ignoring only the repository it was relocated into, the edge
    provenance the importing coordinator restamps, and the import batch the
-   destination records.
+   destination records. The comment survives that round trip as itself: nothing
+   about it is ignored, including its identity.
 
 Every gap below was found by standing this tier up. All of them are now fixed:
 
@@ -278,6 +281,9 @@ Every gap below was found by standing this tier up. All of them are now fixed:
 | ~~cross-repository import~~ | **Fixed here**: an imported record's repository was rebound in one of the two places that carry it, so every record failed normalization with `repository disagrees with nip34.repo_addr` and no interchange file could be imported into a different repository. |
 | ~~import timestamps~~ | **Fixed here**: an import stamped its mutations with an instant derived from the file's digest, landing anywhere in a thirty-year window, so imported state was routinely published before a reader's relay cursor and never seen. An import is stamped with the invocation time. |
 | ~~dependency compatibility drift~~ | **Fixed here**: the legacy document's dependency count and edge provenance disagreed with the V3 projection of the same edge, so a dependency mutation failed strict shadow equivalence. |
+| ~~`nostrig-kjq`~~ | **Fixed here**: under dual-write, no comment could be added to a task that had ever been mutated. The interchange reader restates a canonical-state annotation (`nostr.id`/`nostr.pubkey`/`nostr.kind`/`nostrig.source`) on every document it returns; the coordinator read it as task state, carried it into V3, and republished it as a stale self-reference. A comment compiles no scalars, so the annotation V3 could not reproduce was a permanent shadow mismatch on `metadata`. The coordinator now reads the document the canonical event carries, which also stops a NIP-34 root reference being destroyed by the first mutation after it is set. |
+| ~~imported comment count~~ | **Fixed here**: an imported task states the exporting repository's comment stream, and a task mutation compiles no comment operation, so every task imported with a comment was refused for a `comment_count` its own projection could not yet reach — and the comment record that would have created it was never reached either. The comment surface is restated from V3, exactly as the dependency count already was. |
+| ~~imported comment identity~~ | **Fixed here**: an imported comment is exported under its import source ID, but the planner wrote a namespaced command key there, so every imported comment re-exported under a manufactured `comment/<issue>/<id>` identity. |
 
 `nostrig-no7` (a verified refresh against an unreachable relay reports complete
 coverage over zero events) remains open. It is a diagnostic-quality defect and

@@ -1,0 +1,1 @@
+{"command":"comment list","data":{"canonical_id":"{{task.b}}","comments":[{"author":"{{recipient}}","body":"a round trip comment","comment_id":"[comment]","created_at":"[created]","mode":"comment","revisions":1}],"count":1,"id":"{{task.b}}"},"schema":"manifest.bd.command.v1"}

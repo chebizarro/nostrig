@@ -16,6 +16,7 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
@@ -46,11 +47,14 @@ type RelayLedger struct {
 
 	claimTaskLoader  func(context.Context, string) (*TaskRecord, error)
 	claimQueueLoader func(context.Context, string, string) (*QueueRecord, error)
-	// taskLoader replaces the relay read of current canonical task state. It
-	// exists so a preparation test can drive the real mutation handlers,
-	// planner, and shadow-equivalence gate without a relay; production leaves
-	// it nil and reads from the configured relays.
-	taskLoader func(context.Context, string) (*TaskRecord, error)
+	// taskStateEvents replaces the relay fetch of canonical task-state events.
+	// It exists so a preparation test can drive the real mutation handlers,
+	// planner, and shadow-equivalence gate without a relay. The seam is the
+	// fetch rather than the assembled record, so a test still reads through
+	// the interchange reader and the content-authoritative reconciliation
+	// metadata exactly as the coordinator does; production leaves it nil and
+	// reads from the configured relays.
+	taskStateEvents func(context.Context, string) ([]*gonostr.Event, error)
 }
 
 var relayMutationLocks sync.Map
@@ -100,10 +104,13 @@ func (l *RelayLedger) getTaskRecord(ctx context.Context, id string) (*TaskRecord
 	if id == "" {
 		return nil, fmt.Errorf("task id is required")
 	}
-	if l.taskLoader != nil {
-		return l.taskLoader(ctx, id)
+	fetch := l.taskStateEvents
+	if fetch == nil {
+		fetch = func(ctx context.Context, id string) ([]*gonostr.Event, error) {
+			return FetchTaskStateEvents(ctx, l.client(), SyncOptions{Relays: l.Relays, TaskIDs: []string{id}, Authors: []string{l.CanonicalAuthor}})
+		}
 	}
-	events, err := FetchTaskStateEvents(ctx, l.client(), SyncOptions{Relays: l.Relays, TaskIDs: []string{id}, Authors: []string{l.CanonicalAuthor}})
+	events, err := fetch(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +142,57 @@ func (l *RelayLedger) getTaskRecord(ctx context.Context, id string) (*TaskRecord
 	if latest == nil {
 		return nil, fmt.Errorf("canonical task %s has no state event", id)
 	}
-	return &TaskRecord{Issue: cloneIssue(issue), EventID: latest.ID.Hex(), CreatedAt: nip34.EventTime(latest), event: latest}, nil
+	// The interchange reader restates its own canonical-state annotation on
+	// every document it returns, overwriting whatever the content carried
+	// under the same names. That annotation is not task state: nostr.id is
+	// the identity of the very event whose content would have to carry it, so
+	// no projection of task state can reproduce it. A coordinator that read it
+	// as task state carried it into V3, republished it as a stale
+	// self-reference, destroyed any NIP-34 root reference the task actually
+	// held, and then refused every later comment -- a comment compiles no
+	// scalars, so a V2 field V3 cannot reproduce is a permanent shadow
+	// mismatch. The authoritative document is the one the canonical event
+	// carries.
+	record := cloneIssue(issue)
+	if err := restoreCanonicalTaskReferences(record, latest); err != nil {
+		return nil, err
+	}
+	return &TaskRecord{Issue: record, EventID: latest.ID.Hex(), CreatedAt: nip34.EventTime(latest), event: latest}, nil
+}
+
+// restoreCanonicalTaskReferences replaces the reader's canonical-state
+// annotation with the reconciliation metadata the canonical event's content
+// actually carries. A task linked to a NIP-34 issue keeps that link; a task
+// with no link carries no reconciliation metadata at all.
+func restoreCanonicalTaskReferences(issue *beadspb.Issue, event *gonostr.Event) error {
+	if issue == nil || event == nil {
+		return fmt.Errorf("task and canonical state event are required")
+	}
+	content, err := nip34.ParseTaskStateEvent(event)
+	if err != nil {
+		return fmt.Errorf("parse canonical task state: %w", err)
+	}
+	authored := content.GetMetadata().GetCustom()
+	for _, key := range beads.CanonicalStateAnnotationKeys {
+		value := strings.TrimSpace(authored[key])
+		if value == "" {
+			if issue.GetMetadata().GetCustom() != nil {
+				delete(issue.Metadata.Custom, key)
+			}
+			continue
+		}
+		if issue.Metadata == nil {
+			issue.Metadata = &beadspb.Metadata{}
+		}
+		if issue.Metadata.Custom == nil {
+			issue.Metadata.Custom = map[string]string{}
+		}
+		issue.Metadata.Custom[key] = value
+	}
+	if issue.GetMetadata() != nil && len(issue.Metadata.Custom) == 0 {
+		issue.Metadata.Custom = nil
+	}
+	return nil
 }
 
 func (l *RelayLedger) MutateTask(ctx context.Context, id string, mutate TaskMutation) (*TaskRecord, error) {
@@ -611,6 +668,10 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 	// exporting repository's -- claims something the operation this
 	// coordinator is about to sign will not record.
 	alignDependencyCompatibilityProvenance(desired, currentV3.Dependencies, l.CanonicalAuthor, at)
+	// The same is true of comments, which a task mutation cannot create at
+	// all: the count and the bodies an imported document carries describe the
+	// exporting repository's comment stream, not this one's.
+	alignCommentCompatibilityProjection(desired, currentV3)
 	legacyDelta, err := legacyDependencyDelta(request.CommandID, id, currentV3.Dependencies, desired.Dependencies)
 	if err != nil {
 		return nil, err

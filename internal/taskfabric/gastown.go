@@ -300,6 +300,31 @@ func alignDependencyCompatibilityCount(issue *beadspb.Issue) {
 	issue.DependencyCount = &count
 }
 
+// alignCommentCompatibilityProjection restates the V2 comment surface from the
+// V3 comment stream.
+//
+// Comments are not task scalars. They are their own operation stream, and the
+// compatibility projection deliberately carries a count and no bodies -- a task
+// mutation compiles no comment operation, so it cannot make a comment exist. An
+// interchange export states each comment twice, once embedded in its task and
+// once as its own record, so a document imported from one claims a comment
+// stream this coordinator has not yet been asked to record. Without this, every
+// task imported with a comment is refused for a count its own projection cannot
+// reach, and the comment record that would have created it is never reached
+// either.
+func alignCommentCompatibilityProjection(issue *beadspb.Issue, current protocol.TaskStateV3) {
+	if issue == nil {
+		return
+	}
+	issue.Comments = nil
+	if current.CommentCount == nil || *current.CommentCount == 0 {
+		issue.CommentCount = nil
+		return
+	}
+	count := *current.CommentCount
+	issue.CommentCount = &count
+}
+
 // alignDependencyCompatibilityProvenance restates who recorded each V2
 // dependency edge and when.
 //

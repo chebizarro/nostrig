@@ -229,14 +229,14 @@ func (w *WorkspaceSet) Names() []string {
 // than raised, and the loop applies exactly the production completeness test.
 // It never writes coverage itself: manufactured coverage would make a read
 // look authoritative when nothing proved it.
-func (w *WorkspaceSet) SyncUntilQualified(ctx context.Context, name string, minTasks int) error {
+func (w *WorkspaceSet) SyncUntilQualified(ctx context.Context, name string, minTasks, minComments int) error {
 	target, ok := w.Named(name)
 	if !ok {
 		return fmt.Errorf("workspace %q was never created", name)
 	}
 	report, err := RefreshUntilQualified(ctx, IndexTarget{
 		Name: target.Name, Repository: target.Repository, IndexPath: target.IndexPath,
-		Relays: target.Relays, MinTasks: minTasks,
+		Relays: target.Relays, MinTasks: minTasks, MinComments: minComments,
 	})
 	if err != nil {
 		return err
@@ -265,6 +265,13 @@ type IndexTarget struct {
 	// read state it just wrote states how much of it it expects, so the wait
 	// is for evidence rather than for time.
 	MinTasks int
+	// MinComments is the number of comments the refreshed projection must
+	// hold, for the same reason and with the same discipline as MinTasks: a
+	// comment is published as its own operation and arrives on its own
+	// schedule, so a scenario that is about to read a comment it just wrote
+	// states how many it expects rather than assuming the task count settled
+	// the whole projection.
+	MinComments int
 }
 
 // RefreshUntilQualified runs the real verified refresh until one index holds
@@ -296,7 +303,7 @@ func RefreshUntilQualified(ctx context.Context, target IndexTarget) (localindex.
 	}
 
 	var last localindex.SyncReport
-	projected := 0
+	projected, projectedComments := 0, 0
 	for {
 		report, refreshErr := localindex.Refresh(ctx, localindex.Config{
 			Repository:          target.Repository,
@@ -312,27 +319,29 @@ func RefreshUntilQualified(ctx context.Context, target IndexTarget) (localindex.
 			return report, fmt.Errorf("refresh %s: %w", target.Name, refreshErr)
 		}
 		if qualified(report) {
-			held, countErr := countProjectedTasks(ctx, store, target.Repository)
+			held, comments, countErr := countProjectedTasks(ctx, store, target.Repository)
 			if countErr != nil {
 				return report, fmt.Errorf("count projected tasks for %s: %w", target.Name, countErr)
 			}
-			if held >= target.MinTasks {
+			if held >= target.MinTasks && comments >= target.MinComments {
 				return report, nil
 			}
-			projected = held
+			projected, projectedComments = held, comments
 		}
 		select {
 		case <-ctx.Done():
-			return last, fmt.Errorf("%s did not reach complete coverage of %d task(s) (state=%s reason=%s open_gaps=%d projected=%d): %w",
-				target.Name, target.MinTasks, last.Coverage.State, last.Coverage.Reason, len(last.Coverage.OpenGaps), projected, ctx.Err())
+			return last, fmt.Errorf("%s did not reach complete coverage of %d task(s) and %d comment(s) (state=%s reason=%s open_gaps=%d projected=%d projected_comments=%d): %w",
+				target.Name, target.MinTasks, target.MinComments, last.Coverage.State, last.Coverage.Reason,
+				len(last.Coverage.OpenGaps), projected, projectedComments, ctx.Err())
 		case <-time.After(syncPollInterval):
 		}
 	}
 }
 
-// countProjectedTasks reports how many tasks the active generation holds.
-func countProjectedTasks(ctx context.Context, store indexstore.Store, repository string) (int, error) {
-	count := 0
+// countProjectedTasks reports how many tasks, and how many comments across
+// them, the active generation holds.
+func countProjectedTasks(ctx context.Context, store indexstore.Store, repository string) (int, int, error) {
+	count, comments := 0, 0
 	err := store.View(ctx, func(tx indexstore.ReadTx) error {
 		generation, found, err := tx.ActiveGeneration(ctx, repository)
 		if err != nil || !found {
@@ -343,9 +352,13 @@ func countProjectedTasks(ctx context.Context, store indexstore.Store, repository
 			return err
 		}
 		count = len(snapshot.Tasks)
+		comments = 0
+		for _, task := range snapshot.Tasks {
+			comments += len(task.Comments)
+		}
 		return nil
 	})
-	return count, err
+	return count, comments, err
 }
 
 // Report returns the qualifying refresh evidence for a workspace, if it has

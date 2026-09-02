@@ -15,7 +15,7 @@ blocker.
 |---|---|
 | Certified on | 2026-09-01 |
 | Workstream | `nostrig-bbt` (Compatibility acceptance), Phase 1 epic `nostrig-2cy` |
-| Evidence commits | `1b39bf0` (harness), `26a26ce` (hermetic corpus and coverage gate), `249dd6d`/`eed560d`/`8c16925` (offline mutation queue, criterion 9), `e8f4cab`/`79d0bf0` (live-acceptance harness and corpus control steps), `8e77e7a` (live relay tier and `compat-live`), `b00ccc4` (`nostrig-n5h`), `86a87a2` (`nostrig-qcb`), working tree (live round trip, criteria 3 and 4, this report) |
+| Evidence commits | `1b39bf0` (harness), `26a26ce` (hermetic corpus and coverage gate), `249dd6d`/`eed560d`/`8c16925` (offline mutation queue, criterion 9), `e8f4cab`/`79d0bf0` (live-acceptance harness and corpus control steps), `8e77e7a` (live relay tier and `compat-live`), `b00ccc4` (`nostrig-n5h`), `86a87a2` (`nostrig-qcb`), `9f89be2` (live round trip, criteria 3 and 4), working tree (`nostrig-kjq`: comments live, this report) |
 | Catalog revision | `internal/bdcompat/catalog_specs.go` at `845b97a`, 59 rows: 47 served, 12 stubs |
 | Toolchain | `GO_TOOLCHAIN=go1.25.12` (`Makefile`); local certification run on go1.26.2 darwin/arm64 |
 | Reproduce | `make compat`, `make test`, `make acceptance-contract`, `make compat-live` (Docker; both live scenarios) |
@@ -91,21 +91,26 @@ CI run.
   as a golden and semantically (`CompareSemanticJSONL`), tolerating only what a
   relocation legitimately changes: the repository the records now belong to, the
   edge provenance the importing coordinator restamps, and the import batch the
-  destination records and the source never had. Issue, dependency, label, and
-  import-batch records all survive; the stream fed to `import` is the exact bytes
-  `export` produced (`stdin_from_step`), not an authored copy.
+  destination records and the source never had. Issue, dependency, label,
+  comment, and import-batch records all survive; the comment survives as itself,
+  with nothing about it ignored, including its identity. The stream fed to
+  `import` is the exact bytes `export` produced (`stdin_from_step`), not an
+  authored copy.
 * Export shape, stream separation, and semantic equality across two exports:
   `interchange-roundtrip` (`export`, `export-again` with a `semantic_jsonl`
   comparison), compared by `CompareSemanticJSONL`, which sorts by the documented
   type-and-identity tuple and rejects duplicate or untyped records
   (`test/compat/beads/jsonl_test.go`).
-* Comment and memory records are not in the live round trip and keep their
-  package-level proof: `internal/beads/export_test.go`
+* Comments are now in the live round trip. `bd comment add` is accepted by a
+  real coordinator against a task it has already mutated, `bd comment list`
+  reads the body back from the refreshed index, and the comment is carried
+  through export, cross-repository import, and re-export (`nostrig-kjq`, which
+  had made a comment under dual-write impossible, is fixed). Memory records are
+  still not in the live round trip and keep their package-level proof:
+  `internal/beads/export_test.go`
   (`TestExportPortableAndFullGoldensAreDeterministic` covers issue, dependency,
   label, comment, and batch records), `internal/beads/memory_interchange_test.go`,
-  `internal/beads/import_test.go`, `internal/beads/export_index_test.go`. A
-  comment cannot yet be added live to a task that has been mutated
-  (`nostrig-kjq`), so no live scenario can carry one through the round trip.
+  `internal/beads/import_test.go`, `internal/beads/export_index_test.go`.
 * Standing this up is what found the three defects that made a cross-repository
   import impossible at all, each now fixed with a regression test: an imported
   record's repository was rebound in one of the two places that carry it, so
@@ -358,22 +363,21 @@ the test that proves it or names the bead that blocks it, and no criterion is
 passed by design. Every gap the live tier found between the first issue of this
 report and this one was fixed rather than tolerated, each with a regression test
 and a live proof: `nostrig-br5` (`8c16925`), `nostrig-n5h` (`b00ccc4`),
-`nostrig-qcb` (`86a87a2`), and, in this workstream, coordinator dependency
-policy configuration, the mutation revision vocabulary, cross-repository import,
-import timestamps, and dependency compatibility drift.
+`nostrig-qcb` (`86a87a2`), `nostrig-kjq` (comments under dual-write, the
+imported comment count, and imported comment identity), and, in this workstream,
+coordinator dependency policy configuration, the mutation revision vocabulary,
+cross-repository import, import timestamps, and dependency compatibility drift.
 
 What the declaration does not claim: byte or wire compatibility with upstream
-bd 1.0.3 (no upstream binary is executed — see §5), and coverage of the two
-interchange record families that have no live proof. Comments and memories
-round-trip at the package level only, because a comment cannot yet be added to a
-mutated task under dual-write (`nostrig-kjq`).
+bd 1.0.3 (no upstream binary is executed — see §5), and a live round trip for
+memory records, which round-trip at the package level only. Comments are now
+proved live end to end (§1.3).
 
-Three filed defects remain open. None of them blocks a criterion, and each is
+Two filed defects remain open. Neither blocks a criterion, and each is
 named here rather than left to a reader to discover:
 
 | Bead | Severity | Why it is not a parity blocker |
 |---|---|---|
-| `nostrig-kjq` | P1 | Comment mutations under dual-write. Criterion 3's comment and memory coverage is package-level, which is stated in §1.3 rather than implied; no criterion asserts a live comment. |
 | `nostrig-m3x` | P1 | A restarted coordinator can skip a command whose gift wrap carries an older randomized timestamp. It is a durability defect on the intake path; every criterion here is proved without restarting the coordinator, and none asserts restart recovery. |
 | `nostrig-no7` | P2 | A refresh against an unreachable relay reports complete coverage over zero events. Diagnostic quality: every live readback waits for stated evidence, so a refresh that saw nothing fails the run instead of passing it. |
 
@@ -429,7 +433,6 @@ scenario, and the `process-stub-matrix` scenario.
 
 | Bead | Severity | Effect on parity |
 |---|---|---|
-| `nostrig-kjq` | P1 | A comment cannot be added under dual-write to a task carrying NIP-34 reconciliation metadata, so criterion 3's comment coverage stays package-level |
 | `nostrig-m3x` | P1 | A restarted coordinator can skip a command whose gift wrap carries an older randomized timestamp; no criterion asserts restart recovery |
 | `nostrig-no7` | P2 | A verified refresh against an unreachable relay reports complete coverage over zero events |
 | `nostrig-uh7` | P2 | Coordinated claim needs dual-write, a valid coordinate, and a published policy; the three-agent acceptance test configures none |

@@ -137,7 +137,7 @@ func TestWorkspaceSetCreatesIsolatedWorkspaces(t *testing.T) {
 	if err := set.CreateNamed(ctx, "Not An Identifier", testRepository); err == nil {
 		t.Error("an unsafe workspace name must be refused")
 	}
-	if err := set.SyncUntilQualified(ctx, "never-created", 0); err == nil {
+	if err := set.SyncUntilQualified(ctx, "never-created", 0, 0); err == nil {
 		t.Error("syncing an uncreated workspace must be refused")
 	}
 
@@ -181,7 +181,7 @@ func TestSyncUntilQualifiedRecordsTheQualifyingEvidence(t *testing.T) {
 	}
 	bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := set.SyncUntilQualified(bounded, SourceWorkspace, 0); err != nil {
+	if err := set.SyncUntilQualified(bounded, SourceWorkspace, 0, 0); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 
@@ -219,7 +219,7 @@ func TestSyncUntilQualifiedReportsCancellationWithoutRecordingEvidence(t *testin
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := set.SyncUntilQualified(cancelled, SourceWorkspace, 0)
+	err := set.SyncUntilQualified(cancelled, SourceWorkspace, 0, 0)
 	if err == nil {
 		t.Fatal("a cancelled sync must not report qualified coverage")
 	}

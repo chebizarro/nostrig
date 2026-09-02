@@ -204,3 +204,42 @@ func TestImportIsStampedWithTheInvocationTime(t *testing.T) {
 		t.Fatalf("a nil clock produced %s, which is not the invocation time", near)
 	}
 }
+
+// An imported comment is exported under its import source ID -- that is how one
+// comment keeps one identity across repositories. The plan therefore carries
+// the comment's own ID there and namespaces only the command key, so a comment
+// survives export, import, and re-export as itself.
+func TestPlanImportCarriesCommentIdentityAsItsImportSourceID(t *testing.T) {
+	commentID := strings.Repeat("d", 64)
+	input := "{\"_type\":\"issue\",\"id\":\"source-a\",\"title\":\"Commented\",\"status\":\"open\"," +
+		"\"comments\":[{\"id\":\"" + commentID + "\",\"issue_id\":\"source-a\",\"author\":\"" + strings.Repeat("e", 64) +
+		"\",\"text\":\"a comment\",\"created_at\":\"2026-03-04T05:06:07Z\"}]}\n"
+	scanned, err := ScanImport(context.Background(), strings.NewReader(input), "input.jsonl", DefaultInterchangeLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scanned.Close()
+	source := ExportSourceFunc(func(context.Context, string, time.Time, bool) (ExportSnapshot, error) {
+		return ExportSnapshot{Repository: "repo", GenerationID: "generation-1"}, nil
+	})
+	plan, err := PlanImport(context.Background(), source, scanned, ImportPlanOptions{
+		Repository: "repo", Policy: "policy", PolicyEventID: strings.Repeat("b", 64), Owner: strings.Repeat("c", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Comments) != 1 {
+		t.Fatalf("plan carried %d comments, want 1: %#v", len(plan.Comments), plan.Diagnostics)
+	}
+	planned := plan.Comments[0]
+	if planned.Import.SourceID != commentID {
+		t.Fatalf("import source ID = %q, want the comment's own identity %q", planned.Import.SourceID, commentID)
+	}
+	if planned.SourceID != commentID || planned.TaskID != "source-a" {
+		t.Fatalf("planned comment does not name its source: %#v", planned)
+	}
+	// The command key still namespaces the comment against the issue record of
+	// the same batch, so two records of one batch cannot share a command.
+	if planned.CommandID == "" || planned.CommandID == plan.Tasks[0].CommandID {
+		t.Fatalf("comment and issue share command %q", planned.CommandID)
+	}
+}
