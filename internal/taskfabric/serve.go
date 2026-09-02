@@ -74,6 +74,12 @@ type Handler struct {
 	WorkflowResolver WorkflowMutationResolver
 	// WorkflowPolicies reads the activation mode of a pinned policy revision.
 	WorkflowPolicies WorkflowPolicyModeResolver
+	// ProjectMutations prepares caller-signed project-family entities.
+	ProjectMutations ProjectPreparingLedger
+	// Projects reads the projected project a read answers from. It is nil until
+	// a deployment indexes project entities, and a nil reader refuses rather
+	// than reporting an empty roadmap.
+	Projects ProjectStateRepository
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -221,8 +227,12 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("team policy mutation requires durable dual-write execution")
 	case handleWorkflowPublish:
 		return nil, fmt.Errorf("workflow configuration publication requires durable dual-write execution")
+	case handleProjectPublish:
+		return nil, fmt.Errorf("project publication requires durable dual-write execution")
 	case handleWorkflowQuery:
 		return h.dispatchWorkflowQuery(ctx, descriptor, p, caller, ev, now.UTC())
+	case handleProjectQuery:
+		return h.dispatchProjectQuery(ctx, descriptor, p)
 	case handleMemoryQuery:
 		return h.dispatchMemoryQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleTeamPolicyQuery:

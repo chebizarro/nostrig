@@ -76,9 +76,33 @@ func TestAppendEntriesAreDefensiveCopies(t *testing.T) {
 	}
 }
 
+// A project-health update is reduced by the project health stream, never by the
+// task materializer.
+//
+// The fixture is a fully valid health operation on purpose. A malformed one
+// would also be refused, but for the wrong reason, and the test would keep
+// passing even if the task materializer started accepting well-formed health
+// updates -- which is the only failure this test exists to catch.
 func TestProjectHealthRemainsOutsideTaskMaterializerScope(t *testing.T) {
 	m := newTestMaterializer(t)
-	health := payloadEvent(t, "health", 1, protocol.DomainProjectHealth, protocol.OpProjectHealthAppend, map[string]any{"state": "green"})
+	coordinate, err := protocol.ProjectCoordinate(protocol.EntityProject, pubKeyFor("project-owner").Hex(), testCoordinate(t).Repository, "roadmap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const recordedAt = 1
+	value, err := json.Marshal(protocol.ProjectHealthAppendV1{
+		Schema: protocol.SchemaProjectHealthAppendV1, Project: coordinate,
+		ProjectEventID: idFor("project-revision").Hex(), Health: protocol.ProjectHealthAtRisk,
+		Narrative: "integration slipped a week", RecordedAt: recordedAt,
+		PreviousFrontierDigest: protocol.FrontierDigest(nil),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	health := testEvent(t, "health", recordedAt, protocol.Operation{
+		Domain: protocol.DomainProjectHealth, Op: protocol.OpProjectHealthAppend,
+		Targets: []string{coordinate}, Value: value,
+	})
 	requireCode(t, m.Apply(health, allowMutation()), CodeWrongMaterializerScope)
 	if len(m.AppendEntries(StreamKind("health"))) != 0 {
 		t.Fatal("project health entered task stream")

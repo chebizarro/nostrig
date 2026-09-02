@@ -83,6 +83,70 @@ func TestEverySecurityOperationIsFetchedByTheIndexer(t *testing.T) {
 	}
 }
 
+// Every project-health operation the protocol defines must be one this indexer
+// asks relays for.
+//
+// A project's health is an append-only stream, so an unfetched update is not a
+// stale field but a missing entry: the fold would settle on an older winner and
+// report it as current with no evidence that anything was missing.
+func TestEveryProjectHealthOperationIsFetchedByTheIndexer(t *testing.T) {
+	selected := map[protocol.OperationName]bool{}
+	for _, name := range projectHealthOperations() {
+		if domain, ok := name.Domain(); !ok || domain != protocol.DomainProjectHealth {
+			t.Errorf("selector %q is not a project-health operation", name)
+		}
+		if selected[name] {
+			t.Errorf("selector %q is listed twice", name)
+		}
+		selected[name] = true
+	}
+	for _, name := range protocol.DomainOperations(protocol.DomainProjectHealth) {
+		if !selected[name] {
+			t.Errorf("project-health operation %q is never fetched, so nothing a relay holds of it is ever read", name)
+		}
+	}
+	set, err := OperationFilters(testRepository, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, filter := range set.Filters {
+		for _, topic := range filter.Tags[protocol.TagTopic] {
+			if topic == protocol.DomainProjectHealth.Topic() {
+				return
+			}
+		}
+	}
+	t.Fatal("the operation query has no project-health filter, so no health update ever reaches a workspace")
+}
+
+// The project-family entity types must be fetched at the repository anchor
+// their builder writes into the `a` tag. Projects and initiatives are
+// repository-anchored precisely so a fresh workspace can find them without
+// knowing any project coordinate first.
+func TestProjectFamilyEntitiesAreFetchedAtTheRepositoryAnchor(t *testing.T) {
+	plan, err := EntityQueryPlan(testRepository, EntityScopes{}, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	topics := map[string]bool{}
+	for _, set := range plan {
+		for _, filter := range set.Filters {
+			addresses := filter.Tags[protocol.TagAddress]
+			if len(addresses) != 1 || addresses[0] != testRepository {
+				continue
+			}
+			for _, topic := range filter.Tags[protocol.TagTopic] {
+				topics[topic] = true
+			}
+		}
+	}
+	for _, entity := range []protocol.EntityType{protocol.EntityProject, protocol.EntityInitiative} {
+		if !topics[entity.Topic()] {
+			t.Errorf("entity family %q is never fetched at the repository anchor", entity.Topic())
+		}
+	}
+}
+
 // projectedEntityFamilies is every collaboration entity family Ingest routes to
 // a typed projection, paired with the anchor family its `a` tag carries. The
 // pairing is the whole point: a family fetched at the wrong anchor is fetched

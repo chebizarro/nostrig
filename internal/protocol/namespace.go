@@ -77,6 +77,20 @@ func RoleGrantDValue(teamCoordinate, principal string) (string, error) {
 	return EntityDValue(EntityRoleGrantSnapshot, teamCoordinate, principal)
 }
 
+// ProjectDValue builds project:<encoded-repository>:<project-id> or
+// initiative:<encoded-repository>:<project-id>.
+//
+// A project-family entity is anchored at its repository, not at a team: a team
+// association is planning metadata a project may change, and moving a project
+// between teams must not change the coordinate every task, parent, and
+// dependency already names.
+func ProjectDValue(entityType EntityType, repository, projectID string) (string, error) {
+	if entityType != EntityProject && entityType != EntityInitiative {
+		return "", fmt.Errorf("entity type %q is not a project-family entity", entityType)
+	}
+	return EntityDValue(entityType, repository, projectID)
+}
+
 // ParseDValue parses and canonicalizes a Manifest d value.
 func ParseDValue(value string) (DValue, error) {
 	if len(value) > maxDValueBytes {

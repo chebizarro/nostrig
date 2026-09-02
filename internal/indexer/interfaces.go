@@ -81,6 +81,24 @@ type SecurityOperationAuthorizer interface {
 	DecideSecurityOperation(context.Context, AuthorizedEvent, protocol.Operation, protocol.SecurityOperationPayload) (AuthorizationResult, error)
 }
 
+// ProjectAuthorizer is the fail-closed extension for caller-signed
+// project-family entities. Like every other typed entity authorizer it is
+// optional and separate, so an Indexer configured with an authorizer that
+// predates projects keeps compiling and leaves project entities unresolved
+// instead of admitting them.
+type ProjectAuthorizer interface {
+	DecideProject(context.Context, AuthorizedEvent, protocol.ProjectV1) (AuthorizationResult, error)
+}
+
+// ProjectHealthAuthorizer is the fail-closed extension for caller-signed
+// project-health operations. The operation envelope travels with the typed
+// payload because the decision depends on both: the payload names the project
+// and the revision it pins, and the envelope carries the causal parents that
+// place the update in the health stream.
+type ProjectHealthAuthorizer interface {
+	DecideProjectHealth(context.Context, AuthorizedEvent, protocol.Operation, protocol.ProjectHealthAppendV1) (AuthorizationResult, error)
+}
+
 // FailClosedAuthorization converts missing, erroneous, or inconsistent policy
 // results to retryable unresolved decisions. It never manufactures an allow.
 func FailClosedAuthorization(result AuthorizationResult, resolverErr error) AuthorizationResult {

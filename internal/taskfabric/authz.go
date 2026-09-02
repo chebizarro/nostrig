@@ -689,6 +689,34 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			return "", nil, fmt.Errorf("gate operation repository mismatch")
 		}
 		return requestedRepo, nil, nil
+	case ResourceProject:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationProject {
+			// The repository under authorization is the one the signed entity
+			// itself names, so a caller cannot have one repository authorized
+			// while publishing a project into another.
+			event, err := decodeSignedEventParam(p, "project_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid project entity")
+			}
+			entity, payload, err := validateProjectEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid project entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("project repository mismatch")
+			}
+			// An initiative command must carry an initiative and a project
+			// command must not. Without this the two method scopes would be
+			// interchangeable at the wire, and a grant naming only one of them
+			// would authorize both.
+			if err := requireProjectMethodVariant(descriptor.Name, entity.Type); err != nil {
+				return "", nil, err
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceWorkflow:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

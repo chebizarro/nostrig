@@ -48,8 +48,14 @@ func testEvent(t *testing.T, name string, createdAt int64, operation protocol.Op
 	if operation.Repository == "" {
 		operation.Repository = coordinate.Repository
 	}
-	if operation.TaskID == "" {
-		operation.TaskID = coordinate.TaskID
+	// Only the domains the protocol requires a task id for get the default. A
+	// project-health operation forbids one, so defaulting it unconditionally
+	// would make every such fixture malformed for a reason the test never meant.
+	switch operation.Domain {
+	case protocol.DomainTask, protocol.DomainComment, protocol.DomainGate:
+		if operation.TaskID == "" {
+			operation.TaskID = coordinate.TaskID
+		}
 	}
 	if operation.Policy == "" {
 		d, err := protocol.EntityDValue(protocol.EntityPolicy, operation.Repository, "current")

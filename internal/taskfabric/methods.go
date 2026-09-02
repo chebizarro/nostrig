@@ -27,6 +27,12 @@ const (
 
 	ResourceWorkflow ResourceExpectation = "workflow"
 
+	// ResourceProject covers projects, initiatives, and milestones. They share
+	// one resource because they share one payload, one authority rule, and one
+	// repository anchor; only the parent rules differ, and those are the
+	// contract's business rather than the registry's.
+	ResourceProject ResourceExpectation = "project"
+
 	ResourceOrganization ResourceExpectation = "organization"
 	ResourceTeam         ResourceExpectation = "team"
 	ResourceRoleGrant    ResourceExpectation = "role-grant"
@@ -77,6 +83,10 @@ const (
 	// publication. Its CAS basis is the projected current revision, which only
 	// exists at submission time, so it is never offline-queueable either.
 	MutationWorkflowConfiguration MutationKind = "workflow-configuration"
+	// MutationProject is the caller-signed project, initiative, and milestone
+	// publication. Its CAS basis is the projected current revision, so it is
+	// never offline-queueable.
+	MutationProject MutationKind = "project"
 )
 
 type methodHandler uint8
@@ -113,6 +123,8 @@ const (
 	handleTeamPolicyQuery
 	handleWorkflowPublish
 	handleWorkflowQuery
+	handleProjectPublish
+	handleProjectQuery
 )
 
 // OfflineQueuePolicy states whether a client may durably hold a signed request
@@ -549,6 +561,75 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "limit", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
+	{
+		Name: "project/create", CLIOperation: "project-create", Handler: handleProjectPublish, Mutation: MutationProject, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project_event"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "project/update", CLIOperation: "project-update", Handler: handleProjectPublish, Mutation: MutationProject, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project_event", "expected_event_id"}},
+		AllowedRoles: projectLeadRoles(),
+	},
+	{
+		Name: "project/archive", CLIOperation: "project-archive", Handler: handleProjectPublish, Mutation: MutationProject, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project_event", "expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "project/get", CLIOperation: "project-get", Handler: handleProjectQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project"}, Optional: []string{"event_id", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "project/list", CLIOperation: "project-list", Handler: handleProjectQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"variant", "team", "parent", "include_archived", "limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	// The initiative methods are separate canonical names rather than aliases of
+	// the project ones. A grant's method scope names a capability, and authority
+	// over a repository's projects is not the same capability as authority over
+	// its initiatives; an alias would have made the two indistinguishable in a
+	// scope while looking like a rename.
+	{
+		Name: "initiative/create", CLIOperation: "initiative-create", Handler: handleProjectPublish, Mutation: MutationProject, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project_event"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "initiative/update", CLIOperation: "initiative-update", Handler: handleProjectPublish, Mutation: MutationProject, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project_event", "expected_event_id"}},
+		AllowedRoles: projectLeadRoles(),
+	},
+	{
+		Name: "initiative/list", CLIOperation: "initiative-list", Handler: handleProjectQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "parent", "include_archived", "limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+}
+
+// projectOwnerRoles gates the owner-level project commands on the service
+// surface. Holding one of these roles is necessary, never sufficient: the
+// signed entity must independently prove on-Nostr authority, and the resolved
+// root principal must be the project's own owner.
+func projectOwnerRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
+}
+
+// projectLeadRoles additionally admits the roles a project lead operates under.
+// A lead is a planning role, not an administrative one, so gating updates at
+// maintainer would have locked out the very people the owner/lead rule is meant
+// to admit; the narrowing to owner-or-lead still happens against signed grants.
+func projectLeadRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleWorker, RoleReviewer}
 }
 
 // workflowConfigurationRoles gates workflow publication on the service surface.

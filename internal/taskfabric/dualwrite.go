@@ -529,6 +529,55 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationProject {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("project publication requires durable dual-write execution")
+		}
+		preparer := h.ProjectMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(ProjectPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support project preparation")
+		}
+		projectEvent, err := decodeSignedEventParam(params, "project_event")
+		if err != nil {
+			return nil, err
+		}
+		if projectEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal project signer")
+		}
+		projectRequest := ProjectEntityPublishRequest{
+			Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"),
+			SignedEntity: cloneNostrEvent(*projectEvent), CommandID: event.ID.Hex(), CommandSigner: caller,
+		}
+		var bundle *MutationBundle
+		// The command chooses the preparation, not the payload: an update that
+		// happens to set archived_at is still an update, and archiving must be
+		// asked for by name so the owner-only narrowing applies to it.
+		switch request.Method {
+		case "project/create", "initiative/create":
+			bundle, err = preparer.PrepareProjectCreate(ctx, projectRequest)
+		case "project/update", "initiative/update":
+			bundle, err = preparer.PrepareProjectUpdate(ctx, projectRequest)
+		case "project/archive":
+			bundle, err = preparer.PrepareProjectArchive(ctx, projectRequest)
+		default:
+			return nil, fmt.Errorf("method %s has no project handler", request.Method)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare a project bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationFormula {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

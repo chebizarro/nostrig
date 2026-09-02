@@ -40,6 +40,11 @@ const (
 	// by the indexer after relay publication.
 	ResourceKindWorkflowConfiguration MutationResourceKind = "workflow-configuration"
 
+	// ResourceKindProject is a caller-signed project, initiative, or milestone
+	// entity. Like every caller-signed entity it travels as EntityEvent and is
+	// republished byte for byte.
+	ResourceKindProject MutationResourceKind = "project"
+
 	ResourceKindOrganization MutationResourceKind = "organization"
 	ResourceKindTeam         MutationResourceKind = "team"
 	ResourceKindRoleGrant    MutationResourceKind = "role-grant"

@@ -176,6 +176,8 @@ The operation family is the component before `/`. Unknown domains, operations, o
 - `set/remove` requires `field`, `element_id`, and a non-empty sorted `observed_adds` list of add event IDs. It cannot remove unseen concurrent additions.
 - `dependency/add` requires an `edge` with stable `id`, `source`, `target`, and `type`; `gate_mode` and object `metadata` are optional.
 - `dependency/remove` requires `edge_id` and removes only that edge.
+- `set/add` and `set/remove` naming `field=project_ids` additionally obey the project membership convention in section 5.2.2: the element ID, the single target, and (on add) the JSON string value are all the same stable project coordinate.
+- `project-health/append` carries the closed typed value defined in section 5.2.1 and is validated strictly rather than by the generic value rule below.
 - Every other currently defined operation requires a typed JSON `value`. Policy narrows the allowed value schema, lifecycle transition, dependency type, role, and authority.
 
 Comment, memory, health, and checkpoint operations are append-oriented. A correction is another immutable operation; it does not mutate the earlier event.
@@ -357,6 +359,59 @@ A workflow scope's projection is a fold over every retained authorized revision,
 Every retained revision remains addressable by exact event ID after the configuration has moved on. That is what keeps an operation's `workflow`/`workflow_event_id` pin verifiable at index time: a pinned operation is admitted only when the exact revision resolves, belongs to the pinned coordinate and scope, and its evidence is complete; otherwise it is unresolved or refused, never assumed.
 
 The caller signs the complete entity before submitting `workflow/publish`; the service verifies authorization, that the payload's `previous_event_id` and the caller's expected event ID both name the projected current revision, and that the succession rules hold, then journals and publishes that exact event without rewriting or re-signing it. The authority is the anchor repository owner, or a signer holding an active, unexpired grant for that repository (and team) whose method scope admits `workflow/publish` and whose effective roles are administrative. A local static ACL can narrow that authority; it can never supply it.
+
+### 5.2 Project family: projects, initiatives, and milestones
+
+A `project` entity and an `initiative` entity share the closed `manifest.project.v1` payload. The payload's `variant` is `project`, `initiative`, or `milestone`, and it selects the entity type the payload is published as:
+
+| Variant | Entity type | `d` namespace | Parent |
+|---|---|---|---|
+| `project` | project | `project` | Optional project or initiative; never a milestone |
+| `initiative` | initiative | `initiative` | Optional initiative only |
+| `milestone` | project | `project` | Required project or initiative |
+
+There is no milestone namespace: a milestone is a project with a mandatory parent and no project-family children, and a third discovery topic would split one roadmap across two queries without telling any reader more.
+
+Every project-family entity is anchored at its repository. Its generic scope is the kind-30617 repository coordinate, its generic ID is the project ID, and its `d` is `project:<encoded-repository>:<id>` or `initiative:<encoded-repository>:<id>`. A `team`, when present, is planning metadata the project MAY change; it MUST be a team anchored in the same repository and it is never the entity scope, because a coordinate that moved with the team would break every task, parent, and dependency already naming the project.
+
+`project_coordinate` is the stable identity fixed by the root revision. On a root revision it MUST equal the coordinate the signing author produces for that entity type, repository, and ID. A later revision MAY be signed by a different authorized key — a new owner or a delegated device — but MUST carry the same `project_coordinate` and an explicit `previous_event_id`. The logical projection key is `(repository, variant, id)`; concurrent roots for one key converge under `(created_at, event_id)`, and non-winning roots and their lineages are retained and marked `project_identity_conflict` rather than discarded.
+
+Bounds and normalization:
+
+- `id` uses the team-policy identifier rule and its 64-byte bound; `name` uses the team-policy display-name rule; `description` is canonical UTF-8 of at most 16 KiB.
+- `owner` is a required lowercase public key; `lead` is an optional one. Neither confers authority: a signed grant does.
+- `priority` is a required numeric P0–P4 level (`0..4`). Names and aliases are never accepted on the wire.
+- `status` is `backlog`, `planned`, `in-progress`, `completed`, or `canceled`. It is a project planning state and adds no task workflow state. For rollup counting only, it maps to the frozen categories: backlog→`backlog`, planned→`unstarted`, in-progress→`started`, completed→`completed`, canceled→`canceled`.
+- `start_at`, `target_at`, `completed_at`, and `archived_at` are Unix seconds. `start_at` MUST NOT be after `target_at`; `completed_at` is required for `completed` and forbidden otherwise, and MUST NOT precede `start_at`.
+- `roadmap_rank` is a required integer in `0..1_000_000_000`. Collisions are legal and tie-break by canonical project coordinate.
+- `depends_on` is sorted, unique, at most 256 project-family coordinates in the same repository, and excludes the project itself and its `parent`. It is directional: `A depends_on B` means A waits for B. The reverse `blocked_by` view is derived at query time and is never stored, so the two cannot disagree.
+- `rollup_policy` carries `include_tasks`, `subprojects` (`none`, `direct`, or `recursive`), and `include_archived_subprojects`. Admitting archived subprojects requires subprojects to be rolled up at all; the inapplicable combination is refused so one rollup has one encoding.
+- `archived_at` is one-way. A successor MAY set it once; an archived project accepts no further revision, so it can neither be unarchived nor edited afterwards.
+
+`health` in the entity is the immutable initial value. It is the effective health only until the first valid health update exists; from then on the append-only health stream is authoritative, and a later revision MUST preserve the initial value. Across a succession, `project_coordinate`, `variant`, `id`, `repository`, and `health` are immutable, because tasks, parents, and dependencies already name them.
+
+The caller signs the complete entity before submitting `project/create`, `project/update`, `project/archive`, `initiative/create`, or `initiative/update`; the service verifies authorization, that the payload's `previous_event_id` and the caller's expected event ID both name the projected current revision, and that the succession rules hold, then journals and publishes that exact event without rewriting or re-signing it. A `project/*` command MUST carry a project entity and an `initiative/*` command MUST carry an initiative entity.
+
+#### 5.2.1 Project health: `project-health/append`
+
+A project's health is an append-only kind-1900 stream in the `project-health` domain, not an entity field. A field would make the newest revision authoritative and silently lose one of two concurrent updates; a stream keeps both and lets a deterministic causal fold say which is current.
+
+`project-health/append` carries the closed `manifest.project-health-append.v1` value. Its `targets` MUST be exactly one stable project coordinate anchored in the operation's `repository`; task ID, task fields, set and dependency selectors, `base_checkpoint`, and import metadata are forbidden. The value carries `schema`, `project` (equal to the single target), `project_event_id` pinning the exact retained project revision the author described, `health` (`on-track`, `at-risk`, or `off-track`), a required canonical narrative of at most 8 KiB, `recorded_at`, and `previous_frontier_digest`.
+
+`recorded_at` MUST equal the outer event `created_at`: the signed instant is the only timestamp a verifier can trust, and a second one that could disagree would let an author backdate a health call without touching the signature. `previous_frontier_digest` MUST equal `FrontierDigest(parents)`, so a truncated or reordered parent list is a refusal rather than a silently different position in the stream.
+
+Applied frontier entries are the causally maximal health events: descendants dominate ancestors, and concurrent heads resolve by `(created_at, event_id)`. An update whose parents have not been observed is retained as pending, and pending or missing coverage qualifies the health evidence as incomplete rather than choosing an unqualified winner. Repeated event IDs are idempotent.
+
+#### 5.2.2 Project membership
+
+A task belongs to a project by naming that project's stable coordinate in its own `project_ids` observed-remove set. No project entity or projection stores member task IDs, so there is no second copy to disagree with the task.
+
+Membership is written by exactly one convention:
+
+- add: `set/add` with `field=project_ids`, `element_id=<project-coordinate>`, a JSON string value equal to that coordinate, and exactly that coordinate in `targets`;
+- remove: `set/remove` with the same field, element ID, and target, all observed add event IDs, and no value.
+
+The element ID, the target, and the value are each read by a different consumer — the OR-set converges on the element ID, a relay indexes the target, and the materializer writes the value — so an operation in which any two disagree is invalid. A task MAY belong to several projects.
 
 A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
 

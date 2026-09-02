@@ -95,8 +95,11 @@ func TestSetElementConflictUsesCausalLWWAndRetainsDifferentLoser(t *testing.T) {
 
 func TestSetCollectionsProjectByStableElementID(t *testing.T) {
 	m := newTestMaterializer(t)
+	// project_ids is deliberately absent: its element id, target, and value are
+	// all required to be one stable project coordinate, so it cannot be driven
+	// by a generic element name. It has its own test below.
 	tests := []struct{ field, taskValue string }{
-		{"skills", "go"}, {"spec_ids", "spec-1"}, {"project_ids", "project-1"},
+		{"skills", "go"}, {"spec_ids", "spec-1"},
 		{"label_ids", "label-1"}, {"labels", "bug"}, {"commits", "abc123"},
 		{"pull_requests", "https://example.test/pr/1"}, {"customer_request_refs", "customer-1"},
 		{"intake_request_refs", "intake-1"}, {"aliases", "alias-1"},
@@ -142,4 +145,56 @@ func TestSetReducerRejectsUnknownFieldAndWrongValue(t *testing.T) {
 func mustJSON(value string) string {
 	raw, _ := json.Marshal(value)
 	return string(raw)
+}
+
+// testProjectCoordinate is a stable project coordinate in the test repository.
+func testProjectCoordinate(t *testing.T, id string) string {
+	t.Helper()
+	coordinate, err := protocol.ProjectCoordinate(protocol.EntityProject, pubKeyFor("project-owner").Hex(), testCoordinate(t).Repository, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return coordinate
+}
+
+// A task belongs to a project by naming that project's stable coordinate as the
+// element id, the operation target, and the value at once. The three are
+// checked against each other because each is read by a different consumer, and
+// a task indexed under one project while materializing another is exactly the
+// kind of disagreement no reader could detect afterwards.
+func TestProjectMembershipSetRequiresTheStableProjectCoordinate(t *testing.T) {
+	m := newTestMaterializer(t)
+	coordinate := testProjectCoordinate(t, "roadmap")
+	member := testEvent(t, "project-member", 1, protocol.Operation{
+		Op: protocol.OpSetAdd, Field: protocol.ProjectMembershipField, ElementID: coordinate,
+		Value: json.RawMessage(mustJSON(coordinate)), Targets: []string{coordinate},
+	})
+	requireStatus(t, m.Apply(member, allowMutation()), StatusApplied)
+	snapshot, _ := snapshotForReducerTest(m)
+	if !reflect.DeepEqual(snapshot.Task.ProjectIDs, []string{coordinate}) {
+		t.Fatalf("project_ids = %v, want %v", snapshot.Task.ProjectIDs, []string{coordinate})
+	}
+
+	for _, disagreement := range []struct {
+		name  string
+		event *gonostr.Event
+	}{
+		{"value disagrees with element id", testEvent(t, "project-bad-value", 2, protocol.Operation{
+			Op: protocol.OpSetAdd, Field: protocol.ProjectMembershipField, ElementID: coordinate,
+			Value: json.RawMessage(mustJSON(testProjectCoordinate(t, "other"))), Targets: []string{coordinate},
+		})},
+		{"target disagrees with element id", testEvent(t, "project-bad-target", 3, protocol.Operation{
+			Op: protocol.OpSetAdd, Field: protocol.ProjectMembershipField, ElementID: coordinate,
+			Value: json.RawMessage(mustJSON(coordinate)), Targets: []string{testProjectCoordinate(t, "other")},
+		})},
+		{"element id is not a project coordinate", testEvent(t, "project-bad-element", 4, protocol.Operation{
+			Op: protocol.OpSetAdd, Field: protocol.ProjectMembershipField, ElementID: "project-1",
+			Value: json.RawMessage(mustJSON("project-1")), Targets: []string{coordinate},
+		})},
+	} {
+		t.Run(disagreement.name, func(t *testing.T) {
+			fresh := newTestMaterializer(t)
+			requireCode(t, fresh.Apply(disagreement.event, allowMutation()), CodeInvalidEvent)
+		})
+	}
 }

@@ -885,7 +885,7 @@ bd export|import|setup|onboard
 |---|---:|---|---|
 | Organization/team policy | XL | Team hierarchy, grants, delegated keys, group-key epoch plumbing | Phase 0 policy/encryption | ✅ complete |
 | Configurable workflows | L | State/category definitions, priorities, label groups, transition policy | Team policy | ✅ complete — signed configuration entity, projection/resolution, coordinator enforcement gated by `workflow_mode`, `manifest workflow` CLI incl. `check-transition`; rollout in `docs/designs/configurable-workflows-rollout.md` |
-| Projects/initiatives/milestones | XL | Health updates, dependencies, rollups, roadmap data | Indexer, team policy |
+| Projects/initiatives/milestones | XL | Health updates, dependencies, rollups, roadmap data | Indexer, team policy | ◐ in progress — contract frozen: `manifest.project.v1` project/initiative/milestone entities and the `manifest.project-health-append.v1` operation are normative in [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md) §5.2, with the caller-signed publication and CAS surface landed. Projection, health reduction, rebuild, the project graph, rollups, roadmap ordering, and membership commands remain outstanding. |
 | Cycles | L | Timeboxes, rollover, capacity, cooldown, velocity source data | Projects/workflows |
 | Saved views/search | XL | Filter AST, sharing, subscriptions, display configuration | Search/indexer |
 | Notification/inbox service | XL | Derived inbox, read/snooze, push/email adapters, preferences | Team policy, indexer |

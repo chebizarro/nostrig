@@ -218,6 +218,10 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		if _, err := DecodeWorkflowConfiguration(body); err != nil {
 			return nil, invalid("workflow configuration data: %v", err)
 		}
+	case EntityProject, EntityInitiative:
+		if _, err := DecodeProject(body); err != nil {
+			return nil, invalid("%s data: %v", body.Type, err)
+		}
 	}
 	return &body, nil
 }
@@ -424,10 +428,21 @@ func validateOperationShape(body *Operation, signerPubKey string, createdAt int6
 			return invalid("gate/respond value: %v", err)
 		}
 		body.Value = canonical
+	case OpProjectHealthAppend:
+		// Dispatched before the generic fallback: the generic rule reserved this
+		// name by requiring some value, which admitted any JSON at all.
+		_, canonical, err := CanonicalProjectHealthAppend(body, createdAt)
+		if err != nil {
+			return invalid("project-health/append value: %v", err)
+		}
+		body.Value = canonical
 	default:
 		if !hasValue {
 			return invalid("operation %q requires value", body.Op)
 		}
+	}
+	if err := ValidateProjectMembershipOperation(body); err != nil {
+		return invalid("%v", err)
 	}
 	return nil
 }

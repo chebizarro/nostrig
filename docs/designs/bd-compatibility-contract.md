@@ -277,4 +277,10 @@ cataloged.
 - No bond, distill, human queue, ship, compaction, Dolt, or semantic-duplicate
   backend is introduced by this work. Those commands fail with exit 9.
 - `bd diff --local-vs-relay` requires the native relay comparison path.
+- Projects, initiatives, and milestones are native-only. Beads 1.0.3 has no
+  project vocabulary at all -- no command, flag, or interchange field names one --
+  so there is nothing to be compatible with and no shim is added. `cmd/bd` is
+  untouched by the project workstream, and a task's `project_ids` membership is
+  simply absent from every bd-facing projection rather than flattened into
+  labels, which would invent a mapping no Beads corpus could round-trip.
 - Legal approval to distribute a binary named `bd` remains unresolved.

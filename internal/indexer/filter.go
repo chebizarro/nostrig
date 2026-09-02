@@ -79,8 +79,17 @@ func OperationFilters(repository string, bounds QueryBounds) (FilterSet, error) 
 		operationFilter(repository, protocol.DomainGate, []protocol.OperationName{protocol.OpGateRespond}, bounds),
 		operationFilter(repository, protocol.DomainMemory, []protocol.OperationName{protocol.OpMemoryAppend}, bounds),
 		operationFilter(repository, protocol.DomainSecurity, securityOperations(), bounds),
+		// A project-health update names its project in `a` but is anchored, like
+		// every operation, at the repository the project belongs to. It is
+		// therefore repository-scoped here rather than discovered per project.
+		operationFilter(repository, protocol.DomainProjectHealth, projectHealthOperations(), bounds),
 	}
 	return NewFilterSet(indexstore.RelayStreamOperations, filters)
+}
+
+// projectHealthOperations is the publishable project-health vocabulary.
+func projectHealthOperations() []protocol.OperationName {
+	return protocol.DomainOperations(protocol.DomainProjectHealth)
 }
 
 // securityOperations is the publishable security vocabulary. Key distribution
@@ -128,6 +137,11 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 	return []protocol.EntityType{
 		protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun,
 		protocol.EntityWorkflowConfiguration, protocol.EntityOrganization,
+		// A project-family entity is anchored at its repository even when it names
+		// a team: the team is planning metadata a project may change, and a
+		// coordinate that moved with it would break every task, parent, and
+		// dependency already pointing at the project.
+		protocol.EntityProject, protocol.EntityInitiative,
 	}
 }
 
