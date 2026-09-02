@@ -15,7 +15,7 @@ blocker.
 |---|---|
 | Certified on | 2026-09-01 |
 | Workstream | `nostrig-bbt` (Compatibility acceptance), Phase 1 epic `nostrig-2cy` |
-| Evidence commits | `1b39bf0` (harness), `26a26ce` (hermetic corpus and coverage gate), `249dd6d`/`eed560d`/`8c16925` (offline mutation queue, criterion 9), `e8f4cab`/`79d0bf0` (live-acceptance harness and corpus control steps), `8e77e7a` (live relay tier and `compat-live`), `b00ccc4` (`nostrig-n5h`), `86a87a2` (`nostrig-qcb`), `9f89be2` (live round trip, criteria 3 and 4), working tree (`nostrig-kjq`: comments live, this report) |
+| Evidence commits | `1b39bf0` (harness), `26a26ce` (hermetic corpus and coverage gate), `249dd6d`/`eed560d`/`8c16925` (offline mutation queue, criterion 9), `e8f4cab`/`79d0bf0` (live-acceptance harness and corpus control steps), `8e77e7a` (live relay tier and `compat-live`), `b00ccc4` (`nostrig-n5h`), `86a87a2` (`nostrig-qcb`), `9f89be2` (live round trip, criteria 3 and 4), `06902bd` (`nostrig-kjq`: comments live), working tree (`nostrig-m3x`: restart recovery live, this report) |
 | Catalog revision | `internal/bdcompat/catalog_specs.go` at `845b97a`, 59 rows: 47 served, 12 stubs |
 | Toolchain | `GO_TOOLCHAIN=go1.25.12` (`Makefile`); local certification run on go1.26.2 darwin/arm64 |
 | Reproduce | `make compat`, `make test`, `make acceptance-contract`, `make compat-live` (Docker; both live scenarios) |
@@ -364,7 +364,9 @@ passed by design. Every gap the live tier found between the first issue of this
 report and this one was fixed rather than tolerated, each with a regression test
 and a live proof: `nostrig-br5` (`8c16925`), `nostrig-n5h` (`b00ccc4`),
 `nostrig-qcb` (`86a87a2`), `nostrig-kjq` (comments under dual-write, the
-imported comment count, and imported comment identity), and, in this workstream,
+imported comment count, and imported comment identity), `nostrig-m3x` (command
+recovery across a restart, and the catalog's understated timeout outcome), and,
+in this workstream,
 coordinator dependency policy configuration, the mutation revision vocabulary,
 cross-repository import, import timestamps, and dependency compatibility drift.
 
@@ -373,13 +375,18 @@ bd 1.0.3 (no upstream binary is executed — see §5), and a live round trip for
 memory records, which round-trip at the package level only. Comments are now
 proved live end to end (§1.3).
 
-Two filed defects remain open. Neither blocks a criterion, and each is
-named here rather than left to a reader to discover:
+One filed defect remains open. It does not block a criterion, and it is named
+here rather than left to a reader to discover:
 
 | Bead | Severity | Why it is not a parity blocker |
 |---|---|---|
-| `nostrig-m3x` | P1 | A restarted coordinator can skip a command whose gift wrap carries an older randomized timestamp. It is a durability defect on the intake path; every criterion here is proved without restarting the coordinator, and none asserts restart recovery. |
 | `nostrig-no7` | P2 | A refresh against an unreachable relay reports complete coverage over zero events. Diagnostic quality: every live readback waits for stated evidence, so a refresh that saw nothing fails the run instead of passing it. |
+
+Restart recovery is no longer among them. `nostrig-m3x` -- a restarted
+coordinator resuming stored commands from a randomized NIP-59 timestamp, and so
+silently skipping roughly half of everything still pending -- is fixed, and the
+live tier now stops the coordinator, publishes a command into the outage, starts
+it again, and reads the recovered task back (`live-relay-restart`).
 
 `nostrig-uh7` (P2) is a test-configuration gap in the three-agent live
 acceptance suite, not a product defect; criterion 8 is proved by the tests cited
@@ -433,7 +440,6 @@ scenario, and the `process-stub-matrix` scenario.
 
 | Bead | Severity | Effect on parity |
 |---|---|---|
-| `nostrig-m3x` | P1 | A restarted coordinator can skip a command whose gift wrap carries an older randomized timestamp; no criterion asserts restart recovery |
 | `nostrig-no7` | P2 | A verified refresh against an unreachable relay reports complete coverage over zero events |
 | `nostrig-uh7` | P2 | Coordinated claim needs dual-write, a valid coordinate, and a published policy; the three-agent acceptance test configures none |
 | `nostrig-8va` | P2 | `bd create --id` is accepted and ignored: the requested display alias never reaches the coordinator, so a task is addressable only by its canonical ID |
@@ -443,7 +449,11 @@ Every entry it held was fixed rather than tolerated. The mechanism is retained
 deliberately: a new disagreement must be filed and quarantined rather than
 silently widening a catalog row, and an entry that stops occurring fails
 `TestQuarantinedExitDiscrepanciesAreStillReal`, so a quarantine cannot outlive
-the bug it describes.
+the bug it describes. Widening a row is the right answer only when the row
+understated an outcome the product genuinely produces, and only as a rule
+asserted over the whole catalog -- twice now, for `ExitIncomplete`
+(`nostrig-7tm`) and for `ExitTimeout` (`nostrig-m3x`) -- never for one row
+whose scenario happened to disagree.
 
 ### Closed since the first issue of this report
 
@@ -455,6 +465,7 @@ the bug it describes.
 | `nostrig-2tz` | Display-alias certification is a coordinated operation, and the shared fixture granted mutation authority only, so it was refused and every reader silently exercised alias fallback. `SharedSeedSpec` now grants coordination. | `TestSharedSpecCertifiesTheDisplayAliasAndReportsRefusalWhenUnprivileged`, `TestCertifiedDisplayAliasIsDistinctFromAliasFallback` |
 | `nostrig-mbx` | `bd find-duplicates` defaulted its threshold to zero, which the service rejected, and the refusal was classified `internal` (exit 1). An unset threshold now means the documented `DefaultDuplicateThresholdPPM`, and an out-of-range one is a usage error. | `TestFindDuplicatesDefaultsItsThresholdAndReportsPairs`, `TestFindDuplicatesRejectsOutOfRangeThresholdAsUsage`, `agent-fleet/find-duplicates` |
 | `nostrig-b6v` | `bd remember` acquired a signer under `--dry-run` and now renders offline like every task mutation. `bd import`'s dry run is a coordinator preflight and genuinely needs a signer, so its missing-signer refusal is reclassified from `internal` to configuration (exit 2), consistent with `bd forget`. | `TestRememberDryRunNeedsNoSigner`, `TestRememberDryRunWithoutSignerRequiresExplicitOwner`, `TestImportDryRunReportsMissingSignerAsConfiguration`, `memory/remember-dry-run`, `interchange-roundtrip/import-refused` |
+| `nostrig-m3x` | A restarted coordinator resumed stored commands from the newest NIP-59 gift-wrap `created_at` it had seen, as both a relay `since` and a skip predicate. That timestamp is randomized into the past, so a command published later is routinely stamped earlier: roughly half of all pending commands were silently never processed, and each caller waited out its timeout on a command that was never run. The scan is now backed off by the randomization bound, what has been handled is decided by the journal's identity of record, and the replay retention window is held to at least the history a restart re-scans. Standing up the live proof also exposed that `bd create` can exit 5 while its catalog row admitted only success — systematically, across 22 of the 24 rows that name a service operation. | `TestRestartProcessesCommandsWrappedOutOfOrderExactlyOnce`, `TestRestartAdmitsRecoveredCommandsByIdentityNotByWrapTimestamp`, `TestCommandRetentionCoversTheGiftWrapScanWindow`, `TestEveryCoordinatedCommandListsExitTimeout`, and the `live-relay-restart` scenario |
 | `nostrig-7tm` | The omission was systematic, not specific to `claim`: all 14 mutation rows that resolve a base revision omitted `ExitIncomplete`. All now list it; `create`, `mol pour`, and `remember` resolve no base revision and correctly still do not. | `TestEveryRevisionResolvingMutationListsExitIncomplete` |
 
 ---

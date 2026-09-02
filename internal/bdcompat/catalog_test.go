@@ -157,3 +157,35 @@ func TestMutationOperationsAreSortedAndDeduplicated(t *testing.T) {
 		t.Error("claim must resolve through the coordinated task-claim operation")
 	}
 }
+
+// Every coordinated command can time out, and the frozen surface has to say so.
+//
+// The catalog declared the timeout outcome on two rows out of twenty-four. It
+// was not that the other twenty-two could not time out: `bd create` against a
+// coordinator that is restarting exits 5, which the live restart scenario now
+// proves, and it did so while its own row admitted only success. The omission
+// was systematic, exactly as the ExitIncomplete omission was, so the rule is
+// asserted over the catalog rather than kept as a list someone must remember to
+// extend.
+func TestEveryCoordinatedCommandListsExitTimeout(t *testing.T) {
+	coordinated := 0
+	for _, spec := range Catalog().Specs() {
+		if strings.TrimSpace(spec.ServiceOperation) == "" {
+			continue
+		}
+		coordinated++
+		listed := false
+		for _, code := range spec.ExitCodes {
+			if code == ExitTimeout {
+				listed = true
+			}
+		}
+		if !listed {
+			t.Errorf("%s waits for a coordinator response but its row does not admit exit %d: %v",
+				spec.Name(), ExitTimeout, spec.ExitCodes)
+		}
+	}
+	if coordinated == 0 {
+		t.Fatal("no catalog row names a service operation; the rule would assert nothing")
+	}
+}

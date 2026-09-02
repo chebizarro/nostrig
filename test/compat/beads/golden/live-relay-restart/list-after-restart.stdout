@@ -1,0 +1,3 @@
+id	status	priority	pinned	hooked	title
+{{task.during}}	open	1	no	no	During the outage
+{{task.before}}	open	2	no	no	Before the restart

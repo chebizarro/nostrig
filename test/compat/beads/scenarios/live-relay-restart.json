@@ -1,0 +1,321 @@
+{
+  "schema": "manifest.bd.compat-scenario.v1",
+  "name": "live-relay-restart",
+  "tier": "live",
+  "backend": {
+    "profile": "relay"
+  },
+  "criteria": [
+    "a command published while the coordinator is not running is recovered from relay history when it restarts, and the task it creates is readable through the bd surface",
+    "the repository the restart recovered into holds the two tasks the two commands describe, and the command the coordinator had already executed is not duplicated by replaying relay history"
+  ],
+  "steps": [
+    {
+      "id": "create-workspace",
+      "control": {
+        "kind": "workspace-create",
+        "workspace": "restart",
+        "repository": "{{repo.restart}}"
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/create-workspace.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "sync-initial",
+      "control": {
+        "kind": "sync",
+        "workspace": "restart",
+        "require_complete": true
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/sync-initial.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "create-before",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "create",
+        "Before the restart",
+        "--priority",
+        "P2"
+      ],
+      "cwd": "restart",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/create-before.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-restart/create-before.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/response_event_id",
+          "replacement": "[response-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/revision",
+          "replacement": "[revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/result",
+          "replacement": "[coordinator-acknowledgement]"
+        }
+      ],
+      "binds": [
+        {
+          "name": "task.before",
+          "pointer": "/data/result/task_id"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sync-before",
+      "control": {
+        "kind": "sync",
+        "workspace": "restart",
+        "require_complete": true,
+        "require_tasks": 1
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/sync-before.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "stop-coordinator",
+      "control": {
+        "kind": "coordinator-stop"
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/stop-coordinator.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "create-while-down",
+      "argv": [
+        "--json",
+        "--timeout",
+        "5s",
+        "--recipient",
+        "{{recipient}}",
+        "create",
+        "During the outage",
+        "--priority",
+        "P1"
+      ],
+      "cwd": "restart",
+      "expected_exit": 5,
+      "stdout": {
+        "golden": "golden/live-relay-restart/create-while-down.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-restart/create-while-down.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout",
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "start-coordinator",
+      "control": {
+        "kind": "coordinator-start"
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/start-coordinator.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "sync-after-restart",
+      "control": {
+        "kind": "sync",
+        "workspace": "restart",
+        "require_complete": true,
+        "require_tasks": 2
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/sync-after-restart.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "list-recovered",
+      "argv": [
+        "--json",
+        "list",
+        "--sort",
+        "priority"
+      ],
+      "cwd": "restart",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/list-recovered.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-restart/list-recovered.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.before",
+          "replacement": "{{task.before}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.during",
+          "replacement": "{{task.during}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/evidence",
+          "replacement": "[projection-evidence]"
+        }
+      ],
+      "binds": [
+        {
+          "name": "task.during",
+          "pointer": "/data/tasks/0/canonical_id"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "list-after-restart",
+      "argv": [
+        "list",
+        "--sort",
+        "priority"
+      ],
+      "cwd": "restart",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-restart/list-after-restart.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-restart/list-after-restart.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.during",
+          "replacement": "{{task.during}}"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.before",
+          "replacement": "{{task.before}}"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "list",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -418,11 +418,25 @@ func processCommandBackfill(ctx context.Context, processor *commandProcessor, jo
 	return processCommandBackfillAfter(ctx, processor, journal, cursor, events)
 }
 
+// processGiftWrapBackfill admits recovered stored commands by identity.
+//
+// A gift wrap's created_at is randomized into the past, so it is neither an
+// ordering nor a statement about which commands have been handled. Selecting by
+// a high-water mark over it -- as this once did, with the same cursor that
+// bounds the scan -- silently skipped every wrap stamped before an
+// already-processed one, which is roughly half of all pending commands. The
+// journal already knows exactly which transport events it has admitted, so that
+// is what decides.
+//
+// The order the survivors are replayed in is deterministic but is not claimed
+// to be the order they were published: the protocol offers no such order for
+// wrapped commands, and none is needed, because every mutation is admitted or
+// refused against its own base revision.
 func processGiftWrapBackfill(ctx context.Context, processor *commandProcessor, journal *CommandJournal, events []*gonostr.Event) error {
 	if journal == nil {
 		return nil
 	}
-	cursor, err := journal.GiftWrapCursor()
+	recorded, err := journal.RecordedSourceEventIDs()
 	if err != nil {
 		return err
 	}
@@ -432,10 +446,27 @@ func processGiftWrapBackfill(ctx context.Context, processor *commandProcessor, j
 			giftWraps = append(giftWraps, event)
 		}
 	}
-	return processCommandBackfillAfter(ctx, processor, journal, cursor, giftWraps)
+	return processCommandBackfillWhere(ctx, processor, journal, giftWraps, func(event *gonostr.Event) bool {
+		_, known := recorded[event.ID.Hex()]
+		return !known
+	})
 }
 
+// processCommandBackfillAfter admits recovered commands newer than a cursor. It
+// serves the plaintext intent transport, whose created_at is the caller's own
+// clock and therefore is an ordering.
 func processCommandBackfillAfter(ctx context.Context, processor *commandProcessor, journal *CommandJournal, cursor CommandCursor, events []*gonostr.Event) error {
+	return processCommandBackfillWhere(ctx, processor, journal, events, func(event *gonostr.Event) bool {
+		if !cursor.Before(event) {
+			return false
+		}
+		cursor = CommandCursor{CreatedAt: event.CreatedAt, EventID: event.ID.Hex()}
+		return true
+	})
+}
+
+func processCommandBackfillWhere(ctx context.Context, processor *commandProcessor, journal *CommandJournal,
+	events []*gonostr.Event, admit func(*gonostr.Event) bool) error {
 	ordered := make([]*gonostr.Event, 0, len(events))
 	for _, event := range events {
 		if event != nil {
@@ -449,7 +480,7 @@ func processCommandBackfillAfter(ctx context.Context, processor *commandProcesso
 		return ordered[i].ID.Hex() < ordered[k].ID.Hex()
 	})
 	for _, event := range ordered {
-		if !cursor.Before(event) {
+		if !admit(event) {
 			continue
 		}
 		if err := processor.Replay(ctx, event); err != nil {
@@ -458,7 +489,6 @@ func processCommandBackfillAfter(ctx context.Context, processor *commandProcesso
 		if err := journal.AdvanceCursor(event); err != nil {
 			return err
 		}
-		cursor = CommandCursor{CreatedAt: event.CreatedAt, EventID: event.ID.Hex()}
 	}
 	return nil
 }

@@ -243,7 +243,7 @@ much history is scanned.
 
 ## What the tier proves
 
-Two scenarios are committed.
+Three scenarios are committed.
 
 `live-relay-readback` proves the foundation: workspace initialization against
 live infrastructure, a verified refresh reaching complete gap-free coverage
@@ -269,6 +269,19 @@ against real relays:
    destination records. The comment survives that round trip as itself: nothing
    about it is ignored, including its identity.
 
+`live-relay-restart` proves the recovery path a deployment depends on, against
+its own repository so no other scenario reads what it leaves behind:
+
+1. `bd create` accepted by the running coordinator;
+2. the coordinator stopped, and a second `bd create` published while it is down
+   -- the caller is told exactly that, with the timeout exit code 5 and an
+   `acknowledged: false` envelope naming the event it did publish;
+3. the coordinator started again over the same journal, outbox, materializer
+   state, and index;
+4. the command that arrived during the outage recovered from relay history and
+   executed, its task read back through `bd list`, and the repository holding
+   exactly the two tasks the two commands describe.
+
 Every gap below was found by standing this tier up. All of them are now fixed:
 
 | Bead | Gap |
@@ -284,6 +297,16 @@ Every gap below was found by standing this tier up. All of them are now fixed:
 | ~~`nostrig-kjq`~~ | **Fixed here**: under dual-write, no comment could be added to a task that had ever been mutated. The interchange reader restates a canonical-state annotation (`nostr.id`/`nostr.pubkey`/`nostr.kind`/`nostrig.source`) on every document it returns; the coordinator read it as task state, carried it into V3, and republished it as a stale self-reference. A comment compiles no scalars, so the annotation V3 could not reproduce was a permanent shadow mismatch on `metadata`. The coordinator now reads the document the canonical event carries, which also stops a NIP-34 root reference being destroyed by the first mutation after it is set. |
 | ~~imported comment count~~ | **Fixed here**: an imported task states the exporting repository's comment stream, and a task mutation compiles no comment operation, so every task imported with a comment was refused for a `comment_count` its own projection could not yet reach — and the comment record that would have created it was never reached either. The comment surface is restated from V3, exactly as the dependency count already was. |
 | ~~imported comment identity~~ | **Fixed here**: an imported comment is exported under its import source ID, but the planner wrote a namespaced command key there, so every imported comment re-exported under a manufactured `comment/<issue>/<id>` identity. |
+| ~~`nostrig-m3x`~~ | **Fixed here**: a restarted coordinator resumed stored commands from the newest NIP-59 gift-wrap `created_at` it had seen, as both a relay `since` and a skip predicate. That value is randomized into the past, so a command published later is routinely stamped earlier: roughly half of all pending commands were silently never processed, and each caller waited out its timeout. The scan is backed off by the randomization bound and what has been handled is decided by the journal's identity of record. See *Recovering commands after a restart* in the dual-write contract. |
+| ~~catalog understated the timeout outcome~~ | **Found here**: `bd create` against a coordinator that is not running exits 5, and its catalog row admitted only success. The omission was systematic -- twenty-two of the twenty-four rows that name a service operation denied an outcome every one of them can produce -- so the rule is now enforced when the catalog is built rather than kept as a list. |
+
+Two properties of the tier itself were repaired alongside them, because both
+would have let a future run certify less than it claimed. A scenario that leaves
+the coordinator stopped -- deliberately or by failing inside an outage -- no
+longer leaks that state into the next scenario, which is restored to a running
+coordinator first. And a scenario now fails if the coordinator exited during it:
+a service that died mid-run could previously still be reported as a pass, because
+every step it had already answered still checked out.
 
 `nostrig-no7` (a verified refresh against an unreachable relay reports complete
 coverage over zero events) remains open. It is a diagnostic-quality defect and

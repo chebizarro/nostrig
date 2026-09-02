@@ -93,6 +93,38 @@ quorum for memories. Any byte, digest, frontier, conflict, or basis disagreement
 records a stable `reconciliation_required` error at `operations_quorum`; projection,
 compatibility, auxiliary publication, and ACK are forbidden.
 
+## Recovering commands after a restart
+
+A restart resumes commands from two places, and neither of them is a clock.
+
+Commands already in the journal are resumed from their recorded phase. Commands
+that arrived while the service was down are recovered from relay history: stored
+gift wraps are re-fetched and replayed, and the journal decides which of them
+have already been executed, by the identity of the transport event and of the
+command inside it.
+
+The scan is deliberately wider than the resume point. A gift wrap's `created_at`
+is randomized into the past by NIP-59, so it is neither an ordering nor a
+statement of what has been handled: a command published after the newest wrap a
+coordinator saw is routinely stamped hours before it. A resume that filtered on
+that value excluded roughly half of all pending commands, and each of those
+callers waited out its timeout on a command that was never run. Every `since`
+applied to a gift-wrap filter is therefore backed off by the randomization bound,
+in both directions of the transport, and the cursor bounds only how much history
+is re-scanned.
+
+Two consequences follow and are enforced rather than assumed. The replay
+retention window must be at least that bound, because the journal has to
+remember everything the scan can re-fetch; a shorter configured retention is
+raised to it. And the order recovered commands are replayed in is deterministic
+but is not claimed to be the order they were published: the protocol offers no
+such order for wrapped commands, and none is needed, because every mutation is
+admitted or refused against its own base revision.
+
+Exactly once is about execution, not about answering. A command the journal
+already holds is answered again from its recorded response, which is what makes
+re-scanning a wider window safe.
+
 The response event is signed and saved before publication. A retry publishes the
 same signed response ID and bytes. After `complete`, the retained outbox bundle is
 released and `bundle_released` is recorded. A crash between those writes leaves

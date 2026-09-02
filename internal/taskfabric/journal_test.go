@@ -260,7 +260,10 @@ func TestConflictingRequestIDPublishesErrorWithoutMutation(t *testing.T) {
 func TestCommandJournalRetentionRejectsExpiredReplay(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	path := filepath.Join(t.TempDir(), "commands.json")
-	journal := openTestJournal(t, path, time.Hour)
+	// The shortest retention the journal will accept: it must remember at
+	// least as far back as a restart re-scans stored gift wraps.
+	retention := giftWrapTimestampWindow
+	journal := openTestJournal(t, path, retention)
 	old := buildJournalCommand(t, "task/create", map[string]any{"task_id": "old", "title": "old"}, now, 1)
 	record, _, err := journal.Begin(old, old, false, now)
 	if err != nil {
@@ -269,7 +272,7 @@ func TestCommandJournalRetentionRejectsExpiredReplay(t *testing.T) {
 	if _, err := journal.Complete(record.EventID, now); err != nil {
 		t.Fatal(err)
 	}
-	later := now.Add(2 * time.Hour)
+	later := now.Add(2 * retention)
 	fresh := buildJournalCommand(t, "task/create", map[string]any{"task_id": "fresh", "title": "fresh"}, later, 2)
 	if _, _, err := journal.Begin(fresh, fresh, false, later); err != nil {
 		t.Fatal(err)

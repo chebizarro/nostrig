@@ -56,8 +56,26 @@ func TestRuntimeValueNormalizationNamesOnlyKnownValues(t *testing.T) {
 		t.Fatalf("an unknown runtime value was accepted: %v", err)
 	}
 	if _, err := DecodeScenario(scenario(t, "live", "relay", strings.Replace(step, "%s", "task.a", 1))); err == nil ||
-		!strings.Contains(err.Error(), "no preceding step binds") {
+		!strings.Contains(err.Error(), "no binding of its own defines") {
 		t.Fatalf("erasing an unbound task identifier was accepted: %v", err)
+	}
+	// A step may erase what it just bound: the runner binds before it compares,
+	// and some identifiers can be read nowhere earlier.
+	selfBinding := `{"id":"list","argv":["--json","list"],"expected_exit":0,"stdout":{"empty":true},"stderr":{"empty":true},
+		"normalize":[{"stream":"stdout","kind":"runtime-value","selector":"task.a","replacement":"{{task.a}}"}],
+		"binds":[{"name":"task.a","pointer":"/data/tasks/0/canonical_id"}],
+		"coverage":[{"command":"list","asserts":["exit"]}]}`
+	if _, err := DecodeScenario(scenario(t, "live", "relay", selfBinding)); err != nil {
+		t.Fatalf("a step that erased the value it bound was rejected: %v", err)
+	}
+	// Argv is different: a reference resolved after the process starts would
+	// reach bd as an empty argument.
+	selfArgv := `{"id":"show","argv":["show","{{task.a}}"],"expected_exit":0,"stdout":{"empty":true},"stderr":{"empty":true},
+		"binds":[{"name":"task.a","pointer":"/data/result/task_id"}],
+		"coverage":[{"command":"show","asserts":["exit"]}]}`
+	if _, err := DecodeScenario(scenario(t, "live", "relay", selfArgv)); err == nil ||
+		!strings.Contains(err.Error(), "no preceding step binds") {
+		t.Fatalf("argv referenced a value the same step binds: %v", err)
 	}
 }
 
@@ -213,4 +231,34 @@ func scenario(t *testing.T, tier, profile string, steps ...string) []byte {
 	t.Helper()
 	return []byte(`{"schema":"manifest.bd.compat-scenario.v1","name":"s","tier":"` + tier +
 		`","backend":{"profile":"` + profile + `"},"criteria":["c"],"steps":[` + strings.Join(steps, ",") + `]}`)
+}
+
+// A scenario may stop the coordinator and start it again, and nothing else: the
+// window between them is the point, and neither action produces evidence of its
+// own.
+func TestCoordinatorLifecycleControlsTakeNoRepositoryAndNoEvidence(t *testing.T) {
+	list := `{"id":"list","argv":["list"],"expected_exit":0,"stdout":{"empty":true},"stderr":{"empty":true},
+		"coverage":[{"command":"list","asserts":["exit"]}]}`
+	for _, kind := range []string{"coordinator-stop", "coordinator-start"} {
+		ok := `{"id":"lifecycle","control":{"kind":"` + kind + `"},"expected_exit":0,
+			"stdout":{"empty":true},"stderr":{"empty":true}}`
+		if _, err := DecodeScenario(scenario(t, "live", "relay", ok, list)); err != nil {
+			t.Fatalf("%s was rejected: %v", kind, err)
+		}
+		workspace := strings.Replace(ok, `"kind":"`+kind+`"`, `"kind":"`+kind+`","workspace":"source"`, 1)
+		if _, err := DecodeScenario(scenario(t, "live", "relay", workspace, list)); err == nil ||
+			!strings.Contains(err.Error(), "applies to the coordinator") {
+			t.Fatalf("%s claimed a workspace: %v", kind, err)
+		}
+		repository := strings.Replace(ok, `"kind":"`+kind+`"`, `"kind":"`+kind+`","repository":"{{repo.source}}"`, 1)
+		if _, err := DecodeScenario(scenario(t, "live", "relay", repository, list)); err == nil ||
+			!strings.Contains(err.Error(), "takes no repository") {
+			t.Fatalf("%s named a repository: %v", kind, err)
+		}
+		evidence := strings.Replace(ok, `"kind":"`+kind+`"`, `"kind":"`+kind+`","require_tasks":1`, 1)
+		if _, err := DecodeScenario(scenario(t, "live", "relay", evidence, list)); err == nil ||
+			!strings.Contains(err.Error(), "produces no projection evidence") {
+			t.Fatalf("%s claimed projection evidence: %v", kind, err)
+		}
+	}
 }

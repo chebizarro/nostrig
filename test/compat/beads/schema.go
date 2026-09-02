@@ -131,11 +131,35 @@ const (
 	// with the read-side maintainer; a scenario says when, so the refusal it
 	// asserts is proved against a stated generation rather than a race.
 	BackendSyncCoordinator BackendActionKind = "coordinator-sync"
+	// BackendStopCoordinator and BackendStartCoordinator bracket a window in
+	// which the coordinator is not running.
+	//
+	// They are two actions rather than one restart because the window is the
+	// point. A command published while the service is down must still be
+	// executed exactly once when it comes back, recovered from relay history
+	// and admitted by the journal rather than by a process that happened to
+	// stay up; a restart with no gap in it could never ask for that. The new
+	// instance is given the same journal, outbox, materializer state, and
+	// index as the old one: this is a restart, not a reconfiguration.
+	BackendStopCoordinator  BackendActionKind = "coordinator-stop"
+	BackendStartCoordinator BackendActionKind = "coordinator-start"
 )
+
+// appliesToCoordinator reports whether an action names the run's own service
+// rather than one of the workspaces a scenario creates.
+func (k BackendActionKind) appliesToCoordinator() bool {
+	switch k {
+	case BackendSyncCoordinator, BackendStopCoordinator, BackendStartCoordinator:
+		return true
+	default:
+		return false
+	}
+}
 
 func (k BackendActionKind) Valid() bool {
 	switch k {
-	case BackendCreateWorkspace, BackendSyncWorkspace, BackendSyncCoordinator:
+	case BackendCreateWorkspace, BackendSyncWorkspace, BackendSyncCoordinator,
+		BackendStopCoordinator, BackendStartCoordinator:
 		return true
 	default:
 		return false
@@ -186,7 +210,7 @@ func (a BackendAction) validate() error {
 	if a.RequireTasks < 0 {
 		return fmt.Errorf("control %s: require_tasks %d is negative", a.Kind, a.RequireTasks)
 	}
-	if a.Kind == BackendSyncCoordinator {
+	if a.Kind.appliesToCoordinator() {
 		// The coordinator is the run's own service, not one of the workspaces
 		// a scenario creates, so naming one here could only mislead.
 		if strings.TrimSpace(a.Workspace) != "" {
@@ -218,6 +242,16 @@ func (a BackendAction) validate() error {
 		// it must hold is named rather than inferred from a workspace.
 		if strings.TrimSpace(a.Repository) == "" {
 			return fmt.Errorf("control %s must name the repository whose graph the coordinator indexes", a.Kind)
+		}
+	case BackendStopCoordinator, BackendStartCoordinator:
+		// The service serves every repository this run configured, and
+		// stopping or starting it carries no evidence of its own: what
+		// recovery reached is asserted by the reads that follow it.
+		if strings.TrimSpace(a.Repository) != "" {
+			return fmt.Errorf("control %s applies to the whole service and takes no repository", a.Kind)
+		}
+		if a.RequireComplete || a.RequireTasks != 0 || a.RequireComments != 0 {
+			return fmt.Errorf("control %s produces no projection evidence; assert recovery with the reads that follow it", a.Kind)
 		}
 	}
 	return nil
@@ -264,6 +298,14 @@ const (
 	// PlaceholderDestinationRepo is the address of the fresh workspace that
 	// receives an import.
 	PlaceholderDestinationRepo Placeholder = "repo.destination"
+	// PlaceholderRestartRepo is a repository no other scenario writes to.
+	//
+	// Live scenarios share one coordinator and one relay set, so a scenario
+	// that leaves tasks behind changes what every later scenario reads. The
+	// round trip owns the source and destination repositories; a scenario that
+	// needs to mutate state outside that story gets its own, rather than
+	// silently appearing in someone else's listing.
+	PlaceholderRestartRepo Placeholder = "repo.restart"
 )
 
 // PlaceholderTaskPrefix opens the one runtime family a scenario binds for
@@ -284,7 +326,7 @@ func (p Placeholder) Valid() bool {
 	switch p {
 	case PlaceholderRecipient, PlaceholderOperator, PlaceholderPolicy, PlaceholderPolicyEventID,
 		PlaceholderDestinationPolicy, PlaceholderDestinationPolicyEventID,
-		PlaceholderSourceRepo, PlaceholderDestinationRepo:
+		PlaceholderSourceRepo, PlaceholderDestinationRepo, PlaceholderRestartRepo:
 		return true
 	default:
 		return p.Bound()
@@ -760,19 +802,13 @@ func (s Scenario) validatePlaceholders() error {
 				}
 			}
 		}
-		for _, normalization := range step.Normalize {
-			if normalization.Kind != NormalizeRuntimeValue {
-				continue
-			}
-			name := Placeholder(normalization.Selector)
-			if s.Tier != TierLive {
-				return fmt.Errorf("step %s erases runtime value %s, but only the live tier has runtime values",
-					step.ID, name)
-			}
-			if _, ok := bound[name]; name.Bound() && !ok {
-				return fmt.Errorf("step %s erases {{%s}}, which no preceding step binds", step.ID, name)
-			}
-		}
+		// A step's own bindings are in scope for its own normalizations, and
+		// only for those: the runner binds before it compares, so a step may
+		// erase from its golden the identifier it just read, while an argv
+		// reference to a value bound later would still reach bd as an empty
+		// argument. Some values can be bound nowhere else -- a command whose
+		// coordinator was down is answered by no one, so the task it created
+		// is first named by the read that proves it was recovered.
 		for _, binding := range step.Binds {
 			if s.Tier != TierLive {
 				return fmt.Errorf("step %s binds %s, but only the live tier has runtime values", step.ID, binding.Name)
@@ -783,6 +819,19 @@ func (s Scenario) validatePlaceholders() error {
 				return fmt.Errorf("step %s rebinds {{%s}}, already bound by step %s", step.ID, binding.Name, previous)
 			}
 			bound[binding.Name] = step.ID
+		}
+		for _, normalization := range step.Normalize {
+			if normalization.Kind != NormalizeRuntimeValue {
+				continue
+			}
+			name := Placeholder(normalization.Selector)
+			if s.Tier != TierLive {
+				return fmt.Errorf("step %s erases runtime value %s, but only the live tier has runtime values",
+					step.ID, name)
+			}
+			if _, ok := bound[name]; name.Bound() && !ok {
+				return fmt.Errorf("step %s erases {{%s}}, which no preceding step and no binding of its own defines", step.ID, name)
+			}
 		}
 	}
 	return nil

@@ -855,7 +855,8 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().IntVar(&ackQuorum, "relay-ack-quorum", 0, "Required-relay acknowledgements needed; 0 means all required relays")
 	cmd.Flags().StringVar(&outboxPath, "outbox-path", outboxPath, "Durable outbound spool; defaults to MANIFEST_OUTBOX_PATH")
 	cmd.Flags().StringVar(&commandJournalPath, "command-journal-path", strings.TrimSpace(envutil.Get("MANIFEST_COMMAND_JOURNAL_PATH")), "Durable command ledger; defaults beside the outbox")
-	cmd.Flags().DurationVar(&commandRetention, "command-retention", 30*24*time.Hour, "Completed-command response retention and replay age limit")
+	cmd.Flags().DurationVar(&commandRetention, "command-retention", 30*24*time.Hour,
+		"Completed-command response retention and replay age limit (raised to 24h if shorter: a restart re-scans that much gift-wrap history)")
 	cmd.Flags().StringVar(&instanceLockPath, "instance-lock", strings.TrimSpace(envutil.Get("MANIFEST_INSTANCE_LOCK")), "Exclusive local lock file preventing duplicate active instances")
 	cmd.Flags().DurationVar(&publishTimeout, "relay-publish-timeout", 10*time.Second, "Per-relay publication timeout")
 	cmd.Flags().DurationVar(&retryBaseBackoff, "relay-retry-base", time.Second, "Initial relay retry backoff")

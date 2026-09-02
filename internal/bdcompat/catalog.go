@@ -306,6 +306,19 @@ func validateExitCodes(name string, spec CommandSpec) error {
 		}
 		return nil
 	}
+	// A row that names a service operation publishes a command to a
+	// coordinator and waits for an answer. The answer may never arrive -- the
+	// coordinator may be down, or restarting -- and the caller is then told
+	// exactly that, with ExitTimeout. Omitting it from the row does not make
+	// the outcome impossible; it makes the frozen surface understate what a
+	// caller must handle, which is how `bd create` came to produce an exit
+	// code its own catalog row denied.
+	if strings.TrimSpace(spec.ServiceOperation) != "" {
+		if _, ok := seen[ExitTimeout]; !ok {
+			return fmt.Errorf("coordinated command %q must declare exit %d: it waits for a response that may never arrive",
+				name, ExitTimeout)
+		}
+	}
 	if _, ok := seen[ExitSuccess]; !ok {
 		return fmt.Errorf("served command %q must declare exit %d", name, ExitSuccess)
 	}

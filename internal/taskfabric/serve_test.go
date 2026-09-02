@@ -739,8 +739,12 @@ func TestServeBackfillsStoredGiftWrapsBeforeStartingLiveSubscription(t *testing.
 			if len(filter.Kinds) != 1 || filter.Kinds[0] != gonostr.Kind(cascadia.NIP59_GIFT_WRAP) {
 				t.Fatalf("backfill kinds = %v, want stored gift-wrap kind 1059 only", filter.Kinds)
 			}
-			if filter.Since != 50 {
-				t.Fatalf("backfill since = %d, want gift-wrap cursor 50 instead of global cursor 99", filter.Since)
+			// The gift-wrap cursor, not the global one -- and backed off by
+			// the NIP-59 randomization window, because a wrap published after
+			// the cursor is routinely stamped before it.
+			if filter.Since != giftWrapSince(50) {
+				t.Fatalf("backfill since = %d, want the backed-off gift-wrap cursor %d instead of global cursor 99",
+					filter.Since, giftWrapSince(50))
 			}
 			if recipients := filter.Tags["p"]; len(recipients) != 1 || recipients[0] != pubkey {
 				t.Fatalf("backfill recipients = %v, want %s", recipients, pubkey)
@@ -757,8 +761,8 @@ func TestServeBackfillsStoredGiftWrapsBeforeStartingLiveSubscription(t *testing.
 			}
 			switch filter.Kinds[0] {
 			case gonostr.Kind(cascadia.NIP59_GIFT_WRAP):
-				if filter.Since != 50 {
-					t.Fatalf("stored live since = %d, want gift-wrap cursor 50", filter.Since)
+				if filter.Since != giftWrapSince(50) {
+					t.Fatalf("stored live since = %d, want the backed-off gift-wrap cursor %d", filter.Since, giftWrapSince(50))
 				}
 			case gonostr.Kind(nip34.KindContextVMIntent):
 				if filter.Since != 0 {

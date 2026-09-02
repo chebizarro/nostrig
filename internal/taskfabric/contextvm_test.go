@@ -281,11 +281,11 @@ func TestWrappedResponseWaiterAcceptsGiftWrapStampedBeforeItsCommand(t *testing.
 }
 
 func TestGiftWrapResponseSinceNeverUnderflowsTheEpoch(t *testing.T) {
-	if since := giftWrapResponseSince(gonostr.Timestamp(60)); since != 0 {
+	if since := giftWrapSince(gonostr.Timestamp(60)); since != 0 {
 		t.Fatalf("since=%d for a command near the epoch, want 0", since)
 	}
 	command := gonostr.Timestamp(time.Now().Unix())
-	if since := giftWrapResponseSince(command); since >= command || command-since != gonostr.Timestamp((24*time.Hour).Seconds()) {
+	if since := giftWrapSince(command); since >= command || command-since != gonostr.Timestamp((24*time.Hour).Seconds()) {
 		t.Fatalf("since=%d does not back the command timestamp %d off by the gift-wrap window", since, command)
 	}
 }

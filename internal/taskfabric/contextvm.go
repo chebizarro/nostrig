@@ -24,27 +24,37 @@ type ContextVMResponse struct {
 	ErrorData json.RawMessage  `json:"error_data,omitempty"`
 }
 
-// giftWrapTimestampWindow is how far before a command's own timestamp a
-// NIP-59 response to it may legitimately claim to have been created.
+// giftWrapTimestampWindow is how far before its real instant a NIP-59 gift
+// wrap may claim to have been created.
 //
 // NIP-59 requires a sender to randomize the seal and gift-wrap created_at into
-// the past so the envelope cannot be correlated by timing, so a wrapped
-// response is almost never stamped after the command it answers: the wrap this
-// service builds is stamped up to ten hours earlier. A relay applies `since`
-// to that randomized outer timestamp, so a waiter that asked for responses
-// since its own command would be told there were none, wait out its whole
-// timeout, and report a definitive rejection as an ambiguous timeout.
+// the past so the envelope cannot be correlated by timing; the wrap this
+// service builds is stamped up to ten hours earlier. An outer gift-wrap
+// timestamp is therefore not a sequence, and a relay's `since` applies to
+// exactly that randomized value.
 //
-// The window is therefore the randomization bound plus margin. It is not a
-// freshness policy: correlation is proved by the decrypted rumor's e/correlation
-// tags, and this only bounds how much history is scanned.
+// Both directions of the wrapped transport are affected, and both have been
+// operator-hostile in the same way:
+//
+//   - responses: a waiter that asked for responses since its own command was
+//     told there were none, waited out its whole timeout, and reported a
+//     definitive rejection as an ambiguous timeout;
+//   - commands: a restarted coordinator that resumed from the newest outer
+//     timestamp it had seen excluded every pending command whose wrap happened
+//     to be randomized earlier -- roughly half of them -- and each of those
+//     callers waited out its timeout on a command that was never run.
+//
+// The window is the randomization bound plus margin. It is not a freshness
+// policy and it is not an ordering: it only bounds how much history is scanned.
+// Correlation is proved by the decrypted rumor's e/correlation tags, and
+// exactly-once command execution is proved by the journal's identity of record.
 const giftWrapTimestampWindow = 24 * time.Hour
 
-// giftWrapResponseSince backs a command timestamp off by that window, without
-// underflowing the Unix epoch.
-func giftWrapResponseSince(command gonostr.Timestamp) gonostr.Timestamp {
-	if backoff := gonostr.Timestamp(giftWrapTimestampWindow / time.Second); command > backoff {
-		return command - backoff
+// giftWrapSince backs a timestamp off by that window, without underflowing the
+// Unix epoch. Every `since` applied to a gift-wrap filter must pass through it.
+func giftWrapSince(observed gonostr.Timestamp) gonostr.Timestamp {
+	if backoff := gonostr.Timestamp(giftWrapTimestampWindow / time.Second); observed > backoff {
+		return observed - backoff
 	}
 	return 0
 }
@@ -130,7 +140,7 @@ func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string
 		filters = []gonostr.Filter{{
 			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP), gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)},
 			Tags:  gonostr.TagMap{"p": []string{pubkey.Hex()}},
-			Since: giftWrapResponseSince(command.CreatedAt),
+			Since: giftWrapSince(command.CreatedAt),
 		}}
 	}
 	if expectedAuthor != "" && unwrapSigner == nil {

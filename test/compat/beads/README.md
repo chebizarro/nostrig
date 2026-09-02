@@ -109,6 +109,14 @@ streams, or the environment rather than a fixture difference.
 | `beads-hint-only` | A `.beads` projection and no Manifest workspace |
 | `relay` | Real relay infrastructure; live tier only |
 
+Live scenarios share one coordinator and one relay set, so a scenario that
+leaves state behind changes what every later scenario reads. Each owns the
+repositories it writes: the round trip owns `{{repo.source}}` and
+`{{repo.destination}}`, and a scenario that mutates state outside that story
+gets `{{repo.restart}}`. The corpus also restores the coordinator to running
+before each scenario and fails a scenario the coordinator did not survive, so a
+service that died mid-run cannot be reported as a pass.
+
 ## Manifest format
 
 Manifests are decoded with unknown-field rejection: an unrecognized key is

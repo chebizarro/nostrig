@@ -1619,10 +1619,20 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		// recovered from relay history. Plain ContextVM intents (kind 25910) are
 		// ephemeral, so their recovery contract is client republish plus journal
 		// idempotency rather than relay backfill.
+		//
+		// The cursor bounds how much history is re-scanned; it does not say
+		// what has been handled. A gift wrap's created_at is randomized into
+		// the past, so a command published after the newest wrap this
+		// coordinator saw is routinely stamped hours before it. Asking the
+		// relay for wraps since the cursor itself excluded every one of those
+		// -- roughly half of all pending commands -- and each caller waited out
+		// its timeout on a command that was never run. The scan is therefore
+		// backed off by the randomization bound, and what has already been
+		// handled is decided by the journal. See giftWrapTimestampWindow.
 		storedFilter := gonostr.Filter{
 			Kinds: []gonostr.Kind{gonostr.Kind(cascadia.NIP59_GIFT_WRAP)},
 			Tags:  gonostr.TagMap{"p": []string{pubkey}},
-			Since: cursor.CreatedAt,
+			Since: giftWrapSince(cursor.CreatedAt),
 		}
 		backfill := opts.backfill
 		if backfill == nil {
@@ -1642,7 +1652,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		if err != nil {
 			return fmt.Errorf("reload gift-wrap command cursor: %w", err)
 		}
-		storedFilter.Since = cursor.CreatedAt
+		storedFilter.Since = giftWrapSince(cursor.CreatedAt)
 		// This check covers the stored command transport only. Ephemeral
 		// plaintext intents have no relay history to backfill.
 		observer.setCheck("initial_backfill_complete", true, "")

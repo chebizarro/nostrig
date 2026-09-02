@@ -47,6 +47,7 @@ const (
 
 	liveSourceRepoID      = "live-source"
 	liveDestinationRepoID = "live-destination"
+	liveRestartRepoID     = "live-restart"
 
 	liveLeaseDefaultSeconds = 300
 	liveLeaseMaxSeconds     = 3600
@@ -67,7 +68,12 @@ type liveEnvironment struct {
 
 	sourceRepo      string
 	destinationRepo string
-	policy          map[string]livePolicyReference
+	// restartRepo is written only by the scenario that stops and starts the
+	// coordinator. The corpus shares one coordinator and one relay set, so a
+	// scenario that leaves tasks behind in a repository another scenario reads
+	// would change that scenario's goldens without changing its manifest.
+	restartRepo string
+	policy      map[string]livePolicyReference
 
 	// coordinatorIndex is the service's own indexed projection. A coordinator
 	// validates a dependency mutation against an indexed generation, so
@@ -128,6 +134,7 @@ func newLiveEnvironment(t *testing.T) *liveEnvironment {
 		artifactDir:     artifactDir,
 		sourceRepo:      manifestnostr.RepoAddress(server.PubKey, liveSourceRepoID),
 		destinationRepo: manifestnostr.RepoAddress(server.PubKey, liveDestinationRepoID),
+		restartRepo:     manifestnostr.RepoAddress(server.PubKey, liveRestartRepoID),
 		policy:          map[string]livePolicyReference{},
 	}
 
@@ -139,7 +146,7 @@ func newLiveEnvironment(t *testing.T) *liveEnvironment {
 		t.Fatalf("relays did not become ready: %v", err)
 	}
 
-	for _, repository := range []string{environment.sourceRepo, environment.destinationRepo} {
+	for _, repository := range environment.repositories() {
 		environment.publishRepositoryAnnouncement(t, repository)
 		environment.policy[repository] = environment.publishRepositoryPolicy(t, repository)
 		environment.dependencyPolicies = append(environment.dependencyPolicies, environment.writeDependencyPolicy(t, repository))
@@ -281,12 +288,51 @@ func (e *liveEnvironment) publish(t *testing.T, actor liveacceptance.Actor, even
 // startCoordinator serves both repositories from one authorized instance.
 func (e *liveEnvironment) startCoordinator(t *testing.T) {
 	t.Helper()
-	ctx := context.Background()
+	if err := e.launchCoordinator(context.Background()); err != nil {
+		t.Fatalf("start coordinator: %v", err)
+	}
+	t.Cleanup(func() {
+		if e.service == nil {
+			return
+		}
+		if err := e.service.Close(context.Background()); err != nil {
+			t.Errorf("stop coordinator: %v", err)
+		}
+	})
+}
+
+// stopCoordinator ends the running instance without touching anything durable.
+// The command journal, the outbox, the materializer state, and the
+// coordinator's index are exactly what the next instance will be given, which
+// is the only way to certify that recovery reaches the commands that arrived
+// while the service was down.
+func (e *liveEnvironment) stopCoordinator(ctx context.Context) error {
+	if e.service == nil {
+		return fmt.Errorf("the coordinator is already stopped")
+	}
+	if err := e.service.Close(ctx); err != nil {
+		return fmt.Errorf("stop coordinator: %w", err)
+	}
+	e.service = nil
+	return nil
+}
+
+// launchCoordinator starts an instance and waits for it to be ready.
+//
+// The service's lifetime is deliberately not the caller's: ready bounds only
+// how long this waits for readiness, while the service runs until it is closed.
+// A service started on a step's own context would be cancelled the moment that
+// step returned, and the scenario that started it would still pass -- served by
+// the work the dying instance had already done.
+func (e *liveEnvironment) launchCoordinator(ready context.Context) error {
+	if e.service != nil {
+		return fmt.Errorf("the coordinator is already running")
+	}
 	addr, err := liveacceptance.FreeLoopbackAddress()
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	repositories := []string{e.sourceRepo, e.destinationRepo}
+	repositories := e.repositories()
 	options := taskfabric.ServeOptions{
 		Relays: e.relays, RepoAddrs: repositories,
 		Signer: e.server.Signer, PubKey: e.server.PubKey,
@@ -316,16 +362,7 @@ func (e *liveEnvironment) startCoordinator(t *testing.T) {
 				Outcome:      materializer.AuthorizationAllow,
 				Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation},
 			},
-			PolicyReferences: map[string]taskfabric.PolicyReference{
-				e.sourceRepo: {
-					Coordinate: e.policy[e.sourceRepo].Coordinate,
-					EventID:    e.policy[e.sourceRepo].EventID,
-				},
-				e.destinationRepo: {
-					Coordinate: e.policy[e.destinationRepo].Coordinate,
-					EventID:    e.policy[e.destinationRepo].EventID,
-				},
-			},
+			PolicyReferences: e.policyReferences(),
 		},
 		Publication: manifestnostr.ReliablePublisherOptions{
 			RequiredRelays: e.relays, AckQuorum: 2,
@@ -337,29 +374,45 @@ func (e *liveEnvironment) startCoordinator(t *testing.T) {
 			CircuitFailureLimit: 1,
 		},
 		CommandJournalPath: filepath.Join(e.artifactDir, "commands.json"),
-		CommandRetention:   time.Hour,
+		// A restart re-scans a gift-wrap randomization window of relay
+		// history, so the journal has to remember at least that far back; the
+		// journal enforces the floor, and naming it here keeps the
+		// configuration honest about what it gets.
+		CommandRetention: 24 * time.Hour,
 		// Dependency validation is a configured capability, not a default: the
 		// coordinator needs both the strict policy of each repository it
 		// serves and an indexed generation of that repository's graph.
 		HierarchyIndexPath:    e.coordinatorIndex,
 		DependencyPolicyPaths: append([]string(nil), e.dependencyPolicies...),
 	}
-	service, err := liveacceptance.StartService(ctx, options, addr)
+	service, err := liveacceptance.StartService(context.Background(), options, addr)
 	if err != nil {
-		t.Fatalf("start coordinator: %v", err)
+		return err
 	}
-	readyCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	readyCtx, cancel := context.WithTimeout(ready, 60*time.Second)
 	defer cancel()
 	if err := service.WaitReady(readyCtx); err != nil {
-		_ = service.Close(ctx)
-		t.Fatalf("coordinator readiness: %v", err)
+		_ = service.Close(context.Background())
+		return fmt.Errorf("coordinator readiness: %w", err)
 	}
 	e.service = service
-	t.Cleanup(func() {
-		if err := service.Close(context.Background()); err != nil {
-			t.Errorf("stop coordinator: %v", err)
+	return nil
+}
+
+// repositories are every repository this run announces, in a fixed order.
+func (e *liveEnvironment) repositories() []string {
+	return []string{e.sourceRepo, e.destinationRepo, e.restartRepo}
+}
+
+func (e *liveEnvironment) policyReferences() map[string]taskfabric.PolicyReference {
+	references := make(map[string]taskfabric.PolicyReference, len(e.repositories()))
+	for _, repository := range e.repositories() {
+		references[repository] = taskfabric.PolicyReference{
+			Coordinate: e.policy[repository].Coordinate,
+			EventID:    e.policy[repository].EventID,
 		}
-	})
+	}
+	return references
 }
 
 func (e *liveEnvironment) journalPath() string {
@@ -437,6 +490,8 @@ func (w *LiveWorkspace) ResolvePlaceholder(name Placeholder) (string, bool) {
 		return w.environment.sourceRepo, true
 	case PlaceholderDestinationRepo:
 		return w.environment.destinationRepo, true
+	case PlaceholderRestartRepo:
+		return w.environment.restartRepo, true
 	case PlaceholderPolicy:
 		return w.environment.policy[w.environment.sourceRepo].Coordinate, true
 	case PlaceholderPolicyEventID:
@@ -472,6 +527,22 @@ func (w *LiveWorkspace) ExecuteControl(ctx context.Context, _ Workspace, action 
 			return Capture{}, err
 		}
 		return Capture{Stdout: []byte(fmt.Sprintf("coordinator\t%s\n", report.Coverage.State))}, nil
+	case BackendStopCoordinator:
+		stopCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+		if err := w.environment.stopCoordinator(stopCtx); err != nil {
+			return Capture{}, err
+		}
+		return Capture{Stdout: []byte("coordinator\tstopped\n")}, nil
+	case BackendStartCoordinator:
+		startCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+		if err := w.environment.launchCoordinator(startCtx); err != nil {
+			return Capture{}, err
+		}
+		// The service's state, not its address: a golden that named the new
+		// port would be a transcript of the machine that ran it.
+		return Capture{Stdout: []byte("coordinator\tstarted\n")}, nil
 	case BackendSyncWorkspace:
 		syncCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
@@ -524,12 +595,31 @@ func TestBDCompatibilityLiveCorpus(t *testing.T) {
 		t.Run(scenario.Name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer cancel()
+			// Every scenario begins against a running coordinator. One that
+			// exercises an outage may leave the shared service stopped -- by
+			// design, or because it failed inside the outage -- and a later
+			// scenario must not inherit that as an unexplained failure.
+			if environment.service == nil {
+				if err := environment.launchCoordinator(ctx); err != nil {
+					t.Fatalf("restore coordinator before %s: %v", scenario.Name, err)
+				}
+			}
 			result := Runner{}.Run(ctx, scenario, executor, RunOptions{
 				CorpusRoot: root,
 				Factory:    &LiveWorkspaceFactory{environment: environment},
 				Update:     *updateLive,
 			})
 			environment.writeDiagnostics(t, scenario.Name, result)
+			// A scenario that left the coordinator running must have been
+			// served by a coordinator that was actually running. Without this,
+			// a service that died mid-scenario could still be reported as a
+			// pass, because the steps it had already answered would all check
+			// out.
+			if environment.service != nil {
+				if exited, serviceErr := environment.service.Exited(); exited {
+					t.Errorf("the coordinator exited during %s: %v", scenario.Name, serviceErr)
+				}
+			}
 			if !result.Failed() {
 				return
 			}
@@ -551,10 +641,17 @@ func (e *liveEnvironment) writeDiagnostics(t *testing.T, scenario string, result
 	outbox, outboxErr := liveacceptance.CountJSONArray(e.outboxPath(), "entries")
 	state := "running"
 	serviceError := ""
-	if exited, err := e.service.Exited(); exited {
-		state = "exited"
-		if err != nil {
-			serviceError = err.Error()
+	switch {
+	case e.service == nil:
+		// A scenario may deliberately leave the service stopped; saying so is
+		// evidence, and reaching into a nil service would not be.
+		state = "stopped"
+	default:
+		if exited, err := e.service.Exited(); exited {
+			state = "exited"
+			if err != nil {
+				serviceError = err.Error()
+			}
 		}
 	}
 	notes := []string{fmt.Sprintf("steps completed: %d", len(result.Steps))}
@@ -575,6 +672,7 @@ func (e *liveEnvironment) writeDiagnostics(t *testing.T, scenario string, result
 		Environment: map[string]string{
 			"MANIFEST_COMPAT_LIVE_SOURCE_REPO":      e.sourceRepo,
 			"MANIFEST_COMPAT_LIVE_DESTINATION_REPO": e.destinationRepo,
+			"MANIFEST_COMPAT_LIVE_RESTART_REPO":     e.restartRepo,
 			BinaryEnv:                               e.binary,
 		},
 		Notes: notes,

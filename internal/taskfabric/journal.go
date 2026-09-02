@@ -201,6 +201,17 @@ func OpenCommandJournal(path string, retention time.Duration) (*CommandJournal, 
 	if retention <= 0 {
 		retention = defaultCommandRetention
 	}
+	// The journal's memory must outlast the history the coordinator re-scans.
+	// A restart re-fetches stored gift wraps from giftWrapTimestampWindow
+	// before its cursor, because a wrap's created_at is randomized into the
+	// past and a narrower scan silently skips pending commands. Every wrap
+	// that scan returns is admitted or skipped by whether the journal still
+	// holds it, so a retention shorter than that window would re-fetch
+	// commands the journal had already forgotten and answer each of them with
+	// replay_expired instead of the response it had computed.
+	if retention < giftWrapTimestampWindow {
+		retention = giftWrapTimestampWindow
+	}
 	j := &CommandJournal{
 		retention: retention,
 		file: durable.JSONFile[commandJournalDisk]{
@@ -818,6 +829,43 @@ func (j *CommandJournal) Pending() ([]*CommandRecord, error) {
 		return out[i].SourceEventID < out[k].SourceEventID
 	})
 	return out, nil
+}
+
+// RecordedSourceEventIDs reports every transport event the journal has already
+// admitted as a command, including the aliases a replayed command adds.
+//
+// This is the coordinator's exactly-once memory, and it is identity rather than
+// time. A gift wrap's created_at is randomized into the past, so it can neither
+// order commands nor say which of them have been handled; the journal can, and
+// already does -- Begin returns the existing record for an event it has seen,
+// under any of its recorded identities.
+func (j *CommandJournal) RecordedSourceEventIDs() (map[string]struct{}, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	unlock, err := j.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := j.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	recorded := make(map[string]struct{}, len(disk.Commands))
+	for _, record := range disk.Commands {
+		if record == nil {
+			continue
+		}
+		if record.SourceEventID != "" {
+			recorded[record.SourceEventID] = struct{}{}
+		}
+		for _, id := range record.SourceEventIDs {
+			if id != "" {
+				recorded[id] = struct{}{}
+			}
+		}
+	}
+	return recorded, nil
 }
 
 func (j *CommandJournal) Cursor() (CommandCursor, error) {
