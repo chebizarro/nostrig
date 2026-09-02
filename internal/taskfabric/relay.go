@@ -24,6 +24,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/project"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/teampolicy"
 	"github.com/chebizarro/nostrig/internal/workflow"
@@ -1500,6 +1501,14 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		projectState := IndexstoreProjectStateRepository{Store: hierarchyStore}
 		handler.ProjectMutations = &ProjectMutationPreparer{State: projectState}
 		handler.Projects = projectState
+		handler.ProjectMembership = &ProjectMembershipPreparer{State: projectState}
+		handler.ProjectHealthMutations = &ProjectHealthMutationPreparer{
+			Projects: projectState, Health: IndexstoreProjectHealthStateRepository{Store: hierarchyStore},
+		}
+		handler.ProjectGraph = project.IndexStoreSnapshotSource{Store: hierarchyStore}
+		if resolver, resolverErr := project.NewResolver(hierarchyStore); resolverErr == nil {
+			handler.ProjectResolver = resolver
+		}
 		// One resolver serves both the read surface and mutation enforcement, so
 		// a check-transition answer and the mutation that follows it cannot be
 		// taken against different configurations.

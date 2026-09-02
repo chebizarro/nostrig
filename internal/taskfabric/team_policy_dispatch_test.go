@@ -228,3 +228,61 @@ func TestEveryRegisteredResourceResolvesAnAuthorizationRepository(t *testing.T) 
 		}
 	}
 }
+
+// TestEveryRegisteredMethodReachesADispatchCase closes the other half of the
+// nostrig-xuf defect class.
+//
+// A resource with no repository-resolution case makes a method unreachable, and
+// the test above catches that. A method whose handler has no dispatch case is
+// unreachable the same way, from the other end: it authorizes, then falls
+// through to the generic task path and fails with a message about a task the
+// caller never named. Registering a method before its handler exists is exactly
+// how that happens.
+func TestEveryRegisteredMethodReachesADispatchCase(t *testing.T) {
+	handled := map[methodHandler]bool{}
+	for _, descriptor := range MethodDescriptors() {
+		handled[descriptor.Handler] = true
+	}
+	// Every handler the registry names must be one dispatch or durable
+	// execution recognizes. The list is explicit rather than reflected so
+	// adding a handler forces a deliberate decision about where it is served.
+	served := map[methodHandler]bool{
+		handleTaskCreate: true, handleClaim: true, handleTaskRelease: true, handleTaskAssign: true,
+		handleTaskUpdate: true, handleTaskClose: true, handleEpicCloseEligible: true,
+		handleTaskRichMutation: true, handleTaskSupersede: true, handleTaskQualityStatus: true,
+		handleCommentMutation: true, handleQueueEnqueue: true, handleQueueList: true,
+		handleMemoryMutation: true, handleMemoryQuery: true, handleFormulaPublish: true,
+		handleMoleculePour: true, handleMoleculePromote: true, handleMoleculeBurn: true,
+		handleMoleculeGateRespond: true, handleBeadsImport: true, handleBeadsRevert: true,
+		handleOrganizationPublish: true, handleTeamPublish: true, handleGrantIssue: true,
+		handleGrantDelegate: true, handleGrantRevoke: true, handleGrantRotateKey: true,
+		handleTeamPolicyQuery: true, handleWorkflowPublish: true, handleWorkflowQuery: true,
+		handleProjectPublish: true, handleProjectQuery: true, handleProjectMembership: true,
+		handleProjectHealthPublish: true, handleRoadmapQuery: true,
+	}
+	for handler := range handled {
+		if !served[handler] {
+			t.Fatalf("registry handler %d has no dispatch case, so every method using it is unreachable", handler)
+		}
+	}
+}
+
+// A registered read method must answer, not fall through to a generic error.
+// Reads are dispatched by name inside their handler, so a name the handler does
+// not know is as unreachable as a missing handler.
+func TestEveryProjectReadMethodIsAnsweredByItsHandler(t *testing.T) {
+	handler := &Handler{Audit: discardAudit{}}
+	for _, descriptor := range MethodDescriptors() {
+		if descriptor.Handler != handleProjectQuery {
+			continue
+		}
+		// A repository is supplied because the handler validates it before the
+		// name switch; without one every method would stop short of the switch
+		// and the rule would pass without ever testing anything.
+		_, err := handler.dispatchProjectQuery(context.Background(), descriptor,
+			map[string]any{"repo_addr": "30617:" + strings.Repeat("a", 64) + ":manifest"})
+		if err != nil && strings.Contains(err.Error(), "unsupported project query") {
+			t.Fatalf("read method %q is registered but its handler does not answer it", descriptor.Name)
+		}
+	}
+}

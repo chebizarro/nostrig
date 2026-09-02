@@ -22,12 +22,100 @@ const (
 	ProjectArchiveMethod   = "project/archive"
 	InitiativeCreateMethod = "initiative/create"
 	InitiativeUpdateMethod = "initiative/update"
-	// ProjectHealthAddMethod is the method a health append is scoped to. It is
-	// registered by the command surface in a later workstream; the grant
-	// vocabulary names it now because a health update is authorized against it
-	// from this commit on.
+	// ProjectHealthAddMethod is the method a health append is scoped to.
 	ProjectHealthAddMethod = "project/health-add"
+	// ProjectAddTaskMethod and ProjectRemoveTaskMethod are the methods task
+	// membership is scoped to. Membership travels as an ordinary task
+	// operation, so without naming these the only scope a grant could carry
+	// would be the task one -- and a signer able to edit a task would silently
+	// be able to move it between projects.
+	ProjectAddTaskMethod    = "project/add-task"
+	ProjectRemoveTaskMethod = "project/remove-task"
 )
+
+// ClassifyProjectMembershipOperation reports the project-scoped method a task
+// operation acts under, and the project coordinate it acts on.
+//
+// The coordinate comes from the operation's exact target rather than from any
+// caller assertion: the target is what a relay indexes, and the protocol
+// already requires it to equal the element id and the value.
+func ClassifyProjectMembershipOperation(operation protocol.Operation) (method, coordinate string, ok bool) {
+	if operation.Field != protocol.ProjectMembershipField || len(operation.Targets) != 1 {
+		return "", "", false
+	}
+	target := operation.Targets[0]
+	if _, _, repository, _, err := protocol.ParseProjectCoordinate(target); err != nil || repository != operation.Repository {
+		return "", "", false
+	}
+	switch operation.Op {
+	case protocol.OpSetAdd:
+		return ProjectAddTaskMethod, target, true
+	case protocol.OpSetRemove:
+		return ProjectRemoveTaskMethod, target, true
+	default:
+		return "", "", false
+	}
+}
+
+// verifyProjectMembership narrows an already-allowed task operation that moves
+// a task between projects.
+//
+// Repository write authority is not project authority. A membership change
+// alters what a project rolls up, so it is additionally resolved against the
+// project's own scope and refused for an archived project -- and evidence that
+// has not arrived leaves the operation retryable rather than admitted.
+func (a *IndexerAuthorizer) verifyProjectMembership(ctx context.Context, event indexer.AuthorizedEvent, operation protocol.Operation, resolved ResolvedPolicy, allowed indexer.AuthorizationResult) (indexer.AuthorizationResult, error) {
+	method, coordinate, ok := ClassifyProjectMembershipOperation(operation)
+	if !ok {
+		if operation.Field == protocol.ProjectMembershipField {
+			return deniedResult(resolved, "project membership requires exactly one project-coordinate target"), nil
+		}
+		return allowed, nil
+	}
+	if a.projectState == nil {
+		return unresolvedResult("project state resolver is not configured"), nil
+	}
+	decision, err := a.projectState.ResolveCurrent(ctx, project.ResolutionRequest{
+		Repository: operation.Repository, Coordinate: coordinate, RequireComplete: true,
+	})
+	if err != nil {
+		return unresolvedResult(err.Error()), nil
+	}
+	switch decision.Resolution {
+	case indexstore.AuthorizationAllowed:
+	case indexstore.AuthorizationDenied:
+		return deniedResult(resolved, fmt.Sprintf("project membership names a project that is not projected: %s", decision.Evidence.Detail)), nil
+	default:
+		return unresolvedResult(fmt.Sprintf("project membership evidence is unresolved: %s", decision.Evidence.Detail)), nil
+	}
+	if decision.Project.Archived() {
+		return deniedResult(resolved, "an archived project accepts no membership changes"), nil
+	}
+	if event.PubKey == resolved.RepositoryOwner {
+		return allowed, nil
+	}
+	if a.projects == nil {
+		return unresolvedResult("project permission resolver is not configured"), nil
+	}
+	granted, err := a.projects.Resolve(ctx, teampolicy.PermissionRequest{
+		Repository: operation.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Team: decision.Project.Team, Project: coordinate, Method: method,
+	})
+	if err != nil {
+		return unresolvedResult(err.Error()), nil
+	}
+	switch granted.Resolution {
+	case indexstore.AuthorizationAllowed:
+		if !projectOwnerOrLead(granted.RootPrincipal, decision.Project) {
+			return deniedResult(resolved, "only the project owner or lead may change its membership"), nil
+		}
+		return allowed, nil
+	case indexstore.AuthorizationDenied:
+		return deniedResult(resolved, fmt.Sprintf("project membership signer holds no matching active grant: %s", granted.Detail)), nil
+	default:
+		return unresolvedResult(fmt.Sprintf("project membership authority is unresolved: %s", granted.Detail)), nil
+	}
+}
 
 // ProjectPermissionResolver answers whether a signer holds an active,
 // scope-matching grant for a project action. It is satisfied by the landed

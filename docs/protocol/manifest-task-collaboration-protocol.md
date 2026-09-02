@@ -413,6 +413,62 @@ Membership is written by exactly one convention:
 
 The element ID, the target, and the value are each read by a different consumer — the OR-set converges on the element ID, a relay indexes the target, and the materializer writes the value — so an operation in which any two disagree is invalid. A task MAY belong to several projects.
 
+`project_ids` is an ordinary rich string set on the task mutation surface, so a membership change travels the same signed, coordinated path as any other task write and is based on the task's own current revision. Two people moving one task at once therefore conflict on the task rather than both silently winning. A membership change additionally resolves against the named project's own scope and is refused for an archived project.
+
+#### 5.2.3 Project graph, rollups, and roadmap order
+
+The project graph is derived at read time from projected entities and task
+membership; nothing about it is stored, so there is no second copy to fall out
+of step with the signed state it summarises.
+
+Two relations are maintained and checked independently. `parent` places a
+project; `depends_on` sequences it. Cycles are detected separately, so a cycle
+in one is never reported as a cycle in the other. `blocked_by` is derived by
+reversing `depends_on` at query time and is never stored.
+
+Three parent rules need a referenced project's projected `variant` and are
+therefore enforced by the graph rather than by the coordinate:
+
+- a project's parent is never a milestone;
+- a milestone has no project-family children;
+- an initiative's parent is another initiative — half of this is decidable from
+  the namespace, and the graph enforces the rest.
+
+An edge that fails a rule, a reference to a project that has not been observed,
+a parent chain deeper than `16`, or a repository with more than `10,000`
+projects each qualify the result rather than removing the edge: an edge silently
+dropped would make a project look like a root, and no reader could tell that
+from a project that genuinely has no parent.
+
+Rollups are computed under the project's own signed `rollup_policy`, so two
+readers of one project compute the same number. Tasks and subprojects are
+deduplicated by canonical id: a task in a project and in its child is counted
+once. The counters are:
+
+- every included task's status category, plus separate deleted and archived
+  counts;
+- an actionable denominator that excludes deleted, archived, and canceled tasks,
+  because none of them is work anyone can still do;
+- a completed numerator that is both numerator and denominator;
+- progress in parts per million, `floor(numerator × 1_000_000 / denominator)`,
+  and zero when the denominator is zero.
+
+Subproject counters use the status mapping in section 5.2. Archived subprojects
+are excluded unless `include_archived_subprojects` admits them, and never enter
+the denominator. Task progress and subproject progress are reported separately
+and MUST NOT be combined into one figure: a blended percentage would count the
+same finished work twice.
+
+Roadmap order is `(scope, roadmap_rank, project_coordinate)`, where scope is the
+project's team when it names one and its repository otherwise. Rank collisions
+are legal — ranks are chosen by callers, not allocated — and tie-break by
+coordinate, so two readers of one generation agree with no allocator and no
+reservation. Archived entries are excluded by default.
+
+A graph, rollup, or roadmap answer is authoritative only when the project
+revisions, the health folds, the task membership, and the relay coverage it
+rests on are all settled.
+
 A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
 
 The agent-session family (`session/start`, `session/update`, `session/end`) is the execution family's counterpart for the session an agent works within: one session spans the attempts made inside it, so it starts, changes status, and ends on its own timeline. Update and end require a causal start, and a transcript is an ordinary artifact reference rather than an embedded log.

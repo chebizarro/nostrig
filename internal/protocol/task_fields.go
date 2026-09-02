@@ -42,6 +42,11 @@ const (
 	// ordinary observed-remove string set: label groups constrain which batches
 	// a coordinator will authorize, never how the set converges.
 	TaskFieldLabelIDs TaskMutationField = "label_ids"
+	// TaskFieldProjectIDs is the task's project membership set. It is an
+	// ordinary observed-remove string set whose values are stable project
+	// coordinates, so a task belongs to a project by its own signed statement
+	// and no project projection stores a member list to disagree with it.
+	TaskFieldProjectIDs TaskMutationField = TaskMutationField(ProjectMembershipField)
 )
 
 // TaskScalarMutationAction is the closed direct-scalar mutation vocabulary.
@@ -75,7 +80,7 @@ func (field TaskMutationField) Valid() bool {
 		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldTemplateID, TaskFieldSkills, TaskFieldSpecIDs,
 		TaskFieldParentID, TaskFieldAliases, TaskFieldDuplicateOf,
 		TaskFieldSupersededBy, TaskFieldPinned, TaskFieldHooked,
-		TaskFieldStatus, TaskFieldStatusCategory, TaskFieldLabelIDs:
+		TaskFieldStatus, TaskFieldStatusCategory, TaskFieldLabelIDs, TaskFieldProjectIDs:
 		return true
 	default:
 		return false
@@ -97,7 +102,7 @@ func (field TaskMutationField) DirectRichScalar() bool {
 
 func (field TaskMutationField) RichStringSet() bool {
 	return field == TaskFieldSkills || field == TaskFieldSpecIDs || field == TaskFieldAliases ||
-		field == TaskFieldLabelIDs
+		field == TaskFieldLabelIDs || field == TaskFieldProjectIDs
 }
 
 func (field TaskMutationField) LifecycleManaged() bool {
@@ -209,6 +214,14 @@ func CanonicalTaskStringSetMutation(input TaskStringSetMutation) (TaskStringSetM
 		for _, value := range values {
 			if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, "\x00\r\n") || (input.Field == TaskFieldAliases && len(value) > 256) {
 				return fmt.Errorf("set field %q has invalid %s value %q", input.Field, kind, value)
+			}
+			// A membership value is a stable project coordinate, not a free
+			// string. Admitting anything else here would let a task claim
+			// membership in something no reference could ever resolve.
+			if input.Field == TaskFieldProjectIDs {
+				if _, _, _, _, err := ParseProjectCoordinate(value); err != nil {
+					return fmt.Errorf("set field %q %s value %q is not a project coordinate: %w", input.Field, kind, value, err)
+				}
 			}
 			key := kind + "\x00" + value
 			if _, exists := seen[key]; exists {

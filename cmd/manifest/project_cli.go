@@ -56,6 +56,10 @@ func newProjectCmd() *cobra.Command {
 		newProjectArchiveCmd(),
 		newProjectGetCmd(),
 		newProjectListCmd(),
+		newProjectRollupCmd(),
+		newProjectHealthCmd(),
+		newProjectMembershipCmd("add-task <project-coordinate> <task-id>", "Add one task to a project", "project-add-task", true),
+		newProjectMembershipCmd("remove-task <project-coordinate> <task-id>", "Remove one task from a project", "project-remove-task", false),
 	)
 	return cmd
 }
@@ -601,4 +605,244 @@ func readProjectSource(cmd *cobra.Command, path string) ([]byte, error) {
 		return io.ReadAll(cmd.InOrStdin())
 	}
 	return os.ReadFile(path)
+}
+
+const (
+	projectMembershipResultSchema = "manifest.project-membership-result.v1"
+	projectHealthResultSchema     = "manifest.project-health-command-result.v1"
+)
+
+// newProjectMembershipCmd builds the add-task and remove-task commands. A
+// membership change is an ordinary signed task mutation, so it travels the same
+// coordinated path every other task write does.
+func newProjectMembershipCmd(use, short, operation string, add bool) *cobra.Command {
+	opts := defaultMutationOptions()
+	repository := strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+	var baseEventID, expectedProjectEventID string
+	cmd := &cobra.Command{
+		Use: use, Short: short, Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(repository) == "" {
+				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
+			}
+			if strings.TrimSpace(baseEventID) == "" {
+				return exitError(exitUsage, fmt.Errorf("--base-event-id is required; a membership change is based on the task's current revision"))
+			}
+			params := map[string]any{
+				"repo_addr": strings.TrimSpace(repository),
+				"project":   strings.TrimSpace(args[0]),
+				"task_id":   strings.TrimSpace(args[1]),
+				// base_event_id is the task's revision, not the project's: two
+				// people moving one task at once must conflict on the task.
+				"base_event_id": strings.TrimSpace(baseEventID),
+			}
+			if trimmed := strings.TrimSpace(expectedProjectEventID); trimmed != "" {
+				params["expected_project_event_id"] = trimmed
+			}
+			event, err := buildAgentCommand(operation, opts, params)
+			if err != nil {
+				return err
+			}
+			label := "project.remove-task"
+			if add {
+				label = "project.add-task"
+			}
+			return runAgentCommand(cmd, label, event, opts, nil)
+		},
+	}
+	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().StringVar(&baseEventID, "base-event-id", "", "Current task revision this change is based on")
+	cmd.Flags().StringVar(&expectedProjectEventID, "expected-project-event-id", "", "Project revision the caller was looking at")
+	addMutationFlags(cmd, &opts)
+	return cmd
+}
+
+func newProjectHealthCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "health", Short: "Report and read a project's signed health stream"}
+	cmd.AddCommand(newProjectHealthAddCmd(), newProjectHealthListCmd())
+	return cmd
+}
+
+// newProjectHealthAddCmd signs one health update and submits it.
+//
+// The causal parents are the project's current health frontier, read locally
+// before signing. Signing against the frontier is what places the update after
+// the current head rather than beside it, which is the whole reason health is a
+// stream.
+func newProjectHealthAddCmd() *cobra.Command {
+	index := defaultTeamPolicyIndexOptions()
+	mutation := defaultMutationOptions()
+	var policy, policyEventID, narrative string
+	cmd := &cobra.Command{
+		Use: "add <project-coordinate> <on-track|at-risk|off-track>", Short: "Publish a caller-signed project health update", Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			coordinate := strings.TrimSpace(args[0])
+			health := protocol.ProjectHealth(strings.TrimSpace(args[1]))
+			if !health.Valid() {
+				return exitError(exitUsage, fmt.Errorf("health must be on-track, at-risk, or off-track"))
+			}
+			if strings.TrimSpace(narrative) == "" {
+				return exitError(exitUsage, fmt.Errorf("--narrative is required; a health change nobody explained is a colour nobody can act on"))
+			}
+			store, resolver, err := openProjectIndex(cmd, &index)
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			request := project.ResolutionRequest{Repository: index.repoAddr, Coordinate: coordinate, RequireComplete: !index.allowIncomplete}
+			decision, err := resolver.ResolveCurrent(cmd.Context(), request)
+			if err != nil {
+				return err
+			}
+			if decision.Resolution != indexstore.AuthorizationAllowed || !decision.Found {
+				return projectReadExit(decision, index.allowIncomplete)
+			}
+			_, fold, err := resolver.ListHealth(cmd.Context(), request)
+			if err != nil {
+				return err
+			}
+			parents := append([]string(nil), fold.Frontier...)
+			signer, _, err := signerFromOptions(cmd.Context(), signingOptions{}, true)
+			if err != nil {
+				return err
+			}
+			at := time.Now().UTC()
+			value, err := json.Marshal(protocol.ProjectHealthAppendV1{
+				Schema: protocol.SchemaProjectHealthAppendV1, Project: coordinate,
+				ProjectEventID: decision.EventID, Health: health, Narrative: strings.TrimSpace(narrative),
+				RecordedAt: at.Unix(), PreviousFrontierDigest: protocol.FrontierDigest(parents),
+			})
+			if err != nil {
+				return err
+			}
+			operationEvent, err := nip34.BuildManifestOperationEvent(protocol.Operation{
+				Schema: protocol.SchemaOperationV1, Domain: protocol.DomainProjectHealth,
+				Op: protocol.OpProjectHealthAppend, Repository: decision.Project.Repository,
+				Policy:        firstNonEmpty(policy, decision.Project.Policy),
+				PolicyEventID: firstNonEmpty(policyEventID, decision.Project.PolicyEventID),
+				Targets:       []string{coordinate}, Parents: parents, Value: value,
+			}, at)
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+			if err := signTeamPolicyEvent(cmd.Context(), signer, operationEvent); err != nil {
+				return err
+			}
+			author, err := publicKeyFromSigner(cmd.Context(), signer)
+			if err != nil {
+				return err
+			}
+			params := map[string]any{
+				"repo_addr": decision.Project.Repository, "health_event": operationEvent,
+				"expected_frontier_digest": fold.FrontierDigest,
+			}
+			command, err := buildAgentCommand("project-health-add", mutation, params)
+			if err != nil {
+				return err
+			}
+			return runTeamPolicyCommand(cmd, teamPolicySubmission{
+				schema: projectHealthResultSchema, operation: "project-health-add", command: command,
+				public:      []*gonostr.Event{operationEvent},
+				textRow:     projectHealthTextRow(coordinate, operationEvent.ID.Hex(), at.Unix(), health, author),
+				evidenceIDs: signedEventIDs(operationEvent),
+			}, mutation, signer, map[string]any{
+				"project": coordinate, "operation_id": operationEvent.ID.Hex(),
+				"health": string(health), "recorded_at": at.Unix(), "author": author,
+				"health_event": operationEvent,
+			})
+		},
+	}
+	addTeamPolicyIndexFlags(cmd, &index)
+	cmd.Flags().StringVar(&policy, "policy", "", "Repository policy coordinate; defaults to the project's own pin")
+	cmd.Flags().StringVar(&policyEventID, "policy-event-id", "", "Exact policy revision; defaults to the project's own pin")
+	cmd.Flags().StringVar(&narrative, "narrative", "", "Required explanation of the health change")
+	addMutationFlags(cmd, &mutation)
+	return cmd
+}
+
+// projectHealthListEnvelope is the stable JSON shape of a local health read.
+type projectHealthListEnvelope struct {
+	Schema     string                                   `json:"schema"`
+	Repository string                                   `json:"repository"`
+	Project    string                                   `json:"project"`
+	Updates    []projectHealthEntry                     `json:"updates"`
+	Fold       indexstore.ProjectHealthProjectionRecord `json:"fold"`
+}
+
+type projectHealthEntry struct {
+	EventID      string                 `json:"event_id"`
+	Author       string                 `json:"author"`
+	RecordedAt   int64                  `json:"recorded_at"`
+	Health       protocol.ProjectHealth `json:"health"`
+	Narrative    string                 `json:"narrative"`
+	Disposition  string                 `json:"disposition"`
+	Completeness string                 `json:"completeness"`
+}
+
+func newProjectHealthListCmd() *cobra.Command {
+	opts := defaultTeamPolicyIndexOptions()
+	var limit int
+	cmd := &cobra.Command{
+		Use: "list <project-coordinate>", Short: "Read a project's ordered health history", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if limit < 0 {
+				return exitError(exitUsage, fmt.Errorf("--limit must not be negative"))
+			}
+			store, resolver, err := openProjectIndex(cmd, &opts)
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			coordinate := strings.TrimSpace(args[0])
+			updates, fold, err := resolver.ListHealth(cmd.Context(), project.ResolutionRequest{
+				Repository: opts.repoAddr, Coordinate: coordinate, Limit: limit,
+			})
+			if err != nil {
+				return err
+			}
+			envelope := projectHealthListEnvelope{
+				Schema: "manifest.project-health-list.v1", Repository: opts.repoAddr, Project: coordinate,
+				Updates: make([]projectHealthEntry, 0, len(updates)), Fold: fold,
+			}
+			for _, update := range updates {
+				envelope.Updates = append(envelope.Updates, projectHealthEntry{
+					EventID: update.EventID, Author: update.Author, RecordedAt: update.CreatedAt,
+					Health: update.Health, Narrative: update.Narrative,
+					Disposition: string(update.Disposition), Completeness: string(update.Completeness),
+				})
+			}
+			if agentJSON(cmd) {
+				if err := writeJSON(cmd.OutOrStdout(), envelope); err != nil {
+					return err
+				}
+			} else {
+				for _, entry := range envelope.Updates {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(),
+						projectHealthTextRow(coordinate, entry.EventID, entry.RecordedAt, entry.Health, entry.Author)); err != nil {
+						return err
+					}
+				}
+			}
+			if fold.Completeness != "" && fold.Completeness != indexstore.CompletenessComplete && !opts.allowIncomplete {
+				return exitError(exitIncomplete, fmt.Errorf("project health evidence is %s: %s", fold.Completeness, fold.Reason))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum number of updates to return")
+	addTeamPolicyIndexFlags(cmd, &opts)
+	return cmd
+}
+
+func projectHealthTextRow(project, eventID string, recordedAt int64, health protocol.ProjectHealth, author string) string {
+	return fmt.Sprintf("project-health\t%s\t%s\t%d\t%s\t%s", project, eventID, recordedAt, health, author)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }

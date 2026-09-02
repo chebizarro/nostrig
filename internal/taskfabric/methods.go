@@ -87,6 +87,10 @@ const (
 	// publication. Its CAS basis is the projected current revision, so it is
 	// never offline-queueable.
 	MutationProject MutationKind = "project"
+	// MutationProjectHealth is the caller-signed project-health publication.
+	// Its CAS basis is the projected health frontier, which only exists at
+	// submission time, so it is never offline-queueable.
+	MutationProjectHealth MutationKind = "project-health"
 )
 
 type methodHandler uint8
@@ -125,6 +129,9 @@ const (
 	handleWorkflowQuery
 	handleProjectPublish
 	handleProjectQuery
+	handleProjectMembership
+	handleProjectHealthPublish
+	handleRoadmapQuery
 )
 
 // OfflineQueuePolicy states whether a client may durably hold a signed request
@@ -612,6 +619,46 @@ var methodRegistry = []MethodDescriptor{
 		Name: "initiative/list", CLIOperation: "initiative-list", Handler: handleProjectQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceProject, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "parent", "include_archived", "limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	// Membership is a task mutation: the task's own project_ids set is where a
+	// membership lives, so these methods resolve a task and travel the ordinary
+	// signed task-mutation path. Their project scope is enforced against the
+	// signed operation at index time.
+	{
+		Name: "project/add-task", CLIOperation: "project-add-task", Handler: handleProjectMembership, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project", "task_id", "base_event_id"}, Optional: []string{"expected_project_event_id"}},
+		AllowedRoles: projectLeadRoles(),
+	},
+	{
+		Name: "project/remove-task", CLIOperation: "project-remove-task", Handler: handleProjectMembership, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project", "task_id", "base_event_id"}, Optional: []string{"expected_project_event_id"}},
+		AllowedRoles: projectLeadRoles(),
+	},
+	{
+		Name: "project/health-add", CLIOperation: "project-health-add", Handler: handleProjectHealthPublish, Mutation: MutationProjectHealth, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "health_event"}, Optional: []string{"expected_frontier_digest"}},
+		AllowedRoles: projectLeadRoles(),
+	},
+	{
+		Name: "project/health-list", CLIOperation: "project-health-list", Handler: handleProjectQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project"}, Optional: []string{"limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "project/rollup", CLIOperation: "project-rollup", Handler: handleProjectQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project"}, Optional: []string{"allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "roadmap/list", CLIOperation: "roadmap-list", Handler: handleRoadmapQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceProject, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "variant", "include_archived", "include_rollup", "limit", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
 }

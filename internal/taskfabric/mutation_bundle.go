@@ -44,6 +44,10 @@ const (
 	// entity. Like every caller-signed entity it travels as EntityEvent and is
 	// republished byte for byte.
 	ResourceKindProject MutationResourceKind = "project"
+	// ResourceKindProjectHealth is a caller-signed project-health operation. It
+	// travels as an operation rather than an entity because health is an
+	// append-only stream, and it folds outside task materialization.
+	ResourceKindProjectHealth MutationResourceKind = "project-health"
 
 	ResourceKindOrganization MutationResourceKind = "organization"
 	ResourceKindTeam         MutationResourceKind = "team"

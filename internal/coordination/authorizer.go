@@ -110,9 +110,17 @@ func (a *IndexerAuthorizer) DecideOperation(ctx context.Context, event indexer.A
 	if err != nil || result.Resolution != indexstore.AuthorizationAllowed {
 		return result, err
 	}
-	// Policy authority and workflow evidence are separate questions, and both
-	// must hold. Verifying the pin here is what stops replay from accepting an
-	// operation the live coordinator would have refused.
+	// Policy authority, workflow evidence, and project membership are separate
+	// questions, and all must hold. Verifying them here is what stops replay
+	// from accepting an operation the live coordinator would have refused.
+	//
+	// Membership is checked before the workflow pin because it is the narrower
+	// question: an operation refused for naming an archived project should say
+	// so rather than report a workflow problem it also has.
+	result, err = a.verifyProjectMembership(ctx, event, operation, resolved, result)
+	if err != nil || result.Resolution != indexstore.AuthorizationAllowed {
+		return result, err
+	}
 	return a.verifyWorkflowEvidence(ctx, operation, resolved, result)
 }
 

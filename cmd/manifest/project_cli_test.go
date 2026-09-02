@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	gonostr "fiatjaf.com/nostr"
 
@@ -446,5 +447,216 @@ func TestProjectListCLIExcludesArchivedByDefault(t *testing.T) {
 	}
 	if len(envelope.Projects) != 0 {
 		t.Fatalf("initiative listing returned projects: %#v", envelope.Projects)
+	}
+}
+
+// seedProjectMembership writes a task projection naming a project so the graph
+// reads real membership rather than an empty repository.
+func seedProjectMembership(t *testing.T, f teamPolicyCLIFixture, coordinate string) {
+	t.Helper()
+	ctx := context.Background()
+	store, err := indexsqlite.Open(ctx, f.indexDB, indexsqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const generation = "live-v1"
+	checkpoint, err := json.Marshal(map[string]any{
+		"schema": protocol.SchemaTaskCheckpointV3,
+		"task": map[string]any{
+			"id": "task-1", "repository": f.repository, "title": "Task one",
+			"status": "done", "status_category": string(protocol.StatusCompleted),
+			"project_ids": []string{coordinate},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := indexstore.CanonicalTaskRecord(indexstore.TaskRecord{
+		Key: indexstore.TaskKey{Repository: f.repository, TaskID: "task-1"}, ProjectionGeneration: generation,
+		CheckpointJSON: checkpoint, MaterializerCompleteness: indexstore.CompletenessComplete,
+		ProtocolVersion: "3", MaterializerVersion: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+		_, e := tx.ReplaceTaskProjection(ctx, record, 0)
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedProjectCoverage records settled relay coverage. Without it a graph is
+// correctly non-authoritative: a workspace that never synced cannot claim a
+// complete rollup, and that fail-closed default is itself worth exercising.
+func seedProjectCoverage(t *testing.T, f teamPolicyCLIFixture) {
+	t.Helper()
+	ctx := context.Background()
+	store, err := indexsqlite.Open(ctx, f.indexDB, indexsqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+		return tx.PutCoverage(ctx, indexstore.Coverage{
+			Key: indexstore.CursorKey{
+				Repository: f.repository, Relay: "wss://relay.example",
+				Stream: indexstore.RelayStreamOperations, FilterDigest: strings.Repeat("d", 64),
+			},
+			NetworkState: indexstore.CompletenessComplete, SemanticState: indexstore.CompletenessComplete,
+			ScanGeneration: "scan-1", ObservedAt: time.Unix(1_700_000_000, 0).UTC(),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A graph over a workspace with no proven relay coverage is never authoritative.
+func TestProjectRollupCLIRefusesUnprovenCoverage(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	coordinate, _, _ := seedProjectProjection(t, f, indexstore.CompletenessComplete)
+	seedProjectMembership(t, f, coordinate)
+
+	output, err := runWorkflowCLI("project", "rollup", coordinate, "--json")
+	if commandErrorExitCode(err) != exitIncomplete {
+		t.Fatalf("code=%d err=%v output=%s", commandErrorExitCode(err), err, output)
+	}
+	if _, err := runWorkflowCLI("project", "rollup", coordinate, "--json", "--allow-incomplete"); err != nil {
+		t.Fatalf("an explicitly accepted qualification still failed: %v", err)
+	}
+}
+
+// roadmap list answers from the local graph in deterministic order and reports
+// the evidence the order rests on.
+func TestRoadmapListCLIOrdersAndQualifies(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	coordinate, archived, _ := seedProjectProjection(t, f, indexstore.CompletenessComplete)
+	seedProjectCoverage(t, f)
+
+	output, err := runWorkflowCLI("roadmap", "list", "--json")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	var envelope roadmapListEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatalf("output=%s err=%v", output, err)
+	}
+	if len(envelope.Entries) != 1 || envelope.Entries[0].Coordinate != coordinate {
+		t.Fatalf("entries = %#v", envelope.Entries)
+	}
+	if envelope.Entries[0].Scope != f.repository {
+		t.Fatalf("scope = %q, want the repository", envelope.Entries[0].Scope)
+	}
+	if !envelope.Proof.Authoritative {
+		t.Fatalf("proof = %#v gaps = %#v", envelope.Proof, envelope.Gaps)
+	}
+
+	// Archived entries are excluded by default and admitted explicitly, and the
+	// order is by rank so the archived project comes second.
+	output, err = runWorkflowCLI("roadmap", "list", "--json", "--include-archived")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if len(envelope.Entries) != 2 || envelope.Entries[1].Coordinate != archived {
+		t.Fatalf("archived roadmap = %#v", envelope.Entries)
+	}
+}
+
+// A rollup counts the tasks that named the project, and reports progress in
+// parts per million so two readers agree without rounding.
+func TestProjectRollupCLIComputesProgress(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	coordinate, _, _ := seedProjectProjection(t, f, indexstore.CompletenessComplete)
+	seedProjectMembership(t, f, coordinate)
+	seedProjectCoverage(t, f)
+
+	output, err := runWorkflowCLI("project", "rollup", coordinate, "--json")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	var envelope projectRollupEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatalf("output=%s err=%v", output, err)
+	}
+	if envelope.Rollup.Tasks.TotalCount != 1 || envelope.Rollup.Tasks.CompletedNumerator != 1 {
+		t.Fatalf("rollup = %#v", envelope.Rollup.Tasks)
+	}
+	if envelope.Rollup.Tasks.ProgressPPM != 1_000_000 {
+		t.Fatalf("progress = %d ppm", envelope.Rollup.Tasks.ProgressPPM)
+	}
+	if !envelope.Rollup.Proof.Authoritative {
+		t.Fatalf("proof = %#v gaps = %#v", envelope.Rollup.Proof, envelope.Rollup.Gaps)
+	}
+}
+
+// A membership command requires the task's own base revision: two people moving
+// one task at once must conflict on the task, not silently both win.
+func TestProjectMembershipCLIRequiresATaskRevision(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	coordinate, _, _ := seedProjectProjection(t, f, indexstore.CompletenessComplete)
+
+	for _, command := range []string{"add-task", "remove-task"} {
+		output, err := runWorkflowCLI("project", command, coordinate, "task-1", "--json", "--dry-run")
+		if commandErrorExitCode(err) != exitUsage {
+			t.Fatalf("%s code=%d err=%v output=%s", command, commandErrorExitCode(err), err, output)
+		}
+		if !strings.Contains(output+errorText(err), "base-event-id") {
+			t.Fatalf("%s did not name the missing revision: %s %v", command, output, err)
+		}
+	}
+}
+
+// A health update is signed against the project's current revision and health
+// frontier, both read locally before signing.
+func TestProjectHealthAddCLISignsAgainstTheCurrentFrontier(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	coordinate, _, eventID := seedProjectProjection(t, f, indexstore.CompletenessComplete)
+
+	output, err := runWorkflowCLI("project", "health", "add", coordinate, "at-risk",
+		"--narrative", "integration slipped a week", "--json", "--dry-run")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	var envelope teamPolicyEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatalf("output=%s err=%v", output, err)
+	}
+	if len(envelope.Events) != 1 {
+		t.Fatalf("envelope = %#v", envelope)
+	}
+	operation, err := protocol.ValidateOperationEvent(envelope.Events[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := protocol.DecodeProjectHealthAppend(*operation, int64(envelope.Events[0].CreatedAt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.Project != coordinate || payload.ProjectEventID != eventID {
+		t.Fatalf("payload = %#v", payload)
+	}
+	if payload.Health != protocol.ProjectHealthAtRisk || payload.Narrative != "integration slipped a week" {
+		t.Fatalf("payload = %#v", payload)
+	}
+	// No update exists yet, so the frontier is empty and its digest is the
+	// empty-frontier digest.
+	if payload.PreviousFrontierDigest != protocol.FrontierDigest(nil) {
+		t.Fatalf("frontier digest = %s", payload.PreviousFrontierDigest)
+	}
+
+	// A health change nobody explained is a colour nobody can act on.
+	output, err = runWorkflowCLI("project", "health", "add", coordinate, "at-risk", "--json", "--dry-run")
+	if commandErrorExitCode(err) != exitUsage {
+		t.Fatalf("missing narrative code=%d output=%s", commandErrorExitCode(err), output)
+	}
+	output, err = runWorkflowCLI("project", "health", "add", coordinate, "green",
+		"--narrative", "x", "--json", "--dry-run")
+	if commandErrorExitCode(err) != exitUsage {
+		t.Fatalf("unknown health code=%d output=%s", commandErrorExitCode(err), output)
 	}
 }

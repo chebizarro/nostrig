@@ -159,4 +159,15 @@ const (
 	// ReasonProjectArchived marks a mutation refused because its project is
 	// archived. Archiving is terminal, so this is a decided no.
 	ReasonProjectArchived indexstore.ReasonCode = "project_archived"
+	// ReasonProjectHierarchyInvalidParent marks a parent edge the coordinate
+	// namespace could not refuse: a milestone parent, or a non-initiative parent
+	// for an initiative. Both need the parent's projected variant.
+	ReasonProjectHierarchyInvalidParent indexstore.ReasonCode = "project_hierarchy_invalid_parent"
+	// ReasonProjectHierarchyDepth marks a parent chain deeper than the bound.
+	ReasonProjectHierarchyDepth indexstore.ReasonCode = "project_hierarchy_depth"
+	// ReasonProjectGraphNodeLimit marks a repository with more projects than one
+	// graph supports. There is no authoritative partial answer.
+	ReasonProjectGraphNodeLimit indexstore.ReasonCode = "project_graph_node_limit"
+	// ReasonProjectGraphTaskLimit marks a membership read that hit its bound.
+	ReasonProjectGraphTaskLimit indexstore.ReasonCode = "project_graph_task_limit"
 )

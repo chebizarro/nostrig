@@ -529,6 +529,43 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationProjectHealth {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("project health publication requires durable dual-write execution")
+		}
+		preparer := h.ProjectHealthMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(ProjectHealthPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support project health preparation")
+		}
+		healthEvent, err := decodeSignedEventParam(params, "health_event")
+		if err != nil {
+			return nil, err
+		}
+		if healthEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal project health signer")
+		}
+		bundle, err := preparer.PrepareProjectHealthAppend(ctx, ProjectHealthPublishRequest{
+			Repository:             stringParam(params, "repo_addr"),
+			ExpectedFrontierDigest: stringParam(params, "expected_frontier_digest"),
+			SignedOperation:        cloneNostrEvent(*healthEvent),
+			CommandID:              event.ID.Hex(), CommandSigner: caller, Now: now.UTC(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || len(bundle.Operations) == 0 {
+			return nil, fmt.Errorf("method %s did not prepare a project health bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationProject {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	memorysvc "github.com/chebizarro/nostrig/internal/memory"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/project"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 	"github.com/chebizarro/nostrig/internal/teampolicy"
@@ -80,6 +81,15 @@ type Handler struct {
 	// a deployment indexes project entities, and a nil reader refuses rather
 	// than reporting an empty roadmap.
 	Projects ProjectStateRepository
+	// ProjectResolver answers project and health reads from the same projection
+	// the publication path takes its CAS basis from.
+	ProjectResolver *project.Resolver
+	// ProjectGraph builds the graph a rollup and a roadmap are computed over.
+	ProjectGraph project.SnapshotSource
+	// ProjectMembership validates the project half of a membership change.
+	ProjectMembership *ProjectMembershipPreparer
+	// ProjectHealthMutations prepares caller-signed health updates.
+	ProjectHealthMutations ProjectHealthPreparingLedger
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -233,6 +243,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return h.dispatchWorkflowQuery(ctx, descriptor, p, caller, ev, now.UTC())
 	case handleProjectQuery:
 		return h.dispatchProjectQuery(ctx, descriptor, p)
+	case handleRoadmapQuery:
+		return h.dispatchRoadmapQuery(ctx, p)
+	case handleProjectHealthPublish:
+		return nil, fmt.Errorf("project health publication requires durable dual-write execution")
 	case handleMemoryQuery:
 		return h.dispatchMemoryQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleTeamPolicyQuery:
@@ -592,6 +606,53 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
+	case handleProjectMembership:
+		id := strings.TrimPrefix(get("task_id"), "task:")
+		if id == "" {
+			return nil, fmt.Errorf("task_id is required")
+		}
+		base, err := requireBaseParam(p)
+		if err != nil {
+			return nil, err
+		}
+		if h.ProjectMembership == nil {
+			return nil, fmt.Errorf("project membership state is unavailable")
+		}
+		add := descriptor.Name == "project/add-task"
+		request := ProjectMembershipRequest{
+			Repository: get("repo_addr"), Project: strings.TrimSpace(get("project")), TaskID: id,
+			ExpectedProjectEventID: strings.TrimSpace(get("expected_project_event_id")),
+		}
+		delta, err := h.ProjectMembership.PrepareAddTask(ctx, request)
+		if !add {
+			delta, err = h.ProjectMembership.PrepareRemoveTask(ctx, request)
+		}
+		if err != nil {
+			return nil, err
+		}
+		// A repeated command is idempotent: adding a membership the task already
+		// holds is the same statement. The projected membership is the only
+		// place that answer lives, because a project never stores its members.
+		unchanged, err := h.projectMembershipSettled(ctx, request, add)
+		if err != nil {
+			return nil, err
+		}
+		record, err := h.Ledger.MutateTask(ctx, id, func(current *TaskRecord) (TaskMutationResult, error) {
+			if current == nil || current.Issue == nil {
+				return TaskMutationResult{}, fmt.Errorf("task %s not found", id)
+			}
+			if err := checkTaskBase(current, base); err != nil {
+				return TaskMutationResult{}, err
+			}
+			if unchanged {
+				return TaskMutationResult{Issue: cloneIssue(current.Issue)}, nil
+			}
+			return TaskMutationResult{Issue: cloneIssue(current.Issue), ProtocolDelta: cloneTaskProtocolDelta(delta)}, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return projectMembershipResult(request, record.EventID, add, unchanged), nil
 	case handleTaskRichMutation:
 		id := strings.TrimPrefix(get("task_id"), "task:")
 		if id == "" {
