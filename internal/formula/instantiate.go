@@ -177,7 +177,9 @@ func renderPourProto(proto ProtoV1, supplied map[string]json.RawMessage) (ProtoV
 	out.Bindings = finalBindings
 	out.Steps = make([]protocol.FormulaStepV1, 0, len(proto.Steps))
 	for index, step := range proto.Steps {
-		rendered, err := renderStep(step, variables, "", fmt.Sprintf("steps[%d]", index))
+		// Pouring emits the text tasks carry: nothing renders it again, so an
+		// escaped opener resolves to the literal it stands for here.
+		rendered, err := renderStep(step, variables, "", fmt.Sprintf("steps[%d]", index), renderFinal)
 		if err != nil {
 			return ProtoV1{}, nil, err
 		}
@@ -185,7 +187,7 @@ func renderPourProto(proto ProtoV1, supplied map[string]json.RawMessage) (ProtoV
 	}
 	out.Dependencies = make([]protocol.FormulaDependencyV1, 0, len(proto.Dependencies))
 	for index, edge := range proto.Dependencies {
-		rendered, err := renderDependency(edge, variables, "", fmt.Sprintf("dependencies[%d]", index))
+		rendered, err := renderDependency(edge, variables, "", fmt.Sprintf("dependencies[%d]", index), renderFinal)
 		if err != nil {
 			return ProtoV1{}, nil, err
 		}

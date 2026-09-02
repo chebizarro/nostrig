@@ -21,20 +21,14 @@ import (
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 )
 
-// pourableFormula is a formula whose cooked proto can actually be poured: two
-// steps, one dependency, and one required variable left unbound at cook time so
-// the pour has to supply it.
+// The shared formula testdata is the fixture these tests cook and pour.
 //
-// The shared formula testdata is deliberately not used here. It contains a
-// `$${literal}` escape, which cook consumes into a literal `${literal}` -- and
-// at pour time that is indistinguishable from a reference to a variable no
-// formula declares, so the cooked artifact cannot be poured by any surface,
-// native or compatibility. That is a formula-pipeline question and not a
-// question about the parameters bd sends.
-const pourableFormula = `{"schema":"manifest.formula.v1","formula_id":"pourable","name":"Pourable","category":"work",` +
-	`"variables":[{"name":"name","type":"string","required":true}],` +
-	`"steps":[{"key":"prepare","title":"Prepare ${name}"},{"key":"ship","title":"Ship ${name}"}],` +
-	`"dependencies":[{"step":"ship","requires":"prepare","relation":"blocks"}]}`
+// It was deliberately avoided when this file was written: its `$${literal}`
+// escape was resolved into the cooked artifact, and the pour then read the
+// result as a reference to a variable no formula declares, so the shared
+// fixture cooked to a proto no surface could pour (nostrig-e3l). It is used
+// here now because that is fixed, and using it is what proves the fix reaches
+// the compatibility surface.
 
 // A pour is only real if the coordinator accepts the request bd renders.
 //
@@ -55,15 +49,12 @@ const pourableFormula = `{"schema":"manifest.formula.v1","formula_id":"pourable"
 // required and unbound in the artifact, so a pour whose bindings did not arrive
 // under the name the method reads is refused as `variable_missing`.
 func TestBDPoursACookedFormulaTheCoordinatorAccepts(t *testing.T) {
-	formulaRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(formulaRoot, "pourable.json"), []byte(pourableFormula), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	formulaRoot, formulaSource := formulaFixture(t)
 	protoPath := filepath.Join(formulaRoot, "proto.json")
 
 	chdir(t, t.TempDir())
 	index := seedIndex(t, true)
-	cooked := index.run(t, "--json", "cook", filepath.Join(formulaRoot, "pourable.json"),
+	cooked := index.run(t, "--json", "cook", formulaSource,
 		"--formula-root", formulaRoot, "--out", protoPath)
 	if cooked.exit != bdcompat.ExitSuccess {
 		t.Fatalf("cook exit = %d (stderr %q)", cooked.exit, cooked.stderr)
@@ -98,19 +89,42 @@ func TestBDPoursACookedFormulaTheCoordinatorAccepts(t *testing.T) {
 	}
 }
 
+// The corpus pour steps assert more than that bd renders something: the request
+// one of them captured is handed to the coordinator here, so a golden that
+// drifts into being unacceptable fails rather than being refreshed.
+//
+// This became possible with nostrig-e3l. While the shared fixture cooked to an
+// unpourable proto, the corpus could only ever capture a request whose artifact
+// no coordinator would plan.
+func TestTheCorpusPourRequestIsOneTheCoordinatorAccepts(t *testing.T) {
+	golden, err := os.ReadFile(filepath.Join(corpusRoot(), "golden", "formula-molecule", "mol-pour-bindings.stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, params := renderedRequest(t, string(golden))
+	repository, _ := params["repo_addr"].(string)
+	coordinate, _ := params["policy"].(string)
+	eventID, _ := params["policy_event_id"].(string)
+	prepared, err := preparePour(t, command, repository,
+		taskfabric.PolicyReference{Coordinate: coordinate, EventID: eventID})
+	if err != nil {
+		t.Fatalf("the coordinator refused the request the corpus captured: %v", err)
+	}
+	if len(prepared.Group.Bundles) < 4 {
+		t.Fatalf("the prepared group has %d bundles, too few to have poured the decoded proto", len(prepared.Group.Bundles))
+	}
+}
+
 // The contrast that makes the binding evidence rather than decoration: the same
 // pour without --var is refused by the coordinator for the variable it never
 // bound. If bindings travelled under a name the method does not read, every
 // pour would fail this way -- which is what `variables` did.
 func TestAPourThatBindsNothingIsRefusedForTheRequiredVariable(t *testing.T) {
-	formulaRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(formulaRoot, "pourable.json"), []byte(pourableFormula), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	formulaRoot, formulaSource := formulaFixture(t)
 	protoPath := filepath.Join(formulaRoot, "proto.json")
 	chdir(t, t.TempDir())
 	index := seedIndex(t, true)
-	if cooked := index.run(t, "--json", "cook", filepath.Join(formulaRoot, "pourable.json"),
+	if cooked := index.run(t, "--json", "cook", formulaSource,
 		"--formula-root", formulaRoot, "--out", protoPath); cooked.exit != bdcompat.ExitSuccess {
 		t.Fatalf("cook exit = %d (stderr %q)", cooked.exit, cooked.stderr)
 	}
@@ -140,14 +154,11 @@ func TestAPourThatBindsNothingIsRefusedForTheRequiredVariable(t *testing.T) {
 // agree with the proto it decodes, which is why bd derives it from the artifact
 // rather than asking for it.
 func TestAPourWhoseCategoryDisagreesWithItsProtoIsRefused(t *testing.T) {
-	formulaRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(formulaRoot, "pourable.json"), []byte(pourableFormula), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	formulaRoot, formulaSource := formulaFixture(t)
 	protoPath := filepath.Join(formulaRoot, "proto.json")
 	chdir(t, t.TempDir())
 	index := seedIndex(t, true)
-	if cooked := index.run(t, "--json", "cook", filepath.Join(formulaRoot, "pourable.json"),
+	if cooked := index.run(t, "--json", "cook", formulaSource,
 		"--formula-root", formulaRoot, "--out", protoPath); cooked.exit != bdcompat.ExitSuccess {
 		t.Fatalf("cook exit = %d (stderr %q)", cooked.exit, cooked.stderr)
 	}

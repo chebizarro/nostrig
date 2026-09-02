@@ -35,11 +35,15 @@ func TestYAMLAndJSONCompositionCookToSameGoldenProto(t *testing.T) {
 		t.Fatalf("semantic identities differ:\njson=%s %s\nyaml=%s %s", jsonProto.FormulaRevision, jsonProto.ProtoDigest, yamlProto.FormulaRevision, yamlProto.ProtoDigest)
 	}
 	const goldenRevision = "d614b57795cac76365cde31708aa86f9751b4f9ed2b8feec7b9e308370bad57f"
-	const goldenDigest = "1ba6a9446f421e7f9e6b31f6f259843b742c9bef3fc3a2e90b31f98c11819c24"
+	// The digest moved with nostrig-e3l: a cooked proto is still written in the
+	// substitution language, so an escaped literal stays escaped in it and is
+	// resolved by the pour instead. The revision is unchanged, because the
+	// source it is taken over did not change.
+	const goldenDigest = "16515479042ca292010fa3d8c7301a2d2d554ef21cdd5bd25be6d52939ff5aaf"
 	if jsonProto.FormulaRevision != goldenRevision || jsonProto.ProtoDigest != goldenDigest {
 		t.Fatalf("update golden revision=%q digest=%q", jsonProto.FormulaRevision, jsonProto.ProtoDigest)
 	}
-	if len(jsonProto.Steps) != 2 || jsonProto.Steps[0].Key != "child.prepare" || jsonProto.Steps[0].Title != "Child world" || jsonProto.Steps[1].Title != "${literal} world" {
+	if len(jsonProto.Steps) != 2 || jsonProto.Steps[0].Key != "child.prepare" || jsonProto.Steps[0].Title != "Child world" || jsonProto.Steps[1].Title != "$${literal} world" {
 		t.Fatalf("steps=%#v", jsonProto.Steps)
 	}
 	if got := strings.Join(jsonProto.Steps[1].Labels, ","); got != "alpha,beta" {
@@ -63,8 +67,21 @@ func TestCookRetainsRequiredSlotsAndDoesNotRecurse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(proto.Variables) != 1 || proto.Variables[0].Name != "second" || proto.Steps[0].Title != "${second} ${second}" {
+	// The two halves of the title are different things that used to be spelled
+	// the same. The first came from a supplied value and is literal data the
+	// contract forbids evaluating again; the second is the slot the pour must
+	// still resolve. Cooking now emits them distinguishably, which is what
+	// makes non-recursion hold across cook and pour rather than only within one
+	// of them (nostrig-e3l).
+	if len(proto.Variables) != 1 || proto.Variables[0].Name != "second" || proto.Steps[0].Title != "$${second} ${second}" {
 		t.Fatalf("proto=%#v", proto)
+	}
+	rendered, _, err := renderPourProto(proto, map[string]json.RawMessage{"second": json.RawMessage(`"bound"`)})
+	if err != nil {
+		t.Fatalf("pour: %v", err)
+	}
+	if rendered.Steps[0].Title != "${second} bound" {
+		t.Fatalf("poured title = %q, want the data left alone and the slot resolved", rendered.Steps[0].Title)
 	}
 }
 

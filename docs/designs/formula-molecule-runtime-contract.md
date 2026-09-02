@@ -69,6 +69,10 @@ Scalar variables render as their UTF-8 string, canonical base-10 integer, or low
 
 Cooking may leave required variables as typed slots in a reusable proto. Substitution is non-recursive: if a supplied string contains `${other}`, those bytes remain literal data and are not evaluated again. A later pour must resolve every remaining typed slot.
 
+Non-recursion holds across renders, not only within one. A molecule is rendered twice — cooked, then poured — so a cooked proto is not final text: it is final text plus the typed slots cooking left, and it is still written in this language. Cooking therefore emits literal data escaped: `$${` stays `$${`, and a substituted value containing `${` is escaped so the pour reproduces its bytes exactly. Only a remaining declared slot is a live reference in a proto. Pouring is the final render: it resolves the slots, turns `$${` into a literal `${`, and nothing renders its output again.
+
+A consequence worth stating: an escaped literal and a slot are spelled differently in a cooked artifact even though they are spelled the same in the source, so two protos that differ only in that distinction have different digests.
+
 ## Canonical identities and local artifacts
 
 A canonical formula sorts variables by name, steps by key, dependencies by `(step, requires, relation, gate key)`, and components by alias. `revision` is lowercase SHA-256 of canonical `FormulaV1` JSON with `revision` cleared. A caller-supplied non-empty revision must match.

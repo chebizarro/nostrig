@@ -232,14 +232,15 @@ func (c *compiler) compile(ctx context.Context, source SourceFormula, supplied m
 	result.provenance = append(result.provenance, RevisionProvenance{Alias: prefix, FormulaID: canonical.FormulaID, Revision: canonical.Revision})
 
 	for index, step := range canonical.Steps {
-		rendered, err := renderStep(step, variables, prefix, fmt.Sprintf("steps[%d]", index))
+		// Cooking emits proto text, which a pour renders again.
+		rendered, err := renderStep(step, variables, prefix, fmt.Sprintf("steps[%d]", index), renderIntermediate)
 		if err != nil {
 			return compiledNode{}, err
 		}
 		result.steps = append(result.steps, rendered)
 	}
 	for index, dependency := range canonical.Dependencies {
-		rendered, err := renderDependency(dependency, variables, prefix, fmt.Sprintf("dependencies[%d]", index))
+		rendered, err := renderDependency(dependency, variables, prefix, fmt.Sprintf("dependencies[%d]", index), renderIntermediate)
 		if err != nil {
 			return compiledNode{}, err
 		}
@@ -326,7 +327,7 @@ func prepareVariables(definitions []protocol.FormulaVariableV1, supplied map[str
 	return variables, remaining, bound, nil
 }
 
-func renderStep(step protocol.FormulaStepV1, variables map[string]variableValue, prefix, path string) (protocol.FormulaStepV1, error) {
+func renderStep(step protocol.FormulaStepV1, variables map[string]variableValue, prefix, path string, pass renderPass) (protocol.FormulaStepV1, error) {
 	var err error
 	step.Key = qualify(prefix, step.Key)
 	if step.IssueType == "" {
@@ -335,24 +336,24 @@ func renderStep(step protocol.FormulaStepV1, variables map[string]variableValue,
 	fields := []*string{&step.Title, &step.Description, &step.AcceptanceCriteria, &step.Design, &step.Queue}
 	names := []string{"title", "description", "acceptance_criteria", "design", "queue"}
 	for index := range fields {
-		*fields[index], err = renderString(*fields[index], variables, path+"."+names[index])
+		*fields[index], err = renderString(*fields[index], variables, path+"."+names[index], pass)
 		if err != nil {
 			return protocol.FormulaStepV1{}, err
 		}
 	}
-	if step.Labels, err = renderList(step.Labels, variables, path+".labels"); err != nil {
+	if step.Labels, err = renderList(step.Labels, variables, path+".labels", pass); err != nil {
 		return protocol.FormulaStepV1{}, err
 	}
-	if step.Skills, err = renderList(step.Skills, variables, path+".skills"); err != nil {
+	if step.Skills, err = renderList(step.Skills, variables, path+".skills", pass); err != nil {
 		return protocol.FormulaStepV1{}, err
 	}
-	if step.SpecIDs, err = renderList(step.SpecIDs, variables, path+".spec_ids"); err != nil {
+	if step.SpecIDs, err = renderList(step.SpecIDs, variables, path+".spec_ids", pass); err != nil {
 		return protocol.FormulaStepV1{}, err
 	}
 	return step, nil
 }
 
-func renderDependency(dependency protocol.FormulaDependencyV1, variables map[string]variableValue, prefix, path string) (protocol.FormulaDependencyV1, error) {
+func renderDependency(dependency protocol.FormulaDependencyV1, variables map[string]variableValue, prefix, path string, pass renderPass) (protocol.FormulaDependencyV1, error) {
 	dependency.Step = qualify(prefix, dependency.Step)
 	dependency.Requires = qualify(prefix, dependency.Requires)
 	if dependency.Gate == nil {
@@ -363,7 +364,7 @@ func renderDependency(dependency protocol.FormulaDependencyV1, variables map[str
 	if gate.Mode == protocol.FormulaGateTimer {
 		var template string
 		if json.Unmarshal(gate.NotBefore, &template) == nil {
-			rendered, err := renderString(template, variables, path+".gate.not_before")
+			rendered, err := renderString(template, variables, path+".gate.not_before", pass)
 			if err != nil {
 				return protocol.FormulaDependencyV1{}, err
 			}
