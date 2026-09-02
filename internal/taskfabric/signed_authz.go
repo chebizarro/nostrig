@@ -33,6 +33,11 @@ type effectiveAuthority struct {
 	roles        []Role
 	repositories []string
 	methods      []string
+	// projects are the exact project coordinates a grant is scoped to. An
+	// empty list is repository-wide project authority, which is the existing
+	// meaning of an empty scope list everywhere else; a non-empty list is an
+	// exact-coordinate restriction and never a filter to apply after the fact.
+	projects []string
 	// workerIdentity and reviewerIdentity are ceilings the authority itself
 	// carries; a request asserting a different identity is refused.
 	workerIdentity   string
@@ -91,7 +96,12 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 		// The canonical descriptor name is asked for, never the alias the
 		// caller happened to use, so a scope written against one spelling
 		// cannot be evaded by sending the other.
-		Method:         descriptor.Name,
+		Method: descriptor.Name,
+		// The resource context is asked for too, so a grant scoped to one team
+		// or one project is resolved against the resource actually named
+		// rather than against the repository as a whole.
+		Team:           request.team,
+		Project:        request.project,
 		WorkerIdentity: request.workerIdentity, ReviewerIdentity: request.reviewerIdentity,
 	})
 	if err != nil {
@@ -109,6 +119,7 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 		mode: AuthorizationModeSignedGrants, caller: strings.ToLower(strings.TrimSpace(caller)),
 		rootPrincipal: decision.RootPrincipal, roles: ServiceRolesForGrantRoles(decision.EffectiveRoles),
 		repositories: decision.RepositoryScopes, methods: decision.MethodScopes,
+		projects:       append([]string(nil), decision.ProjectScopes...),
 		workerIdentity: decision.WorkerIdentity, reviewerIdentity: decision.ReviewerIdentity,
 		grantID: decision.GrantID, policyRevision: decision.PolicyRevision, generation: decision.Generation,
 		signedRoles: decision.EffectiveRoles, chainDigest: chainEvidenceDigest(decision.ChainEventIDs),
@@ -122,7 +133,35 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 	if len(authority.roles) == 0 {
 		return effectiveAuthority{}, fmt.Errorf("signed grants confer no service role for this request")
 	}
+	if reason := authority.narrowProjectScope(descriptor, request.project); reason != "" {
+		return effectiveAuthority{}, fmt.Errorf("signed grants deny this request: %s", reason)
+	}
 	return authority, nil
+}
+
+// narrowProjectScope refuses a request the grant's project scopes do not cover.
+//
+// Two rules, and they differ on purpose. A command naming an exact project is
+// covered when that coordinate is in the scope list, or when the list is empty
+// and therefore repository-wide. A command that names no project -- creating
+// one, or listing and ordering all of them -- requires repository-wide
+// authority outright: filtering a listing after disclosure would still have
+// disclosed which projects exist, and a create cannot be covered by a scope
+// naming a project that does not exist yet.
+func (a effectiveAuthority) narrowProjectScope(descriptor MethodDescriptor, project string) string {
+	if descriptor.Resource != ResourceProject {
+		return ""
+	}
+	if len(a.projects) == 0 {
+		return ""
+	}
+	if strings.TrimSpace(project) == "" {
+		return "project_scope_requires_repository_authority"
+	}
+	if !contains(cleanStrings(a.projects), strings.TrimSpace(project)) {
+		return "project_scope_denied"
+	}
+	return ""
 }
 
 // signedIdentityAssertions are the worker and reviewer identities a request
@@ -130,6 +169,11 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 type signedIdentityAssertions struct {
 	workerIdentity   string
 	reviewerIdentity string
+	// team and project are the resource context resolved from the request, not
+	// asserted by the caller: both are derived from parameters the repository
+	// resolution already proved belong to this repository.
+	team    string
+	project string
 }
 
 func chainEvidenceDigest(chain []string) string {

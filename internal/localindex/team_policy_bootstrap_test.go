@@ -2,8 +2,10 @@ package localindex
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -318,4 +320,162 @@ func TestRepositoryAnchoredQueriesAloneLeaveTheResolverWithoutTeamEvidence(t *te
 func containsScope(values []string, want string) bool {
 	index := sort.SearchStrings(values, want)
 	return index < len(values) && values[index] == want
+}
+
+func (a bootstrapAuthorizer) DecideProject(context.Context, indexer.AuthorizedEvent, protocol.ProjectV1) (indexer.AuthorizationResult, error) {
+	return a.decide()
+}
+func (a bootstrapAuthorizer) DecideProjectHealth(context.Context, indexer.AuthorizedEvent, protocol.Operation, protocol.ProjectHealthAppendV1) (indexer.AuthorizationResult, error) {
+	return a.decide()
+}
+
+// A project published on a relay must reach a fresh workspace, and so must the
+// health updates that describe it.
+//
+// Projects are repository-anchored, so they ride the round a fresh workspace
+// can run knowing nothing but its repository -- unlike teams and grants, which
+// needed discovery. Health updates are operations and ride the repository
+// operation stream. Both claims are checked against the same filter matching a
+// relay applies, so a scoping mistake fails here rather than going silent.
+func TestFreshWorkspaceBootstrapsProjectsAndHealthFromTheRelay(t *testing.T) {
+	ctx := context.Background()
+	var owner gonostr.SecretKey
+	owner[31] = 33
+	ownerPub := owner.Public().Hex()
+	repository := "30617:" + ownerPub + ":manifest"
+	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := "30910:" + ownerPub + ":" + policyD
+	policyEvent := "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"
+	coordinate, err := protocol.ProjectCoordinate(protocol.EntityProject, ownerPub, repository, "roadmap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initiative, err := protocol.ProjectCoordinate(protocol.EntityInitiative, ownerPub, repository, "north-star")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	at := time.Unix(1_700_000_000, 0).UTC()
+	relay := &matchingRelay{}
+	sign := func(event *gonostr.Event, err error) *gonostr.Event {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := event.Sign(owner); err != nil {
+			t.Fatal(err)
+		}
+		relay.publish(event)
+		return event
+	}
+	project := func(id string, variant protocol.ProjectVariant, target string) protocol.ProjectV1 {
+		return protocol.ProjectV1{
+			Schema: protocol.SchemaProjectV1, Variant: variant, ID: id,
+			ProjectCoordinate: target, Repository: repository,
+			Policy: policy, PolicyEventID: policyEvent,
+			Name: "Project " + id, Owner: ownerPub,
+			Status: protocol.ProjectStatusInProgress, Health: protocol.ProjectHealthOnTrack, Priority: 2,
+			RollupPolicy: protocol.ProjectRollupPolicy{IncludeTasks: true, Subprojects: protocol.ProjectSubprojectRollupDirect},
+			RoadmapRank:  100,
+		}
+	}
+	root := sign(nostrig.BuildProjectEntityEvent(project("roadmap", protocol.ProjectVariantProject, coordinate), at))
+	sign(nostrig.BuildProjectEntityEvent(project("north-star", protocol.ProjectVariantInitiative, initiative), at))
+
+	healthAt := at.Add(time.Minute)
+	value, err := json.Marshal(protocol.ProjectHealthAppendV1{
+		Schema: protocol.SchemaProjectHealthAppendV1, Project: coordinate,
+		ProjectEventID: root.ID.Hex(), Health: protocol.ProjectHealthAtRisk,
+		Narrative: "integration slipped", RecordedAt: healthAt.Unix(),
+		PreviousFrontierDigest: protocol.FrontierDigest(nil),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	health := sign(nostrig.BuildManifestOperationEvent(protocol.Operation{
+		Schema: protocol.SchemaOperationV1, Domain: protocol.DomainProjectHealth,
+		Op: protocol.OpProjectHealthAppend, Repository: repository,
+		Policy: policy, PolicyEventID: policyEvent,
+		Targets: []string{coordinate}, Value: value,
+	}, healthAt))
+
+	store, err := indexsqlite.Open(ctx, filepath.Join(t.TempDir(), "index.db"), indexsqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	report, err := Refresh(ctx, Config{
+		Repository: repository, Relays: []string{"wss://relay.example"}, IndexPath: "index.db",
+		UpperBound: 1_700_000_200, MaxEvents: 100,
+	}, Dependencies{
+		Store: store, Relay: relay, Authorizer: bootstrapAuthorizer{},
+		Now: func() time.Time { return time.Unix(1_700_000_300, 0).UTC() },
+	})
+	if err != nil {
+		t.Fatalf("refresh: %v (incomplete=%t coverage=%#v)", err, report.Incomplete, report.Coverage)
+	}
+
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, viewErr := tx.ActiveGeneration(ctx, repository)
+		if viewErr != nil || !ok {
+			t.Fatalf("no active generation: ok=%t err=%v", ok, viewErr)
+		}
+		projects, viewErr := tx.ListProjects(ctx, generation, indexstore.ProjectQuery{Repository: repository, IncludeArchived: true})
+		if viewErr != nil {
+			return viewErr
+		}
+		if len(projects) != 2 {
+			t.Fatalf("a fresh workspace projected %d projects, want the project and the initiative", len(projects))
+		}
+		fold, found, viewErr := tx.ProjectHealth(ctx, indexstore.ProjectHealthKey{Repository: repository, Project: coordinate}, generation)
+		if viewErr != nil {
+			return viewErr
+		}
+		if !found || fold.CurrentEventID != health.ID.Hex() || fold.Health != protocol.ProjectHealthAtRisk {
+			t.Fatalf("health fold = %#v found=%t", fold, found)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Projects ride the repository round, so a workspace that has discovered no
+// team coordinate still reaches them. Health updates ride the repository
+// operation stream for the same reason.
+func TestUndiscoveredPlanAlreadyReachesProjectsAndHealth(t *testing.T) {
+	repository := "30617:" + strings.Repeat("a", 64) + ":manifest"
+	plan, err := indexer.EntityQueryPlan(repository, indexer.EntityScopes{}, indexer.QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	topics := map[string]bool{}
+	for _, set := range plan {
+		for _, filter := range set.Filters {
+			for _, topic := range filter.Tags[protocol.TagTopic] {
+				topics[topic] = true
+			}
+		}
+	}
+	for _, entity := range []protocol.EntityType{protocol.EntityProject, protocol.EntityInitiative} {
+		if !topics[entity.Topic()] {
+			t.Fatalf("a fresh workspace never asks for %q", entity.Topic())
+		}
+	}
+	operations, err := indexer.OperationFilters(repository, indexer.QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, filter := range operations.Filters {
+		for _, topic := range filter.Tags[protocol.TagTopic] {
+			if topic == protocol.DomainProjectHealth.Topic() {
+				return
+			}
+		}
+	}
+	t.Fatal("a fresh workspace never asks for project-health operations")
 }

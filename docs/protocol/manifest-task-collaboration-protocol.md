@@ -362,6 +362,11 @@ The caller signs the complete entity before submitting `workflow/publish`; the s
 
 ### 5.2 Project family: projects, initiatives, and milestones
 
+This section is frozen. `manifest.project.v1` and
+`manifest.project-health-append.v1` are closed schemas: a field may not be added,
+removed, or given a second meaning without a new schema name.
+
+
 A `project` entity and an `initiative` entity share the closed `manifest.project.v1` payload. The payload's `variant` is `project`, `initiative`, or `milestone`, and it selects the entity type the payload is published as:
 
 | Variant | Entity type | `d` namespace | Parent |
@@ -414,6 +419,38 @@ Membership is written by exactly one convention:
 The element ID, the target, and the value are each read by a different consumer — the OR-set converges on the element ID, a relay indexes the target, and the materializer writes the value — so an operation in which any two disagree is invalid. A task MAY belong to several projects.
 
 `project_ids` is an ordinary rich string set on the task mutation surface, so a membership change travels the same signed, coordinated path as any other task write and is based on the task's own current revision. Two people moving one task at once therefore conflict on the task rather than both silently winning. A membership change additionally resolves against the named project's own scope and is refused for an archived project.
+
+#### 5.2.4 Project authority
+
+All positive authority comes from the repository owner or from a signed grant;
+a local policy file can only narrow it. Beyond the grant, ownership narrows, and
+narrowing is applied to the grant chain's resolved **root principal** rather
+than to the key that signed: a delegated device acts as its principal, and
+comparing the device key would refuse every legitimate delegation.
+
+| Action | Requires | Additional narrowing |
+|---|---|---|
+| Create project/initiative/milestone | Repository-wide project authority | The payload's `owner` MUST be the resolved root principal |
+| Update ordinary fields | Grant for the project | Current owner or lead |
+| Change `owner` or `lead` | Grant for the project | Current owner only |
+| Archive | Grant for the project | Current owner only |
+| Add/remove task membership | Grant for the project, plus repository write authority for the task itself | Current owner or lead |
+| Append health | Grant for the project | Current owner or lead |
+| Get / rollup | Grant for the project, or repository-wide | — |
+| List / roadmap | Repository-wide project authority | — |
+
+A grant carrying no project scopes is repository-wide, which is the existing
+meaning of an empty scope list everywhere else. A grant carrying explicit
+project scopes is an exact-coordinate restriction: it covers a command naming
+one of those coordinates and nothing else. Listing and roadmap ordering
+therefore require repository-wide authority outright rather than filtering after
+disclosure, because a filtered listing would still have disclosed which projects
+exist.
+
+An archived project is terminal for every action above except reading. Missing
+or incomplete evidence — an unobserved predecessor, an unretained pinned
+revision, an unsettled health fold — is unresolved and retryable, never a
+denial and never an allow.
 
 #### 5.2.3 Project graph, rollups, and roadmap order
 

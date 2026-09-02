@@ -150,3 +150,52 @@ func projectMembershipResult(request ProjectMembershipRequest, revision string, 
 	}
 	return result
 }
+
+// projectResourceContext derives the team and project a request acts on.
+//
+// It is derived rather than asserted: the coordinate comes from the signed
+// entity or the named parameter, and is accepted only when it is anchored in
+// the repository the caller was already authorized for. A caller-supplied scope
+// that named another repository's project would otherwise widen a grant by
+// pointing it somewhere else.
+func projectResourceContext(method string, params map[string]any, repository string) (team, project string) {
+	descriptor, ok := methodDescriptor(method)
+	if !ok || descriptor.Resource != ResourceProject {
+		return "", ""
+	}
+	if descriptor.Mutation == MutationProject {
+		event, err := decodeSignedEventParam(params, "project_event")
+		if err != nil {
+			return "", ""
+		}
+		_, payload, err := validateProjectEntity(*event)
+		if err != nil || payload.Repository != repository {
+			return "", ""
+		}
+		// A create names a project that does not exist yet, so it carries no
+		// project scope: creating requires repository-wide project authority.
+		if payload.PreviousEventID == "" {
+			return payload.Team, ""
+		}
+		return payload.Team, payload.ProjectCoordinate
+	}
+	if descriptor.Mutation == MutationProjectHealth {
+		event, err := decodeSignedEventParam(params, "health_event")
+		if err != nil {
+			return "", ""
+		}
+		operation, payload, err := validateProjectHealthOperation(*event)
+		if err != nil || operation.Repository != repository {
+			return "", ""
+		}
+		return "", payload.Project
+	}
+	coordinate := strings.TrimSpace(stringParam(params, "project"))
+	if coordinate == "" {
+		return strings.TrimSpace(stringParam(params, "team")), ""
+	}
+	if anchor, err := protocol.ProjectCoordinateRepository(coordinate); err != nil || anchor != repository {
+		return "", ""
+	}
+	return strings.TrimSpace(stringParam(params, "team")), coordinate
+}

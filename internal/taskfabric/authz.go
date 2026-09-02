@@ -553,10 +553,12 @@ func (h *Handler) resolveAuthority(ctx context.Context, ev *gonostr.Event, calle
 		if ev != nil && ev.CreatedAt != 0 {
 			commandAt = int64(ev.CreatedAt)
 		}
-		authority, err := h.resolveSignedAuthority(ctx, caller, repo, method, commandAt, signedIdentityAssertions{
+		assertions := signedIdentityAssertions{
 			workerIdentity:   stringParam(p, "worker_identity"),
 			reviewerIdentity: stringParam(p, "reviewer_identity"),
-		})
+		}
+		assertions.team, assertions.project = projectResourceContext(method, p, repo)
+		authority, err := h.resolveSignedAuthority(ctx, caller, repo, method, commandAt, assertions)
 		if err != nil {
 			var pending *unresolvedAuthorityError
 			if errors.As(err, &pending) {
