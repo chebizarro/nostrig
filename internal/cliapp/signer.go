@@ -3,6 +3,7 @@ package cliapp
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -54,6 +55,9 @@ func ResolveSigner(ctx context.Context, options SignerOptions, required bool) (n
 		return signer, true, ctx.Err()
 	}
 	if bunkerURL != "" {
+		if err := refuseInlineBunkerSecret(bunkerURL); err != nil {
+			return nil, false, err
+		}
 		clientSecretKey, err := ResolveClientSecretKey(options.ClientSecretKey)
 		if err != nil {
 			return nil, false, err
@@ -146,14 +150,75 @@ func ResolveClientSecretKey(clientSecretKey string) (string, error) {
 	if key == "" {
 		path := strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE"))
 		if path != "" {
-			contents, err := os.ReadFile(path)
+			value, err := readClientSecretFile(path)
 			if err != nil {
-				return "", fmt.Errorf("read MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err)
+				return "", err
 			}
-			key = strings.TrimSpace(string(contents))
+			key = value
 		}
 	}
 	return normalizeSecretKey(key)
+}
+
+// readClientSecretFile reads a NIP-46 client secret from a file and refuses the
+// two states that make the file worth less than no file at all.
+//
+// A secret readable by group or other is a secret shared with every process on
+// the host, and the deployment that ships one already mounts it 0400; an
+// operator running the CLI by hand gets the same rule rather than a weaker one.
+// An empty file is a secret that was never written -- a failed provisioning
+// step, a truncated mount -- and continuing with an empty client key would
+// silently establish a session no operator intended (nostrig-vkl).
+func readClientSecretFile(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", Usage("signer_secret_file_unreadable",
+			fmt.Errorf("read MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err))
+	}
+	if info.IsDir() {
+		return "", Usage("signer_secret_file_unreadable",
+			fmt.Errorf("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is a directory", path))
+	}
+	if mode := info.Mode().Perm(); mode&0o077 != 0 {
+		return "", Usage("signer_secret_file_permissive", fmt.Errorf(
+			"MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is mode %04o and readable beyond its owner; set it to 0400",
+			path, mode))
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return "", Usage("signer_secret_file_unreadable",
+			fmt.Errorf("read MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err))
+	}
+	secret := strings.TrimSpace(string(contents))
+	if secret == "" {
+		return "", Usage("signer_secret_file_empty",
+			fmt.Errorf("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is empty", path))
+	}
+	return secret, nil
+}
+
+// refuseInlineBunkerSecret rejects a connect secret carried in the bunker URL.
+//
+// A URL is an argument and an environment variable: it appears in `ps`, in
+// shell history, in container inspection, in a systemd unit, and in any log
+// that records how a process was started. A NIP-46 connect secret carried there
+// is disclosed to everything that can read those, which is why the secret has
+// its own file with its own permissions. Refusing is the whole protection:
+// accepting the URL and hoping nothing reads it is what this restores
+// (nostrig-vkl).
+func refuseInlineBunkerSecret(bunkerURL string) error {
+	parsed, err := url.Parse(bunkerURL)
+	if err != nil {
+		return Usage("bunker_url_invalid", fmt.Errorf("--signer-bunker-url is not a valid URL: %w", err))
+	}
+	for key := range parsed.Query() {
+		if strings.EqualFold(strings.TrimSpace(key), "secret") {
+			return Usage("bunker_secret_inline", fmt.Errorf(
+				"the bunker URL carries an inline secret=, which is disclosed by process listings and environment dumps; "+
+					"remove it and supply the connect secret through MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE, a file readable only by its owner"))
+		}
+	}
+	return nil
 }
 
 func normalizeSecretKey(key string) (string, error) { return strings.TrimSpace(key), nil }

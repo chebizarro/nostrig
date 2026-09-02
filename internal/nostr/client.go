@@ -385,6 +385,14 @@ func unprovenRelay(err error) *RelayUnreachableError {
 
 // Subscribe starts a live subscription using the same relay/filter semantics as
 // Fetch. The caller owns cancellation through ctx.
+// Subscribe opens a live subscription across relays.
+//
+// A live subscription carries the same dependency constraint fetchFromRelay
+// documents, and carries it further: a stored query is quiescent by the time it
+// returns, while a live subscription can be cancelled at any instant, including
+// one at which the connection reader is dispatching. Callers cannot avoid that
+// and should not try; it is stated here so the next reader knows the window is
+// the dependency's and not this seam's (nostrig-jzr).
 func (c *Client) Subscribe(ctx context.Context, relays []string, filter gonostr.Filter) (<-chan gonostr.RelayEvent, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
@@ -511,6 +519,31 @@ func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonos
 // has acknowledged end of stored events. Every other termination -- a refused
 // connection, a CLOSED, a stream that ended early -- is reported as a failure,
 // because none of them establishes what the relay holds.
+// fetchFromRelay runs one relay's half of a query.
+//
+// Cancelling the subscription is what releases it, and cancelling is also what
+// starts the dependency's teardown: fiatjaf.com/nostr closes `sub.Events` from
+// a goroutine that waits on the subscription context, while `dispatchEvent`
+// checks an atomic and then sends on that same channel from the connection
+// reader, holding nothing. The lock the closer takes is taken by no sender, so
+// a send that passed the check before the close lands on a closed channel.
+// That is a data race the detector reports, and in principle a panic this
+// process could not recover from, because the send happens in a goroutine the
+// dependency owns (nostrig-jzr; still present in upstream HEAD).
+//
+// Nothing here can close the window: the teardown is unconditional and the
+// cancel is not optional. What is in our hands is the shape of the exposure,
+// and it is bounded to abnormal termination: `dispatchEose` waits on the stored
+// dispatch group before signalling, so the healthy path -- read to end of
+// stored events, then return -- has no dispatch in flight when this cancel
+// fires. The window opens when a stream dies, a relay CLOSEs, or a deadline
+// expires mid-delivery, which are the paths that already return an error.
+//
+// TestFetchKeepsThePartialDeliveryOfAStreamThatDied reaches it deterministically
+// and is therefore excluded from the race build; the classification it asserts
+// is proved under -race by TestFetchReportsAStreamThatDiesBeforeEndOfStoredEvents.
+// Neither the exclusion nor this comment should be removed before the
+// dependency synchronizes its close with its senders.
 func (c *Client) fetchFromRelay(ctx context.Context, relayURL string, filter gonostr.Filter) ([]gonostr.Event, error) {
 	relay, err := c.ensureRelay(ctx, relayURL)
 	if err != nil {

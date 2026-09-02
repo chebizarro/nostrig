@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/chebizarro/nostrig/internal/bdcompat"
+	"github.com/chebizarro/nostrig/internal/cliapp"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	corpus "github.com/chebizarro/nostrig/test/compat/beads"
 	"github.com/spf13/cobra"
 )
@@ -293,16 +296,59 @@ func TestEveryRevisionResolvingMutationListsExitIncomplete(t *testing.T) {
 		})
 	}
 
-	// The contrast: a mutation that resolves no base revision has nothing to
-	// prove incomplete, and its row must not claim otherwise.
-	for _, name := range []string{"create", "mol pour", "remember"} {
-		spec, ok := catalog.Lookup(strings.Fields(name)...)
-		if !ok {
-			t.Fatalf("no catalog row for %q", name)
+	// The contrast: a mutation that resolves no base revision has no revision
+	// evidence to be incomplete, so it never exits this way for that reason.
+	// It can still exit 7 for the other one, which the rule below covers.
+	for _, args := range [][]string{{"create", "a title"}} {
+		index := seedIndex(t, false)
+		result := index.run(t, append([]string{
+			"--json", "--dry-run", "--recipient", bdTestRecipient}, args...)...)
+		if strings.Contains(result.stderr, "revision_evidence_incomplete") {
+			t.Errorf("%v resolved a base revision: %q", args, result.stderr)
 		}
-		if slicesContainInt(spec.ExitCodes, bdcompat.ExitIncomplete) {
-			t.Errorf("catalog row %q lists ExitIncomplete but resolves no base revision", name)
+	}
+}
+
+// Every command that reaches a coordinator can end without an answer.
+//
+// A coordinated command is published to relays and waits for an authoritative
+// response. When no relay proves the exchange -- every one unreachable, or every
+// stream dead before it acknowledged anything -- nothing was established,
+// including whether the coordinator ever saw the command. That is exit 7, the
+// same answer an unproven read gives, and every row that can produce it must
+// say so.
+//
+// The rule is asserted over the whole catalog rather than for the three rows
+// that were missing it, because that is how the same omission was found to be
+// systematic twice before (nostrig-7tm, nostrig-m3x): a row-by-row fix leaves
+// the next row to be discovered by an operator.
+func TestEveryCoordinatedRowListsExitIncomplete(t *testing.T) {
+	for _, spec := range bdcompat.Catalog().Specs() {
+		if strings.TrimSpace(spec.ServiceOperation) == "" {
+			continue
 		}
+		if !slicesContainInt(spec.ExitCodes, bdcompat.ExitIncomplete) {
+			t.Errorf("catalog row %q reaches a coordinator over relays but omits ExitIncomplete, which a relay outage produces",
+				spec.Name())
+		}
+	}
+}
+
+// The behavioral half: an outage during a coordinated mutation is classified as
+// incomplete rather than as an internal fault of this process.
+func TestARelayOutageDuringACoordinatedMutationIsIncomplete(t *testing.T) {
+	unreachable := &nip34.RelayUnreachableError{
+		Relays: []string{"wss://relay.invalid"},
+		Failures: []*nip34.RelayQueryFailure{{
+			Relay: "wss://relay.invalid", Stage: nip34.RelayStageConnect,
+			Cause: errors.New("dial tcp: connection refused"),
+		}},
+	}
+	if kind := cliapp.Classify(unreachable); kind != cliapp.ErrorIncomplete {
+		t.Fatalf("Classify = %q, want %q", kind, cliapp.ErrorIncomplete)
+	}
+	if code := bdcompat.ExitCode(bdcompat.WithCommand("create", unreachable)); code != bdcompat.ExitIncomplete {
+		t.Fatalf("exit = %d, want %d", code, bdcompat.ExitIncomplete)
 	}
 }
 

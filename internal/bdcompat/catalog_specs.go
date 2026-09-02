@@ -38,7 +38,11 @@ func taskCoreSpecs() []CommandSpec {
 			// ExitConflict is reachable through --id: a requested display alias
 			// is an authoritative name, and a name another task already holds is
 			// refused rather than quietly replaced with a generated one.
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout},
+			// ExitIncomplete is reachable through the relays: a coordinated
+			// mutation waits for an authoritative answer, and an outage that
+			// leaves no relay able to prove one establishes nothing about
+			// whether the mutation happened (nostrig-kzp).
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitIncomplete},
 			Divergence: "Manifest generates the canonical ID; a supplied bd-style ID is requested as a display alias only, and must be a root display alias the repository has not already reserved.",
 			Item:       ItemMutations,
 		},
@@ -289,7 +293,9 @@ func memorySpecs() []CommandSpec {
 			Path: []string{"remember"}, Summary: "Append a signed durable memory",
 			Disposition: DispositionImplement, SharedService: "cliapp.MemoryMutations.Remember", ServiceOperation: "memory-remember",
 			NativeAlternative: "manifest memory remember", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected},
+			// ExitIncomplete covers a relay outage during the coordinated
+			// exchange (nostrig-kzp).
+			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Item:      ItemMutations,
 		},
 		{
@@ -344,8 +350,9 @@ func compositionSpecs() []CommandSpec {
 			NativeAlternative: "manifest molecule pour", OutputModes: []OutputMode{OutputText, OutputJSON},
 			// ExitConflict covers a proto artifact that cannot be resolved or
 			// decoded: the pour carries the artifact itself, so it is read before
-			// anything is signed.
-			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected},
+			// anything is signed. ExitIncomplete covers a relay outage during the
+			// coordinated exchange (nostrig-kzp).
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Pours a persistent molecule; a bounded wisp with a TTL is the native surface, which bd has no vocabulary for. The proto artifact is decoded locally so the pour carries it and its own category.",
 			Item:       ItemComposition,
 		},

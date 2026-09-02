@@ -127,7 +127,13 @@ func Classify(err error) ErrorKind {
 		errors.Is(err, indexstore.ErrSchemaChecksumMismatch) || errors.Is(err, indexstore.ErrSearchUnavailable) ||
 		errors.Is(err, indexstore.ErrDuplicateScanLimit) || errors.Is(err, indexstore.ErrHygieneScanLimit) ||
 		errors.Is(err, indexstore.ErrHierarchyDepthLimit) || errors.Is(err, indexstore.ErrHierarchyNodeLimit) ||
-		nip34.IsQueryTruncated(err) || nip34.IsPartialFetch(err) {
+		nip34.IsQueryTruncated(err) || nip34.IsPartialFetch(err) ||
+		// No relay proved the query, so nothing was established -- including,
+		// during a coordinated mutation, whether the coordinator ever saw the
+		// command. That is the same answer a read gives when its evidence is
+		// unproven, and it is not an internal fault of this process
+		// (nostrig-kzp).
+		nip34.IsRelayUnreachable(err) {
 		return ErrorIncomplete
 	}
 	if errors.Is(err, indexstore.ErrIntegrityViolation) || errors.Is(err, indexstore.ErrCorruptCanonicalJSON) || errors.Is(err, indexstore.ErrCorruptReplayBasis) {

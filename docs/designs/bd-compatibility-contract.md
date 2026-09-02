@@ -171,7 +171,18 @@ cannot make `.beads` authoritative. Set `BD_*` variables are reported as
 ignored.
 
 **No compatibility flag carries a secret.** Signing identity comes from the
-existing signer-reference mechanism only.
+existing signer-reference mechanism only. Both surfaces resolve identity through
+one function, so neither can obtain a weaker signer than the other, and it
+refuses three ways of disclosing or losing a NIP-46 connect secret:
+
+- a `bunker://` URL carrying an inline `secret=` is refused, naming
+  `MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE` instead — a URL is an argument and an
+  environment variable, visible to process listings, shell history, container
+  inspection, and unit files;
+- a connect-secret file readable by group or other is refused, which is the mode
+  the compose deployment already ships (`0400`);
+- an empty connect-secret file is refused rather than establishing a session
+  with a secret nothing wrote.
 
 ## Mutations
 
@@ -198,19 +209,19 @@ cataloged.
 
 | Command | Disposition | Shared service / method operation | Native alternative | Output | Exits | Divergence |
 |---|---|---|---|---|---|---|
-| `bd claim` | alias | cliapp.TaskMutations.Claim (`task-claim`) | manifest task claim | text, json | 0, 3, 5, 6 | Requires online coordination; it is never a local state edit. |
-| `bd close` | implement | cliapp.TaskMutations.Close (`task-close`) | manifest task close | text, json | 0, 3, 6 | Close policy remains authoritative on the coordinator. |
-| `bd comment add` | implement | cliapp.CommentMutations.Add (`task-comment-add`) | manifest task comment add | text, json | 0, 3, 6 |  |
+| `bd claim` | alias | cliapp.TaskMutations.Claim (`task-claim`) | manifest task claim | text, json | 0, 3, 5, 6, 7 | Requires online coordination; it is never a local state edit. |
+| `bd close` | implement | cliapp.TaskMutations.Close (`task-close`) | manifest task close | text, json | 0, 3, 5, 6, 7 | Close policy remains authoritative on the coordinator. |
+| `bd comment add` | implement | cliapp.CommentMutations.Add (`task-comment-add`) | manifest task comment add | text, json | 0, 3, 5, 6, 7 |  |
 | `bd comment list` | implement | cliapp.CommentReads.List | manifest task comment list | text, json | 0, 7 |  |
 | `bd compact` | stub-with-error | — | manifest task close, manifest task archive | none, json | 9 | compact is not implemented: the compatibility shell does not delete durable evidence — close or archive tasks instead; signed history remains addressable |
 | `bd cook` | alias | formula.Cook | manifest molecule cook | text, json | 0, 2, 3 | Cooking a local formula needs no workspace; a published coordinate or the default proto store resolves one on demand. |
 | `bd count` | alias | cliapp.TaskReads.List | manifest task count | text, json | 0, 7 |  |
-| `bd create` | implement | cliapp.TaskMutations.Create (`task-create`) | manifest task create | text, json | 0, 3 | Manifest generates the canonical ID; a supplied bd-style ID is requested as a display alias only, and must be a root display alias the repository has not already reserved. |
-| `bd defer` | implement | cliapp.TaskMutations.Lifecycle (`task-defer`) | manifest task defer | text, json | 0, 2, 3, 6 | --until is required and must be RFC3339; bd's loose date parsing is not emulated. |
-| `bd delete` | implement | cliapp.TaskMutations.Lifecycle (`task-delete`) | manifest task delete | text, json | 0, 3, 6 | Deletion is a recoverable state change; erasure from public relays is not claimed. |
-| `bd dep add` | implement | cliapp.TaskMutations.AddEdges (`task-update`) | manifest task update --add-edge | text, json | 0, 3, 6, 7 | Default edge type is blocks; cycle and policy rejection remain authoritative on the coordinator. |
+| `bd create` | implement | cliapp.TaskMutations.Create (`task-create`) | manifest task create | text, json | 0, 3, 5, 7 | Manifest generates the canonical ID; a supplied bd-style ID is requested as a display alias only, and must be a root display alias the repository has not already reserved. |
+| `bd defer` | implement | cliapp.TaskMutations.Lifecycle (`task-defer`) | manifest task defer | text, json | 0, 2, 3, 5, 6, 7 | --until is required and must be RFC3339; bd's loose date parsing is not emulated. |
+| `bd delete` | implement | cliapp.TaskMutations.Lifecycle (`task-delete`) | manifest task delete | text, json | 0, 3, 5, 6, 7 | Deletion is a recoverable state change; erasure from public relays is not claimed. |
+| `bd dep add` | implement | cliapp.TaskMutations.AddEdges (`task-update`) | manifest task update --add-edge | text, json | 0, 3, 5, 6, 7 | Default edge type is blocks; cycle and policy rejection remain authoritative on the coordinator. |
 | `bd dep cycles` | implement | dependency.FindCycles | manifest swarm validate | text, json | 0, 7 | No dedicated native command exists; both surfaces share the cycle inspector. |
-| `bd dep remove` | implement | cliapp.TaskMutations.RemoveEdges (`task-update`) | manifest task update --remove-edge-id | text, json | 0, 3, 4, 7 | An ambiguous target/type match fails closed instead of removing an arbitrary edge. |
+| `bd dep remove` | implement | cliapp.TaskMutations.RemoveEdges (`task-update`) | manifest task update --remove-edge-id | text, json | 0, 3, 5, 4, 7 | An ambiguous target/type match fails closed instead of removing an arbitrary edge. |
 | `bd dep tree` | implement | dependency.InspectTree | manifest task show plus manifest swarm validate | text, json | 0, 7 | No dedicated native command exists; both surfaces share the graph snapshot inspector. |
 | `bd diff` | implement | history.Service.Diff | manifest task diff | text, json | 0, 2, 4, 7 | --from/--to and --local-vs-relay remain mutually exclusive, matching the native command. |
 | `bd doctor` | implement | cliapp.Hygiene.Doctor | manifest doctor | text, json | 0, 7, 8 | An authoritative hygiene failure prints its report on stdout and then exits with the distinct hygiene code. |
@@ -218,34 +229,34 @@ cataloged.
 | `bd duplicates` | implement | cliapp.HistoryReads.DirectDuplicates | manifest task duplicates | text, json | 0, 4, 7 |  |
 | `bd export` | alias | beads.Export | manifest export | jsonl, json | 0, 7 | Streaming JSONL is emitted in both modes; no private bd wire or database format is claimed. |
 | `bd find-duplicates` | implement | cliapp.HistoryReads.LexicalDuplicates | manifest task find-duplicates | text, json | 0, 7 | Deterministic lexical scoring only; semantic embeddings are not claimed. |
-| `bd forget` | implement | cliapp.MemoryMutations.Forget (`memory-forget`) | manifest memory forget | text, json | 0, 3, 4, 6, 7 | Forget recalls first and then writes a causal tombstone; nothing is deleted locally. |
+| `bd forget` | implement | cliapp.MemoryMutations.Forget (`memory-forget`) | manifest memory forget | text, json | 0, 3, 5, 4, 6, 7 | Forget recalls first and then writes a causal tombstone; nothing is deleted locally. |
 | `bd gc` | stub-with-error | — | manifest sync | none, json | 9 | gc is not implemented: the compatibility shell does not delete durable evidence — rebuild the local index with manifest sync if it is stale |
 | `bd history` | implement | history.Service.Timeline | manifest task history | text, json | 0, 7 |  |
-| `bd hook` | implement | cliapp.TaskMutations.Lifecycle (`task-hook|task-unhook`) | manifest task hook | text, json | 0, 3, 6 | Hooked is orthogonal to status and never replaces it. |
+| `bd hook` | implement | cliapp.TaskMutations.Lifecycle (`task-hook|task-unhook`) | manifest task hook | text, json | 0, 3, 5, 6, 7 | Hooked is orthogonal to status and never replaces it. |
 | `bd human` | stub-with-error | — | manifest molecule gate respond | none, json | 9 | human is not implemented: Manifest has no human decision queue backend — use molecule gates, which carry a signed decision record |
-| `bd import` | alias | beads.Import (`beads-import-plan|beads-import-apply`) | manifest import beads | text, json | 0, 3, 6, 7 | Import is a batch of signed per-operation mutations; a partial failure is reported with completed and rejected counts rather than implying a rollback. |
+| `bd import` | alias | beads.Import (`beads-import-plan|beads-import-apply`) | manifest import beads | text, json | 0, 3, 5, 6, 7 | Import is a batch of signed per-operation mutations; a partial failure is reported with completed and rejected counts rather than implying a rollback. |
 | `bd label group` | stub-with-error | — | manifest task update --label | none, json | 9 | label group is not implemented: Manifest has ordinary labels but no label grouping semantics — set labels with bd update --label and filter with bd list --label |
 | `bd label propagate` | stub-with-error | — | manifest task update --label | none, json | 9 | label propagate is not implemented: Manifest has no label propagation semantics — set labels explicitly per task; propagation would create unsigned derived state |
 | `bd lint` | implement | hygiene.Service.Lint | manifest lint | text, json | 0, 7, 8 | An authoritative hygiene failure prints its report on stdout and then exits with the distinct hygiene code. |
 | `bd list` | implement | cliapp.TaskReads.List | manifest task list | text, json | 0, 7 |  |
-| `bd memories` | alias | cliapp.MemoryReads.List (`memory-list`) | manifest memory list | text, json | 0, 7 | The native nostrig.memories.v1 payload is carried inside the compatibility result envelope. |
+| `bd memories` | alias | cliapp.MemoryReads.List (`memory-list`) | manifest memory list | text, json | 0, 5, 7 | The native nostrig.memories.v1 payload is carried inside the compatibility result envelope. |
 | `bd mol bond` | stub-with-error | — | manifest formula validate plus manifest molecule pour | none, json | 9 | mol bond is not implemented: Manifest has no molecule bonding backend — compose work with formula components and manifest molecule pour; Manifest will not invent bonding semantics |
 | `bd mol distill` | stub-with-error | — | manifest molecule show, manifest molecule promote, manifest molecule burn | none, json | 9 | mol distill is not implemented: Manifest has no molecule distillation backend — inspect the run with manifest molecule show and promote or burn it explicitly |
-| `bd mol pour` | alias | cliapp.MoleculeMutations.Pour (`molecule-pour`) | manifest molecule pour | text, json | 0, 3, 5, 6 | Pours a persistent molecule; a bounded wisp with a TTL is the native surface, which bd has no vocabulary for. The proto artifact is decoded locally so the pour carries it and its own category. |
+| `bd mol pour` | alias | cliapp.MoleculeMutations.Pour (`molecule-pour`) | manifest molecule pour | text, json | 0, 3, 5, 6, 7 | Pours a persistent molecule; a bounded wisp with a TTL is the native surface, which bd has no vocabulary for. The proto artifact is decoded locally so the pour carries it and its own category. |
 | `bd mol show` | alias | cliapp.MoleculeReads.Show | manifest molecule show | text, json | 0, 4, 7 |  |
-| `bd note` | alias | cliapp.CommentMutations.AddNote (`task-note-add`) | manifest task note | text, json | 0, 3, 6 | Notes are append-only; bd edit and delete flags are rejected as usage errors. |
+| `bd note` | alias | cliapp.CommentMutations.AddNote (`task-note-add`) | manifest task note | text, json | 0, 3, 5, 6, 7 | Notes are append-only; bd edit and delete flags are rejected as usage errors. |
 | `bd onboard` | alias | cliapp.Workspace.Validate | manifest workspace show | text, json | 0, 7 | Writes no external Beads configuration; an unconfigured workspace is reported as actionable steps rather than a hard failure. |
 | `bd orphans` | implement | hygiene.Service.Orphans | manifest orphans | text, json | 0, 7, 8 | An authoritative hygiene failure prints its report on stdout and then exits with the distinct hygiene code. |
-| `bd pin` | implement | cliapp.TaskMutations.Lifecycle (`task-pin|task-unpin`) | manifest task pin | text, json | 0, 3, 6 | Pinned is orthogonal to status and never replaces it. |
+| `bd pin` | implement | cliapp.TaskMutations.Lifecycle (`task-pin|task-unpin`) | manifest task pin | text, json | 0, 3, 5, 6, 7 | Pinned is orthogonal to status and never replaces it. |
 | `bd preflight` | implement | hygiene.Service.Preflight | manifest preflight | text, json | 0, 7, 8 | An authoritative hygiene failure prints its report on stdout and then exits with the distinct hygiene code. |
-| `bd prime` | implement | cliapp.MemoryReads.Prime (`memory-prime`) | manifest memory prime | text, json | 0, 7 | Guidance is Manifest-specific; the default context budget is 2048 tokens and --no-memory skips the query. |
+| `bd prime` | implement | cliapp.MemoryReads.Prime (`memory-prime`) | manifest memory prime | text, json | 0, 5, 7 | Guidance is Manifest-specific; the default context budget is 2048 tokens and --no-memory skips the query. |
 | `bd prune` | stub-with-error | — | manifest task delete, manifest task purge | none, json | 9 | prune is not implemented: the compatibility shell does not delete durable evidence — use manifest task delete and manifest task purge, which are signed and coordinated |
-| `bd purge` | implement | cliapp.TaskMutations.Lifecycle (`task-purge`) | manifest task purge | text, json | 0, 3, 6 | Requires an explicit reason and a privileged role. |
+| `bd purge` | implement | cliapp.TaskMutations.Lifecycle (`task-purge`) | manifest task purge | text, json | 0, 3, 5, 6, 7 | Requires an explicit reason and a privileged role. |
 | `bd ready` | implement | cliapp.DependencyReads.Ready | manifest task ready --explain | text, json | 0, 7 | Index-backed proof only; there is no legacy V2 relay fallback in the compatibility shell. |
-| `bd recall` | implement | cliapp.MemoryReads.Recall (`memory-recall`) | manifest memory recall | text, json | 0, 3, 4, 7 |  |
-| `bd remember` | implement | cliapp.MemoryMutations.Remember (`memory-remember`) | manifest memory remember | text, json | 0, 3, 6 |  |
-| `bd reopen` | implement | cliapp.TaskMutations.Lifecycle (`task-reopen`) | manifest task reopen | text, json | 0, 3, 6 |  |
-| `bd restore` | implement | cliapp.TaskMutations.Lifecycle (`task-restore`) | manifest task restore | text, json | 0, 3, 6 |  |
+| `bd recall` | implement | cliapp.MemoryReads.Recall (`memory-recall`) | manifest memory recall | text, json | 0, 3, 5, 4, 7 |  |
+| `bd remember` | implement | cliapp.MemoryMutations.Remember (`memory-remember`) | manifest memory remember | text, json | 0, 3, 5, 6, 7 |  |
+| `bd reopen` | implement | cliapp.TaskMutations.Lifecycle (`task-reopen`) | manifest task reopen | text, json | 0, 3, 5, 6, 7 |  |
+| `bd restore` | implement | cliapp.TaskMutations.Lifecycle (`task-restore`) | manifest task restore | text, json | 0, 3, 5, 6, 7 |  |
 | `bd search` | implement | cliapp.TaskReads.Search | manifest task search | text, json | 0, 7 | Lexical search only; no semantic embedding search is claimed. |
 | `bd setup` | implement | cliapp.Workspace.Initialize | manifest init | text, json | 0, 2 | Never imports .beads/issues.jsonl implicitly; the projection is output, not authority. |
 | `bd ship` | stub-with-error | — | manifest formula publish, manifest molecule pour | none, json | 9 | ship is not implemented: Manifest has no cross-project capability shipment backend — publish a formula and pour it in the target workspace instead |
@@ -253,10 +264,10 @@ cataloged.
 | `bd squash` | stub-with-error | — | manifest task history | none, json | 9 | squash is not implemented: Manifest has no relay-history compaction backend — durable signed history is retained; use manifest task history to inspect it |
 | `bd stale` | implement | hygiene.Service.Stale | manifest stale | text, json | 0, 7, 8 | An authoritative hygiene failure prints its report on stdout and then exits with the distinct hygiene code. |
 | `bd stats` | implement | hygiene.Service.Stats | manifest stats | text, json | 0, 7, 8 | An authoritative hygiene failure prints its report on stdout and then exits with the distinct hygiene code. |
-| `bd supersede` | implement | cliapp.TaskMutations.Supersede (`task-supersede`) | manifest task supersede | text, json | 0, 3, 6 | Both canonical IDs are reported; the link is revision-bound. |
+| `bd supersede` | implement | cliapp.TaskMutations.Supersede (`task-supersede`) | manifest task supersede | text, json | 0, 3, 5, 6, 7 | Both canonical IDs are reported; the link is revision-bound. |
 | `bd sync` | stub-with-error | — | manifest sync, manifest daemon | none, json | 9 | bd sync is not implemented: there is no Dolt remote to push or pull — reconcile relay state into the local index with manifest sync or manifest daemon |
-| `bd undefer` | implement | cliapp.TaskMutations.Lifecycle (`task-undefer`) | manifest task undefer | text, json | 0, 2, 3, 6 | Restores an open task by default: nothing records the status a task held before it was deferred, so --status names another non-terminal destination when the caller knows it. |
-| `bd update` | implement | cliapp.TaskMutations.Update (`task-update`) | manifest task update | text, json | 0, 3, 6 | A stale revision is never retried automatically; the conflict is reported to the caller. |
+| `bd undefer` | implement | cliapp.TaskMutations.Lifecycle (`task-undefer`) | manifest task undefer | text, json | 0, 2, 3, 5, 6, 7 | Restores an open task by default: nothing records the status a task held before it was deferred, so --status names another non-terminal destination when the caller knows it. |
+| `bd update` | implement | cliapp.TaskMutations.Update (`task-update`) | manifest task update | text, json | 0, 3, 5, 6, 7 | A stale revision is never retried automatically; the conflict is reported to the caller. |
 
 ## Deferred and explicitly out of scope
 
