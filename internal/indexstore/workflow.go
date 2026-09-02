@@ -2,6 +2,8 @@ package indexstore
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
@@ -53,6 +55,78 @@ type WorkflowConfigurationQuery struct {
 	Team       string `json:"team,omitempty"`
 	EventID    string `json:"event_id,omitempty"`
 	Limit      int    `json:"limit,omitempty"`
+}
+
+// CanonicalWorkflowConfigurationRecord validates and normalizes one workflow
+// row. The typed configuration, its canonical JSON, the entity coordinate, and
+// the projection key must all describe the same configuration; a row that
+// disagrees with itself is refused rather than stored.
+func CanonicalWorkflowConfigurationRecord(input WorkflowConfigurationRecord) (WorkflowConfigurationRecord, error) {
+	out := input
+	canonical, err := protocol.CanonicalWorkflowConfigurationV1(input.Configuration)
+	if err != nil {
+		return WorkflowConfigurationRecord{}, err
+	}
+	scope, err := canonical.Scope()
+	if err != nil {
+		return WorkflowConfigurationRecord{}, err
+	}
+	if scope != input.Key.Scope {
+		return WorkflowConfigurationRecord{}, fmt.Errorf("workflow configuration scope does not match projection key")
+	}
+	if canonical.Repository != input.Key.Repository {
+		return WorkflowConfigurationRecord{}, fmt.Errorf("workflow configuration repository does not match projection key")
+	}
+	coordinate, err := protocol.WorkflowConfigurationCoordinate(input.Author, scope)
+	if err != nil {
+		return WorkflowConfigurationRecord{}, err
+	}
+	if input.Coordinate != "" && input.Coordinate != coordinate {
+		return WorkflowConfigurationRecord{}, fmt.Errorf("workflow configuration identity does not match projection key")
+	}
+	out.Coordinate = coordinate
+	if !lowerHexEventID(input.EventID) {
+		return WorkflowConfigurationRecord{}, fmt.Errorf("workflow configuration event id must be a lowercase event ID")
+	}
+	if input.PreviousEventID != "" && input.PreviousEventID != canonical.PreviousEventID {
+		return WorkflowConfigurationRecord{}, fmt.Errorf("workflow configuration previous event disagrees with its payload")
+	}
+	out.PreviousEventID = canonical.PreviousEventID
+	if input.Policy != "" && input.Policy != canonical.Policy {
+		return WorkflowConfigurationRecord{}, fmt.Errorf("workflow configuration policy disagrees with its payload")
+	}
+	if input.PolicyEventID != "" && input.PolicyEventID != canonical.PolicyEventID {
+		return WorkflowConfigurationRecord{}, fmt.Errorf("workflow configuration policy revision disagrees with its payload")
+	}
+	out.Policy, out.PolicyEventID = canonical.Policy, canonical.PolicyEventID
+	out.Configuration = canonical
+	if out.ConfigurationJSON, err = canonicalPayloadJSON(canonical, input.ConfigurationJSON, "workflow configuration"); err != nil {
+		return WorkflowConfigurationRecord{}, err
+	}
+	out.CanonicalDataDigest = DigestBytes(out.ConfigurationJSON)
+	if out.Completeness == "" {
+		out.Completeness = CompletenessComplete
+	}
+	out.ProjectionDigest = teamPolicyDigest("workflow-configuration", out.Key, out.EventID, out.Author, out.CreatedAt,
+		out.CanonicalDataDigest, out.AuthorizationEvidenceCoordinate, out.Completeness, out.Reason, []string{
+			"coordinate=" + out.Coordinate,
+			"previous=" + out.PreviousEventID,
+			"policy=" + out.Policy + "@" + out.PolicyEventID,
+		})
+	return out, nil
+}
+
+func lowerHexEventID(value string) bool {
+	if len(value) != 64 || value != strings.ToLower(value) {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		c := value[index]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // Clone returns a defensive copy of a record. Callers of a read transaction

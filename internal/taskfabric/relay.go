@@ -1477,6 +1477,9 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.GateMutations = &GateMutationPreparer{State: IndexstoreGateMutationStateRepository{Store: hierarchyStore}, Authorization: opts.DualWrite.MigrationAuthorization}
 		handler.TeamPolicyMutations = &TeamPolicyMutationPreparer{State: IndexstoreTeamPolicyStateRepository{Store: hierarchyStore}}
 		handler.TeamPolicyQueries = &teampolicy.ReadService{Store: hierarchyStore}
+		workflowState := IndexstoreWorkflowConfigurationStateRepository{Store: hierarchyStore}
+		handler.WorkflowMutations = &WorkflowConfigurationMutationPreparer{State: workflowState}
+		handler.WorkflowConfigurations = workflowState
 	}
 	coordinator := opts.ClaimCoordinator
 	if coordinator == nil && !opts.DualWrite.Enabled {

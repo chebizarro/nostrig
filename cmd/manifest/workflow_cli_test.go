@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -109,6 +112,142 @@ func TestWorkflowValidateCLIRefusesUnknownField(t *testing.T) {
 	}
 	if !strings.Contains(output, "surprise") {
 		t.Fatalf("an unknown field must be named in the refusal: %s", output)
+	}
+}
+
+// seedWorkflowProjection writes projected configurations into the fixture's
+// index so the local read commands answer from real projection rows.
+func seedWorkflowProjection(t *testing.T, f teamPolicyCLIFixture, teamScoped bool, completeness indexstore.Completeness) (repositoryEvent, teamEvent string) {
+	t.Helper()
+	ctx := context.Background()
+	store, err := indexsqlite.Open(ctx, f.indexDB, indexsqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const generation = "live-v1"
+	configuration := func(team string) protocol.WorkflowConfigurationV1 {
+		return protocol.WorkflowConfigurationV1{
+			Schema: protocol.SchemaWorkflowConfigurationV1, Repository: f.repository, Team: team,
+			Policy: f.policy, PolicyEventID: f.policyEvent, InitialStateID: "backlog",
+			States: []protocol.WorkflowStateDefinition{
+				{ID: "backlog", Name: "Backlog", Category: protocol.StatusBacklog},
+				{ID: "started", Name: "Started", Category: protocol.StatusStarted},
+			},
+			Priorities: []protocol.WorkflowPriorityDefinition{
+				{Value: 0, Name: "Critical"}, {Value: 1, Name: "High"}, {Value: 2, Name: "Medium"},
+				{Value: 3, Name: "Low"}, {Value: 4, Name: "Later"},
+			},
+			Transitions: []protocol.WorkflowTransition{
+				{FromStateID: "backlog", ToStateID: "started", Actors: []protocol.WorkflowActorRequirement{protocol.WorkflowActorAnyAuthorized}},
+			},
+		}
+	}
+	write := func(tx indexstore.WriteTx, team, eventID string, createdAt int64) error {
+		payload := configuration(team)
+		scope, err := payload.Scope()
+		if err != nil {
+			return err
+		}
+		record, err := indexstore.CanonicalWorkflowConfigurationRecord(indexstore.WorkflowConfigurationRecord{
+			Key: indexstore.WorkflowConfigurationKey{Repository: f.repository, Scope: scope}, ProjectionGeneration: generation,
+			Configuration: payload, EventID: eventID, Author: f.owner, CreatedAt: createdAt, Completeness: completeness,
+		})
+		if err != nil {
+			return err
+		}
+		if err := tx.PutWorkflowConfigurationRevision(ctx, record); err != nil {
+			return err
+		}
+		_, err = tx.ReplaceWorkflowConfigurationProjection(ctx, record, 0)
+		return err
+	}
+	repositoryEvent, teamEvent = strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+		if err := write(tx, "", repositoryEvent, 1_700_000_000); err != nil {
+			return err
+		}
+		if !teamScoped {
+			return nil
+		}
+		return write(tx, f.team, teamEvent, 1_700_000_100)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return repositoryEvent, teamEvent
+}
+
+func TestWorkflowGetCLIReadsTheEffectiveScope(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	repositoryEvent, teamEvent := seedWorkflowProjection(t, f, true, indexstore.CompletenessComplete)
+
+	output, err := runTeamPolicyCLI("workflow", "get", "--json")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	var envelope workflowReadEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if !envelope.Found || envelope.Configuration.EventID != repositoryEvent || envelope.Scope != f.repository {
+		t.Fatalf("repository envelope=%#v", envelope)
+	}
+
+	output, err = runTeamPolicyCLI("workflow", "get", "--json", "--team", f.team)
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Configuration.EventID != teamEvent || envelope.Scope != f.team {
+		t.Fatalf("team envelope=%#v", envelope)
+	}
+
+	// An exact retained revision is readable by event ID.
+	output, err = runTeamPolicyCLI("workflow", "get", "--json", "--event-id", repositoryEvent)
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Configuration.EventID != repositoryEvent {
+		t.Fatalf("revision envelope=%#v", envelope)
+	}
+
+	list, err := runTeamPolicyCLI("workflow", "list", "--json")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, list)
+	}
+	var listing workflowListEnvelope
+	if err := json.Unmarshal([]byte(list), &listing); err != nil {
+		t.Fatal(err)
+	}
+	if len(listing.Configurations) != 2 {
+		t.Fatalf("listing=%#v", listing)
+	}
+}
+
+func TestWorkflowGetCLIAbsentAndIncompleteExits(t *testing.T) {
+	f := newTeamPolicyCLIFixture(t)
+	seedWorkflowProjection(t, f, false, indexstore.CompletenessComplete)
+
+	// A team that has published nothing does not inherit the repository's
+	// configuration; it reports not-found.
+	output, err := runTeamPolicyCLI("workflow", "get", "--json", "--team", f.team)
+	if commandErrorExitCode(err) != exitNotFound {
+		t.Fatalf("err=%v code=%d output=%s", err, commandErrorExitCode(err), output)
+	}
+
+	incomplete := newTeamPolicyCLIFixture(t)
+	seedWorkflowProjection(t, incomplete, false, indexstore.CompletenessPendingParents)
+	output, err = runTeamPolicyCLI("workflow", "get", "--json")
+	if commandErrorExitCode(err) != exitIncomplete {
+		t.Fatalf("err=%v code=%d output=%s", err, commandErrorExitCode(err), output)
+	}
+	if output, err = runTeamPolicyCLI("workflow", "get", "--json", "--allow-incomplete"); err != nil {
+		t.Fatalf("qualified evidence may be accepted explicitly: err=%v output=%s", err, output)
 	}
 }
 

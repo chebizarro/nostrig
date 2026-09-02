@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -14,8 +13,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/workflow"
 )
 
 const (
@@ -169,80 +171,206 @@ func newWorkflowPublishCmd() *cobra.Command {
 	return cmd
 }
 
+// workflowReadEnvelope is the stable JSON shape of a local workflow read.
+type workflowReadEnvelope struct {
+	Schema        string                        `json:"schema"`
+	Repository    string                        `json:"repository"`
+	Scope         string                        `json:"scope"`
+	Team          string                        `json:"team,omitempty"`
+	Found         bool                          `json:"found"`
+	Resolution    string                        `json:"resolution"`
+	Generation    string                        `json:"generation,omitempty"`
+	Completeness  string                        `json:"completeness"`
+	Reason        string                        `json:"reason,omitempty"`
+	Detail        string                        `json:"detail,omitempty"`
+	Configuration *workflowConfigurationSummary `json:"configuration,omitempty"`
+}
+
+type workflowListEnvelope struct {
+	Schema         string                         `json:"schema"`
+	Repository     string                         `json:"repository"`
+	Configurations []workflowConfigurationSummary `json:"configurations"`
+}
+
+// workflowConfigurationSummary is the projected configuration a reader needs
+// without the whole definition body.
+type workflowConfigurationSummary struct {
+	Scope           string                           `json:"scope"`
+	Team            string                           `json:"team,omitempty"`
+	Coordinate      string                           `json:"coordinate"`
+	EventID         string                           `json:"event_id"`
+	PreviousEventID string                           `json:"previous_event_id,omitempty"`
+	Author          string                           `json:"author"`
+	CreatedAt       int64                            `json:"created_at"`
+	InitialStateID  string                           `json:"initial_state_id"`
+	States          int                              `json:"states"`
+	Transitions     int                              `json:"transitions"`
+	Labels          int                              `json:"labels"`
+	LabelGroups     int                              `json:"label_groups"`
+	Completeness    string                           `json:"completeness"`
+	Reason          string                           `json:"reason,omitempty"`
+	Configuration   protocol.WorkflowConfigurationV1 `json:"definition"`
+}
+
+func newWorkflowConfigurationSummary(record indexstore.WorkflowConfigurationRecord) workflowConfigurationSummary {
+	clone := record.Clone()
+	return workflowConfigurationSummary{
+		Scope: clone.Key.Scope, Team: clone.Configuration.Team, Coordinate: clone.Coordinate,
+		EventID: clone.EventID, PreviousEventID: clone.PreviousEventID, Author: clone.Author,
+		CreatedAt: clone.CreatedAt, InitialStateID: clone.Configuration.InitialStateID,
+		States: len(clone.Configuration.States), Transitions: len(clone.Configuration.Transitions),
+		Labels: len(clone.Configuration.Labels), LabelGroups: len(clone.Configuration.LabelGroups),
+		Completeness: string(clone.Completeness), Reason: string(clone.Reason), Configuration: clone.Configuration,
+	}
+}
+
+// openWorkflowIndex opens the local read-only index and a resolver over it.
+func openWorkflowIndex(cmd *cobra.Command, opts *teamPolicyIndexOptions) (indexstore.Store, *workflow.Resolver, error) {
+	resolved := indexedReadOptions{indexDB: opts.indexDB, repoAddr: opts.repoAddr, timeout: opts.timeout, allowIncomplete: opts.allowIncomplete}
+	if err := resolveIndexedReadOptions(cmd, &resolved); err != nil {
+		return nil, nil, err
+	}
+	opts.indexDB, opts.repoAddr = resolved.indexDB, resolved.repoAddr
+	store, err := indexsqlite.OpenReadOnly(cmd.Context(), opts.indexDB, indexsqlite.Options{})
+	if err != nil {
+		return nil, nil, exitError(exitIncomplete, fmt.Errorf("open workflow index: %w", err))
+	}
+	resolver, err := workflow.NewResolver(store)
+	if err != nil {
+		store.Close()
+		return nil, nil, err
+	}
+	return store, resolver, nil
+}
+
 func newWorkflowGetCmd() *cobra.Command {
-	var repository, team, scope string
-	var allowIncomplete bool
-	opts := defaultMutationOptions()
-	repository = strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+	opts := defaultTeamPolicyIndexOptions()
+	var team, eventID string
 	cmd := &cobra.Command{
 		Use: "get", Short: "Read the effective workflow configuration for a repository or team", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(repository) == "" {
-				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
-			}
-			params := map[string]any{"repo_addr": strings.TrimSpace(repository)}
-			if trimmed := strings.TrimSpace(team); trimmed != "" {
-				params["team"] = trimmed
-			}
-			if trimmed := strings.TrimSpace(scope); trimmed != "" {
-				params["scope"] = trimmed
-			}
-			if allowIncomplete {
-				params["allow_incomplete"] = strconv.FormatBool(true)
-			}
-			event, err := buildAgentCommand("workflow-get", opts, params)
+			store, resolver, err := openWorkflowIndex(cmd, &opts)
 			if err != nil {
 				return err
 			}
-			return runAgentCommand(cmd, "workflow.get", event, opts, nil)
+			defer store.Close()
+			request := workflow.ResolutionRequest{
+				Repository: opts.repoAddr, Team: strings.TrimSpace(team),
+				EventID: strings.TrimSpace(eventID), RequireComplete: !opts.allowIncomplete,
+			}
+			var decision workflow.ResolutionDecision
+			if request.EventID != "" {
+				decision, err = resolver.ResolveRevision(cmd.Context(), request)
+			} else {
+				decision, err = resolver.ResolveCurrent(cmd.Context(), request)
+			}
+			if err != nil {
+				return err
+			}
+			envelope := workflowReadEnvelope{
+				Schema: "manifest.workflow-get.v1", Repository: decision.Repository, Scope: decision.Scope,
+				Team: decision.Team, Found: decision.Found, Resolution: string(decision.Resolution),
+				Generation: decision.Generation, Completeness: string(decision.Completeness),
+				Reason: string(decision.Reason), Detail: decision.Detail,
+			}
+			if decision.Found {
+				summary := newWorkflowConfigurationSummary(decision.Record)
+				envelope.Configuration = &summary
+			}
+			if agentJSON(cmd) {
+				if err := writeJSON(cmd.OutOrStdout(), envelope); err != nil {
+					return err
+				}
+			} else if decision.Found {
+				summary := newWorkflowConfigurationSummary(decision.Record)
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "workflow\t%s\t%s\t%s\t%d\t%d\t%d\t%s\n",
+					summary.Scope, summary.EventID, summary.PreviousEventID, summary.States,
+					summary.Transitions, summary.Labels, summary.Completeness); err != nil {
+					return err
+				}
+			}
+			return workflowReadExit(decision, opts.allowIncomplete)
 		},
 	}
-	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
 	cmd.Flags().StringVar(&team, "team", "", "Team coordinate; omit for the repository configuration")
-	cmd.Flags().StringVar(&scope, "scope", "", "Exact workflow scope coordinate")
-	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Allow qualified incomplete projection evidence")
-	addMutationFlags(cmd, &opts)
+	cmd.Flags().StringVar(&eventID, "event-id", "", "Exact retained revision to read instead of the current one")
+	addTeamPolicyIndexFlags(cmd, &opts)
 	return cmd
 }
 
 func newWorkflowListCmd() *cobra.Command {
-	var repository, team string
-	var allowIncomplete bool
+	opts := defaultTeamPolicyIndexOptions()
+	var team string
 	var limit int
-	opts := defaultMutationOptions()
-	repository = strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
 	cmd := &cobra.Command{
 		Use: "list", Short: "List projected workflow configurations for a repository", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(repository) == "" {
-				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
-			}
 			if limit < 0 {
 				return exitError(exitUsage, fmt.Errorf("--limit must not be negative"))
 			}
-			params := map[string]any{"repo_addr": strings.TrimSpace(repository)}
-			if trimmed := strings.TrimSpace(team); trimmed != "" {
-				params["team"] = trimmed
-			}
-			if limit > 0 {
-				params["limit"] = strconv.Itoa(limit)
-			}
-			if allowIncomplete {
-				params["allow_incomplete"] = strconv.FormatBool(true)
-			}
-			event, err := buildAgentCommand("workflow-list", opts, params)
+			store, resolver, err := openWorkflowIndex(cmd, &opts)
 			if err != nil {
 				return err
 			}
-			return runAgentCommand(cmd, "workflow.list", event, opts, nil)
+			defer store.Close()
+			records, err := resolver.List(cmd.Context(), indexstore.WorkflowConfigurationQuery{
+				Repository: opts.repoAddr, Team: strings.TrimSpace(team), Limit: limit,
+			})
+			if err != nil {
+				return err
+			}
+			envelope := workflowListEnvelope{
+				Schema: "manifest.workflow-list.v1", Repository: opts.repoAddr,
+				Configurations: make([]workflowConfigurationSummary, 0, len(records)),
+			}
+			incomplete := false
+			for _, record := range records {
+				summary := newWorkflowConfigurationSummary(record)
+				if record.Completeness != indexstore.CompletenessComplete {
+					incomplete = true
+				}
+				envelope.Configurations = append(envelope.Configurations, summary)
+			}
+			if agentJSON(cmd) {
+				if err := writeJSON(cmd.OutOrStdout(), envelope); err != nil {
+					return err
+				}
+			} else {
+				for _, summary := range envelope.Configurations {
+					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "workflow\t%s\t%s\t%s\t%d\t%d\t%d\t%s\n",
+						summary.Scope, summary.EventID, summary.PreviousEventID, summary.States,
+						summary.Transitions, summary.Labels, summary.Completeness); err != nil {
+						return err
+					}
+				}
+			}
+			if incomplete && !opts.allowIncomplete {
+				return exitError(exitIncomplete, fmt.Errorf("workflow projection evidence is incomplete"))
+			}
+			return nil
 		},
 	}
-	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
 	cmd.Flags().StringVar(&team, "team", "", "Restrict the listing to one team coordinate")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum number of configurations to return")
-	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Allow qualified incomplete projection evidence")
-	addMutationFlags(cmd, &opts)
+	addTeamPolicyIndexFlags(cmd, &opts)
 	return cmd
+}
+
+// workflowReadExit maps one resolution onto the native exit table: unresolved
+// evidence is exit 7, an absent configuration is not-found, and a scope that
+// resolved is success.
+func workflowReadExit(decision workflow.ResolutionDecision, allowIncomplete bool) error {
+	switch decision.Resolution {
+	case indexstore.AuthorizationAllowed:
+		return nil
+	case indexstore.AuthorizationDenied:
+		return exitError(exitNotFound, fmt.Errorf("no workflow configuration is projected for %s", decision.Scope))
+	default:
+		if allowIncomplete {
+			return nil
+		}
+		return exitError(exitIncomplete, fmt.Errorf("workflow evidence is %s: %s %s", decision.Completeness, decision.Reason, decision.Detail))
+	}
 }
 
 // loadWorkflowConfiguration reads a configuration document, fills the pins the

@@ -9,6 +9,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/teampolicy"
+	"github.com/chebizarro/nostrig/internal/workflow"
 )
 
 type fakeWorkflowPermissions struct {
@@ -115,6 +116,147 @@ func TestWorkflowConfigurationRequiresScopedAdministrativeGrant(t *testing.T) {
 			}
 			if permissions.request.Team != c.team {
 				t.Fatalf("team-scoped configuration must resolve against its team, got %q", permissions.request.Team)
+			}
+		})
+	}
+}
+
+type fakeWorkflowRevisions struct {
+	decision workflow.ResolutionDecision
+	err      error
+	request  workflow.ResolutionRequest
+	calls    int
+}
+
+func (f *fakeWorkflowRevisions) ResolveRevision(_ context.Context, request workflow.ResolutionRequest) (workflow.ResolutionDecision, error) {
+	f.calls++
+	f.request = request
+	return f.decision, f.err
+}
+
+func (c teamPolicyContext) workflowCoordinate(t *testing.T, team string) string {
+	t.Helper()
+	scope, err := protocol.WorkflowConfigurationScope(c.resolved.Repository, team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coordinate, err := protocol.WorkflowConfigurationCoordinate(c.owner, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return coordinate
+}
+
+func (c teamPolicyContext) taskOperation(op protocol.OperationName, field, workflowCoordinate, workflowEvent string) protocol.Operation {
+	return protocol.Operation{
+		Schema: protocol.SchemaOperationV1, Domain: protocol.DomainTask, Op: op, TaskID: "task-1",
+		Repository: c.resolved.Repository, Policy: c.resolved.PolicyCoordinate, PolicyEventID: c.resolved.EventID,
+		Field: field, Workflow: workflowCoordinate, WorkflowEventID: workflowEvent,
+	}
+}
+
+// TestWorkflowPinIsVerifiedAtIndexTime proves a pinned operation is admitted
+// only when the exact revision it names resolves under the exact configuration
+// it names, so replay cannot accept what the live coordinator would refuse.
+func TestWorkflowPinIsVerifiedAtIndexTime(t *testing.T) {
+	ctx := context.Background()
+	c := newTeamPolicyContext(t)
+	coordinate := c.workflowCoordinate(t, "")
+	revision := "1111111111111111111111111111111111111111111111111111111111111111"
+	scope := c.resolved.Repository
+
+	allowed := workflow.ResolutionDecision{
+		Resolution: indexstore.AuthorizationAllowed,
+		Record: indexstore.WorkflowConfigurationRecord{
+			Key:        indexstore.WorkflowConfigurationKey{Repository: c.resolved.Repository, Scope: scope},
+			Coordinate: coordinate, EventID: revision,
+		},
+	}
+	foreign := allowed
+	foreign.Record.Coordinate = c.workflowCoordinate(t, c.team)
+
+	for name, test := range map[string]struct {
+		decision workflow.ResolutionDecision
+		err      error
+		want     indexstore.AuthorizationResolution
+	}{
+		"exact revision":        {decision: allowed, want: indexstore.AuthorizationAllowed},
+		"another configuration": {decision: foreign, want: indexstore.AuthorizationDenied},
+		"revision refused":      {decision: workflow.ResolutionDecision{Resolution: indexstore.AuthorizationDenied, Detail: "absent"}, want: indexstore.AuthorizationDenied},
+		"revision unobserved":   {decision: workflow.ResolutionDecision{Resolution: indexstore.AuthorizationUnresolved, Detail: "not retained"}, want: indexstore.AuthorizationUnresolved},
+		"resolver failure":      {err: fmt.Errorf("index unavailable"), want: indexstore.AuthorizationUnresolved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			revisions := &fakeWorkflowRevisions{decision: test.decision, err: test.err}
+			authorizer := NewIndexerAuthorizer(&fakePolicyResolver{resolved: c.resolved}).WithWorkflowRevisionResolver(revisions)
+			operation := c.taskOperation(protocol.OpLifecycleTransition, "", coordinate, revision)
+			result, err := authorizer.DecideOperation(ctx, authorizedEvent(c.owner, c.resolved.Repository), operation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Resolution != test.want {
+				t.Fatalf("result=%#v want=%q", result, test.want)
+			}
+			if revisions.request.EventID != revision {
+				t.Fatalf("resolver must be asked for the pinned revision, got %q", revisions.request.EventID)
+			}
+		})
+	}
+
+	t.Run("no resolver configured", func(t *testing.T) {
+		authorizer := NewIndexerAuthorizer(&fakePolicyResolver{resolved: c.resolved})
+		operation := c.taskOperation(protocol.OpLifecycleTransition, "", coordinate, revision)
+		result, err := authorizer.DecideOperation(ctx, authorizedEvent(c.owner, c.resolved.Repository), operation)
+		if err != nil || result.Resolution != indexstore.AuthorizationUnresolved {
+			t.Fatalf("an unverifiable pin must stay retryable: result=%#v err=%v", result, err)
+		}
+	})
+}
+
+// TestWorkflowRequiredModeDemandsEvidence proves the activation boundary: once
+// a policy revision requires workflow evidence, a governed operation without a
+// pin is refused, while operations no configuration governs are untouched and
+// repositories that never opted in behave exactly as before.
+func TestWorkflowRequiredModeDemandsEvidence(t *testing.T) {
+	ctx := context.Background()
+	c := newTeamPolicyContext(t)
+	required := c.resolved
+	required.Policy.WorkflowMode = protocol.WorkflowModeRequired
+
+	for name, test := range map[string]struct {
+		resolved  ResolvedPolicy
+		operation protocol.Operation
+		want      indexstore.AuthorizationResolution
+	}{
+		"required mode refuses an unpinned lifecycle transition": {
+			resolved: required, operation: c.taskOperation(protocol.OpLifecycleTransition, "", "", ""),
+			want: indexstore.AuthorizationDenied,
+		},
+		"required mode refuses an unpinned status write": {
+			resolved: required, operation: c.taskOperation(protocol.OpFieldSet, "status", "", ""),
+			want: indexstore.AuthorizationDenied,
+		},
+		"required mode refuses an unpinned label change": {
+			resolved: required, operation: c.taskOperation(protocol.OpSetAdd, "label_ids", "", ""),
+			want: indexstore.AuthorizationDenied,
+		},
+		"required mode admits work no configuration governs": {
+			resolved: required, operation: c.taskOperation(protocol.OpFieldSet, "design", "", ""),
+			want: indexstore.AuthorizationAllowed,
+		},
+		"legacy repositories are untouched": {
+			resolved: c.resolved, operation: c.taskOperation(protocol.OpLifecycleTransition, "", "", ""),
+			want: indexstore.AuthorizationAllowed,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			authorizer := NewIndexerAuthorizer(&fakePolicyResolver{resolved: test.resolved})
+			result, err := authorizer.DecideOperation(ctx, authorizedEvent(c.owner, c.resolved.Repository), test.operation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Resolution != test.want {
+				t.Fatalf("result=%#v want=%q", result, test.want)
 			}
 		})
 	}

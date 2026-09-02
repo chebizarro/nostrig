@@ -884,7 +884,7 @@ bd export|import|setup|onboard
 | Workstream | Size | Key deliverables | Dependencies |
 |---|---:|---|---|
 | Organization/team policy | XL | Team hierarchy, grants, delegated keys, group-key epoch plumbing | Phase 0 policy/encryption | ✅ complete |
-| Configurable workflows | L | State/category definitions, priorities, label groups, transition policy | Team policy | 🚧 signed contract, publication, and `manifest workflow` CLI landed; projection/resolution and mutation enforcement outstanding |
+| Configurable workflows | L | State/category definitions, priorities, label groups, transition policy | Team policy | 🚧 signed contract, publication, CLI, generation-scoped projection, revision lookup, and effective-config resolution landed; task mutation enforcement outstanding |
 | Projects/initiatives/milestones | XL | Health updates, dependencies, rollups, roadmap data | Indexer, team policy |
 | Cycles | L | Timeboxes, rollover, capacity, cooldown, velocity source data | Projects/workflows |
 | Saved views/search | XL | Filter AST, sharing, subscriptions, display configuration | Search/indexer |

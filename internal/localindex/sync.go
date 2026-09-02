@@ -84,7 +84,14 @@ func Refresh(ctx context.Context, config Config, dependencies Dependencies) (rep
 	if err != nil {
 		return report, err
 	}
-	entities, err := indexer.CollaborationEntityFilters(config.Repository, []protocol.EntityType{protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun}, bounds)
+	entities, err := indexer.CollaborationEntityFilters(config.Repository, []protocol.EntityType{
+		protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun,
+		// A repository-scoped workflow configuration carries the repository as
+		// its own scope tag, so it is bootstrapped here. A team-scoped one tags
+		// its team coordinate instead and needs the caller to name that scope
+		// through WorkflowConfigurationEntityFilters.
+		protocol.EntityWorkflowConfiguration,
+	}, bounds)
 	if err != nil {
 		return report, err
 	}

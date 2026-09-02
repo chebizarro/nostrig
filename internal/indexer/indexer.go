@@ -27,6 +27,7 @@ type Indexer struct {
 	molecules  sync.Map // map[indexstore.MoleculeRunKey]*moleculeOwner
 	gates      sync.Map // map[indexstore.GateKey]*gateOwner
 	teamPolicy sync.Map // map[string]*teamPolicyOwner, keyed by repository+coordinate
+	workflows  sync.Map // map[string]*workflowConfigurationOwner, keyed by repository+scope
 	repos      sync.Map // map[string]*sync.RWMutex
 }
 
@@ -108,6 +109,58 @@ func (i *Indexer) gateOwner(key indexstore.GateKey) *gateOwner {
 func (i *Indexer) teamPolicyOwner(repository, coordinate string) *teamPolicyOwner {
 	value, _ := i.teamPolicy.LoadOrStore(repository+"\x00"+coordinate, &teamPolicyOwner{})
 	return value.(*teamPolicyOwner)
+}
+
+func (i *Indexer) workflowConfigurationOwner(repository, scope string) *workflowConfigurationOwner {
+	value, _ := i.workflows.LoadOrStore(repository+"\x00"+scope, &workflowConfigurationOwner{})
+	return value.(*workflowConfigurationOwner)
+}
+
+// WorkflowConfiguration reads the current configuration for one scope from the
+// active generation.
+func (i *Indexer) WorkflowConfiguration(ctx context.Context, key indexstore.WorkflowConfigurationKey) (indexstore.WorkflowConfigurationRecord, bool, error) {
+	var record indexstore.WorkflowConfigurationRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.WorkflowConfiguration(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// WorkflowConfigurationRevision reads one retained revision by exact event ID
+// from the active generation.
+func (i *Indexer) WorkflowConfigurationRevision(ctx context.Context, repository, eventID string) (indexstore.WorkflowConfigurationRecord, bool, error) {
+	var record indexstore.WorkflowConfigurationRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.WorkflowConfigurationRevision(ctx, repository, generation, eventID)
+		return e
+	})
+	return record, found, err
+}
+
+// ListWorkflowConfigurations reads every current configuration in a repository
+// from the active generation.
+func (i *Indexer) ListWorkflowConfigurations(ctx context.Context, query indexstore.WorkflowConfigurationQuery) ([]indexstore.WorkflowConfigurationRecord, error) {
+	var records []indexstore.WorkflowConfigurationRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListWorkflowConfigurations(ctx, generation, query)
+		return e
+	})
+	return records, err
 }
 
 // Organization reads one organization projection from the active generation.

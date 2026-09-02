@@ -83,6 +83,15 @@ func (i *Indexer) decideRoleGrant(ctx context.Context, event AuthorizedEvent, pa
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideWorkflowConfiguration(ctx context.Context, event AuthorizedEvent, payload protocol.WorkflowConfigurationV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(WorkflowConfigurationAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("workflow configuration authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideWorkflowConfiguration(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideSecurityOperation(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.SecurityOperationPayload) AuthorizationResult {
 	authorizer, ok := i.authorizer.(SecurityOperationAuthorizer)
 	if !ok {
@@ -262,6 +271,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored role grant snapshot %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processRoleGrantSnapshot(ctx, source, record, payload, attempt)
+		case protocol.EntityWorkflowConfiguration:
+			payload, err := protocol.DecodeWorkflowConfiguration(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored workflow configuration %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, attempt)
 		}
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)

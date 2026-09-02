@@ -122,6 +122,20 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			} else {
 				organizationCoordinate, teamCoordinate = payload.Organization, coordinate
 			}
+		case protocol.EntityWorkflowConfiguration:
+			payload, decodeErr := protocol.DecodeWorkflowConfiguration(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = payload.Repository
+			// A team-scoped configuration is team evidence, so it is indexed
+			// under that team the way every other team-scoped input is.
+			teamCoordinate = payload.Team
+			if payload.Team != "" {
+				if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
+					organizationCoordinate = organization
+				}
+			}
 		case protocol.EntityRoleGrantSnapshot:
 			payload, decodeErr := protocol.DecodeRoleGrantSnapshot(*body)
 			if decodeErr != nil {
@@ -192,6 +206,9 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityRoleGrantSnapshot:
 			payload, _ := protocol.DecodeRoleGrantSnapshot(*body)
 			return i.processRoleGrantSnapshot(ctx, source, record, payload, 1)
+		case protocol.EntityWorkflowConfiguration:
+			payload, _ := protocol.DecodeWorkflowConfiguration(*body)
+			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, 1)
 		default:
 			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
 		}

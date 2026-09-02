@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	gonostr "fiatjaf.com/nostr"
 
@@ -102,6 +103,38 @@ func TeamPolicyEntityFilters(repository string, bounds QueryBounds) (FilterSet, 
 	return CollaborationEntityFilters(repository, []protocol.EntityType{
 		protocol.EntityOrganization, protocol.EntityTeam, protocol.EntityRoleGrantSnapshot,
 	}, bounds)
+}
+
+// WorkflowConfigurationEntityFilters is the exact workflow-configuration entity
+// query for a repository and the team scopes a caller wants covered.
+//
+// A workflow entity's single `a` tag is its own scope, which is the repository
+// for a repository-wide configuration and the team coordinate for a team one.
+// Querying only the repository would therefore silently miss every team
+// configuration, so the team scopes are named explicitly rather than assumed.
+func WorkflowConfigurationEntityFilters(repository string, teamScopes []string, bounds QueryBounds) (FilterSet, error) {
+	if repository == "" {
+		return FilterSet{}, fmt.Errorf("repository coordinate is required")
+	}
+	scopes := []string{repository}
+	for _, scope := range teamScopes {
+		if strings.TrimSpace(scope) == "" {
+			continue
+		}
+		if _, err := protocol.TeamAnchorRepository(scope); err != nil {
+			return FilterSet{}, fmt.Errorf("workflow team scope: %w", err)
+		}
+		scopes = append(scopes, scope)
+	}
+	filter := gonostr.Filter{
+		Kinds: []gonostr.Kind{gonostr.Kind(protocol.KindCollaborationEntity)},
+		Tags: gonostr.TagMap{
+			protocol.TagAddress: indexstore.SortedUniqueStrings(scopes),
+			protocol.TagTopic:   {protocol.EntityWorkflowConfiguration.Topic()},
+		},
+	}
+	applyBounds(&filter, bounds)
+	return NewFilterSet(indexstore.RelayStreamEntities, []gonostr.Filter{filter})
 }
 
 // CollaborationEntityFilters builds an exact kind-30910 query for a closed

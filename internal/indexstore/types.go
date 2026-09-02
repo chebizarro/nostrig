@@ -95,6 +95,12 @@ const (
 	ReasonClockSkew               ReasonCode = "clock_skew"
 	ReasonSnapshotDisagreement    ReasonCode = "snapshot_disagreement"
 	ReasonPrivateDeliveryOnly     ReasonCode = "private_delivery_only"
+
+	// ReasonWorkflowSuccessionInvalid reports a workflow revision that claims a
+	// predecessor it may not legally replace: it either loses replaceable
+	// resolution to that predecessor, or it removes or redefines a state or
+	// label that settled task data already records.
+	ReasonWorkflowSuccessionInvalid ReasonCode = "workflow_succession_invalid"
 )
 
 // RawEncoding states exactly what byte representation Raw contains.

@@ -43,6 +43,44 @@ type WorkflowConfigurationStateRepository interface {
 	ListWorkflowConfigurations(ctx context.Context, query indexstore.WorkflowConfigurationQuery) ([]indexstore.WorkflowConfigurationRecord, error)
 }
 
+// IndexstoreWorkflowConfigurationStateRepository reads projected configuration
+// from the same index the indexer writes, always from the active generation and
+// always inside one transaction snapshot.
+type IndexstoreWorkflowConfigurationStateRepository struct{ Store indexstore.Store }
+
+func (r IndexstoreWorkflowConfigurationStateRepository) LoadWorkflowConfiguration(ctx context.Context, repository, scope string) (indexstore.WorkflowConfigurationRecord, bool, error) {
+	if r.Store == nil {
+		return indexstore.WorkflowConfigurationRecord{}, false, fmt.Errorf("workflow configuration indexstore is unavailable")
+	}
+	var record indexstore.WorkflowConfigurationRecord
+	var found bool
+	err := r.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.WorkflowConfiguration(ctx, indexstore.WorkflowConfigurationKey{Repository: repository, Scope: scope}, generation)
+		return e
+	})
+	return record, found, err
+}
+
+func (r IndexstoreWorkflowConfigurationStateRepository) ListWorkflowConfigurations(ctx context.Context, query indexstore.WorkflowConfigurationQuery) ([]indexstore.WorkflowConfigurationRecord, error) {
+	if r.Store == nil {
+		return nil, fmt.Errorf("workflow configuration indexstore is unavailable")
+	}
+	records := []indexstore.WorkflowConfigurationRecord{}
+	err := r.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListWorkflowConfigurations(ctx, generation, query)
+		return e
+	})
+	return records, err
+}
+
 // WorkflowConfigurationMutationPreparer verifies caller-signed workflow
 // configuration and assembles an immutable publication plan. It never signs,
 // rewrites, or reorders a caller's bytes.

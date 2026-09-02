@@ -37,9 +37,17 @@ func (a *PolicyAuthorizer) DecideCheckpoint(ctx context.Context, event indexer.A
 }
 
 func (a *PolicyAuthorizer) decideOperationResult(ctx context.Context, event indexer.AuthorizedEvent, operation protocol.Operation) (indexer.AuthorizationResult, error) {
+	_, result, err := a.decideOperationWithPolicy(ctx, event, operation)
+	return result, err
+}
+
+// decideOperationWithPolicy returns the policy revision the decision rests on
+// alongside the decision, so a caller composing a further check reads the exact
+// pinned revision rather than resolving it a second time.
+func (a *PolicyAuthorizer) decideOperationWithPolicy(ctx context.Context, event indexer.AuthorizedEvent, operation protocol.Operation) (ResolvedPolicy, indexer.AuthorizationResult, error) {
 	resolved, result, err := a.resolve(ctx, event, operation.Repository, operation.Policy, operation.PolicyEventID)
 	if err != nil {
-		return result, err
+		return resolved, result, err
 	}
 	requiresCoordination := operation.Op == protocol.OpClaimGrant ||
 		((operation.Op == protocol.OpFieldSet || operation.Op == protocol.OpFieldClear) && operation.Field == "metadata/"+protocol.DisplayAliasMetadataKey)
@@ -52,17 +60,17 @@ func (a *PolicyAuthorizer) decideOperationResult(ctx context.Context, event inde
 		// it into a bundle, so two configured coordinators cannot both grant.
 		authority, err := resolved.Policy.Coordination.EpochAuthority()
 		if err != nil {
-			return deniedResult(resolved, fmt.Sprintf("pinned policy revision does not establish an exclusive coordination epoch: %v", err)), nil
+			return resolved, deniedResult(resolved, fmt.Sprintf("pinned policy revision does not establish an exclusive coordination epoch: %v", err)), nil
 		}
 		if authority == event.PubKey {
-			return allowedResult(resolved, materializer.CapabilityCoordination, materializer.CapabilityMutation), nil
+			return resolved, allowedResult(resolved, materializer.CapabilityCoordination, materializer.CapabilityMutation), nil
 		}
-		return deniedResult(resolved, "signer is not the coordination authority for the pinned policy revision"), nil
+		return resolved, deniedResult(resolved, "signer is not the coordination authority for the pinned policy revision"), nil
 	}
 	if event.PubKey == resolved.RepositoryOwner || contains(resolved.Policy.Writers, event.PubKey) {
-		return allowedResult(resolved, materializer.CapabilityMutation), nil
+		return resolved, allowedResult(resolved, materializer.CapabilityMutation), nil
 	}
-	return deniedResult(resolved, "signer is not a repository writer for the pinned policy revision"), nil
+	return resolved, deniedResult(resolved, "signer is not a repository writer for the pinned policy revision"), nil
 }
 
 func (a *PolicyAuthorizer) decideCheckpointResult(ctx context.Context, event indexer.AuthorizedEvent, checkpoint protocol.TaskCheckpointV3) (indexer.AuthorizationResult, error) {
@@ -79,9 +87,10 @@ func (a *PolicyAuthorizer) decideCheckpointResult(ctx context.Context, event ind
 // IndexerAuthorizer adapts the minimal policy decisions to the frozen indexer
 // evidence seam without changing policy semantics.
 type IndexerAuthorizer struct {
-	policy     *PolicyAuthorizer
-	delegation DelegationResolver
-	workflow   WorkflowPermissionResolver
+	policy            *PolicyAuthorizer
+	delegation        DelegationResolver
+	workflow          WorkflowPermissionResolver
+	workflowRevisions WorkflowRevisionResolver
 }
 
 func NewIndexerAuthorizer(resolver RepositoryPolicyResolver) *IndexerAuthorizer {
@@ -95,7 +104,14 @@ func (a *IndexerAuthorizer) DecideOperation(ctx context.Context, event indexer.A
 	if a == nil || a.policy == nil {
 		return unresolvedResult("policy authorizer is not configured"), fmt.Errorf("%w: policy authorizer is not configured", ErrPolicyUnresolved)
 	}
-	return a.policy.decideOperationResult(ctx, event, operation)
+	resolved, result, err := a.policy.decideOperationWithPolicy(ctx, event, operation)
+	if err != nil || result.Resolution != indexstore.AuthorizationAllowed {
+		return result, err
+	}
+	// Policy authority and workflow evidence are separate questions, and both
+	// must hold. Verifying the pin here is what stops replay from accepting an
+	// operation the live coordinator would have refused.
+	return a.verifyWorkflowEvidence(ctx, operation, resolved, result)
 }
 
 func (a *IndexerAuthorizer) DecideCheckpoint(ctx context.Context, event indexer.AuthorizedEvent, checkpoint protocol.TaskCheckpointV3) (indexer.AuthorizationResult, error) {

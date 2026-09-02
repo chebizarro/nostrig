@@ -258,7 +258,14 @@ func liveQueries(repository string) ([]indexer.FilterSet, error) {
 	if err != nil {
 		return nil, err
 	}
-	entities, err := indexer.CollaborationEntityFilters(repository, []protocol.EntityType{protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun}, indexer.QueryBounds{})
+	entities, err := indexer.CollaborationEntityFilters(repository, []protocol.EntityType{
+		protocol.EntityMemorySnapshot, protocol.EntityFormula, protocol.EntityMoleculeRun,
+		// A repository-scoped workflow configuration carries the repository as
+		// its own scope tag, so it is bootstrapped here. A team-scoped one tags
+		// its team coordinate instead and needs the caller to name that scope
+		// through WorkflowConfigurationEntityFilters.
+		protocol.EntityWorkflowConfiguration,
+	}, indexer.QueryBounds{})
 	if err != nil {
 		return nil, err
 	}

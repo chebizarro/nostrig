@@ -35,6 +35,18 @@ type ReadTx interface {
 	RoleGrant(context.Context, RoleGrantKey, string) (RoleGrantRecord, bool, error)
 	ListRoleGrants(context.Context, string, RoleGrantQuery) ([]RoleGrantRecord, error)
 	TeamSecurity(context.Context, TeamSecurityKey, string) (TeamSecurityRecord, bool, error)
+	// WorkflowConfiguration returns the current configuration projected for one
+	// scope in one generation.
+	WorkflowConfiguration(context.Context, WorkflowConfigurationKey, string) (WorkflowConfigurationRecord, bool, error)
+	// WorkflowConfigurationRevision returns one retained revision by exact
+	// event ID. Retained revisions are what makes a pinned operation verifiable
+	// after the configuration has moved on.
+	WorkflowConfigurationRevision(context.Context, string, string, string) (WorkflowConfigurationRecord, bool, error)
+	ListWorkflowConfigurations(context.Context, string, WorkflowConfigurationQuery) ([]WorkflowConfigurationRecord, error)
+	// ListWorkflowConfigurationRevisions returns every retained revision for a
+	// scope ordered by (created_at, event_id), so a fold sees the same input set
+	// regardless of arrival order.
+	ListWorkflowConfigurationRevisions(context.Context, string, WorkflowConfigurationQuery) ([]WorkflowConfigurationRecord, error)
 	// TeamPolicySnapshot returns every team-policy projection an authorization
 	// decision may consult, from one transaction snapshot.
 	TeamPolicySnapshot(context.Context, string, string, PermissionEvidenceQuery) (TeamPolicySnapshot, error)
@@ -88,6 +100,11 @@ type WriteTx interface {
 	ReplaceTeamProjection(context.Context, TeamRecord, uint64) (uint64, error)
 	ReplaceRoleGrantProjection(context.Context, RoleGrantRecord, uint64) (uint64, error)
 	ReplaceTeamSecurityProjection(context.Context, TeamSecurityRecord, uint64) (uint64, error)
+	// PutWorkflowConfigurationRevision retains one authorized revision. It is
+	// idempotent on the exact event ID: re-ingesting the same bytes is not a
+	// second revision.
+	PutWorkflowConfigurationRevision(context.Context, WorkflowConfigurationRecord) error
+	ReplaceWorkflowConfigurationProjection(context.Context, WorkflowConfigurationRecord, uint64) (uint64, error)
 	// ReserveDisplayAlias atomically serializes root collisions and sibling
 	// ordinals outside disposable projection generations.
 	ReserveDisplayAlias(context.Context, DisplayAliasRequest) (DisplayAliasReservation, error)

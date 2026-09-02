@@ -574,6 +574,7 @@ func (w *writeTx) ResetGeneration(ctx context.Context, repository, generationID 
 		"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections",
 		"formula_projections", "molecule_run_projections", "gate_state_projections",
 		"organization_projections", "team_projections", "role_grant_projections", "team_security_projections",
+		"workflow_configuration_revisions", "workflow_configuration_projections",
 	} {
 		column := "generation_id"
 		if table == "rebuild_runs" {

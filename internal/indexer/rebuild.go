@@ -339,7 +339,88 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildFormulaMoleculeGateProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
-	return i.rebuildTeamPolicyProjections(ctx, generation, corpus.inputs)
+	if err := i.rebuildTeamPolicyProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	// Workflow rebuild runs last because a team-scoped configuration is read
+	// against the team projection, which the team-policy rebuild has just
+	// re-derived.
+	return i.rebuildWorkflowConfigurationProjections(ctx, generation, corpus.inputs)
+}
+
+// rebuildWorkflowConfigurationProjections re-derives every workflow scope for a
+// staging generation from the same retained inputs live ingestion folded, so a
+// rebuild reaches the same current revision rather than copying one.
+func (i *Indexer) rebuildWorkflowConfigurationProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	revisions := map[indexstore.WorkflowConfigurationKey][]indexstore.WorkflowConfigurationRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		var event gonostr.Event
+		if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+			return fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+		}
+		decoded, err := protocol.DecodeEvent(&event)
+		if err != nil {
+			return fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+		}
+		entity, ok := decoded.(*protocol.CollaborationEntity)
+		if !ok || entity.Type != protocol.EntityWorkflowConfiguration {
+			continue
+		}
+		payload, err := protocol.DecodeWorkflowConfiguration(*entity)
+		if err != nil {
+			return err
+		}
+		scope, err := payload.Scope()
+		if err != nil {
+			return err
+		}
+		key := indexstore.WorkflowConfigurationKey{Repository: payload.Repository, Scope: scope}
+		record, err := indexstore.CanonicalWorkflowConfigurationRecord(indexstore.WorkflowConfigurationRecord{
+			Key: key, ProjectionGeneration: generation, Configuration: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		revisions[key] = append(revisions[key], record)
+	}
+	for _, key := range sortedWorkflowConfigurationKeys(revisions) {
+		fold := foldWorkflowRevisions(revisions[key], indexstore.WorkflowConfigurationRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutWorkflowConfigurationRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasWinner {
+				return nil
+			}
+			_, err := tx.ReplaceWorkflowConfigurationProjection(ctx, fold.winner, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func sortedWorkflowConfigurationKeys(values map[indexstore.WorkflowConfigurationKey][]indexstore.WorkflowConfigurationRecord) []indexstore.WorkflowConfigurationKey {
+	keys := make([]indexstore.WorkflowConfigurationKey, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if keys[a].Repository != keys[b].Repository {
+			return keys[a].Repository < keys[b].Repository
+		}
+		return keys[a].Scope < keys[b].Scope
+	})
+	return keys
 }
 
 // rebuildTeamPolicyProjections reconstructs organization, team, grant, and

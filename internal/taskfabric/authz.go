@@ -660,6 +660,35 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceOrganization, ResourceTeam, ResourceRoleGrant:
+		// Team-policy methods act inside the repository their coordinates are
+		// anchored in. Deriving that anchor here is what makes repo_addr an
+		// authorization fact rather than a caller assertion: a caller authorized
+		// for one repository cannot publish an organization, define a team, or
+		// move a grant that belongs to another.
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if err := teamPolicyAuthorizationAnchors(descriptor, p, requestedRepo); err != nil {
+			return "", nil, err
+		}
+		return requestedRepo, nil, nil
+	case ResourceGate:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		event, err := decodeGateOperationParam(p)
+		if err != nil || event == nil {
+			return "", nil, fmt.Errorf("invalid gate operation")
+		}
+		operation, err := protocol.ValidateOperationEvent(event)
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid gate operation")
+		}
+		if requestedRepo != operation.Repository {
+			return "", nil, fmt.Errorf("gate operation repository mismatch")
+		}
+		return requestedRepo, nil, nil
 	case ResourceWorkflow:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")
@@ -715,8 +744,84 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return issue.RepoAddr, issue, nil
 	default:
-		return "", nil, fmt.Errorf("method resource is not configured")
+		return "", nil, fmt.Errorf("%w: %s", errUnconfiguredMethodResource, descriptor.Resource)
 	}
+}
+
+// errUnconfiguredMethodResource reports a registered resource that
+// resolveAuthorizationRepo has no case for. Such a method is unreachable: every
+// call is denied with repo_unresolved no matter what authority the caller
+// holds. It is a distinct sentinel so a rule test can prove no registered
+// resource is in that state — which is exactly how the org, team, and grant
+// families shipped unreachable and green (nostrig-xuf).
+var errUnconfiguredMethodResource = errors.New("method resource is not configured")
+
+// teamPolicyAuthorizationAnchors proves every team-policy coordinate a request
+// names is anchored in the repository being authorized.
+//
+// Publication derives the anchor from the signed entity itself, so the bytes
+// that will be published are the bytes that were authorized. Reads and grant
+// workflows derive it from the coordinates they select, because a team
+// coordinate already contains its organization and repository.
+func teamPolicyAuthorizationAnchors(descriptor MethodDescriptor, p map[string]any, repository string) error {
+	if descriptor.Mutation == MutationTeamPolicy {
+		switch descriptor.Handler {
+		case handleOrganizationPublish, handleTeamPublish:
+			entityParam, expected := "organization_event", protocol.EntityOrganization
+			if descriptor.Handler == handleTeamPublish {
+				entityParam, expected = "team_event", protocol.EntityTeam
+			}
+			event, err := decodeSignedEventParam(p, entityParam)
+			if err != nil || event == nil {
+				return fmt.Errorf("invalid %s entity", expected)
+			}
+			_, payload, _, err := validateTeamPolicyEntity(*event, expected)
+			if err != nil {
+				return fmt.Errorf("invalid %s entity", expected)
+			}
+			if payload.AuthorityRepository != repository {
+				return fmt.Errorf("%s entity repository mismatch", expected)
+			}
+			return nil
+		default:
+			// Every grant workflow names the team it acts on; the team
+			// coordinate is what binds it to a repository.
+			team := strings.TrimSpace(stringParam(p, "team"))
+			if team == "" {
+				return fmt.Errorf("team is required")
+			}
+			return teamPolicyCoordinateAnchor(team, repository)
+		}
+	}
+	for _, field := range []string{"organization", "team", "parent"} {
+		value := strings.TrimSpace(stringParam(p, field))
+		if value == "" {
+			continue
+		}
+		if err := teamPolicyCoordinateAnchor(value, repository); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// teamPolicyCoordinateAnchor accepts an organization or team coordinate and
+// requires it to be rooted in repository.
+func teamPolicyCoordinateAnchor(coordinate, repository string) error {
+	if anchor, _, err := protocol.ParseOrganizationCoordinate(coordinate); err == nil {
+		if anchor != repository {
+			return fmt.Errorf("organization is not anchored in %s", repository)
+		}
+		return nil
+	}
+	anchor, err := protocol.TeamAnchorRepository(coordinate)
+	if err != nil {
+		return fmt.Errorf("invalid team policy coordinate")
+	}
+	if anchor != repository {
+		return fmt.Errorf("team is not anchored in %s", repository)
+	}
+	return nil
 }
 
 func taskResourceID(params map[string]any) string {

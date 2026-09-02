@@ -24,6 +24,7 @@ func Run(t *testing.T, factory Factory) {
 	runMemoryContract(t, factory)
 	runFormulaMoleculeGateContract(t, factory)
 	runTeamPolicyContract(t, factory)
+	runWorkflowConfigurationContract(t, factory)
 	runQueryContract(t, factory)
 	runHygieneContract(t, factory)
 	runImportContributionContract(t, factory)
