@@ -1,0 +1,24 @@
+{
+  "kind": 30910,
+  "pubkey": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+  "created_at": 1700000000,
+  "tags": [
+    [
+      "s",
+      "manifest.collaboration-entity.v1"
+    ],
+    [
+      "d",
+      "team:30910%3Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%3Aorg%3A30617%253Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%253Anostrig%3Acascadia:fleet"
+    ],
+    [
+      "t",
+      "manifest:team"
+    ],
+    [
+      "a",
+      "30910:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:org:30617%3Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%3Anostrig:cascadia"
+    ]
+  ],
+  "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"team\",\"scope\":\"30910:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:org:30617%3Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%3Anostrig:cascadia\",\"id\":\"fleet\",\"data\":{\"authority_repository\":\"30617:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:nostrig\",\"display_name\":\"Fleet\",\"id\":\"fleet\",\"organization\":\"30910:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:org:30617%3Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%3Anostrig:cascadia\",\"parent\":\"30910:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:org:30617%3Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%3Anostrig:cascadia\",\"policy\":\"30910:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:policy:30617%3Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%3Anostrig:current\",\"policy_event_id\":\"c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0\",\"repository_scopes\":[\"30617:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:nostrig\"],\"schema\":\"manifest.organization-team.v1\",\"visibility\":\"public\"}}"
+}

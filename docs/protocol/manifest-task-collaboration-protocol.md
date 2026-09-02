@@ -103,9 +103,13 @@ Examples:
 ```text
 project:30617%3A<repo-pubkey>%3Anostrig:manifest-protocol
 policy:30617%3A<repo-pubkey>%3Anostrig:current
-grant:30910%3A<team-author>%3Ateam%3Amanifest:<principal>
+org:30617%3A<repo-pubkey>%3Anostrig:cascadia
+team:30910%3A<owner-pubkey>%3Aorg%3A30617%253A<repo-pubkey>%253Anostrig%3Acascadia:fleet
+grant:30910%3A<owner-pubkey>%3Ateam%3A...%3Afleet:<principal-pubkey>
 task:30617%3A<repo-pubkey>%3Anostrig:nostrig-b93
 ```
+
+Organization, team, and grant coordinates nest, so escaping compounds at each level. A grant `d` therefore carries a re-escaped team coordinate, which itself carries a re-escaped organization coordinate. Organization and team IDs are canonical lowercase identifiers of at most 64 bytes for that reason, and a nesting that still exceeds 512 bytes MUST fail closed rather than truncate.
 
 The complete scope coordinate remains in an `a` tag because prefix filtering on `d` is not portable.
 
@@ -154,7 +158,7 @@ Domains are `task`, `comment`, `memory`, `gate`, `security`, `project-health`, a
 | `comment` | `comment/append` |
 | `memory` | `memory/append` |
 | `gate` | `gate/respond` |
-| `security` | `security/grant`, `security/revoke` |
+| `security` | `security/grant`, `security/revoke`, `security/delegate`, `security/key-rotate`, `security/key-distribute` |
 | `project-health` | `project-health/append` |
 | `notification` | `notification/deliver` |
 
@@ -210,6 +214,28 @@ A remember is full state, requires non-whitespace title or body, sorted unique b
 
 Notifications use no dedicated kind. A private notification is an inner kind-1900 `t=manifest:notification`, `o=notification/deliver` event wrapped using existing NIP-59 kind `1059` delivery.
 
+### 4.5 Typed security domain values
+
+Every security operation carries a typed value; the generic "operation requires value" rule no longer applies to this domain. Each one names exactly one team coordinate in `targets`, pins `repository` to that team's anchor repository (derivable from the coordinate itself), pins an immutable `policy_event_id`, and forbids task selectors, `base_checkpoint`, and `import` metadata. If the envelope names a `grant`, that event ID MUST also appear in `parents`.
+
+| Operation | Schema | Required signer | Causal pins |
+|---|---|---|---|
+| `security/grant` | `manifest.security-grant.v1` | coordination epoch authority | indirect grants pin `parent_grant_id` and `delegate_event_id`, both in `parents` |
+| `security/revoke` | `manifest.security-revoke.v1` | coordination epoch authority | `grant_id` in `parents` |
+| `security/delegate` | `manifest.security-delegate.v1` | parent principal or its certified delegated key | `parent_grant_id` in `parents` |
+| `security/key-rotate` | `manifest.team-key-rotation.v1` | coordination epoch authority | `previous_rotation_event_id` in `parents` for every epoch after 1 |
+| `security/key-distribute` | `manifest.team-key-distribution.v1` | the rotation signer | `rotation_event_id` in `parents` |
+
+The grant ID is the outer event ID of the `security/grant` that created it; duplicating it inside content would be a hash self-reference and is forbidden. A grant ID is immutable, any valid revoke is terminal for it, and reinstating a principal requires a new grant. A `security/delegate` is a scoped proposal only: it never activates a grant.
+
+Roles are the closed set `admin`, `operator`, `maintainer`, `dispatcher`, `worker`, `reviewer`, `read-only`, `organization-owner`, `organization-admin`, `team-lead`, `team-member`, `team-guest`, `triager`, `integration-bot`, `notification-worker`. `organization-owner` is implicit anchor-repository-owner authority and MUST NOT appear in a signed grant; synthesizing it would let a grant manufacture the authority that authorizes grants. Roles, repository/project/method scopes, and grant frontiers are sorted and unique; method scopes are canonical registry method names (`family/name`, lowercase), never aliases.
+
+A delegated device key always requires `expires_at` strictly after its issuing event and at most 24 hours later. Security-sensitive commands are evaluated against a resolver clock with a maximum tolerated skew of 300 seconds; deployments MAY configure less, never more. A delegation chain is at most 4 edges after the implicit repository-owner root, and organization/team ancestry is at most 8 levels; cycles, repeated grant IDs, scope expansion, issuer impersonation, and depth overflow terminally deny the affected chain.
+
+`security/key-rotate` is public metadata: it commits to a strictly incrementing epoch, a rotation reason (`membership-change`, `delegated-key-change`, `manual-recovery`), a `recipient_count`, and a `recipient_digest`. The digest is SHA-256 over the decimal epoch and each sorted lowercase recipient key, every component followed by one LF byte. The membership list itself is never published. Concurrent same-parent rotations are a deterministic unresolved fork rather than an authorization input; a later coordination-authority event resolves it by naming every fork head as a parent.
+
+`security/key-distribute` exists only as an inner rumor inside NIP-59 gift wrap; publishing one directly is a contract violation. Its `key_ciphertext` MUST be a NIP-44 version-2 payload encrypted to the named recipient, so no epoch key ever appears in plaintext in an event body, journal, outbox record, index, audit trail, log, or fixture. `not_after` bounds replay to at most 24 hours after the issuing instant.
+
 ## 5. Collaboration entities: kind 30910
 
 Kind `30910` stores `manifest.collaboration-entity.v1`. Its tags are:
@@ -246,6 +272,12 @@ A policy entity MUST use ID `current`; policy history remains available by event
 A `memory-snapshot` entity always uses the repository coordinate as generic `scope`, the deterministic memory ID as generic `id`, and `d=memory:<encoded-repository>:<memory-id>`.
 
 A `formula` entity carries closed `manifest.formula.v1` declarative data, uses the repository as `scope`, its formula ID as `id`, and `d=formula:<encoded-repository>:<formula-id>`. The caller signs the complete entity before submitting `formula/publish`; the service verifies authorization and expected-event CAS, then journals and publishes that exact event without rewriting or re-signing it.
+
+An `organization` entity and a `team` entity share the closed `manifest.organization-team.v1` payload. An organization is rooted in exactly one anchor kind-30617 repository: its generic scope is that repository, its generic ID is the organization ID, and its `d` is `org:<encoded-anchor-repository>:<organization-id>`. It is a hierarchy root, so it declares no parent. A team's generic scope is its owning organization coordinate, its generic ID is the team ID, and its `d` is `team:<encoded-organization-coordinate>:<team-id>`; its `parent` is either that organization coordinate or another team coordinate in the same organization. Both carry `authority_repository`, non-empty sorted `repository_scopes` containing that repository, optional sorted kind-30910 `project_scopes`, and a `policy`/`policy_event_id` pin identifying the exact repository-policy revision that authorizes them, so every later decision is reproducible. Both MUST be signed by that repository's owner; a delegated key can never author one.
+
+`visibility` is `public` or `private`. A private team MUST carry `current_group_key_epoch`, an `{epoch, rotation_event_id}` pair naming the `security/key-rotate` operation that committed the epoch; a public entity MUST NOT carry one. Organizations MUST be public in this contract revision, because group-key rotation is defined only for teams; privacy is expressed by making the teams private. A private-team membership or delegated-key change is not effective until a causally linked rotation increments the epoch by exactly one and an owner-signed team snapshot points at that rotation event.
+
+A `role-grant-snapshot` entity carries closed `manifest.role-grant-snapshot.v1` data. Its generic scope is the team coordinate and its generic ID is the principal's public key, so `d` is `grant:<encoded-team-coordinate>:<principal-pubkey>` and the projection identity is logical `(team, principal)` rather than the outer author. It records `grant_id`, `active` or `revoked` state, sorted roles and repository/project/method scopes, optional worker/reviewer identities, an optional delegated key with expiry, an optional `parent_grant_id`, the policy pin, and a non-empty sorted `grant_operation_frontier`. It MUST be signed by the coordination epoch authority of its pinned policy revision. A snapshot is a projection of the append-only security operation DAG; it never confers authority by itself.
 
 A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
 
@@ -391,7 +423,9 @@ Kind-30617 repository advertisements MAY add task protocol version, active polic
 
 ## 11. Security considerations
 
-Sharing a kind does not confer authority. Consumers MUST verify signatures, resolve the referenced policy revision, validate authorization chains, and enforce protected-operation requirements. Security grant and revocation operations require signer-chain validation. Security-sensitive timestamps require configurable skew limits. Encrypted team content and private notifications use existing Nostr encryption and NIP-59 mechanisms; ephemeral presence should disclose no more than necessary.
+Sharing a kind does not confer authority. Consumers MUST verify signatures, resolve the referenced policy revision, validate authorization chains, and enforce protected-operation requirements. Security grant and revocation operations require signer-chain validation. Security-sensitive timestamps require configurable skew limits, bounded above by 300 seconds. Encrypted team content and private notifications use existing Nostr encryption and NIP-59 mechanisms; ephemeral presence should disclose no more than necessary.
+
+Structural validation of the security domain proves shape only. It deliberately does not prove that the signer is the repository owner or the coordination epoch authority, that a delegation chain resolves, that a grant is unexpired or unrevoked, that a frontier is current, or that an epoch fork is resolved. Those are stateful authorization decisions taken after signature verification; missing parents, unresolved policy, incomplete projections, ambiguous hierarchy, and unresolved rotation forks fail closed as unresolved rather than as allow.
 
 Relays can omit, reorder, duplicate, or retain events contrary to expectations. Materializers therefore use event IDs, causal parents, explicit completeness status, policy-authorized checkpoints, and alternate-relay recovery. A checkpoint from an unauthorized publisher MUST be ignored even if it is the newest replaceable event.
 
@@ -403,5 +437,15 @@ Schema identifiers are exact and versioned. A consumer implementing this draft a
 - `manifest.collaboration-entity.v1`
 - `manifest.task-checkpoint.v3`
 - `manifest.presence.v1`
+
+Typed payloads carried inside those envelopes are versioned independently and are equally exact:
+
+- `manifest.organization-team.v1`
+- `manifest.role-grant-snapshot.v1`
+- `manifest.security-grant.v1`
+- `manifest.security-revoke.v1`
+- `manifest.security-delegate.v1`
+- `manifest.team-key-rotation.v1`
+- `manifest.team-key-distribution.v1`
 
 A future incompatible envelope uses a new schema identifier. Unknown schemas fail closed and remain quarantined raw. A kind split is justified only by measured relay performance, retention, or interoperability evidence; adding a business domain alone is not sufficient.

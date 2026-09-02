@@ -883,7 +883,7 @@ bd export|import|setup|onboard
 
 | Workstream | Size | Key deliverables | Dependencies |
 |---|---:|---|---|
-| Organization/team policy | XL | Team hierarchy, grants, delegated keys, private groups | Phase 0 policy/encryption |
+| Organization/team policy | XL | Team hierarchy, grants, delegated keys, group-key epoch plumbing | Phase 0 policy/encryption |
 | Configurable workflows | L | State/category definitions, priorities, label groups, transition policy | Team policy |
 | Projects/initiatives/milestones | XL | Health updates, dependencies, rollups, roadmap data | Indexer, team policy |
 | Cycles | L | Timeboxes, rollover, capacity, cooldown, velocity source data | Projects/workflows |
@@ -970,6 +970,10 @@ Tradeoffs:
 - Group-key distribution and recovery add operational complexity.
 - Public discovery and server-side search are limited for private work.
 - Trusted hosted indexers may optionally receive team keys, but this weakens sovereignty.
+
+**Scope owned by the organization/team policy workstream:** the typed wire vocabulary and epoch plumbing only — `manifest.organization-team.v1`, `manifest.role-grant-snapshot.v1`, the five typed `manifest.security-*` / `manifest.team-key-*` payloads, visibility and current-epoch references, public rotation commitments, recipient-specific NIP-44 key distribution inside NIP-59 delivery, rotation on private-team membership change, and a three-client prototype proving a removed member cannot decrypt a future epoch key.
+
+**Explicitly not owned by it:** encrypting task, memory, attachment, notification, or search content. Epoch-key groundwork does not make private content encrypted; each consumer workstream adopts the epoch key on its own schedule. SCIM/SSO bridges, NIP-98/API tokens, and the web UI remain separate work.
 
 ## Notification delivery
 

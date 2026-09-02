@@ -123,7 +123,7 @@ func ValidateOperationEvent(event *gonostr.Event) (*Operation, error) {
 	if body.Import != nil && (body.Import.BatchID == "" || body.Import.Source == "") {
 		return nil, invalid("import metadata requires batch_id and source")
 	}
-	if err := validateOperationShape(&body, event.PubKey.Hex()); err != nil {
+	if err := validateOperationShape(&body, event.PubKey.Hex(), int64(event.CreatedAt)); err != nil {
 		return nil, err
 	}
 	if err := requireSingleTag(event, TagSchema, body.Schema); err != nil {
@@ -196,6 +196,14 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	case EntityMoleculeRun:
 		if _, err := DecodeMoleculeRun(body); err != nil {
 			return nil, invalid("molecule run data: %v", err)
+		}
+	case EntityOrganization, EntityTeam:
+		if _, err := DecodeOrganizationTeam(body); err != nil {
+			return nil, invalid("%s data: %v", body.Type, err)
+		}
+	case EntityRoleGrantSnapshot:
+		if _, err := DecodeRoleGrantSnapshot(body); err != nil {
+			return nil, invalid("role grant snapshot data: %v", err)
 		}
 	}
 	return &body, nil
@@ -336,10 +344,21 @@ func ValidatePresenceEvent(event *gonostr.Event) (*Presence, error) {
 	return &body, nil
 }
 
-func validateOperationShape(body *Operation, signerPubKey string) error {
+func validateOperationShape(body *Operation, signerPubKey string, createdAt int64) error {
 	hasValue := len(body.Value) != 0
 	if hasValue && !json.Valid(body.Value) {
 		return invalid("operation value is invalid JSON")
+	}
+	if body.Domain == DomainSecurity {
+		// Every security operation carries a typed payload. The generic
+		// "value required" fallback reserved these names without constraining
+		// them; a security payload is now decoded strictly or refused.
+		_, canonical, err := CanonicalSecurityOperationPayload(body, createdAt)
+		if err != nil {
+			return invalid("%s value: %v", body.Op, err)
+		}
+		body.Value = canonical
+		return nil
 	}
 	switch body.Op {
 	case OpFieldSet:

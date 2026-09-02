@@ -112,18 +112,28 @@ const (
 	// The quality family is the review family's counterpart: a requirement and
 	// an answer are different statements, and only the answer could be made.
 	// `gate/respond` is the molecule gate domain and remains untouched.
-	OpQualityRequire      OperationName = "quality/require"
-	OpQualityRespond      OperationName = "quality/respond"
-	OpDeleteSoft          OperationName = "delete/soft"
-	OpDeleteRestore       OperationName = "delete/restore"
-	OpDeletePurgeMarker   OperationName = "delete/purge-marker"
-	OpCommentAppend       OperationName = "comment/append"
-	OpMemoryAppend        OperationName = "memory/append"
-	OpGateRespond         OperationName = "gate/respond"
-	OpSecurityGrant       OperationName = "security/grant"
-	OpSecurityRevoke      OperationName = "security/revoke"
-	OpProjectHealthAppend OperationName = "project-health/append"
-	OpNotificationDeliver OperationName = "notification/deliver"
+	OpQualityRequire    OperationName = "quality/require"
+	OpQualityRespond    OperationName = "quality/respond"
+	OpDeleteSoft        OperationName = "delete/soft"
+	OpDeleteRestore     OperationName = "delete/restore"
+	OpDeletePurgeMarker OperationName = "delete/purge-marker"
+	OpCommentAppend     OperationName = "comment/append"
+	OpMemoryAppend      OperationName = "memory/append"
+	OpGateRespond       OperationName = "gate/respond"
+	OpSecurityGrant     OperationName = "security/grant"
+	OpSecurityRevoke    OperationName = "security/revoke"
+	// The delegation family is the grant family's counterpart: proposing a
+	// narrowed scope and committing it are different statements by different
+	// signers. A delegate proposal never activates a grant on its own.
+	OpSecurityDelegate OperationName = "security/delegate"
+	// Key rotation and key distribution are the private-team group-key
+	// counterparts: the coordination authority commits to an epoch publicly and
+	// delivers that epoch's key to each authorized recipient privately.
+	// security/key-distribute exists only inside NIP-59 delivery.
+	OpSecurityKeyRotate     OperationName = "security/key-rotate"
+	OpSecurityKeyDistribute OperationName = "security/key-distribute"
+	OpProjectHealthAppend   OperationName = "project-health/append"
+	OpNotificationDeliver   OperationName = "notification/deliver"
 )
 
 var operationDomains = map[OperationName]OperationDomain{
@@ -142,17 +152,26 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpMemoryAppend:  DomainMemory,
 	OpGateRespond:   DomainGate,
 	OpSecurityGrant: DomainSecurity, OpSecurityRevoke: DomainSecurity,
-	OpProjectHealthAppend: DomainProjectHealth,
-	OpNotificationDeliver: DomainNotification,
+	OpSecurityDelegate: DomainSecurity, OpSecurityKeyRotate: DomainSecurity,
+	OpSecurityKeyDistribute: DomainSecurity,
+	OpProjectHealthAppend:   DomainProjectHealth,
+	OpNotificationDeliver:   DomainNotification,
 }
 
 // TaskDomainOperations lists every operation in the task domain, sorted, so a
 // consumer of the vocabulary can be checked against it rather than against a
 // hand-maintained copy of it.
 func TaskDomainOperations() []OperationName {
+	return DomainOperations(DomainTask)
+}
+
+// DomainOperations lists every operation in a domain, sorted, so a consumer of
+// the vocabulary can be checked against it rather than against a
+// hand-maintained copy of it.
+func DomainOperations(domain OperationDomain) []OperationName {
 	out := make([]OperationName, 0, len(operationDomains))
-	for name, domain := range operationDomains {
-		if domain == DomainTask {
+	for name, candidate := range operationDomains {
+		if candidate == domain {
 			out = append(out, name)
 		}
 	}

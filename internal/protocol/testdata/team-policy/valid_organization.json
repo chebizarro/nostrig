@@ -1,0 +1,24 @@
+{
+  "kind": 30910,
+  "pubkey": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+  "created_at": 1700000000,
+  "tags": [
+    [
+      "s",
+      "manifest.collaboration-entity.v1"
+    ],
+    [
+      "d",
+      "org:30617%3Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%3Anostrig:cascadia"
+    ],
+    [
+      "t",
+      "manifest:organization"
+    ],
+    [
+      "a",
+      "30617:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:nostrig"
+    ]
+  ],
+  "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"organization\",\"scope\":\"30617:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:nostrig\",\"id\":\"cascadia\",\"data\":{\"authority_repository\":\"30617:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:nostrig\",\"display_name\":\"Cascadia\",\"id\":\"cascadia\",\"policy\":\"30910:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:policy:30617%3Aa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1%3Anostrig:current\",\"policy_event_id\":\"c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0\",\"repository_scopes\":[\"30617:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:nostrig\"],\"schema\":\"manifest.organization-team.v1\",\"visibility\":\"public\"}}"
+}

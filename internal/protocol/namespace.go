@@ -48,6 +48,35 @@ func TaskCheckpointDValue(repositoryCoordinate, taskID string) (string, error) {
 	return BuildDValue(NamespaceTaskCheckpoint, repositoryCoordinate, taskID)
 }
 
+// EntityCoordinate builds the addressable kind-30910 coordinate for an entity
+// authored by author. Callers never assemble coordinate strings by hand, so a
+// scope containing colons stays canonically encoded.
+func EntityCoordinate(entityType EntityType, author, scope, id string) (string, error) {
+	if len(author) != 64 || !isHex(author, 32) || author != strings.ToLower(author) {
+		return "", fmt.Errorf("entity coordinate author must be a lowercase public key")
+	}
+	d, err := EntityDValue(entityType, scope, id)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d:%s:%s", KindCollaborationEntity, author, d), nil
+}
+
+// OrganizationDValue builds org:<encoded-anchor-repository>:<organization-id>.
+func OrganizationDValue(anchorRepository, organizationID string) (string, error) {
+	return EntityDValue(EntityOrganization, anchorRepository, organizationID)
+}
+
+// TeamDValue builds team:<encoded-organization-coordinate>:<team-id>.
+func TeamDValue(organizationCoordinate, teamID string) (string, error) {
+	return EntityDValue(EntityTeam, organizationCoordinate, teamID)
+}
+
+// RoleGrantDValue builds grant:<encoded-team-coordinate>:<principal-pubkey>.
+func RoleGrantDValue(teamCoordinate, principal string) (string, error) {
+	return EntityDValue(EntityRoleGrantSnapshot, teamCoordinate, principal)
+}
+
 // ParseDValue parses and canonicalizes a Manifest d value.
 func ParseDValue(value string) (DValue, error) {
 	if len(value) > maxDValueBytes {
