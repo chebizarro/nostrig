@@ -10,6 +10,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/formula"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/spf13/cobra"
 )
 
@@ -119,13 +120,33 @@ func newMolPourCmd(options *globalOptions) *cobra.Command {
 		if err != nil {
 			return bdcompat.UsageError("mol pour", "variable_invalid", err)
 		}
-		params := map[string]any{
-			"repo_addr": config.RepositoryAddr, "proto": strings.TrimSpace(positional[0]),
-			"instance_key": strings.TrimSpace(instanceKey),
-			"policy":       strings.TrimSpace(policy), "policy_event_id": strings.TrimSpace(policyEventID),
+		// The proto is resolved and decoded here, not named: molecule/pour pours
+		// the artifact itself, and the category it validates against is the
+		// decoded proto's own. Sending the path or digest as `proto`, the
+		// bindings as `variables`, and no category, mode, or evaluation time at
+		// all meant every pour was refused (nostrig-03q).
+		proto, err := cliapp.LoadCookedProto(positional[0])
+		if err != nil {
+			return bdcompat.WithCommand("mol pour", cliapp.Outcome(cliapp.ErrorConflict, "proto_invalid",
+				"cook the formula first and pour the artifact bd cook wrote", err))
 		}
-		if len(bindings) > 0 {
-			params["variables"] = bindings
+		params := map[string]any{
+			"repo_addr": config.RepositoryAddr, "proto": proto,
+			// bindings is required even when empty: a pour with no final
+			// bindings is a pour whose proto already carries all of them.
+			"bindings":     bindings,
+			"instance_key": strings.TrimSpace(instanceKey),
+			"category":     string(proto.Category),
+			// bd pours persistent work molecules. A wisp is a bounded temporary
+			// instance whose TTL sweeps it away, which bd has no vocabulary for;
+			// it stays on the native surface rather than being guessed at here.
+			"mode": string(protocol.MoleculeModePersistent),
+			// The instant the run is planned against, from the invocation clock.
+			// Unix seconds, which is what the molecule parameter family is
+			// stated in -- unlike the task rich-date family, which is RFC3339
+			// (nostrig-cbm).
+			"evaluation_time": options.runtime().Now().UTC().Unix(),
+			"policy":          strings.TrimSpace(policy), "policy_event_id": strings.TrimSpace(policyEventID),
 		}
 		return submitMutation(cmd, options, "mol pour", "molecule-pour", params, cliapp.ResolvedRevision{})
 	}

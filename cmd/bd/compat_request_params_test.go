@@ -107,7 +107,7 @@ func TestEveryGoldenRequestCarriesTheParametersItsMethodRequires(t *testing.T) {
 		relative, _ := filepath.Rel(root, path)
 		for _, line := range strings.Split(string(content), "\n") {
 			method, params, ok := goldenRequestParams(line)
-			if !ok || knownIncompleteRequestSurfaces[method] {
+			if !ok {
 				continue
 			}
 			for _, name := range requirements[method] {
@@ -123,20 +123,11 @@ func TestEveryGoldenRequestCarriesTheParametersItsMethodRequires(t *testing.T) {
 	}
 }
 
-// knownIncompleteRequestSurfaces are methods a bd command addresses without
-// sending what they require, exempted here so the rule holds over everything
-// else rather than being deleted.
-//
-// `bd mol pour` builds its request in the command tree and sends neither
-// `category`, `mode`, nor `evaluation_time`, and sends its bindings as
-// `variables`, which `molecule/pour` does not read. Every pour is therefore
-// refused (`category must match the proto category`). It is the same class as
-// nostrig-br5 and nostrig-cbm but not the same size: the category has to agree
-// with the decoded proto, the mode is a vocabulary decision, and the evaluation
-// time is the invocation clock the run is planned against. It is reported
-// rather than fixed in passing, and this exemption is the record that it is
-// known.
-var knownIncompleteRequestSurfaces = map[string]bool{"molecule/pour": true}
+// The rule holds over every method the corpus captures, with no exemptions.
+// `molecule/pour` was quarantined here while `bd mol pour` sent neither the
+// category, the mode, nor the evaluation time and sent its bindings under a
+// name the method does not read (nostrig-03q); the quarantine is gone because
+// the defect is.
 
 // goldenRequestParams extracts the method and parameters of the signed request
 // one golden line carries, if it carries one.

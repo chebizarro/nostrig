@@ -121,6 +121,78 @@
       ]
     },
     {
+      "id": "mol-pour-bindings",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "mol",
+        "pour",
+        "proto.json",
+        "--instance-key",
+        "corpus-run-2",
+        "--var",
+        "name=\"corpus\"",
+        "--policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "--policy-event-id",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/formula-molecule/mol-pour-bindings.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "mol pour",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mol-pour-unknown-proto",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "mol",
+        "pour",
+        "deadbeef",
+        "--instance-key",
+        "corpus-run-3",
+        "--policy",
+        "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "--policy-event-id",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "expected_exit": 3,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/formula-molecule/mol-pour-unknown-proto.stderr"
+      },
+      "coverage": [
+        {
+          "command": "mol pour",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
       "id": "mol-show-missing",
       "argv": [
         "mol",

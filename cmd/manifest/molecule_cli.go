@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,8 +17,6 @@ import (
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
-	"github.com/chebizarro/nostrig/internal/statepath"
-	"github.com/chebizarro/nostrig/internal/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -562,20 +559,10 @@ func newMoleculeGateRespondCmd() *cobra.Command {
 	return cmd
 }
 
+// loadMoleculeProto delegates to the shared artifact loader, the inverse of the
+// shared writer above: a proto cooked by either binary is poured by either.
 func loadMoleculeProto(input string) (formula.ProtoV1, error) {
-	input = strings.TrimSpace(input)
-	if body, err := os.ReadFile(input); err == nil {
-		return formula.DecodeProto(body)
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return formula.ProtoV1{}, err
-	}
-	discovery, err := workspace.Discover(cwd)
-	if err != nil {
-		return formula.ProtoV1{}, fmt.Errorf("discover workspace for proto artifact: %w", err)
-	}
-	return (formula.FileArtifactStore{Root: filepath.Join(discovery.Root, statepath.CanonicalDir, "protos")}).Get(input)
+	return cliapp.LoadCookedProto(input)
 }
 
 // writeCookedProto delegates to the shared artifact writer so a proto cooked by

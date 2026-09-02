@@ -115,6 +115,9 @@ reader.
 | `update --design ''` | `clear_fields: ["design"]` | Every explicitly emptied rich scalar joins one `clear_fields` list, in a fixed field order. |
 | `undefer` | `status` | Required by the method; `open` by default, `--status` names another non-terminal destination. |
 | `defer --until`, `--due` | `defer_until`, `due_at` | **RFC3339 strings**, normalized to UTC. The coordinator's date parameters are strings and it converts them itself; Unix seconds are refused. |
+| `mol pour <artifact>` | `proto`, `category` | The decoded proto, not its path or digest: the method pours the artifact and validates the category against it, so bd derives the category from the same decoding. |
+| `mol pour --var` | `bindings` | Always sent, empty when nothing is bound; a required variable left unbound is refused by the coordinator. |
+| `mol pour` | `mode`, `evaluation_time` | `persistent`, and the invocation clock as **Unix seconds** -- the molecule parameter family is stated in seconds, unlike the task rich-date family above. |
 
 The rule has a converse, asserted the same two ways
 (`TestEveryParameterAMethodRequiresIsEmittedByItsBDSurface`,
@@ -228,7 +231,7 @@ cataloged.
 | `bd memories` | alias | cliapp.MemoryReads.List (`memory-list`) | manifest memory list | text, json | 0, 7 | The native nostrig.memories.v1 payload is carried inside the compatibility result envelope. |
 | `bd mol bond` | stub-with-error | — | manifest formula validate plus manifest molecule pour | none, json | 9 | mol bond is not implemented: Manifest has no molecule bonding backend — compose work with formula components and manifest molecule pour; Manifest will not invent bonding semantics |
 | `bd mol distill` | stub-with-error | — | manifest molecule show, manifest molecule promote, manifest molecule burn | none, json | 9 | mol distill is not implemented: Manifest has no molecule distillation backend — inspect the run with manifest molecule show and promote or burn it explicitly |
-| `bd mol pour` | alias | cliapp.MoleculeMutations.Pour (`molecule-pour`) | manifest molecule pour | text, json | 0, 3, 5, 6 |  |
+| `bd mol pour` | alias | cliapp.MoleculeMutations.Pour (`molecule-pour`) | manifest molecule pour | text, json | 0, 3, 5, 6 | Pours a persistent molecule; a bounded wisp with a TTL is the native surface, which bd has no vocabulary for. The proto artifact is decoded locally so the pour carries it and its own category. |
 | `bd mol show` | alias | cliapp.MoleculeReads.Show | manifest molecule show | text, json | 0, 4, 7 |  |
 | `bd note` | alias | cliapp.CommentMutations.AddNote (`task-note-add`) | manifest task note | text, json | 0, 3, 6 | Notes are append-only; bd edit and delete flags are rejected as usage errors. |
 | `bd onboard` | alias | cliapp.Workspace.Validate | manifest workspace show | text, json | 0, 7 | Writes no external Beads configuration; an unconfigured workspace is reported as actionable steps rather than a hard failure. |

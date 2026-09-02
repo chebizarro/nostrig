@@ -342,8 +342,12 @@ func compositionSpecs() []CommandSpec {
 			Path: []string{"mol", "pour"}, Summary: "Instantiate a molecule run from a proto",
 			Disposition: DispositionAlias, SharedService: "cliapp.MoleculeMutations.Pour", ServiceOperation: "molecule-pour",
 			NativeAlternative: "manifest molecule pour", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected},
-			Item:      ItemComposition,
+			// ExitConflict covers a proto artifact that cannot be resolved or
+			// decoded: the pour carries the artifact itself, so it is read before
+			// anything is signed.
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected},
+			Divergence: "Pours a persistent molecule; a bounded wisp with a TTL is the native surface, which bd has no vocabulary for. The proto artifact is decoded locally so the pour carries it and its own category.",
+			Item:       ItemComposition,
 		},
 		{
 			Path: []string{"mol", "show"}, Summary: "Read an indexed molecule run",

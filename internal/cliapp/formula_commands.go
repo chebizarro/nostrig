@@ -155,6 +155,39 @@ func WriteCookedProto(outputPath string, proto formula.ProtoV1) (string, error) 
 	return store.Put(proto)
 }
 
+// LoadCookedProto resolves a cooked proto artifact by path or by digest.
+//
+// It is the exact inverse of WriteCookedProto and shares its discovery, so a
+// proto either binary cooked is one either binary can pour. A path is tried
+// first and a digest is resolved from the workspace proto store, because a
+// digest is meaningless outside the store that holds it.
+//
+// Pouring needs the proto itself, not a name for it: molecule/pour decodes the
+// artifact, and the category it validates against comes from that decoding.
+func LoadCookedProto(input string) (formula.ProtoV1, error) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return formula.ProtoV1{}, fmt.Errorf("a proto file or digest is required")
+	}
+	if body, err := os.ReadFile(input); err == nil {
+		return formula.DecodeProto(body)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return formula.ProtoV1{}, err
+	}
+	discovery, err := workspace.Discover(cwd)
+	if err != nil {
+		// The failure names only what the caller supplied: a digest is a key
+		// into a workspace's proto store, so with no workspace there is nothing
+		// it could name, and reporting the directory that was searched would
+		// say where this process happened to be rather than what went wrong.
+		return formula.ProtoV1{}, fmt.Errorf(
+			"no proto artifact at %q, and no Manifest workspace to resolve it as a proto digest from", input)
+	}
+	return (formula.FileArtifactStore{Root: filepath.Join(discovery.Root, statepath.CanonicalDir, "protos")}).Get(input)
+}
+
 // MoleculeShow reads one indexed molecule run offline.
 func (r *Runtime) MoleculeShow(ctx context.Context, store indexstore.Store, repository, identifier string, allowIncomplete bool) (formula.PublishedRun, error) {
 	result, err := (formula.RunService{Store: store, Repository: repository}).Get(ctx, strings.TrimSpace(identifier))

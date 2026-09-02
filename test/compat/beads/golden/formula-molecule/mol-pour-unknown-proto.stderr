@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"mol pour","error":{"code":"proto_invalid","message":"no proto artifact at \"deadbeef\", and no Manifest workspace to resolve it as a proto digest from","remediation":"cook the formula first and pour the artifact bd cook wrote","ambiguous":false,"request_event_id":""}}
