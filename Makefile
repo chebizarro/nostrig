@@ -26,7 +26,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-coverage compat-update bd-name-review-gate image release-image sbom clean
+.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean
 
 proto:
 	$(GO_CMD) generate ./...
@@ -84,6 +84,16 @@ compat: test-binaries
 # skipped would report success for a run that certified nothing.
 compat-live: test-binaries
 	./scripts/run-bd-compat-live.sh
+
+# Local-only live fixture refresh, the live tier's counterpart to
+# compat-update. It runs the same relays and the same scenarios; it only
+# authors what they produced instead of comparing against it.
+compat-live-update: test-binaries
+	@if [ -n "$$CI" ]; then \
+	  echo "compat-live-update is local-only: CI must never rewrite the expectations it verifies" >&2; \
+	  exit 1; \
+	fi
+	MANIFEST_COMPAT_LIVE_UPDATE=1 ./scripts/run-bd-compat-live.sh
 
 # A compact, machine-readable record of what the corpus covers, for CI to retain
 # alongside the run.

@@ -160,7 +160,11 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceTaskCreate, Revision: RevisionNone,
 		Parameters: ParameterExpectations{
 			Required: []string{"repo_addr", "task_id", "title"},
-			Optional: []string{"description", "status", "priority", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "set_spec_ids"},
+			// The display-identity group is read by prepareHierarchyMutation and
+			// reserves an authoritative name, so it is declared here rather than
+			// left implicit: an undeclared parameter is how a caller comes to
+			// send one the coordinator never reads (nostrig-8va).
+			Optional: []string{"description", "status", "priority", "parent", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "set_spec_ids", "alias", "provisional_alias", "display_prefix", "allocation_id", "allocate_display_id", "team_id", "expected_generation"},
 		},
 		AllowedRoles: allWriteRoles(),
 	},

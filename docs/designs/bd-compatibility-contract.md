@@ -75,7 +75,20 @@ Native `manifest` keeps its own separate exit table, unchanged.
 - An alias matching more than one task fails closed with exit 3 and
   `ambiguous: true`.
 - `bd create --id bd-1234` requests a *display alias*; it never sets the
-  canonical ID.
+  canonical ID. The request reaches the coordinator as the `alias` parameter it
+  reserves display identity from, so the flag either takes effect or fails --
+  it is never accepted and dropped.
+- A requested alias is a **root** display alias: a prefix, a dash, then 4 to 16
+  lowercase letters or digits (`bd-a3f8`, `auth-refactor`). Two requests are
+  refused as usage errors before anything is signed, because neither could be
+  honoured: a name outside that grammar, and `--id` combined with `--parent`,
+  since a child's display identifier is derived from its parent's alias plus an
+  ordinal.
+- A display alias is exclusive within a repository. A create that asks for one
+  another task already holds is refused with exit 3 and the coordinator's
+  conflict, never silently given a generated name instead: a caller that asked
+  for a specific short identifier and got a different one would go looking for
+  the wrong task.
 
 ## Status and priority
 
@@ -148,7 +161,7 @@ cataloged.
 | `bd compact` | stub-with-error | — | manifest task close, manifest task archive | none, json | 9 | compact is not implemented: the compatibility shell does not delete durable evidence — close or archive tasks instead; signed history remains addressable |
 | `bd cook` | alias | formula.Cook | manifest molecule cook | text, json | 0, 2, 3 | Cooking a local formula needs no workspace; a published coordinate or the default proto store resolves one on demand. |
 | `bd count` | alias | cliapp.TaskReads.List | manifest task count | text, json | 0, 7 |  |
-| `bd create` | implement | cliapp.TaskMutations.Create (`task-create`) | manifest task create | text, json | 0 | Manifest generates the canonical ID; a supplied bd-style ID is requested as a display alias only. |
+| `bd create` | implement | cliapp.TaskMutations.Create (`task-create`) | manifest task create | text, json | 0, 3 | Manifest generates the canonical ID; a supplied bd-style ID is requested as a display alias only, and must be a root display alias the repository has not already reserved. |
 | `bd defer` | implement | cliapp.TaskMutations.Lifecycle (`task-defer`) | manifest task defer | text, json | 0, 2, 3, 6 | --until is required and must be RFC3339; bd's loose date parsing is not emulated. |
 | `bd delete` | implement | cliapp.TaskMutations.Lifecycle (`task-delete`) | manifest task delete | text, json | 0, 3, 6 | Deletion is a recoverable state change; erasure from public relays is not claimed. |
 | `bd dep add` | implement | cliapp.TaskMutations.AddEdges (`task-update`) | manifest task update --add-edge | text, json | 0, 3, 6, 7 | Default edge type is blocks; cycle and policy rejection remain authoritative on the coordinator. |

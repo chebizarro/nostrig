@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"create","error":{"code":"alias_requires_root","message":"--id requests a root display alias, and a child's display identifier is derived from its parent's alias; it cannot be combined with --parent","remediation":"review the command's supported arguments with --help","ambiguous":false,"request_event_id":""}}

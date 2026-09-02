@@ -8,7 +8,8 @@
   },
   "criteria": [
     "a solo agent reads one task by canonical ID and by display alias, and every lifecycle mutation it issues is a signed request rather than a local edit",
-    "bd status and priority vocabulary normalizes onto Manifest lifecycle categories"
+    "bd status and priority vocabulary normalizes onto Manifest lifecycle categories",
+    "a bd-style --id reaches the coordinator as the display-alias request it claims to be, and a name that could not be honoured is refused before anything is signed"
   ],
   "steps": [
     {
@@ -157,6 +158,98 @@
           "asserts": [
             "exit",
             "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create-with-alias",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "create",
+        "Aliased corpus task",
+        "--id",
+        "bd-corpusa1"
+      ],
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/solo-lifecycle/create-with-alias.stdout"
+      },
+      "stderr": {
+        "empty": true
+      },
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create-alias-malformed",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "create",
+        "Malformed alias",
+        "--id",
+        "rt-a"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/solo-lifecycle/create-alias-malformed.stderr"
+      },
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stderr",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create-alias-under-parent",
+      "argv": [
+        "--json",
+        "--dry-run",
+        "--recipient",
+        "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac",
+        "create",
+        "Aliased child",
+        "--id",
+        "bd-corpusa2",
+        "--parent",
+        "bd-a3f8"
+      ],
+      "expected_exit": 2,
+      "stdout": {
+        "empty": true
+      },
+      "stderr": {
+        "golden": "golden/solo-lifecycle/create-alias-under-parent.stderr"
+      },
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stderr",
             "json-envelope"
           ]
         }

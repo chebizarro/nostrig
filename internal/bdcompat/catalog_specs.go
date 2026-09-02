@@ -35,8 +35,11 @@ func taskCoreSpecs() []CommandSpec {
 			Path: []string{"create"}, Summary: "Create a task through a signed coordinated mutation",
 			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Create", ServiceOperation: "task-create",
 			NativeAlternative: "manifest task create", OutputModes: []OutputMode{OutputText, OutputJSON},
-			ExitCodes:  []int{ExitSuccess, ExitTimeout},
-			Divergence: "Manifest generates the canonical ID; a supplied bd-style ID is requested as a display alias only.",
+			// ExitConflict is reachable through --id: a requested display alias
+			// is an authoritative name, and a name another task already holds is
+			// refused rather than quietly replaced with a generated one.
+			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout},
+			Divergence: "Manifest generates the canonical ID; a supplied bd-style ID is requested as a display alias only, and must be a root display alias the repository has not already reserved.",
 			Item:       ItemMutations,
 		},
 		{

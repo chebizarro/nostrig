@@ -134,3 +134,30 @@ func TestWithCommandKeepsInnermostAnnotation(t *testing.T) {
 		t.Fatalf("CommandOf = %q, want dep add", got)
 	}
 }
+
+// A requested display alias another task already holds must reach the caller as
+// a conflict, which is the outcome `bd create`'s catalog row now declares.
+//
+// The chain this pins is: the coordinator refuses with the indexstore sentinel,
+// the refusal travels as a message, and bd classifies a remote refusal by what
+// it says. Rewording the sentinel out of "conflict" would silently demote the
+// outcome to a generic rejection, so the message is built from the sentinel
+// itself rather than copied.
+func TestARequestedDisplayAliasConflictExitsAsAConflict(t *testing.T) {
+	message := fmt.Sprintf("%v: alias bd-a1b2c3d4 is already in use", indexstore.ErrDisplayAliasConflict)
+	err := cliapp.RemoteRejection(message, 0)
+	if got := ExitCode(err); got != ExitConflict {
+		t.Fatalf("ExitCode = %d, want %d for %q", got, ExitConflict, message)
+	}
+	spec, ok := Catalog().Lookup("create")
+	if !ok {
+		t.Fatal("no catalog row for create")
+	}
+	found := false
+	for _, code := range spec.ExitCodes {
+		found = found || code == ExitConflict
+	}
+	if !found {
+		t.Errorf("create declares %v, which denies an outcome --id can produce", spec.ExitCodes)
+	}
+}

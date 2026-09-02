@@ -358,9 +358,21 @@ func (e *liveEnvironment) launchCoordinator(ready context.Context) error {
 			MaterializerStatePath:   filepath.Join(e.artifactDir, "materializer.json"),
 			ProtocolVersion:         localindex.DefaultProtocolVersion,
 			MaterializerVersion:     localindex.DefaultMaterializerVersion,
+			// Coordination is declared alongside mutation because this
+			// coordinator is the coordination epoch authority its own published
+			// policy names, and certifying a display alias is a coordinated
+			// operation: the metadata field that says which alias is the
+			// permanent one is authorized under coordination, never under plain
+			// mutation. Declaring only mutation made the service refuse the
+			// operation it had just decided to make -- the same configuration
+			// gap nostrig-2tz found in the shared seed fixture.
 			MigrationAuthorization: materializer.AuthorizationDecision{
-				Outcome:      materializer.AuthorizationAllow,
-				Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation},
+				Outcome: materializer.AuthorizationAllow,
+				// Sorted, as the service requires: an unordered grant is refused
+				// at startup rather than normalized.
+				Capabilities: []materializer.AuthorityCapability{
+					materializer.CapabilityCoordination, materializer.CapabilityMutation,
+				},
 			},
 			PolicyReferences: e.policyReferences(),
 		},

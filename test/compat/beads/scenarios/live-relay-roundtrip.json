@@ -9,7 +9,8 @@
     "a task created through the bd surface against a real coordinator is materialized by the verified refresh and read back authoritatively",
     "a dependency edge is admitted by the coordinator against its own indexed generation, and the edge that would close a cycle is refused before publication with the repository state unchanged",
     "an interchange export of that state imports into a second, previously empty repository over real relays and re-exports without material loss",
-    "a comment added to a task the coordinator has already mutated is admitted under dual-write, and its record survives export, import into the second repository, and re-export"
+    "a comment added to a task the coordinator has already mutated is admitted under dual-write, and its record survives export, import into the second repository, and re-export",
+    "a bd-style --id is reserved as a display alias by the real coordinator, resolves a read back through the verified refresh, and is refused as a conflict when a second task asks for a name the first already holds"
   ],
   "steps": [
     {
@@ -1071,6 +1072,195 @@
             "exit",
             "stdout",
             "semantic-equivalence"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create-aliased",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "create",
+        "Round trip C",
+        "--id",
+        "bd-livec3d4"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/create-aliased.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/create-aliased.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/response_event_id",
+          "replacement": "[response-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/revision",
+          "replacement": "[revision]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/result",
+          "replacement": "[coordinator-acknowledgement]"
+        }
+      ],
+      "binds": [
+        {
+          "name": "task.c",
+          "pointer": "/data/result/task_id"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sync-aliased",
+      "control": {
+        "kind": "sync",
+        "workspace": "source",
+        "require_complete": true,
+        "require_tasks": 3
+      },
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/sync-aliased.stdout"
+      },
+      "stderr": {
+        "empty": true
+      }
+    },
+    {
+      "id": "show-aliased",
+      "argv": [
+        "--json",
+        "show",
+        "bd-livec3d4"
+      ],
+      "cwd": "source",
+      "expected_exit": 0,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/show-aliased.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/show-aliased.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/evidence",
+          "replacement": "[qualified-evidence]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "runtime-value",
+          "selector": "task.c",
+          "replacement": "{{task.c}}"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "show",
+          "asserts": [
+            "exit",
+            "stdout",
+            "json-envelope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create-alias-taken",
+      "argv": [
+        "--json",
+        "--timeout",
+        "90s",
+        "--recipient",
+        "{{recipient}}",
+        "create",
+        "Round trip D",
+        "--id",
+        "bd-livec3d4"
+      ],
+      "cwd": "source",
+      "expected_exit": 3,
+      "stdout": {
+        "golden": "golden/live-relay-roundtrip/create-alias-taken.stdout"
+      },
+      "stderr": {
+        "golden": "golden/live-relay-roundtrip/create-alias-taken.stderr"
+      },
+      "normalize": [
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/request_event_id",
+          "replacement": "[request-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/published_event_id",
+          "replacement": "[published-event]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "json-pointer",
+          "selector": "/data/correlation_id",
+          "replacement": "[correlation]"
+        },
+        {
+          "stream": "stdout",
+          "kind": "event-id-field",
+          "selector": "/data/response_event_id",
+          "replacement": "[response-event]"
+        }
+      ],
+      "coverage": [
+        {
+          "command": "create",
+          "asserts": [
+            "exit",
+            "stdout",
+            "stderr"
           ]
         }
       ]

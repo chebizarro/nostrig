@@ -1,0 +1,1 @@
+{"command":"create","data":{"acknowledged":true,"ambiguous":false,"correlation_id":"[correlation]","dry_run":false,"evidence_ids":[],"operation":"task-create","published_event_id":"[published-event]","request_event_id":"[request-event]","response_event_id":"[response-event]"},"schema":"manifest.bd.command.v1"}

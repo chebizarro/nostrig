@@ -1,0 +1,1 @@
+{"schema":"manifest.bd.error.v1","command":"create","error":{"code":"alias_invalid","message":"--id must be a root display alias shaped like bd-a3f8: a prefix, a dash, then 4 to 16 lowercase letters or digits; \"rt-a\" is not","remediation":"review the command's supported arguments with --help","ambiguous":false,"request_event_id":""}}

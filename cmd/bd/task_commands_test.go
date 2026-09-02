@@ -237,8 +237,11 @@ func TestUpdateClaimDelegatesToTheCoordinatedClaim(t *testing.T) {
 func TestCreateTreatsSuppliedIDAsAnAliasRequest(t *testing.T) {
 	fixture := seedIndex(t, true)
 	_, params := dryRunParams(t, fixture.runMutation(t, "create", "New task", "--id", "bd-9999"))
-	if params["preferred_alias"] != "bd-9999" {
-		t.Errorf("preferred_alias = %v, want bd-9999", params["preferred_alias"])
+	if params["alias"] != "bd-9999" {
+		t.Errorf("alias = %v, want bd-9999", params["alias"])
+	}
+	if _, present := params["preferred_alias"]; present {
+		t.Error("the request must not carry a parameter no coordinator method reads")
 	}
 	if params["task_id"] == "bd-9999" {
 		t.Error("a caller-supplied alias must never become the canonical ID")
