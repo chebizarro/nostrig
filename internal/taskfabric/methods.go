@@ -39,6 +39,16 @@ const (
 	// signed entity rather than against a second resource name.
 	ResourceCycle ResourceExpectation = "cycle"
 
+	// ResourceSavedView covers the saved-view family. A view is scoped to one
+	// principal, one team, or one repository, and the scope lives inside the
+	// signed identity, so the registry treats it as one resource and the scope
+	// check happens against the entity rather than against a second name.
+	ResourceSavedView ResourceExpectation = "saved-view"
+	// ResourceViewIntent is one principal's own favorite or subscription about a
+	// view. It is a separate resource because it answers to different authority:
+	// the owner's, and nobody else's.
+	ResourceViewIntent ResourceExpectation = "view-intent"
+
 	ResourceOrganization ResourceExpectation = "organization"
 	ResourceTeam         ResourceExpectation = "team"
 	ResourceRoleGrant    ResourceExpectation = "role-grant"
@@ -102,6 +112,14 @@ const (
 	// transition. It is its own kind because it publishes a durable group -- two
 	// entities and every task move between them -- rather than one entity.
 	MutationCycleRollover MutationKind = "cycle-rollover"
+	// MutationSavedView is the caller-signed saved-view publication. Its CAS
+	// basis is the projected current revision, which only exists at submission
+	// time, so it is never offline-queueable.
+	MutationSavedView MutationKind = "saved-view"
+	// MutationViewIntent is the owner-signed favorite/subscription publication.
+	// Its CAS basis is the projected current intent, so it is never
+	// offline-queueable either.
+	MutationViewIntent MutationKind = "view-intent"
 	// MutationProjectHealth is the caller-signed project-health publication.
 	// Its CAS basis is the projected health frontier, which only exists at
 	// submission time, so it is never offline-queueable.
@@ -145,6 +163,9 @@ const (
 	handleProjectPublish
 	handleProjectQuery
 	handleCyclePublish
+	handleSavedViewPublish
+	handleSavedViewQuery
+	handleViewIntentPublish
 	handleCycleQuery
 	handleCycleMembership
 	handleCycleRollover
@@ -725,6 +746,85 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "successor_event", "close_event", "expected_event_id"}},
 		AllowedRoles: cycleManagementRoles(),
 	},
+	// Only the view methods that have handlers are registered. Registering a
+	// name before its handler exists is how a method comes to authorize, fall
+	// through, and fail with a message about something the caller never asked
+	// for (nostrig-xuf).
+	{
+		Name: "view/create", CLIOperation: "view-create", Handler: handleSavedViewPublish, Mutation: MutationSavedView, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSavedView, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "view_event"}},
+		// Saving your own view is ordinary work, so the service role ceiling is
+		// every role that may act at all. The authority that actually decides is
+		// authorship: the signed entity must be the caller's own personal view.
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "view/share", CLIOperation: "view-share", Handler: handleSavedViewPublish, Mutation: MutationSavedView, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSavedView, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "view_event"}},
+		// Deciding what a team or a repository looks at is administrative, so
+		// the ceiling is tighter than for a personal view -- and still never
+		// sufficient on its own.
+		AllowedRoles: savedViewManagementRoles(),
+	},
+	{
+		Name: "view/update", CLIOperation: "view-update", Handler: handleSavedViewPublish, Mutation: MutationSavedView, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSavedView, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "view_event", "expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "view/delete", CLIOperation: "view-delete", Handler: handleSavedViewPublish, Mutation: MutationSavedView, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSavedView, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "view_event", "expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "view/get", CLIOperation: "view-get", Handler: handleSavedViewQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSavedView, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "view"}, Optional: []string{"event_id", "include_deleted", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "view/list", CLIOperation: "view-list", Handler: handleSavedViewQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSavedView, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "team", "owner", "include_deleted", "limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "view/run", CLIOperation: "view-run", Handler: handleSavedViewQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSavedView, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "view"}, Optional: []string{"event_id", "evaluation_at", "limit", "allow_incomplete", "reference"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	// One principal's intent about a view. The four actions are separate methods
+	// because a grant naming one must not admit the others, and they share one
+	// handler because they are one transition over one entity.
+	{
+		Name: "view/favorite", CLIOperation: "view-favorite", Handler: handleViewIntentPublish, Mutation: MutationViewIntent, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceViewIntent, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "intent_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "view/unfavorite", CLIOperation: "view-unfavorite", Handler: handleViewIntentPublish, Mutation: MutationViewIntent, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceViewIntent, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "intent_event", "expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "view/subscribe", CLIOperation: "view-subscribe", Handler: handleViewIntentPublish, Mutation: MutationViewIntent, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceViewIntent, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "intent_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "view/unsubscribe", CLIOperation: "view-unsubscribe", Handler: handleViewIntentPublish, Mutation: MutationViewIntent, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceViewIntent, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "intent_event", "expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
 	{
 		Name: "cycle/get", CLIOperation: "cycle-get", Handler: handleCycleQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceCycle, Revision: RevisionNone,
@@ -746,6 +846,24 @@ var methodRegistry = []MethodDescriptor{
 // the signed entity must independently prove on-Nostr authority for the exact
 // repository, team, and method.
 func cycleManagementRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
+}
+
+// savedViewAuthorRoles gates the commands a principal runs on their own state:
+// their personal views and their own favorites and subscriptions. Every role
+// that may act at all may do this, because a filter you saved for yourself is
+// not a privilege -- the rule that matters is that it has to be yours, and that
+// is authorship rather than a role.
+func savedViewAuthorRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer}
+}
+
+// savedViewManagementRoles gates shared-view publication on the service
+// surface. Deciding what a whole team looks at is a planning-administrative
+// act, which is the team lead's job -- and a team lead maps onto the maintainer
+// service role. Holding the role is necessary, never sufficient: the signed
+// entity must independently prove on-Nostr authority for that exact scope.
+func savedViewManagementRoles() []Role {
 	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
 }
 

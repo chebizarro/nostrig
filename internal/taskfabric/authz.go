@@ -558,6 +558,13 @@ func (h *Handler) resolveAuthority(ctx context.Context, ev *gonostr.Event, calle
 			reviewerIdentity: stringParam(p, "reviewer_identity"),
 		}
 		assertions.team, assertions.project = projectResourceContext(method, p, repo)
+		if team, ok := savedViewResourceTeam(method, p, repo); ok {
+			// A team view resolves against its own team's grants. Without this a
+			// grant scoped to one team would be checked as though it were
+			// repository-wide, which is the exact failure per-scope resolution
+			// exists to prevent.
+			assertions.team = team
+		}
 		authority, err := h.resolveSignedAuthority(ctx, caller, repo, method, commandAt, assertions)
 		if err != nil {
 			var pending *unresolvedAuthorityError
@@ -756,6 +763,55 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 			if requestedRepo != payload.Repository {
 				return "", nil, fmt.Errorf("cycle repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
+	case ResourceSavedView:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationSavedView {
+			// The repository under authorization is the one the signed entity
+			// itself names, so a caller cannot have one repository authorized
+			// while publishing a view into another.
+			event, err := decodeSignedEventParam(p, "view_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid saved view entity")
+			}
+			_, payload, err := validateSavedViewEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid saved view entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("saved view repository mismatch")
+			}
+			// A share command must carry a shared view and a create must not.
+			// Without this the two method scopes would be interchangeable at the
+			// wire, and a grant naming only view/create would authorize defining
+			// what a whole team looks at.
+			if err := requireSavedViewMethodScope(descriptor.Name, payload); err != nil {
+				return "", nil, err
+			}
+		}
+		return requestedRepo, nil, nil
+	case ResourceViewIntent:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationViewIntent {
+			event, err := decodeSignedEventParam(p, "intent_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid view intent entity")
+			}
+			_, payload, err := validateViewUserIntentEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid view intent entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("view intent repository mismatch")
+			}
+			if err := requireViewIntentMethodScope(descriptor.Name, payload); err != nil {
+				return "", nil, err
 			}
 		}
 		return requestedRepo, nil, nil

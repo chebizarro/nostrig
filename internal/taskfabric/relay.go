@@ -28,6 +28,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/project"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/teampolicy"
+	"github.com/chebizarro/nostrig/internal/viewquery"
 	"github.com/chebizarro/nostrig/internal/workflow"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -1522,6 +1523,16 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 			handler.CycleResolver = resolver
 			relayLedger.CycleAutoAssignment = &cycle.AutoAssignmentHook{Cycles: resolver}
 		}
+		// One view reader serves the read surface and the publication CAS, so a
+		// get and the update that follows it cannot be taken against different
+		// revisions; the runner answers from the same index.
+		savedViewState := IndexstoreSavedViewStateRepository{Store: hierarchyStore}
+		handler.SavedViewMutations = &SavedViewMutationPreparer{State: savedViewState}
+		handler.SavedViews = savedViewState
+		viewIntentState := IndexstoreViewUserIntentStateRepository{Store: hierarchyStore}
+		handler.ViewIntentMutations = &ViewUserIntentMutationPreparer{State: viewIntentState}
+		handler.ViewIntents = viewIntentState
+		handler.SavedViewRuns = viewquery.Runner{Store: hierarchyStore}
 		cycleSnapshots := cycle.IndexstoreTaskSnapshotSource{Store: hierarchyStore}
 		cycleTasks := IndexstoreCycleTaskReader{Store: hierarchyStore}
 		handler.CycleClose = &CycleClosePreparer{State: cycleState, Snapshots: cycleSnapshots}

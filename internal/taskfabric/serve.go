@@ -86,6 +86,22 @@ type Handler struct {
 	// CycleResolver answers cycle reads from the same projection, so a list and
 	// the update that follows it cannot be taken against different revisions.
 	CycleResolver CycleReadService
+	// SavedViewMutations prepares caller-signed saved-view entities.
+	SavedViewMutations SavedViewPreparingLedger
+	// ViewIntentMutations prepares owner-signed favorite and subscription
+	// intents.
+	ViewIntentMutations ViewUserIntentPreparingLedger
+	// SavedViews reads the projected view a read and the publication CAS are
+	// both taken against, so a get and the update that follows it cannot be
+	// taken against different revisions. It is nil until a deployment indexes
+	// view entities, and a nil reader refuses rather than reporting no views.
+	SavedViews SavedViewStateRepository
+	// ViewIntents reads the projected intent a publication CAS is taken against.
+	ViewIntents ViewUserIntentStateRepository
+	// SavedViewRuns executes a view against the local index. It is nil until a
+	// deployment indexes tasks, and a nil runner refuses rather than reporting
+	// an empty result.
+	SavedViewRuns SavedViewRunService
 	// CycleMembership prepares the scalar cycle_id change a membership command
 	// carries. It is nil until a deployment can read both cycles and tasks.
 	CycleMembership *CycleMembershipPreparer
@@ -258,6 +274,12 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("project publication requires durable dual-write execution")
 	case handleCyclePublish:
 		return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
+	case handleSavedViewPublish:
+		return nil, fmt.Errorf("saved view publication requires durable dual-write execution")
+	case handleViewIntentPublish:
+		return nil, fmt.Errorf("view intent publication requires durable dual-write execution")
+	case handleSavedViewQuery:
+		return h.dispatchSavedViewQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleCycleRollover:
 		return nil, fmt.Errorf("cycle rollover requires durable dual-write execution")
 	case handleCycleQuery:

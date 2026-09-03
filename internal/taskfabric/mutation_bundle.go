@@ -53,6 +53,14 @@ const (
 	// entity it travels as EntityEvent and is republished byte for byte.
 	ResourceKindCycle MutationResourceKind = "cycle"
 
+	// ResourceKindSavedView is a caller-signed saved-view entity, and
+	// ResourceKindViewUserIntent one principal's own favorite or subscription
+	// about one. They are separate kinds because they answer to different
+	// authority: the first says what a person or a team looks at, the second
+	// says what one person wants about it.
+	ResourceKindSavedView      MutationResourceKind = "saved-view"
+	ResourceKindViewUserIntent MutationResourceKind = "view-user-intent"
+
 	ResourceKindOrganization MutationResourceKind = "organization"
 	ResourceKindTeam         MutationResourceKind = "team"
 	ResourceKindRoleGrant    MutationResourceKind = "role-grant"

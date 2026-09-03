@@ -671,6 +671,92 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationSavedView {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("saved view publication requires durable dual-write execution")
+		}
+		preparer := h.SavedViewMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(SavedViewPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support saved view preparation")
+		}
+		viewEvent, err := decodeSignedEventParam(params, "view_event")
+		if err != nil {
+			return nil, err
+		}
+		if viewEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal saved view signer")
+		}
+		viewRequest := SavedViewEntityPublishRequest{
+			Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"),
+			SignedEntity: cloneNostrEvent(*viewEvent), CommandID: event.ID.Hex(), CommandSigner: caller,
+		}
+		var bundle *MutationBundle
+		// The command chooses the preparation, not the payload: the signed action
+		// is checked against the command it arrived under, so a share cannot be
+		// published with create authority or the other way round.
+		switch request.Method {
+		case "view/create":
+			bundle, err = preparer.PrepareSavedViewCreate(ctx, viewRequest)
+		case "view/share":
+			bundle, err = preparer.PrepareSavedViewShare(ctx, viewRequest)
+		case "view/update":
+			bundle, err = preparer.PrepareSavedViewUpdate(ctx, viewRequest)
+		case "view/delete":
+			bundle, err = preparer.PrepareSavedViewDelete(ctx, viewRequest)
+		default:
+			return nil, fmt.Errorf("method %s has no saved view handler", request.Method)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare a saved view bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
+	if descriptor.Mutation == MutationViewIntent {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("view intent publication requires durable dual-write execution")
+		}
+		preparer := h.ViewIntentMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(ViewUserIntentPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support view intent preparation")
+		}
+		intentEvent, err := decodeSignedEventParam(params, "intent_event")
+		if err != nil {
+			return nil, err
+		}
+		if intentEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal view intent signer")
+		}
+		bundle, err := preparer.PrepareViewUserIntent(ctx, ViewUserIntentPublishRequest{
+			Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"),
+			SignedEntity: cloneNostrEvent(*intentEvent), CommandID: event.ID.Hex(), CommandSigner: caller,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare a view intent bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationCycleRollover {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

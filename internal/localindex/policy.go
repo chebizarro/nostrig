@@ -40,6 +40,12 @@ func NewIndexedPolicyAuthorizer(relays []string, store indexstore.Store) indexer
 	// fail-closed but never becomes fail-open on its own.
 	if resolver, err := teampolicy.NewEffectivePermissionResolver(store, teampolicy.ResolverOptions{}); err == nil {
 		authorizer = authorizer.WithCyclePermissionResolver(resolver)
+		// A saved view needs the same resolver for two different questions: a
+		// shared view is authorized by an administrative grant, and a personal
+		// view signed by a delegated device key is authorized by the delegation
+		// that certifies it acts for its owner. Without it, an owner signing
+		// directly still works and everything else stays unresolved.
+		authorizer = authorizer.WithViewPermissionResolver(resolver)
 	}
 	return authorizer
 }

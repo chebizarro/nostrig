@@ -80,9 +80,39 @@ That harness immediately earned itself: `SearchTasks` was silently ignoring the 
 
 **Rollback.** Migration 14 is additive and stores only disposable projections. There is no down migration: rollback means stopping writers, restoring a schema-13 backup or deleting the index, running the older binary, and rebuilding. A schema-13 binary refuses a schema-14 index rather than ignoring unknown tables.
 
-## Item 3 — registry, authorization, native commands (pending)
+## Item 3 — registry, authorization, native commands (landed)
 
-Planned: caller-signed `view/create|share|update|delete|get|list|run` with expected-event CAS, personal/team/repository authority resolved against signed grants, `manifest view` CLI with NIP-46 signing and versioned envelopes.
+**Authorization.** `internal/coordination/saved_view.go` implements both index-time seams, and the two scopes are governed by different rules on purpose.
+
+| Scope / family | Rule |
+|---|---|
+| personal view | authorship, and nothing else: the signer must be the owner the coordinate names, or a key resolver-certified delegation proves is acting for that owner |
+| team view | a complete, active grant for this repository **and this exact team** whose method scope admits the action's method, with an administrative effective role |
+| repository view | the repository owner, or the same administrative grant resolved repository-wide |
+| view intent | owner-only, in every case, including a Slack-channel target |
+
+The repository owner is deliberately *not* admitted to another principal's personal view. Repository authority is the power to decide what the repository does, not the power to rewrite what somebody has saved for themselves; admitting it would make "personal" a label rather than a rule. In the other direction, personal authorship never bootstraps shared authority, because the two actions resolve to two different methods (`view/create` and `view/share`) and a grant naming one does not admit the other. A root revision must additionally name its own author as owner: opening an identity in somebody else's name is a claim rather than a fact.
+
+Delivery-target authority for a Slack channel is not decided here. Nothing delivers yet, and an authority rule for a channel this contract does not deliver to would be a rule with no observable meaning; it belongs with the workstream that gives it one.
+
+**Registry and publication.** Eleven methods land: `view/create|share|update|delete` and `view/get|list|run`, plus `view/favorite|unfavorite|subscribe|unsubscribe` for the intent family. All publication methods are `OfflineQueueNever` — their CAS basis is the projected current revision, which only exists at submission time. The preparers in `saved_view_mutation.go` and `view_user_intent_mutation.go` verify the caller's signature, require both concurrency tokens (the RPC's `expected_event_id` and the payload's own `previous_event_id`) to name the projected revision, refuse a successor stamped at or before the revision it replaces, treat an exact resubmission as idempotent, and republish the caller's bytes unchanged. The service never authors a view.
+
+The command chooses the transition, not the payload: a share cannot be published under create authority or the other way round, and the same rule is checked twice — once at the wire, before authorization, and once at preparation.
+
+**Reads and visibility.** `view/get` and `view/list` enforce personal ownership strictly: a listing filters before it returns, and a read of somebody else's personal view is refused exactly as a read of one that does not exist, because telling a caller that it exists but is not theirs is itself a disclosure. Team views resolve against the team's own grants when the service runs on signed grants; in legacy static mode repository read authority governs, as it does for every other team-scoped read. The whole signed payload travels in a read, because a relay-direct client needs the AST rather than a rendering of it.
+
+**`view run` — the Nostr-first proof point.** `internal/viewquery/runner.go` executes one authorized revision against one active generation, through either of two paths:
+
+- **indexed**: the compiled query narrows the candidates, and the reference evaluator decides membership over them. Skipping the rest is sound exactly because item 2's compiler guarantees its candidate set is a superset of the matches — a task it excludes is a *proven* non-match rather than an unexamined one.
+- **reference** (`manifest view run --reference`): every materialized task is evaluated with no index assistance at all. This is the path a browser has.
+
+A graph question always takes the reference path: an edge from a task the filter excludes is still the edge that decides a match, so narrowing first would answer it from a partial graph. Every task whose own projection is unsettled stays in the evaluated set on both paths, so the two agree about what is *not* known as well as about what is. `TestIndexedAndReferencePathsProduceTheSameAnswer` holds both paths to the same matches and the same evidence result digest; `TestIncompleteTasksAreUnknownOnBothPaths` does the same over a corpus with an unsettled task the prefilter would otherwise have dropped.
+
+The facts a run evaluates are all materialized state — the task's own canonical checkpoint, the lexical document the index already derived from it, the edges the task itself records, and the entity catalogs — which is what lets a client holding the same checkpoints reproduce the snapshot without the index. A run refuses rather than truncating past `MaxRunCandidates`, and refuses outright when the view's own revision is unsettled unless the caller passed `--allow-incomplete`.
+
+**CLI.** `manifest view validate|create|update|delete|get|list|run`, signing natively or through NIP-46 exactly as the cycle and workflow commands do, with the stable `manifest.view-command-result.v1` and `manifest.view-validation.v1` envelopes. One `create` opens all three scopes and chooses the method from the scope the document signs — `view/create` for a personal view, `view/share` for a shared one — so the two grant scopes stay distinct while an author types one command. `delete` builds the tombstone from the coordinate, which already carries the scope, the owner, and the id; it needs only the policy pin and the compare-and-swap token, because the wire form is complete state rather than a delta.
+
+**Not in this item, by design.** `view/favorite|subscribe` have registry methods, authorization, and publication, but no CLI surface: they land with the membership-delta work that gives a subscription something to consume. Notification delivery, inbox state, and Slack delivery remain out of this bead entirely.
 
 ## Item 4 — subscription intent and membership deltas (pending)
 
