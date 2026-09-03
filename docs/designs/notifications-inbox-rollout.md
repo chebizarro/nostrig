@@ -1,6 +1,6 @@
 # Notification and inbox rollout
 
-Status: **items 1–2 of 4 landed.** Protocol, pure derivation, discovery, authorization, and projections are in the tree; the caller-facing surface and the worker are not started.
+Status: **items 1–3 of 4 landed.** Protocol, pure derivation, discovery, authorization, projections, and the owner-facing registry and CLI are in the tree; the worker is not started.
 
 Bead: `nostrig-8pq` (Phase 2, notification/inbox service). This document tracks the rollout across its four sequential work items. It is updated as each item lands; nothing below describes an intention except where a section is explicitly marked as not started.
 
@@ -80,10 +80,34 @@ What makes running it twice safe is the idempotency key. Recipient + source even
 
 **Deliberately not in item 2.** No worker source feed, replay cursor, pending-derivation retry, or adapter outbox: those are the worker's runtime and land with it, rather than as schema nothing writes. No NIP-59 wrapper or receiver — the receiver is stateless, so it belongs with the worker that uses it; `IngestPrivateNotificationDelivery` takes an already-unsealed rumor and is tested at that boundary. No client-derived item merge: it coalesces into the same row by the same key, but recording one needs a derivation path to record from.
 
-## Item 3 — registry and CLI (not started)
+## Item 3 — registry and CLI (landed)
 
+| Piece | Where |
+|---|---|
+| Resources, mutations, handlers, method descriptors | `internal/taskfabric/methods.go` |
+| Signed-entity repository and method-scope authorization | `internal/taskfabric/authz.go` |
+| Owner-signed CAS preparers and state repositories | `internal/taskfabric/notification_state_mutation.go` |
+| Preference and inbox read handlers | `internal/taskfabric/notification_query.go` |
+| Handler dependencies, dispatch, durable branch, wiring | `internal/taskfabric/{serve,dualwrite,relay}.go` |
+| `manifest inbox list/read/snooze/dismiss` | `cmd/manifest/inbox_cli.go` |
+| `manifest notify-prefs get/set/validate` | `cmd/manifest/notification_preferences_cli.go` |
+| bd boundary | `cmd/bd/{contract,notification_exposure}_test.go` |
 
-Owner-signed `notify-prefs get|set` and `inbox list|read|snooze|dismiss` with predecessor CAS and stable versioned JSON/text/errors; relay-direct discovery behaviour; NIP-46 and delegated-device rules; no API-only state and no bd exposure.
+**Settled decisions worth knowing before reading the code.**
+
+- *CAS is on the predecessor pointer, not the signer.* One principal writes from several devices, each with its own delegated key. Requiring the successor's signer to equal the current revision's author — which is what the view-intent preparer does — would make multi-device use impossible. Authorization has already proved the signer resolves to the owner's root; what CAS adds is that the caller was looking at the revision they claim to replace.
+- *The entity is whole state, so a successor restates what it is not changing.* A snooze that omitted the read mark would clear it, and the service refuses rather than preserving it, because preserving it would mean publishing bytes nobody signed. The CLI carries `--keep-read-at` and `--keep-snoozed-until` for exactly this, and a preserved instant is the one that was actually signed, not this revision's.
+- *Absent preferences render as the virtual default.* Reporting "not found" would read as "no notifications", which is the opposite of what the default means. The rendered default carries its digest, so "derived under the default" stays checkable.
+- *An inbox is one person's own.* Another owner is refused before any record is read — even the row count would disclose something — and that holds for reading an exact revision by ID too.
+- *A read refuses rather than reporting an empty inbox* when nothing is indexed, and refuses a qualified answer unless the caller accepted one. A short inbox and a complete one look identical to a reader.
+- *Cursors are exclusive and validated.* The wire form is the frozen five-component tuple; a malformed one is refused rather than ignored, because silently starting from the beginning would re-deliver a prefix of somebody's inbox.
+- *Text rows carry identifiers and instants only.* A notification's subject lives in the signed delivery and a route's target is an opaque adapter reference; neither belongs in a shell history.
+
+**Contract correction made here.** Item 2's owner-keyed folds applied the root-author identity rule to *every* revision, so a successor signed by a second delegated device was marked an identity conflict — which contradicts this item's acceptance criterion. The rule now applies to roots only, where it belongs: two roots are two principals claiming one address, but a successor is judged by the revision it names.
+
+**Deliberately not in item 3.** `notification/deliver` is not registered. The registry rule is that a name without a handler is forbidden, and a real delivery preparer needs the signer, the NIP-59 wrapper, and the worker that submits it — all of which land together in item 4. `inbox/advance` *is* registered with a handler, because a grant has to be able to scope it and the index authorizes against exactly that name, but it has no CLI command: a person marks notifications read, they do not move a cursor by hand.
+
+**Schema note.** The plan named three CLI result schemas. Two are CLI mutation envelopes — `manifest.notification-preferences-command-result.v1` and `manifest.inbox-command-result.v1`. The third is a read, and reads pass the service envelope through exactly as `view list` does, so it is named for the method that produces it: `manifest.inbox-list.v1`, alongside `manifest.notify-prefs-get.v1`.
 
 ## Item 4 — worker, delivery, adapters (not started)
 

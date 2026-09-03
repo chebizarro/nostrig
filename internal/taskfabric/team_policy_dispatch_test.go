@@ -262,6 +262,8 @@ func TestEveryRegisteredMethodReachesADispatchCase(t *testing.T) {
 		handleCyclePublish: true, handleCycleQuery: true,
 		handleCycleMembership: true, handleCycleRollover: true,
 		handleSavedViewPublish: true, handleSavedViewQuery: true, handleViewIntentPublish: true,
+		handleNotificationPreferencesPublish: true, handleNotificationPreferencesQuery: true,
+		handleInboxStatePublish: true, handleInboxQuery: true,
 	}
 	for handler := range handled {
 		if !served[handler] {

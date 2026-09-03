@@ -49,6 +49,15 @@ const (
 	// the owner's, and nobody else's.
 	ResourceViewIntent ResourceExpectation = "view-intent"
 
+	// ResourceNotificationPreferences is one principal's own statement about
+	// what they want to be told, and ResourceInbox what they have done about the
+	// notifications they were told. They are separate resources for the same
+	// reason the view pair is: they answer to one authority -- the owner's -- but
+	// choosing what to receive and marking something read are different acts, and
+	// a grant scoping one must not admit the other.
+	ResourceNotificationPreferences ResourceExpectation = "notification-preferences"
+	ResourceInbox                   ResourceExpectation = "inbox"
+
 	ResourceOrganization ResourceExpectation = "organization"
 	ResourceTeam         ResourceExpectation = "team"
 	ResourceRoleGrant    ResourceExpectation = "role-grant"
@@ -124,6 +133,14 @@ const (
 	// Its CAS basis is the projected health frontier, which only exists at
 	// submission time, so it is never offline-queueable.
 	MutationProjectHealth MutationKind = "project-health"
+	// MutationNotificationPreferences is the owner-signed preference
+	// publication, and MutationInboxState the owner-signed read, snooze,
+	// dismissal, or cursor advance. Both take CAS against the projected current
+	// revision, which only exists at submission time, so neither is ever
+	// offline-queueable: a locally accepted read mark would claim somebody had
+	// seen something before any relay agreed they had.
+	MutationNotificationPreferences MutationKind = "notification-preferences"
+	MutationInboxState              MutationKind = "inbox-state"
 )
 
 type methodHandler uint8
@@ -172,6 +189,10 @@ const (
 	handleProjectMembership
 	handleProjectHealthPublish
 	handleRoadmapQuery
+	handleNotificationPreferencesPublish
+	handleNotificationPreferencesQuery
+	handleInboxStatePublish
+	handleInboxQuery
 )
 
 // OfflineQueuePolicy states whether a client may durably hold a signed request
@@ -837,6 +858,60 @@ var methodRegistry = []MethodDescriptor{
 		Name: "view/unsubscribe", CLIOperation: "view-unsubscribe", Handler: handleViewIntentPublish, Mutation: MutationViewIntent, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceViewIntent, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "intent_event", "expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	// One principal's own notification state. Every one of these is authorized
+	// by authorship rather than by a role: the service ceiling is every role
+	// that may act at all, and the authority that decides is that the state has
+	// to be yours. Only the methods with handlers are registered; the worker's
+	// notification/deliver arrives with the worker that submits it.
+	{
+		Name: "notify-prefs/get", CLIOperation: "notify-prefs-get", Handler: handleNotificationPreferencesQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceNotificationPreferences, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"owner", "event_id", "policy", "policy_event_id", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "notify-prefs/set", CLIOperation: "notify-prefs-set", Handler: handleNotificationPreferencesPublish, Mutation: MutationNotificationPreferences, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceNotificationPreferences, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "preference_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "inbox/list", CLIOperation: "inbox-list", Handler: handleInboxQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceInbox, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr"},
+			Optional: []string{"owner", "after_cursor", "include_read", "include_snoozed", "include_dismissed", "limit", "evaluated_at", "allow_incomplete"},
+		},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "inbox/read", CLIOperation: "inbox-read", Handler: handleInboxStatePublish, Mutation: MutationInboxState, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceInbox, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "inbox_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "inbox/snooze", CLIOperation: "inbox-snooze", Handler: handleInboxStatePublish, Mutation: MutationInboxState, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceInbox, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "inbox_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "inbox/dismiss", CLIOperation: "inbox-dismiss", Handler: handleInboxStatePublish, Mutation: MutationInboxState, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceInbox, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "inbox_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	// The cursor advance has no CLI command of its own -- a person marks
+	// notifications read, they do not move a cursor by hand -- but it is a real
+	// method with a real handler, because a grant has to be able to scope it and
+	// the index authorizes deliveries against exactly this name.
+	{
+		Name: "inbox/advance", CLIOperation: "inbox-advance", Handler: handleInboxStatePublish, Mutation: MutationInboxState, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceInbox, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "inbox_event"}, Optional: []string{"expected_event_id"}},
 		AllowedRoles: savedViewAuthorRoles(),
 	},
 	{

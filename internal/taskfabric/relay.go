@@ -1532,6 +1532,14 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		viewIntentState := IndexstoreViewUserIntentStateRepository{Store: hierarchyStore}
 		handler.ViewIntentMutations = &ViewUserIntentMutationPreparer{State: viewIntentState}
 		handler.ViewIntents = viewIntentState
+		// One notification reader serves the read surface and the publication
+		// CAS, so an inbox list and the read mark that follows it cannot be
+		// taken against different revisions. The inbox is assembled by the same
+		// join the read side uses rather than a second one here.
+		notificationState := IndexstoreNotificationStateRepository{Store: hierarchyStore}
+		handler.NotificationStateMutations = &NotificationStateMutationPreparer{State: notificationState}
+		handler.NotificationState = notificationState
+		handler.Inboxes = IndexstoreInboxAssembler{Store: hierarchyStore}
 		savedViewRunner := viewquery.Runner{Store: hierarchyStore}
 		handler.SavedViewRuns, handler.SavedViewDeltas = savedViewRunner, savedViewRunner
 		cycleSnapshots := cycle.IndexstoreTaskSnapshotSource{Store: hierarchyStore}
@@ -1540,6 +1548,10 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.CycleRollover = &CycleRolloverPreparer{
 			State: cycleState, Snapshots: cycleSnapshots, Tasks: taskPreparer, Members: cycleTasks,
 		}
+		// The virtual default preference document is pinned to a policy
+		// revision, so the read needs the same resolver everything else
+		// authorizes against rather than a revision of its own.
+		handler.RepositoryPolicies = opts.RepositoryPolicyResolver
 		handler.ProjectGraph = project.IndexStoreSnapshotSource{Store: hierarchyStore}
 		if resolver, resolverErr := project.NewResolver(hierarchyStore); resolverErr == nil {
 			handler.ProjectResolver = resolver

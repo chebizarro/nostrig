@@ -757,6 +757,54 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationNotificationPreferences || descriptor.Mutation == MutationInboxState {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("notification state publication requires durable dual-write execution")
+		}
+		preparer := h.NotificationStateMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(NotificationStatePreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support notification state preparation")
+		}
+		parameter := "preference_event"
+		if descriptor.Mutation == MutationInboxState {
+			parameter = "inbox_event"
+		}
+		stateEvent, err := decodeSignedEventParam(params, parameter)
+		if err != nil {
+			return nil, err
+		}
+		if stateEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal notification state signer")
+		}
+		repository, expected := stringParam(params, "repo_addr"), stringParam(params, "expected_event_id")
+		var bundle *MutationBundle
+		if descriptor.Mutation == MutationNotificationPreferences {
+			bundle, err = preparer.PrepareNotificationPreferences(ctx, NotificationPreferencesPublishRequest{
+				Repository: repository, ExpectedEventID: expected,
+				SignedEntity: cloneNostrEvent(*stateEvent), CommandID: event.ID.Hex(), CommandSigner: caller,
+			})
+		} else {
+			bundle, err = preparer.PrepareInboxState(ctx, InboxStatePublishRequest{
+				Repository: repository, ExpectedEventID: expected,
+				SignedEntity: cloneNostrEvent(*stateEvent), CommandID: event.ID.Hex(), CommandSigner: caller,
+			})
+		}
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare a notification state bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationCycleRollover {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

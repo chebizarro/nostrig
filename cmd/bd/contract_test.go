@@ -62,6 +62,34 @@ func requiredBDSurface() []string {
 	}
 }
 
+// The notification surface is native-only, and the catalog is where that has to
+// be true.
+//
+// The exposure test next door walks the cobra tree; this one asserts the same
+// thing one layer up, because the shim is assembled from the catalog: a
+// notification spec added there would register a command silently, and the
+// compatibility corpus would keep passing because it never asks. Beads has no
+// inbox, so there is nothing to be compatible with.
+func TestCatalogNamesNoNotificationSurface(t *testing.T) {
+	forbidden := []string{"inbox", "notify", "notify-prefs", "notification", "notifications"}
+	for _, spec := range bdcompat.Catalog().Specs() {
+		name := spec.Name()
+		for _, term := range forbidden {
+			if name == term || strings.HasPrefix(name, term+" ") {
+				t.Errorf("the bd catalog names %q, which has no Beads counterpart", name)
+			}
+		}
+	}
+	registered := registeredCommandPaths(t)
+	for path := range registered {
+		for _, term := range forbidden {
+			if path == term || strings.HasPrefix(path, term+" ") {
+				t.Errorf("the bd shim registers %q", path)
+			}
+		}
+	}
+}
+
 // Every command must declare help text, since bd --help is the contract an
 // agent reads first.
 func TestEveryRegisteredCommandHasHelp(t *testing.T) {

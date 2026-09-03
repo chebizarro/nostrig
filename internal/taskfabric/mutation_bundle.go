@@ -61,6 +61,14 @@ const (
 	ResourceKindSavedView      MutationResourceKind = "saved-view"
 	ResourceKindViewUserIntent MutationResourceKind = "view-user-intent"
 
+	// ResourceKindNotificationPreferences is one principal's own statement about
+	// what they want to be told, and ResourceKindInboxState what they have done
+	// about one notification. They are separate kinds for the same reason the
+	// view pair is: choosing which notifications to receive and marking one read
+	// are different acts, and a grant scoping one must not admit the other.
+	ResourceKindNotificationPreferences MutationResourceKind = "notification-preferences"
+	ResourceKindInboxState              MutationResourceKind = "inbox-state"
+
 	ResourceKindOrganization MutationResourceKind = "organization"
 	ResourceKindTeam         MutationResourceKind = "team"
 	ResourceKindRoleGrant    MutationResourceKind = "role-grant"

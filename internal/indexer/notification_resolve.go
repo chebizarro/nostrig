@@ -144,6 +144,18 @@ func (i *Indexer) Inbox(ctx context.Context, request InboxRequest) (InboxPage, e
 	if i == nil {
 		return InboxPage{}, fmt.Errorf("indexer is nil")
 	}
+	return AssembleInbox(ctx, i.store, request)
+}
+
+// AssembleInbox is the same read without an indexer instance.
+//
+// It is exported so the service surface answers an inbox the same way the
+// read side does, rather than growing a second join with its own idea of the
+// precedence. One assembly, one order, one set of rules.
+func AssembleInbox(ctx context.Context, store indexstore.Store, request InboxRequest) (InboxPage, error) {
+	if store == nil {
+		return InboxPage{}, fmt.Errorf("inbox projection is unavailable")
+	}
 	if request.Repository == "" || request.Owner == "" {
 		return InboxPage{}, fmt.Errorf("an inbox is always one principal's own, so a repository and an owner are required")
 	}
@@ -156,7 +168,7 @@ func (i *Indexer) Inbox(ctx context.Context, request InboxRequest) (InboxPage, e
 
 	var items []indexstore.NotificationItemRecord
 	var states []indexstore.InboxStateRecord
-	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
 		generation, ok, e := tx.ActiveGeneration(ctx, request.Repository)
 		if e != nil || !ok {
 			return e

@@ -12,6 +12,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	memorysvc "github.com/chebizarro/nostrig/internal/memory"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -105,6 +106,22 @@ type Handler struct {
 	// SavedViewDeltas derives entering/leaving evidence between two
 	// generations. It produces evidence and delivers nothing.
 	SavedViewDeltas SavedViewDeltaService
+	// NotificationStateMutations prepares owner-signed preference and inbox
+	// revisions.
+	NotificationStateMutations NotificationStatePreparingLedger
+	// NotificationState reads the projected preference and inbox state a read
+	// and the publication CAS are both taken against, so a list and the mutation
+	// that follows it cannot be taken against different revisions. It is nil
+	// until a deployment indexes notification entities, and a nil reader refuses
+	// rather than reporting that nobody has any preferences.
+	NotificationState NotificationStateRepository
+	// Inboxes joins coalesced notifications with their owner's own state. A nil
+	// assembler refuses rather than reporting an empty inbox.
+	Inboxes InboxAssembler
+	// RepositoryPolicies resolves the policy revision the virtual default
+	// preference document is pinned to. Without it the default has no revision
+	// to commit to, so the read refuses rather than inventing one.
+	RepositoryPolicies coordination.RepositoryPolicyResolver
 	// CycleMembership prepares the scalar cycle_id change a membership command
 	// carries. It is nil until a deployment can read both cycles and tasks.
 	CycleMembership *CycleMembershipPreparer
@@ -283,6 +300,14 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("view intent publication requires durable dual-write execution")
 	case handleSavedViewQuery:
 		return h.dispatchSavedViewQuery(ctx, descriptor, p, caller, now.UTC())
+	case handleNotificationPreferencesPublish:
+		return nil, fmt.Errorf("notification preferences publication requires durable dual-write execution")
+	case handleInboxStatePublish:
+		return nil, fmt.Errorf("inbox state publication requires durable dual-write execution")
+	case handleNotificationPreferencesQuery:
+		return h.dispatchNotificationPreferencesQuery(ctx, p, caller)
+	case handleInboxQuery:
+		return h.dispatchInboxQuery(ctx, p, caller, now.UTC())
 	case handleCycleRollover:
 		return nil, fmt.Errorf("cycle rollover requires durable dual-write execution")
 	case handleCycleQuery:

@@ -14,6 +14,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	memorysvc "github.com/chebizarro/nostrig/internal/memory"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -815,6 +816,48 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceNotificationPreferences:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationNotificationPreferences {
+			// The repository under authorization is the one the signed document
+			// itself names, so a caller cannot have one repository authorized
+			// while publishing preferences into another.
+			event, err := decodeSignedEventParam(p, "preference_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid notification preferences entity")
+			}
+			_, payload, err := validateNotificationPreferencesEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid notification preferences entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("notification preferences repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
+	case ResourceInbox:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationInboxState {
+			event, err := decodeSignedEventParam(p, "inbox_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid inbox state entity")
+			}
+			_, payload, err := validateInboxStateEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid inbox state entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("inbox state repository mismatch")
+			}
+			if err := requireInboxMethodScope(descriptor.Name, payload); err != nil {
+				return "", nil, err
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceWorkflow:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")
@@ -1174,4 +1217,21 @@ func stringParam(p map[string]any, key string) string {
 		return ""
 	}
 	return strings.TrimSpace(s)
+}
+
+// requireInboxMethodScope proves the command an inbox revision arrived under
+// matches the action it carries.
+//
+// Without it the four method scopes would be interchangeable at the wire, and a
+// grant naming only inbox/read would authorize dismissing a notification --
+// which is terminal, and which the owner may have wanted to keep.
+func requireInboxMethodScope(method string, payload protocol.InboxStateV1) error {
+	expected, ok := coordination.InboxMethodForAction(payload.Action)
+	if !ok {
+		return fmt.Errorf("inbox action %q has no authorizing method", payload.Action)
+	}
+	if method != expected {
+		return fmt.Errorf("inbox action %q must be published under %s, not %s", payload.Action, expected, method)
+	}
+	return nil
 }

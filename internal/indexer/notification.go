@@ -221,12 +221,20 @@ func foldNotificationPreferencesLineage(revisions []indexstore.NotificationPrefe
 }
 
 func notificationPreferencesEligibility(revision indexstore.NotificationPreferencesRecord, all map[string]indexstore.NotificationPreferencesRecord, eligible map[string]bool, rootAuthor string) indexstore.ReasonCode {
-	if rootAuthor != "" && revision.Author != rootAuthor {
-		return indexstore.ReasonNotificationPreferencesIdentityConflict
-	}
 	if revision.PreviousEventID == "" {
+		if rootAuthor != "" && revision.Author != rootAuthor {
+			// Two roots are two principals claiming one addressable identity,
+			// and only one can be the document every reader resolves to.
+			return indexstore.ReasonNotificationPreferencesIdentityConflict
+		}
 		return ""
 	}
+	// A successor is judged by the revision it names, not by who signed it. One
+	// principal legitimately writes from several devices, each with its own
+	// delegated key: a laptop that could not extend a lineage its phone opened
+	// would make multi-device use impossible. Authorization already proved the
+	// signer resolves to this owner's root; the predecessor pointer decides the
+	// rest.
 	predecessor, ok := all[revision.PreviousEventID]
 	if !ok {
 		return indexstore.ReasonMissingParent
@@ -438,10 +446,10 @@ func foldInboxStateLineage(revisions []indexstore.InboxStateRecord, incoming ind
 }
 
 func inboxStateEligibility(revision indexstore.InboxStateRecord, all map[string]indexstore.InboxStateRecord, eligible map[string]bool, rootAuthor string) indexstore.ReasonCode {
-	if rootAuthor != "" && revision.Author != rootAuthor {
-		return indexstore.ReasonInboxStateIdentityConflict
-	}
 	if revision.PreviousEventID == "" {
+		if rootAuthor != "" && revision.Author != rootAuthor {
+			return indexstore.ReasonInboxStateIdentityConflict
+		}
 		if err := protocol.ValidateInboxStateRoot(revision.State); err != nil {
 			// A root revision claiming state its own action did not create is
 			// asserting a history that never happened.
@@ -449,6 +457,8 @@ func inboxStateEligibility(revision indexstore.InboxStateRecord, all map[string]
 		}
 		return ""
 	}
+	// Successors are judged by their predecessor pointer, not their signer: one
+	// person reads on a phone and snoozes on a laptop, and both keys are theirs.
 	predecessor, ok := all[revision.PreviousEventID]
 	if !ok {
 		return indexstore.ReasonMissingParent
