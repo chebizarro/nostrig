@@ -145,6 +145,19 @@ func ValidateOperationEvent(event *gonostr.Event) (*Operation, error) {
 	if err := requireTagSet(event, TagAddress, expectedAddresses); err != nil {
 		return nil, err
 	}
+	if body.Domain == DomainNotification {
+		// A gift-wrapped delivery is addressed by exactly one `p` tag, and that
+		// tag is the only routing metadata the transport is given. A second
+		// recipient would publish one person's notification to another; none at
+		// all would make the rumor undeliverable while still looking valid.
+		delivery, err := DecodeNotificationDelivery(body, int64(event.CreatedAt))
+		if err != nil {
+			return nil, invalid("notification delivery value: %v", err)
+		}
+		if err := requireSingleTag(event, TagPubKey, delivery.Recipient); err != nil {
+			return nil, err
+		}
+	}
 	return &body, nil
 }
 
@@ -233,6 +246,21 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	case EntityViewUserIntent:
 		if _, err := DecodeViewUserIntent(body); err != nil {
 			return nil, invalid("view user intent data: %v", err)
+		}
+	case EntityNotificationPreferences:
+		if _, err := DecodeNotificationPreferences(body); err != nil {
+			return nil, invalid("notification preferences data: %v", err)
+		}
+	case EntityInboxState:
+		payload, err := DecodeInboxState(body)
+		if err != nil {
+			return nil, invalid("inbox state data: %v", err)
+		}
+		// Read, dismissal, and snooze instants are only meaningful against the
+		// signature that carried them, so they are checked here rather than in
+		// the payload canonicalizer, which never sees the outer event.
+		if err := ValidateInboxStateInstant(payload, int64(event.CreatedAt)); err != nil {
+			return nil, invalid("inbox state data: %v", err)
 		}
 	}
 	return &body, nil
@@ -438,6 +466,16 @@ func validateOperationShape(body *Operation, signerPubKey string, createdAt int6
 		_, canonical, err := CanonicalGateResponseV1(body.Value)
 		if err != nil {
 			return invalid("gate/respond value: %v", err)
+		}
+		body.Value = canonical
+	case OpNotificationDeliver:
+		// Dispatched before the generic fallback for the same reason project
+		// health is: the generic rule reserved this name by requiring some
+		// value, which admitted any JSON at all under a domain whose whole
+		// point is that a recipient can check why they were told.
+		_, canonical, err := CanonicalNotificationDeliverPayload(body, createdAt)
+		if err != nil {
+			return invalid("notification/deliver value: %v", err)
 		}
 		body.Value = canonical
 	case OpProjectHealthAppend:

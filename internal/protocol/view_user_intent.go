@@ -369,24 +369,9 @@ func ViewUserIntentDigest(payload ViewUserIntentV1) (string, error) {
 	return hex.EncodeToString(digest[:]), nil
 }
 
-// viewChannelReference bounds an opaque delivery-channel reference to a shape
-// that cannot express a URL, a credential, or whitespace.
+// viewChannelReference bounds an opaque delivery-channel reference. It is the
+// shared opaque-reference grammar: notification routes bound their targets by
+// exactly the same rule, so neither family can drift into accepting a URL.
 func viewChannelReference(value string) bool {
-	if value == "" || len(value) > MaxViewChannelRefBytes {
-		return false
-	}
-	for index := 0; index < len(value); index++ {
-		c := value[index]
-		switch {
-		case c >= 'a' && c <= 'z':
-		case c >= '0' && c <= '9':
-		case c == '.' || c == '_' || c == '-' || c == '/':
-			if index == 0 {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
+	return OpaqueReference(value, MaxViewChannelRefBytes)
 }

@@ -1,0 +1,134 @@
+{
+  "name": "comment-notifies-only-subscribers",
+  "about": "A new threaded comment reaches the principals who subscribed to that task. The default carries no subscriptions, so the second recipient hears nothing.",
+  "input": {
+    "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+    "policy": {
+      "coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "source": {
+      "type": "comment-operation",
+      "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "created_at": 1772957400,
+      "signer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "authorized": true,
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+      "comment": {
+        "task_id": "task-1",
+        "action": "create",
+        "mode": "comment"
+      }
+    },
+    "facts": {
+      "complete": true,
+      "recipients": [
+        {
+          "principal": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "preferences": {
+            "schema": "manifest.notification-preferences.v1",
+            "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+            "owner": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "action": "set",
+            "policy": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+            "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "enabled": true,
+            "routes": [
+              {
+                "channel": "inbox",
+                "enabled": true,
+                "schedule": {
+                  "mode": "immediate"
+                }
+              }
+            ],
+            "task_subscriptions": [
+              "task-1"
+            ]
+          },
+          "preference_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "principal": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    "evaluated_at": 1772962200
+  },
+  "result": {
+    "candidates": [
+      {
+        "recipient": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "rule": "task-comment-created",
+        "channel": "inbox",
+        "subject_type": "task",
+        "subject": "task-1",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "source_type": "comment-operation",
+        "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "source_created_at": 1772957400,
+        "rule_revision": "9b15ad2572fcd567f9abdaa730c83da8485d0ecbdf1fc43eaa23eeea73b9ce41",
+        "idempotency_key": "99e7c7905289a792ace1d37cd731fe48415a0e305367accfeb979aa23f178297",
+        "evidence": {
+          "schema": "manifest.notification-derivation.v1",
+          "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+          "source": {
+            "type": "comment-operation",
+            "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "created_at": 1772957400
+          },
+          "pins": {
+            "evaluator_revision": "manifest.notification-rules.v1",
+            "rule": "task-comment-created",
+            "subject_type": "task",
+            "subject": "task-1",
+            "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+            "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
+            "preference_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "preference_digest": "e41c3e9f664dbb83fe1dba020d60a004e961b84492f9b2e6625284a7f8e201b9"
+          },
+          "evaluated_at": 1772962200,
+          "complete": true
+        }
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.notification-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "source": {
+        "type": "comment-operation",
+        "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "created_at": 1772957400
+      },
+      "evaluator_revision": "manifest.notification-rules.v1",
+      "evaluated_at": 1772962200,
+      "recipient_count": 2,
+      "candidate_count": 1,
+      "omission_count": 0,
+      "complete": true,
+      "input_digest": "0f59183a34fa805072cea6a81b200215fbdfbec9ef1eff3cbd474b7d5fde5c49",
+      "result_digest": "0598fd91b486f3d0f5d2d5f22dba0616a0bb05c51d80a34691e08cbff70fad03"
+    }
+  }
+}

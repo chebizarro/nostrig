@@ -1,0 +1,111 @@
+{
+  "name": "assignee-change-notifies-the-new-assignee",
+  "about": "The frozen default applies when a principal has published no preferences: enabled, one immediate inbox route. The recipient with no stake in the task is not told.",
+  "input": {
+    "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+    "policy": {
+      "coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "source": {
+      "type": "task-operation",
+      "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "created_at": 1772957400,
+      "signer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "authorized": true,
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+      "task": {
+        "task_id": "task-1",
+        "complete": true,
+        "assignee_after": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    "facts": {
+      "complete": true,
+      "recipients": [
+        {
+          "principal": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "principal": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    "evaluated_at": 1772962200
+  },
+  "result": {
+    "candidates": [
+      {
+        "recipient": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "rule": "task-assigned",
+        "channel": "inbox",
+        "subject_type": "task",
+        "subject": "task-1",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "source_type": "task-operation",
+        "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "source_created_at": 1772957400,
+        "rule_revision": "69ac02aa9dff7ea5560691189c64279da436a9f719c24a0cb91c5060932ddabb",
+        "idempotency_key": "6d7f600ac97a8a081fb1b870420d97e8fa11ae964c48c559ea6c6152fb256861",
+        "evidence": {
+          "schema": "manifest.notification-derivation.v1",
+          "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+          "source": {
+            "type": "task-operation",
+            "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "created_at": 1772957400
+          },
+          "pins": {
+            "evaluator_revision": "manifest.notification-rules.v1",
+            "rule": "task-assigned",
+            "subject_type": "task",
+            "subject": "task-1",
+            "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+            "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
+            "preference_digest": "2fc379af53eb01f62bc20a9941f9b6c08a6b25e12a2a97df092273aa1355edd1"
+          },
+          "evaluated_at": 1772962200,
+          "complete": true
+        }
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.notification-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "source": {
+        "type": "task-operation",
+        "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "created_at": 1772957400
+      },
+      "evaluator_revision": "manifest.notification-rules.v1",
+      "evaluated_at": 1772962200,
+      "recipient_count": 2,
+      "candidate_count": 1,
+      "omission_count": 0,
+      "complete": true,
+      "input_digest": "1ab3f95755eeb02d60d4e93b24e94b619c1d023c9d23faaaf887518c78c35e82",
+      "result_digest": "32443227cf904ffbfc857ba052d88952fad8c2a34f7d429ec96092d0a0a7fad3"
+    }
+  }
+}

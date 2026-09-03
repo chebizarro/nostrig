@@ -1,0 +1,70 @@
+{
+  "name": "incomplete-evidence-emits-nothing",
+  "about": "An unsettled recipient enumeration produces no candidates and no omissions at all. The person who is missing from an incomplete enumeration is exactly the person who asked to be told.",
+  "input": {
+    "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+    "policy": {
+      "coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "source": {
+      "type": "task-operation",
+      "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "created_at": 1772957400,
+      "signer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "authorized": true,
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+      "task": {
+        "task_id": "task-1",
+        "complete": true,
+        "assignee_after": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    "facts": {
+      "complete": false,
+      "reasons": [
+        "open-coverage-gaps"
+      ],
+      "recipients": [
+        {
+          "principal": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    "evaluated_at": 1772962200
+  },
+  "error": "notification derivation evidence is incomplete: [facts-incomplete open-coverage-gaps]",
+  "result": {
+    "evidence": {
+      "schema": "manifest.notification-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "source": {
+        "type": "task-operation",
+        "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "created_at": 1772957400
+      },
+      "evaluator_revision": "manifest.notification-rules.v1",
+      "evaluated_at": 1772962200,
+      "recipient_count": 1,
+      "candidate_count": 0,
+      "omission_count": 0,
+      "complete": false,
+      "incomplete_reasons": [
+        "facts-incomplete",
+        "open-coverage-gaps"
+      ],
+      "input_digest": "86c19dea36d3a1a512a90ed72dccae9e75acc0f86876bbad26d993304cd92c98",
+      "result_digest": "dfe98bd4efddb8ac5ffabeb8333dbe024f281245e0eeb0f04e9bdf436ff5a986"
+    }
+  }
+}

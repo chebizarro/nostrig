@@ -1,0 +1,184 @@
+{
+  "name": "view-membership-entered-and-left",
+  "about": "Frozen manifest.view-membership-delta.v1 evidence, computed by the saved-view evaluator, becomes one notification per transition. Entering and leaving are different rules and different keys.",
+  "input": {
+    "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+    "policy": {
+      "coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "source": {
+      "type": "task-operation",
+      "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "created_at": 1772957400,
+      "signer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "authorized": true,
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+      "task": {
+        "task_id": "task-1",
+        "complete": true
+      }
+    },
+    "facts": {
+      "complete": true,
+      "recipients": [
+        {
+          "principal": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "view_transitions": [
+        {
+          "owner": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "intent_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+          "view_coordinate": "30910:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+          "view_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "target_type": "principal",
+          "delta": {
+            "schema": "manifest.view-membership-delta.v1",
+            "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+            "view_coordinate": "30910:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+            "view_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+            "view_digest": "55a9e09c9ea34fae3133b045a8ddbc83c70e2146efbfbab12fe823378cd25fb5",
+            "time_zone": "America/Vancouver",
+            "from": {
+              "generation_id": "gen-1",
+              "evaluated_at": 1772957399,
+              "input_digest": "4fbd8cb9ae0130e2f12c42759feef080766008af8e13e8a8c2636a355553bcdc",
+              "result_digest": "f6402fe779dc99c59a4ba2aa71d42d660b5549729b7ad74d35c5015ad7818ded",
+              "task_count": 3,
+              "match_count": 2
+            },
+            "to": {
+              "generation_id": "gen-2",
+              "evaluated_at": 1772957400,
+              "input_digest": "d46fe134c9955c0ef632b10acabc3ec603a0b0f49097ef5ebf82785f8f78b649",
+              "result_digest": "90c53417025c400f88d2e705f3fb79f7b387b93ac7a68cd8b1e218061726df61",
+              "task_count": 3,
+              "match_count": 2
+            },
+            "entered": [
+              "task-2"
+            ],
+            "left": [
+              "task-1"
+            ],
+            "unchanged": 1,
+            "digest": "9e445b0b89848798fc9a966a0b595d7c2486b8aba8f21e47acaaba3041ead12d"
+          }
+        }
+      ]
+    },
+    "evaluated_at": 1772962200
+  },
+  "result": {
+    "candidates": [
+      {
+        "recipient": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "rule": "view-task-left",
+        "channel": "inbox",
+        "subject_type": "view-task",
+        "subject": "task-1",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "source_type": "task-operation",
+        "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "source_created_at": 1772957400,
+        "rule_revision": "d3421397e1249ba15ef1ea5453e314e5f81fc38cc042639b7e2c88dda1ecb73d",
+        "idempotency_key": "b7644f717332d8313a363ce8d516a1007819fed08a01954fafb124ad86aeab01",
+        "evidence": {
+          "schema": "manifest.notification-derivation.v1",
+          "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+          "source": {
+            "type": "task-operation",
+            "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "created_at": 1772957400
+          },
+          "pins": {
+            "evaluator_revision": "manifest.notification-rules.v1",
+            "rule": "view-task-left",
+            "subject_type": "view-task",
+            "subject": "task-1",
+            "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+            "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
+            "preference_digest": "2fc379af53eb01f62bc20a9941f9b6c08a6b25e12a2a97df092273aa1355edd1",
+            "view_coordinate": "30910:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+            "view_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+            "view_intent_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+            "membership_delta_digest": "9e445b0b89848798fc9a966a0b595d7c2486b8aba8f21e47acaaba3041ead12d",
+            "transition": "left"
+          },
+          "evaluated_at": 1772962200,
+          "complete": true
+        }
+      },
+      {
+        "recipient": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "rule": "view-task-entered",
+        "channel": "inbox",
+        "subject_type": "view-task",
+        "subject": "task-2",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "source_type": "task-operation",
+        "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "source_created_at": 1772957400,
+        "rule_revision": "fcc078960ee75202fd38fc651cb943403c883a406424af0fb1a290047bd10db4",
+        "idempotency_key": "8f9c8e0fba2c48eb95577eb784cf257d17838de5930ec35bde808acd20e968c0",
+        "evidence": {
+          "schema": "manifest.notification-derivation.v1",
+          "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+          "source": {
+            "type": "task-operation",
+            "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "created_at": 1772957400
+          },
+          "pins": {
+            "evaluator_revision": "manifest.notification-rules.v1",
+            "rule": "view-task-entered",
+            "subject_type": "view-task",
+            "subject": "task-2",
+            "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+            "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
+            "preference_digest": "2fc379af53eb01f62bc20a9941f9b6c08a6b25e12a2a97df092273aa1355edd1",
+            "view_coordinate": "30910:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+            "view_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+            "view_intent_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+            "membership_delta_digest": "9e445b0b89848798fc9a966a0b595d7c2486b8aba8f21e47acaaba3041ead12d",
+            "transition": "entered"
+          },
+          "evaluated_at": 1772962200,
+          "complete": true
+        }
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.notification-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "source": {
+        "type": "task-operation",
+        "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "created_at": 1772957400
+      },
+      "evaluator_revision": "manifest.notification-rules.v1",
+      "evaluated_at": 1772962200,
+      "recipient_count": 1,
+      "candidate_count": 2,
+      "omission_count": 0,
+      "complete": true,
+      "input_digest": "464c49592a644995d3143c662a8e59e9300b2ff7e64cfcf333940b1a8391717a",
+      "result_digest": "6012c55b9a6b0aa5b985412742863af3dec9008f68fad58022f592a41426f24c"
+    }
+  }
+}

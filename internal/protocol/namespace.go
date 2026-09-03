@@ -122,6 +122,47 @@ func ParseDValue(value string) (DValue, error) {
 	return parsed, nil
 }
 
+// ValidateRepositoryCoordinate reports whether value is a well-formed kind-30617
+// repository coordinate. It is exported so packages outside this one can hold
+// themselves to the same anchor rule instead of accepting any string that
+// happens to contain colons.
+func ValidateRepositoryCoordinate(value string) error { return validateRepositoryCoordinate(value) }
+
+// ValidatePolicyCoordinate reports whether value identifies
+// policy:<repository>:current for the given repository.
+func ValidatePolicyCoordinate(value, repository string) error {
+	return validatePolicyCoordinate(value, repository)
+}
+
+// OpaqueReference bounds an opaque delivery-channel or delivery-target
+// reference to a shape that cannot express a URL, a credential, or whitespace.
+//
+// Signed state is public to everyone who can read the entity carrying it, so a
+// reference in it must be resolvable only by an adapter that already holds the
+// secret out of band. This grammar is shared by view subscription targets and
+// notification routes deliberately: two grammars would eventually differ, and
+// the looser one would become the way to smuggle a webhook URL into a signed
+// preference.
+func OpaqueReference(value string, maxBytes int) bool {
+	if value == "" || maxBytes <= 0 || len(value) > maxBytes {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		c := value[index]
+		switch {
+		case c >= 'a' && c <= 'z':
+		case c >= '0' && c <= '9':
+		case c == '.' || c == '_' || c == '-' || c == '/':
+			if index == 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func validateNamespace(namespace string) error {
 	if namespace == "" || len(namespace) > 32 {
 		return fmt.Errorf("invalid d namespace")

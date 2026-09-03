@@ -273,6 +273,46 @@ Every event in a workflow is signed by its own author before submission and is p
 
 A `security/key-distribute` event MUST NOT occupy a public publication slot under any circumstances. Only a kind-1059 gift wrap may carry one.
 
+### 4.8 Typed notification delivery values
+
+`notification/deliver` carries `manifest.notification-delivery.v1`. Like `security/key-distribute`, it exists **only** as an inner rumor inside a NIP-59 gift wrap; publishing one directly to a repository stream is a contract violation. Its outer wrap carries exactly one `p` tag, equal to the payload `recipient`, and that is the only routing metadata the transport is given. The inner operation MUST NOT carry a task ID, any task field/set/dependency selector, a base checkpoint, a workflow pin, import metadata, or any `a` target beyond the repository and policy coordinates: a target becomes a public tag, and the whole point of the domain is that a relay cannot learn who is being told about what.
+
+A notification is **derived**, never authored. A delivery is the conclusion of a rule applied to an authoritative source event, and it carries the evidence of that derivation so a recipient checks it rather than trusts it. There is therefore no title, body, summary, or preview anywhere in the schema: a delivery names identifiers and revisions, and whoever reads it already has — or does not have — the right to read the source it points at.
+
+| Field | Meaning |
+|---|---|
+| `repository`, `recipient`, `worker_identity` | the anchor repository, the recipient's root principal, and the worker accountable for publishing |
+| `source_type`, `source_event_id`, `source_created_at` | the exact authoritative event and its signed instant |
+| `rule`, `rule_revision` | the closed rule and the digest of the pins it was decided under |
+| `channel`, `target_ref` | `inbox` (no target) or `push`/`email`/`webhook` with an opaque target |
+| `subject_type`, `subject`, `team` | what the notification is about, which is not what caused it |
+| `idempotency_key` | recipient + source event + rule revision + channel |
+| `derivation_evidence` | `manifest.notification-derivation.v1`: source pin, rule pins, evaluation instant, completeness |
+
+The rule vocabulary is closed: `task-assigned`, `task-comment-created`, `view-task-entered`, `view-task-left`, `project-health-updated`, `grant-changed`. Each rule is always about one subject type, so a mute can name what it silences. **Mentions are deliberately absent**: no canonical mention grammar is landed, so text containing an at-sign produces no notification at all. That is a decision, not an omission; a future mention rule is a new rule name under a new evaluator revision.
+
+**Idempotency framing.** The key is lowercase hexadecimal SHA-256 over the UTF-8 bytes of
+
+```text
+manifest.notification-idempotency.v1\n
+recipient=<decimal-byte-length>:<value>\n
+source_event_id=<decimal-byte-length>:<value>\n
+rule_revision=<decimal-byte-length>:<value>\n
+channel=<decimal-byte-length>:<value>\n
+```
+
+Length prefixes make the framing unambiguous: no two different component tuples can concatenate to one string. `rule_revision` is itself the SHA-256 of the canonical JSON of the rule pins — evaluator revision, rule, subject type and subject, team, route target, actor root, policy revision, visibility revision, preference revision and digest, and for the two view rules the view coordinate, view revision, intent revision, membership-delta digest, and transition direction. That indirection is what keeps the four-field key honest: one source event can legitimately produce several distinct notifications for one recipient on one channel — two tasks crossing one view boundary, or one channel routed to two opaque targets — and without a commitment to the discriminating pins those would collide into one key and one of them would silently disappear.
+
+Delivery is **at least once**. A recipient will sometimes see one key twice; it must never see two different notifications under one key. Nothing in this contract claims exactly-once delivery.
+
+**Dual derivation.** The same rules are evaluated two ways. A relay-direct client reads the source events, its own preferences, and its own subscriptions, and derives its own inbox with no worker involved. A server-side worker evaluates the identical rules for recipients who are offline and for push and email adapters. Because both produce the same idempotency key, a client-derived notification and a delivered one coalesce into one inbox entry. The reference implementation is `internal/notification`; its golden vectors in `internal/notification/testdata/v1` are the corpus any other implementation, including a browser port, is proven against. The evaluator is pure: it reads no clock, file, network, or index, and its evaluation instant is supplied.
+
+**Completeness fails closed and totally.** Unlike a saved-view run, there is no qualified notification answer. If the recipient enumeration is unsettled, the source event was not authorized at its own instant, a source projection is incomplete, a recipient's visibility cannot be decided, or membership evidence does not match the revision it claims, the evaluation produces **zero** candidates and says why with stable reason codes. A partial answer would publish the notifications it managed to derive and leave the ones it missed to nobody.
+
+**Visibility is checked twice.** A recipient must be provably able to read the source both at the source's signed instant and now. The first refuses a notification about something they were never allowed to see; the second refuses one to somebody since removed from the scope. Removal stops the next delivery; it cannot unsay one already delivered, and this contract does not claim otherwise while task content itself remains plaintext to authorized readers.
+
+**Self-notification** is suppressed by comparing resolved root principals, so acting from a delegated device is still yourself.
+
 ## 5. Collaboration entities: kind 30910
 
 Kind `30910` stores `manifest.collaboration-entity.v1`. Its tags are:
@@ -765,6 +805,45 @@ Because a revision carries the complete state rather than a delta, a successor M
 | `digest` | lowercase SHA-256 of the canonical JSON with `digest` empty |
 
 Both sides MUST evaluate the same revision — same coordinate, same event ID, byte-identical payload — because a revised view asks a different question and the difference between two answers to two questions is not a delta. Both sides MUST be exhaustive: an incomplete side, on either end, is a refusal, since "this task entered" and "this task could not be read last time" are different facts and the consumer of this evidence notifies people. Neither side may be paged. The two sides may share a generation — a relative date such as "due today" changes membership with no index change at all — but `to.evaluated_at` MUST NOT precede `from.evaluated_at`, or every task that left would be reported as having entered. A recomputation of the same delta produces the same digest, which is what lets a consumer verify evidence it was handed instead of trusting it.
+
+### 5.5 Notification preferences and inbox state
+
+Both families are owner-authored, repository-anchored kind-30910 entities following the per-user view-intent precedent. The principal is carried exactly once, by the coordinate's author; repeating it in the `d` id would give one document two addresses and let a client address somebody else's state under its own key.
+
+#### Notification preferences
+
+`manifest.notification-preferences.v1` is one principal's own statement about what they want to hear about and where. Its generic scope is the anchor repository and its generic ID is always `current`, so `d` is `notification-prefs:<encoded-repository>:current`. `owner` equals the coordinate author. The only `action` is `set`: a revision always carries the complete state, because a partial "add a mute" would leave the meaning of every field it omitted undefined.
+
+| Field | Rules |
+|---|---|
+| `enabled` | the master switch; enabled preferences MUST declare at least one route |
+| `routes` | at most 8, sorted and unique by `(channel, target_ref)` |
+| `mutes` | at most 128, sorted and duplicate-free |
+| `task_subscriptions` | at most 512 sorted unique canonical task IDs |
+| `project_follows` | at most 256 sorted unique project coordinates in this repository |
+| route/mute `rules` | at most 6 sorted unique rules; **empty means every rule** |
+
+A route names a `channel` and, for every channel but `inbox`, an opaque lowercase `target_ref` of at most 128 bytes matching `[a-z0-9][a-z0-9._/-]*` — the same grammar a view subscription's `channel_ref` uses, shared so neither can drift into accepting a URL. Signed preferences are readable by everyone who can read the entity, so a credential can never be written into one; an adapter resolves the reference out of band.
+
+`schedule` is `immediate`, `paused`, `daily`, or `weekly`. `immediate` and `paused` forbid a zone, minute, and weekday. `daily` requires a canonical IANA `time_zone` and a `minute` in `0..1439`; `weekly` additionally requires a `weekday` in `mon`..`sun`. Only `immediate` executes in this contract revision: `paused` deliberately suppresses, and `daily`/`weekly` are frozen declarative extension points that produce a stable `schedule-not-supported` omission and no delivery. A batched preference that quietly behaved like `immediate` would deliver exactly the interruption its owner asked to have batched.
+
+A mute's `subject_type` is `all`, `task`, `project`, `view`, `team`, or `actor`. `all` forbids a subject; every other type requires one matching its own grammar. Mutes are evaluated before routes, because turning something off is the statement a person expects to win.
+
+**Absent preferences are not disabled preferences.** A principal who has published nothing is governed by a virtual default — enabled, one immediate `inbox` route, no mutes, no subscriptions, no follows — which is a real constructible document whose digest is pinned into the rule revision, so "derived under the default" is a checkable statement rather than a missing field.
+
+#### Inbox state
+
+`manifest.inbox-state.v1` is what one principal has done about their own notifications. It is **sharded**: one entity per notification plus one cursor entity per repository. A single mutable blob would make "I read this on my phone" and "I snoozed that on my laptop" contend for one replaceable revision, so one of the two would be lost rather than merged.
+
+Its generic scope is the anchor repository and its generic ID is the bucket, so `d` is `inbox:<encoded-repository>:<bucket>`. A bucket is either `item-<64-lowercase-hex-idempotency-key>` or `cursor-inbox`. The item bucket is derived from the idempotency key, not from a delivery event, so a client-derived notification and a delivered one land in the same bucket.
+
+`action` is `read`, `snooze`, `dismiss`, or `advance`. The first three require an item bucket; `advance` requires `cursor-inbox`. `read_at` and `dismissed_at` MUST equal the outer event `created_at`; `snoozed_until` MUST be strictly after it and at most 366 days later. A read mark that could name any instant would let a client backdate having seen something without touching the signature.
+
+A cursor is the tuple `(occurred_at, source_event_id, rule_revision, channel, idempotency_key)` in that total order, where `occurred_at` is the **source** event's signed instant — so a worker catching up a day late does not reorder somebody's inbox around whenever it happened to run. A successor cursor MUST advance strictly; one that could stand still would re-deliver a prefix of the stream at every restart.
+
+**Multi-device semantics.** Every mutation uses exact predecessor CAS, and a revision may only move the field its own action names — everything else it carries MUST equal what it replaced. A snooze published by a device that had not yet seen another device's read mark is refused rather than quietly rolling it back; the losing device rereads the winning revision and retries. Dismissal is terminal for its item: reviving a dismissed notification would put the same thing in one inbox twice with no way to tell which state is current. Absence means active and unread, so a notification nobody has touched costs no signed event at all.
+
+**Presentation precedence** is frozen: `dismissed` → `snoozed` → `read` → `unread`. An item is read when it carries a read mark or when the last-seen cursor is at or beyond its position. Snooze expiry is a function of the evaluation instant and needs no successor event, and its boundary is half-open: at `evaluated_at == snoozed_until` the snooze has expired.
 
 ## 6. TaskCheckpointV3: kind 30911
 

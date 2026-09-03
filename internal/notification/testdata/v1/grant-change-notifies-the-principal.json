@@ -1,0 +1,101 @@
+{
+  "name": "grant-change-notifies-the-principal",
+  "about": "A projected grant change tells the principal whose authority moved; the principal comes from the projection, never from a payload field the signer chose.",
+  "input": {
+    "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+    "policy": {
+      "coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "source": {
+      "type": "security-operation",
+      "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "created_at": 1772957400,
+      "signer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "authorized": true,
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+      "grant": {
+        "grant_id": "2222222222222222222222222222222222222222222222222222222222222222",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "principal": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "changed": true,
+        "complete": true
+      }
+    },
+    "facts": {
+      "complete": true,
+      "recipients": [
+        {
+          "principal": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    "evaluated_at": 1772962200
+  },
+  "result": {
+    "candidates": [
+      {
+        "recipient": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "rule": "grant-changed",
+        "channel": "inbox",
+        "subject_type": "grant",
+        "subject": "2222222222222222222222222222222222222222222222222222222222222222",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "source_type": "security-operation",
+        "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "source_created_at": 1772957400,
+        "rule_revision": "38911cdf1c8feb8626da0acda367d8a3a68f37ce985cc4b3b182ecccb43a37ae",
+        "idempotency_key": "662147addeec924fa22968b81a6eee4e7a191a5b5a578b3629a76d79e91cbc47",
+        "evidence": {
+          "schema": "manifest.notification-derivation.v1",
+          "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+          "source": {
+            "type": "security-operation",
+            "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "created_at": 1772957400
+          },
+          "pins": {
+            "evaluator_revision": "manifest.notification-rules.v1",
+            "rule": "grant-changed",
+            "subject_type": "grant",
+            "subject": "2222222222222222222222222222222222222222222222222222222222222222",
+            "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+            "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
+            "preference_digest": "2fc379af53eb01f62bc20a9941f9b6c08a6b25e12a2a97df092273aa1355edd1"
+          },
+          "evaluated_at": 1772962200,
+          "complete": true
+        }
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.notification-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "source": {
+        "type": "security-operation",
+        "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "created_at": 1772957400
+      },
+      "evaluator_revision": "manifest.notification-rules.v1",
+      "evaluated_at": 1772962200,
+      "recipient_count": 1,
+      "candidate_count": 1,
+      "omission_count": 0,
+      "complete": true,
+      "input_digest": "72a94ff58e2905e20f7f63db8d7ae3240ceedbaacded32a1e2cbcbdbbfe64b15",
+      "result_digest": "041c4395d2a3f6587624a2fd72f59e754295fc033a827baf3af2b66040aec643"
+    }
+  }
+}

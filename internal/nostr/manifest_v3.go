@@ -58,6 +58,16 @@ func BuildManifestOperationEvent(operation protocol.Operation, at time.Time) (*g
 	if operation.Workflow != "" {
 		tags = append(tags, gonostr.Tag{protocol.TagAddress, operation.Workflow})
 	}
+	if operation.Domain == protocol.DomainNotification {
+		// The recipient tag is derived from the payload rather than accepted
+		// from the caller: a delivery addressed to somebody other than the
+		// recipient it names would be a leak that still validated.
+		delivery, err := protocol.DecodeNotificationDelivery(operation, at.UTC().Unix())
+		if err != nil {
+			return nil, fmt.Errorf("build notification delivery tags: %w", err)
+		}
+		tags = append(tags, gonostr.Tag{protocol.TagPubKey, delivery.Recipient})
+	}
 	event := &gonostr.Event{
 		Kind:      gonostr.Kind(protocol.KindOperation),
 		CreatedAt: gonostr.Timestamp(at.UTC().Unix()),
@@ -177,6 +187,51 @@ func BuildViewUserIntentEntityEvent(payload protocol.ViewUserIntentV1, at time.T
 		return nil, fmt.Errorf("build view user intent entity: %w", err)
 	}
 	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
+// BuildNotificationPreferencesEntityEvent constructs an unsigned typed
+// kind-30910 notification-preferences entity. It is signed by its owner, so
+// what somebody wants to hear about is their own statement rather than a row a
+// service kept for them -- which is also what lets a relay-direct client read
+// its own preferences and derive its own inbox.
+func BuildNotificationPreferencesEntityEvent(payload protocol.NotificationPreferencesV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildNotificationPreferencesEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build notification preferences entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
+// BuildInboxStateEntityEvent constructs an unsigned typed kind-30910
+// inbox-state entity. The signed instant is what a read mark, a dismissal, and
+// a snooze boundary are all measured against, so the caller's chosen time is
+// validated here rather than trusted later.
+func BuildInboxStateEntityEvent(payload protocol.InboxStateV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildInboxStateEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build inbox state entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
+// BuildNotificationDeliveryEvent constructs the unsigned inner kind-1900 rumor
+// of one notification delivery.
+//
+// It is built here and nowhere else so that the `p` tag, the recipient in the
+// payload, and the idempotency key can never disagree. The event returned is a
+// rumor: the caller signs it and seals it in a NIP-59 gift wrap. Publishing it
+// unwrapped would put a recipient, a repository, and a rule on a relay in
+// plaintext, which is the one thing this domain exists to avoid.
+func BuildNotificationDeliveryEvent(delivery protocol.NotificationDeliveryV1, policy, grantEventID string, at time.Time) (*gonostr.Event, error) {
+	operation, err := protocol.BuildNotificationDeliverOperation(delivery, policy, grantEventID)
+	if err != nil {
+		return nil, fmt.Errorf("build notification delivery operation: %w", err)
+	}
+	event, err := BuildManifestOperationEvent(operation, at)
+	if err != nil {
+		return nil, err
+	}
+	return event, nil
 }
 
 // BuildMemorySnapshotEvent constructs an unsigned kind-30910 memory snapshot.

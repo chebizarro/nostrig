@@ -1,0 +1,129 @@
+{
+  "name": "mute-beats-route-and-batching-defers",
+  "about": "Precedence, twice over: a task mute silences one recipient before any route is consulted, and a declared daily schedule is a stable omission rather than an immediate delivery.",
+  "input": {
+    "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+    "policy": {
+      "coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "source": {
+      "type": "task-operation",
+      "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "created_at": 1772957400,
+      "signer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "authorized": true,
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+      "task": {
+        "task_id": "task-1",
+        "complete": true,
+        "assignee_after": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    "facts": {
+      "complete": true,
+      "recipients": [
+        {
+          "principal": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "preferences": {
+            "schema": "manifest.notification-preferences.v1",
+            "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+            "owner": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "action": "set",
+            "policy": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+            "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "enabled": true,
+            "routes": [
+              {
+                "channel": "inbox",
+                "enabled": true,
+                "schedule": {
+                  "mode": "immediate"
+                }
+              }
+            ],
+            "mutes": [
+              {
+                "subject_type": "task",
+                "subject": "task-1"
+              }
+            ]
+          },
+          "preference_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "principal": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "preferences": {
+            "schema": "manifest.notification-preferences.v1",
+            "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+            "owner": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "action": "set",
+            "policy": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+            "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "enabled": true,
+            "routes": [
+              {
+                "channel": "email",
+                "target_ref": "digest/carol",
+                "enabled": true,
+                "schedule": {
+                  "mode": "daily",
+                  "time_zone": "America/Vancouver",
+                  "minute": 540
+                }
+              }
+            ]
+          },
+          "preference_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "source_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "current_visibility": {
+            "readable": true,
+            "complete": true
+          },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    "evaluated_at": 1772962200
+  },
+  "result": {
+    "omissions": [
+      {
+        "recipient": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "rule": "task-assigned",
+        "subject": "task-1",
+        "reason": "muted"
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.notification-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "source": {
+        "type": "task-operation",
+        "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "created_at": 1772957400
+      },
+      "evaluator_revision": "manifest.notification-rules.v1",
+      "evaluated_at": 1772962200,
+      "recipient_count": 2,
+      "candidate_count": 0,
+      "omission_count": 1,
+      "complete": true,
+      "input_digest": "6f9d3d1cfef57840c3ef2bc87f766a8881d8253cef74a2ab4575b1baa853aaf0",
+      "result_digest": "a456c54f89bbe9765bc0ad0920ca7a323dc153fbf019faae838095ec603d0faf"
+    }
+  }
+}
