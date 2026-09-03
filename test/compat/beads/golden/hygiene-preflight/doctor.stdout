@@ -10,5 +10,5 @@ dependency_policy_resolved	pass	info	cef13c5dfc8c0f9ecdf505f5df68a76e94f1e0f4732
 projection_integrity_ok	pass	info			
 relay_probe_skipped	skip	info			no relays were configured
 repository_policy_probe_skipped	skip	info			no coordination policy relays were configured
-schema_current	pass	info			version 15 of 15
+schema_current	pass	info			version 16 of 16
 sqlite_integrity_ok	pass	info			
