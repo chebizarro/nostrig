@@ -159,6 +159,11 @@ var projectedEntityFamilies = map[protocol.EntityType]string{
 	protocol.EntityTeam:                  "organization",
 	protocol.EntityRoleGrantSnapshot:     "team",
 	protocol.EntityWorkflowConfiguration: "repository+team",
+	// A template is anchored at its scope token, exactly as a workflow
+	// configuration is: the repository for a repository template, the team
+	// coordinate for a team one. Both anchors have to be asked for, or one whole
+	// scope of templates is fetched from nowhere.
+	protocol.EntityTemplate: "repository+team",
 	// A saved view is anchored at its scope token: the repository for personal
 	// and repository views, the team coordinate for team views. Both anchors
 	// have to be asked for, or one whole scope of views is fetched from nowhere.
@@ -262,7 +267,11 @@ func TestEntityQueryPlanKeepsDiscoveredScopeDigestsStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(second) != len(first)+1 {
+	// Each discovered team contributes its own per-anchor sets: the mixed
+	// team-anchored round, plus the template-only round, which is separate
+	// precisely so that adding templates could not change any landed round's
+	// digest.
+	if len(second) != len(first)+2 {
 		t.Fatalf("plan grew from %d to %d queries", len(first), len(second))
 	}
 	digests := map[string]bool{}

@@ -360,6 +360,14 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildWorkflowConfigurationProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
+	// Templates rebuild before intake because an intake fold resolves the exact
+	// form definition each request pinned. Folding intake first would evaluate
+	// conformance against a projection this rebuild has not written yet, and
+	// every pinned request would come back `incomplete` -- a live-versus-rebuild
+	// divergence produced entirely by ordering.
+	if err := i.rebuildTemplateProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
 	// Projects rebuild before health because a health fold's seed is the winning
 	// project revision's immutable initial health. Folding health first would
 	// seed it from a projection this rebuild has not written yet.
@@ -1133,6 +1141,90 @@ func (i *Indexer) rebuildWorkflowConfigurationProjections(ctx context.Context, g
 		}
 	}
 	return nil
+}
+
+// rebuildTemplateProjections re-derives every template identity for a staging
+// generation from the same retained inputs live ingestion folded, so a rebuild
+// reaches the same current revision -- and the same set of retained revisions
+// -- rather than copying either.
+//
+// Retained revisions matter as much as the winner here. An exact provenance
+// reference and an intake form pin both name an event ID, so a rebuild that
+// kept only the current revision would silently turn every settled pin into an
+// unresolved one.
+func (i *Indexer) rebuildTemplateProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	revisions := map[indexstore.TemplateKey][]indexstore.TemplateRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		var event gonostr.Event
+		if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+			return fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+		}
+		decoded, err := protocol.DecodeEvent(&event)
+		if err != nil {
+			return fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+		}
+		entity, ok := decoded.(*protocol.CollaborationEntity)
+		if !ok || entity.Type != protocol.EntityTemplate {
+			continue
+		}
+		payload, err := protocol.DecodeTemplate(*entity)
+		if err != nil {
+			return err
+		}
+		scope, err := payload.Scope()
+		if err != nil {
+			return err
+		}
+		key := indexstore.TemplateKey{Repository: payload.Repository, Scope: scope, TemplateID: payload.TemplateID}
+		record, err := indexstore.CanonicalTemplateRecord(indexstore.TemplateRecord{
+			Key: key, ProjectionGeneration: generation, Template: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		revisions[key] = append(revisions[key], record)
+	}
+	for _, key := range sortedTemplateKeys(revisions) {
+		fold := foldTemplateRevisions(revisions[key], indexstore.TemplateRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutTemplateRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasWinner {
+				return nil
+			}
+			_, err := tx.ReplaceTemplateProjection(ctx, fold.winner, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func sortedTemplateKeys(values map[indexstore.TemplateKey][]indexstore.TemplateRecord) []indexstore.TemplateKey {
+	keys := make([]indexstore.TemplateKey, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if keys[a].Repository != keys[b].Repository {
+			return keys[a].Repository < keys[b].Repository
+		}
+		if keys[a].Scope != keys[b].Scope {
+			return keys[a].Scope < keys[b].Scope
+		}
+		return keys[a].TemplateID < keys[b].TemplateID
+	})
+	return keys
 }
 
 func sortedWorkflowConfigurationKeys(values map[indexstore.WorkflowConfigurationKey][]indexstore.WorkflowConfigurationRecord) []indexstore.WorkflowConfigurationKey {

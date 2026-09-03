@@ -166,6 +166,18 @@ func BuildWorkflowConfigurationEntityEvent(configuration protocol.WorkflowConfig
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildTemplateEntityEvent constructs an unsigned typed kind-30910 template
+// entity. The caller signs it, so what a task starts as -- and what an outsider
+// is allowed to say on a form -- is always the statement of an identified
+// author rather than of the service.
+func BuildTemplateEntityEvent(payload protocol.TemplateV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildTemplateEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build template entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildProjectEntityEvent constructs an unsigned typed kind-30910
 // project-family entity. The caller signs it, so a project is always the
 // statement of an identified author rather than of the service.

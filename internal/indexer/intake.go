@@ -9,6 +9,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/intake"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/tasktemplate"
 )
 
 // intakeOwner serializes one intake coordinate: its request revisions and its
@@ -329,7 +330,11 @@ func (i *Indexer) refoldIntakeWithFold(ctx context.Context, generation, reposito
 		return indexstore.IntakeTriageRecord{}, intake.Fold{}, err
 	}
 	fold := intake.FoldIntake(sources.input)
-	record, err := intakeTriageRecord(generation, coordinate, snapshot, snapshotFound, fold)
+	conformance, err := i.intakeFormConformance(ctx, generation, repository, sources, fold)
+	if err != nil {
+		return indexstore.IntakeTriageRecord{}, intake.Fold{}, err
+	}
+	record, err := intakeTriageRecord(generation, coordinate, snapshot, snapshotFound, fold, conformance)
 	if err != nil {
 		return indexstore.IntakeTriageRecord{}, intake.Fold{}, err
 	}
@@ -656,7 +661,80 @@ func (i *Indexer) intakePolicySnapshot(ctx context.Context, generation, reposito
 }
 
 // intakeTriageRecord converts one fold into the row that stores it.
-func intakeTriageRecord(generation, coordinate string, snapshot indexstore.IntakePolicySnapshot, snapshotFound bool, fold intake.Fold) (indexstore.IntakeTriageRecord, error) {
+// intakeFormConformance validates the current revision's answers against the
+// exact form definition it pinned.
+//
+// This is the boundary the intake workstream deliberately left open: its
+// canonicalizer can prove the pin is structurally a repository-scoped template
+// coordinate with an exact event ID, but it has no way to fetch the definition.
+// Here the definition is fetched -- by exact event ID, through
+// TemplateRevision, which never resolves anything else.
+//
+// Every path that cannot reach the pinned revision returns `incomplete`. There
+// is deliberately no branch that reads the current template instead: doing so
+// would let an administrator edit a form and thereby change whether a request
+// somebody signed last week was well formed, which is the one thing the pin
+// exists to prevent.
+func (i *Indexer) intakeFormConformance(ctx context.Context, generation, repository string, sources intakeFoldSources, fold intake.Fold) (*indexstore.IntakeFormConformance, error) {
+	if !fold.HasRequest || fold.CurrentEventID == "" {
+		return nil, nil
+	}
+	current, ok := sources.input.KnownRevisions[fold.CurrentEventID]
+	if !ok {
+		return nil, nil
+	}
+	request := current.Request
+	if request.Form.TemplateRef == "" {
+		// No definition was named, so no definition can be violated. The
+		// projection stays byte-identical to one built before templates
+		// existed, which is what keeps the landed intake corpus meaningful.
+		return nil, nil
+	}
+
+	revision := tasktemplate.TemplateRevisionResult{
+		Status: tasktemplate.RevisionUnresolved,
+		Reason: string(indexstore.ReasonTemplateUnresolved),
+	}
+	var record indexstore.TemplateRecord
+	var found bool
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		record, found, e = tx.TemplateRevision(ctx, repository, generation, request.Form.TemplateEventID)
+		return e
+	}); err != nil {
+		return nil, err
+	}
+	switch {
+	case !found:
+	case record.Completeness != indexstore.CompletenessComplete:
+		// The revision exists but its own projection is qualified -- a
+		// predecessor is still pending -- so what it means could still change.
+		revision = tasktemplate.TemplateRevisionResult{
+			Status: tasktemplate.RevisionIncomplete, Reason: string(record.Reason),
+		}
+	default:
+		revision = tasktemplate.TemplateRevisionResult{
+			Status: tasktemplate.RevisionResolved,
+			Revision: &tasktemplate.TemplateRevision{
+				Coordinate: record.Coordinate, EventID: record.EventID,
+				CreatedAt: record.CreatedAt, Template: record.Template,
+			},
+		}
+	}
+
+	validation := tasktemplate.ValidateIntakeForm(revision, request)
+	return &indexstore.IntakeFormConformance{
+		Outcome:            validation.Outcome,
+		Reason:             validation.Reason,
+		FieldKey:           validation.FieldKey,
+		TemplateCoordinate: request.Form.TemplateRef,
+		TemplateEventID:    request.Form.TemplateEventID,
+		TemplateDigest:     validation.TemplateDigest,
+		AnswersDigest:      validation.AnswersDigest,
+	}, nil
+}
+
+func intakeTriageRecord(generation, coordinate string, snapshot indexstore.IntakePolicySnapshot, snapshotFound bool, fold intake.Fold, conformance *indexstore.IntakeFormConformance) (indexstore.IntakeTriageRecord, error) {
 	record := indexstore.IntakeTriageRecord{
 		Coordinate: coordinate, ProjectionGeneration: generation,
 		HasRequest: fold.HasRequest, CurrentEventID: fold.CurrentEventID,
@@ -685,6 +763,22 @@ func intakeTriageRecord(generation, coordinate string, snapshot indexstore.Intak
 	}
 	if snapshotFound {
 		record.AppliedPolicyEventID = snapshot.PolicyEventID
+	}
+	record.FormConformance = conformance
+	// Unproven conformance qualifies the projection rather than settling it: a
+	// reader is told the answer could still change when the pinned definition
+	// arrives, instead of being shown an outcome that will silently flip.
+	//
+	// An *invalid* form deliberately does not qualify anything and does not
+	// touch admission or disposition. A request whose answers contradict its
+	// definition is still a signed request from somebody who may be outside the
+	// writer list, and intake's central promise -- quarantine, never drop --
+	// only means something if a badly filled form cannot make a submission
+	// disappear. What conformance governs is what a triager is told and what
+	// the conversion path will agree to do.
+	if conformance != nil && !conformance.Proven() && record.Completeness == "" {
+		record.Completeness = indexstore.CompletenessPendingParents
+		record.Reason = indexstore.ReasonTemplateUnresolved
 	}
 	return indexstore.CanonicalIntakeTriageRecord(record)
 }

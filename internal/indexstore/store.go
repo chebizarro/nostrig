@@ -47,6 +47,19 @@ type ReadTx interface {
 	// scope ordered by (created_at, event_id), so a fold sees the same input set
 	// regardless of arrival order.
 	ListWorkflowConfigurationRevisions(context.Context, string, WorkflowConfigurationQuery) ([]WorkflowConfigurationRecord, error)
+	// Template returns the current projection for one logical template identity.
+	Template(context.Context, TemplateKey, string) (TemplateRecord, bool, error)
+	// TemplateRevision returns one retained revision by exact event ID. It is
+	// the read that an exact provenance reference and an intake form pin both
+	// resolve through, so it must stay answerable after the template has moved
+	// on -- otherwise a later edit would decide what an already-signed request
+	// meant.
+	TemplateRevision(context.Context, string, string, string) (TemplateRecord, bool, error)
+	ListTemplates(context.Context, string, TemplateQuery) ([]TemplateRecord, error)
+	// ListTemplateRevisions returns every retained revision for a query ordered
+	// by (created_at, event_id), so a fold sees the same input set regardless of
+	// arrival order.
+	ListTemplateRevisions(context.Context, string, TemplateQuery) ([]TemplateRecord, error)
 	// Project returns the current projection for one logical project identity.
 	Project(context.Context, ProjectKey, string) (ProjectRecord, bool, error)
 	// ProjectRevision returns one retained revision by exact event ID. It stays
@@ -109,6 +122,16 @@ type ReadTx interface {
 	// intake revision, so a revision arriving can release the decisions waiting
 	// on it without scanning the repository.
 	ListIntakeDecisionsByPin(context.Context, string, string, string) ([]IntakeDecisionRecord, error)
+	// ListIntakeRequestRevisionsByFormTemplate returns the retained request
+	// revisions that pinned one exact form-definition revision.
+	//
+	// It exists so a template arriving after the requests that named it can
+	// release exactly those, by index lookup, instead of forcing a
+	// repository-wide rescan. The asymmetry with the intake side is deliberate:
+	// anybody may submit a request, so a per-arrival scan there is a cost an
+	// outsider could inflict on purpose, whereas only an administrative signer
+	// can publish a template.
+	ListIntakeRequestRevisionsByFormTemplate(context.Context, string, string, string) ([]IntakeRequestRecord, error)
 	// ListIntakeDecisions returns retained triage decisions.
 	ListIntakeDecisions(context.Context, string, IntakeDecisionQuery) ([]IntakeDecisionRecord, error)
 	// IntakePolicySnapshot returns the policy revision this generation derived
@@ -209,6 +232,11 @@ type WriteTx interface {
 	// second revision.
 	PutWorkflowConfigurationRevision(context.Context, WorkflowConfigurationRecord) error
 	ReplaceWorkflowConfigurationProjection(context.Context, WorkflowConfigurationRecord, uint64) (uint64, error)
+	// PutTemplateRevision retains one authorized template revision. It is
+	// idempotent on the exact event ID: re-ingesting the same bytes is not a
+	// second revision.
+	PutTemplateRevision(context.Context, TemplateRecord) error
+	ReplaceTemplateProjection(context.Context, TemplateRecord, uint64) (uint64, error)
 	// PutProjectRevision retains one authorized project revision. It is keyed by
 	// its own event ID, so a repeated ingest of the same bytes updates only the
 	// completeness qualification the fold owns.

@@ -594,6 +594,7 @@ func generationScopedProjectionTables() []string {
 		"formula_projections", "molecule_run_projections", "gate_state_projections",
 		"organization_projections", "team_projections", "role_grant_projections", "team_security_projections",
 		"workflow_configuration_revisions", "workflow_configuration_projections",
+		"template_revisions", "template_projections",
 		"project_revisions", "project_projections", "project_health_updates", "project_health_projections",
 		"cycle_revisions", "cycle_projections",
 		"saved_view_revisions", "saved_view_projections",

@@ -145,6 +145,22 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+		case protocol.EntityTemplate:
+			payload, decodeErr := protocol.DecodeTemplate(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			// A template is anchored at its own scope token, exactly as a
+			// workflow configuration is, so a team-scoped template is team
+			// evidence and is indexed under that team like every other
+			// team-scoped input.
+			repository = payload.Repository
+			teamCoordinate = payload.Team
+			if payload.Team != "" {
+				if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
+					organizationCoordinate = organization
+				}
+			}
 		case protocol.EntityProject, protocol.EntityInitiative:
 			payload, decodeErr := protocol.DecodeProject(*body)
 			if decodeErr != nil {
@@ -302,6 +318,9 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityWorkflowConfiguration:
 			payload, _ := protocol.DecodeWorkflowConfiguration(*body)
 			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, 1)
+		case protocol.EntityTemplate:
+			payload, _ := protocol.DecodeTemplate(*body)
+			return i.processTemplate(ctx, source, record, *body, payload, 1)
 		case protocol.EntityProject, protocol.EntityInitiative:
 			payload, _ := protocol.DecodeProject(*body)
 			return i.processProject(ctx, source, record, *body, payload, 1)

@@ -1061,7 +1061,27 @@ Validating a request's answers against the definition it pinned is three-valued,
 
 Defaults appear only in the derived effective-answer view, labelled as defaults. The request's signed bytes are never modified: a validator that added fields to them would be asserting something the requester never said.
 
+Conformance is **derived projection evidence, not a disposition**. An `incomplete` outcome qualifies the intake projection, so a reader is told the answer may still change and the definition's later arrival releases exactly the requests that pinned it. An `invalid` outcome changes neither admission nor disposition: a request whose answers contradict its definition is still a signed request from somebody who may hold no grant at all, and intake's central promise — quarantine, never drop — only means something if a badly filled form cannot make a submission disappear. What conformance governs is what a triager is told and what the conversion path will agree to do.
+
 Instantiation, form conformance, and recurrence evaluation are specified as pure functions of (exact template revision, explicit evidence, explicit UTC instant) and are implemented in `internal/tasktemplate`, with a language-neutral golden-vector corpus under `internal/tasktemplate/testdata/v1`. A relay-direct client computes the same answers from the same signed bytes; a coordinator is a convenience, not a second source of semantics.
+
+#### Publication, discovery, and projection
+
+A template scope's projection is a fold over every retained authorized revision, not an incremental edit of the previous one, so it does not depend on arrival order. A revision whose `previous_event_id` names a revision the index has not observed is retained and left pending; the predecessor's later arrival releases it. A revision that loses replaceable resolution to the predecessor it claims to replace, or that changes scope, `template_id`, or `variant`, is retained and refused. Among eligible revisions the current one is the winner under `(created_at, event_id)` — the same revision a relay keeps. While any revision is pending, the current projection is qualified rather than reported as settled.
+
+**Every retained revision remains addressable by exact event ID after the template has moved on**, and here that is load-bearing rather than tidy: a task's `template_id` provenance and an intake request's `template_event_id` both name an event, and if the revision behind one stopped resolving the only remaining answer would be "whatever this template says now".
+
+The caller signs the complete entity before submitting `template/publish`; the service verifies authorization, that the payload's `previous_event_id` and the caller's expected event ID both name the projected current revision, and that the succession rules hold, then journals and publishes that exact event without rewriting or re-signing it. The authority is the anchor repository owner, or a signer holding an active, unexpired grant for that repository (and team) whose method scope admits `template/publish` and whose effective roles are administrative — deliberately the same narrow set workflow configuration uses, because a template decides the state, priority, and labels every task created from it starts in, and an intake-form template decides what an outsider may say. A local static ACL can narrow that authority; it can never supply it.
+
+Templates are discovered through their own repository-anchored and per-team query rounds, separate from every landed round. A filter set's digest is its cursor and coverage identity, so folding a new topic into an existing round would discard the resumption evidence of everything already fetched through it and strand the superseded digest's coverage row as a permanently open incompleteness.
+
+#### Where template content is validated
+
+**Publication authorizes the signer and says nothing about content.** Whether the workflow state a template names still exists, whether its labels are enabled, and whether its projects resolve are all validated **at instantiation**, against the exact revisions in force at that moment.
+
+This is a consequence of the two entities being independent. A template may be published before a workflow exists, survive a dozen workflow revisions, or be republished years later, and a workflow revision may disable the very state a template names — so "does this template name a state that exists" has no fixed answer, only an answer per instant. Validating at publication would freeze it on the day the template was signed, and would fail in both directions: a template naming a state that does not exist *yet* would be rejected though it would be valid by the time anyone used it, and a template accepted years ago would keep creating tasks in a state the team has since disabled. Neither is recoverable afterwards, because the signed bytes never change.
+
+Missing or qualified workflow evidence therefore fails closed at instantiation: "I cannot tell whether this state is enabled" is never read as "it is". A repository whose pinned policy has not activated `workflow_mode` behaves exactly as it did before configurable workflows — the template's values pass through uninterpreted, precisely as they do for a hand-written create in the same repository.
 
 ## 6. TaskCheckpointV3: kind 30911
 

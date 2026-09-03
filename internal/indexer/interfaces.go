@@ -74,6 +74,15 @@ type WorkflowConfigurationAuthorizer interface {
 	DecideWorkflowConfiguration(context.Context, AuthorizedEvent, protocol.WorkflowConfigurationV1) (AuthorizationResult, error)
 }
 
+// TemplateAuthorizer is the fail-closed extension for caller-signed template
+// entities. Like every other typed entity authorizer it is optional and
+// separate, so an Indexer configured with an authorizer that predates templates
+// keeps compiling and leaves template entities unresolved instead of admitting
+// them.
+type TemplateAuthorizer interface {
+	DecideTemplate(context.Context, AuthorizedEvent, protocol.TemplateV1) (AuthorizationResult, error)
+}
+
 // SecurityOperationAuthorizer is the fail-closed extension for typed security
 // operations. The payload is closed, so an implementation cannot be handed an
 // operation it has no rule for.

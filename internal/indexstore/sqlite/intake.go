@@ -321,16 +321,16 @@ func (w *writeTx) PutIntakeRequestRevision(ctx context.Context, record indexstor
 	if err != nil {
 		return err
 	}
-	_, err = w.q.ExecContext(ctx, `INSERT INTO intake_request_revisions(repository,generation_id,event_id,coordinate,submitter,intake_id,source,sla_policy,configuration_event_id,supersedes_intake,has_proof_of_work,declared_difficulty_bits,author,created_at,policy,policy_event_id,canonical_data_digest,authorization_evidence_coordinate,completeness,reason,projection_digest,record_json)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(repository,generation_id,event_id) DO UPDATE SET completeness=excluded.completeness,reason=excluded.reason,projection_digest=excluded.projection_digest,record_json=excluded.record_json`,
+	_, err = w.q.ExecContext(ctx, `INSERT INTO intake_request_revisions(repository,generation_id,event_id,coordinate,submitter,intake_id,source,sla_policy,configuration_event_id,supersedes_intake,has_proof_of_work,declared_difficulty_bits,author,created_at,policy,policy_event_id,canonical_data_digest,authorization_evidence_coordinate,completeness,reason,projection_digest,form_template_event_id,record_json)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(repository,generation_id,event_id) DO UPDATE SET completeness=excluded.completeness,reason=excluded.reason,projection_digest=excluded.projection_digest,form_template_event_id=excluded.form_template_event_id,record_json=excluded.record_json`,
 		canonical.Key.Repository, canonical.ProjectionGeneration, canonical.EventID, canonical.Coordinate,
 		canonical.Key.Submitter, canonical.Key.IntakeID, string(canonical.Request.Source),
 		canonical.Request.SLAPolicy, canonical.Request.ConfigurationEventID, canonical.Request.SupersedesIntake,
 		boolToInt(canonical.HasProofOfWork), canonical.DeclaredDifficultyBits, canonical.Author, canonical.CreatedAt,
 		canonical.Policy, canonical.PolicyEventID, canonical.CanonicalDataDigest,
 		canonical.AuthorizationEvidenceCoordinate, canonical.Completeness, string(canonical.Reason),
-		canonical.ProjectionDigest, body)
+		canonical.ProjectionDigest, canonical.Request.Form.TemplateEventID, body)
 	if err != nil {
 		return mapSQLError(err)
 	}
@@ -456,6 +456,37 @@ func (w *writeTx) ReplaceIntakeTriageProjection(ctx context.Context, record inde
 		return 0, mapSQLError(err)
 	}
 	return canonical.RowRevision, nil
+}
+
+// ListIntakeRequestRevisionsByFormTemplate answers "which requests are waiting
+// on this exact form definition" from an index rather than a scan, so a
+// template arriving late releases exactly the requests that pinned it.
+func (r *readTx) ListIntakeRequestRevisionsByFormTemplate(ctx context.Context, generationID, repository, templateEventID string) ([]indexstore.IntakeRequestRecord, error) {
+	if templateEventID == "" {
+		// An empty pin is not a pin. Matching on it would return every request
+		// that named no form at all, which is the opposite of the question.
+		return []indexstore.IntakeRequestRecord{}, nil
+	}
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT record_json FROM intake_request_revisions WHERE repository=? AND generation_id=? AND form_template_event_id=? ORDER BY created_at, event_id`,
+		repository, generationID, templateEventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := []indexstore.IntakeRequestRecord{}
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		record, err := decodeIntakeRequest(body, generationID)
+		if err != nil {
+			return nil, err
+		}
+		output = append(output, record)
+	}
+	return output, rows.Err()
 }
 
 func decodeIntakeRequest(body []byte, generationID string) (indexstore.IntakeRequestRecord, error) {

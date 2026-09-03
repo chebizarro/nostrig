@@ -207,6 +207,28 @@ func NotificationStateRepositoryAnchoredEntities() []protocol.EntityType {
 	}
 }
 
+// TemplateRepositoryAnchoredEntities is the repository-scoped template family.
+//
+// It is a separate set, and therefore a separate FilterSet, for the same reason
+// notification state and intake are: a FilterSet's digest is its cursor and
+// coverage identity, so appending `manifest:template` to the landed
+// repository-anchored round would change that round's digest, discard the
+// resumption evidence of everything already fetched through it, and strand the
+// superseded digest's coverage row -- which nothing prunes -- as a permanently
+// open incompleteness. Every deployed index would re-scan from zero and report
+// a gap it could never close.
+func TemplateRepositoryAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{protocol.EntityTemplate}
+}
+
+// TemplateTeamAnchoredEntities is the team-scoped template family. A template
+// is anchored at whichever scope it belongs to, exactly as a workflow
+// configuration is, so a team template is reachable only through the
+// discovered-team round.
+func TemplateTeamAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{protocol.EntityTemplate}
+}
+
 // NotificationGiftWrapFilters builds the recipient's own private delivery
 // query: kind 1059 addressed to exactly one `p`.
 //
@@ -289,7 +311,11 @@ func EntityQueryPlan(repository string, scopes EntityScopes, bounds QueryBounds)
 	if err != nil {
 		return nil, err
 	}
-	plan := []FilterSet{repositoryScoped, notificationState, intakeScoped}
+	templateScoped, err := CollaborationEntityFilters(repository, TemplateRepositoryAnchoredEntities(), bounds)
+	if err != nil {
+		return nil, err
+	}
+	plan := []FilterSet{repositoryScoped, notificationState, intakeScoped, templateScoped}
 
 	organizations, err := canonicalEntityScopes("organization", scopes.Organizations, func(coordinate string) error {
 		_, _, parseErr := protocol.ParseOrganizationCoordinate(coordinate)
@@ -319,6 +345,11 @@ func EntityQueryPlan(repository string, scopes EntityScopes, bounds QueryBounds)
 			return nil, setErr
 		}
 		plan = append(plan, set)
+		templateSet, templateErr := ScopedCollaborationEntityFilters(team, TemplateTeamAnchoredEntities(), bounds)
+		if templateErr != nil {
+			return nil, templateErr
+		}
+		plan = append(plan, templateSet)
 	}
 	return plan, nil
 }

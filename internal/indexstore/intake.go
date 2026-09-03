@@ -7,6 +7,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/intake"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/tasktemplate"
 )
 
 // IntakeRequestKey is the logical identity of one intake request: the full
@@ -211,10 +212,50 @@ type IntakeTriageRecord struct {
 	SLA                  intake.SLAStatus    `json:"sla"`
 	EvidenceCompleteness intake.Completeness `json:"evidence_completeness"`
 
+	// FormConformance is the derived answer to "do this request's answers match
+	// the form definition it pinned", present exactly when the current revision
+	// pinned one. It is a pointer so a repository that uses no form templates
+	// projects byte-identically to one built before templates existed.
+	//
+	// It is evidence, not a disposition. A request whose answers do not match
+	// its definition is still a signed request from somebody outside the writer
+	// list, and the intake contract's whole shape -- quarantine, never drop --
+	// depends on that staying true. What conformance changes is what a triager
+	// is told and what the conversion path will agree to do, not whether the
+	// submission exists.
+	FormConformance *IntakeFormConformance `json:"form_conformance,omitempty"`
+
 	Completeness     Completeness `json:"completeness"`
 	Reason           ReasonCode   `json:"reason,omitempty"`
 	ProjectionDigest string       `json:"projection_digest"`
 	RowRevision      uint64       `json:"row_revision"`
+}
+
+// IntakeFormConformance is the projected result of validating one request's
+// answers against the exact form definition it pinned.
+//
+// Every field here is derived. Nothing in it is added to the request's signed
+// bytes, and nothing in it is read from a template revision other than the one
+// the request named: the outcome is `incomplete` when that exact revision
+// cannot be resolved, and there is no path in this projection that substitutes
+// the current one.
+type IntakeFormConformance struct {
+	Outcome            tasktemplate.FormOutcome `json:"outcome"`
+	Reason             string                   `json:"reason,omitempty"`
+	FieldKey           string                   `json:"field_key,omitempty"`
+	TemplateCoordinate string                   `json:"template_coordinate,omitempty"`
+	TemplateEventID    string                   `json:"template_event_id,omitempty"`
+	TemplateDigest     string                   `json:"template_digest,omitempty"`
+	// AnswersDigest commits to the effective answers -- what the requester
+	// stated plus the definition's defaults -- so two readers can agree they
+	// derived the same view without storing the view twice.
+	AnswersDigest string `json:"answers_digest,omitempty"`
+}
+
+// Proven reports whether conformance was settled either way. An unproven
+// outcome is not a failure: the pinned definition may still arrive.
+func (c IntakeFormConformance) Proven() bool {
+	return c.Outcome == tasktemplate.FormComplete || c.Outcome == tasktemplate.FormInvalid
 }
 
 // Quarantined reports whether ordinary listing should omit this intake.
@@ -240,6 +281,10 @@ func (r IntakeTriageRecord) Clone() IntakeTriageRecord {
 	if r.RouteTarget != nil {
 		target := *r.RouteTarget
 		out.RouteTarget = &target
+	}
+	if r.FormConformance != nil {
+		conformance := *r.FormConformance
+		out.FormConformance = &conformance
 	}
 	return out
 }

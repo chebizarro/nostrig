@@ -28,6 +28,10 @@ type Indexer struct {
 	gates      sync.Map // map[indexstore.GateKey]*gateOwner
 	teamPolicy sync.Map // map[string]*teamPolicyOwner, keyed by repository+coordinate
 	workflows  sync.Map // map[string]*workflowConfigurationOwner, keyed by repository+scope
+	// templates is keyed by the full template identity rather than by scope: a
+	// scope holds many independent templates, and serializing them together
+	// would make every publication in a busy repository wait on every other.
+	templates sync.Map // map[string]*templateOwner, keyed by repository+scope+template id
 	// projects and projectHealth are keyed separately because a project entity
 	// and its health stream converge independently: an entity revision never
 	// changes the fold, and a health update never changes the entity.
@@ -148,6 +152,11 @@ func (i *Indexer) teamPolicyOwner(repository, coordinate string) *teamPolicyOwne
 func (i *Indexer) workflowConfigurationOwner(repository, scope string) *workflowConfigurationOwner {
 	value, _ := i.workflows.LoadOrStore(repository+"\x00"+scope, &workflowConfigurationOwner{})
 	return value.(*workflowConfigurationOwner)
+}
+
+func (i *Indexer) templateOwner(key indexstore.TemplateKey) *templateOwner {
+	value, _ := i.templates.LoadOrStore(key.Repository+"\x00"+key.Scope+"\x00"+key.TemplateID, &templateOwner{})
+	return value.(*templateOwner)
 }
 
 func (i *Indexer) projectOwner(key indexstore.ProjectKey) *projectOwner {
@@ -382,6 +391,53 @@ func (i *Indexer) ListWorkflowConfigurations(ctx context.Context, query indexsto
 			return e
 		}
 		records, e = tx.ListWorkflowConfigurations(ctx, generation, query)
+		return e
+	})
+	return records, err
+}
+
+// Template reads the current projection for one template identity from the
+// active generation.
+func (i *Indexer) Template(ctx context.Context, key indexstore.TemplateKey) (indexstore.TemplateRecord, bool, error) {
+	var record indexstore.TemplateRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Template(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// TemplateRevision reads one retained revision by exact event ID from the
+// active generation. It is the read every exact template pin resolves through,
+// and it never falls back to the current revision.
+func (i *Indexer) TemplateRevision(ctx context.Context, repository, eventID string) (indexstore.TemplateRecord, bool, error) {
+	var record indexstore.TemplateRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.TemplateRevision(ctx, repository, generation, eventID)
+		return e
+	})
+	return record, found, err
+}
+
+// ListTemplates reads current template projections from the active generation.
+func (i *Indexer) ListTemplates(ctx context.Context, query indexstore.TemplateQuery) ([]indexstore.TemplateRecord, error) {
+	var records []indexstore.TemplateRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListTemplates(ctx, generation, query)
 		return e
 	})
 	return records, err

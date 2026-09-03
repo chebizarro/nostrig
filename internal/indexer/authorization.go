@@ -92,6 +92,15 @@ func (i *Indexer) decideWorkflowConfiguration(ctx context.Context, event Authori
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideTemplate(ctx context.Context, event AuthorizedEvent, payload protocol.TemplateV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(TemplateAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("template authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideTemplate(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideProject(ctx context.Context, event AuthorizedEvent, payload protocol.ProjectV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(ProjectAuthorizer)
 	if !ok {
@@ -404,6 +413,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored workflow configuration %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityTemplate:
+			payload, err := protocol.DecodeTemplate(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored template %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processTemplate(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityProject, protocol.EntityInitiative:
 			payload, err := protocol.DecodeProject(*body)
 			if err != nil {

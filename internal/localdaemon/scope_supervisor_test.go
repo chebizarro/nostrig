@@ -135,8 +135,11 @@ func TestDaemonSubscribesAtDiscoveredOrganizationAndTeamScopes(t *testing.T) {
 
 	// Operations, checkpoints, the repository-anchored entity query, the
 	// owner-keyed notification query beside it, the intake query beside that,
-	// one query per organization, and one per team.
-	want := 7
+	// the repository template query beside that, one query per organization,
+	// and two per team -- the mixed team-anchored round and the template-only
+	// round, which is separate so adding templates could not move any landed
+	// round's digest.
+	want := 9
 	waitFor(t, 5*time.Second, func() bool {
 		return status.Snapshot().ActiveSubscriptions == want
 	})

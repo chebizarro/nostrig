@@ -91,6 +91,7 @@ type IndexerAuthorizer struct {
 	delegation        DelegationResolver
 	workflow          WorkflowPermissionResolver
 	workflowRevisions WorkflowRevisionResolver
+	templates         TemplatePermissionResolver
 	projects          ProjectPermissionResolver
 	projectState      ProjectStateResolver
 	cycles            CyclePermissionResolver

@@ -120,7 +120,7 @@ func (subscription *daemonFakeSubscription) closed() bool {
 // The daemon holds one live session per query in the read-side plan: one
 // operations stream, one checkpoint stream, and one per repository-anchored
 // entity round -- the landed shared-state round, the owner-keyed notification
-// round, and the intake round. The count is asserted rather than derived
+// round, the intake round, and the template round. The count is asserted rather than derived
 // because a session that silently stopped being maintained is exactly the
 // failure readiness exists to surface.
 func TestRunMaintainsOneSessionPerPlannedStreamDegradesReadinessAndCancels(t *testing.T) {
@@ -147,11 +147,11 @@ func TestRunMaintainsOneSessionPerPlannedStreamDegradesReadinessAndCancels(t *te
 	waitFor(t, 3*time.Second, func() bool {
 		_ = status.Refresh(context.Background())
 		snapshot := status.Snapshot()
-		return snapshot.Ready && snapshot.ActiveSubscriptions == 5
+		return snapshot.Ready && snapshot.ActiveSubscriptions == 6
 	})
 	waitFor(t, 3*time.Second, func() bool {
 		backfills, subscriptions := source.counts()
-		return backfills == 10 && subscriptions == 5
+		return backfills == 12 && subscriptions == 6
 	})
 	waitFor(t, 3*time.Second, func() bool {
 		_ = status.Refresh(context.Background())
@@ -176,19 +176,19 @@ func TestRunMaintainsOneSessionPerPlannedStreamDegradesReadinessAndCancels(t *te
 			t.Fatalf("status leaked %q: %s", secret, serialized)
 		}
 	}
-	if !snapshot.SignerReferenceConfigured || snapshot.WorkspaceID == "" || snapshot.IndexID == "" || snapshot.ConfiguredSessions != 5 {
+	if !snapshot.SignerReferenceConfigured || snapshot.WorkspaceID == "" || snapshot.IndexID == "" || snapshot.ConfiguredSessions != 6 {
 		t.Fatalf("snapshot=%#v", snapshot)
 	}
 	metrics := httptest.NewRecorder()
 	handler.ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if strings.Contains(metrics.Body.String(), "password") || !strings.Contains(metrics.Body.String(), "manifest_daemon_active_subscriptions 5") {
+	if strings.Contains(metrics.Body.String(), "password") || !strings.Contains(metrics.Body.String(), "manifest_daemon_active_subscriptions 6") {
 		t.Fatalf("metrics=%s", metrics.Body.String())
 	}
 
 	if !source.terminateOne() {
 		t.Fatal("no active subscription to terminate")
 	}
-	waitFor(t, time.Second, func() bool { return status.Snapshot().ActiveSubscriptions == 4 })
+	waitFor(t, time.Second, func() bool { return status.Snapshot().ActiveSubscriptions == 5 })
 	degraded := httptest.NewRecorder()
 	handler.ServeHTTP(degraded, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if degraded.Code != http.StatusServiceUnavailable {

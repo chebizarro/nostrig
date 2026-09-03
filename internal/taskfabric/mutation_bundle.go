@@ -40,6 +40,11 @@ const (
 	// by the indexer after relay publication.
 	ResourceKindWorkflowConfiguration MutationResourceKind = "workflow-configuration"
 
+	// ResourceKindTemplate is a caller-signed template entity. Like a workflow
+	// configuration it has no authoritative local fold: the projection is
+	// reduced by the indexer after relay publication.
+	ResourceKindTemplate MutationResourceKind = "template"
+
 	// ResourceKindProject is a caller-signed project, initiative, or milestone
 	// entity. Like every caller-signed entity it travels as EntityEvent and is
 	// republished byte for byte.

@@ -101,6 +101,17 @@ const (
 	// resolution to that predecessor, or it removes or redefines a state or
 	// label that settled task data already records.
 	ReasonWorkflowSuccessionInvalid ReasonCode = "workflow_succession_invalid"
+	// ReasonTemplateSuccessionInvalid reports a template revision that claims a
+	// predecessor it cannot legitimately replace: one it loses replaceable
+	// resolution to, or one whose identity -- scope, template id, or variant --
+	// it changes.
+	ReasonTemplateSuccessionInvalid ReasonCode = "template_succession_invalid"
+	// ReasonTemplateUnresolved reports derived state that named an exact
+	// template revision the index has not observed. It is a coverage
+	// qualification rather than a refusal: the pinned revision may still
+	// arrive, and guessing at the current one instead is the single thing an
+	// exact pin exists to prevent.
+	ReasonTemplateUnresolved ReasonCode = "template_unresolved"
 
 	// Project reason codes. Each distinguishes evidence that is missing from
 	// evidence that says no, for the same reason the team-policy codes do.
