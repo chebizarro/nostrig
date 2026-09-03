@@ -201,11 +201,18 @@ func (o OperationName) Family() (OperationFamily, bool) {
 type EntityType string
 
 const (
-	EntityPolicy                  EntityType = "policy"
-	EntityProject                 EntityType = "project"
-	EntityInitiative              EntityType = "initiative"
-	EntityCycle                   EntityType = "cycle"
-	EntitySavedView               EntityType = "saved-view"
+	EntityPolicy     EntityType = "policy"
+	EntityProject    EntityType = "project"
+	EntityInitiative EntityType = "initiative"
+	EntityCycle      EntityType = "cycle"
+	EntitySavedView  EntityType = "saved-view"
+	// EntityViewUserIntent is one principal's own state about one saved view:
+	// whether they favorited it and whether they subscribed to it. It is a
+	// separate owner-authored entity rather than a field of the view because a
+	// shared view has one signed revision and many readers: putting a favorite
+	// in it would make marking your own favorite a rewrite of everybody else's
+	// view.
+	EntityViewUserIntent          EntityType = "view-user-intent"
 	EntityOrganization            EntityType = "organization"
 	EntityTeam                    EntityType = "team"
 	EntityRoleGrantSnapshot       EntityType = "role-grant-snapshot"
@@ -221,8 +228,9 @@ const (
 
 var entityNamespaces = map[EntityType]string{
 	EntityPolicy: "policy", EntityProject: "project", EntityInitiative: "initiative",
-	EntityCycle: "cycle", EntitySavedView: "view", EntityOrganization: "org",
-	EntityTeam: "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",
+	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
+	EntityOrganization: "org",
+	EntityTeam:         "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",
 	EntityIntake: "intake", EntityFormula: "formula", EntityMoleculeRun: "molecule",
 	EntityMemorySnapshot: "memory", EntityNotificationPreferences: "notification-prefs",
 	EntityInboxState: "inbox", EntityWorkflowConfiguration: "workflow",

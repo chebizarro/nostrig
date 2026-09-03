@@ -1,0 +1,235 @@
+{
+  "name": "status-in-default-sort",
+  "about": "A flat status filter under the frozen default ordering: updated-at descending, nulls last, task id breaking ties.",
+  "options": {},
+  "input": {
+    "view": {
+      "schema": "manifest.saved-view.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "scope": "personal",
+      "scope_token": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "id": "my-work",
+      "view_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+      "action": "create",
+      "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "visibility": "personal",
+      "policy": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "policy_event_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "name": "My work",
+      "time_zone": "America/Vancouver",
+      "filter": {
+        "kind": "predicate",
+        "predicate": {
+          "field": "status",
+          "operator": "in",
+          "values": [
+            "in-progress",
+            "todo"
+          ]
+        }
+      },
+      "display": {
+        "layout": "list",
+        "columns": [
+          "title",
+          "status"
+        ],
+        "density": "comfortable"
+      }
+    },
+    "view_event_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "facts": {
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "generation_id": "gen-1",
+      "tasks": [
+        {
+          "task_id": "t-1",
+          "state": {
+            "id": "t-1",
+            "title": "t-1",
+            "status": "todo",
+            "status_category": "unstarted",
+            "assignee": "alice",
+            "updated_at": 300
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "t-1",
+                "tokens": [
+                  "t",
+                  "1"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "1",
+              "t"
+            ],
+            "hashed_terms": [
+              "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+              "e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8"
+            ],
+            "hashed_stream": " 6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8 "
+          },
+          "text_complete": true,
+          "complete": true
+        },
+        {
+          "task_id": "t-2",
+          "state": {
+            "id": "t-2",
+            "title": "t-2",
+            "status": "in-progress",
+            "status_category": "unstarted",
+            "updated_at": 200
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "t-2",
+                "tokens": [
+                  "t",
+                  "2"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "2",
+              "t"
+            ],
+            "hashed_terms": [
+              "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8"
+            ],
+            "hashed_stream": " d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35 e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8 "
+          },
+          "text_complete": true,
+          "complete": true
+        },
+        {
+          "task_id": "t-3",
+          "state": {
+            "id": "t-3",
+            "title": "t-3",
+            "status": "done",
+            "status_category": "unstarted",
+            "updated_at": 100
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "t-3",
+                "tokens": [
+                  "t",
+                  "3"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "3",
+              "t"
+            ],
+            "hashed_terms": [
+              "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+              "e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8"
+            ],
+            "hashed_stream": " 4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8 "
+          },
+          "text_complete": true,
+          "complete": true
+        }
+      ],
+      "projects": {
+        "complete": true
+      },
+      "cycles": {
+        "complete": true
+      },
+      "teams": {
+        "complete": true
+      },
+      "graph": {
+        "complete": true
+      }
+    },
+    "evaluated_at": 1772962200
+  },
+  "result": {
+    "matches": [
+      {
+        "task_id": "t-1"
+      },
+      {
+        "task_id": "t-2"
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.view-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "generation_id": "gen-1",
+      "view_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+      "view_event_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "view_digest": "cddf55d6c4d60889f8f757967cc0fdc6ae342c1b0c5edeffff6288ff59c7a49e",
+      "evaluated_at": 1772962200,
+      "time_zone": "America/Vancouver",
+      "task_count": 3,
+      "match_count": 2,
+      "unknown_count": 0,
+      "complete": true,
+      "input_digest": "a055f10cbb350d383e6bdcb7a2a4d9676f868d17e94d49dacd602d75a3f057b8",
+      "result_digest": "106491ee96f6a2b23b24f672f06bb3197fdd5226bf3820b98bd0021c29ef0d2e"
+    }
+  }
+}

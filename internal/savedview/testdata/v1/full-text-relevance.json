@@ -1,0 +1,266 @@
+{
+  "name": "full-text-relevance",
+  "about": "Full-text matching and ranking through the landed tokenizer: all terms must occur, and field weights order the result.",
+  "options": {},
+  "input": {
+    "view": {
+      "schema": "manifest.saved-view.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "scope": "personal",
+      "scope_token": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "id": "my-work",
+      "view_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+      "action": "create",
+      "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "visibility": "personal",
+      "policy": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "policy_event_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "name": "My work",
+      "time_zone": "America/Vancouver",
+      "filter": {
+        "kind": "predicate",
+        "predicate": {
+          "field": "full-text",
+          "operator": "all-terms",
+          "terms": [
+            "gap",
+            "relay"
+          ]
+        }
+      },
+      "sort": [
+        {
+          "field": "relevance",
+          "direction": "desc",
+          "nulls": "nulls-last"
+        }
+      ],
+      "display": {
+        "layout": "list",
+        "columns": [
+          "title",
+          "status"
+        ],
+        "density": "comfortable"
+      }
+    },
+    "view_event_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "facts": {
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "generation_id": "gen-1",
+      "tasks": [
+        {
+          "task_id": "t-body",
+          "state": {
+            "id": "t-body",
+            "title": "Something else",
+            "description": "the relay reported a gap",
+            "status": "todo",
+            "status_category": "unstarted"
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "Something else",
+                "tokens": [
+                  "something",
+                  "else"
+                ]
+              },
+              {
+                "name": "description",
+                "text": "the relay reported a gap",
+                "tokens": [
+                  "the",
+                  "relay",
+                  "reported",
+                  "a",
+                  "gap"
+                ]
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "a",
+              "else",
+              "gap",
+              "relay",
+              "reported",
+              "something",
+              "the"
+            ],
+            "hashed_terms": [
+              "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "7dd530c4d36da47cd33396718ef1fa1e8c0f7d91ee551d7fdc1c73aa65edb454",
+              "54d5dbf0124e59afba31626db737667cba02fa73560691be0cdb0e7cab9b1fc7",
+              "682fbae20f3428bcec4c117c57bea18d438c4758d972909b41dbe22884e0d6b8",
+              "8e752bb9817c063245abbe06c58903236866f4ef3934a3d68ce059e06345e67c",
+              "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+              "b9776d7ddf459c9ad5b0e1d6ac61e27befb5e99fd62446677600d7cacef544d0"
+            ],
+            "hashed_stream": " ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb 7dd530c4d36da47cd33396718ef1fa1e8c0f7d91ee551d7fdc1c73aa65edb454 54d5dbf0124e59afba31626db737667cba02fa73560691be0cdb0e7cab9b1fc7 682fbae20f3428bcec4c117c57bea18d438c4758d972909b41dbe22884e0d6b8 8e752bb9817c063245abbe06c58903236866f4ef3934a3d68ce059e06345e67c 3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb b9776d7ddf459c9ad5b0e1d6ac61e27befb5e99fd62446677600d7cacef544d0 "
+          },
+          "text_complete": true,
+          "complete": true
+        },
+        {
+          "task_id": "t-miss",
+          "state": {
+            "id": "t-miss",
+            "title": "unrelated",
+            "status": "todo",
+            "status_category": "unstarted"
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "unrelated",
+                "tokens": [
+                  "unrelated"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "unrelated"
+            ],
+            "hashed_terms": [
+              "c2703a7ddf6c74b39505339af20dd6dd4f0794720e038b78ba395600c72417d4"
+            ],
+            "hashed_stream": " c2703a7ddf6c74b39505339af20dd6dd4f0794720e038b78ba395600c72417d4 "
+          },
+          "text_complete": true,
+          "complete": true
+        },
+        {
+          "task_id": "t-title",
+          "state": {
+            "id": "t-title",
+            "title": "Relay gap detected",
+            "status": "todo",
+            "status_category": "unstarted"
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "Relay gap detected",
+                "tokens": [
+                  "relay",
+                  "gap",
+                  "detected"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "detected",
+              "gap",
+              "relay"
+            ],
+            "hashed_terms": [
+              "b96da48a63e7d238d22803d6477619c126aba149d6a8056798b1ae967f8b2dcb",
+              "54d5dbf0124e59afba31626db737667cba02fa73560691be0cdb0e7cab9b1fc7",
+              "682fbae20f3428bcec4c117c57bea18d438c4758d972909b41dbe22884e0d6b8"
+            ],
+            "hashed_stream": " b96da48a63e7d238d22803d6477619c126aba149d6a8056798b1ae967f8b2dcb 54d5dbf0124e59afba31626db737667cba02fa73560691be0cdb0e7cab9b1fc7 682fbae20f3428bcec4c117c57bea18d438c4758d972909b41dbe22884e0d6b8 "
+          },
+          "text_complete": true,
+          "complete": true
+        }
+      ],
+      "projects": {
+        "complete": true
+      },
+      "cycles": {
+        "complete": true
+      },
+      "teams": {
+        "complete": true
+      },
+      "graph": {
+        "complete": true
+      }
+    },
+    "evaluated_at": 1772962200
+  },
+  "result": {
+    "matches": [
+      {
+        "task_id": "t-title",
+        "score": 16,
+        "matched_fields": [
+          "title"
+        ],
+        "snippet": "Relay gap detected"
+      },
+      {
+        "task_id": "t-body",
+        "score": 8,
+        "matched_fields": [
+          "description"
+        ],
+        "snippet": "the relay reported a gap"
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.view-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "generation_id": "gen-1",
+      "view_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+      "view_event_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "view_digest": "69e5baf76eff9d5bac32af68881521342830e8ab6b16fa605a9fa4243d9e8857",
+      "evaluated_at": 1772962200,
+      "time_zone": "America/Vancouver",
+      "task_count": 3,
+      "match_count": 2,
+      "unknown_count": 0,
+      "complete": true,
+      "input_digest": "93a383bd0fbc6261cadf5117ba14ac56ee8a132bfd0a6e2a80d1c0f4ac18f88b",
+      "result_digest": "76a987fc306a05fc6eea7f6a12659a0bba053c8ee83830ed1af3b9cbd77b394b"
+    }
+  }
+}

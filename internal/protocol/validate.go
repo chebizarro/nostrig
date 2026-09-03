@@ -226,6 +226,14 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		if _, err := DecodeCycle(body); err != nil {
 			return nil, invalid("cycle data: %v", err)
 		}
+	case EntitySavedView:
+		if _, err := DecodeSavedView(body); err != nil {
+			return nil, invalid("saved view data: %v", err)
+		}
+	case EntityViewUserIntent:
+		if _, err := DecodeViewUserIntent(body); err != nil {
+			return nil, invalid("view user intent data: %v", err)
+		}
 	}
 	return &body, nil
 }

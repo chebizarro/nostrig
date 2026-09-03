@@ -1,0 +1,333 @@
+{
+  "name": "relative-dates-across-a-dst-boundary",
+  "about": "Relative day bounds resolved once, in the view's zone, on a spring-forward morning: the local day is 23 hours long and the interval is half-open.",
+  "options": {},
+  "input": {
+    "view": {
+      "schema": "manifest.saved-view.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "scope": "personal",
+      "scope_token": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "id": "my-work",
+      "view_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+      "action": "create",
+      "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "visibility": "personal",
+      "policy": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current",
+      "policy_event_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "name": "My work",
+      "time_zone": "America/Vancouver",
+      "filter": {
+        "kind": "predicate",
+        "predicate": {
+          "field": "due-at",
+          "operator": "range",
+          "from": {
+            "relative_days": 0
+          },
+          "to": {
+            "relative_days": 1
+          }
+        }
+      },
+      "display": {
+        "layout": "list",
+        "columns": [
+          "title",
+          "status"
+        ],
+        "density": "comfortable"
+      }
+    },
+    "view_event_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "facts": {
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "generation_id": "gen-1",
+      "tasks": [
+        {
+          "task_id": "t-before",
+          "state": {
+            "id": "t-before",
+            "title": "t-before",
+            "status": "todo",
+            "status_category": "unstarted",
+            "due_at": 1772956799
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "t-before",
+                "tokens": [
+                  "t",
+                  "before"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "before",
+              "t"
+            ],
+            "hashed_terms": [
+              "6db7d803e74f1ffa7d8f5adc0bf95b3e15bf4c8373fffadf546227cc6c6742cb",
+              "e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8"
+            ],
+            "hashed_stream": " 6db7d803e74f1ffa7d8f5adc0bf95b3e15bf4c8373fffadf546227cc6c6742cb e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8 "
+          },
+          "text_complete": true,
+          "complete": true
+        },
+        {
+          "task_id": "t-end",
+          "state": {
+            "id": "t-end",
+            "title": "t-end",
+            "status": "todo",
+            "status_category": "unstarted",
+            "due_at": 1773039600
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "t-end",
+                "tokens": [
+                  "t",
+                  "end"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "end",
+              "t"
+            ],
+            "hashed_terms": [
+              "361e48d0308f20e32dba5fb56328baf18d72ef0ccb43b84f5c262d2a6a1fc6c8",
+              "e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8"
+            ],
+            "hashed_stream": " 361e48d0308f20e32dba5fb56328baf18d72ef0ccb43b84f5c262d2a6a1fc6c8 e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8 "
+          },
+          "text_complete": true,
+          "complete": true
+        },
+        {
+          "task_id": "t-inside",
+          "state": {
+            "id": "t-inside",
+            "title": "t-inside",
+            "status": "todo",
+            "status_category": "unstarted",
+            "due_at": 1772960400
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "t-inside",
+                "tokens": [
+                  "t",
+                  "inside"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "inside",
+              "t"
+            ],
+            "hashed_terms": [
+              "106b086224a4d945eae25f7be3805a931a873270326dd868b0e41f71ee9fff72",
+              "e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8"
+            ],
+            "hashed_stream": " 106b086224a4d945eae25f7be3805a931a873270326dd868b0e41f71ee9fff72 e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8 "
+          },
+          "text_complete": true,
+          "complete": true
+        },
+        {
+          "task_id": "t-start",
+          "state": {
+            "id": "t-start",
+            "title": "t-start",
+            "status": "todo",
+            "status_category": "unstarted",
+            "due_at": 1772956800
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "t-start",
+                "tokens": [
+                  "t",
+                  "start"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "start",
+              "t"
+            ],
+            "hashed_terms": [
+              "cced28c6dc3f99c2396a5eaad732bf6b28142335892b1cd0e6af6cdb53f5ccfa",
+              "e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8"
+            ],
+            "hashed_stream": " cced28c6dc3f99c2396a5eaad732bf6b28142335892b1cd0e6af6cdb53f5ccfa e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8 "
+          },
+          "text_complete": true,
+          "complete": true
+        },
+        {
+          "task_id": "t-undated",
+          "state": {
+            "id": "t-undated",
+            "title": "t-undated",
+            "status": "todo",
+            "status_category": "unstarted"
+          },
+          "document": {
+            "fields": [
+              {
+                "name": "title",
+                "text": "t-undated",
+                "tokens": [
+                  "t",
+                  "undated"
+                ]
+              },
+              {
+                "name": "description",
+                "tokens": []
+              },
+              {
+                "name": "design",
+                "tokens": []
+              },
+              {
+                "name": "notes",
+                "tokens": []
+              },
+              {
+                "name": "comments",
+                "tokens": []
+              }
+            ],
+            "unique_terms": [
+              "t",
+              "undated"
+            ],
+            "hashed_terms": [
+              "e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8",
+              "27873558b00fcb843b8cceb87f362703c96dcae53798fc4dca18d8dfc5d9c3b8"
+            ],
+            "hashed_stream": " e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8 27873558b00fcb843b8cceb87f362703c96dcae53798fc4dca18d8dfc5d9c3b8 "
+          },
+          "text_complete": true,
+          "complete": true
+        }
+      ],
+      "projects": {
+        "complete": true
+      },
+      "cycles": {
+        "complete": true
+      },
+      "teams": {
+        "complete": true
+      },
+      "graph": {
+        "complete": true
+      }
+    },
+    "evaluated_at": 1772962200
+  },
+  "result": {
+    "matches": [
+      {
+        "task_id": "t-inside"
+      },
+      {
+        "task_id": "t-start"
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.view-evaluation.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "generation_id": "gen-1",
+      "view_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
+      "view_event_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "view_digest": "6756d628865e674f5fbc4bb2957c53387783a9353f4210efa353cbfd40e6675f",
+      "evaluated_at": 1772962200,
+      "time_zone": "America/Vancouver",
+      "task_count": 5,
+      "match_count": 2,
+      "unknown_count": 0,
+      "complete": true,
+      "input_digest": "66d56c806494b6f88565ce44dccb45a779b2e4af600155d0c2ecc0fbf94affde",
+      "result_digest": "0583c7d3006469c9b4ac7c56bf0d48dce302a15ab3cec7610ea8db43b3cade41"
+    }
+  }
+}

@@ -655,6 +655,17 @@ manifest view create|get|list|update|delete|run|subscribe
 
 The UI and CLI use the same AST and query engine.
 
+Frozen as `manifest.saved-view.v1` with three immutable scopes — personal, team,
+and repository — plus a separate owner-authored `manifest.view-user-intent.v1`
+carrying favorite and subscription intent, because a favorite stored inside a
+shared view would make marking your own favorite a rewrite of everybody else's
+view. The AST, its bounds, and its three-valued evaluation semantics are
+normative in
+[`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md)
+§5.4; the reference evaluator is `internal/savedview`, a pure package that
+imports no index, store, service, or SQL, and its golden vectors are the corpus
+a browser port is proven against. SQL and FTS may only produce candidates.
+
 ### Triage and intake
 
 `IntakeRequest` supports:
@@ -896,7 +907,7 @@ bd export|import|setup|onboard
 | Configurable workflows | L | State/category definitions, priorities, label groups, transition policy | Team policy | ✅ complete — signed configuration entity, projection/resolution, coordinator enforcement gated by `workflow_mode`, `manifest workflow` CLI incl. `check-transition`; rollout in `docs/designs/configurable-workflows-rollout.md` |
 | Projects/initiatives/milestones | XL | Health updates, dependencies, rollups, roadmap data | Indexer, team policy | ✅ complete — `manifest.project.v1` project/initiative/milestone entities and `manifest.project-health-append.v1` health operations frozen in [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md) §5.2; migration 12 projections with live/rebuild equivalence, causal health fold, task-side `project_ids` membership, bounded project graph with rollups and deterministic roadmap order, owner/lead authority narrowed against signed grants, `manifest project`/`initiative`/`roadmap` CLI. Rollout in [`projects-initiatives-rollout.md`](projects-initiatives-rollout.md). No bd surface by design. |
 | Cycles | L | Timeboxes, rollover, capacity, cooldown, velocity source data | Projects/workflows | ✅ complete — caller-signed `manifest.cycle.v1` entities frozen in [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md) §5.3; migration 13 with a two-stage projection (per-identity lineage then per-scope sequence chain); scalar `cycle_id` membership through the ordinary signed task path; close with service-verified velocity source facts; rollover as one durable resumable mutation group; auto-assignment on entering `started`; native `manifest cycle create|update|get|list|scope|close|rollover|add-task|remove-task`. Rollout in [`cycles-rollout.md`](cycles-rollout.md). Velocity charts and analytics remain Phase 3. |
-| Saved views/search | XL | Filter AST, sharing, subscriptions, display configuration | Search/indexer |
+| Saved views/search | XL | Filter AST, sharing, subscriptions, display configuration | Search/indexer | 🚧 in progress — `manifest.saved-view.v1` and `manifest.view-user-intent.v1` frozen in [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md) §5.4, with the pure-Go reference evaluator and cross-language golden vectors in `internal/savedview`. Projection/discovery, registry and `manifest view` CLI, and subscription intent with membership-delta evidence remain. Rollout in [`saved-views-rollout.md`](saved-views-rollout.md). |
 | Notification/inbox service | XL | Derived inbox, read/snooze, push/email adapters, preferences | Team policy, indexer |
 | Triage and intake | XL | Accept/decline/merge/snooze/route, forms, basic SLA | Queues, templates, notifications |
 | Templates/recurrence | L | Issue/project forms, recurring task generation | Workflows |

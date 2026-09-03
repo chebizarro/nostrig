@@ -293,6 +293,7 @@ Content contains `schema`, `type`, `scope`, `id`, and `data`. `data` MUST be a J
 | initiative | `manifest:initiative` | `initiative` |
 | cycle | `manifest:cycle` | `cycle` |
 | saved view | `manifest:saved-view` | `view` |
+| view user intent | `manifest:view-user-intent` | `view-intent` |
 | organization | `manifest:organization` | `org` |
 | team | `manifest:team` | `team` |
 | role-grant snapshot | `manifest:role-grant-snapshot` | `grant` |
@@ -659,6 +660,95 @@ The quality family states a requirement and its answer separately, as the review
 A task artifact takes one of two forms. A **content-addressed** artifact carries a URL and the lowercase SHA-256 of what that URL serves, and both are required together. A **reference** artifact carries neither and names something this protocol does not host -- a commit, a test run, a review record, an event ID -- in a canonical UTF-8 `reference` of at most 512 bytes. The forms are distinguished structurally rather than by `kind`, which is a category; a partial content address is neither form and is invalid.
 
 `gate/respond` retains the existing kind-1900 gate domain. Its typed value is `manifest.gate-response.v1` with run ID, gate ID, `approved` or `rejected`, bounded optional detail, and an expected proof revision. The operation task ID names the source task and its sorted `parents` are the asserted canonical gate frontier; task field, set, dependency, and checkpoint selectors are forbidden. The caller signs this operation, the command signer must match, and the service journals/publishes the exact unchanged event. Later responses must causally extend the indexed frontier; ordinary progress never creates a run snapshot.
+
+### 5.4 Saved views and per-user view intent
+
+This section is frozen. `manifest.saved-view.v1` and `manifest.view-user-intent.v1` are closed schemas: a field may not be added, removed, or given a second meaning without a new schema name.
+
+A saved view is a signed declarative question about tasks. It carries a bounded Boolean filter over materialized task state, an ordering, an optional grouping, and a display configuration. It MUST NOT carry executable code, a query language, SQL, a backend expression, or a credential: a relay-direct client is expected to evaluate the view itself, so everything needed to answer it is either in the signed payload or in the task state that payload names. A view never records its member tasks; membership is derived at an explicit evaluation instant from an explicit fact snapshot.
+
+#### Identity, scope, and discovery
+
+A saved view has exactly one immutable scope:
+
+| Scope | `scope_token` (generic `scope` and `a` tag) | `team` | `visibility` | Opened by |
+|---|---|---|---|---|
+| `personal` | the kind-30617 repository coordinate | absent | `personal` | `create` |
+| `team` | that kind-30910 team coordinate | equals `scope_token` | `team` | `share` |
+| `repository` | the kind-30617 repository coordinate | absent | `repository` | `share` |
+
+The generic entity ID is `<scope>.<view-id>`, so `d` is `view:<encoded-scope-token>:<scope>.<view-id>` and the single `a` tag equals content `scope` exactly as for every other family — this family takes no exception to that rule. The scope prefix is required: a personal and a repository view are both anchored at the repository, so without it one author's `view:<repo>:triage` would be a single replaceable event that two different authorization rules claim to govern.
+
+`view_coordinate` is the stable identity. Its author component is the root principal, which need not be the signer of a later revision, and `owner` MUST equal it. Payload fields never confer capability: anchoring a personal view at the repository makes it discoverable there, and nothing more. A team view's team MUST be anchored in the payload `repository`.
+
+Visibility is an authorization boundary, not encryption. A personal view is plaintext on the relay; the claim is that services and clients honouring this contract do not show it to others. Private task content remains client-side per §8 of the design; a reader that cannot decrypt a task's text reports that predicate as unknown rather than unmatched.
+
+#### Lifecycle
+
+`action` is `create`, `share`, `update`, or `delete`, and it is signed rather than inferred because it selects the registry method a grant must scope to.
+
+- `create` opens a personal lineage; `share` opens a team or repository lineage and MAY pin `source_view`/`source_view_event_id` as provenance. Both provenance fields are set together or not at all, the cited view MUST be anchored in the same repository, and the shared entity carries its own complete filter — the citation is never a dependency.
+- `update` and `delete` MUST name `previous_event_id`. Identity, scope, scope token, team, owner, and visibility are immutable across revisions: re-scoping a view changes which rule authorizes it, so it is a new identity created by `share`, never an update.
+- `delete` is a terminal signed tombstone. Nothing is erased, the revision history stays readable, and the tombstone MUST NOT carry a filter, sort, group, display, or description. A deleted identity is spent: it accepts no successor and cannot be restored in v1; recreating means a new stable ID.
+
+#### Bounds
+
+| Element | Bound |
+|---|---|
+| `id` | canonical lowercase identifier, at most 64 bytes |
+| `name` | trimmed non-empty UTF-8, at most 128 bytes |
+| `description` | canonical UTF-8, at most 4 KiB |
+| whole payload | at most 96 KiB canonical JSON |
+| `filter` | at most 256 nodes, depth 16, and 64 KiB canonical JSON |
+| `and` / `or` | 2..32 children, sorted by canonical subtree digest, duplicate subtrees refused |
+| `not` | exactly one child |
+| predicate value sets | 1..64 sorted unique values |
+| full-text terms | 1..32 sorted unique normalized terms of at most 64 code points |
+| `sort` | 0..3 keys, order significant, fields unique |
+| `display.columns` | 1..16 unique columns, order significant, `title` exactly once |
+| graph `depth` | 1..16 |
+| relative date bounds | ±3650 local days |
+
+Sets are sorted and duplicate-free; ordered collections — sort keys and display columns — keep their order and are only checked for duplicates. An empty collection normalizes to absent. Unknown schema versions, entity types, node kinds, fields, operators, enum cases, and top-level fields fail closed.
+
+#### Filter grammar
+
+`filter` is a tagged union of `and`, `or`, `not`, and `predicate`. An absent filter means every task in the repository; it is a documented meaning rather than an empty conjunction, because an `and` with no children would mean both "true" and "somebody dropped my predicates".
+
+| Field | Operators | Value semantics |
+|---|---|---|
+| `status`, `issue-type` | `in` (`is-missing` for `issue-type`) | canonical lowercase text |
+| `status-category` | `in` | the six fixed categories |
+| `assignee` | `in`, `is-missing` | case-preserving bounded identity |
+| `priority` | `in` (`numbers`), `is-missing` | P0..P4 |
+| `labels` | `contains-all`, `contains-any`, `is-missing` | bounded label values |
+| `created-at`, `updated-at`, `due-at` | `range`, `is-missing` | half-open `[from,to)` |
+| `project`, `cycle`, `team` | `in`, `is-missing` | coordinates anchored in this repository |
+| `full-text` | `all-terms` | normalized literal terms, never a query string |
+| `dependency-to`, `dependency-from` | `traverse` | bounded reachability over a sorted relation set |
+| `descendant-of`, `ancestor-of` | `traverse` | bounded task-hierarchy traversal, no relations |
+
+A field/operator pair absent from this table is refused; there is no default operator. `dependency-to` MAY name an external addressable coordinate only at depth 1, because such a target is a leaf in the snapshot; `dependency-from`, `descendant-of`, and `ancestor-of` take local task IDs only.
+
+Date bounds are absolute Unix seconds or an offset in local days, exactly one of the two, and at least one bound is required. A relative bound is resolved once, against one explicitly supplied evaluation instant, in the view's required canonical IANA `time_zone`; `Local` and non-canonical spellings are refused. Full-text terms are stored already normalized by the tokenizer in `internal/search`: matching requires every term, and ranking, matched fields, and snippets reuse that same package. `relevance` sorting is valid only when the filter contains exactly one full-text predicate and that predicate is not negated.
+
+#### Evaluation semantics
+
+Evaluation is three-valued: true, false, and unknown, composed by strong Kleene rules. Unknown means the facts in hand cannot settle the question — an incomplete task projection, an incomplete dependency snapshot, text the reader cannot decrypt, a hierarchy that leaves the snapshot or loops. Unknown is never rounded to false. A proven false still settles a conjunction and a proven true still settles a disjunction, so one unreadable task does not poison a whole result. A graph predicate's positive answer stands over an incomplete snapshot; its negative answer does not.
+
+`is-missing` is true only for an absent scalar, a nil timestamp, or an empty collection, and it is not the negation of `in`: `NOT(in)` is also true for a present value that was not listed. A deleted task is out of every view and no negation resurrects one.
+
+Ordering is total: the declared keys, each with a direction and an absolute `nulls-first`/`nulls-last` placement, followed by the mandatory `task_id` ascending tie-break that no view can override. An absent `sort` means `updated-at` descending, nulls last. Grouping places a task in one bucket, or in every project bucket it belongs to, without changing membership; the missing bucket always sorts last in either direction. Display configuration — layout, columns, density, subtask and empty-group hints — never affects membership. A `board` layout requires a grouping.
+
+A run is complete only when no task is unknown, no coverage gap is open, and no entity family the view filters, sorts, or groups by is qualified. An incomplete run is refused unless the caller explicitly accepts a qualified answer, in which case it returns proven matches plus the sorted unknown task IDs and is never labelled exhaustive. Evaluation evidence (`manifest.view-evaluation.v1`) names the repository, generation, view coordinate, revision and payload digest, evaluation instant and zone, counts, completeness with stable reason codes, and the input and result digests. The reference implementation is `internal/savedview`; its golden vectors in `internal/savedview/testdata/v1` are the corpus any other implementation, including a browser port, is proven against. A SQL or full-text index may only produce candidates; it never defines matching, ranking, ordering, or completeness.
+
+#### Per-user view intent
+
+`manifest.view-user-intent.v1` holds one principal's own state about one saved view: whether they favorited it and whether they subscribed to it. It is a separate owner-authored entity because a shared view has one signed revision and many readers — a favorite stored inside the view would make marking your own favorite a rewrite of everybody else's view.
+
+Its generic scope is the referenced view's anchor repository and its generic ID is the lowercase SHA-256 of `view_coordinate`, so `d` is `view-intent:<encoded-repository>:<intent-id>` and one principal has exactly one intent per view. `owner` equals the coordinate author. `action` is `favorite`, `unfavorite`, `subscribe`, or `unsubscribe`; only `favorite` and `subscribe` may open a lineage, because turning off something that was never on is not a statement anybody made. Every revision carries the complete state, so changing one half never silently clears the other.
+
+A subscription pins the exact `view_event_id` it subscribed to and names one target: `principal`, which MUST be the owner, or `slack-channel`, which carries only an opaque lowercase `channel_ref` of at most 128 bytes matching `[a-z0-9][a-z0-9._/-]*`. The schema is closed, so there is no field a URL, webhook, or token could be written into. An unsubscribe retains the disabled target so "never subscribed" and "unsubscribed" stay distinguishable. This entity records intent only: delivery, inbox state, read marks, and worker cursors belong to the notification workstream.
 
 ## 6. TaskCheckpointV3: kind 30911
 
