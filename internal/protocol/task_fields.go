@@ -193,6 +193,17 @@ func canonicalRichScalarValue(field TaskMutationField, raw json.RawMessage) (jso
 		if !ok || text == "" || text != strings.TrimSpace(text) || len(text) > MaxFormulaFieldBytes || strings.ContainsAny(text, "\x00\r\n") {
 			return nil, fmt.Errorf("field %q requires a canonical non-empty identifier", field)
 		}
+		// A value that claims to be exact template provenance has to be exact
+		// template provenance. The field is otherwise one opaque string -- the
+		// formula subsystem already writes `formula@revision/step` into it, and
+		// those legacy values stay readable -- so without this check anyone
+		// could write a well-formed-looking reference to a revision that does
+		// not exist and have every later reader treat it as proof.
+		if IsTemplateTaskReferenceV1(text) {
+			if _, _, err := ParseTemplateTaskReferenceV1(text); err != nil {
+				return nil, fmt.Errorf("field %q: %w", field, err)
+			}
+		}
 		return json.Marshal(text)
 	case TaskFieldParentID:
 		text, ok := value.(string)

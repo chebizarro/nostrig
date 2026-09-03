@@ -1,0 +1,143 @@
+{
+  "name": "issue-refused-on-incomplete-workflow-evidence",
+  "about": "Qualified workflow evidence is never read as 'no constraint'; an instantiation that cannot prove its destination refuses.",
+  "kind": "instantiate-issue",
+  "issue": {
+    "revision": {
+      "status": "resolved",
+      "revision": {
+        "coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:weekly-report",
+        "event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "created_at": 1000,
+        "template": {
+          "schema": "manifest.template.v1",
+          "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+          "template_id": "weekly-report",
+          "variant": "issue",
+          "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+          "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "name": "Weekly report",
+          "issue": {
+            "title_pattern": "Weekly report",
+            "description": "Summarize the week.",
+            "issue_type": "task",
+            "acceptance_criteria": "A summary is published.",
+            "workflow_state_id": "backlog",
+            "priority": 2,
+            "label_ids": [
+              "reporting"
+            ],
+            "project_ids": [
+              "30910:1111111111111111111111111111111111111111111111111111111111111111:project:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:platform"
+            ],
+            "cycle_id": "30910:1111111111111111111111111111111111111111111111111111111111111111:cycle:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:2026-q1"
+          }
+        }
+      }
+    },
+    "overrides": {},
+    "facts": {
+      "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+      "workflow": {
+        "required": true,
+        "complete": false,
+        "reason": "predecessor pending",
+        "event_id": "5555555555555555555555555555555555555555555555555555555555555555",
+        "configuration": {
+          "schema": "manifest.workflow-configuration.v1",
+          "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+          "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+          "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "initial_state_id": "backlog",
+          "states": [
+            {
+              "id": "backlog",
+              "name": "Backlog",
+              "category": "backlog"
+            },
+            {
+              "id": "retired",
+              "name": "Retired",
+              "category": "canceled",
+              "disabled": true
+            },
+            {
+              "id": "started",
+              "name": "In Progress",
+              "category": "started"
+            }
+          ],
+          "priorities": [
+            {
+              "value": 0,
+              "name": "Urgent"
+            },
+            {
+              "value": 1,
+              "name": "High"
+            },
+            {
+              "value": 2,
+              "name": "Medium"
+            },
+            {
+              "value": 3,
+              "name": "Low"
+            },
+            {
+              "value": 4,
+              "name": "None"
+            }
+          ],
+          "labels": [
+            {
+              "id": "bug",
+              "name": "Bug",
+              "compatibility_label": "bug"
+            },
+            {
+              "id": "feature",
+              "name": "Feature",
+              "compatibility_label": "feature"
+            },
+            {
+              "id": "legacy",
+              "name": "Legacy",
+              "compatibility_label": "legacy",
+              "disabled": true
+            },
+            {
+              "id": "reporting",
+              "name": "Reporting",
+              "compatibility_label": "reporting"
+            }
+          ],
+          "label_groups": [
+            {
+              "id": "kind",
+              "name": "Kind",
+              "label_ids": [
+                "bug",
+                "feature"
+              ]
+            }
+          ]
+        }
+      },
+      "projects": {
+        "complete": true,
+        "coordinates": [
+          "30910:1111111111111111111111111111111111111111111111111111111111111111:project:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:growth",
+          "30910:1111111111111111111111111111111111111111111111111111111111111111:project:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:platform"
+        ]
+      },
+      "cycles": {
+        "complete": true,
+        "coordinates": [
+          "30910:1111111111111111111111111111111111111111111111111111111111111111:cycle:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:2026-q1"
+        ]
+      }
+    }
+  },
+  "error": "template_workflow_incomplete: workflow evidence is qualified (predecessor pending)"
+}

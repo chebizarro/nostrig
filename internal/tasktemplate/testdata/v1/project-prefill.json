@@ -1,0 +1,152 @@
+{
+  "name": "project-prefill",
+  "about": "A project template prefills the ordinary caller-signed project entity; fields no signer chose stay unset rather than being invented.",
+  "kind": "instantiate-project",
+  "project": {
+    "revision": {
+      "status": "resolved",
+      "revision": {
+        "coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:launch",
+        "event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "created_at": 1000,
+        "template": {
+          "schema": "manifest.template.v1",
+          "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+          "template_id": "launch",
+          "variant": "project",
+          "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+          "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "name": "Launch",
+          "project": {
+            "variant": "project",
+            "name": "Launch",
+            "status": "planned",
+            "health": "on-track",
+            "priority": 1
+          }
+        }
+      }
+    },
+    "overrides": {
+      "name": "Launch 2.0"
+    },
+    "facts": {
+      "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+      "workflow": {
+        "required": true,
+        "complete": true,
+        "event_id": "5555555555555555555555555555555555555555555555555555555555555555",
+        "configuration": {
+          "schema": "manifest.workflow-configuration.v1",
+          "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+          "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+          "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "initial_state_id": "backlog",
+          "states": [
+            {
+              "id": "backlog",
+              "name": "Backlog",
+              "category": "backlog"
+            },
+            {
+              "id": "retired",
+              "name": "Retired",
+              "category": "canceled",
+              "disabled": true
+            },
+            {
+              "id": "started",
+              "name": "In Progress",
+              "category": "started"
+            }
+          ],
+          "priorities": [
+            {
+              "value": 0,
+              "name": "Urgent"
+            },
+            {
+              "value": 1,
+              "name": "High"
+            },
+            {
+              "value": 2,
+              "name": "Medium"
+            },
+            {
+              "value": 3,
+              "name": "Low"
+            },
+            {
+              "value": 4,
+              "name": "None"
+            }
+          ],
+          "labels": [
+            {
+              "id": "bug",
+              "name": "Bug",
+              "compatibility_label": "bug"
+            },
+            {
+              "id": "feature",
+              "name": "Feature",
+              "compatibility_label": "feature"
+            },
+            {
+              "id": "legacy",
+              "name": "Legacy",
+              "compatibility_label": "legacy",
+              "disabled": true
+            },
+            {
+              "id": "reporting",
+              "name": "Reporting",
+              "compatibility_label": "reporting"
+            }
+          ],
+          "label_groups": [
+            {
+              "id": "kind",
+              "name": "Kind",
+              "label_ids": [
+                "bug",
+                "feature"
+              ]
+            }
+          ]
+        }
+      },
+      "projects": {
+        "complete": true,
+        "coordinates": [
+          "30910:1111111111111111111111111111111111111111111111111111111111111111:project:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:growth",
+          "30910:1111111111111111111111111111111111111111111111111111111111111111:project:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:platform"
+        ]
+      },
+      "cycles": {
+        "complete": true,
+        "coordinates": [
+          "30910:1111111111111111111111111111111111111111111111111111111111111111:cycle:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:2026-q1"
+        ]
+      }
+    }
+  },
+  "project_result": {
+    "variant": "project",
+    "name": "Launch 2.0",
+    "status": "planned",
+    "health": "on-track",
+    "priority": 1,
+    "evidence": {
+      "schema": "manifest.template-evaluation.v1",
+      "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+      "template_coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:launch",
+      "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+      "template_digest": "ad09e8f73319dfc86f9107e56ce749ceecdde51b5d22c291eb563f1382c1875e",
+      "variant": "project",
+      "input_digest": "5bc9d9df83b109292a77acca79eb93a02fc7afb8289cb8a7dd7b6b350643a53f",
+      "result_digest": "ab23c267d28b8d1bf59770885ec0e84c50a0c89236d7a62364f9482995d024e2"
+    }
+  }
+}

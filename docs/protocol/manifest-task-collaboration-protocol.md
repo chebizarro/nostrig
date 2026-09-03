@@ -916,7 +916,7 @@ Re-publishing the **same signed event** is idempotent. Re-*signing* the same pay
 
 `source` is one of `self-service`, `agent`, `integration`, `email`, or `import`, and it is descriptive, never authorizing: an outside submitter choosing `integration` gains nothing, because admission is decided from the event's author. `requester` is a discriminated union of `{"type":"principal","pubkey":...}` and `{"type":"opaque","ref":...}` rather than two optional fields, which would admit a request naming both and leave a reader to decide which one counts. A `self-service` or `agent` request MUST name a principal requester equal to the event author — the rule is enforced at event validation, because a payload canonicalizer never sees who signed it. Every other source MUST name an opaque reference, precisely so nobody mistakes an unattested identity for a verified one: an adapter can assert any public key it likes and no signature stands behind it. An opaque reference uses the shared opaque-reference grammar, so it cannot express a URL, an address, a credential, or whitespace.
 
-`form` carries at most 32 fields with lowercase machine-readable keys, values of at most 4 KiB each and 32 KiB together, and a complete canonical payload of at most 64 KiB. The aggregate caps exist because the per-field caps do not add up to a publishable event, and no protocol cap can promise that a given relay will accept one. Fields are sorted by key, so two clients that gathered the same answers in a different order sign the same bytes. When `template_ref` is present, `template_event_id` MUST pin an exact revision: form semantics resolved through a replaceable coordinate would let a later template revision retroactively change whether an already-signed request was well formed. Validating field keys and values against a template's definitions is the templates workstream's contract; this revision checks the pin structurally and treats definition conformance as advisory, evaluated only against that exact revision and never by falling back to the current one.
+`form` carries at most 32 fields with lowercase machine-readable keys, values of at most 4 KiB each and 32 KiB together, and a complete canonical payload of at most 64 KiB. The aggregate caps exist because the per-field caps do not add up to a publishable event, and no protocol cap can promise that a given relay will accept one. Fields are sorted by key, so two clients that gathered the same answers in a different order sign the same bytes. When `template_ref` is present, `template_event_id` MUST pin an exact revision: form semantics resolved through a replaceable coordinate would let a later template revision retroactively change whether an already-signed request was well formed. Validating field keys and values against a template's definitions is specified in §5.7: the structural check here proves the pin, and conformance is evaluated only against that exact revision and never by falling back to the current one.
 
 **There is no `previous_event_id` and no succession rule, and that omission is deliberate.** Nostr replacement is selected by `created_at`, not by a named predecessor, so an in-place correction would make the exact revision a triager decided unavailable from the relays that dropped it — precisely the audit property this family exists to have. A correction is therefore a new request under a new identity that MAY name the one it supersedes through `supersedes_intake`, and the derived identity makes that structural rather than advisory. A decision additionally pins the exact revision it decided, and a conforming projection MUST refuse a decision whose pinned revision it cannot resolve rather than applying it to whatever is current.
 
@@ -965,6 +965,103 @@ Deadlines are derived, not authored: `respond_by = submitted_at + respond_within
 Satisfaction is measured against the revision whose clock is running. A decision that answered an earlier republication does not answer a deadline derived from a later one. A late answer is a breach that answering does not erase; an unanswered request that is not yet due is not a breach. Accepting, declining, merging, routing, and snoozing all answer the response window, because telling somebody "not now" within the window is what that window promises; only accepting, declining, and merging resolve. `triage/admission-set` does neither: moderating a queue is not answering the request.
 
 **These are protocol-time targets, and that is all they claim.** The signed instant is chosen by the submitter, who is by construction an outsider, so a request can be backdated or future-dated; a deadline derived from it is not evidence that a repository received or answered anything within a real-world service commitment. Contractual compliance would need a trusted receipt event from somebody the repository trusts, and this contract deliberately does not imply that it has one.
+
+### 5.7 Templates and recurrence
+
+A `template` entity carries closed `manifest.template.v1` data. A template is a reusable, signed **prefill**; it is not a second way to create work. An issue template supplies the parameters an ordinary `task/create` then travels through, a project template supplies the parameters the ordinary caller-signed project entity is built from, and an intake-form template says what a submitted request's answers must look like. A template publishes nothing, authorizes nothing, and materializes nothing on its own.
+
+Its generic ID is the caller-chosen `template_id`, and its generic scope is exactly one of:
+
+| Scope | `scope` | `d` |
+|---|---|---|
+| repository | the kind-30617 repository coordinate | `template:<encoded-repository>:<template-id>` |
+| team | that kind-30910 team coordinate | `template:<encoded-team-coordinate>:<template-id>` |
+
+The scope is encoded exactly once, by the generic entity helper; a template MUST NOT carry a second scope token inside its ID. The scope's team MUST be anchored in the payload's `repository`. The author participates in the coordinate, so two signers publishing the same `template_id` are two templates.
+
+The payload carries `repository`, optional `team`, `template_id`, `variant`, a `policy`/`policy_event_id` pin, an optional `previous_event_id`, a display `name`, an optional `description`, and exactly one variant body. Every collection is sorted by its stable identity and every empty collection is absent: the wire form is canonical, so one template has exactly one encoding.
+
+`variant` is the closed set `issue`, `project`, `intake-form`. A template MUST carry exactly the one body its variant names; an unused body is rejected rather than ignored, because silently discarding it would let a signer believe they published rules nothing will read.
+
+**An `intake-form` template MUST be repository-scoped.** An intake request is anchored at its repository and may be authored by a submitter holding no grant, so nothing in a request can prove that a team-scoped form was the one intended — the team is what triage decides afterwards.
+
+**A `project` template prefills the existing project publication path.** It carries no identity, policy pin, predecessor, or completion timestamp, and it does not publish a project: project scope, hierarchy, owner/lead, and publication authority stay decided in exactly one place.
+
+| Variant / field | Prefill or form behavior | Bounds and canonicalization | Instantiation-time check |
+|---|---|---|---|
+| common `name`, `description` | presentation only | name 1..128 B; description ≤16 KiB; trimmed UTF-8, no NUL | none |
+| `issue.title_pattern` | default title; a stated `title` replaces it | 1..512 B; only the frozen occurrence tokens; one pass, no recursion | an occurrence token needs an occurrence context unless the caller states a title |
+| `issue.description`, `issue_type`, `acceptance_criteria` | scalar defaults | ≤16 KiB; `issue_type` a canonical lowercase identifier | ordinary task normalization remains authoritative |
+| `issue.workflow_state_id` | default destination | canonical identifier | must exist and be enabled in the exact workflow revision in force; empty resolves to that revision's `initial_state_id` |
+| `issue.priority` | numeric default | integer `0..4`; names and aliases are never accepted | must be a configured level |
+| `issue.label_ids` | default label set | sorted unique, ≤128 | every label must exist and be enabled; the resolved set must satisfy exclusive and `required_one` groups |
+| `issue.project_ids` | default memberships | sorted unique, ≤64 project coordinates in the same repository | each must resolve in the reader's projection; a qualified projection is unproven, not absent |
+| `issue.cycle_id` | optional default | one cycle coordinate in the same repository | same as project membership |
+| `issue.recurrence` | permitted only for `issue` | the schedule below | only an enabled schedule instantiates |
+| `project.*` | prefill of the ordinary project entity | reuses `ProjectV1` bounds; `depends_on` sorted unique ≤64 | existing project scope, graph, and publication authorization are unchanged |
+| `intake_form.fields` | defines accepted answers | 1..32 fields sorted unique by key; name ≤128 B | see form conformance below |
+
+Form fields are typed. Every answer travels as a string on the intake wire, so a type is a parse rule and a comparison rule rather than a second encoding.
+
+| Type | Answer grammar | Permitted constraints |
+|---|---|---|
+| `string` | canonical non-empty trimmed UTF-8, ≤4 KiB | `min_bytes`/`max_bytes`, or `enum` |
+| `integer` | canonical decimal int64 — no `+`, no leading zero, no `-0` | `min`/`max` in the same spelling, or `enum` |
+| `boolean` | exactly `true` or `false` | none; it already has two values |
+| `date` | strict `YYYY-MM-DD` | inclusive `min`/`max` |
+
+A required field MUST NOT carry a default: a default always satisfies the requirement, so the pair would state two different things about one field. Type-inapplicable constraints and `enum` combined with range bounds are rejected rather than ignored. A `default` MUST itself satisfy its field's constraints.
+
+**Exact provenance travels in the task's existing `template_id`.** A created task records `template-v1:<base64url-no-padding(template coordinate)>:<template event id>` — one atomic versioned token, because `template_id` is one opaque string and adding a second V3 field to carry a fact that fits in the field that already exists would have meant a schema change, a materializer change, and a migration. A value that does not begin with `template-v1:` is legacy, unpinned provenance and remains readable; a value that does begin with it MUST parse, so a well-formed-looking reference to a revision that does not exist cannot be written.
+
+**Across revisions, only identity is immutable**: scope, `template_id`, and `variant`. Everything else may change freely, and that is safe rather than lax, because every consumer of a template pins the exact revision it used — a later revision cannot retroactively restate what an earlier one meant.
+
+#### Recurrence
+
+`issue.recurrence` is a bounded calendar vocabulary, not a scheduler. The subset is deliberately small because every reader must compute the same instants from the same signed bytes; RRULE's full grammar has well-known implementation divergences, and a rule two honest clients answer differently is not a rule.
+
+| Field | Requirement |
+|---|---|
+| `enabled` | required boolean; pausing is a one-field revision that keeps the definition readable |
+| `frequency` | `daily`, `weekly`, or `monthly` |
+| `interval` | `1..365` daily, `1..52` weekly, `1..24` monthly |
+| `start_date` | strict `YYYY-MM-DD` |
+| `local_time` | 24-hour `HH:MM`, minute resolution |
+| `time_zone` | canonical IANA name; `Local` is refused because it names the reader's machine rather than a place |
+| `weekdays` | required by, and permitted only for, weekly schedules: 1..7 sorted unique ISO weekdays |
+| `end_date` / `count` | exactly one; `end_date` inclusive and within 10 years of `start_date`, or `count` in `1..10000` |
+| `missed` | `catch-up` or `latest-only` |
+
+The series is a property of the schedule alone — not of when it was published, when it is evaluated, or what has already run — so an occurrence index means the same thing to every reader forever. Weeks are ISO weeks beginning Monday, counted from the week containing `start_date`; earlier weekdays of that first week are simply not in the series. A monthly schedule uses `start_date`'s day-of-month, and a month without that day is skipped and does not consume `count`.
+
+Two civil-time cases are decided here rather than inherited, because Go's `time.Date` and most other libraries explicitly do not guarantee a choice for either:
+
+- a local time that does not exist (spring forward) is shifted forward by the zone's exact gap — the occurrence happens, it does not vanish;
+- a local time that exists twice (fall back) resolves to the **earlier** UTC instant.
+
+A revision never generates occurrences before its own `created_at`: publishing a back-dated schedule must not invent a year of history. `catch-up` returns every missed occurrence oldest first; `latest-only` returns just the most recent — whether an unrun nightly job is seven pieces of work or one is the team's decision, not a worker's.
+
+Occurrence identity is derived, never allocated. `occurrence_key` is the lowercase SHA-256 of a domain-separated, length-prefixed frame over the evaluator revision, the exact template coordinate and event ID, the occurrence's UTC seconds, and its zero-based series index; the task ID is `recurrence-<key>`. The framing is length-prefixed for the same reason the notification idempotency key is: no two different component tuples may concatenate into one string. Occurrences are ordered by `(occurrence_utc, occurrence_key)`.
+
+**This is at-least-once, and it does not claim otherwise.** Derived identity means two runners that evaluated the same facts create the same task rather than two, and the materializer converges them; nothing here prevents two coordinators from publishing competing operation histories for one task ID. Whether an occurrence exists is decided by authoritative task state, never by a worker cursor — and suppression is keyed on `(template coordinate, occurrence instant)` rather than on the occurrence key, so editing a template, which changes every key, does not re-create work that already exists.
+
+A recurring task records the canonical rule string `manifest.recurrence.v1;enabled=…;freq=…;interval=…;start=…;time=…;tz=…[;weekdays=…];end=…|count=…;missed=…` in `recurrence_rule` and its next scheduled instant in `next_occurrence`. The rule has exactly one spelling with a fixed component order, so a reader holding only the task can parse it back and recompute the same series.
+
+#### Intake form conformance
+
+Validating a request's answers against the definition it pinned is three-valued, and the three values are not interchangeable:
+
+| Outcome | Meaning |
+|---|---|
+| `complete` | the request conforms to the exact revision it pinned, or pinned no template and therefore violates no definition |
+| `invalid` | the pinned revision resolved and the request contradicts it — a settled fact about signed bytes that waiting will not change |
+| `incomplete` | the pinned revision could not be resolved, or a different revision was supplied — the request is not wrong; the reader cannot yet tell |
+
+**There is no current-revision fallback anywhere in this contract.** Validating a request against a revision its author never read would let a later edit decide whether already-signed words were well formed, which is precisely the property the exact `template_event_id` pin exists to prevent. A resolver that returns a different revision of the same coordinate produces `incomplete`, not a verdict.
+
+Defaults appear only in the derived effective-answer view, labelled as defaults. The request's signed bytes are never modified: a validator that added fields to them would be asserting something the requester never said.
+
+Instantiation, form conformance, and recurrence evaluation are specified as pure functions of (exact template revision, explicit evidence, explicit UTC instant) and are implemented in `internal/tasktemplate`, with a language-neutral golden-vector corpus under `internal/tasktemplate/testdata/v1`. A relay-direct client computes the same answers from the same signed bytes; a coordinator is a convenience, not a second source of semantics.
 
 ## 6. TaskCheckpointV3: kind 30911
 
@@ -1084,6 +1181,16 @@ The structural profile is:
 | intake title / body | 512 B / 16 KiB |
 | intake SLA policies per repository | 16 |
 | intake SLA window / snooze horizon | 365 days |
+| template typed payload | 128 KiB |
+| template identifier / name / description | 64 B / 128 B / 16 KiB |
+| template title pattern | 512 B |
+| template label / project defaults | 128 / 64 |
+| template form fields / enum values | 32 / 128 |
+| template form string answer | 4 KiB |
+| recurrence interval (daily / weekly / monthly) | 365 / 52 / 24 |
+| recurrence count / horizon | 10,000 / 10 years |
+| recurrence occurrences per plan | 256 |
+| recurrence canonical rule string | 512 B |
 
 Malformed coordinates, non-canonical `d` values, duplicate indexed values, tag/content disagreement, invalid JSON, duplicate JSON object keys, unknown top-level fields, unknown kinds, unknown schemas, unknown entity types, unknown operations, and illegal domain/operation pairs MUST be rejected. A rejected or unknown-schema raw event SHOULD be retained in quarantine for audit and possible future reprocessing, but MUST NOT affect materialized state.
 

@@ -1,0 +1,95 @@
+{
+  "name": "recurrence-across-a-spring-forward-gap",
+  "about": "A 02:30 local schedule over a day where 02:30 does not exist: the occurrence happens, shifted forward by the zone's exact gap, and keeps its series index.",
+  "kind": "recurrence",
+  "recurrence": {
+    "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+    "templates": [
+      {
+        "coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:weekly-report",
+        "event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "created_at": 1,
+        "template": {
+          "schema": "manifest.template.v1",
+          "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+          "template_id": "weekly-report",
+          "variant": "issue",
+          "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+          "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "name": "Weekly report",
+          "issue": {
+            "title_pattern": "Daily report ${occurrence.date}",
+            "description": "Summarize the week.",
+            "issue_type": "task",
+            "acceptance_criteria": "A summary is published.",
+            "workflow_state_id": "backlog",
+            "priority": 2,
+            "label_ids": [
+              "reporting"
+            ],
+            "recurrence": {
+              "enabled": true,
+              "frequency": "daily",
+              "interval": 1,
+              "start_date": "2026-03-07",
+              "local_time": "02:30",
+              "time_zone": "America/New_York",
+              "count": 3,
+              "missed": "catch-up"
+            }
+          }
+        }
+      }
+    ],
+    "at": 1773144000
+  },
+  "recurrence_result": {
+    "occurrences": [
+      {
+        "template_coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:weekly-report",
+        "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "occurrence_utc": 1772868600,
+        "occurrence_local": "2026-03-07T02:30",
+        "index": 0,
+        "occurrence_key": "d1c5a22cabc4ca926e85ade3faa8f45a25ef16bde837907cdd5c7fc418f23dcb",
+        "task_id": "recurrence-d1c5a22cabc4ca926e85ade3faa8f45a25ef16bde837907cdd5c7fc418f23dcb",
+        "title": "Daily report 2026-03-07",
+        "recurrence_rule": "manifest.recurrence.v1;enabled=true;freq=daily;interval=1;start=2026-03-07;time=02:30;tz=America/New_York;count=3;missed=catch-up",
+        "next_occurrence": 1772955000
+      },
+      {
+        "template_coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:weekly-report",
+        "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "occurrence_utc": 1772955000,
+        "occurrence_local": "2026-03-08T02:30",
+        "index": 1,
+        "occurrence_key": "6bc8e8a8467e19bcdcd3e1f8c22fbea679c44eacb8a969b821c04dc5665366e8",
+        "task_id": "recurrence-6bc8e8a8467e19bcdcd3e1f8c22fbea679c44eacb8a969b821c04dc5665366e8",
+        "title": "Daily report 2026-03-08",
+        "recurrence_rule": "manifest.recurrence.v1;enabled=true;freq=daily;interval=1;start=2026-03-07;time=02:30;tz=America/New_York;count=3;missed=catch-up",
+        "next_occurrence": 1773037800
+      },
+      {
+        "template_coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:weekly-report",
+        "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "occurrence_utc": 1773037800,
+        "occurrence_local": "2026-03-09T02:30",
+        "index": 2,
+        "occurrence_key": "698948a9ae0dfe7d5d2f595248064f2de1f3fe3980db2c95f0aa34ad596a02cd",
+        "task_id": "recurrence-698948a9ae0dfe7d5d2f595248064f2de1f3fe3980db2c95f0aa34ad596a02cd",
+        "title": "Daily report 2026-03-09",
+        "recurrence_rule": "manifest.recurrence.v1;enabled=true;freq=daily;interval=1;start=2026-03-07;time=02:30;tz=America/New_York;count=3;missed=catch-up"
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.template-evaluation.v1",
+      "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+      "evaluator_revision": "manifest.recurrence.v1",
+      "evaluated_at": 1773144000,
+      "template_count": 1,
+      "occurrence_count": 3,
+      "input_digest": "baeb3149c79ebb8eab35c35ec1341cc4acbad3015e5fcc1627362e46dbbcd2bb",
+      "result_digest": "76e9a43a11c91a738313bb55d12ff06dd1416a926e8c4f4b46c92fb04bf99a53"
+    }
+  }
+}

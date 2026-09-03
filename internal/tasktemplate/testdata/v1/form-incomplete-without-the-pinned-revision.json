@@ -1,0 +1,41 @@
+{
+  "name": "form-incomplete-without-the-pinned-revision",
+  "about": "The pinned revision is unavailable, so conformance is unproven. There is no fallback to the current revision anywhere in this contract.",
+  "kind": "intake-form",
+  "form": {
+    "revision": {
+      "status": "unresolved",
+      "reason": "not seen"
+    },
+    "request": {
+      "schema": "manifest.intake-request.v1",
+      "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+      "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+      "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+      "intake_id": "c56264ae8fe3da226f81837359c9a6bd9b985f37119c07aa28e90ae91e7ff552",
+      "source": "self-service",
+      "requester": {
+        "type": "principal",
+        "pubkey": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "title": "Login fails after upgrade",
+      "form": {
+        "template_ref": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:bug-report",
+        "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "fields": [
+          {
+            "key": "severity",
+            "value": "high"
+          }
+        ]
+      }
+    }
+  },
+  "form_result": {
+    "outcome": "incomplete",
+    "reason": "form_revision_unresolved",
+    "detail": "the pinned template revision is unavailable; conformance is unproven, never assumed",
+    "template_coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:bug-report",
+    "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444"
+  }
+}

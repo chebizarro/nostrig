@@ -1,0 +1,92 @@
+{
+  "name": "form-conforms-with-derived-default",
+  "about": "A request conforming to the exact revision it pinned; the definition's default appears in the derived effective answers and never in the signed request.",
+  "kind": "intake-form",
+  "form": {
+    "revision": {
+      "status": "resolved",
+      "revision": {
+        "coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:bug-report",
+        "event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "created_at": 1000,
+        "template": {
+          "schema": "manifest.template.v1",
+          "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+          "template_id": "bug-report",
+          "variant": "intake-form",
+          "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+          "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "name": "Bug report",
+          "intake_form": {
+            "fields": [
+              {
+                "key": "affected",
+                "name": "Affected users",
+                "type": "integer",
+                "min": "0"
+              },
+              {
+                "key": "regression",
+                "name": "Regression",
+                "type": "boolean",
+                "default": "false"
+              },
+              {
+                "key": "severity",
+                "name": "Severity",
+                "type": "string",
+                "required": true,
+                "enum": [
+                  "high",
+                  "low"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "request": {
+      "schema": "manifest.intake-request.v1",
+      "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+      "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+      "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+      "intake_id": "c56264ae8fe3da226f81837359c9a6bd9b985f37119c07aa28e90ae91e7ff552",
+      "source": "self-service",
+      "requester": {
+        "type": "principal",
+        "pubkey": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "title": "Login fails after upgrade",
+      "form": {
+        "template_ref": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:bug-report",
+        "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "fields": [
+          {
+            "key": "severity",
+            "value": "high"
+          }
+        ]
+      }
+    }
+  },
+  "form_result": {
+    "outcome": "complete",
+    "reason": "form_conforms",
+    "template_coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:bug-report",
+    "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+    "template_digest": "c8a7362f16b55ab859aad27730b45cf6d2fe999b2f356071c2bbf85f8c9e949f",
+    "effective_answers": [
+      {
+        "key": "regression",
+        "value": "false",
+        "defaulted": true
+      },
+      {
+        "key": "severity",
+        "value": "high"
+      }
+    ],
+    "answers_digest": "9e7cb412705eb3d34eee25016271b3e2c7d2bc03324c1db5c3be4650f5b905cb"
+  }
+}

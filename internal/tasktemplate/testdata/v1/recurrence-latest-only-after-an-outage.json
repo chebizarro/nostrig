@@ -1,0 +1,72 @@
+{
+  "name": "recurrence-latest-only-after-an-outage",
+  "about": "The same missed window under latest-only: one occurrence, because whether an unrun nightly job is seven pieces of work or one is the team's decision, not the worker's.",
+  "kind": "recurrence",
+  "recurrence": {
+    "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+    "templates": [
+      {
+        "coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:weekly-report",
+        "event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "created_at": 1,
+        "template": {
+          "schema": "manifest.template.v1",
+          "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+          "template_id": "weekly-report",
+          "variant": "issue",
+          "policy": "30910:1111111111111111111111111111111111111111111111111111111111111111:policy:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:current",
+          "policy_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "name": "Weekly report",
+          "issue": {
+            "title_pattern": "Daily report ${occurrence.date}",
+            "description": "Summarize the week.",
+            "issue_type": "task",
+            "acceptance_criteria": "A summary is published.",
+            "workflow_state_id": "backlog",
+            "priority": 2,
+            "label_ids": [
+              "reporting"
+            ],
+            "recurrence": {
+              "enabled": true,
+              "frequency": "daily",
+              "interval": 1,
+              "start_date": "2026-01-01",
+              "local_time": "09:00",
+              "time_zone": "UTC",
+              "count": 5,
+              "missed": "latest-only"
+            }
+          }
+        }
+      }
+    ],
+    "at": 1767528000
+  },
+  "recurrence_result": {
+    "occurrences": [
+      {
+        "template_coordinate": "30910:2222222222222222222222222222222222222222222222222222222222222222:template:30617%3A1111111111111111111111111111111111111111111111111111111111111111%3Amanifest:weekly-report",
+        "template_event_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "occurrence_utc": 1767517200,
+        "occurrence_local": "2026-01-04T09:00",
+        "index": 3,
+        "occurrence_key": "a42f69592dccee095720b9c2aae165fa03a240aac80d9925a409d0a7f67e30dc",
+        "task_id": "recurrence-a42f69592dccee095720b9c2aae165fa03a240aac80d9925a409d0a7f67e30dc",
+        "title": "Daily report 2026-01-04",
+        "recurrence_rule": "manifest.recurrence.v1;enabled=true;freq=daily;interval=1;start=2026-01-01;time=09:00;tz=UTC;count=5;missed=latest-only",
+        "next_occurrence": 1767603600
+      }
+    ],
+    "evidence": {
+      "schema": "manifest.template-evaluation.v1",
+      "repository": "30617:1111111111111111111111111111111111111111111111111111111111111111:manifest",
+      "evaluator_revision": "manifest.recurrence.v1",
+      "evaluated_at": 1767528000,
+      "template_count": 1,
+      "occurrence_count": 1,
+      "input_digest": "1d492a2f9b142cb46a7e8dee097b8aff2a29a649b5387307ce4077650af54f2b",
+      "result_digest": "b53800433fc2a58918a0ba3a1903f7b5a3d364ca34c4bdb46d892b3da4155da4"
+    }
+  }
+}
