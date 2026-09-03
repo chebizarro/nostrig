@@ -2,7 +2,9 @@
 
 Phase 2 workstream for §10 "Triage and intake" of the Linear/Beads replacement plan: accept, decline, merge, snooze, route, forms, and basic SLA, entirely in signed Nostr state.
 
-Items 1–3 of four are landed: the contract and submission surface, the projections/discovery/authorization with migration 0017, and the triage decision commands with intake→task conversion. Item 4 lands the end-to-end acceptance suite and the contract freeze.
+**Complete.** Four items: the contract and submission surface; the projections, discovery, authorization, and migration 0017; the triage decision commands and intake→task conversion; and the end-to-end acceptance suite with the contract freeze.
+
+`manifest.intake-request.v1`, `manifest.intake-configuration.v1`, and `manifest.intake-decision.v1` are frozen in [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md) §4.9 and §5.6, together with the closed `triage` operation vocabulary.
 
 ## Item 1 — contract and submission surface
 
@@ -47,7 +49,9 @@ Nothing in the contract lets anybody *state* that a submission is spam. Disposit
 
 Three outcomes stay distinct, because collapsing them turns a temporary indexing gap into a permanent accusation: **invalid** (refused structurally), **unresolved** (an error — "I could not tell" and "this is spam" must not land in the same field), and **quarantined** (valid, evaluable, and failed the rule). `manifest intake validate` reports validity, evidence resolution, and admission as three separate answers, and never describes quarantine as invalidity.
 
-Baseline admission is evaluated against the policy revision **in force when the request is projected**, not the revision the request pins. Otherwise an outsider could keep an obsolete permissive policy alive indefinitely by continuing to name it after the owner closed intake; and conversely, a later revision must not retroactively quarantine requests made under the old one.
+Baseline admission is evaluated against the policy revision **in force when the request is projected**, not the revision the request pins. Otherwise an outsider could keep an obsolete permissive policy alive indefinitely by continuing to name it after the owner closed intake.
+
+Disposition is therefore **recomputed rather than frozen at submission, and that cuts both ways on purpose**: closing intake re-quarantines requests already stored, and reopening it re-admits them. That is tested directly (`TestRefreshIntakeAdmissionRecomputesDisposition`). An earlier draft of this document claimed the opposite — that a later revision must not retroactively quarantine older requests — which contradicted the implementation; the implementation is right and the claim was wrong.
 
 `triage/admission-set` is frozen now, not deferred, because the operation vocabulary is closed: a reader of this revision refuses names it does not know, so adding an operation later is a forward-incompatible change for every deployed reader. It exists because "accept implies admission" is not an adequate override — a triager needs to release a false-positive quarantine *without* creating a task, and to quarantine an allowlisted submission that turned out to be abuse. It establishes no triage state.
 
@@ -61,7 +65,7 @@ Dropping it was not sufficient, and the implementation review caught why: with a
 
 Every decision additionally pins `intake_event_id`, and `ValidateIntakeDecisionPins` is the chokepoint item 2 must call to bind those pins to resolved revisions. Structural validation can only prove a pin is well-formed hex; proving it belongs to the coordinate beside it needs an index, and a decision applied to one request while audited against another fails silently.
 
-**Residual limitation, stated rather than hidden:** a relay may still prune a decided revision. No protocol can prevent that; what the contract does guarantee is that no *author action* can, and that a projection reports an unresolvable pin as unresolved rather than applying the decision to different content.
+**Residual limitation, stated rather than hidden:** a decided revision can still become unfetchable. A relay may prune it, and — the case an earlier draft of this document wrongly denied — an author may re-*sign* the same payload, producing the same coordinate with a new event ID and a later `created_at` that wins replaceable resolution and can push the pinned revision out. What the content-bound identity guarantees is narrower and still worth having: different *words* cannot displace a decided revision, because different words are a different coordinate. Replaying the same signed event is idempotent; re-signing identical words is a new revision. In every unresolvable case a projection reports the pin unresolved rather than applying the decision to different content.
 
 ## Settled: SLA configuration is its own entity
 
@@ -228,11 +232,32 @@ What survives that case is detectable rather than silent: the losing task exists
 
 Not landed, and not trivially expressible. Making a breach notify would need a new `NotificationSourceTypeV1` and a new rule in the closed `NotificationRuleV1` vocabulary — and a notification is derived from *an authoritative source event*, whereas a breach is derived from the **absence** of one plus the passage of time. There is no source event to pin, no `source_event_id` to key the frozen four-field idempotency digest on, and therefore nothing to make the dual-derivation coalescing work. That is precisely the source-cut question `nostrig-c33` owns, so it is left there rather than pre-empted with a rule whose identity could not be computed. **Filed for the orchestrator to route to c33.**
 
+## Item 4 — end-to-end acceptance and freeze
+
+The workstream's acceptance criterion is one narrative, in `internal/taskfabric/intake_acceptance_test.go`, rather than a suite of unit tests: every piece already passed on its own, and what was worth proving is that they compose.
+
+`TestIntakeStoryEndToEnd` walks the whole story:
+
+1. **An outsider submits.** Two keys with no grant and no writer entry build and sign genuine kind-30910 requests, exactly as the CLI builds and signs them. Under `allowlist` mode one is admitted and one is quarantined — and the quarantined one keeps its request, its author, and its reason code, because quarantine is not deletion.
+2. **Visibility holds in every direction.** A principal holding the **signed triager grant** sees both — through the grant path, not the repository owner's implicit authority, so an implementation that had lost grant resolution would not pass. The owner also sees both. An uninvolved caller and an ordinary submitter each see only the admitted one, because the triager role inherits from nothing. The submitter of the quarantined request sees their own; otherwise a quarantine is a black hole nobody can ask about.
+3. **Route then accept.** Routing records a destination; accepting supersedes it and leaves no stale wake-up or queue behind, because state-specific fields come from the state winner and nowhere else.
+4. **Decline, snooze, and merge each land**, and merging leaves the *survivor* untouched: a merge says where the work went, not that the destination changed.
+5. **The frozen moderation override is exercised.** `triage/admission-set` ships no CLI command by design, but freezing an operation has to mean something: a signed one is authorized, ingested, and folded. It releases the quarantined request to ordinary readers, leaves the triage state alone, and keeps the baseline visible beside the override — so the override reads as an override rather than as a rewrite of the rule.
+6. **The whole story rebuilds** to identical projections, with the activation-blocking intake comparison non-empty and equivalent. The fingerprint covers the retained request and configuration revisions and the policy snapshot, not only the folded rows: a rebuild that kept just the current winners would leave every projection identical and then fail the next decision pinning a revision it had quietly dropped.
+
+`TestIntakeStoryAcceptanceCreatesALinkedTask` proves the conversion is **prepared** correctly through the real dual-write handler: two children in order, the first carrying a checkpoint, a compatibility event, and operations like any other task, the second being byte-for-byte the triager's own acceptance. The task names the request in `intake_request_refs`; once the acceptance is folded the request names the task in `linked_task`; and `intake/list --linked-task` finds the request from the task, which is the question a triage view actually asks. Executing the durable group and reading the materialised task back is the executor's own tested path — what is specific to this workstream is that the two children are the right two, in the right order.
+
+`TestIntakeStorySLADeadlinesAreDerivedFromSignedConfiguration` publishes an owner-signed configuration, pins it from a request, and checks the deadlines are exactly the signed instant plus the signed windows. It then publishes a **second** configuration revision with shorter windows — without which resolving the pin and resolving the current winner would be indistinguishable — and proves the existing request keeps the deadlines it pinned while a later request pinning the new revision gets the new ones. Breach is asserted through the read command at two different instants, an in-window answer clears it and names the decision that did, and a request naming no policy acquires no deadline.
+
+**What the suite deliberately stubs**, said plainly rather than left to be inferred: a submission is handed to the indexer directly rather than travelling a relay, because publication is `PublishSigned`'s business and is tested there; and the authorizer admits every event, because whether a given key may submit or decide is settled in `internal/coordination`. What this suite is about is the path a request takes from an outsider's key to a task, and the owner-signed policy that decides its disposition along the way.
+
 ## Deferred, with reasons
 
-- **Requester withdrawal.** A requester withdrawing their own request is a real lifecycle event, and `declined` is not the same statement. It is not landed because expressing it would need either a requester-authored kind-1900 operation — which breaks the stated boundary that submission is the *one* family a non-writer may author — or a new triager operation that misattributes the act. Adding an operation later is forward-incompatible for deployed readers, so this needs a decision rather than a default. **Filed for the orchestrator to track.**
+- **Requester withdrawal.** A requester withdrawing their own request is a real lifecycle event, and `declined` is not the same statement. It is not landed because expressing it would need either a requester-authored kind-1900 operation — which breaks the stated boundary that submission is the *one* family a non-writer may author — or a new triager operation that misattributes the act. Adding an operation later is forward-incompatible for deployed readers, so this needs a decision rather than a default. **Filed as `nostrig-wjd`.**
 - **Template definition conformance.** Structural pin validation only. Validating form keys and values against a template's DEFINITIONS belongs to `nostrig-bhx`, is advisory here, and must be evaluated against the pinned revision or reported unresolved — never by falling back to the current template.
-- **SLA breach as a notification source family.** Deliberately not added, respecting the `nostrig-c33` source-cut boundary. Breach is evaluator-computable from signed state today; making it a notification source is a separate decision about the notification rule vocabulary.
+- **SLA breach as a notification source family.** Deliberately not added, and **routed onto `nostrig-c33`**. Breach is evaluator-computable from signed state today, but it is derived from the *absence* of a source event plus elapsed time, so there is no `source_event_id` to key the frozen four-field idempotency digest on and nothing for dual derivation to coalesce. That is exactly the source-cut question c33 owns.
+- **Concurrent conversions.** The frontier check before a conversion is a preflight rather than a compare-and-swap, so two coordinators accepting the same frontier could each create a task. Preparation is serialized per intake coordinate, which closes it for one coordinator; the surviving case is detectable rather than silent, because the losing task back-links the intake while the intake names the winner. **Filed as `nostrig-pxu`.**
+- **Epoch and crash edges** in the admission refresh and the persist/refold window. **Filed as `nostrig-re1`.**
 - **Merge-destination reverse discovery.** A decision tags the intake it decided, so forward lookup is cheap. Reverse lookup ("what merged into this?") is an item 2 projection concern.
 - **Multiple selectable SLA policies.** The configuration can declare up to 16, but only the default is selectable until an owner-signed rule says which requester gets which window.
 
@@ -245,6 +270,17 @@ All are fail-closed, and all mean readers upgrade before writers publish:
 3. Migration 0017 takes the index to schema version 17. It is additive and disposable — six generation-scoped tables, no backfill, no existing table touched — but an older binary will not maintain the new projections, so a rollback means ignoring the intake state and rebuilding after returning to the newer binary.
 4. The read-side plan gains one repository-anchored round, so a daemon holds one more subscription and a sync performs one more scan per relay. Existing rounds' filter digests are unchanged, which is what preserves every landed cursor and coverage row.
 
-## Quality gates (items 1–3)
+## Quality gates (all four items)
 
-`go build ./...`, `go test ./...`, `go test -race -gcflags=all=-d=checkptr=0` on the touched packages, and `make compat` — all green for every item. Item 1 carried no migration; item 2 landed migration 0017 and moved the index schema version to 17, with the compatibility goldens updated to match; item 3 adds no migration.
+`go build ./...`, `go test ./...`, `go test -race -gcflags=all=-d=checkptr=0` on the touched packages, and `make compat` — all green for every item. Item 2 landed migration 0017 and moved the index schema version to 17, with the compatibility goldens updated to match; items 1, 3, and 4 carry no migration.
+
+## What this workstream deliberately does not do
+
+Stated here so nobody has to infer it from an absence:
+
+- **Intake content is public.** A request's title and form values are on every relay that stored them. Quarantine visibility is a read rule over ordinary queries, not confidentiality, and the code says so in as many words.
+- **Template definitions are not validated.** A form pins an exact template revision and an unpinned reference is refused, but conformance to that template's definitions belongs to `nostrig-bhx` and is advisory here.
+- **Nothing notifies anybody.** Neither a triager on arrival nor anyone on an SLA breach; that is `nostrig-c33`'s source-cut question.
+- **Queues do not carry the lifecycle.** They stay ordered containers of tasks.
+- **Requester withdrawal is not expressible.** Filed as `nostrig-wjd`.
+- **Conversions are not atomic across coordinators.** Filed as `nostrig-pxu`; the refresh and crash edges are `nostrig-re1`.
