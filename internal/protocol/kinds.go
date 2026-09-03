@@ -37,6 +37,11 @@ const (
 	TagPubKey  = "p"
 	TagSchema  = "s"
 	TagTopic   = "t"
+	// TagNonce is the NIP-13 proof-of-work commitment. Manifest constrains its
+	// shape but never its presence: a repository that does not require work
+	// gains nothing from one, and a submission that fails the work test is
+	// quarantined rather than made structurally invalid.
+	TagNonce = "nonce"
 )
 
 // OperationDomain is the durable operation stream selected by a manifest:* t tag.
@@ -50,11 +55,23 @@ const (
 	DomainSecurity      OperationDomain = "security"
 	DomainProjectHealth OperationDomain = "project-health"
 	DomainNotification  OperationDomain = "notification"
+	// DomainTriage is the triage decision stream over intake requests.
+	//
+	// Triage transitions are immutable operations rather than successor
+	// revisions of the intake entity, and that is a structural consequence
+	// rather than a preference. An intake request is authored by its requester,
+	// who may be an outside non-writer, so its replaceable coordinate is keyed
+	// on the requester's public key: a triager cannot publish a successor there
+	// at all. Nor would a triager-authored replaceable record do, because a
+	// decision is an audit fact -- who decided, when, against which revision,
+	// and why -- and a replaceable entity retains only its latest revision, so
+	// new -> snoozed -> declined -> accepted would be unrecoverable.
+	DomainTriage OperationDomain = "triage"
 )
 
 func (d OperationDomain) Valid() bool {
 	switch d {
-	case DomainTask, DomainComment, DomainMemory, DomainGate, DomainSecurity, DomainProjectHealth, DomainNotification:
+	case DomainTask, DomainComment, DomainMemory, DomainGate, DomainSecurity, DomainProjectHealth, DomainNotification, DomainTriage:
 		return true
 	default:
 		return false
@@ -83,6 +100,7 @@ const (
 	FamilySecurity      OperationFamily = "security"
 	FamilyProjectHealth OperationFamily = "project-health"
 	FamilyNotification  OperationFamily = "notification"
+	FamilyTriage        OperationFamily = "triage"
 )
 
 // OperationName is a closed operation vocabulary. Unknown values fail closed.
@@ -139,6 +157,27 @@ const (
 	OpSecurityKeyDistribute OperationName = "security/key-distribute"
 	OpProjectHealthAppend   OperationName = "project-health/append"
 	OpNotificationDeliver   OperationName = "notification/deliver"
+	// The triage family decides one intake request. Every member names the
+	// exact intake revision it decided, so a later correction submitted under a
+	// new identity can never inherit somebody else's decision.
+	OpTriageAccept  OperationName = "triage/accept"
+	OpTriageDecline OperationName = "triage/decline"
+	OpTriageMerge   OperationName = "triage/merge"
+	OpTriageSnooze  OperationName = "triage/snooze"
+	OpTriageRoute   OperationName = "triage/route"
+	// OpTriageAdmissionSet is the moderation override, and it is deliberately
+	// not a synonym for accepting. Baseline admission is derived from signed
+	// policy so two honest evaluators agree on it, but a triager still needs to
+	// release a false-positive quarantine without creating a task, and to
+	// quarantine an allowlisted submission that turned out to be abuse. Folding
+	// either into `triage/accept` would make the audit trail say a team took on
+	// work when all it did was moderate a queue.
+	//
+	// It is frozen now rather than added later because the operation vocabulary
+	// is closed: a reader of this revision refuses names it does not know, so a
+	// later addition is a forward-incompatible change for every deployed
+	// reader, not an additive one.
+	OpTriageAdmissionSet OperationName = "triage/admission-set"
 )
 
 var operationDomains = map[OperationName]OperationDomain{
@@ -161,6 +200,12 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpSecurityKeyDistribute: DomainSecurity,
 	OpProjectHealthAppend:   DomainProjectHealth,
 	OpNotificationDeliver:   DomainNotification,
+	OpTriageAccept:          DomainTriage,
+	OpTriageDecline:         DomainTriage,
+	OpTriageMerge:           DomainTriage,
+	OpTriageSnooze:          DomainTriage,
+	OpTriageRoute:           DomainTriage,
+	OpTriageAdmissionSet:    DomainTriage,
 }
 
 // TaskDomainOperations lists every operation in the task domain, sorted, so a
@@ -217,12 +262,27 @@ const (
 	// shared view has one signed revision and many readers: putting a favorite
 	// in it would make marking your own favorite a rewrite of everybody else's
 	// view.
-	EntityViewUserIntent          EntityType = "view-user-intent"
-	EntityOrganization            EntityType = "organization"
-	EntityTeam                    EntityType = "team"
-	EntityRoleGrantSnapshot       EntityType = "role-grant-snapshot"
-	EntityTemplate                EntityType = "template"
-	EntityIntake                  EntityType = "intake"
+	EntityViewUserIntent    EntityType = "view-user-intent"
+	EntityOrganization      EntityType = "organization"
+	EntityTeam              EntityType = "team"
+	EntityRoleGrantSnapshot EntityType = "role-grant-snapshot"
+	EntityTemplate          EntityType = "template"
+	// EntityIntake is one intake request: the submission surface, and the only
+	// entity family a non-writer may author. That is its purpose -- an outside
+	// contributor with no grant and no relationship to the coordination service
+	// has to be able to state a request in signed form -- and it is bounded by
+	// the repository policy's intake settings rather than by the writer list.
+	EntityIntake EntityType = "intake"
+	// EntityIntakeConfiguration is the owner-signed intake configuration:
+	// service-level windows and the default a submission is measured against.
+	//
+	// It lives in its own replaceable entity rather than in the repository
+	// policy for the same reason workflow configuration does: shortening a
+	// response window is routine operational configuration, and folding it into
+	// the owner-signed authorization anchor would make every such edit a policy
+	// revision that every authorization decision then has to be re-pinned
+	// against.
+	EntityIntakeConfiguration     EntityType = "intake-configuration"
 	EntityFormula                 EntityType = "formula"
 	EntityMoleculeRun             EntityType = "molecule-run"
 	EntityMemorySnapshot          EntityType = "memory-snapshot"
@@ -236,7 +296,8 @@ var entityNamespaces = map[EntityType]string{
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
 	EntityOrganization: "org",
 	EntityTeam:         "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",
-	EntityIntake: "intake", EntityFormula: "formula", EntityMoleculeRun: "molecule",
+	EntityIntake: "intake", EntityIntakeConfiguration: "intake-config",
+	EntityFormula: "formula", EntityMoleculeRun: "molecule",
 	EntityMemorySnapshot: "memory", EntityNotificationPreferences: "notification-prefs",
 	EntityInboxState: "inbox", EntityWorkflowConfiguration: "workflow",
 }

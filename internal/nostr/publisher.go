@@ -65,6 +65,61 @@ func (p *Publisher) Publish(ctx context.Context, relays []string, signer Signer,
 	return nil
 }
 
+// RelayPublishResult is the outcome of publishing one already-signed event to
+// one relay.
+type RelayPublishResult struct {
+	Relay string `json:"relay"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// PublishSigned publishes an already-signed event to every relay and reports
+// each result separately, rather than stopping at the first refusal.
+//
+// Publish signs before sending, which is exactly wrong for an event carrying
+// proof of work: the ID commits to the serialization, so re-signing is at best
+// wasted round trips and at worst a second bunker prompt for work already done.
+// Reporting per relay matters for the same reason -- one relay refusing an
+// oversized or rate-limited submission is not a reason to mint a second
+// identity and try again, because republishing the same signed event is
+// idempotent while resubmitting a new one is a duplicate somebody has to
+// triage.
+func (p *Publisher) PublishSigned(ctx context.Context, relays []string, event *gonostr.Event) ([]RelayPublishResult, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	if p == nil || p.pool == nil {
+		return nil, fmt.Errorf("publisher is not initialized")
+	}
+	if event == nil {
+		return nil, fmt.Errorf("event is nil")
+	}
+	if event.ID == gonostr.ZeroID {
+		return nil, fmt.Errorf("event is not signed")
+	}
+	if len(relays) == 0 {
+		return nil, fmt.Errorf("no relays provided")
+	}
+	results := make([]RelayPublishResult, 0, len(relays))
+	for _, relayURL := range relays {
+		result := RelayPublishResult{Relay: relayURL}
+		relay, err := p.pool.EnsureRelay(relayURL)
+		if err != nil {
+			result.Error = fmt.Sprintf("connect: %v", err)
+			results = append(results, result)
+			continue
+		}
+		if err := relay.Publish(ctx, *event); err != nil {
+			result.Error = err.Error()
+			results = append(results, result)
+			continue
+		}
+		result.OK = true
+		results = append(results, result)
+	}
+	return results, nil
+}
+
 func BuildCanonicalEvents(export *beadspb.Export, canonicalAuthor string, now time.Time) ([]*gonostr.Event, error) {
 	if export == nil {
 		return nil, fmt.Errorf("export is nil")

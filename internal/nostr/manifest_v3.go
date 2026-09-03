@@ -83,6 +83,21 @@ func BuildManifestOperationEvent(operation protocol.Operation, at time.Time) (*g
 // BuildManifestCollaborationEntityEvent constructs an unsigned, structurally
 // valid kind-30910 event. Entity-specific typed data is validated by protocol.
 func BuildManifestCollaborationEntityEvent(entity protocol.CollaborationEntity, at time.Time) (*gonostr.Event, error) {
+	return BuildManifestCollaborationEntityEventAs(entity, "", at)
+}
+
+// BuildManifestCollaborationEntityEventAs constructs an unsigned kind-30910
+// event whose author is already declared.
+//
+// Some entity families carry a rule only the signature can settle -- an intake
+// request's self-asserted requester must be its submitter, and an intake
+// configuration must come from the repository owner. Those rules are enforced
+// where the public key is, which means an unsigned event has to already know
+// which key will sign it or the builder would be validating against nobody.
+// Declaring the author here rather than after signing is what lets the caller
+// find out that a request is wrongly attributed before it spends a signature --
+// or, in the proof-of-work case, before it spends the work.
+func BuildManifestCollaborationEntityEventAs(entity protocol.CollaborationEntity, author string, at time.Time) (*gonostr.Event, error) {
 	if len(entity.Data) != 0 {
 		canonical, err := canonicalManifestJSON(entity.Data)
 		if err != nil {
@@ -108,6 +123,13 @@ func BuildManifestCollaborationEntityEvent(entity protocol.CollaborationEntity, 
 			{protocol.TagAddress, entity.Scope},
 		},
 		Content: string(content),
+	}
+	if author != "" {
+		key, err := gonostr.PubKeyFromHex(author)
+		if err != nil {
+			return nil, fmt.Errorf("collaboration entity author: %w", err)
+		}
+		event.PubKey = key
 	}
 	if _, err := protocol.ValidateCollaborationEntityEvent(event); err != nil {
 		return nil, fmt.Errorf("validate manifest collaboration entity event: %w", err)

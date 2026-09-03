@@ -110,6 +110,25 @@ func (m WorkflowMode) Valid() bool {
 	return m == WorkflowModeUnset || m == WorkflowModeRequired
 }
 
+// RepositoryIntakeSettingsV1 is the owner's authorization statement about
+// intake: who may submit a request without being a writer.
+//
+// Only the authorization half lives here. Service-level windows are routine
+// operational configuration and live in the separate intake-configuration
+// entity, for the same reason workflow configuration does: shortening a
+// response window must not force a policy revision that every authorization
+// decision then has to be re-pinned against.
+type RepositoryIntakeSettingsV1 struct {
+	Mode IntakeModeV1 `json:"mode"`
+	// Allowlist is the sorted unique set of non-writer submitters admitted in
+	// allowlist mode, and is forbidden in every other mode: a list that had no
+	// effect would read like a permission somebody had been granted.
+	Allowlist []string `json:"allowlist,omitempty"`
+	// MinDifficultyBits is the NIP-13 difficulty required in proof-of-work
+	// mode, measured in leading zero bits of the event ID.
+	MinDifficultyBits int `json:"min_difficulty_bits,omitempty"`
+}
+
 // RepositoryPolicy is the typed data payload embedded in a kind-30910 policy
 // CollaborationEntity. Repository owners are implicit writers and checkpoint
 // publishers and therefore need not be repeated in either list.
@@ -119,6 +138,31 @@ type RepositoryPolicy struct {
 	CheckpointPublishers []string                     `json:"checkpoint_publishers"`
 	Coordination         RepositoryCoordinationPolicy `json:"coordination"`
 	WorkflowMode         WorkflowMode                 `json:"workflow_mode,omitempty"`
+	// Intake is an additive `manifest.repository-policy.v1` field. It is a
+	// pointer so an absent field is distinguishable from an explicitly encoded
+	// one: policies written before intake existed decode as nil and resolve to
+	// IntakeModeDisabled, so a repository accepts non-writer submissions only
+	// once its owner has said so in signed state.
+	//
+	// Because policy decoding is strict, a policy carrying this field is
+	// refused by binaries predating it. That is fail-closed rather than silent,
+	// but it is a rolling-upgrade constraint: upgrade readers before publishing
+	// the first policy that opens intake.
+	Intake *RepositoryIntakeSettingsV1 `json:"intake,omitempty"`
+}
+
+// ResolvedIntakeSettings reports the intake settings this policy revision
+// establishes. An absent field is not an omission to be guessed at: it is the
+// statement that nobody outside the writer list may submit.
+func (p RepositoryPolicy) ResolvedIntakeSettings() RepositoryIntakeSettingsV1 {
+	if p.Intake == nil {
+		return RepositoryIntakeSettingsV1{Mode: IntakeModeDisabled}
+	}
+	settings := *p.Intake
+	if settings.Mode == "" {
+		settings.Mode = IntakeModeDisabled
+	}
+	return settings
 }
 
 // ResolvedWorkflowMode reports the workflow mode this policy revision
@@ -193,6 +237,9 @@ func ValidateRepositoryPolicy(policy RepositoryPolicy) error {
 	if !policy.WorkflowMode.Valid() {
 		return fmt.Errorf("unknown repository policy workflow_mode %q", policy.WorkflowMode)
 	}
+	if err := validateRepositoryIntakeSettings(policy.Intake); err != nil {
+		return err
+	}
 	switch policy.Coordination.Mode {
 	case CoordinationCoordinated:
 		// Coordinator epoch safety is a configuration-time control, not an
@@ -210,6 +257,52 @@ func ValidateRepositoryPolicy(policy RepositoryPolicy) error {
 		}
 	default:
 		return fmt.Errorf("unknown repository coordination mode %q", policy.Coordination.Mode)
+	}
+	return nil
+}
+
+// validateRepositoryIntakeSettings enforces mode-specific exclusivity. Every
+// field that a mode does not use is forbidden rather than ignored, so a policy
+// cannot carry an allowlist under `anyone` that a reader might one day start
+// honoring.
+func validateRepositoryIntakeSettings(settings *RepositoryIntakeSettingsV1) error {
+	if settings == nil {
+		return nil
+	}
+	if !settings.Mode.Valid() {
+		return fmt.Errorf("unknown repository policy intake mode %q", settings.Mode)
+	}
+	if len(settings.Allowlist) > MaxIntakeAllowlist {
+		return fmt.Errorf("repository policy intake allowlist exceeds %d entries", MaxIntakeAllowlist)
+	}
+	if err := validatePolicyPubKeys("intake allowlist", settings.Allowlist); err != nil {
+		return err
+	}
+	if settings.MinDifficultyBits < 0 || settings.MinDifficultyBits > MaxIntakeDifficultyBits {
+		return fmt.Errorf("repository policy intake min_difficulty_bits must be 0..%d", MaxIntakeDifficultyBits)
+	}
+	switch settings.Mode {
+	case IntakeModeAllowlist:
+		if len(settings.Allowlist) == 0 {
+			return fmt.Errorf("allowlist intake mode requires a non-empty intake allowlist")
+		}
+		if settings.MinDifficultyBits != 0 {
+			return fmt.Errorf("allowlist intake mode forbids min_difficulty_bits")
+		}
+	case IntakeModeProofOfWork:
+		if settings.MinDifficultyBits <= 0 {
+			return fmt.Errorf("proof-of-work intake mode requires a positive min_difficulty_bits")
+		}
+		if len(settings.Allowlist) != 0 {
+			return fmt.Errorf("proof-of-work intake mode forbids an intake allowlist")
+		}
+	case IntakeModeDisabled, IntakeModeAnyone:
+		if len(settings.Allowlist) != 0 {
+			return fmt.Errorf("%s intake mode forbids an intake allowlist", settings.Mode)
+		}
+		if settings.MinDifficultyBits != 0 {
+			return fmt.Errorf("%s intake mode forbids min_difficulty_bits", settings.Mode)
+		}
 	}
 	return nil
 }

@@ -187,6 +187,9 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	if body.Type == EntityWorkflowConfiguration && body.ID != WorkflowConfigurationEntityID {
 		return nil, invalid("workflow configuration entity id must be %s", WorkflowConfigurationEntityID)
 	}
+	if body.Type == EntityIntakeConfiguration && body.ID != IntakeConfigurationEntityID {
+		return nil, invalid("intake configuration entity id must be %s", IntakeConfigurationEntityID)
+	}
 	if len(body.Data) > MaxEntityDataBytes || !isJSONObject(body.Data) {
 		return nil, invalid("entity data must be a JSON object no larger than %d bytes", MaxEntityDataBytes)
 	}
@@ -250,6 +253,33 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	case EntityNotificationPreferences:
 		if _, err := DecodeNotificationPreferences(body); err != nil {
 			return nil, invalid("notification preferences data: %v", err)
+		}
+	case EntityIntake:
+		payload, err := DecodeIntakeRequest(body)
+		if err != nil {
+			return nil, invalid("intake request data: %v", err)
+		}
+		// Whether a self-asserted requester is the signer is only decidable
+		// where the signature is, so it is checked here rather than in the
+		// payload canonicalizer, which never sees the outer event.
+		if err := ValidateIntakeRequestSigner(payload, event.PubKey.Hex()); err != nil {
+			return nil, invalid("intake request data: %v", err)
+		}
+		// A proof-of-work commitment is shape-checked but never required: whether
+		// work is required is an owner-signed policy question, and a submission
+		// that fails it is quarantined rather than made structurally invalid.
+		if err := ValidateIntakeNonceTags(event); err != nil {
+			return nil, invalid("intake request: %v", err)
+		}
+	case EntityIntakeConfiguration:
+		payload, err := DecodeIntakeConfiguration(body)
+		if err != nil {
+			return nil, invalid("intake configuration data: %v", err)
+		}
+		// A kind-30617 coordinate names its owner, so "the owner signed this" is
+		// a structural fact rather than an index lookup.
+		if err := ValidateIntakeConfigurationSigner(payload, event.PubKey.Hex()); err != nil {
+			return nil, invalid("intake configuration data: %v", err)
 		}
 	case EntityInboxState:
 		payload, err := DecodeInboxState(body)
@@ -405,6 +435,19 @@ func validateOperationShape(body *Operation, signerPubKey string, createdAt int6
 	hasValue := len(body.Value) != 0
 	if hasValue && !json.Valid(body.Value) {
 		return invalid("operation value is invalid JSON")
+	}
+	if body.Domain == DomainTriage {
+		// Every triage operation carries a typed payload. Dispatching before the
+		// generic fallback matters for the same reason it does for security: the
+		// generic rule reserves the name by requiring some value, which would
+		// admit any JSON at all under a domain whose entire purpose is an audit
+		// trail a reader can check.
+		_, canonical, err := CanonicalIntakeDecisionPayload(body, createdAt)
+		if err != nil {
+			return invalid("%s value: %v", body.Op, err)
+		}
+		body.Value = canonical
+		return nil
 	}
 	if body.Domain == DomainSecurity {
 		// Every security operation carries a typed payload. The generic

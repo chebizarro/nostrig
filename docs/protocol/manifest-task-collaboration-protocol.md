@@ -154,7 +154,7 @@ The `manifest.operation.v1` content envelope is:
 | `value` | JSON value | operation-dependent authoritative value |
 | `import` | object | optional deterministic `batch_id`, `source`, and `source_id` |
 
-Domains are `task`, `comment`, `memory`, `gate`, `security`, `project-health`, and `notification`. Domain and operation combinations are closed:
+Domains are `task`, `comment`, `memory`, `gate`, `security`, `project-health`, `notification`, and `triage`. Domain and operation combinations are closed:
 
 | Domain | Operations |
 |---|---|
@@ -165,6 +165,7 @@ Domains are `task`, `comment`, `memory`, `gate`, `security`, `project-health`, a
 | `security` | `security/grant`, `security/revoke`, `security/delegate`, `security/key-rotate`, `security/key-distribute` |
 | `project-health` | `project-health/append` |
 | `notification` | `notification/deliver` |
+| `triage` | `triage/accept`, `triage/decline`, `triage/merge`, `triage/snooze`, `triage/route`, `triage/admission-set` |
 
 The operation family is the component before `/`. Unknown domains, operations, or domain/operation combinations MUST fail closed.
 
@@ -178,6 +179,7 @@ The operation family is the component before `/`. Unknown domains, operations, o
 - `dependency/remove` requires `edge_id` and removes only that edge.
 - `set/add` and `set/remove` naming `field=project_ids` additionally obey the project membership convention in section 5.2.2: the element ID, the single target, and (on add) the JSON string value are all the same stable project coordinate.
 - `project-health/append` carries the closed typed value defined in section 5.2.1 and is validated strictly rather than by the generic value rule below.
+- Every `triage/*` operation carries the closed typed value defined in section 4.9, is validated strictly rather than by the generic value rule below, requires exactly one intake-request target anchored in the operation's repository, and forbids every task-only selector and the workflow pin.
 - Every other currently defined operation requires a typed JSON `value`. Policy narrows the allowed value schema, lifecycle transition, dependency type, role, and authority.
 
 Comment, memory, health, and checkpoint operations are append-oriented. A correction is another immutable operation; it does not mutate the earlier event.
@@ -317,6 +319,44 @@ Delivery is **at least once**. A recipient will sometimes see one key twice; it 
 
 **Self-notification** is suppressed by comparing resolved root principals, so acting from a delegated device is still yourself.
 
+### 4.9 Typed triage decision values
+
+`triage/accept`, `triage/decline`, `triage/merge`, `triage/snooze`, `triage/route`, and `triage/admission-set` carry `manifest.intake-decision.v1`.
+
+**A triage transition is an operation, not a revision of the request, and the first reason is structural rather than a preference.** An intake request is authored by its requester, who may be an outside non-writer, so its replaceable coordinate is `30910:<requester>:intake:<repository>:<intake-id>` and replaceability is keyed on `(kind, author, d)`. A triager cannot publish a successor revision there at all; the alternative — letting a triager rewrite somebody else's signed statement — is what a signature exists to prevent. A *triager-authored* replaceable record keyed on the triager fares no better: two triagers deciding at once would each hold their own coordinate with no total order between them.
+
+The second reason is audit. A decision is a fact about who decided what, when, against which revision, and why, and the sequence of those facts is what triage is accountable for. A replaceable entity retains only its latest revision and relays drop the predecessors, so `new → snoozed → declined → accepted` would reduce to `accepted` with no way to recover the rest. This is the same reasoning that made project health an append-only stream rather than a field (section 5.2.1). A repository-owner-authored replaceable *triage record* remains available as a future rebuildable checkpoint over this stream; it can never be the authority for it.
+
+| Field | Type | Requirement |
+|---|---|---|
+| `schema` | string | MUST be `manifest.intake-decision.v1` |
+| `intake` | kind-30910 coordinate | REQUIRED; MUST equal the operation's single target |
+| `intake_event_id` | event ID | REQUIRED; the exact intake revision decided |
+| `reason` | enum | REQUIRED closed reason code; MUST be one this operation admits |
+| `note` | string | optional, trimmed UTF-8, maximum 4 KiB |
+| `linked_task` | task identifier | required for `triage/accept`, forbidden elsewhere |
+| `merge_target` | discriminated union | required for `triage/merge`, forbidden elsewhere |
+| `snooze_until` | Unix seconds | required for `triage/snooze`, forbidden elsewhere |
+| `route_target` | discriminated union | required for `triage/route`, forbidden elsewhere |
+| `disposition` | enum | required for `triage/admission-set`, forbidden elsewhere |
+| `previous_frontier_digest` | digest | REQUIRED; MUST equal the frontier digest of `parents` |
+
+Actor identity, repository, policy and grant evidence, signed instant, and causal parents all come from the outer event and are never restated. The parent frontier *is* restated as a digest, for the same reason a health update restates it: a truncated or reordered parent list becomes a refusal rather than a silently different position in the stream.
+
+**Every decision pins the exact revision it decided.** A decision naming only the coordinate would silently change meaning if a later event were published at the same address, so a decision made about one set of words can never be inherited by different words. A projection MUST refuse to apply a decision whose pinned revision it cannot resolve; it MUST NOT fall back to whichever revision is current.
+
+Structural validation can only prove a pin is a well-formed event ID — proving it belongs to the coordinate beside it needs an index. A conforming projection MUST therefore bind every decision's pins to the revisions it resolved before folding it: the subject's coordinate and event ID, and, for a merge into another intake, the surviving revision's. A decision targeting one request while pinning another's event would otherwise be applied to the first and audited against the second, and that failure is silent.
+
+`reason` is a closed code rather than prose, because a triage report counts them and a client localizes them, and each code names the operations it may accompany. `actionable` accompanies only an acceptance; `duplicate` a merge or a decline; `out-of-scope` a decline or a route; `not-reproducible` a decline; `needs-more-information` a snooze or a decline; `deferred` a snooze; `capacity` a snooze or a route; `owned-elsewhere` a route; `spam` and `abuse` a decline or a quarantining `triage/admission-set`; `false-positive` only a releasing `triage/admission-set`. "Spam" beside an acceptance and "actionable" beside a decline are not statements anybody meant to make.
+
+A `merge_target` is a discriminated union of `{"type":"intake","intake":...,"intake_event_id":...}` and `{"type":"task","task":...}`, never one string that might hold either: an intake coordinate and a task identifier are validated by different rules, and a single field would eventually be handed the wrong one. A `route_target` is `{"type":"queue","queue":...}`. Queues remain ordered work containers; they are not overloaded to represent the triage lifecycle, and a routed request is still owed an answer.
+
+`triage/snooze` requires `snooze_until` strictly after the decision's own signed instant and within 365 days of it. An unbounded snooze is a silent decline that no report would count.
+
+`triage/admission-set` is the moderation override, and it is deliberately not a synonym for accepting. Baseline admission is derived from owner-signed policy (section 5.6.1), so two honest evaluators agree on it; a triager still needs to release a false-positive quarantine without creating a task, and to quarantine an allowlisted submission that turned out to be abuse. Folding either into `triage/accept` would make the audit trail say a team took on work when all it did was moderate a queue. It establishes no triage state.
+
+**Projected triage state.** The state vocabulary is `new`, `accepted`, `declined`, `merged`, `snoozed`, and `routed`. These are projected states, never authored ones: `manifest.intake-request.v1` has no field for a state, a decision names an action rather than a state, and `new` is the fold's identity element. `accepted`, `declined`, and `merged` are terminal; `snoozed` and `routed` defer a request and still owe an answer.
+
 ## 5. Collaboration entities: kind 30910
 
 Kind `30910` stores `manifest.collaboration-entity.v1`. Its tags are:
@@ -343,6 +383,7 @@ Content contains `schema`, `type`, `scope`, `id`, and `data`. `data` MUST be a J
 | role-grant snapshot | `manifest:role-grant-snapshot` | `grant` |
 | template | `manifest:template` | `template` |
 | intake | `manifest:intake` | `intake` |
+| intake configuration | `manifest:intake-configuration` | `intake-config` |
 | formula | `manifest:formula` | `formula` |
 | molecule run | `manifest:molecule-run` | `molecule` |
 | memory snapshot | `manifest:memory-snapshot` | `memory` |
@@ -350,7 +391,7 @@ Content contains `schema`, `type`, `scope`, `id`, and `data`. `data` MUST be a J
 | inbox state | `manifest:inbox-state` | `inbox` |
 | workflow configuration | `manifest:workflow-configuration` | `workflow` |
 
-A policy entity MUST use ID `current`; policy history remains available by event ID and relay history. Replaceability is only `(kind, author, d)`, so implementations MUST NOT omit the encoded scope or assume author alone provides tenancy. The single scope `a` tag MUST exactly equal content `scope`.
+A policy entity MUST use ID `current`, as MUST a workflow-configuration and an intake-configuration entity; policy history remains available by event ID and relay history. Replaceability is only `(kind, author, d)`, so implementations MUST NOT omit the encoded scope or assume author alone provides tenancy. The single scope `a` tag MUST exactly equal content `scope`.
 
 A `memory-snapshot` entity always uses the repository coordinate as generic `scope`, the deterministic memory ID as generic `id`, and `d=memory:<encoded-repository>:<memory-id>`.
 
@@ -853,6 +894,62 @@ A cursor is the tuple `(occurred_at, source_event_id, rule_revision, channel, id
 
 **Presentation precedence** is frozen: `dismissed` → `snoozed` → `read` → `unread`. An item is read when it carries a read mark or when the last-seen cursor is at or beyond its position. Snooze expiry is a function of the evaluation instant and needs no successor event, and its boundary is half-open: at `evaluated_at == snoozed_until` the snooze has expired.
 
+### 5.6 Intake requests and intake configuration
+
+An intake request is the submission surface, and it is **the only entity family a non-writer may author.** That is its purpose: a customer, an outside contributor, or an agent holding no grant must be able to state a request in signed form, or the only way into a repository's work queue runs through somebody who already has write access. Submission is bounded by the repository policy's intake settings rather than by the writer list, it fails closed when no owner has opted in, and a submission that fails the admission test is quarantined rather than dropped.
+
+An `intake` entity uses the repository coordinate as generic `scope`, its intake ID as generic `id`, and `d=intake:<encoded-repository>:<intake-id>`. It is anchored at the repository rather than at a team or a project because triage is where a request is assigned to either of those: anchoring at a destination would require a requester to know the answer to the question they are asking. Its author is the submitter, so the coordinate names them — which is exactly why triage decisions are operations (section 4.9).
+
+`manifest.intake-request.v1` carries `schema`, `repository`, `policy`, `policy_event_id`, `intake_id`, `source`, `requester`, `title`, optional `body`, `form`, optional `sla_policy` with `configuration_event_id`, and optional `supersedes_intake`.
+
+**The proposal/accepted distinction is structural.** There is no triage state in this schema, no disposition, no linked task, and no merged-into reference — not as fields that validation refuses, but as fields that do not exist. A document labelled `manifest.intake-request.v1` is a request and can only be a request, so there is no shape a requester can sign that asserts a triager accepted them. Decided state is the deterministic fold of the `triage` operation stream and lives only in the projection.
+
+`intake_id` is the lowercase SHA-256 of the canonical payload with `intake_id` empty — it is **derived, not chosen**, and that is what turns the audit guarantee from a convention into a structural fact. Dropping in-place corrections is not enough by itself: with a chosen identifier nothing stops a submitter from publishing different words at the same replaceable coordinate, and relays retain only the newer event, so a decision pinning the revision a triager actually read would point at content nobody can fetch. Binding identity to content makes that impossible rather than merely discouraged — different words are a different coordinate, so a correction cannot displace the request it corrects, and republishing byte-identical content is idempotent. Two submitters sending identical words derive the same identifier; that is harmless because the author participates in the coordinate, and it is why a projection MUST key on the coordinate and never on the identifier alone.
+
+`source` is one of `self-service`, `agent`, `integration`, `email`, or `import`, and it is descriptive, never authorizing: an outside submitter choosing `integration` gains nothing, because admission is decided from the event's author. `requester` is a discriminated union of `{"type":"principal","pubkey":...}` and `{"type":"opaque","ref":...}` rather than two optional fields, which would admit a request naming both and leave a reader to decide which one counts. A `self-service` or `agent` request MUST name a principal requester equal to the event author — the rule is enforced at event validation, because a payload canonicalizer never sees who signed it. Every other source MUST name an opaque reference, precisely so nobody mistakes an unattested identity for a verified one: an adapter can assert any public key it likes and no signature stands behind it. An opaque reference uses the shared opaque-reference grammar, so it cannot express a URL, an address, a credential, or whitespace.
+
+`form` carries at most 32 fields with lowercase machine-readable keys, values of at most 4 KiB each and 32 KiB together, and a complete canonical payload of at most 64 KiB. The aggregate caps exist because the per-field caps do not add up to a publishable event, and no protocol cap can promise that a given relay will accept one. Fields are sorted by key, so two clients that gathered the same answers in a different order sign the same bytes. When `template_ref` is present, `template_event_id` MUST pin an exact revision: form semantics resolved through a replaceable coordinate would let a later template revision retroactively change whether an already-signed request was well formed. Validating field keys and values against a template's definitions is the templates workstream's contract; this revision checks the pin structurally and treats definition conformance as advisory, evaluated only against that exact revision and never by falling back to the current one.
+
+**There is no `previous_event_id` and no succession rule, and that omission is deliberate.** Nostr replacement is selected by `created_at`, not by a named predecessor, so an in-place correction would make the exact revision a triager decided unavailable from the relays that dropped it — precisely the audit property this family exists to have. A correction is therefore a new request under a new identity that MAY name the one it supersedes through `supersedes_intake`, and the derived identity makes that structural rather than advisory. A decision additionally pins the exact revision it decided, and a conforming projection MUST refuse a decision whose pinned revision it cannot resolve rather than applying it to whatever is current.
+
+Whether `supersedes_intake` names *this* request is settled at event validation rather than in the payload canonicalizer, because only a full coordinate distinguishes a submitter's own earlier request from somebody else's request that derived the same content digest.
+
+#### 5.6.1 Intake admission and quarantine
+
+Admission is **derived, never authored.** Nothing in this contract lets anybody state that a submission is spam. A disposition is the conclusion of an owner-signed rule applied to a signed event, so a relay-direct client and a server-side projector reach the same conclusion from the same facts, and no reader has to trust a moderator's word for it.
+
+Three outcomes stay distinct, because collapsing them is how a temporary indexing gap becomes a permanent accusation:
+
+1. **Invalid** — malformed schema, tags, coordinates, or signature. Refused by structural validation.
+2. **Unresolved** — structurally valid, but the applicable policy revision could not be resolved. An error, not a quarantine.
+3. **Quarantined** — valid and evaluable, and it failed the owner's rule.
+
+`manifest.repository-policy.v1` gains an additive `intake` object holding `mode`, an optional sorted unique `allowlist`, and an optional `min_difficulty_bits`. It is absent in policies written before this revision and resolves to `disabled`, so a repository accepts non-writer submissions only once its owner has said so. `mode` is one of `disabled`, `allowlist`, `anyone`, or `proof-of-work`; an unknown spelling is refused rather than degraded. Every field a mode does not use is forbidden rather than ignored, so a policy cannot carry an allowlist under `anyone` that a reader might one day start honoring. Because policy decoding is strict, a policy carrying `intake` is refused by binaries predating it: fail-closed, but a rolling-upgrade constraint.
+
+Baseline admission is evaluated against **the policy revision in force when the request is projected**, not the revision the request pins. `manifest.repository-policy.v1` carries no repository field — the anchor is the entity scope — so a policy is supplied together with the claim about where it came from: the repository, the canonical policy coordinate, and the exact revision. That claim is checked as far as it is checkable (the coordinate must name the repository) and the resulting admission records the revision it was derived from, so a reader recomputes rather than believes it. A caller that cannot resolve the revision in force MUST report the admission unresolved rather than pass a guess. A request's own policy pin is audit evidence of what its submitter was told; deciding admission from it would let an outsider keep an obsolete permissive policy alive indefinitely by continuing to name it after the owner closed intake. Deciding from the policy in force is also what stops a later revision from retroactively quarantining requests made under the old one.
+
+Repository owners and writers are admitted in every mode, including `disabled`: they can already author anything in the repository, so refusing their request would only move the same work to a different door. Otherwise `disabled` quarantines with `intake-disabled`, `anyone` admits, `allowlist` admits the event author when listed and otherwise quarantines with `submitter-not-allowlisted`, and `proof-of-work` evaluates NIP-13 evidence.
+
+Proof of work is measured in leading zero **bits** of the event ID, never hexadecimal characters: counting nibbles would silently round every requirement to a multiple of four, making a declared difficulty of 21 either unreachable or trivially satisfied depending on which way an implementation rounded. A `nonce` tag MAY appear at most once and MUST carry exactly the nonce and the committed target difficulty — a bare `["nonce"]` is invalid rather than ignored; a commitment reporting only the difficulty a miner happened to reach would let luck stand in for intent. Quarantine reasons are `proof-of-work-missing`, `proof-of-work-target-too-low` when the declared target is below the repository minimum, and `proof-of-work-insufficient` when the event ID does not carry the work it declared. A malformed nonce tag is a refusal rather than a silently ignored one. Presence of work is never required for structural validity: whether it is required is a policy question, and failing it quarantines.
+
+**"Quarantined, never dropped" has exact limits.** Admission failure does not make an event structurally invalid, and a conforming indexer retains it with its stable reason codes so a triager can list it and release a false positive. But quarantine is not deletion and not confidentiality: a quarantined request is a public kind-30910 event with public tags on every relay that stored it, no protocol can promise a relay retained it, and a node remains free to apply storage quotas and abuse controls. "Invisible to others" can only mean omitted from ordinary application queries; client-side filtering is not access control.
+
+#### 5.6.2 Intake configuration and derived SLA
+
+An `intake-configuration` entity uses the repository coordinate as generic `scope`, `current` as generic `id`, and `d=intake-config:<encoded-repository>:current`. It carries `manifest.intake-configuration.v1`: `schema`, `repository`, `policy`, `policy_event_id`, up to 16 `sla_policies` sorted unique by ID, and an optional `default_sla_policy` that MUST be one of them. Each policy declares `respond_within_seconds` and `resolve_within_seconds`, both positive, at most 365 days, and with resolution never shorter than response.
+
+Service-level windows live here rather than in the repository policy for the same reason workflow configuration does: shortening a response window from three days to one is routine operational configuration, and folding it into the owner-signed authorization anchor would make every such edit a policy revision that every authorization decision then has to be re-pinned against. What stays in the policy is the part that is authorization — who may submit at all.
+
+It MUST be signed by the repository owner. That is a structural check rather than a lookup: a kind-30617 coordinate names its owner, so a configuration signed by anybody else is refused without consulting any index, and a triager cannot set the windows they will be measured against. The coordinate is therefore fully determined by the repository, so a relay-direct client can ask for the configuration without first discovering who was allowed to write it.
+
+**A requester does not choose their SLA.** When a request names an `sla_policy` it MUST be the configuration's default, and `configuration_event_id` MUST pin the exact revision it was read from, so the deadline an existing request is judged against cannot be changed by a later configuration. Free selection would let a hostile requester pick the slowest window to suppress a breach or the tightest one to manufacture it, and no owner-signed rule yet says which requester gets which window.
+
+**A request that names no SLA has no deadline**, deterministically. It does not mean "apply whichever default is current": falling back would make the derived deadline depend on the configuration revision an evaluator happened to hold, so two projectors would derive different deadlines for one signed request and rebuild equivalence would fail. Nothing is dodged by omission, because an SLA is the repository's commitment to the requester rather than an obligation on them — a requester who omits it only deprives themselves of a deadline.
+
+Deadlines are derived, not authored: `respond_by = submitted_at + respond_within_seconds` and `resolve_by = submitted_at + resolve_within_seconds`, computed with checked addition from the submission's signed instant. Breach is likewise derived, and nothing is breached until the deadline has passed: after that, a deadline is breached when the earliest qualifying decision was signed after it, or when no qualifying decision exists at all. A late answer is a breach that answering does not erase; an unanswered request that is not yet due is not a breach. Accepting, declining, merging, routing, and snoozing all answer the response window, because telling somebody "not now" within the window is what that window promises; only accepting, declining, and merging resolve. `triage/admission-set` does neither: moderating a queue is not answering the request.
+
+**These are protocol-time targets, and that is all they claim.** The signed instant is chosen by the submitter, who is by construction an outsider, so a request can be backdated or future-dated; a deadline derived from it is not evidence that a repository received or answered anything within a real-world service commitment. Contractual compliance would need a trusted receipt event from somebody the repository trusts, and this contract deliberately does not imply that it has one.
+
 ## 6. TaskCheckpointV3: kind 30911
 
 A checkpoint is a parameterized-replaceable, authorized materialization. It does not erase operation history and cannot legitimize an unauthorized operation.
@@ -964,6 +1061,13 @@ The structural profile is:
 | checkpoint or presence frontier IDs | 1,024 |
 | checkpoint conflicts | 256 |
 | task collection values per field | 512 |
+| intake request typed payload | 64 KiB |
+| intake identifier | SHA-256 of the canonical request |
+| intake form fields | 32 |
+| intake form value / all values | 4 KiB / 32 KiB |
+| intake title / body | 512 B / 16 KiB |
+| intake SLA policies per repository | 16 |
+| intake SLA window / snooze horizon | 365 days |
 
 Malformed coordinates, non-canonical `d` values, duplicate indexed values, tag/content disagreement, invalid JSON, duplicate JSON object keys, unknown top-level fields, unknown kinds, unknown schemas, unknown entity types, unknown operations, and illegal domain/operation pairs MUST be rejected. A rejected or unknown-schema raw event SHOULD be retained in quarantine for audit and possible future reprocessing, but MUST NOT affect materialized state.
 
@@ -1017,5 +1121,8 @@ Typed payloads carried inside those envelopes are versioned independently and ar
 - `manifest.security-delegate.v1`
 - `manifest.team-key-rotation.v1`
 - `manifest.team-key-distribution.v1`
+- `manifest.intake-request.v1`
+- `manifest.intake-configuration.v1`
+- `manifest.intake-decision.v1`
 
 A future incompatible envelope uses a new schema identifier. Unknown schemas fail closed and remain quarantined raw. A kind split is justified only by measured relay performance, retention, or interoperability evidence; adding a business domain alone is not sufficient.
