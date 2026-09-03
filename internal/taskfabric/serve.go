@@ -76,6 +76,17 @@ type Handler struct {
 	WorkflowResolver WorkflowMutationResolver
 	// WorkflowPolicies reads the activation mode of a pinned policy revision.
 	WorkflowPolicies WorkflowPolicyModeResolver
+	// TemplateMutations prepares caller-signed template entities.
+	TemplateMutations TemplatePreparingLedger
+	// Templates reads the projected template a read and the publication CAS are
+	// both taken against. It is nil until a deployment indexes template
+	// entities, and a nil reader refuses rather than reporting no templates.
+	Templates TemplateStateRepository
+	// TemplateInstantiation resolves an exact template revision into ordinary
+	// task-creation parameters. It is nil until a deployment can read templates
+	// and workflow evidence together; a nil instantiator refuses a
+	// template-backed create rather than creating an unvalidated task.
+	TemplateInstantiation *TemplateInstantiator
 	// ProjectMutations prepares caller-signed project-family entities.
 	ProjectMutations ProjectPreparingLedger
 	// CycleMutations prepares caller-signed cycle entities.
@@ -297,6 +308,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("team policy mutation requires durable dual-write execution")
 	case handleWorkflowPublish:
 		return nil, fmt.Errorf("workflow configuration publication requires durable dual-write execution")
+	case handleTemplatePublish:
+		return nil, fmt.Errorf("template publication requires durable dual-write execution")
+	case handleTemplateQuery:
+		return h.dispatchTemplateQuery(ctx, descriptor, p)
 	case handleProjectPublish:
 		return nil, fmt.Errorf("project publication requires durable dual-write execution")
 	case handleCyclePublish:
@@ -338,6 +353,16 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	case handleCommentMutation:
 		return h.dispatchCommentMutation(ctx, ev, descriptor, p, caller, now.UTC())
 	case handleTaskCreate:
+		// A template-backed create resolves its exact revision into ordinary
+		// creation parameters first, and then travels the identical path a
+		// hand-written create does. There is no second creation implementation:
+		// everything below this line cannot tell the two apart, which is what
+		// keeps workflow enforcement, hierarchy, queueing, and signing from
+		// having a template-shaped hole in them.
+		instantiation, err := h.resolveTaskCreateTemplate(ctx, p)
+		if err != nil {
+			return nil, err
+		}
 		id, title := strings.TrimPrefix(get("task_id"), "task:"), get("title")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
@@ -417,6 +442,9 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 		richDelta, err := richTaskUpdateDelta(p)
 		if err != nil {
+			return nil, err
+		}
+		if richDelta, err = applyTemplateProvenance(richDelta, instantiation); err != nil {
 			return nil, err
 		}
 		richDelta, hierarchyResult, err := prepareHierarchyMutation(ctx, h, p, get("repo_addr"), id, "", ev.ID.Hex(), richDelta)

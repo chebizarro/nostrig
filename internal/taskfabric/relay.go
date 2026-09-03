@@ -1500,6 +1500,13 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		workflowState := IndexstoreWorkflowConfigurationStateRepository{Store: hierarchyStore}
 		handler.WorkflowMutations = &WorkflowConfigurationMutationPreparer{State: workflowState}
 		handler.WorkflowConfigurations = workflowState
+		// One template reader serves the read surface, the publication CAS, and
+		// the exact-revision resolution a template-backed create performs, so a
+		// get, the update that follows it, and the create that uses it cannot be
+		// taken against different revisions.
+		templateState := IndexstoreTemplateStateRepository{Store: hierarchyStore}
+		handler.TemplateMutations = &TemplateMutationPreparer{State: templateState}
+		handler.Templates = templateState
 		// One project reader serves both the read surface and the publication CAS,
 		// so a get and the update that follows it cannot be taken against
 		// different revisions.
@@ -1575,6 +1582,15 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 					Configurations: resolver, Policies: IndexstoreWorkflowPolicyModes{Resolver: policies},
 				}
 				handler.WorkflowPolicies = IndexstoreWorkflowPolicyModes{Resolver: policies}
+			}
+			// A template-backed create is validated against the same resolver
+			// the coordinator enforces with, so the answer a template gets and
+			// the answer the mutation gets cannot come from different
+			// configurations.
+			handler.TemplateInstantiation = &TemplateInstantiator{
+				Templates: handler.Templates, Workflows: resolver,
+				Policies: handler.WorkflowPolicies,
+				Scopes:   IndexstoreTemplateScopeResolver{Store: hierarchyStore},
 			}
 		}
 	}

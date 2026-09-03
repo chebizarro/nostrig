@@ -1083,6 +1083,24 @@ This is a consequence of the two entities being independent. A template may be p
 
 Missing or qualified workflow evidence therefore fails closed at instantiation: "I cannot tell whether this state is enabled" is never read as "it is". A repository whose pinned policy has not activated `workflow_mode` behaves exactly as it did before configurable workflows — the template's values pass through uninterpreted, precisely as they do for a hand-written create in the same repository.
 
+#### Creating from a template
+
+A template-backed create is an **ordinary `task/create`**. The coordinator resolves the exact revision, applies the override precedence, validates the result against the workflow evidence in force, and writes the resolved values back as ordinary creation parameters; everything after that — normalization, hierarchy, queueing, workflow enforcement, signing, publication — is byte-for-byte the path a hand-written create takes. There is no second creation contract, and deliberately no `task/instantiate`: a template is a prefill, and a prefill with its own creation path would be a second place every one of those rules could drift.
+
+`title` is therefore **conditionally required**: an ordinary create must state one, and a template-backed create may instead let the pinned revision's title pattern supply it. A create that ends without a title is refused either way.
+
+Provenance is written by the coordinator from the revision it actually resolved, never accepted as a parameter. A caller cannot claim a task came from a template that says something else.
+
+#### Recurrence execution
+
+Recurrence has **no method and no role of its own**. Every occurrence is an ordinary `task/create`, authorized by the caller's ordinary create authority, so a `recurrence/run` method would name no distinct handler and a `recurrence-worker` grant scope would confer no capability its holder did not already have.
+
+What makes that safe is how little the caller supplies. Only the occurrence's UTC instant and its zero-based series index travel. The coordinator resolves the exact template revision, recomputes the occurrence key, derives the task identity from that key, derives the wall-clock label the title pattern expands with, and **proves the instant is a member of that template's own series** — recomputing the key alone would not be enough, since a key is a digest of whatever tuple it is given and every instant therefore has a self-consistent one. A caller can replay an occurrence the schedule genuinely produces; it cannot invent one. A revision also never produces an occurrence from before its own `created_at`.
+
+A recurring instance records the canonical rule string in `recurrence_rule` and the next scheduled instant in `next_occurrence`, both written by the coordinator. Those two fields have always existed in `TaskStateV3` and have always been applied by the materializer; they become writable here so the answer to "when does this recur" lives in the task's own signed state rather than in a worker's cursor, where losing the cursor would lose the schedule.
+
+Because identity is derived, a repeated run creates nothing: the second attempt collides with the task the first one made. Suppression is nevertheless computed from **authoritative task state** — whether the occurrence's derived task exists — and never from a cursor, so a lost cursor, a fresh workspace, and a rebuilt index all reach the same answer. Whether a `latest-only` schedule collapses a missed window before or after suppression matters, so prior instances are supplied to the evaluator rather than filtered out of its result.
+
 ## 6. TaskCheckpointV3: kind 30911
 
 A checkpoint is a parameterized-replaceable, authorized materialization. It does not erase operation history and cannot legitimize an unauthorized operation.

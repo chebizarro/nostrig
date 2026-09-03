@@ -44,7 +44,16 @@ func InstantiateIssue(input IssueInstantiationInput) (IssueInstantiation, error)
 	}
 	issue := *template.Issue
 
-	title, err := resolveTitle(issue.TitlePattern, input.Overrides.Title, input.Occurrence)
+	// The occurrence is proven and completed before anything reads it. A caller
+	// supplies only the instant and the series index; the wall-clock label the
+	// title expands with is derived here from the schedule, so a caller cannot
+	// choose what date their own occurrence claims to be.
+	occurrence, err := resolveOccurrence(revision, issue, input.Occurrence)
+	if err != nil {
+		return IssueInstantiation{}, err
+	}
+
+	title, err := resolveTitle(issue.TitlePattern, input.Overrides.Title, occurrence)
 	if err != nil {
 		return IssueInstantiation{}, err
 	}
@@ -121,29 +130,16 @@ func InstantiateIssue(input IssueInstantiationInput) (IssueInstantiation, error)
 		TemplateReference:  reference,
 	}
 
-	if input.Occurrence != nil {
-		if issue.Recurrence == nil {
-			return IssueInstantiation{}, refuse(ReasonRecurrenceMissing, "an occurrence was supplied but the template defines no recurrence")
-		}
-		if !issue.Recurrence.Enabled {
-			return IssueInstantiation{}, refuse(ReasonRecurrenceDisabled, "an occurrence was supplied but the template's recurrence is disabled")
-		}
+	if occurrence != nil {
 		rule, ruleErr := protocol.CanonicalRecurrenceRuleV1(*issue.Recurrence)
 		if ruleErr != nil {
 			return IssueInstantiation{}, refuse(ReasonTemplateInvalid, "recurrence rule: %v", ruleErr)
 		}
-		expected, keyErr := protocol.RecurrenceOccurrenceKeyV1(revision.Coordinate, revision.EventID, input.Occurrence.UTC, input.Occurrence.Index)
-		if keyErr != nil {
-			return IssueInstantiation{}, refuse(ReasonOccurrenceInvalid, "occurrence key: %v", keyErr)
-		}
-		if input.Occurrence.Key != expected {
-			return IssueInstantiation{}, refuse(ReasonOccurrenceInvalid, "occurrence key does not match the occurrence it names")
-		}
-		taskID, taskErr := protocol.RecurrenceTaskIDV1(expected)
+		taskID, taskErr := protocol.RecurrenceTaskIDV1(occurrence.Key)
 		if taskErr != nil {
 			return IssueInstantiation{}, refuse(ReasonOccurrenceInvalid, "occurrence task id: %v", taskErr)
 		}
-		next, nextErr := nextOccurrenceAfter(*issue.Recurrence, input.Occurrence.UTC)
+		next, nextErr := nextOccurrenceAfter(*issue.Recurrence, occurrence.UTC)
 		if nextErr != nil {
 			return IssueInstantiation{}, nextErr
 		}
@@ -284,6 +280,60 @@ func requireRevision(result TemplateRevisionResult, variant protocol.TemplateVar
 		return TemplateRevision{}, refuse(ReasonTemplateVariant, "template %q is a %s template, not a %s template", revision.Coordinate, revision.Template.Variant, variant)
 	}
 	return revision, nil
+}
+
+// resolveOccurrence proves that a supplied occurrence is a real member of the
+// template's own series, and completes it.
+//
+// The caller states only the instant and the index. The occurrence key is
+// recomputed here rather than trusted, and the wall-clock label is derived from
+// the schedule rather than accepted -- so a caller can replay an occurrence the
+// schedule genuinely produces, and cannot invent one.
+//
+// Recomputing the key alone would not be enough: a key is a digest of the tuple
+// it is given, so any instant has a self-consistent key. What makes forgery
+// impossible is proving the tuple is in the series.
+func resolveOccurrence(revision TemplateRevision, issue protocol.TemplateIssueV1, input *OccurrenceContext) (*OccurrenceContext, error) {
+	if input == nil {
+		return nil, nil
+	}
+	if issue.Recurrence == nil {
+		return nil, refuse(ReasonRecurrenceMissing, "an occurrence was supplied but the template defines no recurrence")
+	}
+	if !issue.Recurrence.Enabled {
+		return nil, refuse(ReasonRecurrenceDisabled, "an occurrence was supplied but the template's recurrence is disabled")
+	}
+	if input.Index < 0 {
+		return nil, refuse(ReasonOccurrenceInvalid, "occurrence index must not be negative")
+	}
+	series, err := resolveSeries(*issue.Recurrence)
+	if err != nil {
+		return nil, err
+	}
+	if int(input.Index) >= len(series) || series[input.Index].utc != input.UTC {
+		return nil, refuse(ReasonOccurrenceInvalid,
+			"occurrence %d at %d is not a member of this template's series", input.Index, input.UTC)
+	}
+	if input.UTC < revision.CreatedAt {
+		// A revision cannot have produced an occurrence from before it existed,
+		// so accepting one would let a back-dated schedule invent history it
+		// never had.
+		return nil, refuse(ReasonOccurrenceInvalid,
+			"occurrence %d precedes the revision that defines it", input.UTC)
+	}
+	key, err := protocol.RecurrenceOccurrenceKeyV1(revision.Coordinate, revision.EventID, input.UTC, input.Index)
+	if err != nil {
+		return nil, refuse(ReasonOccurrenceInvalid, "occurrence key: %v", err)
+	}
+	if input.Key != "" && input.Key != key {
+		return nil, refuse(ReasonOccurrenceInvalid, "occurrence key does not match the occurrence it names")
+	}
+	if input.Local != "" && input.Local != series[input.Index].local {
+		return nil, refuse(ReasonOccurrenceInvalid, "occurrence local instant does not match the occurrence it names")
+	}
+	return &OccurrenceContext{
+		UTC: input.UTC, Local: series[input.Index].local, Index: input.Index, Key: key,
+	}, nil
 }
 
 func resolveTitle(pattern string, override *string, occurrence *OccurrenceContext) (string, error) {

@@ -66,7 +66,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 
-	cmd.AddCommand(newInitCmd(), newFetchCmd(), newPublishCmd(), newSyncCmd(), newDaemonCmd(), newMigrateCmd(), newInterchangeExportCmd(), newImportCmd(), newNIP34Cmd(), newTaskCmd(), newEpicCmd(), newSwarmCmd(), newFormulaCmd(), newMoleculeCmd(), newMemoryCmd(), newOrgCmd(), newTeamCmd(), newGrantCmd(), newWorkflowCmd(), newProjectCmd(), newInitiativeCmd(), newRoadmapCmd(), newCycleCmd(), newViewCmd(), newIntakeCmd(), newTriageCmd(), newInboxCmd(), newNotifyPrefsCmd(), newNotifyCmd(), newCreateCmd(), newClaimCmd(), newAssignCmd(), newUpdateCmd(), newCloseCmd(), newDeleteCmd(), newQueueCmd(), newServeCmd(), newOutboxCmd(), newStaleCmd(), newLintCmd(), newOrphansCmd(), newDoctorCmd(), newStatsCmd(), newPreflightCmd())
+	cmd.AddCommand(newInitCmd(), newFetchCmd(), newPublishCmd(), newSyncCmd(), newDaemonCmd(), newMigrateCmd(), newInterchangeExportCmd(), newImportCmd(), newNIP34Cmd(), newTaskCmd(), newEpicCmd(), newSwarmCmd(), newFormulaCmd(), newMoleculeCmd(), newMemoryCmd(), newOrgCmd(), newTeamCmd(), newGrantCmd(), newWorkflowCmd(), newTemplateCmd(), newRecurrenceCmd(), newProjectCmd(), newInitiativeCmd(), newRoadmapCmd(), newCycleCmd(), newViewCmd(), newIntakeCmd(), newTriageCmd(), newInboxCmd(), newNotifyPrefsCmd(), newNotifyCmd(), newCreateCmd(), newClaimCmd(), newAssignCmd(), newUpdateCmd(), newCloseCmd(), newDeleteCmd(), newQueueCmd(), newServeCmd(), newOutboxCmd(), newStaleCmd(), newLintCmd(), newOrphansCmd(), newDoctorCmd(), newStatsCmd(), newPreflightCmd())
 	return cmd
 }
 

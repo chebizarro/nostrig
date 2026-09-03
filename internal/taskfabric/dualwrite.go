@@ -529,6 +529,41 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationTemplate {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("template publication requires durable dual-write execution")
+		}
+		preparer := h.TemplateMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(TemplatePreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support template preparation")
+		}
+		templateEvent, err := decodeSignedEventParam(params, "template_event")
+		if err != nil {
+			return nil, err
+		}
+		if templateEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal template signer")
+		}
+		bundle, err := preparer.PrepareTemplatePublish(ctx, TemplateEntityPublishRequest{
+			Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"),
+			SignedEntity: cloneNostrEvent(*templateEvent), CommandID: event.ID.Hex(), CommandSigner: caller,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare a template bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationTriageAccept {
 		return h.prepareTriageAcceptIntent(ctx, event, request, descriptor, params, now.UTC())
 	}
@@ -1133,6 +1168,11 @@ func (h *Handler) ResponseFor(prepared *PreparedIntent, receipt *MutationReceipt
 			object["workflow_event_id"] = receipt.ProjectionEventID
 			object["entity_event_id"] = receipt.ProjectionEventID
 			object["scope"] = receipt.ResourceID
+			object["projection_digest"] = receipt.SnapshotDigest
+		} else if receipt.ResourceKind == ResourceKindTemplate {
+			object["template_event_id"] = receipt.ProjectionEventID
+			object["entity_event_id"] = receipt.ProjectionEventID
+			object["coordinate"] = receipt.ResourceID
 			object["projection_digest"] = receipt.SnapshotDigest
 		} else if teamPolicyResourceKind(receipt.ResourceKind) {
 			object["resource_kind"] = string(receipt.ResourceKind)

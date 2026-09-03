@@ -409,6 +409,12 @@ func currentRichScalar(state protocol.TaskStateV3, field protocol.TaskMutationFi
 		value, present = state.Design, state.Design != ""
 	case protocol.TaskFieldTemplateID:
 		value, present = state.TemplateID, state.TemplateID != ""
+	case protocol.TaskFieldRecurrenceRule:
+		value, present = state.RecurrenceRule, state.RecurrenceRule != ""
+	case protocol.TaskFieldNextOccurrence:
+		if state.NextOccurrence != nil {
+			value, present = *state.NextOccurrence, true
+		}
 	case protocol.TaskFieldParentID:
 		value, present = state.ParentID, state.ParentID != ""
 	case protocol.TaskFieldPinned:

@@ -951,6 +951,27 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceTemplate:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationTemplate {
+			// The repository under authorization is the one the signed template
+			// itself names, so a caller cannot have one repository authorized
+			// while publishing a template for another.
+			event, err := decodeSignedEventParam(p, "template_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid template entity")
+			}
+			_, payload, _, _, err := validateTemplateEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid template entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("template repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceFormula:
 		event, entity, _, err := decodeFormulaEntityParam(p)
 		if err != nil || event == nil || entity == nil {

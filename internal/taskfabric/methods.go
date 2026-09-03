@@ -27,6 +27,12 @@ const (
 
 	ResourceWorkflow ResourceExpectation = "workflow"
 
+	// ResourceTemplate covers the template family. A template is scoped to a
+	// team or to a teamless repository, exactly as a workflow configuration is,
+	// so the registry treats it as one resource and the scope check happens
+	// against the signed entity rather than against a second resource name.
+	ResourceTemplate ResourceExpectation = "template"
+
 	// ResourceProject covers projects, initiatives, and milestones. They share
 	// one resource because they share one payload, one authority rule, and one
 	// repository anchor; only the parent rules differ, and those are the
@@ -121,6 +127,10 @@ const (
 	// publication. Its CAS basis is the projected current revision, which only
 	// exists at submission time, so it is never offline-queueable either.
 	MutationWorkflowConfiguration MutationKind = "workflow-configuration"
+	// MutationTemplate is the caller-signed template publication. Its CAS basis
+	// is the projected current revision, which only exists at submission time,
+	// so it is never offline-queueable.
+	MutationTemplate MutationKind = "template"
 	// MutationProject is the caller-signed project, initiative, and milestone
 	// publication. Its CAS basis is the projected current revision, so it is
 	// never offline-queueable.
@@ -200,6 +210,8 @@ const (
 	handleTeamPolicyQuery
 	handleWorkflowPublish
 	handleWorkflowQuery
+	handleTemplatePublish
+	handleTemplateQuery
 	handleProjectPublish
 	handleProjectQuery
 	handleCyclePublish
@@ -293,12 +305,32 @@ var methodRegistry = []MethodDescriptor{
 		Name: "task/create", CLIOperation: "task-create", Handler: handleTaskCreate, Mutation: MutationTask, OfflineQueue: OfflineQueueValidateParams,
 		Resource: ResourceTaskCreate, Revision: RevisionNone,
 		Parameters: ParameterExpectations{
-			Required: []string{"repo_addr", "task_id", "title"},
+			// `title` is conditionally required rather than unconditionally so.
+			// An ordinary create must state one, and every caller on the bd and
+			// native surfaces does; a template-backed create may instead let the
+			// pinned revision's title pattern supply it. Declaring it required
+			// would be a false statement about the second case, and moving it to
+			// optional without saying why would read as a relaxation. The
+			// handler enforces the real rule: a create ends with a title or it
+			// is refused.
+			Required: []string{"repo_addr", "task_id"},
 			// The display-identity group is read by prepareHierarchyMutation and
 			// reserves an authoritative name, so it is declared here rather than
 			// left implicit: an undeclared parameter is how a caller comes to
 			// send one the coordinator never reads (nostrig-8va).
-			Optional: []string{"description", "status", "priority", "parent", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "set_spec_ids", "alias", "provisional_alias", "display_prefix", "allocation_id", "allocate_display_id", "team_id", "expected_generation", "set_intake_refs"},
+			// `title`, `workflow_state_id`, and `set_label_ids` are declared here
+			// because the handler and the rich-delta builder read them on this
+			// method: an undeclared parameter the coordinator reads is the same
+			// defect as a declared one it ignores (nostrig-8va).
+			//
+			// `template_ref`/`template_event_id` name the exact revision a
+			// template-backed create resolves; `occurrence_utc`/
+			// `occurrence_index` name the recurrence instance one belongs to.
+			// The occurrence pair is not trusted: the coordinator recomputes the
+			// occurrence key and proves the instant is a member of the
+			// template's own series, so a caller cannot forge an occurrence, only
+			// replay one.
+			Optional: []string{"title", "description", "status", "priority", "parent", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "set_spec_ids", "alias", "provisional_alias", "display_prefix", "allocation_id", "allocate_display_id", "team_id", "expected_generation", "set_intake_refs", "workflow_state_id", "set_label_ids", "template_ref", "template_event_id", "occurrence_utc", "occurrence_index"},
 		},
 		AllowedRoles: allWriteRoles(),
 	},
@@ -654,6 +686,34 @@ var methodRegistry = []MethodDescriptor{
 		Name: "workflow/list", CLIOperation: "workflow-list", Handler: handleWorkflowQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceWorkflow, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	// Three template methods are registered because three handlers exist.
+	// `template/publish` serves both `manifest template create` and `manifest
+	// template update` — they differ only in whether an expected revision is
+	// supplied, and a second method name would be a second grant scope for one
+	// capability. There is deliberately no `template/instantiate` and no
+	// `recurrence/run` method: instantiation and recurrence both terminate in
+	// ordinary `task/create`, so a method name for either would be a registered
+	// name with no distinct handler and no distinct authority behind it, which
+	// is the exact defect the registry discipline exists to prevent
+	// (nostrig-xuf).
+	{
+		Name: "template/publish", CLIOperation: "template-publish", Handler: handleTemplatePublish, Mutation: MutationTemplate, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTemplate, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "template_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: templateRoles(),
+	},
+	{
+		Name: "template/get", CLIOperation: "template-get", Handler: handleTemplateQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTemplate, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "scope", "template_id", "event_id", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "template/list", CLIOperation: "template-list", Handler: handleTemplateQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTemplate, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "scope", "variant", "recurring", "limit", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
 	{
@@ -1068,6 +1128,17 @@ func projectLeadRoles() []Role {
 // must independently prove on-Nostr authority (repository owner, or an active
 // grant scoped to workflow/publish) before the indexer projects it.
 func workflowConfigurationRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
+}
+
+// templateRoles gates template publication on the service surface. It is
+// deliberately the same narrow set workflow configuration uses: a template
+// decides the state, priority, and labels every task created from it starts in,
+// and an intake-form template decides what an outsider is allowed to say.
+// Holding one of these roles is necessary, never sufficient — the signed entity
+// must independently prove on-Nostr authority (repository owner, or an active
+// grant scoped to template/publish) before the indexer projects it.
+func templateRoles() []Role {
 	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
 }
 

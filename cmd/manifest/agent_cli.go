@@ -448,18 +448,48 @@ func newTaskWatchCmd() *cobra.Command {
 func newTaskCreateCmd() *cobra.Command {
 	var taskID, title, description, status, priority, parent, epic, assignee, repoAddr string
 	var dueAt, expiresAt, design, displayAlias, provisionalAlias, displayPrefix, allocationID string
+	var templateRef, templateEventID, workflowStateID string
+	var labelIDs []string
 	var estimatePoints int32
 	var allocateDisplayID bool
 	var labels, dependencies, addEdges, removeEdges, skills, specIDs []string
 	opts := defaultMutationOptions()
 	cmd := &cobra.Command{Use: "create", Short: "Create a task and wait for its correlated authoritative ACK", RunE: func(cmd *cobra.Command, args []string) error {
-		if strings.TrimSpace(taskID) == "" || strings.TrimSpace(title) == "" {
-			return exitError(exitUsage, fmt.Errorf("--task-id and --title are required"))
+		template, templateEvent := strings.TrimSpace(templateRef), strings.TrimSpace(templateEventID)
+		if (template == "") != (templateEvent == "") {
+			// A coordinate alone would resolve to whatever is current, which is
+			// the substitution an exact pin exists to forbid.
+			return exitError(exitUsage, fmt.Errorf("--template and --template-event-id must be given together"))
+		}
+		if strings.TrimSpace(taskID) == "" {
+			return exitError(exitUsage, fmt.Errorf("--task-id is required"))
+		}
+		if strings.TrimSpace(title) == "" && template == "" {
+			// A template-backed create may let the pinned revision's title
+			// pattern supply the title; an ordinary one must state it.
+			return exitError(exitUsage, fmt.Errorf("--title is required unless --template supplies one"))
 		}
 		if cmd.Flags().Changed("parent") && cmd.Flags().Changed("epic") {
 			return exitError(exitUsage, fmt.Errorf("--parent and deprecated --epic are mutually exclusive"))
 		}
-		params := map[string]any{"task_id": strings.TrimSpace(taskID), "title": strings.TrimSpace(title), "status": strings.TrimSpace(status)}
+		params := map[string]any{"task_id": strings.TrimSpace(taskID), "status": strings.TrimSpace(status)}
+		if trimmed := strings.TrimSpace(title); trimmed != "" {
+			params["title"] = trimmed
+		}
+		if template != "" {
+			params["template_ref"], params["template_event_id"] = template, templateEvent
+		}
+		if trimmed := strings.TrimSpace(workflowStateID); trimmed != "" {
+			params["workflow_state_id"] = trimmed
+			delete(params, "status")
+		}
+		if cmd.Flags().Changed("label-id") {
+			canonical, err := uniqueCLIStrings("--label-id", labelIDs)
+			if err != nil {
+				return err
+			}
+			params["set_label_ids"] = canonical
+		}
 		for key, value := range map[string]string{"description": description, "priority": priority, "parent": parent, "epic": epic, "assignee": assignee, "repo_addr": repoAddr, "alias": displayAlias, "provisional_alias": provisionalAlias, "display_prefix": displayPrefix, "allocation_id": allocationID} {
 			if strings.TrimSpace(value) != "" {
 				params[key] = strings.TrimSpace(value)
@@ -524,7 +554,11 @@ func newTaskCreateCmd() *cobra.Command {
 		return runAgentCommand(cmd, "task.create", event, opts, nil)
 	}}
 	cmd.Flags().StringVar(&taskID, "task-id", "", "Task ID (required)")
-	cmd.Flags().StringVar(&title, "title", "", "Task title (required)")
+	cmd.Flags().StringVar(&title, "title", "", "Task title; required unless --template supplies one")
+	cmd.Flags().StringVar(&templateRef, "template", "", "Exact issue-template coordinate to create from")
+	cmd.Flags().StringVar(&templateEventID, "template-event-id", "", "Exact template revision; required with --template")
+	cmd.Flags().StringVar(&workflowStateID, "workflow-state-id", "", "Configured destination state; overrides a template default")
+	cmd.Flags().StringSliceVar(&labelIDs, "label-id", nil, "Configured label ID (repeatable); replaces a template default wholesale")
 	cmd.Flags().StringVar(&description, "description", "", "Task description")
 	cmd.Flags().StringVar(&status, "status", "open", "Initial status")
 	cmd.Flags().StringVar(&priority, "priority", "", "Priority P0-P4 or P9")

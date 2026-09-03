@@ -28,6 +28,18 @@ const (
 	TaskFieldExpiresAt      TaskMutationField = "expires_at"
 	TaskFieldDesign         TaskMutationField = "design"
 	TaskFieldTemplateID     TaskMutationField = "template_id"
+	// TaskFieldRecurrenceRule and TaskFieldNextOccurrence are the recurrence
+	// state a recurring task records about itself.
+	//
+	// TaskStateV3 has always carried both, and the materializer has always
+	// applied them; nothing could write them, because they were absent from this
+	// vocabulary. They are named here so a recurring instance can record the
+	// canonical rule it came from and the next instant its series produces --
+	// which is what keeps the answer to "when does this recur" in the task's own
+	// signed state rather than in a worker's cursor, where losing the cursor
+	// would lose the schedule.
+	TaskFieldRecurrenceRule TaskMutationField = "recurrence_rule"
+	TaskFieldNextOccurrence TaskMutationField = "next_occurrence"
 	TaskFieldSkills         TaskMutationField = "skills"
 	TaskFieldSpecIDs        TaskMutationField = "spec_ids"
 	TaskFieldParentID       TaskMutationField = "parent_id"
@@ -90,7 +102,8 @@ func (field TaskMutationField) Valid() bool {
 	switch field {
 	case TaskFieldEstimatePoints, TaskFieldDueAt, TaskFieldDeferUntil,
 		TaskFieldArchivedAt, TaskFieldDeletedAt, TaskFieldRecoverUntil,
-		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldTemplateID, TaskFieldSkills, TaskFieldSpecIDs,
+		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldTemplateID,
+		TaskFieldRecurrenceRule, TaskFieldNextOccurrence, TaskFieldSkills, TaskFieldSpecIDs,
 		TaskFieldParentID, TaskFieldAliases, TaskFieldDuplicateOf,
 		TaskFieldSupersededBy, TaskFieldPinned, TaskFieldHooked,
 		TaskFieldStatus, TaskFieldStatusCategory, TaskFieldLabelIDs, TaskFieldProjectIDs,
@@ -107,7 +120,8 @@ func (field TaskMutationField) Valid() bool {
 func (field TaskMutationField) DirectRichScalar() bool {
 	switch field {
 	case TaskFieldEstimatePoints, TaskFieldDueAt, TaskFieldExpiresAt,
-		TaskFieldDesign, TaskFieldTemplateID, TaskFieldParentID, TaskFieldPinned, TaskFieldHooked,
+		TaskFieldDesign, TaskFieldTemplateID, TaskFieldRecurrenceRule, TaskFieldNextOccurrence,
+		TaskFieldParentID, TaskFieldPinned, TaskFieldHooked,
 		TaskFieldCycleID:
 		return true
 	default:
@@ -205,6 +219,29 @@ func canonicalRichScalarValue(field TaskMutationField, raw json.RawMessage) (jso
 			}
 		}
 		return json.Marshal(text)
+	case TaskFieldRecurrenceRule:
+		// A rule is stored as one opaque string, so it is required to be the
+		// one canonical spelling of a schedule this contract defines. Accepting
+		// free text would let a task advertise a recurrence no reader could
+		// recompute, which is exactly the state the field exists to prevent.
+		text, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf("field %q requires a canonical recurrence rule", field)
+		}
+		if _, err := ParseRecurrenceRuleV1(text); err != nil {
+			return nil, fmt.Errorf("field %q: %w", field, err)
+		}
+		return json.Marshal(text)
+	case TaskFieldNextOccurrence:
+		number, ok := value.(json.Number)
+		if !ok {
+			return nil, fmt.Errorf("field %q requires Unix seconds", field)
+		}
+		integer, err := number.Int64()
+		if err != nil || integer <= 0 {
+			return nil, fmt.Errorf("field %q requires positive Unix seconds", field)
+		}
+		return json.Marshal(integer)
 	case TaskFieldParentID:
 		text, ok := value.(string)
 		if !ok || strings.TrimSpace(text) != text || text == "" || len(text) > 256 || strings.ContainsAny(text, "\x00\r\n") {
