@@ -151,6 +151,21 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+		case protocol.EntityCycle:
+			payload, decodeErr := protocol.DecodeCycle(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			// A cycle is anchored at whichever scope it is planned in, so a team
+			// cycle's evidence belongs to that team like every other team-scoped
+			// input, while the repository stays the generation boundary.
+			repository = payload.Repository
+			teamCoordinate = payload.Team
+			if payload.Team != "" {
+				if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
+					organizationCoordinate = organization
+				}
+			}
 		case protocol.EntityRoleGrantSnapshot:
 			payload, decodeErr := protocol.DecodeRoleGrantSnapshot(*body)
 			if decodeErr != nil {
@@ -227,6 +242,9 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityProject, protocol.EntityInitiative:
 			payload, _ := protocol.DecodeProject(*body)
 			return i.processProject(ctx, source, record, *body, payload, 1)
+		case protocol.EntityCycle:
+			payload, _ := protocol.DecodeCycle(*body)
+			return i.processCycle(ctx, source, record, *body, payload, 1)
 		default:
 			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
 		}

@@ -123,6 +123,52 @@ const (
 	// ReasonIncompleteProjectEvidence reports a project answer that rests on a
 	// projection or a health fold that has not settled.
 	ReasonIncompleteProjectEvidence ReasonCode = "incomplete_project_evidence"
+
+	// Cycle reason codes. A cycle has two independent ways of being unsettled --
+	// its own revision lineage and its scope's sequence chain -- so the codes
+	// name which one is unresolved. Collapsing them would leave an operator
+	// unable to tell a cycle waiting for its own predecessor revision from one
+	// waiting for the cycle numbered before it.
+	//
+	// ReasonCycleSuccessionInvalid reports a revision that claims a predecessor
+	// revision it may not legally replace: it loses replaceable resolution to
+	// that predecessor, changes an identity or schedule that settled task
+	// membership already records, or succeeds a closed cycle.
+	ReasonCycleSuccessionInvalid ReasonCode = "cycle_succession_invalid"
+	// ReasonCycleIdentityConflict reports a logical cycle identity claimed by
+	// more than one root revision. Non-winning roots stay readable, so the
+	// conflict is reported rather than resolved out of view.
+	ReasonCycleIdentityConflict ReasonCode = "cycle_identity_conflict"
+	// ReasonCyclePredecessorUnresolved reports a sequence pin naming a cycle
+	// revision this workspace has not observed, or one whose own chain has not
+	// settled. It is evidence that has not arrived, never a decided no.
+	ReasonCyclePredecessorUnresolved ReasonCode = "cycle_predecessor_unresolved"
+	// ReasonCycleSequenceGap reports a chain that skips a number: the pinned
+	// predecessor exists but is not the sequence immediately below.
+	ReasonCycleSequenceGap ReasonCode = "cycle_sequence_gap"
+	// ReasonCycleChainInvalid reports a pinned predecessor that resolves but
+	// whose schedule, zone, or scope does not admit this successor.
+	ReasonCycleChainInvalid ReasonCode = "cycle_chain_invalid"
+	// ReasonCycleSequenceConflict reports two or more eligible cycles claiming
+	// one sequence in one scope. A deterministic display order keeps readers
+	// agreeing on what to show; neither claim is authoritative, and every cycle
+	// downstream of the conflict inherits it.
+	ReasonCycleSequenceConflict ReasonCode = "cycle_sequence_conflict"
+	// ReasonCycleRevisionUnknown reports a pinned cycle revision this workspace
+	// has not retained.
+	ReasonCycleRevisionUnknown ReasonCode = "cycle_revision_unknown"
+	// ReasonCycleAbsent reports a decided no: the repository has been indexed and
+	// holds no such cycle.
+	ReasonCycleAbsent ReasonCode = "cycle_absent"
+	// ReasonCycleClosed reports a mutation refused because its cycle is closed.
+	// Closing is terminal, so this is a decided no.
+	ReasonCycleClosed ReasonCode = "cycle_closed"
+	// ReasonCycleRolloverIncomplete reports a rollover whose prepared group has
+	// not been fully published, so the transition is neither done nor abandoned.
+	ReasonCycleRolloverIncomplete ReasonCode = "cycle_rollover_incomplete"
+	// ReasonIncompleteCycleEvidence reports a cycle answer that rests on a
+	// projection or a sequence chain that has not settled.
+	ReasonIncompleteCycleEvidence ReasonCode = "incomplete_cycle_evidence"
 )
 
 // RawEncoding states exactly what byte representation Raw contains.
@@ -403,6 +449,10 @@ type RepositoryProjectionSnapshot struct {
 	// copying it.
 	Projects      []ProjectRecord                 `json:"projects"`
 	ProjectHealth []ProjectHealthProjectionRecord `json:"project_health"`
+	// Cycles joins for the same reason: a rebuild that re-derived a different
+	// current cycle, or a different sequence-chain qualification, must not be
+	// able to compare equal to the generation it replaces.
+	Cycles []CycleRecord `json:"cycles"`
 }
 
 // CheckpointCandidate preserves every authorized, structurally valid checkpoint.

@@ -5,6 +5,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/project"
+	"github.com/chebizarro/nostrig/internal/teampolicy"
 )
 
 // NewPolicyAuthorizer composes the landed verified policy loader and indexer
@@ -31,6 +32,14 @@ func NewIndexedPolicyAuthorizer(relays []string, store indexstore.Store) indexer
 	}
 	if resolver, err := project.NewResolver(store); err == nil {
 		authorizer = authorizer.WithProjectStateResolver(resolver)
+	}
+	// A cycle is authorized against signed grants alone -- there is no cycle
+	// state a decision reads -- so what it needs attached is the effective
+	// permission resolver over this same index. Without it every cycle signed by
+	// anyone but the repository owner stays permanently unresolved, which is
+	// fail-closed but never becomes fail-open on its own.
+	if resolver, err := teampolicy.NewEffectivePermissionResolver(store, teampolicy.ResolverOptions{}); err == nil {
+		authorizer = authorizer.WithCyclePermissionResolver(resolver)
 	}
 	return authorizer
 }

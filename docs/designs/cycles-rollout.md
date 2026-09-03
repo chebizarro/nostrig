@@ -5,9 +5,9 @@ This is the operational half of `nostrig-zx0`. The normative contract is
 §5.3; this document covers activation, readiness, rollback, and what is
 deliberately not here yet.
 
-**This document describes item 1 of three.** The wire contract and the
-caller-signed publication surface have landed. Cycles are *not* yet projected,
-so no deployment can read them back and no cycle-dependent decision can be made.
+**This document describes items 1 and 2 of three.** The wire contract, the
+caller-signed publication surface, the projection, and the read side have
+landed. Close, rollover, task membership, and auto-assignment are item 3.
 Everything under "Not landed yet" is outstanding by design, not by omission.
 
 ## What landed
@@ -20,8 +20,11 @@ Everything under "Not landed yet" is outstanding by design, not by omission.
 | Registry methods `cycle/create`, `cycle/update`, `cycle/list` | Landed |
 | `manifest cycle validate|create|update|list` | Landed |
 | Cycle entity discovery at the repository **and** team anchors | Landed |
-| `DecideCycle` signed-grant authorization | Landed |
-| Index schema / projection | **Not landed.** Migration 13 is item 2 |
+| `DecideCycle` signed-grant authorization, wired into sync and daemon | Landed |
+| Migration 13 (`cycle_revisions`, `cycle_projections`) | Landed, additive, no backfill |
+| Two-stage fold: per-identity lineage, then per-scope sequence chain | Landed |
+| `cycle get` / `cycle list` offline reads over the local index | Landed |
+| Revision lookup by exact event ID, and `CurrentForScope` | Landed |
 | bd shim exposure | **None.** Beads has no cycle vocabulary; see [`bd-compatibility-contract.md`](bd-compatibility-contract.md) |
 
 ## Wire compatibility
@@ -46,44 +49,61 @@ Two consequences worth stating plainly:
 
 ## Activation
 
-Cycles need no feature flag. Publication is live now; **reading is not**.
+Cycles need no feature flag. They activate when three things are true:
 
-`cycle/list` refuses with "cycle projection is unavailable" until a deployment
-attaches a cycle reader, because "this repository plans no cycles" and "this
-deployment does not index cycles" are different answers and an empty list would
-have merged them.
+1. **The index is at schema 13.** `manifest sync` and `manifest daemon` migrate
+   on open; `bd setup --json` reports `index_schema_version`.
+2. **A rebuild has run.** Migration 13 creates empty disposable tables and
+   performs no backfill, so a workspace that migrated without rebuilding has the
+   schema and no cycle rows. `manifest sync` rebuilds as part of its refresh.
+3. **The authorizer can resolve grants.** `localindex.NewIndexedPolicyAuthorizer`
+   attaches the effective-permission resolver `DecideCycle` asks. Without it,
+   only the repository owner's cycles are admitted and every other signer's stay
+   unresolved forever.
 
-Likewise, `DecideCycle` returns `unresolved` — never allowed — for any non-owner
-signer until a cycle permission resolver is attached. A cycle event on a relay
-is therefore retained as unresolved evidence rather than admitted on the absence
-of a projection. That is the same fail-closed posture the project and workflow
-families take between their own items.
-
-When item 2 lands, activation will require all three of:
-
-1. the index at schema 13;
-2. a rebuild, because migration 13 creates empty disposable tables and performs
-   no backfill;
-3. an authorizer configured with the cycle permission resolver.
+A workspace missing any of the three does not misreport: reads answer
+`unresolved`/`incomplete` and exit 7, which is the same fail-closed posture
+every other evidence-qualified read uses. `cycle list` and `cycle get` refuse
+with "cycle projection is unavailable" when no reader is attached at all,
+because "this repository plans no cycles" and "this deployment does not index
+cycles" are different answers and an empty list would have merged them.
 
 ## Readiness checks
 
 ```bash
-manifest cycle validate cycle.json --json | jq '{valid, coordinate, scope, phase, duration_days}'
-manifest cycle create cycle.json --dry-run --json | jq '.events[0].tags'
+manifest sync --json | jq '{schema: .index_schema_version, coverage: .coverage.state}'
+manifest cycle list --json | jq '[.cycles[] | {coordinate, sequence, phase, completeness, chain_reason}]'
+manifest cycle list --json --phase current | jq '.cycles | length'
 ```
 
-`validate` proves a document canonicalizes and produces the coordinate every
-task will name, without committing a signature to it. `--dry-run` prints the
-exact signed bytes a service would republish, including the `kind`, `t`, `d`,
-and `a` tags a relay-direct client queries the cycle by.
+`chain_reason` is the single most useful signal. It is empty only when the
+scope's sequence chain has settled; `cycle_predecessor_unresolved` means a cycle
+is missing and syncing may help, while `cycle_sequence_conflict` and
+`cycle_sequence_gap` mean two signed statements disagree and syncing will not.
 
 ## Rollback
 
-There is nothing to roll back in this item: no schema change, no migration, no
-backfill, no projection. Rollback is running the previous binary. Cycle events
-already published remain on relays; an older binary has no typed decoder, so it
-retains them as unresolved evidence and a newer binary re-projects them later.
+**Migration 13 has no down migration, and does not need one.** Both tables are
+disposable projections of retained signed events; nothing in them is authority.
+Rollback is operational:
+
+1. Stop writers (`manifest daemon`, any `manifest sync` loop).
+2. Restore a schema-12 backup of the index, or delete the index entirely.
+3. Run the previous binary.
+4. Rebuild from retained events and relays.
+
+Cycle events remain on relays throughout. An older binary does not project them
+— it has no typed decoder — so they are retained as unresolved evidence and
+re-projected when a newer binary returns. No task, checkpoint, project, or V2
+data is rewritten in either direction. Rollback is forward-only in the sense
+that matters: nothing is lost, but a schema-12 binary refuses a schema-13 index
+rather than ignoring the tables it does not know.
+
+Before publishing, `manifest cycle validate cycle.json --json` proves a document
+canonicalizes and produces the coordinate every task will name without
+committing a signature to it, and `manifest cycle create cycle.json --dry-run
+--json` prints the exact signed bytes a service would republish, including the
+`kind`, `t`, `d`, and `a` tags a relay-direct client queries the cycle by.
 
 ## Known behaviour worth stating
 
@@ -120,13 +140,35 @@ retains them as unresolved evidence and a newer binary re-projects them later.
   point. Item 2 must surface this as a distinct, actionable refusal rather than
   a generic size error.
 
+## Projection behaviour worth stating
+
+- **A cycle has two independent ways of being unsettled**, and they are reported
+  apart. `completeness`/`reason` cover the cycle's own revision lineage;
+  `chain_reason` covers its place in the scope's sequence chain. A cycle can be
+  a well-formed successor of its own previous revision and still sit behind a
+  gap in its numbering, and an operator told only "incomplete" could not act on
+  either.
+- **The fold's unit is the scope, not the cycle.** Admitting cycle 7 requires
+  reading cycle 6, which is a different coordinate. One arrival can therefore
+  release or invalidate every cycle numbered after it, and the projection writes
+  all of them.
+- **A conflict propagates forward.** A cycle whose predecessor is contested or
+  unresolved is not settled either, however well-formed its own pin is.
+- **A sequence pin resolves against the exact revision its author read**, not
+  the predecessor's current one. That works because a cycle's schedule, zone,
+  cooldown, and sequence are immutable across its own revisions, so any retained
+  revision answers the adjacency question identically.
+- **`CurrentForScope` fails closed on an unsettled scope.** "There is no current
+  cycle" and "the current cycle has not reached this workspace" are answers a
+  caller about to assign work must not confuse.
+- **`--at` changes what a reader is told about today, never canonical state.**
+  It is a read parameter because a phase is a function of the clock.
+
 ## Not landed yet
 
-Sequenced as items 2 and 3 of this workstream:
+Sequenced as item 3 of this workstream:
 
-- migration 13, entity ingest, the revision fold, the per-scope sequence-chain
-  fold, rebuild coverage, and the generation-scoped projection;
-- completeness-qualified live scope and velocity reads;
+- completeness-qualified live scope and velocity reads over task membership;
 - `cycle/close`, and the `close_snapshot` service that computes velocity source
   facts from one proof-bound evidence snapshot;
 - `cycle/rollover` as a resumable, proof-bound durable mutation group;

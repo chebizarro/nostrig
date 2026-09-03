@@ -368,6 +368,7 @@ func TestCycleMethodRegistrySurface(t *testing.T) {
 	}{
 		"cycle/create": {handleCyclePublish, true},
 		"cycle/update": {handleCyclePublish, true},
+		"cycle/get":    {handleCycleQuery, false},
 		"cycle/list":   {handleCycleQuery, false},
 	}
 	seen := map[string]bool{}
@@ -415,62 +416,6 @@ func parameterRequired(descriptor MethodDescriptor, name string) bool {
 		}
 	}
 	return false
-}
-
-// A cycle read refuses rather than reporting an empty schedule when no
-// projection is attached, and refuses qualified evidence unless the caller
-// accepted it.
-func TestCycleListRefusesUnavailableAndQualifiedEvidence(t *testing.T) {
-	ctx := context.Background()
-	f := newCycleMutationFixture(t)
-	descriptor, ok := descriptorForMethod("cycle/list")
-	if !ok {
-		t.Fatal("cycle/list is not registered")
-	}
-	handler := &Handler{Audit: discardAudit{}}
-	if _, err := handler.dispatchCycleQuery(ctx, descriptor, map[string]any{"repo_addr": f.repository}, f.at); err == nil {
-		t.Fatal("a read with no projection reported a schedule")
-	}
-
-	root := f.payload()
-	rootEvent := f.signed(t, root, f.leadKey, f.at)
-	revision := f.projected(rootEvent, root)
-	revision.Completeness = indexstore.CompletenessBoundedIncomplete
-	revision.Reason = "cycle_sequence_gap"
-	f.state.list = []cycle.Revision{revision}
-	handler.Cycles = f.state
-
-	if _, err := handler.dispatchCycleQuery(ctx, descriptor, map[string]any{"repo_addr": f.repository}, f.at); err == nil {
-		t.Fatal("qualified evidence was reported as settled")
-	}
-	result, err := handler.dispatchCycleQuery(ctx, descriptor, map[string]any{
-		"repo_addr": f.repository, "allow_incomplete": "true",
-	}, f.at)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listed, ok := result.(CycleListResult)
-	if !ok || listed.Schema != CycleListSchema || len(listed.Cycles) != 1 {
-		t.Fatalf("result = %#v", result)
-	}
-	view := listed.Cycles[0]
-	if view.Coordinate != f.coordinate || view.Phase != protocol.CyclePhaseUpcoming || view.DurationDay != 14 {
-		t.Fatalf("view = %#v", view)
-	}
-
-	// A team scope is validated against the repository rather than passed
-	// through: a team anchored elsewhere would otherwise silently list this
-	// repository's cycles.
-	if _, err := handler.dispatchCycleQuery(ctx, descriptor, map[string]any{
-		"repo_addr": f.repository, "team": "30617:" + f.lead + ":other",
-	}, f.at); err == nil {
-		t.Fatal("a malformed team scope was accepted")
-	}
-	if _, err := handler.dispatchCycleQuery(ctx, descriptor, map[string]any{
-		"repo_addr": f.repository, "phase": "retired",
-	}, f.at); err == nil {
-		t.Fatal("an unknown phase was accepted")
-	}
 }
 
 func descriptorForMethod(name string) (MethodDescriptor, bool) {

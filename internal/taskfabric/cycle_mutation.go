@@ -74,6 +74,92 @@ type CycleStateRepository interface {
 	ListCycles(ctx context.Context, query cycle.ListQuery) ([]cycle.Revision, error)
 }
 
+// IndexstoreCycleStateRepository reads projected cycle state from the same index
+// the indexer writes, always from the active generation and always inside one
+// transaction snapshot.
+//
+// It closes the read seam item 1 declared: the preparer states what it needs,
+// and this is the projection that satisfies it.
+type IndexstoreCycleStateRepository struct{ Store indexstore.Store }
+
+func (r IndexstoreCycleStateRepository) LoadCycle(ctx context.Context, repository, coordinate string) (cycle.Revision, bool, error) {
+	if r.Store == nil {
+		return cycle.Revision{}, false, fmt.Errorf("cycle indexstore is unavailable")
+	}
+	key, err := indexstore.CycleKeyForCoordinate(coordinate)
+	if err != nil {
+		return cycle.Revision{}, false, err
+	}
+	if key.Repository != repository {
+		return cycle.Revision{}, false, fmt.Errorf("cycle %s is not anchored in repository %s", coordinate, repository)
+	}
+	var record indexstore.CycleRecord
+	var found bool
+	var generation string
+	err = r.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		var ok bool
+		var e error
+		generation, ok, e = tx.ActiveGeneration(ctx, repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Cycle(ctx, key, generation)
+		return e
+	})
+	if err != nil || !found {
+		return cycle.Revision{}, false, err
+	}
+	// The returned revision carries its own coordinate. When the identity is
+	// projected but its canonical root is another author's, the caller sees the
+	// winner and can refuse with a real conflict; reporting "not found" would let
+	// a losing root be created a second time.
+	return cycleRevisionFromRecord(record, generation), true, nil
+}
+
+func (r IndexstoreCycleStateRepository) ListCycles(ctx context.Context, query cycle.ListQuery) ([]cycle.Revision, error) {
+	if r.Store == nil {
+		return nil, fmt.Errorf("cycle indexstore is unavailable")
+	}
+	var records []indexstore.CycleRecord
+	var generation string
+	err := r.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		var ok bool
+		var e error
+		generation, ok, e = tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListCycles(ctx, generation, indexstore.CycleQuery{
+			Repository: query.Repository, Scope: query.Scope,
+			IncludeClosed: query.IncludeClosed, Limit: query.Limit,
+		})
+		return e
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]cycle.Revision, 0, len(records))
+	for _, record := range records {
+		out = append(out, cycleRevisionFromRecord(record, generation))
+	}
+	return out, nil
+}
+
+func cycleRevisionFromRecord(record indexstore.CycleRecord, generation string) cycle.Revision {
+	clone := record.Clone()
+	return cycle.Revision{
+		Key:             cycle.Key{Repository: clone.Key.Repository, Coordinate: clone.Coordinate},
+		EventID:         clone.EventID,
+		PreviousEventID: clone.PreviousEventID,
+		Author:          clone.Author,
+		CreatedAt:       clone.CreatedAt,
+		Cycle:           clone.Cycle,
+		Generation:      generation,
+		Completeness:    clone.Completeness,
+		Reason:          clone.Reason,
+	}
+}
+
 // CycleMutationPreparer verifies caller-signed cycle entities and assembles an
 // immutable publication plan. It never signs, rewrites, or reorders a caller's
 // bytes.

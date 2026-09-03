@@ -567,15 +567,7 @@ func (w *writeTx) ResetGeneration(ctx context.Context, repository, generationID 
 			return err
 		}
 	}
-	// Every generation-scoped projection table must appear here. A table left
-	// out would survive a reset and let a rebuilt generation inherit rows it
-	// never re-derived.
-	for _, table := range []string{
-		"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections",
-		"formula_projections", "molecule_run_projections", "gate_state_projections",
-		"organization_projections", "team_projections", "role_grant_projections", "team_security_projections",
-		"workflow_configuration_revisions", "workflow_configuration_projections",
-	} {
+	for _, table := range generationScopedProjectionTables() {
 		column := "generation_id"
 		if table == "rebuild_runs" {
 			column = "staging_generation"
@@ -585,6 +577,26 @@ func (w *writeTx) ResetGeneration(ctx context.Context, repository, generationID 
 		}
 	}
 	return nil
+}
+
+// generationScopedProjectionTables is every table a generation reset must
+// clear. A table left out would survive a reset and let a rebuilt generation
+// inherit rows it never re-derived -- silently, because the rows would look
+// exactly like ones this generation had produced.
+//
+// The list is explicit rather than discovered so that adding a projection forces
+// a deliberate decision about disposability; TestEveryGenerationScopedTableIsReset
+// proves the two stay in step, and is what caught the project family's four
+// tables missing from it.
+func generationScopedProjectionTables() []string {
+	return []string{
+		"rebuild_runs", "event_generation_dispositions", "task_projections", "memory_projections",
+		"formula_projections", "molecule_run_projections", "gate_state_projections",
+		"organization_projections", "team_projections", "role_grant_projections", "team_security_projections",
+		"workflow_configuration_revisions", "workflow_configuration_projections",
+		"project_revisions", "project_projections", "project_health_updates", "project_health_projections",
+		"cycle_revisions", "cycle_projections",
+	}
 }
 
 func (w *writeTx) MarkGenerationFailed(ctx context.Context, repository, generationID, reason string) error {

@@ -18,6 +18,7 @@ import (
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
+	"github.com/chebizarro/nostrig/internal/cycle"
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -1504,6 +1505,15 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.ProjectMembership = &ProjectMembershipPreparer{State: projectState}
 		handler.ProjectHealthMutations = &ProjectHealthMutationPreparer{
 			Projects: projectState, Health: IndexstoreProjectHealthStateRepository{Store: hierarchyStore},
+		}
+		// One cycle reader serves both the read surface and the publication CAS,
+		// so a list and the update that follows it cannot be taken against
+		// different revisions.
+		cycleState := IndexstoreCycleStateRepository{Store: hierarchyStore}
+		handler.CycleMutations = &CycleMutationPreparer{State: cycleState}
+		handler.Cycles = cycleState
+		if resolver, resolverErr := cycle.NewResolver(hierarchyStore); resolverErr == nil {
+			handler.CycleResolver = resolver
 		}
 		handler.ProjectGraph = project.IndexStoreSnapshotSource{Store: hierarchyStore}
 		if resolver, resolverErr := project.NewResolver(hierarchyStore); resolverErr == nil {

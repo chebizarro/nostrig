@@ -101,6 +101,15 @@ func (i *Indexer) decideProject(ctx context.Context, event AuthorizedEvent, payl
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideCycle(ctx context.Context, event AuthorizedEvent, payload protocol.CycleV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(CycleAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("cycle authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideCycle(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideProjectHealth(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.ProjectHealthAppendV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(ProjectHealthAuthorizer)
 	if !ok {
@@ -301,6 +310,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored %s %s: %v", indexstore.ErrIntegrityViolation, body.Type, eventID, err)
 			}
 			return i.processProject(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityCycle:
+			payload, err := protocol.DecodeCycle(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored cycle %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processCycle(ctx, source, record, *body, payload, attempt)
 		}
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)

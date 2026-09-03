@@ -100,8 +100,13 @@ type Evidence struct {
 	// gap, an unresolved predecessor, or two siblings claiming one number has no
 	// authoritative order, even when each individual revision is settled.
 	SequenceCompleteness indexstore.Completeness `json:"sequence_completeness"`
-	Reason               indexstore.ReasonCode   `json:"reason,omitempty"`
-	Detail               string                  `json:"detail,omitempty"`
+	// Reason qualifies the record itself; SequenceReason qualifies its place in
+	// the chain. They are separate fields because both can hold at once -- a
+	// revision waiting for its own predecessor can also sit behind a gap -- and
+	// one field would have had to drop whichever it was told about second.
+	Reason         indexstore.ReasonCode `json:"reason,omitempty"`
+	SequenceReason indexstore.ReasonCode `json:"sequence_reason,omitempty"`
+	Detail         string                `json:"detail,omitempty"`
 }
 
 // ResolutionDecision is the fail-closed outcome of one resolution. Absent,
@@ -114,8 +119,14 @@ type ResolutionDecision struct {
 	// Cycle is the resolved payload. It is meaningful only when the decision
 	// allowed.
 	Cycle protocol.CycleV1 `json:"cycle"`
-	// EventID is the revision the payload came from.
-	EventID string `json:"event_id,omitempty"`
+	// EventID is the revision the payload came from, and Author/CreatedAt are
+	// that revision's own signing facts. They travel with the decision because a
+	// reader rendering a resolved cycle needs the same provenance a listing
+	// shows, and reconstructing it from the payload would report zero.
+	EventID         string `json:"event_id,omitempty"`
+	PreviousEventID string `json:"previous_event_id,omitempty"`
+	Author          string `json:"author,omitempty"`
+	CreatedAt       int64  `json:"created_at,omitempty"`
 	// Phase is the derived phase at the evaluation instant the resolver used.
 	Phase    protocol.CyclePhase `json:"phase,omitempty"`
 	Evidence Evidence            `json:"evidence"`
@@ -129,35 +140,39 @@ func (d ResolutionDecision) Complete() bool {
 		d.Evidence.SequenceCompleteness == indexstore.CompletenessComplete
 }
 
-// Reason codes specific to cycles. They extend the shared indexstore vocabulary
-// rather than replacing it, so a cycle answer and a task answer stay
-// comparable.
+// Reason codes specific to cycles. They alias the shared indexstore vocabulary
+// rather than restating it: the indexer writes these codes into projection rows
+// and this package reads them back, so two spellings of one code would be two
+// spellings of one fact.
 const (
 	// ReasonCycleAbsent is a decided no: the repository has been indexed and
 	// holds no such cycle.
-	ReasonCycleAbsent indexstore.ReasonCode = "cycle_absent"
+	ReasonCycleAbsent = indexstore.ReasonCycleAbsent
 	// ReasonCycleIdentityConflict marks a stable coordinate claimed by more than
 	// one root revision. The nonwinning roots are retained, so the conflict is
 	// reported rather than silently resolved out of view.
-	ReasonCycleIdentityConflict indexstore.ReasonCode = "cycle_identity_conflict"
+	ReasonCycleIdentityConflict = indexstore.ReasonCycleIdentityConflict
 	// ReasonCycleSequenceConflict marks two or more eligible cycles claiming the
-	// same next sequence in one scope. A deterministic display winner exists so
-	// readers agree on what to show; it is never authoritative, because the loser
-	// is an equally signed statement.
-	ReasonCycleSequenceConflict indexstore.ReasonCode = "cycle_sequence_conflict"
-	// ReasonCycleSequenceGap marks a scope whose chain skips a number.
-	ReasonCycleSequenceGap indexstore.ReasonCode = "cycle_sequence_gap"
+	// same sequence in one scope. Neither is authoritative, because the loser is
+	// an equally signed statement.
+	ReasonCycleSequenceConflict = indexstore.ReasonCycleSequenceConflict
+	// ReasonCycleSequenceGap marks a chain whose pinned predecessor is not the
+	// sequence immediately below.
+	ReasonCycleSequenceGap = indexstore.ReasonCycleSequenceGap
+	// ReasonCycleChainInvalid marks a pinned predecessor that resolves but whose
+	// schedule, zone, or scope does not admit this successor.
+	ReasonCycleChainInvalid = indexstore.ReasonCycleChainInvalid
 	// ReasonCyclePredecessorUnresolved marks a predecessor pin naming a revision
 	// this workspace has not observed.
-	ReasonCyclePredecessorUnresolved indexstore.ReasonCode = "cycle_predecessor_unresolved"
+	ReasonCyclePredecessorUnresolved = indexstore.ReasonCyclePredecessorUnresolved
 	// ReasonCycleRevisionUnknown marks a pinned revision the workspace has not
 	// retained.
-	ReasonCycleRevisionUnknown indexstore.ReasonCode = "cycle_revision_unknown"
+	ReasonCycleRevisionUnknown = indexstore.ReasonCycleRevisionUnknown
 	// ReasonCycleClosed marks a mutation refused because its cycle is closed.
 	// Closing is terminal, so this is a decided no.
-	ReasonCycleClosed indexstore.ReasonCode = "cycle_closed"
-	// ReasonCycleRolloverIncomplete marks a rollover whose prepared group has
-	// not been fully published. The transition is neither done nor abandoned, so
+	ReasonCycleClosed = indexstore.ReasonCycleClosed
+	// ReasonCycleRolloverIncomplete marks a rollover whose prepared group has not
+	// been fully published. The transition is neither done nor abandoned, so
 	// reads that depend on it are qualified rather than answered.
-	ReasonCycleRolloverIncomplete indexstore.ReasonCode = "cycle_rollover_incomplete"
+	ReasonCycleRolloverIncomplete = indexstore.ReasonCycleRolloverIncomplete
 )

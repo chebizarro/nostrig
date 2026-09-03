@@ -410,6 +410,12 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	if result.ProjectHealth, err = r.listProjectHealthProjections(ctx, repository, generationID); err != nil {
 		return indexstore.RepositoryProjectionSnapshot{}, err
 	}
+	// Cycles join for the same reason, and closed cycles are included: a rebuild
+	// that lost a closed cycle's signed velocity facts must not compare equal to
+	// the generation that still had them.
+	if result.Cycles, err = r.ListCycles(ctx, generationID, indexstore.CycleQuery{Repository: repository, IncludeClosed: true}); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
 	return result, nil
 }
 

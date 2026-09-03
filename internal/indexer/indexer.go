@@ -33,7 +33,11 @@ type Indexer struct {
 	// changes the fold, and a health update never changes the entity.
 	projects      sync.Map // map[string]*projectOwner, keyed by repository+entity type+id
 	projectHealth sync.Map // map[string]*projectHealthOwner, keyed by repository+project coordinate
-	repos         sync.Map // map[string]*sync.RWMutex
+	// cycles is keyed by scope rather than by cycle identity: a cycle's place in
+	// its scope's sequence chain is decided against other cycles, so the fold's
+	// unit is the whole scope.
+	cycles sync.Map // map[string]*cycleOwner, keyed by repository+scope
+	repos  sync.Map // map[string]*sync.RWMutex
 }
 
 type taskOwner struct{ mu sync.Mutex }
@@ -129,6 +133,40 @@ func (i *Indexer) projectOwner(key indexstore.ProjectKey) *projectOwner {
 func (i *Indexer) projectHealthOwner(repository, coordinate string) *projectHealthOwner {
 	value, _ := i.projectHealth.LoadOrStore(repository+"\x00"+coordinate, &projectHealthOwner{})
 	return value.(*projectHealthOwner)
+}
+
+func (i *Indexer) cycleOwner(repository, scope string) *cycleOwner {
+	value, _ := i.cycles.LoadOrStore(repository+"\x00"+scope, &cycleOwner{})
+	return value.(*cycleOwner)
+}
+
+// Cycle reads the current projection of one cycle from the active generation.
+func (i *Indexer) Cycle(ctx context.Context, key indexstore.CycleKey) (indexstore.CycleRecord, bool, error) {
+	var record indexstore.CycleRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Cycle(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// ListCycles reads projected cycles from the active generation.
+func (i *Indexer) ListCycles(ctx context.Context, query indexstore.CycleQuery) ([]indexstore.CycleRecord, error) {
+	var records []indexstore.CycleRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListCycles(ctx, generation, query)
+		return e
+	})
+	return records, err
 }
 
 // Project reads the current projection of one project from the active

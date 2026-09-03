@@ -55,7 +55,7 @@ func addCycleSourceFlags(cmd *cobra.Command, opts *cycleSourceOptions) {
 func newCycleCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "cycle", Short: "Publish and read signed cycles: team timeboxes with schedules, targets, and rollover policy"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newCycleValidateCmd(), newCycleCreateCmd(), newCycleUpdateCmd(), newCycleListCmd())
+	cmd.AddCommand(newCycleValidateCmd(), newCycleCreateCmd(), newCycleUpdateCmd(), newCycleGetCmd(), newCycleListCmd())
 	return cmd
 }
 
@@ -213,10 +213,66 @@ func submitCycle(cmd *cobra.Command, operation string, payload protocol.CycleV1,
 	})
 }
 
+// newCycleGetCmd reads one projected cycle from the local index.
+//
+// It answers offline because the index is the read side: a workspace that has
+// synced can say what its schedule is without a relay, and one that has not is
+// told its evidence is unresolved rather than given an empty answer.
+func newCycleGetCmd() *cobra.Command {
+	opts := defaultMutationOptions()
+	repository := strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+	var eventID, at string
+	var allowIncomplete bool
+	cmd := &cobra.Command{
+		Use: "get <cycle-coordinate>", Short: "Read one projected cycle and its evidence", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(repository) == "" {
+				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
+			}
+			params := map[string]any{"repo_addr": strings.TrimSpace(repository), "cycle": strings.TrimSpace(args[0])}
+			if trimmed := strings.TrimSpace(eventID); trimmed != "" {
+				params["event_id"] = trimmed
+			}
+			if err := addCycleEvaluationInstant(params, at); err != nil {
+				return err
+			}
+			if allowIncomplete {
+				params["allow_incomplete"] = "true"
+			}
+			event, err := buildAgentCommand("cycle-get", opts, params)
+			if err != nil {
+				return err
+			}
+			return runAgentCommand(cmd, "cycle.get", event, opts, nil)
+		},
+	}
+	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().StringVar(&eventID, "event-id", "", "Exact retained revision to read instead of the current one")
+	cmd.Flags().StringVar(&at, "at", "", "RFC 3339 instant the phase is derived at; defaults to now")
+	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Accept qualified incomplete evidence")
+	addMutationFlags(cmd, &opts)
+	return cmd
+}
+
+// addCycleEvaluationInstant validates --at locally so a malformed instant is a
+// usage error here rather than a rejected command a round trip later. It only
+// changes what a reader is told about today; it never rewrites canonical state.
+func addCycleEvaluationInstant(params map[string]any, at string) error {
+	trimmed := strings.TrimSpace(at)
+	if trimmed == "" {
+		return nil
+	}
+	if _, err := time.Parse(time.RFC3339, trimmed); err != nil {
+		return exitError(exitUsage, fmt.Errorf("--at must be an RFC 3339 instant"))
+	}
+	params["at"] = trimmed
+	return nil
+}
+
 func newCycleListCmd() *cobra.Command {
 	opts := defaultMutationOptions()
 	repository := strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
-	var team, phase string
+	var team, phase, at string
 	var includeClosed, allowIncomplete bool
 	var limit int
 	cmd := &cobra.Command{
@@ -233,6 +289,9 @@ func newCycleListCmd() *cobra.Command {
 				if trimmed := strings.TrimSpace(value); trimmed != "" {
 					params[key] = trimmed
 				}
+			}
+			if err := addCycleEvaluationInstant(params, at); err != nil {
+				return err
 			}
 			if includeClosed {
 				params["include_closed"] = "true"
@@ -253,6 +312,7 @@ func newCycleListCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
 	cmd.Flags().StringVar(&team, "team", "", "Restrict the listing to one team's cycle scope")
 	cmd.Flags().StringVar(&phase, "phase", "", "Restrict the listing to one phase: upcoming, current, past, or closed")
+	cmd.Flags().StringVar(&at, "at", "", "RFC 3339 instant phases are derived at; defaults to now")
 	cmd.Flags().BoolVar(&includeClosed, "include-closed", false, "Include closed cycles")
 	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Accept qualified incomplete evidence")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum number of cycles to return")

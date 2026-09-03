@@ -57,6 +57,16 @@ type ReadTx interface {
 	// ListProjectRevisions returns every retained revision for a query, ordered
 	// by the same (created_at, event_id) total order replaceable resolution uses.
 	ListProjectRevisions(context.Context, string, ProjectQuery) ([]ProjectRecord, error)
+	// Cycle returns the current projection for one logical cycle identity.
+	Cycle(context.Context, CycleKey, string) (CycleRecord, bool, error)
+	// CycleRevision returns one retained cycle revision by exact event ID. It
+	// stays answerable after the cycle has moved on, which is what makes a
+	// successor's pinned predecessor revision verifiable at replay time.
+	CycleRevision(context.Context, string, string, string) (CycleRecord, bool, error)
+	ListCycles(context.Context, string, CycleQuery) ([]CycleRecord, error)
+	// ListCycleRevisions returns every retained revision for a query, ordered by
+	// the same (created_at, event_id) total order replaceable resolution uses.
+	ListCycleRevisions(context.Context, string, CycleQuery) ([]CycleRecord, error)
 	// ProjectHealth returns one project's folded health.
 	ProjectHealth(context.Context, ProjectHealthKey, string) (ProjectHealthProjectionRecord, bool, error)
 	// ListProjectHealthUpdates returns retained health updates in (created_at,
@@ -125,6 +135,11 @@ type WriteTx interface {
 	// completeness qualification the fold owns.
 	PutProjectRevision(context.Context, ProjectRecord) error
 	ReplaceProjectProjection(context.Context, ProjectRecord, uint64) (uint64, error)
+	// PutCycleRevision retains one authorized cycle revision. It is keyed by its
+	// own event ID, so a repeated ingest of the same bytes updates only the
+	// completeness qualification the fold owns.
+	PutCycleRevision(context.Context, CycleRecord) error
+	ReplaceCycleProjection(context.Context, CycleRecord, uint64) (uint64, error)
 	// PutProjectHealthUpdate retains one authorized health update.
 	PutProjectHealthUpdate(context.Context, ProjectHealthRecord) error
 	ReplaceProjectHealthProjection(context.Context, ProjectHealthProjectionRecord, uint64) (uint64, error)

@@ -352,7 +352,93 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildProjectProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
-	return i.rebuildProjectHealthProjections(ctx, generation, corpus.inputs)
+	if err := i.rebuildProjectHealthProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	return i.rebuildCycleProjections(ctx, generation, corpus.inputs)
+}
+
+// rebuildCycleProjections re-derives every cycle scope for a staging generation
+// from the same retained inputs live ingestion folded, so a rebuild reaches the
+// same current cycles and the same sequence-chain qualifications rather than
+// copying them.
+//
+// The unit is the scope, not the cycle, for the same reason live ingestion's is:
+// a chain is decided across coordinates, and rebuilding one identity at a time
+// would reach a different answer than the fold it is supposed to reproduce.
+func (i *Indexer) rebuildCycleProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	scopes := map[indexstore.CycleKey][]indexstore.CycleRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		entity, payload, err := replayCycleEntity(input)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			continue
+		}
+		key, err := indexstore.CycleKeyForCoordinate(payload.CycleCoordinate)
+		if err != nil {
+			return err
+		}
+		record, err := indexstore.CanonicalCycleRecord(indexstore.CycleRecord{
+			Key: key, ProjectionGeneration: generation, Cycle: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		scopeKey := indexstore.CycleKey{Repository: key.Repository, Scope: key.Scope}
+		scopes[scopeKey] = append(scopes[scopeKey], record)
+	}
+	for _, scope := range sortedCycleKeys(scopes) {
+		fold := foldCycleScope(scopes[scope], indexstore.CycleRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutCycleRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			for _, winner := range fold.winners {
+				if _, err := tx.ReplaceCycleProjection(ctx, winner, 0); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replayCycleEntity decodes one replay input as a cycle entity, or reports that
+// it is not one.
+func replayCycleEntity(input indexstore.ReplayInput) (*protocol.CollaborationEntity, protocol.CycleV1, error) {
+	if input.Event.Kind != protocol.KindCollaborationEntity || input.Event.EntityType != protocol.EntityCycle {
+		return nil, protocol.CycleV1{}, nil
+	}
+	var event gonostr.Event
+	if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+		return nil, protocol.CycleV1{}, fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+	}
+	decoded, err := protocol.DecodeEvent(&event)
+	if err != nil {
+		return nil, protocol.CycleV1{}, fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+	}
+	entity, ok := decoded.(*protocol.CollaborationEntity)
+	if !ok || entity.Type != protocol.EntityCycle {
+		return nil, protocol.CycleV1{}, nil
+	}
+	payload, err := protocol.DecodeCycle(*entity)
+	if err != nil {
+		return nil, protocol.CycleV1{}, err
+	}
+	return entity, payload, nil
 }
 
 // rebuildProjectProjections re-derives every project identity for a staging

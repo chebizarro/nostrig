@@ -692,9 +692,15 @@ var methodRegistry = []MethodDescriptor{
 		AllowedRoles: cycleManagementRoles(),
 	},
 	{
+		Name: "cycle/get", CLIOperation: "cycle-get", Handler: handleCycleQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCycle, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "cycle"}, Optional: []string{"event_id", "at", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
 		Name: "cycle/list", CLIOperation: "cycle-list", Handler: handleCycleQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceCycle, Revision: RevisionNone,
-		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "phase", "include_closed", "limit", "allow_incomplete"}},
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "phase", "at", "include_closed", "limit", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
 }

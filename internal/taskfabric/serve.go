@@ -79,10 +79,13 @@ type Handler struct {
 	ProjectMutations ProjectPreparingLedger
 	// CycleMutations prepares caller-signed cycle entities.
 	CycleMutations CyclePreparingLedger
-	// Cycles reads the projected cycle a read answers from. It is nil until a
-	// deployment indexes cycle entities, and a nil reader refuses rather than
-	// reporting an empty schedule.
+	// Cycles reads the projected cycle the publication CAS is taken against. It
+	// is nil until a deployment indexes cycle entities, and a nil reader refuses
+	// rather than reporting an empty schedule.
 	Cycles CycleStateRepository
+	// CycleResolver answers cycle reads from the same projection, so a list and
+	// the update that follows it cannot be taken against different revisions.
+	CycleResolver CycleReadService
 	// Projects reads the projected project a read answers from. It is nil until
 	// a deployment indexes project entities, and a nil reader refuses rather
 	// than reporting an empty roadmap.
