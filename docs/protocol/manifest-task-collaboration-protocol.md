@@ -506,6 +506,117 @@ A graph, rollup, or roadmap answer is authoritative only when the project
 revisions, the health folds, the task membership, and the relay coverage it
 rests on are all settled.
 
+### 5.3 Cycles
+
+This section is frozen. `manifest.cycle.v1` is a closed schema: a field may not
+be added, removed, or given a second meaning without a new schema name.
+
+A `cycle` entity carries the closed `manifest.cycle.v1` payload. A cycle is a timebox of one to eight whole weeks that work is planned into. Its generic ID is the cycle ID, and its generic scope is exactly one of:
+
+| Plans for | `scope` | `d` |
+|---|---|---|
+| a team | that kind-30910 team coordinate | `cycle:<encoded-team-coordinate>:<id>` |
+| a repository that runs no teams | the kind-30617 repository coordinate | `cycle:<encoded-repository>:<id>` |
+
+The scope rule is the workflow-configuration rule. A task naming a team may join only that team's cycles; a teamless task may join only repository-scoped cycles. There is no fallback between the two and no merge, so no precedence rule is required. The scope's team MUST be anchored in the payload's `repository`.
+
+`cycle_coordinate` is the stable identity fixed by the root revision. On a root revision it MUST equal the coordinate the signing author produces for that scope and ID. A later revision MAY be signed by a different authorized key — a new lead or a delegated device — but MUST carry the same `cycle_coordinate` and an explicit `previous_event_id`. The sequence number is deliberately not the identity: it is the human-facing ordinal, and every task's `cycle_id` names the coordinate. Concurrent roots for one logical identity converge under `(created_at, event_id)`; non-winning roots and their lineages are retained and marked `cycle_identity_conflict` rather than discarded.
+
+Bounds and normalization:
+
+- `id` uses the team-policy identifier rule and its 64-byte bound; `name` is canonical UTF-8 of 1–128 bytes with no NUL, CR, LF, or TAB; `description` is canonical UTF-8 of at most 4 KiB with no NUL or CR, and MAY contain LF.
+- `creator` is a required lowercase public key. It is immutable and confers no authority: a signed grant does.
+- `action` is one of `create`, `update`, `close`, `rollover-successor`, or `rollover-close`. It is signed rather than inferred, because a rollover's closing revision and an ordinary close are otherwise indistinguishable, and because the action selects the exact registry method a grant must scope to. A root action (`create`, `rollover-successor`) MUST NOT carry `previous_event_id`; every other action MUST.
+- `time_zone` names are compared as strings. Two spellings of one zone — `America/Los_Angeles` and its legacy link `US/Pacific` — are therefore different values, and a scope's sequence chain MUST use one spelling throughout. A chain that changes spelling is refused rather than silently reconciled.
+- `time_zone` is a canonical IANA zone name. `UTC` is allowed; `Local`, abbreviations, and unknown names are refused, because a zone that names the reader's machine would start the same signed cycle at a different instant for every reader.
+- `start_date` and `end_date` are strict `YYYY-MM-DD` local dates. `end_date` is exclusive. The duration MUST be exactly 7, 14, 21, 28, 35, 42, 49, or 56 days.
+- `cooldown_days` is `0..28`. It is the gap this cycle leaves before its successor starts.
+- `sequence` is `1..2^31-1`. Sequence 1 MUST carry neither predecessor field; every higher sequence MUST carry both `predecessor_cycle` (a cycle coordinate in the same scope, and not itself) and `predecessor_event_id`.
+- `capacity_points`, `scope_target_tasks`, and `scope_target_points` are optional, `0..1_000_000`. They are signed planning thresholds a reader reports against, never admission limits: a cycle over its target is a fact worth showing, not a reason to refuse the next task.
+- `rollover_policy` is `none`, `unfinished`, or `unfinished-except-opt-out`. `auto_assignment` is `disabled` or `on-enter-started`.
+
+The action is a tagged union over the optional structures, and each rule is enforced at validation rather than left to the publisher. Without this, an `update` carrying a `close_snapshot` would become terminal while being authorized under `cycle/update` rather than the separately scoped `cycle/close`:
+
+| Action | `rollover_intent` | `close_snapshot` | `close_snapshot.rollover_result` |
+|---|---|---|---|
+| `create` | forbidden | forbidden | n/a |
+| `update` | forbidden | forbidden | n/a |
+| `close` | forbidden | required | forbidden |
+| `rollover-successor` | required | forbidden | n/a |
+| `rollover-close` | forbidden | required | required |
+
+A `rollover_intent`'s `predecessor_cycle` and `predecessor_event_id` MUST equal the revision's own sequence-chain pins, so the chain and the rollover cannot describe two different transitions. A command and its signed action MUST agree, and an action whose command does not exist in this contract revision is refused rather than published under an adjacent authority.
+
+There is no cycle archive, delete, cancel, reopen, or configurable cycle status in this contract revision. A close revision is terminal: only byte-identical resubmission is accepted afterwards. Across a succession, `cycle_coordinate`, `id`, `repository`, `team`, `creator`, `sequence`, both predecessor pins, `time_zone`, `start_date`, `end_date`, and `cooldown_days` are immutable — tasks were planned into these dates, and a revision that moved them would restate what "in this cycle" meant for work already done. A successor may change only planning intent: name, description, targets, rollover policy, and the auto-assignment rule.
+
+#### 5.3.1 Phase
+
+A cycle's phase is derived from its signed fields and the reader's evaluation instant, converted into the cycle's own `time_zone`. It is never stored, so no state change is published at midnight and two readers of one revision at one instant agree.
+
+| Phase | Condition |
+|---|---|
+| `closed` | the revision carries a `close_snapshot` |
+| `upcoming` | the local date precedes `start_date` |
+| `current` | `start_date <= local date < end_date` |
+| `past` | the local date is at or after `end_date` and the cycle is not closed |
+
+`closed` supersedes every time-derived phase: the signed close states that the timebox is over, and a reader calling it `current` because today falls inside its dates would contradict the signature.
+
+#### 5.3.2 Sequence chain
+
+Sequence allocation is event-expressible and therefore verifiable. Each cycle past the first pins the coordinate and the exact retained revision of the cycle numbered one lower in its scope. Between a predecessor and its successor:
+
+- the scopes MUST be equal;
+- `predecessor_cycle` MUST name that predecessor;
+- the successor's `sequence` MUST be exactly one higher;
+- the chain MUST keep one `time_zone`, because adjacency is computed in local dates;
+- the successor's `start_date` MUST equal the predecessor's `end_date` plus the predecessor's `cooldown_days`.
+
+Two clients that both believe they are creating cycle 7 therefore produce two signed events whose conflict is visible to every reader, rather than two rows a database silently numbered 7 and 8. Duplicate claims on one sequence, gaps, and unresolved predecessors are retained and reported (`cycle_sequence_conflict`, `cycle_sequence_gap`, `cycle_predecessor_unresolved`); a deterministic display winner keeps readers agreeing on what to show but is never authoritative, and a mutation requiring settled cycle evidence fails closed on any of them.
+
+#### 5.3.3 Close snapshot: velocity source facts
+
+A closed cycle's velocity cannot be recomputed later, because membership is the task's own mutable scalar: by next quarter the tasks that were in this cycle have moved on, completed elsewhere, or been deleted, and a figure derived from today's membership would answer a different question every time it was asked. The terminal revision therefore signs `close_snapshot`, carrying `closed_at`, the exact `evidence_generation`, up to 1,000 canonically sorted per-task facts, the `initial_scope`, `final_scope`, and `completed_scope` aggregates, exclusion counts, the sorted evidence frontier with its digest, and a digest of the canonical facts.
+
+Every aggregate carries all six fixed `StatusCategory` buckets in canonical order, each with a task count, an estimated-task count, and a point sum, and its totals MUST equal the sum of its buckets. Estimated tasks are counted apart from points because a nil estimate is not a zero-point task: it is a task nobody sized. Cycles introduce no status vocabulary of their own; the states their work moves through are the task states a configured workflow already governs.
+
+The three aggregates are reductions of the same signed facts, over exactly these task sets:
+
+| Aggregate | Tasks |
+|---|---|
+| `initial_scope` | tasks whose signed `cycle_id` named this cycle at the local start-date instant, and whose state then was neither deleted, archived, completed, nor canceled |
+| `final_scope` | tasks assigned immediately before `closed_at`, excluding the same states |
+| `completed_scope` | tasks assigned at any point in `[start, closed_at]` that are completed at the final cutoff and are neither deleted nor archived |
+
+Each task appears at most once in `task_facts`: the task ID is the unique key, duplicates are refused, and the facts are sorted by it. A fact is never both `eligible` and `excluded`, because a reader would otherwise have to guess which counter the task belongs in. A nil estimate contributes to the task and unestimated counts and zero points.
+
+`task_facts` holds at most 1,000 entries, and the entity as a whole is bound by the kind-30910 data limit. A cycle whose eligible membership exceeds either bound cannot be closed in this contract revision — it fails closed rather than publishing a partial velocity record. A chunked, content-addressed snapshot is the named extension point for that case, and it MUST arrive under a new schema name rather than as a new field on `manifest.cycle.v1`.
+
+The exclusion vocabulary is `deleted`, `archived`, `completed`, `canceled`, `rollover-opt-out`. Missing evidence is deliberately not in it: a task whose history, checkpoint, workflow, or relay coverage has not arrived aborts the close or rollover before anything is journaled, because recording an unknown as an exclusion would bake a synchronization gap into a signed velocity fact forever.
+
+A `rollover-successor` revision carries `rollover_intent`, naming the predecessor being closed, the policy, and the manifest digest identifying the whole transition; its pins MUST agree with the sequence chain's. The matching `rollover-close` revision carries `close_snapshot.rollover_result` under the same manifest digest, naming the successor and the tasks actually moved. A rollover under policy `none` moves no tasks.
+
+#### 5.3.4 Cycle membership
+
+A task belongs to a cycle by naming that cycle's stable coordinate in its own scalar `cycle_id`. No cycle entity or projection stores member task IDs, so there is no second copy to disagree with the task.
+
+`cycle_id` is a scalar and not an observed-remove set, unlike `project_ids`. A task is in at most one cycle, so two concurrent assignments are a genuine conflict resolved by the task's own last-writer rule rather than a union that would put one task in two cycles' velocity at once.
+
+#### 5.3.5 Cycle authority
+
+All positive authority comes from the anchor repository owner or from a signed grant; a local policy file can only narrow it. The signed `action` selects the method:
+
+| Action | Method |
+|---|---|
+| `create` | `cycle/create` |
+| `update` | `cycle/update` |
+| `close` | `cycle/close` |
+| `rollover-successor`, `rollover-close` | `cycle/rollover` |
+
+A non-owner signer needs a complete, active, unexpired grant intersecting the exact repository, the exact team when the cycle names one, and that method, whose effective roles are administrative (admin, operator, maintainer, organization admin, organization owner, or team lead). Beyond the grant, a root revision signed by a non-owner MUST name the grant chain's resolved **root principal** as its `creator`. Narrowing is applied to that principal rather than to the key that signed, so a delegated device acts as its principal instead of being refused for delegating, and a creator who never signed anything is refused. The rule applies to roots only: a later revision may legitimately be signed by another authorized key, and the `creator` it carries is the immutable record of who opened the cycle rather than a claim about who is writing now. Task membership and auto-assignment additionally require `cycle/add-task` or `cycle/remove-task` alongside ordinary task write authority: a signer able to edit a task must not thereby be able to move it between two teams' velocity records. Nothing in the payload — the team it names, the creator it names, the sequence it claims — confers authority.
+
+The caller signs the complete entity before submitting `cycle/create` or `cycle/update`; the service verifies authorization, that the payload's `previous_event_id` and the caller's expected event ID both name the projected current revision, and that the succession rules hold, then journals and publishes that exact event without rewriting or re-signing it. A command and its signed action MUST agree.
+
 A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
 
 The agent-session family (`session/start`, `session/update`, `session/end`) is the execution family's counterpart for the session an agent works within: one session spans the attempts made inside it, so it starts, changes status, and ends on its own timeline. Update and end require a causal start, and a transcript is an ordinary artifact reference rather than an embedded log.

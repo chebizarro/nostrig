@@ -49,6 +49,10 @@ const (
 	// append-only stream, and it folds outside task materialization.
 	ResourceKindProjectHealth MutationResourceKind = "project-health"
 
+	// ResourceKindCycle is a caller-signed cycle entity. Like every caller-signed
+	// entity it travels as EntityEvent and is republished byte for byte.
+	ResourceKindCycle MutationResourceKind = "cycle"
+
 	ResourceKindOrganization MutationResourceKind = "organization"
 	ResourceKindTeam         MutationResourceKind = "team"
 	ResourceKindRoleGrant    MutationResourceKind = "role-grant"

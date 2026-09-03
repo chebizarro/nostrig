@@ -93,6 +93,7 @@ type IndexerAuthorizer struct {
 	workflowRevisions WorkflowRevisionResolver
 	projects          ProjectPermissionResolver
 	projectState      ProjectStateResolver
+	cycles            CyclePermissionResolver
 }
 
 func NewIndexerAuthorizer(resolver RepositoryPolicyResolver) *IndexerAuthorizer {

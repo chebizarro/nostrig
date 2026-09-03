@@ -222,6 +222,10 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		if _, err := DecodeProject(body); err != nil {
 			return nil, invalid("%s data: %v", body.Type, err)
 		}
+	case EntityCycle:
+		if _, err := DecodeCycle(body); err != nil {
+			return nil, invalid("cycle data: %v", err)
+		}
 	}
 	return &body, nil
 }

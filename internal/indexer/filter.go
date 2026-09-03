@@ -142,6 +142,11 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 		// coordinate that moved with it would break every task, parent, and
 		// dependency already pointing at the project.
 		protocol.EntityProject, protocol.EntityInitiative,
+		// A cycle is anchored at whichever scope it is planned in, exactly as a
+		// workflow configuration is. A repository cycle is therefore reachable
+		// immediately; a team cycle is reachable through the discovered-team round
+		// below.
+		protocol.EntityCycle,
 	}
 }
 
@@ -154,7 +159,9 @@ func OrganizationAnchoredEntities() []protocol.EntityType {
 
 // TeamAnchoredEntities is every family whose `a` tag is a team coordinate.
 func TeamAnchoredEntities() []protocol.EntityType {
-	return []protocol.EntityType{protocol.EntityRoleGrantSnapshot, protocol.EntityWorkflowConfiguration}
+	return []protocol.EntityType{
+		protocol.EntityRoleGrantSnapshot, protocol.EntityWorkflowConfiguration, protocol.EntityCycle,
+	}
 }
 
 // EntityQueryPlan is every kind-30910 query a repository's read side must run,

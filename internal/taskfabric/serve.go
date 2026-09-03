@@ -77,6 +77,12 @@ type Handler struct {
 	WorkflowPolicies WorkflowPolicyModeResolver
 	// ProjectMutations prepares caller-signed project-family entities.
 	ProjectMutations ProjectPreparingLedger
+	// CycleMutations prepares caller-signed cycle entities.
+	CycleMutations CyclePreparingLedger
+	// Cycles reads the projected cycle a read answers from. It is nil until a
+	// deployment indexes cycle entities, and a nil reader refuses rather than
+	// reporting an empty schedule.
+	Cycles CycleStateRepository
 	// Projects reads the projected project a read answers from. It is nil until
 	// a deployment indexes project entities, and a nil reader refuses rather
 	// than reporting an empty roadmap.
@@ -239,6 +245,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("workflow configuration publication requires durable dual-write execution")
 	case handleProjectPublish:
 		return nil, fmt.Errorf("project publication requires durable dual-write execution")
+	case handleCyclePublish:
+		return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
+	case handleCycleQuery:
+		return h.dispatchCycleQuery(ctx, descriptor, p, now.UTC())
 	case handleWorkflowQuery:
 		return h.dispatchWorkflowQuery(ctx, descriptor, p, caller, ev, now.UTC())
 	case handleProjectQuery:

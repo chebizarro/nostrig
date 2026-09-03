@@ -719,6 +719,27 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceCycle:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationCycle {
+			// The repository under authorization is the one the signed entity
+			// itself names, so a caller cannot have one repository authorized
+			// while publishing a cycle into another.
+			event, err := decodeSignedEventParam(p, "cycle_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid cycle entity")
+			}
+			_, payload, err := validateCycleEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid cycle entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("cycle repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceWorkflow:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

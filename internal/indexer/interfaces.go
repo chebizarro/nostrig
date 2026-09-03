@@ -90,6 +90,15 @@ type ProjectAuthorizer interface {
 	DecideProject(context.Context, AuthorizedEvent, protocol.ProjectV1) (AuthorizationResult, error)
 }
 
+// CycleAuthorizer is the fail-closed extension for caller-signed cycle
+// entities. Like every other typed entity authorizer it is optional and
+// separate, so an Indexer configured with an authorizer that predates cycles
+// keeps compiling and leaves cycle entities unresolved instead of admitting
+// them.
+type CycleAuthorizer interface {
+	DecideCycle(context.Context, AuthorizedEvent, protocol.CycleV1) (AuthorizationResult, error)
+}
+
 // ProjectHealthAuthorizer is the fail-closed extension for caller-signed
 // project-health operations. The operation envelope travels with the typed
 // payload because the decision depends on both: the payload names the project

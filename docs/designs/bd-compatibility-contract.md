@@ -283,4 +283,9 @@ cataloged.
   untouched by the project workstream, and a task's `project_ids` membership is
   simply absent from every bd-facing projection rather than flattened into
   labels, which would invent a mapping no Beads corpus could round-trip.
+- Cycles are native-only, for the same reason. Beads 1.0.3 names no timebox,
+  sequence, cooldown, rollover policy, or velocity figure, so `cmd/bd` is
+  untouched by the cycle workstream and a task's scalar `cycle_id` is simply
+  absent from every bd-facing projection rather than flattened into a label,
+  which would invent a mapping no Beads corpus could round-trip.
 - Legal approval to distribute a binary named `bd` remains unresolved.

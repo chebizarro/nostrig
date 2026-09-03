@@ -145,6 +145,17 @@ func BuildProjectEntityEvent(payload protocol.ProjectV1, at time.Time) (*gonostr
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildCycleEntityEvent constructs an unsigned typed kind-30910 cycle entity.
+// The caller signs it, so a cycle's schedule, targets, and close facts are
+// always the statement of an identified author rather than of the service.
+func BuildCycleEntityEvent(payload protocol.CycleV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildCycleEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build cycle entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildMemorySnapshotEvent constructs an unsigned kind-30910 memory snapshot.
 func BuildMemorySnapshotEvent(snapshot protocol.MemorySnapshotV1, at time.Time) (*gonostr.Event, error) {
 	entity, err := protocol.BuildMemorySnapshotEntity(snapshot)

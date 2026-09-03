@@ -33,6 +33,12 @@ const (
 	// contract's business rather than the registry's.
 	ResourceProject ResourceExpectation = "project"
 
+	// ResourceCycle covers the timebox cycle family. A cycle is scoped to a team
+	// or to a teamless repository, exactly as a workflow configuration is, so the
+	// registry treats it as one resource and the scope check happens against the
+	// signed entity rather than against a second resource name.
+	ResourceCycle ResourceExpectation = "cycle"
+
 	ResourceOrganization ResourceExpectation = "organization"
 	ResourceTeam         ResourceExpectation = "team"
 	ResourceRoleGrant    ResourceExpectation = "role-grant"
@@ -87,6 +93,11 @@ const (
 	// publication. Its CAS basis is the projected current revision, so it is
 	// never offline-queueable.
 	MutationProject MutationKind = "project"
+	// MutationCycle is the caller-signed cycle publication. Its CAS basis is the
+	// projected current revision and, for anything past the first cycle of a
+	// scope, the projected sequence chain; neither exists offline, so it is never
+	// offline-queueable.
+	MutationCycle MutationKind = "cycle"
 	// MutationProjectHealth is the caller-signed project-health publication.
 	// Its CAS basis is the projected health frontier, which only exists at
 	// submission time, so it is never offline-queueable.
@@ -129,6 +140,8 @@ const (
 	handleWorkflowQuery
 	handleProjectPublish
 	handleProjectQuery
+	handleCyclePublish
+	handleCycleQuery
 	handleProjectMembership
 	handleProjectHealthPublish
 	handleRoadmapQuery
@@ -661,6 +674,39 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "variant", "include_archived", "include_rollup", "limit", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
+	// Only the cycle methods that have handlers are registered. Close, rollover,
+	// and task membership land with the services that answer them; registering a
+	// name before its handler exists is how a method comes to authorize, fall
+	// through, and fail with a message about something the caller never asked for
+	// (nostrig-xuf).
+	{
+		Name: "cycle/create", CLIOperation: "cycle-create", Handler: handleCyclePublish, Mutation: MutationCycle, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCycle, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "cycle_event"}},
+		AllowedRoles: cycleManagementRoles(),
+	},
+	{
+		Name: "cycle/update", CLIOperation: "cycle-update", Handler: handleCyclePublish, Mutation: MutationCycle, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCycle, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "cycle_event", "expected_event_id"}},
+		AllowedRoles: cycleManagementRoles(),
+	},
+	{
+		Name: "cycle/list", CLIOperation: "cycle-list", Handler: handleCycleQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCycle, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "phase", "include_closed", "limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+}
+
+// cycleManagementRoles gates cycle publication on the service surface. Deciding
+// when a team's timebox starts and what it commits to is a planning-
+// administrative act, which is the team lead's job -- and a team lead maps onto
+// the maintainer service role. Holding the role is necessary, never sufficient:
+// the signed entity must independently prove on-Nostr authority for the exact
+// repository, team, and method.
+func cycleManagementRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
 }
 
 // projectOwnerRoles gates the owner-level project commands on the service

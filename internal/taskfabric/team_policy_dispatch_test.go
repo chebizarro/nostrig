@@ -259,6 +259,7 @@ func TestEveryRegisteredMethodReachesADispatchCase(t *testing.T) {
 		handleTeamPolicyQuery: true, handleWorkflowPublish: true, handleWorkflowQuery: true,
 		handleProjectPublish: true, handleProjectQuery: true, handleProjectMembership: true,
 		handleProjectHealthPublish: true, handleRoadmapQuery: true,
+		handleCyclePublish: true, handleCycleQuery: true,
 	}
 	for handler := range handled {
 		if !served[handler] {
@@ -282,6 +283,22 @@ func TestEveryProjectReadMethodIsAnsweredByItsHandler(t *testing.T) {
 		_, err := handler.dispatchProjectQuery(context.Background(), descriptor,
 			map[string]any{"repo_addr": "30617:" + strings.Repeat("a", 64) + ":manifest"})
 		if err != nil && strings.Contains(err.Error(), "unsupported project query") {
+			t.Fatalf("read method %q is registered but its handler does not answer it", descriptor.Name)
+		}
+	}
+}
+
+// The same rule for the cycle read handler: a registered name its handler does
+// not know is as unreachable as a missing handler.
+func TestEveryCycleReadMethodIsAnsweredByItsHandler(t *testing.T) {
+	handler := &Handler{Audit: discardAudit{}}
+	for _, descriptor := range MethodDescriptors() {
+		if descriptor.Handler != handleCycleQuery {
+			continue
+		}
+		_, err := handler.dispatchCycleQuery(context.Background(), descriptor,
+			map[string]any{"repo_addr": "30617:" + strings.Repeat("a", 64) + ":manifest"}, time.Unix(1_700_000_000, 0).UTC())
+		if err != nil && strings.Contains(err.Error(), "unsupported cycle query") {
 			t.Fatalf("read method %q is registered but its handler does not answer it", descriptor.Name)
 		}
 	}
