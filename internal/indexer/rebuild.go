@@ -355,7 +355,187 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildProjectHealthProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
-	return i.rebuildCycleProjections(ctx, generation, corpus.inputs)
+	if err := i.rebuildCycleProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	if err := i.rebuildSavedViewProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	return i.rebuildViewUserIntentProjections(ctx, generation, corpus.inputs)
+}
+
+// rebuildSavedViewProjections re-derives every saved-view identity for a
+// staging generation from the same retained inputs live ingestion folded, so a
+// rebuild reaches the same current revision -- including a tombstone -- rather
+// than copying one.
+func (i *Indexer) rebuildSavedViewProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	identities := map[indexstore.SavedViewKey][]indexstore.SavedViewRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		entity, payload, err := replaySavedViewEntity(input)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			continue
+		}
+		key, err := indexstore.SavedViewKeyForCoordinate(payload.ViewCoordinate)
+		if err != nil {
+			return err
+		}
+		record, err := indexstore.CanonicalSavedViewRecord(indexstore.SavedViewRecord{
+			Key: key, ProjectionGeneration: generation, View: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		identities[key] = append(identities[key], record)
+	}
+	for _, key := range sortedSavedViewKeys(identities) {
+		fold := foldSavedViewLineage(identities[key], indexstore.SavedViewRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutSavedViewRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasWinner {
+				return nil
+			}
+			_, err := tx.ReplaceSavedViewProjection(ctx, fold.winner, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rebuildViewUserIntentProjections re-derives every principal's intent for a
+// staging generation.
+func (i *Indexer) rebuildViewUserIntentProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	identities := map[indexstore.ViewUserIntentKey][]indexstore.ViewUserIntentRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		entity, payload, err := replayViewUserIntentEntity(input)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			continue
+		}
+		key := indexstore.ViewUserIntentKey{
+			Repository: payload.Repository, Owner: payload.Owner, IntentID: payload.IntentID,
+		}
+		record, err := indexstore.CanonicalViewUserIntentRecord(indexstore.ViewUserIntentRecord{
+			Key: key, ProjectionGeneration: generation, Intent: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		identities[key] = append(identities[key], record)
+	}
+	keys := make([]indexstore.ViewUserIntentKey, 0, len(identities))
+	for key := range identities {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if keys[a].Owner != keys[b].Owner {
+			return keys[a].Owner < keys[b].Owner
+		}
+		return keys[a].IntentID < keys[b].IntentID
+	})
+	for _, key := range keys {
+		fold := foldViewUserIntentLineage(identities[key], indexstore.ViewUserIntentRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutViewUserIntentRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasWinner {
+				return nil
+			}
+			_, err := tx.ReplaceViewUserIntentProjection(ctx, fold.winner, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replaySavedViewEntity decodes one replay input as a saved-view entity, or
+// reports that it is not one.
+func replaySavedViewEntity(input indexstore.ReplayInput) (*protocol.CollaborationEntity, protocol.SavedViewV1, error) {
+	entity, err := replayCollaborationEntity(input, protocol.EntitySavedView)
+	if err != nil || entity == nil {
+		return nil, protocol.SavedViewV1{}, err
+	}
+	payload, err := protocol.DecodeSavedView(*entity)
+	if err != nil {
+		return nil, protocol.SavedViewV1{}, err
+	}
+	return entity, payload, nil
+}
+
+// replayViewUserIntentEntity decodes one replay input as an intent entity, or
+// reports that it is not one.
+func replayViewUserIntentEntity(input indexstore.ReplayInput) (*protocol.CollaborationEntity, protocol.ViewUserIntentV1, error) {
+	entity, err := replayCollaborationEntity(input, protocol.EntityViewUserIntent)
+	if err != nil || entity == nil {
+		return nil, protocol.ViewUserIntentV1{}, err
+	}
+	payload, err := protocol.DecodeViewUserIntent(*entity)
+	if err != nil {
+		return nil, protocol.ViewUserIntentV1{}, err
+	}
+	return entity, payload, nil
+}
+
+// replayCollaborationEntity decodes one replay input as a typed entity of the
+// requested family, or reports that it is not one.
+func replayCollaborationEntity(input indexstore.ReplayInput, entityType protocol.EntityType) (*protocol.CollaborationEntity, error) {
+	if input.Event.Kind != protocol.KindCollaborationEntity || input.Event.EntityType != entityType {
+		return nil, nil
+	}
+	var event gonostr.Event
+	if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+		return nil, fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+	}
+	decoded, err := protocol.DecodeEvent(&event)
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+	}
+	entity, ok := decoded.(*protocol.CollaborationEntity)
+	if !ok || entity.Type != entityType {
+		return nil, nil
+	}
+	return entity, nil
+}
+
+func sortedSavedViewKeys[T any](values map[indexstore.SavedViewKey]T) []indexstore.SavedViewKey {
+	keys := make([]indexstore.SavedViewKey, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if keys[a].ScopeToken != keys[b].ScopeToken {
+			return keys[a].ScopeToken < keys[b].ScopeToken
+		}
+		return keys[a].EntityID < keys[b].EntityID
+	})
+	return keys
 }
 
 // rebuildCycleProjections re-derives every cycle scope for a staging generation

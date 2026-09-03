@@ -51,7 +51,16 @@ type TaskQuery struct {
 	// CycleIDs restricts to tasks whose scalar cycle_id names one of these
 	// cycles. It is how a cycle's membership is enumerated at all: a cycle never
 	// stores a member list, so the only place membership exists is here.
-	CycleIDs       []string           `json:"cycle_ids,omitempty"`
+	CycleIDs []string `json:"cycle_ids,omitempty"`
+	// ProjectIDs restricts to tasks whose project set contains one of these
+	// project or initiative coordinates, and TeamIDs to tasks naming one of
+	// these teams. Like CycleIDs they live inside the projected checkpoint
+	// rather than in a column, so they are applied before pagination rather
+	// than compiled into SQL; the answer is identical either way, and a saved
+	// view that filters by project must not be told the predicate is
+	// unsupported.
+	ProjectIDs     []string           `json:"project_ids,omitempty"`
+	TeamIDs        []string           `json:"team_ids,omitempty"`
 	RootOnly       bool               `json:"root_only,omitempty"`
 	Labels         StringSetPredicate `json:"labels,omitempty"`
 	CreatedAt      Int64Range         `json:"created_at,omitempty"`

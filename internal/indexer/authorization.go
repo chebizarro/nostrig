@@ -110,6 +110,24 @@ func (i *Indexer) decideCycle(ctx context.Context, event AuthorizedEvent, payloa
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideSavedView(ctx context.Context, event AuthorizedEvent, payload protocol.SavedViewV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(SavedViewAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("saved view authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideSavedView(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideViewUserIntent(ctx context.Context, event AuthorizedEvent, payload protocol.ViewUserIntentV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(ViewUserIntentAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("view intent authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideViewUserIntent(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideProjectHealth(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.ProjectHealthAppendV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(ProjectHealthAuthorizer)
 	if !ok {
@@ -316,6 +334,18 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored cycle %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processCycle(ctx, source, record, *body, payload, attempt)
+		case protocol.EntitySavedView:
+			payload, err := protocol.DecodeSavedView(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored saved view %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processSavedView(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityViewUserIntent:
+			payload, err := protocol.DecodeViewUserIntent(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored view intent %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processViewUserIntent(ctx, source, record, *body, payload, attempt)
 		}
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)

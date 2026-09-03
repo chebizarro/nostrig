@@ -55,11 +55,11 @@ func (r *readTx) QueryTasks(ctx context.Context, generationID string, query inde
 			rows.Close()
 			return indexstore.TaskPage{}, err
 		}
-		// The cycle predicate is applied here rather than in SQL because
-		// cycle_id lives inside the projected checkpoint rather than in a
-		// column. Filtering before sorting and pagination is what keeps a
+		// The cycle, project, and team predicates are applied here rather than
+		// in SQL because they live inside the projected checkpoint rather than
+		// in a column. Filtering before sorting and pagination is what keeps a
 		// limited page from being drawn only from rows the predicate discards.
-		match, err := taskMatchesCycles(record, normalized.CycleIDs)
+		match, err := taskMatchesScopes(record, normalized)
 		if err != nil {
 			rows.Close()
 			return indexstore.TaskPage{}, err
@@ -135,8 +135,8 @@ func (r *readTx) CountTasks(ctx context.Context, generationID string, query inde
 		return 0, err
 	}
 	where, args := compileTaskPredicates(generationID, normalized)
-	if len(normalized.CycleIDs) > 0 {
-		// A count that ignored the cycle predicate would disagree with the
+	if taskQueryNeedsScopeScan(normalized) {
+		// A count that ignored the scope predicates would disagree with the
 		// listing it is supposed to describe, so it walks the same rows.
 		rows, err := r.q.QueryContext(ctx, `SELECT p.record_json FROM task_projections p WHERE `+where, args...)
 		if err != nil {
@@ -153,7 +153,7 @@ func (r *readTx) CountTasks(ctx context.Context, generationID string, query inde
 			if err != nil {
 				return 0, err
 			}
-			match, err := taskMatchesCycles(record, normalized.CycleIDs)
+			match, err := taskMatchesScopes(record, normalized)
 			if err != nil {
 				return 0, err
 			}
@@ -170,29 +170,68 @@ func (r *readTx) CountTasks(ctx context.Context, generationID string, query inde
 	return count, nil
 }
 
-// taskMatchesCycles reports whether a projected task names one of the requested
-// cycles. An empty predicate matches everything.
-func taskMatchesCycles(record indexstore.TaskRecord, cycles []string) (bool, error) {
-	if len(cycles) == 0 {
+// taskMatchesScopes reports whether a projected task satisfies the cycle,
+// project, and team predicates. They are answered together because all three
+// live inside the projected checkpoint rather than in a column, and decoding it
+// once per row is the whole cost.
+//
+// An empty predicate matches everything. A task with no checkpoint body matches
+// no scope predicate: absence of evidence is not membership.
+func taskMatchesScopes(record indexstore.TaskRecord, query indexstore.TaskQuery) (bool, error) {
+	if len(query.CycleIDs) == 0 && len(query.ProjectIDs) == 0 && len(query.TeamIDs) == 0 {
 		return true, nil
 	}
 	var checkpoint struct {
 		Task struct {
-			CycleID string `json:"cycle_id"`
+			CycleID    string   `json:"cycle_id"`
+			TeamID     string   `json:"team_id"`
+			ProjectIDs []string `json:"project_ids"`
 		} `json:"task"`
 	}
 	if len(record.CheckpointJSON) == 0 {
 		return false, nil
 	}
 	if err := json.Unmarshal(record.CheckpointJSON, &checkpoint); err != nil {
-		return false, fmt.Errorf("%w: decode task %s cycle: %v", indexstore.ErrCorruptCanonicalJSON, record.Key.TaskID, err)
+		return false, fmt.Errorf("%w: decode task %s scopes: %v", indexstore.ErrCorruptCanonicalJSON, record.Key.TaskID, err)
 	}
-	for _, cycle := range cycles {
-		if checkpoint.Task.CycleID == cycle {
-			return true, nil
+	if len(query.CycleIDs) != 0 && !containsValue(query.CycleIDs, checkpoint.Task.CycleID) {
+		return false, nil
+	}
+	if len(query.TeamIDs) != 0 && !containsValue(query.TeamIDs, checkpoint.Task.TeamID) {
+		return false, nil
+	}
+	if len(query.ProjectIDs) != 0 {
+		matched := false
+		for _, project := range checkpoint.Task.ProjectIDs {
+			if containsValue(query.ProjectIDs, project) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false, nil
 		}
 	}
-	return false, nil
+	return true, nil
+}
+
+func containsValue(values []string, candidate string) bool {
+	if candidate == "" {
+		return false
+	}
+	for _, value := range values {
+		if value == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// taskQueryNeedsScopeScan reports whether a query carries a predicate the SQL
+// WHERE clause cannot express, so a count has to walk the same rows a listing
+// would rather than trusting count(*).
+func taskQueryNeedsScopeScan(query indexstore.TaskQuery) bool {
+	return len(query.CycleIDs) != 0 || len(query.ProjectIDs) != 0 || len(query.TeamIDs) != 0
 }
 
 func normalizeTaskQuery(input indexstore.TaskQuery) (indexstore.TaskQuery, string, error) {
@@ -208,6 +247,8 @@ func normalizeTaskQuery(input indexstore.TaskQuery) (indexstore.TaskQuery, strin
 	query.Queues = canonicalStrings(query.Queues, false)
 	query.ParentIDs = canonicalStrings(query.ParentIDs, false)
 	query.CycleIDs = canonicalStrings(query.CycleIDs, false)
+	query.ProjectIDs = canonicalStrings(query.ProjectIDs, false)
+	query.TeamIDs = canonicalStrings(query.TeamIDs, false)
 	query.Labels.All = canonicalStrings(query.Labels.All, false)
 	query.Labels.Any = canonicalStrings(query.Labels.Any, false)
 	query.Priorities = canonicalPriorities(query.Priorities)

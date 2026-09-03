@@ -67,6 +67,23 @@ type ReadTx interface {
 	// ListCycleRevisions returns every retained revision for a query, ordered by
 	// the same (created_at, event_id) total order replaceable resolution uses.
 	ListCycleRevisions(context.Context, string, CycleQuery) ([]CycleRecord, error)
+	// SavedView returns the current projection for one logical view identity.
+	SavedView(context.Context, SavedViewKey, string) (SavedViewRecord, bool, error)
+	// SavedViewRevision returns one retained view revision by exact event ID. It
+	// stays answerable after the view has moved on, which is what makes a run or
+	// a subscription pinned to an exact revision verifiable later.
+	SavedViewRevision(context.Context, string, string, string) (SavedViewRecord, bool, error)
+	ListSavedViews(context.Context, string, SavedViewQuery) ([]SavedViewRecord, error)
+	// ListSavedViewRevisions returns every retained revision for a query,
+	// ordered by the same (created_at, event_id) total order replaceable
+	// resolution uses, so a fold sees one input set whatever the arrival order.
+	ListSavedViewRevisions(context.Context, string, SavedViewQuery) ([]SavedViewRecord, error)
+	// ViewUserIntent returns the current projection of one principal's intent
+	// about one view.
+	ViewUserIntent(context.Context, ViewUserIntentKey, string) (ViewUserIntentRecord, bool, error)
+	ViewUserIntentRevision(context.Context, string, string, string) (ViewUserIntentRecord, bool, error)
+	ListViewUserIntents(context.Context, string, ViewUserIntentQuery) ([]ViewUserIntentRecord, error)
+	ListViewUserIntentRevisions(context.Context, string, ViewUserIntentQuery) ([]ViewUserIntentRecord, error)
 	// ProjectHealth returns one project's folded health.
 	ProjectHealth(context.Context, ProjectHealthKey, string) (ProjectHealthProjectionRecord, bool, error)
 	// ListProjectHealthUpdates returns retained health updates in (created_at,
@@ -140,6 +157,14 @@ type WriteTx interface {
 	// completeness qualification the fold owns.
 	PutCycleRevision(context.Context, CycleRecord) error
 	ReplaceCycleProjection(context.Context, CycleRecord, uint64) (uint64, error)
+	// PutSavedViewRevision retains one authorized saved-view revision, keyed by
+	// its own event ID, so a repeated ingest of the same bytes updates only the
+	// completeness qualification the fold owns.
+	PutSavedViewRevision(context.Context, SavedViewRecord) error
+	ReplaceSavedViewProjection(context.Context, SavedViewRecord, uint64) (uint64, error)
+	// PutViewUserIntentRevision retains one authorized intent revision.
+	PutViewUserIntentRevision(context.Context, ViewUserIntentRecord) error
+	ReplaceViewUserIntentProjection(context.Context, ViewUserIntentRecord, uint64) (uint64, error)
 	// PutProjectHealthUpdate retains one authorized health update.
 	PutProjectHealthUpdate(context.Context, ProjectHealthRecord) error
 	ReplaceProjectHealthProjection(context.Context, ProjectHealthProjectionRecord, uint64) (uint64, error)

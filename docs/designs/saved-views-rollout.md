@@ -41,9 +41,44 @@ So the contract is: the payload carries a bounded declarative AST, the reference
 
 **Not in this item, by design.** No index schema, no projection, no discovery filter change, no registry method, no CLI, no authorization decision. Publishing, projecting, running, and subscribing land in items 2 through 4.
 
-## Item 2 — query optimization, projections, discovery, rebuild (pending)
+## Item 2 — query optimization, projections, discovery, rebuild (landed)
 
-Planned: AST→`indexstore.TaskQuery`/`SearchQuery` capability analysis with explicit fallback, project/cycle/team facts on the query document, `0014_saved_views.sql`, indexer fold and discovery at both anchors, SQL/reference parity tests.
+**Storage.** Migration `0014_saved_views.sql` adds four generation-scoped, disposable tables — `saved_view_revisions`, `saved_view_projections`, `view_user_intent_revisions`, `view_user_intent_projections` — and nothing else. It performs no backfill and does not touch a task, team, grant, workflow, project, or cycle table: an existing index gains view state by rebuilding, not by translation. All four are in `generationScopedProjectionTables`, so a generation reset clears them, and all four cascade from `repository_generations`.
+
+| Piece | Where |
+|---|---|
+| Records, keys, queries, canonical digests | `internal/indexstore/saved_view.go` |
+| SQLite reads/writes | `internal/indexstore/sqlite/saved_view.go` |
+| Migration | `internal/indexstore/sqlite/migrations/0014_saved_views.sql` |
+| Per-identity folds and ingest | `internal/indexer/saved_view.go` |
+| Rebuild re-derivation | `internal/indexer/rebuild.go` |
+| AST → index query compiler | `internal/viewquery/compiler.go` |
+
+**Settled decisions worth knowing before reading the code.**
+
+- *One key per family, and they are different shapes.* A view is keyed by `(repository, scope_token, entity_id)` — the components of its `d` value minus the author — so two authors claiming one addressable identity are competing roots of one row, exactly as a relay would resolve them. An intent is keyed by `(repository, owner, intent_id)`, because every principal's intent about one view carries the *same* `d`: there the replaceable identity is genuinely `(author, d)`, and two owners are two rows.
+- *Deletion stays terminal in the index.* A tombstone is the current revision, is excluded from ordinary listings, is retained and addressable, and a successor of it is refused with `view_succession_invalid` rather than resurrecting the identity.
+- *Personal views need no discovery round of their own.* Their scope token is the repository, so round one of the existing bootstrap already carries them; the scope prefix inside the entity id keeps them from colliding with repository-wide views. Team views are fetched at the discovered-team anchor. Intents are repository-anchored in every case, including intents about team views, so a reader sees its own favorites without waiting on team discovery. `EntityBootstrapRounds` is unchanged.
+- *No new task columns.* `TaskQuery` gained `ProjectIDs` and `TeamIDs`, applied before pagination over the projected checkpoint — exactly how the landed `CycleIDs` predicate already worked. Adding columns and backfilling every query document would have been a migration risk taken for an unproven selectivity win; the answer is identical either way, and a saved view that filters by project must not be told the predicate is unsupported.
+- *Status is compared normalized on both sides.* Predicate values are required canonical lowercase, and the index stores a normalized status column, so the reference evaluator now trims and lowercases the task's status before comparing. Without that, a view filtering `status in ["open"]` matched in SQL and missed in the browser for a task recorded as `"Open"`.
+
+**The agreement guarantee.** `viewquery.Compile` reports one of three capabilities and the stable reasons behind it:
+
+| Capability | Meaning |
+|---|---|
+| `exact` | the compiled query selects exactly the reference matches over settled facts |
+| `prefilter` | it selects a superset; every candidate must be evaluated before it is reported |
+| `reference-only` | nothing narrowing could be extracted soundly; the candidate set is the repository |
+
+Nothing beneath an `or` or a `not` is ever used to narrow — a disjunct is not a necessary condition — and an unexpressible predicate degrades the plan instead of being dropped or weakened. `internal/viewquery/parity_test.go` holds this to a generated corpus: 240 random ASTs over 60 tasks, plus single-edit mutants of one view, each checked for *no lost match* and, when the plan claims exactness, *set equality* against `savedview.Evaluate`. The corpus is required to produce all three capabilities, so it cannot quietly stop testing the interesting half.
+
+That harness immediately earned itself: `SearchTasks` was silently ignoring the scope predicates in `SearchQuery.Filter`, so a text search combined with a cycle, project, or team filter returned rows the equivalent listing would have excluded. That is a landed defect predating saved views (`CycleIDs` was already affected); it is fixed in `internal/indexstore/sqlite/search.go` with the same pre-pagination filter the listing path uses.
+
+**Rebuild.** Views and intents are re-derived from retained inputs by the same folds live ingestion runs, and both join `RepositoryProjectionSnapshot`, so a rebuild that reached a different current revision — or lost a tombstone — cannot compare equal to the generation it replaces. `TestSavedViewProjectionIsPermutationIndependent` and `TestSavedViewRebuildReproducesTheLiveProjection` are the acceptance criteria.
+
+**Not in this item, by design.** Authorization is still fail-closed: `SavedViewAuthorizer` and `ViewUserIntentAuthorizer` are optional seams, and an indexer configured without them leaves view entities unresolved rather than admitting them. The policy implementation, the registry methods, and the CLI land in item 3.
+
+**Rollback.** Migration 14 is additive and stores only disposable projections. There is no down migration: rollback means stopping writers, restoring a schema-13 backup or deleting the index, running the older binary, and rebuilding. A schema-13 binary refuses a schema-14 index rather than ignoring unknown tables.
 
 ## Item 3 — registry, authorization, native commands (pending)
 

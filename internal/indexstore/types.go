@@ -169,6 +169,34 @@ const (
 	// ReasonIncompleteCycleEvidence reports a cycle answer that rests on a
 	// projection or a sequence chain that has not settled.
 	ReasonIncompleteCycleEvidence ReasonCode = "incomplete_cycle_evidence"
+
+	// ReasonViewSuccessionInvalid reports a saved-view revision that claims a
+	// predecessor whose identity, scope, owner, or terminal state does not admit
+	// it -- including any successor of a tombstone, because deletion is terminal.
+	ReasonViewSuccessionInvalid ReasonCode = "view_succession_invalid"
+	// ReasonViewIdentityConflict reports one logical view identity claimed by
+	// two roots. Both are retained: a caller holding the losing coordinate must
+	// be told its view is not canonical, not that it does not exist.
+	ReasonViewIdentityConflict ReasonCode = "view_identity_conflict"
+	// ReasonViewDeleted reports an answer refused because the view it names is a
+	// signed tombstone. Deletion is terminal, so this is a decided no.
+	ReasonViewDeleted ReasonCode = "view_deleted"
+	// ReasonViewAbsent reports a decided no: the repository has been indexed and
+	// holds no such view.
+	ReasonViewAbsent ReasonCode = "view_absent"
+	// ReasonViewRevisionUnknown reports a pinned view revision this workspace
+	// has not retained.
+	ReasonViewRevisionUnknown ReasonCode = "view_revision_unknown"
+	// ReasonIncompleteViewEvidence reports a saved-view answer that rests on a
+	// projection that has not settled.
+	ReasonIncompleteViewEvidence ReasonCode = "incomplete_view_evidence"
+	// ReasonViewIntentIdentityConflict reports one owner's intent about one view
+	// claimed by two signers. The owner's own signature is the more direct
+	// evidence; among delegates the lowest author wins so every reader agrees.
+	ReasonViewIntentIdentityConflict ReasonCode = "view_intent_identity_conflict"
+	// ReasonViewIntentSuccessionInvalid reports an intent revision whose
+	// predecessor does not admit it.
+	ReasonViewIntentSuccessionInvalid ReasonCode = "view_intent_succession_invalid"
 )
 
 // RawEncoding states exactly what byte representation Raw contains.
@@ -453,6 +481,12 @@ type RepositoryProjectionSnapshot struct {
 	// current cycle, or a different sequence-chain qualification, must not be
 	// able to compare equal to the generation it replaces.
 	Cycles []CycleRecord `json:"cycles"`
+	// SavedViews and ViewUserIntents join for the same reason again. A saved
+	// view decides what a whole workspace looks at, so a rebuild that re-derived
+	// a different current revision -- or dropped a tombstone -- must not be able
+	// to compare equal to the generation it replaces.
+	SavedViews      []SavedViewRecord      `json:"saved_views"`
+	ViewUserIntents []ViewUserIntentRecord `json:"view_user_intents"`
 }
 
 // CheckpointCandidate preserves every authorized, structurally valid checkpoint.

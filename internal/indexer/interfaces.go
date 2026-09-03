@@ -99,6 +99,23 @@ type CycleAuthorizer interface {
 	DecideCycle(context.Context, AuthorizedEvent, protocol.CycleV1) (AuthorizationResult, error)
 }
 
+// SavedViewAuthorizer is the fail-closed extension for caller-signed saved-view
+// entities. Like every other typed entity authorizer it is optional and
+// separate, so an Indexer configured with an authorizer that predates saved
+// views keeps compiling and leaves view entities unresolved instead of
+// admitting them.
+type SavedViewAuthorizer interface {
+	DecideSavedView(context.Context, AuthorizedEvent, protocol.SavedViewV1) (AuthorizationResult, error)
+}
+
+// ViewUserIntentAuthorizer is the fail-closed extension for owner-signed
+// favorite and subscription intent. It is separate from SavedViewAuthorizer
+// because the two answer different questions: one asks who may define what a
+// team looks at, the other asks who may state their own preference about it.
+type ViewUserIntentAuthorizer interface {
+	DecideViewUserIntent(context.Context, AuthorizedEvent, protocol.ViewUserIntentV1) (AuthorizationResult, error)
+}
+
 // ProjectHealthAuthorizer is the fail-closed extension for caller-signed
 // project-health operations. The operation envelope travels with the typed
 // payload because the decision depends on both: the payload names the project

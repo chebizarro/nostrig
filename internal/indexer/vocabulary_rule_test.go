@@ -159,6 +159,13 @@ var projectedEntityFamilies = map[protocol.EntityType]string{
 	protocol.EntityTeam:                  "organization",
 	protocol.EntityRoleGrantSnapshot:     "team",
 	protocol.EntityWorkflowConfiguration: "repository+team",
+	// A saved view is anchored at its scope token: the repository for personal
+	// and repository views, the team coordinate for team views. Both anchors
+	// have to be asked for, or one whole scope of views is fetched from nowhere.
+	protocol.EntitySavedView: "repository+team",
+	// A per-user intent is repository-anchored in every case, including intents
+	// about team views: it belongs to a principal, not to a team.
+	protocol.EntityViewUserIntent: "repository",
 }
 
 // Every entity family the indexer projects must be one the entity query plan

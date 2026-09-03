@@ -98,6 +98,19 @@ func (r *readTx) SearchTasks(ctx context.Context, generationID string, query ind
 			rows.Close()
 			return indexstore.SearchPage{}, fmt.Errorf("%w: search document disagrees with task %s", indexstore.ErrIntegrityViolation, record.Key.TaskID)
 		}
+		// The scope predicates live inside the projected checkpoint rather than
+		// in a column, so the SQL WHERE clause above cannot carry them. A search
+		// that skipped this filtered by text and then quietly ignored the cycle,
+		// project, or team the caller also asked for -- which is what a listing
+		// of the same filter would have honoured.
+		match, err := taskMatchesScopes(record, filter)
+		if err != nil {
+			rows.Close()
+			return indexstore.SearchPage{}, err
+		}
+		if !match {
+			continue
+		}
 		if !lexical.ContainsAll(document.Search, terms) {
 			if r.useFTS {
 				rows.Close()

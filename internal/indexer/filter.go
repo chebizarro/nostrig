@@ -147,6 +147,19 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 		// immediately; a team cycle is reachable through the discovered-team round
 		// below.
 		protocol.EntityCycle,
+		// A saved view is anchored at its scope token, and for both a personal
+		// and a repository view that token is the repository. That is the whole
+		// reason personal views need no round of their own: a workspace that
+		// knows only its repository already receives every principal's personal
+		// views in round one, and the scope prefix inside the entity id keeps
+		// them from colliding with the repository-wide ones. A team view is
+		// reachable through the discovered-team round below.
+		protocol.EntitySavedView,
+		// A per-user intent is always repository-anchored, even when the view it
+		// names is a team view: the intent belongs to a principal, not to a team,
+		// and a reader that could see its own favorites only after discovering a
+		// team would see them appear late for no reason it could explain.
+		protocol.EntityViewUserIntent,
 	}
 }
 
@@ -161,6 +174,11 @@ func OrganizationAnchoredEntities() []protocol.EntityType {
 func TeamAnchoredEntities() []protocol.EntityType {
 	return []protocol.EntityType{
 		protocol.EntityRoleGrantSnapshot, protocol.EntityWorkflowConfiguration, protocol.EntityCycle,
+		// A team view's scope token is the team coordinate, so it is fetched
+		// here and nowhere else. Asking for it at the repository would match
+		// nothing at all, which is the failure this per-anchor plan exists to
+		// prevent.
+		protocol.EntitySavedView,
 	}
 }
 

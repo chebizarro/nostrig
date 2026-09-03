@@ -37,7 +37,14 @@ type Indexer struct {
 	// its scope's sequence chain is decided against other cycles, so the fold's
 	// unit is the whole scope.
 	cycles sync.Map // map[string]*cycleOwner, keyed by repository+scope
-	repos  sync.Map // map[string]*sync.RWMutex
+	// savedViews is keyed by the view identity rather than by its scope: unlike
+	// a cycle, nothing about one view's revisions decides another's, so there is
+	// no wider unit the fold has to hold.
+	savedViews sync.Map // map[indexstore.SavedViewKey]*savedViewOwner
+	// viewIntents is keyed by (repository, owner, intent): every principal's
+	// intent about one view is its own replaceable identity.
+	viewIntents sync.Map // map[indexstore.ViewUserIntentKey]*viewUserIntentOwner
+	repos       sync.Map // map[string]*sync.RWMutex
 }
 
 type taskOwner struct{ mu sync.Mutex }
@@ -164,6 +171,92 @@ func (i *Indexer) ListCycles(ctx context.Context, query indexstore.CycleQuery) (
 			return e
 		}
 		records, e = tx.ListCycles(ctx, generation, query)
+		return e
+	})
+	return records, err
+}
+
+func (i *Indexer) savedViewOwner(key indexstore.SavedViewKey) *savedViewOwner {
+	value, _ := i.savedViews.LoadOrStore(key, &savedViewOwner{})
+	return value.(*savedViewOwner)
+}
+
+func (i *Indexer) viewUserIntentOwner(key indexstore.ViewUserIntentKey) *viewUserIntentOwner {
+	value, _ := i.viewIntents.LoadOrStore(key, &viewUserIntentOwner{})
+	return value.(*viewUserIntentOwner)
+}
+
+// SavedView reads the current projection of one saved view from the active
+// generation.
+func (i *Indexer) SavedView(ctx context.Context, key indexstore.SavedViewKey) (indexstore.SavedViewRecord, bool, error) {
+	var record indexstore.SavedViewRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.SavedView(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// SavedViewRevision reads one exact retained view revision from the active
+// generation. A run, a cursor, and a subscription all pin a revision rather
+// than a coordinate, so this is what makes those pins checkable.
+func (i *Indexer) SavedViewRevision(ctx context.Context, repository, eventID string) (indexstore.SavedViewRecord, bool, error) {
+	var record indexstore.SavedViewRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.SavedViewRevision(ctx, repository, generation, eventID)
+		return e
+	})
+	return record, found, err
+}
+
+// ListSavedViews reads projected views from the active generation.
+func (i *Indexer) ListSavedViews(ctx context.Context, query indexstore.SavedViewQuery) ([]indexstore.SavedViewRecord, error) {
+	var records []indexstore.SavedViewRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListSavedViews(ctx, generation, query)
+		return e
+	})
+	return records, err
+}
+
+// ViewUserIntent reads one principal's projected intent about one view.
+func (i *Indexer) ViewUserIntent(ctx context.Context, key indexstore.ViewUserIntentKey) (indexstore.ViewUserIntentRecord, bool, error) {
+	var record indexstore.ViewUserIntentRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.ViewUserIntent(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// ListViewUserIntents reads projected intents from the active generation.
+func (i *Indexer) ListViewUserIntents(ctx context.Context, query indexstore.ViewUserIntentQuery) ([]indexstore.ViewUserIntentRecord, error) {
+	var records []indexstore.ViewUserIntentRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListViewUserIntents(ctx, generation, query)
 		return e
 	})
 	return records, err

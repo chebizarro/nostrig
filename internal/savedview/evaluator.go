@@ -298,7 +298,13 @@ func (e *evaluator) evalPredicate(predicate *protocol.ViewPredicateV1, task *Tas
 	state := task.State
 	switch predicate.Field {
 	case protocol.ViewFieldStatus:
-		return truth(state.Status != "" && contains(predicate.Values, state.Status))
+		// Status is compared after the same trim-and-lowercase normalization the
+		// disposable query document applies. A predicate value is required to be
+		// canonical lowercase, so comparing it against a raw "Open" could only
+		// ever be false -- the predicate would silently stop working on exactly
+		// the data an index would still match.
+		status := strings.ToLower(strings.TrimSpace(state.Status))
+		return truth(status != "" && contains(predicate.Values, status))
 	case protocol.ViewFieldStatusCategory:
 		return truth(state.StatusCategory != "" && contains(predicate.Values, string(state.StatusCategory)))
 	case protocol.ViewFieldAssignee:

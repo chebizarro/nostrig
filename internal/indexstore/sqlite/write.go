@@ -596,6 +596,8 @@ func generationScopedProjectionTables() []string {
 		"workflow_configuration_revisions", "workflow_configuration_projections",
 		"project_revisions", "project_projections", "project_health_updates", "project_health_projections",
 		"cycle_revisions", "cycle_projections",
+		"saved_view_revisions", "saved_view_projections",
+		"view_user_intent_revisions", "view_user_intent_projections",
 	}
 }
 

@@ -416,6 +416,15 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	if result.Cycles, err = r.ListCycles(ctx, generationID, indexstore.CycleQuery{Repository: repository, IncludeClosed: true}); err != nil {
 		return indexstore.RepositoryProjectionSnapshot{}, err
 	}
+	// Saved views and per-user intents join for the same reason, and tombstones
+	// are included: a rebuild that lost a deletion would resurrect a view every
+	// reader had been told was spent, and would compare equal while doing it.
+	if result.SavedViews, err = r.ListSavedViews(ctx, generationID, indexstore.SavedViewQuery{Repository: repository, IncludeDeleted: true}); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
+	if result.ViewUserIntents, err = r.ListViewUserIntents(ctx, generationID, indexstore.ViewUserIntentQuery{Repository: repository}); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
 	return result, nil
 }
 

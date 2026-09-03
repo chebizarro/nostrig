@@ -23,11 +23,13 @@ func TestMigrationTwelveToThirteenCreatesEmptyCycleTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Everything up to but not including the cycle migration.
-	if err := applyMigrations(ctx, db, migrations[:len(migrations)-1]); err != nil {
+	// Everything up to but not including the cycle migration. The bound is the
+	// cycle migration's own version rather than "the last one", so a later
+	// family's migration does not silently turn this into a test of itself.
+	if err := applyMigrations(ctx, db, migrations[:12]); err != nil {
 		t.Fatal(err)
 	}
-	if version, err := schemaVersion(ctx, db); err != nil || version != latestSchemaVersion(t)-1 {
+	if version, err := schemaVersion(ctx, db); err != nil || version != 12 {
 		t.Fatalf("pre-cycle schema: version=%d err=%v", version, err)
 	}
 	// The tables must not exist yet; otherwise this test would prove nothing
@@ -36,7 +38,7 @@ func TestMigrationTwelveToThirteenCreatesEmptyCycleTables(t *testing.T) {
 		var name string
 		err := db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name)
 		if err == nil {
-			t.Fatalf("table %s exists before migration %d", table, latestSchemaVersion(t))
+			t.Fatalf("table %s exists before migration 13", table)
 		}
 	}
 	if err := db.Close(); err != nil {

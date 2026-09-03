@@ -156,6 +156,29 @@ func BuildCycleEntityEvent(payload protocol.CycleV1, at time.Time) (*gonostr.Eve
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildSavedViewEntityEvent constructs an unsigned typed kind-30910 saved-view
+// entity. The caller signs it, so the question a team looks at is always the
+// statement of an identified author rather than of the service -- which is also
+// what lets a relay-direct client verify it without asking anyone.
+func BuildSavedViewEntityEvent(payload protocol.SavedViewV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildSavedViewEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build saved view entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
+// BuildViewUserIntentEntityEvent constructs an unsigned typed kind-30910
+// per-user view intent. It is signed by its owner, so a favorite is one
+// principal's own statement rather than a row somebody wrote for them.
+func BuildViewUserIntentEntityEvent(payload protocol.ViewUserIntentV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildViewUserIntentEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build view user intent entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildMemorySnapshotEvent constructs an unsigned kind-30910 memory snapshot.
 func BuildMemorySnapshotEvent(snapshot protocol.MemorySnapshotV1, at time.Time) (*gonostr.Event, error) {
 	entity, err := protocol.BuildMemorySnapshotEntity(snapshot)

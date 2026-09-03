@@ -151,6 +151,30 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+		case protocol.EntitySavedView:
+			payload, decodeErr := protocol.DecodeSavedView(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			// A saved view is anchored at its own scope token, so a team view's
+			// evidence belongs to that team like every other team-scoped input,
+			// while the repository stays the generation boundary. A personal
+			// view is repository-anchored and carries no team.
+			repository = payload.Repository
+			teamCoordinate = payload.Team
+			if payload.Team != "" {
+				if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
+					organizationCoordinate = organization
+				}
+			}
+		case protocol.EntityViewUserIntent:
+			payload, decodeErr := protocol.DecodeViewUserIntent(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			// An intent is always repository-anchored and owner-scoped: it says
+			// nothing about a team even when the view it names is a team view.
+			repository = payload.Repository
 		case protocol.EntityCycle:
 			payload, decodeErr := protocol.DecodeCycle(*body)
 			if decodeErr != nil {
@@ -245,6 +269,12 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityCycle:
 			payload, _ := protocol.DecodeCycle(*body)
 			return i.processCycle(ctx, source, record, *body, payload, 1)
+		case protocol.EntitySavedView:
+			payload, _ := protocol.DecodeSavedView(*body)
+			return i.processSavedView(ctx, source, record, *body, payload, 1)
+		case protocol.EntityViewUserIntent:
+			payload, _ := protocol.DecodeViewUserIntent(*body)
+			return i.processViewUserIntent(ctx, source, record, *body, payload, 1)
 		default:
 			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
 		}
