@@ -1,6 +1,6 @@
 # Notification and inbox rollout
 
-Status: **item 1 of 4 landed.** Protocol and pure derivation semantics are frozen; discovery/projection, the caller-facing surface, and the worker are not started.
+Status: **items 1–2 of 4 landed.** Protocol, pure derivation, discovery, authorization, and projections are in the tree; the caller-facing surface and the worker are not started.
 
 Bead: `nostrig-8pq` (Phase 2, notification/inbox service). This document tracks the rollout across its four sequential work items. It is updated as each item lands; nothing below describes an intention except where a section is explicitly marked as not started.
 
@@ -50,11 +50,38 @@ What makes running it twice safe is the idempotency key. Recipient + source even
 
 **Deliberately not in item 1.** No discovery filter, projection, store, migration, authorizer, registry method, CLI, worker, or adapter. The reserved `notification-worker` grant role still maps to no service capability, which is correct until item 2 gives it one explicitly.
 
-## Item 2 — discovery, authorization, projection, migration 0015 (not started)
+## Item 2 — discovery, authorization, projection, migration 0015 (landed)
 
-Repository-anchored owner-entity discovery for both 30910 families under a stable filter identity; recipient-`p` discovery for gift wraps; fail-closed authorizer extensions with an explicit `notification-worker` mapping that inherits nothing from worker, dispatcher, operator, or admin; backend-neutral records and transactions; deterministic preference/inbox lineage folds and an immutable delivery dedupe fold; SQLite migration 0015 with rebuild, rollback, and permutation parity.
+| Piece | Where |
+|---|---|
+| Preference, inbox, delivery, and item records with canonicalizers and digests | `internal/indexstore/notification.go` |
+| Read/write transaction surface | `internal/indexstore/store.go` |
+| Migration 0015 and the SQLite implementation | `internal/indexstore/sqlite/{migrations/0015_notifications.sql,notification.go}` |
+| Backend-neutral conformance | `internal/indexstore/storetest/notification.go` |
+| Owner-keyed folds, delivery coalescing, private ingest door | `internal/indexer/notification.go` |
+| Effective preferences and inbox assembly | `internal/indexer/notification_resolve.go` |
+| Discovery: notification-state round and the gift-wrap query | `internal/indexer/filter.go` |
+| Fail-closed authorizer seams | `internal/indexer/{interfaces,authorization}.go` |
+| Owner-only and worker-grant decisions | `internal/coordination/notification.go` |
+| Rebuild from retained inputs | `internal/indexer/rebuild.go` |
+
+**Settled decisions worth knowing before reading the code.**
+
+- *A delivery has exactly one door, and it is not the public one.* `Ingest` refuses a plaintext `notification/deliver` outright with `notification_delivery_not_private`; only `IngestPrivateNotificationDelivery` — called after the recipient unseals a wrap — may admit one. A published delivery is not an early notification, it is a recipient, a rule, and a repository handed to every relay that stores it.
+- *The recipient's gift-wrap query names nothing but the recipient.* Kind 1059 and one `p` tag. A repository tag would say which project they work on; a topic or operation tag would say notifications are what they are fetching. It gets its own relay-stream identity because every other query in the system is repository-scoped and this one cannot be.
+- *Notification state is a separate discovery round.* A `FilterSet`'s digest is its cursor and coverage identity, so adding topics to the landed repository-anchored set would discard the resumption evidence of everything already fetched through it and strand its coverage row as a permanently open incompleteness. Both digests are asserted stable across team discovery.
+- *The item is keyed by the idempotency key and nothing else.* Two workers delivering one notification, or one wrap arriving twice, produce one entry with sorted provenance rather than two entries. A delivery that reuses a key for a *different* notification is quarantined as `notification_idempotency_conflict`; it never overwrites what the recipient was already told, because somebody who saw the first one has no way to learn it changed.
+- *Nothing about inbox state is merged.* Two devices that acted without seeing each other produce two revisions; exactly one is what a relay would keep, and the loser is retained and marked so the losing device can see it lost and retry. A revision may only move the field its action names, so a phone that had not seen a laptop's read mark is refused rather than quietly rolling it back.
+- *The wrap ID is a local note, not an identity.* A gift wrap is not durable evidence this index replays from, so it is kept on the delivery revision for in-generation provenance and deliberately excluded from every digest. Otherwise a rebuild would report a difference that says nothing about what the recipient was told.
+- *The worker grant inherits from nothing.* `notification-worker` is required explicitly: admin, operator, dispatcher, and the ordinary worker role are all broader authorities in some other sense and none of them is a notification worker. The repository owner is not a fallback either. The identity check is also stricter than the shared resolver's, which treats an unconstrained chain as compatible with any asserted identity — right for a request that merely mentions a worker, wrong for the accountability record printed on every delivery. Empty never matches.
+- *An inbox requires an explicit evaluation instant.* Snooze expiry is a function of it, so defaulting it to "now" would answer the same inbox two ways in one second and leave no evidence of which was returned.
+
+**Contract correction made here.** Item 1 required a successor to preserve fields its action does not name *and* required `read_at` to equal the outer `created_at`. Those are jointly unsatisfiable: a snooze must carry the earlier read mark. The instant rule now binds only the field the action sets; preserved timestamps are held to the weaker rule that they cannot be in the future. §5.5 of the protocol contract records this.
+
+**Deliberately not in item 2.** No worker source feed, replay cursor, pending-derivation retry, or adapter outbox: those are the worker's runtime and land with it, rather than as schema nothing writes. No NIP-59 wrapper or receiver — the receiver is stateless, so it belongs with the worker that uses it; `IngestPrivateNotificationDelivery` takes an already-unsealed rumor and is tested at that boundary. No client-derived item merge: it coalesces into the same row by the same key, but recording one needs a derivation path to record from.
 
 ## Item 3 — registry and CLI (not started)
+
 
 Owner-signed `notify-prefs get|set` and `inbox list|read|snooze|dismiss` with predecessor CAS and stable versioned JSON/text/errors; relay-direct discovery behaviour; NIP-46 and delegated-device rules; no API-only state and no bd exposure.
 

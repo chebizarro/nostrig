@@ -61,6 +61,15 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	var entityType protocol.EntityType
 	switch body := decoded.(type) {
 	case *protocol.Operation:
+		if body.Domain == protocol.DomainNotification {
+			// A notification delivery exists only inside a NIP-59 gift wrap. One
+			// arriving through the public door is not a notification that got
+			// here early -- it is a delivery somebody published in plaintext,
+			// naming a recipient and a rule to every relay that stores it. It is
+			// refused rather than indexed, and only
+			// IngestPrivateNotificationDelivery may admit one.
+			return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonNotificationDeliveryNotPrivate)
+		}
 		repository, taskID, domain, selector = body.Repository, body.TaskID, body.Domain, body.Op
 		if body.Import != nil {
 			copy := *body.Import
@@ -175,6 +184,21 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			// An intent is always repository-anchored and owner-scoped: it says
 			// nothing about a team even when the view it names is a team view.
 			repository = payload.Repository
+		case protocol.EntityNotificationPreferences:
+			payload, decodeErr := protocol.DecodeNotificationPreferences(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			// Preferences and inbox state are repository-anchored and
+			// owner-scoped, exactly as a view intent is. They belong to a
+			// principal, never to a team, even when what they mute is a team's.
+			repository = payload.Repository
+		case protocol.EntityInboxState:
+			payload, decodeErr := protocol.DecodeInboxState(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = payload.Repository
 		case protocol.EntityCycle:
 			payload, decodeErr := protocol.DecodeCycle(*body)
 			if decodeErr != nil {
@@ -275,6 +299,12 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityViewUserIntent:
 			payload, _ := protocol.DecodeViewUserIntent(*body)
 			return i.processViewUserIntent(ctx, source, record, *body, payload, 1)
+		case protocol.EntityNotificationPreferences:
+			payload, _ := protocol.DecodeNotificationPreferences(*body)
+			return i.processNotificationPreferences(ctx, source, record, *body, payload, 1)
+		case protocol.EntityInboxState:
+			payload, _ := protocol.DecodeInboxState(*body)
+			return i.processInboxState(ctx, source, record, *body, payload, 1)
 		default:
 			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
 		}

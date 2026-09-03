@@ -227,16 +227,20 @@ func TestEntityQueryPlanWithoutDiscoveryIsRepositoryAnchoredAndReachesOrganizati
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan) != 1 {
-		t.Fatalf("undiscovered plan has %d queries, want 1", len(plan))
-	}
-	addresses := plan[0].Filters[0].Tags[protocol.TagAddress]
-	if len(addresses) != 1 || addresses[0] != testRepository {
-		t.Fatalf("undiscovered plan anchors at %v", addresses)
-	}
+	// Every query a fresh workspace can run must be answerable with no prior
+	// knowledge, which means every one of them is anchored at the repository.
+	// How many there are is a layering decision -- notification state is a
+	// separate set so the landed round's digest, and therefore its cursor, does
+	// not move -- but the anchor rule is not.
 	topics := map[string]bool{}
-	for _, topic := range plan[0].Filters[0].Tags[protocol.TagTopic] {
-		topics[topic] = true
+	for _, set := range plan {
+		addresses := set.Filters[0].Tags[protocol.TagAddress]
+		if len(addresses) != 1 || addresses[0] != testRepository {
+			t.Fatalf("undiscovered plan anchors at %v", addresses)
+		}
+		for _, topic := range set.Filters[0].Tags[protocol.TagTopic] {
+			topics[topic] = true
+		}
 	}
 	if !topics[protocol.EntityOrganization.Topic()] {
 		t.Fatal("the undiscovered plan omits organizations, so discovery can never start")
@@ -292,6 +296,132 @@ func TestEntityQueryPlanRefusesUnparseableScopes(t *testing.T) {
 	}
 	if _, err := EntityQueryPlan(testRepository, EntityScopes{Organizations: overflow}, QueryBounds{}); err == nil {
 		t.Fatalf("%d organization scopes were accepted without refusal", len(overflow))
+	}
+}
+
+// A notification delivery must never be requested from a relay by repository.
+//
+// It exists only inside a NIP-59 gift wrap, so a public filter for it could
+// only ever surface a contract violation -- and worse, asking for one would
+// tell the relay that this repository has notifications worth fetching. This is
+// the same rule that excludes security/key-distribute, one domain over.
+func TestNotificationDeliveryIsNeverRequestedPublicly(t *testing.T) {
+	set, err := OperationFilters(testRepository, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, filter := range set.Filters {
+		for _, topic := range filter.Tags[protocol.TagTopic] {
+			if topic == protocol.DomainNotification.Topic() {
+				t.Fatal("the public operation query asks for the notification domain")
+			}
+		}
+		for _, selector := range filter.Tags[protocol.TagOp] {
+			if selector == string(protocol.OpNotificationDeliver) {
+				t.Fatal("the public operation query asks for notification/deliver")
+			}
+		}
+	}
+}
+
+// The recipient's own gift-wrap query names nothing but the recipient.
+//
+// Every other tag would be a fact about what this person is being told: a
+// repository says which project they work on, a topic or an operation says a
+// notification is what they are fetching, a rule or a channel says what kind.
+// The wrap exists so a relay learns only that somebody is collecting their own
+// mail.
+func TestNotificationGiftWrapQueryLeaksNothingButTheRecipient(t *testing.T) {
+	recipient := ruleOwner
+	set, err := NotificationGiftWrapFilters(recipient, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Stream != indexstore.RelayStreamPrivateNotifications {
+		t.Fatalf("gift wrap stream = %q", set.Stream)
+	}
+	if len(set.Filters) != 1 {
+		t.Fatalf("gift wrap query has %d filters, want 1", len(set.Filters))
+	}
+	filter := set.Filters[0]
+	if len(filter.Kinds) != 1 || int(filter.Kinds[0]) != KindGiftWrap {
+		t.Fatalf("gift wrap kinds = %v", filter.Kinds)
+	}
+	if len(filter.Tags) != 1 {
+		t.Fatalf("gift wrap query carries %d tag families, want only the recipient", len(filter.Tags))
+	}
+	recipients := filter.Tags[protocol.TagPubKey]
+	if len(recipients) != 1 || recipients[0] != recipient {
+		t.Fatalf("gift wrap recipients = %v", recipients)
+	}
+	for _, forbidden := range []string{protocol.TagAddress, protocol.TagTopic, protocol.TagOp, protocol.TagD, protocol.TagSchema} {
+		if values, present := filter.Tags[forbidden]; present {
+			t.Fatalf("gift wrap query carries a %q tag: %v", forbidden, values)
+		}
+	}
+	if _, err := NotificationGiftWrapFilters("not-a-key", QueryBounds{}); err == nil {
+		t.Fatal("a malformed recipient was accepted into a relay query")
+	}
+}
+
+// Owner-keyed notification state is fetched at the repository anchor, and in a
+// query of its own.
+//
+// The separation is the load-bearing part. A FilterSet's digest is its cursor
+// and coverage identity, so folding these topics into the landed
+// repository-anchored set would change that identity, discard the resumption
+// evidence of everything already fetched through it, and strand the superseded
+// digest's coverage row as a permanently open incompleteness.
+func TestNotificationStateIsFetchedAtTheRepositoryAnchorInItsOwnSet(t *testing.T) {
+	landed, err := CollaborationEntityFilters(testRepository, RepositoryAnchoredEntities(), QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := EntityQueryPlan(testRepository, EntityScopes{}, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan[0].Digest != landed.Digest {
+		t.Fatal("adding notification state moved the landed repository round's digest, discarding its cursor")
+	}
+
+	found := map[string]bool{}
+	for _, set := range plan {
+		addresses := set.Filters[0].Tags[protocol.TagAddress]
+		for _, topic := range set.Filters[0].Tags[protocol.TagTopic] {
+			if topic != protocol.EntityNotificationPreferences.Topic() && topic != protocol.EntityInboxState.Topic() {
+				continue
+			}
+			if len(addresses) != 1 || addresses[0] != testRepository {
+				t.Fatalf("notification state is fetched at %v, not the repository", addresses)
+			}
+			if set.Digest == landed.Digest {
+				t.Fatal("notification state was folded into the landed repository round")
+			}
+			found[topic] = true
+		}
+	}
+	for _, entity := range NotificationStateRepositoryAnchoredEntities() {
+		if !found[entity.Topic()] {
+			t.Errorf("entity family %q is never fetched, so nothing a relay holds of it is ever read", entity.Topic())
+		}
+	}
+
+	// Discovering a team must not disturb either repository-anchored digest.
+	discovered, err := EntityQueryPlan(testRepository, EntityScopes{
+		Organizations: []string{ruleOrganization(t)}, Teams: []string{ruleTeam(t)},
+	}, QueryBounds{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digests := map[string]bool{}
+	for _, set := range discovered {
+		digests[set.Digest] = true
+	}
+	for _, set := range plan {
+		if !digests[set.Digest] {
+			t.Fatalf("digest %s was discarded when a team was discovered", set.Digest)
+		}
 	}
 }
 

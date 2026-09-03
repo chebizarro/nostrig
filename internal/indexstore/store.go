@@ -84,6 +84,28 @@ type ReadTx interface {
 	ViewUserIntentRevision(context.Context, string, string, string) (ViewUserIntentRecord, bool, error)
 	ListViewUserIntents(context.Context, string, ViewUserIntentQuery) ([]ViewUserIntentRecord, error)
 	ListViewUserIntentRevisions(context.Context, string, ViewUserIntentQuery) ([]ViewUserIntentRecord, error)
+	// NotificationPreferences returns the current projection of one principal's
+	// preference document.
+	NotificationPreferences(context.Context, NotificationPreferencesKey, string) (NotificationPreferencesRecord, bool, error)
+	NotificationPreferencesRevision(context.Context, string, string, string) (NotificationPreferencesRecord, bool, error)
+	ListNotificationPreferences(context.Context, string, NotificationPreferencesQuery) ([]NotificationPreferencesRecord, error)
+	ListNotificationPreferencesRevisions(context.Context, string, NotificationPreferencesQuery) ([]NotificationPreferencesRecord, error)
+	// InboxState returns the current projection of one bucket of one
+	// principal's inbox.
+	InboxState(context.Context, InboxStateKey, string) (InboxStateRecord, bool, error)
+	InboxStateRevision(context.Context, string, string, string) (InboxStateRecord, bool, error)
+	ListInboxStates(context.Context, string, InboxStateQuery) ([]InboxStateRecord, error)
+	ListInboxStateRevisions(context.Context, string, InboxStateQuery) ([]InboxStateRecord, error)
+	// NotificationItem returns one coalesced inbox item by idempotency key.
+	NotificationItem(context.Context, NotificationDeliveryKey, string) (NotificationItemRecord, bool, error)
+	// ListNotificationItems returns items in the frozen cursor order, which is
+	// the order an inbox is read and paged in.
+	ListNotificationItems(context.Context, string, NotificationItemQuery) ([]NotificationItemRecord, error)
+	// NotificationDeliveryRevision returns one retained inner delivery by exact
+	// event ID. It stays answerable after coalescing, which is what makes a
+	// duplicate wrap visibly a duplicate.
+	NotificationDeliveryRevision(context.Context, string, string, string) (NotificationDeliveryRecord, bool, error)
+	ListNotificationDeliveryRevisions(context.Context, string, NotificationDeliveryQuery) ([]NotificationDeliveryRecord, error)
 	// ProjectHealth returns one project's folded health.
 	ProjectHealth(context.Context, ProjectHealthKey, string) (ProjectHealthProjectionRecord, bool, error)
 	// ListProjectHealthUpdates returns retained health updates in (created_at,
@@ -165,6 +187,19 @@ type WriteTx interface {
 	// PutViewUserIntentRevision retains one authorized intent revision.
 	PutViewUserIntentRevision(context.Context, ViewUserIntentRecord) error
 	ReplaceViewUserIntentProjection(context.Context, ViewUserIntentRecord, uint64) (uint64, error)
+	// PutNotificationPreferencesRevision retains one authorized preference
+	// revision, keyed by its own event ID.
+	PutNotificationPreferencesRevision(context.Context, NotificationPreferencesRecord) error
+	ReplaceNotificationPreferencesProjection(context.Context, NotificationPreferencesRecord, uint64) (uint64, error)
+	// PutInboxStateRevision retains one authorized inbox revision.
+	PutInboxStateRevision(context.Context, InboxStateRecord) error
+	ReplaceInboxStateProjection(context.Context, InboxStateRecord, uint64) (uint64, error)
+	// PutNotificationDeliveryRevision retains one inner delivery rumor. It is
+	// immutable and idempotent on the exact event ID: re-receiving one gift wrap
+	// is not a second delivery.
+	PutNotificationDeliveryRevision(context.Context, NotificationDeliveryRecord) error
+	// ReplaceNotificationItemProjection replaces one coalesced inbox item.
+	ReplaceNotificationItemProjection(context.Context, NotificationItemRecord, uint64) (uint64, error)
 	// PutProjectHealthUpdate retains one authorized health update.
 	PutProjectHealthUpdate(context.Context, ProjectHealthRecord) error
 	ReplaceProjectHealthProjection(context.Context, ProjectHealthProjectionRecord, uint64) (uint64, error)

@@ -87,16 +87,24 @@ func TestRefreshScansDeterministicallyRebuildsAndThenRunsCompatibility(t *testin
 	if report.Schema != ReportSchemaV1 || report.Incomplete || !report.Rebuild.Activated || report.ActiveGeneration == "" {
 		t.Fatalf("report=%#v", report)
 	}
-	if report.Compatibility.State != CompatibilityUpdated || compatibilityCalls != 1 || len(report.Scans) != 6 {
+	if report.Compatibility.State != CompatibilityUpdated || compatibilityCalls != 1 || len(report.Scans) != 8 {
 		t.Fatalf("compatibility=%#v calls=%d scans=%d", report.Compatibility, compatibilityCalls, len(report.Scans))
 	}
 	source.mu.Lock()
 	requests := append([]indexer.BackfillRequest(nil), source.requests...)
 	source.mu.Unlock()
 	wantRelays := []string{"wss://a.example", "wss://b.example"}
-	wantStreams := []indexstore.RelayStream{indexstore.RelayStreamOperations, indexstore.RelayStreamCheckpoints, indexstore.RelayStreamEntities}
+	// Two entity rounds, not one: the landed shared-state round and the
+	// owner-keyed notification round beside it. They are separate FilterSets so
+	// the landed round's digest -- and therefore its cursor and its coverage
+	// row -- does not move when notification state is added.
+	wantStreams := []indexstore.RelayStream{
+		indexstore.RelayStreamOperations, indexstore.RelayStreamCheckpoints,
+		indexstore.RelayStreamEntities, indexstore.RelayStreamEntities,
+	}
+	perRelay := len(wantStreams)
 	for index, request := range requests {
-		if request.Relay != wantRelays[index/3] || request.Query.Stream != wantStreams[index%3] || request.UpperBound != config.UpperBound {
+		if request.Relay != wantRelays[index/perRelay] || request.Query.Stream != wantStreams[index%perRelay] || request.UpperBound != config.UpperBound {
 			t.Fatalf("request[%d]=%#v", index, request)
 		}
 	}

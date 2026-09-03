@@ -128,6 +128,33 @@ func (i *Indexer) decideViewUserIntent(ctx context.Context, event AuthorizedEven
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideNotificationPreferences(ctx context.Context, event AuthorizedEvent, payload protocol.NotificationPreferencesV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(NotificationPreferencesAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("notification preferences authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideNotificationPreferences(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideInboxState(ctx context.Context, event AuthorizedEvent, payload protocol.InboxStateV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(InboxStateAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("inbox state authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideInboxState(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideNotificationDelivery(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.NotificationDeliveryV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(NotificationDeliveryAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("notification delivery authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideNotificationDelivery(ctx, event, operation, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideProjectHealth(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.ProjectHealthAppendV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(ProjectHealthAuthorizer)
 	if !ok {
@@ -281,6 +308,31 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 	attempt := uint64(len(evidence) + 1)
 	switch body := decoded.(type) {
 	case *protocol.Operation:
+		if body.Domain == protocol.DomainNotification {
+			// A retained delivery came in through the private door and must be
+			// retried through it. The wrap it arrived in is provenance the
+			// generic retry path does not hold, so re-deriving it here would
+			// quietly lose that evidence.
+			payload, err := protocol.DecodeNotificationDelivery(*body, record.CreatedAt)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored notification delivery %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			wrapEventID := ""
+			if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+				generation, ok, e := tx.ActiveGeneration(ctx, record.Repository)
+				if e != nil || !ok {
+					return e
+				}
+				stored, found, e := tx.NotificationDeliveryRevision(ctx, record.Repository, generation, eventID)
+				if e == nil && found {
+					wrapEventID = stored.WrapEventID
+				}
+				return e
+			}); err != nil {
+				return IngestResult{}, err
+			}
+			return i.processNotificationDelivery(ctx, source, record, *body, payload, wrapEventID, attempt)
+		}
 		return i.processOperation(ctx, source, record, *body, attempt)
 	case *protocol.TaskCheckpointV3:
 		return i.processCheckpoint(ctx, source, record, *body, attempt)
@@ -346,6 +398,18 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored view intent %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processViewUserIntent(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityNotificationPreferences:
+			payload, err := protocol.DecodeNotificationPreferences(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored notification preferences %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processNotificationPreferences(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityInboxState:
+			payload, err := protocol.DecodeInboxState(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored inbox state %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processInboxState(ctx, source, record, *body, payload, attempt)
 		}
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)

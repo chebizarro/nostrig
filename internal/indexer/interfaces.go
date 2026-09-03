@@ -116,6 +116,32 @@ type ViewUserIntentAuthorizer interface {
 	DecideViewUserIntent(context.Context, AuthorizedEvent, protocol.ViewUserIntentV1) (AuthorizationResult, error)
 }
 
+// NotificationPreferencesAuthorizer is the fail-closed extension for
+// owner-signed notification preferences. It is separate from every other
+// authorizer because it answers a question none of them do: not who may act on
+// shared state, but whether this signer is the principal whose own preferences
+// these are.
+type NotificationPreferencesAuthorizer interface {
+	DecideNotificationPreferences(context.Context, AuthorizedEvent, protocol.NotificationPreferencesV1) (AuthorizationResult, error)
+}
+
+// InboxStateAuthorizer is the fail-closed extension for owner-signed inbox
+// state. It is separate from the preferences authorizer because reading a
+// notification and choosing which notifications to receive are different acts,
+// and a registry method scope must be able to admit one without the other.
+type InboxStateAuthorizer interface {
+	DecideInboxState(context.Context, AuthorizedEvent, protocol.InboxStateV1) (AuthorizationResult, error)
+}
+
+// NotificationDeliveryAuthorizer is the fail-closed extension for worker-signed
+// deliveries. The operation envelope travels with the typed payload because the
+// decision depends on both: the payload names the recipient, the team, and the
+// worker identity accountable for it, and the envelope carries the policy
+// revision and the grant the worker claims.
+type NotificationDeliveryAuthorizer interface {
+	DecideNotificationDelivery(context.Context, AuthorizedEvent, protocol.Operation, protocol.NotificationDeliveryV1) (AuthorizationResult, error)
+}
+
 // ProjectHealthAuthorizer is the fail-closed extension for caller-signed
 // project-health operations. The operation envelope travels with the typed
 // payload because the decision depends on both: the payload names the project

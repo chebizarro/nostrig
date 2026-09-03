@@ -198,6 +198,22 @@ func TestInboxActionAndInstantRules(t *testing.T) {
 		t.Fatal("a read_at disagreeing with the signed instant was accepted")
 	}
 
+	// The rule binds the field the action sets, and only that one. Succession
+	// requires a snooze to preserve the read mark it did not make, and that
+	// mark was signed earlier -- so demanding it equal this revision's instant
+	// would make every legal successor impossible to write.
+	preserved := f.inboxItem(InboxActionSnooze)
+	earlier := inboxCreatedAt - 600
+	preserved.ReadAt = &earlier
+	if err := ValidateInboxStateInstant(preserved, inboxCreatedAt); err != nil {
+		t.Fatalf("a snooze preserving an earlier read mark was rejected: %v", err)
+	}
+	future := inboxCreatedAt + 600
+	preserved.ReadAt = &future
+	if err := ValidateInboxStateInstant(preserved, inboxCreatedAt); err == nil {
+		t.Fatal("a preserved read mark from a revision that has not happened yet was accepted")
+	}
+
 	snooze := f.inboxItem(InboxActionSnooze)
 	if err := ValidateInboxStateInstant(snooze, inboxCreatedAt); err != nil {
 		t.Fatalf("a valid snooze was rejected: %v", err)

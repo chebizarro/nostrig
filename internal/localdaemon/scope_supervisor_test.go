@@ -133,9 +133,10 @@ func TestDaemonSubscribesAtDiscoveredOrganizationAndTeamScopes(t *testing.T) {
 		}, Dependencies{Store: store, Relay: source, Status: status, Authorizer: scopeAuthorizer{}, Jitter: func(value time.Duration) time.Duration { return value }})
 	}()
 
-	// Operations, checkpoints, the repository-anchored entity query, one query
-	// per organization, and one per team.
-	want := 5
+	// Operations, checkpoints, the repository-anchored entity query, the
+	// owner-keyed notification query beside it, one query per organization, and
+	// one per team.
+	want := 6
 	waitFor(t, 5*time.Second, func() bool {
 		return status.Snapshot().ActiveSubscriptions == want
 	})

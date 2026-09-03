@@ -44,7 +44,17 @@ type Indexer struct {
 	// viewIntents is keyed by (repository, owner, intent): every principal's
 	// intent about one view is its own replaceable identity.
 	viewIntents sync.Map // map[indexstore.ViewUserIntentKey]*viewUserIntentOwner
-	repos       sync.Map // map[string]*sync.RWMutex
+	// notificationPreferences is keyed by (repository, owner): one principal has
+	// one preference document per repository.
+	notificationPreferences sync.Map // map[indexstore.NotificationPreferencesKey]*notificationPreferencesOwner
+	// inboxStates is keyed by (repository, owner, bucket). The bucket is the
+	// unit because inbox state is sharded: making the owner the unit would
+	// reintroduce exactly the contention the sharding exists to remove.
+	inboxStates sync.Map // map[indexstore.InboxStateKey]*inboxStateOwner
+	// notificationDeliveries is keyed by (repository, recipient, idempotency):
+	// one notification, however many deliveries carry it.
+	notificationDeliveries sync.Map // map[indexstore.NotificationDeliveryKey]*notificationDeliveryOwner
+	repos                  sync.Map // map[string]*sync.RWMutex
 }
 
 type taskOwner struct{ mu sync.Mutex }
@@ -184,6 +194,21 @@ func (i *Indexer) savedViewOwner(key indexstore.SavedViewKey) *savedViewOwner {
 func (i *Indexer) viewUserIntentOwner(key indexstore.ViewUserIntentKey) *viewUserIntentOwner {
 	value, _ := i.viewIntents.LoadOrStore(key, &viewUserIntentOwner{})
 	return value.(*viewUserIntentOwner)
+}
+
+func (i *Indexer) notificationPreferencesOwner(key indexstore.NotificationPreferencesKey) *notificationPreferencesOwner {
+	value, _ := i.notificationPreferences.LoadOrStore(key, &notificationPreferencesOwner{})
+	return value.(*notificationPreferencesOwner)
+}
+
+func (i *Indexer) inboxStateOwner(key indexstore.InboxStateKey) *inboxStateOwner {
+	value, _ := i.inboxStates.LoadOrStore(key, &inboxStateOwner{})
+	return value.(*inboxStateOwner)
+}
+
+func (i *Indexer) notificationDeliveryOwner(key indexstore.NotificationDeliveryKey) *notificationDeliveryOwner {
+	value, _ := i.notificationDeliveries.LoadOrStore(key, &notificationDeliveryOwner{})
+	return value.(*notificationDeliveryOwner)
 }
 
 // SavedView reads the current projection of one saved view from the active

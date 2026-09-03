@@ -338,20 +338,49 @@ func ValidateInboxState(payload InboxStateV1) error {
 // ValidateInboxStateInstant enforces the agreement between an inbox revision
 // and the outer signed instant that carried it.
 //
-// A read mark that could name any time at all would let a client backdate
-// having seen something without touching the signature; a snooze that could
-// name the past would be a no-op that still looked like a deferral.
+// The rule binds the field the revision's own action sets, and only that one. A
+// read mark that could name any time at all would let a client backdate having
+// seen something without touching the signature; a snooze that could name the
+// past would be a no-op that still looked like a deferral.
+//
+// Every other timestamp the revision carries was set by an earlier revision and
+// is being preserved, which the succession rules require. Those are held to the
+// weaker but still meaningful rule that they cannot be in the future: a snooze
+// preserving a read mark it never made must carry the one that was actually
+// signed, not a fresher one.
 func ValidateInboxStateInstant(payload InboxStateV1, createdAt int64) error {
 	if createdAt <= 0 {
 		return fmt.Errorf("inbox state requires a positive created_at")
 	}
-	if payload.ReadAt != nil && *payload.ReadAt != createdAt {
-		return fmt.Errorf("read_at must equal the outer event created_at")
-	}
-	if payload.DismissedAt != nil && *payload.DismissedAt != createdAt {
-		return fmt.Errorf("dismissed_at must equal the outer event created_at")
+	for name, field := range map[string]struct {
+		value  *int64
+		action InboxActionV1
+	}{
+		"read_at":      {payload.ReadAt, InboxActionRead},
+		"dismissed_at": {payload.DismissedAt, InboxActionDismiss},
+	} {
+		if field.value == nil {
+			continue
+		}
+		if payload.Action == field.action {
+			if *field.value != createdAt {
+				return fmt.Errorf("%s must equal the outer event created_at", name)
+			}
+			continue
+		}
+		if *field.value > createdAt {
+			return fmt.Errorf("%s was preserved from a revision that has not happened yet", name)
+		}
 	}
 	if payload.SnoozedUntil != nil {
+		if payload.Action != InboxActionSnooze {
+			// A preserved snooze may already have expired; what it may not do
+			// is reach further than the revision that set it could have.
+			if *payload.SnoozedUntil-createdAt > MaxInboxSnoozeSeconds {
+				return fmt.Errorf("snoozed_until reaches further than %d seconds past the outer event created_at", MaxInboxSnoozeSeconds)
+			}
+			return nil
+		}
 		if *payload.SnoozedUntil <= createdAt {
 			return fmt.Errorf("snoozed_until must be strictly after the outer event created_at")
 		}

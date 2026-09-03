@@ -598,6 +598,9 @@ func generationScopedProjectionTables() []string {
 		"cycle_revisions", "cycle_projections",
 		"saved_view_revisions", "saved_view_projections",
 		"view_user_intent_revisions", "view_user_intent_projections",
+		"notification_preference_revisions", "notification_preference_projections",
+		"inbox_state_revisions", "inbox_state_projections",
+		"notification_delivery_revisions", "notification_items",
 	}
 }
 

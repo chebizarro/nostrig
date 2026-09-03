@@ -197,6 +197,33 @@ const (
 	// ReasonViewIntentSuccessionInvalid reports an intent revision whose
 	// predecessor does not admit it.
 	ReasonViewIntentSuccessionInvalid ReasonCode = "view_intent_succession_invalid"
+
+	// Notification reason codes. Preferences and inbox state are owner-keyed
+	// lineages exactly as a view intent is, so they fail the same two ways.
+	//
+	// ReasonNotificationPreferencesIdentityConflict reports one principal's
+	// preference document claimed by more than one root revision.
+	ReasonNotificationPreferencesIdentityConflict ReasonCode = "notification_preferences_identity_conflict"
+	// ReasonNotificationPreferencesSuccessionInvalid reports a preference
+	// revision that claims a predecessor it may not legally replace.
+	ReasonNotificationPreferencesSuccessionInvalid ReasonCode = "notification_preferences_succession_invalid"
+	// ReasonInboxStateIdentityConflict reports one inbox bucket claimed by more
+	// than one root revision.
+	ReasonInboxStateIdentityConflict ReasonCode = "inbox_state_identity_conflict"
+	// ReasonInboxStateSuccessionInvalid reports an inbox revision that moves a
+	// field its action does not name, revives a dismissed notification, or fails
+	// to advance a cursor.
+	ReasonInboxStateSuccessionInvalid ReasonCode = "inbox_state_succession_invalid"
+	// ReasonNotificationIdempotencyConflict reports two deliveries sharing one
+	// idempotency key that are not the same statement. The newcomer is
+	// quarantined rather than allowed to replace what a recipient was already
+	// told, because at-least-once delivery means a repeated key must always mean
+	// a repeat.
+	ReasonNotificationIdempotencyConflict ReasonCode = "notification_idempotency_conflict"
+	// ReasonNotificationDeliveryNotPrivate reports a notification/deliver
+	// operation observed as repository plaintext. It exists only inside a NIP-59
+	// gift wrap, so a published one can only ever be a contract violation.
+	ReasonNotificationDeliveryNotPrivate ReasonCode = "notification_delivery_not_private"
 )
 
 // RawEncoding states exactly what byte representation Raw contains.
@@ -224,6 +251,12 @@ const (
 	RelayStreamOperations  RelayStream = "operations"
 	RelayStreamCheckpoints RelayStream = "checkpoints"
 	RelayStreamEntities    RelayStream = "entities"
+	// RelayStreamPrivateNotifications is the recipient's own gift-wrap stream.
+	// It is a separate stream identity because it is the only query in the
+	// system addressed by recipient rather than by repository: it names no
+	// repository, no topic, and no operation, so a relay serving it learns
+	// nothing beyond "somebody is fetching their own mail".
+	RelayStreamPrivateNotifications RelayStream = "private_notifications"
 )
 
 // AuthorizationResolution records whether external policy resolution completed.

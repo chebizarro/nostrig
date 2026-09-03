@@ -361,7 +361,222 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildSavedViewProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
-	return i.rebuildViewUserIntentProjections(ctx, generation, corpus.inputs)
+	if err := i.rebuildViewUserIntentProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	if err := i.rebuildNotificationPreferencesProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	if err := i.rebuildInboxStateProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	return i.rebuildNotificationItemProjections(ctx, generation, corpus.inputs)
+}
+
+// rebuildNotificationPreferencesProjections re-derives every principal's
+// preference document for a staging generation.
+func (i *Indexer) rebuildNotificationPreferencesProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	identities := map[indexstore.NotificationPreferencesKey][]indexstore.NotificationPreferencesRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		entity, err := replayCollaborationEntity(input, protocol.EntityNotificationPreferences)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			continue
+		}
+		payload, err := protocol.DecodeNotificationPreferences(*entity)
+		if err != nil {
+			return err
+		}
+		key := indexstore.NotificationPreferencesKey{Repository: payload.Repository, Owner: payload.Owner}
+		record, err := indexstore.CanonicalNotificationPreferencesRecord(indexstore.NotificationPreferencesRecord{
+			Key: key, ProjectionGeneration: generation, Preferences: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		identities[key] = append(identities[key], record)
+	}
+	keys := make([]indexstore.NotificationPreferencesKey, 0, len(identities))
+	for key := range identities {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool { return keys[a].Owner < keys[b].Owner })
+	for _, key := range keys {
+		fold := foldNotificationPreferencesLineage(identities[key], indexstore.NotificationPreferencesRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutNotificationPreferencesRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasWinner {
+				return nil
+			}
+			_, err := tx.ReplaceNotificationPreferencesProjection(ctx, fold.winner, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rebuildInboxStateProjections re-derives every inbox bucket for a staging
+// generation.
+func (i *Indexer) rebuildInboxStateProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	identities := map[indexstore.InboxStateKey][]indexstore.InboxStateRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		entity, err := replayCollaborationEntity(input, protocol.EntityInboxState)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			continue
+		}
+		payload, err := protocol.DecodeInboxState(*entity)
+		if err != nil {
+			return err
+		}
+		key := indexstore.InboxStateKey{Repository: payload.Repository, Owner: payload.Owner, Bucket: payload.Bucket}
+		record, err := indexstore.CanonicalInboxStateRecord(indexstore.InboxStateRecord{
+			Key: key, ProjectionGeneration: generation, State: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		identities[key] = append(identities[key], record)
+	}
+	keys := make([]indexstore.InboxStateKey, 0, len(identities))
+	for key := range identities {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if keys[a].Owner != keys[b].Owner {
+			return keys[a].Owner < keys[b].Owner
+		}
+		return keys[a].Bucket < keys[b].Bucket
+	})
+	for _, key := range keys {
+		fold := foldInboxStateLineage(identities[key], indexstore.InboxStateRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutInboxStateRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasWinner {
+				return nil
+			}
+			_, err := tx.ReplaceInboxStateProjection(ctx, fold.winner, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rebuildNotificationItemProjections re-coalesces every retained delivery for a
+// staging generation.
+//
+// The gift wrap a delivery arrived in is not replayed, because a wrap is not
+// durable evidence this index keeps: it is a local observation of how the rumor
+// reached us. The item's identity is the idempotency key and its content is the
+// signed rumor, so a rebuilt inbox is identical to the one it replaces.
+func (i *Indexer) rebuildNotificationItemProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	identities := map[indexstore.NotificationDeliveryKey][]indexstore.NotificationDeliveryRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		operation, payload, err := replayNotificationDelivery(input)
+		if err != nil {
+			return err
+		}
+		if operation == nil {
+			continue
+		}
+		key := indexstore.NotificationDeliveryKey{
+			Repository: payload.Repository, Recipient: payload.Recipient, IdempotencyKey: payload.IdempotencyKey,
+		}
+		record, err := indexstore.CanonicalNotificationDeliveryRecord(indexstore.NotificationDeliveryRecord{
+			Key: key, ProjectionGeneration: generation, Delivery: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt, Policy: operation.Policy,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		identities[key] = append(identities[key], record)
+	}
+	keys := make([]indexstore.NotificationDeliveryKey, 0, len(identities))
+	for key := range identities {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if keys[a].Recipient != keys[b].Recipient {
+			return keys[a].Recipient < keys[b].Recipient
+		}
+		return keys[a].IdempotencyKey < keys[b].IdempotencyKey
+	})
+	for _, key := range keys {
+		fold := foldNotificationDeliveries(identities[key], indexstore.NotificationDeliveryRecord{}, generation)
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutNotificationDeliveryRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasItem {
+				return nil
+			}
+			_, err := tx.ReplaceNotificationItemProjection(ctx, fold.item, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replayNotificationDelivery decodes one replay input as an inner delivery
+// rumor, or reports that it is not one.
+func replayNotificationDelivery(input indexstore.ReplayInput) (*protocol.Operation, protocol.NotificationDeliveryV1, error) {
+	if input.Event.Kind != protocol.KindOperation || input.Event.OperationDomain != protocol.DomainNotification {
+		return nil, protocol.NotificationDeliveryV1{}, nil
+	}
+	var event gonostr.Event
+	if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+		return nil, protocol.NotificationDeliveryV1{}, fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+	}
+	decoded, err := protocol.DecodeEvent(&event)
+	if err != nil {
+		return nil, protocol.NotificationDeliveryV1{}, fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+	}
+	operation, ok := decoded.(*protocol.Operation)
+	if !ok || operation.Domain != protocol.DomainNotification {
+		return nil, protocol.NotificationDeliveryV1{}, nil
+	}
+	payload, err := protocol.DecodeNotificationDelivery(*operation, int64(event.CreatedAt))
+	if err != nil {
+		return nil, protocol.NotificationDeliveryV1{}, err
+	}
+	return operation, payload, nil
 }
 
 // rebuildSavedViewProjections re-derives every saved-view identity for a

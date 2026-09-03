@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -163,6 +164,53 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 	}
 }
 
+// NotificationStateRepositoryAnchoredEntities is the owner-keyed notification
+// state a principal discovers about themselves: their preferences and their
+// inbox buckets. Both are repository-anchored, exactly as a view intent is,
+// because they belong to a principal rather than to a team.
+//
+// They are deliberately a separate query rather than two more topics on the
+// existing repository-anchored set. A FilterSet's digest is its cursor and
+// coverage identity, so adding topics to the landed set would change that
+// identity, discard the resumption evidence of everything already fetched
+// through it, and strand the superseded digest's coverage row -- which nothing
+// prunes -- as a permanently open incompleteness.
+func NotificationStateRepositoryAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{
+		protocol.EntityNotificationPreferences, protocol.EntityInboxState,
+	}
+}
+
+// NotificationGiftWrapFilters builds the recipient's own private delivery
+// query: kind 1059 addressed to exactly one `p`.
+//
+// It names no repository, no topic, no operation, no rule, and no channel, and
+// that is the whole point. Every one of those would tell the relay something
+// about what this person is being notified of; the wrap exists so the relay
+// learns only that somebody is fetching their own mail. It is also why this is
+// its own stream identity rather than another entity or operation query: those
+// are repository-scoped, and this one cannot be.
+func NotificationGiftWrapFilters(recipient string, bounds QueryBounds) (FilterSet, error) {
+	if len(recipient) != 64 || strings.ToLower(recipient) != recipient {
+		return FilterSet{}, fmt.Errorf("gift wrap recipient must be a lowercase public key")
+	}
+	if _, err := hex.DecodeString(recipient); err != nil {
+		return FilterSet{}, fmt.Errorf("gift wrap recipient must be a lowercase public key")
+	}
+	filter := gonostr.Filter{
+		Kinds: []gonostr.Kind{gonostr.Kind(KindGiftWrap)},
+		Tags:  gonostr.TagMap{protocol.TagPubKey: {recipient}},
+	}
+	applyBounds(&filter, bounds)
+	return NewFilterSet(indexstore.RelayStreamPrivateNotifications, []gonostr.Filter{filter})
+}
+
+// KindGiftWrap is the NIP-59 wrap kind a private notification delivery travels
+// in. It is named here rather than in the protocol contract because it is a
+// transport envelope: nothing in the Manifest schema vocabulary is defined by
+// it.
+const KindGiftWrap = 1059
+
 // OrganizationAnchoredEntities is every family whose `a` tag is an organization
 // coordinate. A team entity's scope is its owning organization, including a
 // nested team's, so one query per organization reaches the whole team tree.
@@ -209,7 +257,11 @@ func EntityQueryPlan(repository string, scopes EntityScopes, bounds QueryBounds)
 	if err != nil {
 		return nil, err
 	}
-	plan := []FilterSet{repositoryScoped}
+	notificationState, err := CollaborationEntityFilters(repository, NotificationStateRepositoryAnchoredEntities(), bounds)
+	if err != nil {
+		return nil, err
+	}
+	plan := []FilterSet{repositoryScoped, notificationState}
 
 	organizations, err := canonicalEntityScopes("organization", scopes.Organizations, func(coordinate string) error {
 		_, _, parseErr := protocol.ParseOrganizationCoordinate(coordinate)
@@ -357,7 +409,10 @@ func applyBounds(filter *gonostr.Filter, bounds QueryBounds) {
 
 // NewFilterSet defensively copies filters and computes a permutation-stable digest.
 func NewFilterSet(stream indexstore.RelayStream, filters []gonostr.Filter) (FilterSet, error) {
-	if stream != indexstore.RelayStreamOperations && stream != indexstore.RelayStreamCheckpoints && stream != indexstore.RelayStreamEntities {
+	switch stream {
+	case indexstore.RelayStreamOperations, indexstore.RelayStreamCheckpoints,
+		indexstore.RelayStreamEntities, indexstore.RelayStreamPrivateNotifications:
+	default:
 		return FilterSet{}, fmt.Errorf("unsupported relay stream %q", stream)
 	}
 	copies := make([]gonostr.Filter, len(filters))

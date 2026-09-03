@@ -837,7 +837,11 @@ A mute's `subject_type` is `all`, `task`, `project`, `view`, `team`, or `actor`.
 
 Its generic scope is the anchor repository and its generic ID is the bucket, so `d` is `inbox:<encoded-repository>:<bucket>`. A bucket is either `item-<64-lowercase-hex-idempotency-key>` or `cursor-inbox`. The item bucket is derived from the idempotency key, not from a delivery event, so a client-derived notification and a delivered one land in the same bucket.
 
-`action` is `read`, `snooze`, `dismiss`, or `advance`. The first three require an item bucket; `advance` requires `cursor-inbox`. `read_at` and `dismissed_at` MUST equal the outer event `created_at`; `snoozed_until` MUST be strictly after it and at most 366 days later. A read mark that could name any instant would let a client backdate having seen something without touching the signature.
+`action` is `read`, `snooze`, `dismiss`, or `advance`. The first three require an item bucket; `advance` requires `cursor-inbox`.
+
+The instant rule binds the field the revision's own action sets, and only that one. A `read` revision's `read_at` and a `dismiss` revision's `dismissed_at` MUST equal the outer event `created_at`; a `snooze` revision's `snoozed_until` MUST be strictly after it and at most 366 days later. A read mark that could name any instant would let a client backdate having seen something without touching the signature.
+
+Every other timestamp a revision carries was set by an earlier revision and is being preserved, which succession requires. Those MUST NOT be later than the outer `created_at`: a snooze preserving a read mark it did not make must carry the one that was actually signed, not a fresher one. Binding them to this revision's own instant instead would make every legal successor impossible to write.
 
 A cursor is the tuple `(occurred_at, source_event_id, rule_revision, channel, idempotency_key)` in that total order, where `occurred_at` is the **source** event's signed instant — so a worker catching up a day late does not reorder somebody's inbox around whenever it happened to run. A successor cursor MUST advance strictly; one that could stand still would re-deliver a prefix of the stream at every restart.
 

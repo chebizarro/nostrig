@@ -53,12 +53,11 @@ func TestRepositoryCyclesAreReachableBeforeDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan) != 1 {
-		t.Fatalf("undiscovered plan has %d queries, want 1", len(plan))
-	}
-	for _, topic := range plan[0].Filters[0].Tags[protocol.TagTopic] {
-		if topic == protocol.EntityCycle.Topic() {
-			return
+	for _, set := range plan {
+		for _, topic := range set.Filters[0].Tags[protocol.TagTopic] {
+			if topic == protocol.EntityCycle.Topic() {
+				return
+			}
 		}
 	}
 	t.Fatal("the undiscovered plan omits cycles, so a repository schedule is unreadable until a team is discovered")

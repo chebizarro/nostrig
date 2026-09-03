@@ -72,7 +72,7 @@ func TestSyncCLIWorkspaceRefreshUpdatesIndexBeforeCompatibility(t *testing.T) {
 	})
 
 	report := runSyncCLI(t, root, "sync", "--json")
-	if report.Incomplete || report.ActiveGeneration == "" || report.Compatibility.State != localindex.CompatibilityUpdated || compatibilityCalls != 1 || source.calls != 6 {
+	if report.Incomplete || report.ActiveGeneration == "" || report.Compatibility.State != localindex.CompatibilityUpdated || compatibilityCalls != 1 || source.calls != 8 {
 		t.Fatalf("report=%#v compatibility_calls=%d relay_calls=%d", report, compatibilityCalls, source.calls)
 	}
 	for _, path := range []string{filepath.Join(root, ".manifest", "task-cache.jsonl"), filepath.Join(root, ".beads", "issues.jsonl")} {
@@ -82,7 +82,7 @@ func TestSyncCLIWorkspaceRefreshUpdatesIndexBeforeCompatibility(t *testing.T) {
 	}
 
 	second := runSyncCLI(t, root, "sync", "--json")
-	if second.ActiveGeneration == "" || compatibilityCalls != 2 || source.calls != 12 {
+	if second.ActiveGeneration == "" || compatibilityCalls != 2 || source.calls != 16 {
 		t.Fatalf("second=%#v compatibility_calls=%d relay_calls=%d", second, compatibilityCalls, source.calls)
 	}
 }
