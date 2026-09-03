@@ -101,20 +101,25 @@ func TestGrantMethodScopesRefuseAliases(t *testing.T) {
 // TestServiceRolesForGrantRoles pins the role matrix cell by cell.
 func TestServiceRolesForGrantRoles(t *testing.T) {
 	cases := map[protocol.GrantRole][]Role{
-		protocol.GrantRoleAdmin:              {RoleAdmin},
-		protocol.GrantRoleOperator:           {RoleOperator},
-		protocol.GrantRoleOrganizationAdmin:  {RoleOperator},
-		protocol.GrantRoleMaintainer:         {RoleMaintainer},
-		protocol.GrantRoleTeamLead:           {RoleMaintainer},
-		protocol.GrantRoleDispatcher:         {RoleDispatcher},
-		protocol.GrantRoleTriager:            {RoleDispatcher},
-		protocol.GrantRoleWorker:             {RoleWorker},
-		protocol.GrantRoleTeamMember:         {RoleWorker},
-		protocol.GrantRoleReviewer:           {RoleReviewer},
-		protocol.GrantRoleReadOnly:           {RoleReadOnly},
-		protocol.GrantRoleTeamGuest:          {RoleReadOnly},
-		protocol.GrantRoleIntegrationBot:     {},
-		protocol.GrantRoleNotificationWorker: {},
+		protocol.GrantRoleAdmin:             {RoleAdmin},
+		protocol.GrantRoleOperator:          {RoleOperator},
+		protocol.GrantRoleOrganizationAdmin: {RoleOperator},
+		protocol.GrantRoleMaintainer:        {RoleMaintainer},
+		protocol.GrantRoleTeamLead:          {RoleMaintainer},
+		protocol.GrantRoleDispatcher:        {RoleDispatcher},
+		protocol.GrantRoleTriager:           {RoleDispatcher},
+		protocol.GrantRoleWorker:            {RoleWorker},
+		protocol.GrantRoleTeamMember:        {RoleWorker},
+		protocol.GrantRoleReviewer:          {RoleReviewer},
+		protocol.GrantRoleReadOnly:          {RoleReadOnly},
+		protocol.GrantRoleTeamGuest:         {RoleReadOnly},
+		protocol.GrantRoleIntegrationBot:    {},
+		// The notification worker maps onto its own service role and onto
+		// nothing else. It is the one Phase 2 role that authorizes anything,
+		// and it authorizes exactly the one method that lists it: mapping it
+		// onto an existing role would have handed private delivery to every
+		// admin and operator who already held a broader one.
+		protocol.GrantRoleNotificationWorker: {RoleNotificationWorker},
 	}
 	for role, want := range cases {
 		got := ServiceRolesForGrantRoles([]protocol.GrantRole{role})

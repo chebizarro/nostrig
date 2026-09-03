@@ -78,7 +78,7 @@ func (f teamPolicyFixture) delivery(t *testing.T, recipient, subject, sourceEven
 		Rule:              protocol.NotificationRuleTaskAssigned,
 		SubjectType:       protocol.NotificationSubjectTask, Subject: subject,
 		ActorRoot: f.owner, PolicyEventID: f.policyEvent,
-		VisibilityRevision: strings.Repeat("1", 64), PreferenceDigest: strings.Repeat("2", 64),
+		PreferenceDigest: strings.Repeat("2", 64),
 	}
 	revision, err := protocol.NotificationRuleRevisionV1(pins)
 	if err != nil {
@@ -100,7 +100,8 @@ func (f teamPolicyFixture) delivery(t *testing.T, recipient, subject, sourceEven
 			Source: protocol.NotificationSourcePinV1{
 				Type: protocol.NotificationSourceTask, EventID: sourceEventID, CreatedAt: sourceCreatedAt,
 			},
-			Pins: pins, EvaluatedAt: sourceCreatedAt + 10, Complete: true,
+			Pins: pins, VisibilityRevision: strings.Repeat("1", 64),
+			EvaluatedAt: sourceCreatedAt + 10, Complete: true,
 		},
 	})
 	if err != nil {
@@ -275,7 +276,7 @@ func runNotificationContract(t *testing.T, factory Factory) {
 				Key: indexstore.NotificationDeliveryKey{
 					Repository: f.repository, Recipient: payload.Recipient, IdempotencyKey: payload.IdempotencyKey,
 				},
-				ProjectionGeneration: generation, Delivery: payload,
+				ProjectionGeneration: generation, Delivery: payload, Received: true,
 				InnerEventIDs: innerIDs, FirstSeenAt: firstSeenAt,
 			})
 			if err != nil {

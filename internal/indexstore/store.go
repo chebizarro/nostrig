@@ -106,6 +106,16 @@ type ReadTx interface {
 	// duplicate wrap visibly a duplicate.
 	NotificationDeliveryRevision(context.Context, string, string, string) (NotificationDeliveryRecord, bool, error)
 	ListNotificationDeliveryRevisions(context.Context, string, NotificationDeliveryQuery) ([]NotificationDeliveryRecord, error)
+	// ListNotificationSources returns the worker's source feed, in arrival order
+	// when AfterSequence is set and semantic order otherwise.
+	ListNotificationSources(context.Context, string, NotificationSourceQuery) ([]NotificationSourceRecord, error)
+	// NotificationWorkerCursor returns how far one worker identity has derived.
+	NotificationWorkerCursor(context.Context, string, string, string) (NotificationWorkerCursor, bool, error)
+	// ListNotificationPendingDerivations returns work that could not be settled.
+	ListNotificationPendingDerivations(context.Context, string, NotificationPendingQuery) ([]NotificationPendingDerivation, error)
+	// ListNotificationAdapterJobs returns adapter work, optionally only what is
+	// due.
+	ListNotificationAdapterJobs(context.Context, string, NotificationAdapterQuery) ([]NotificationAdapterJob, error)
 	// ProjectHealth returns one project's folded health.
 	ProjectHealth(context.Context, ProjectHealthKey, string) (ProjectHealthProjectionRecord, bool, error)
 	// ListProjectHealthUpdates returns retained health updates in (created_at,
@@ -200,6 +210,19 @@ type WriteTx interface {
 	PutNotificationDeliveryRevision(context.Context, NotificationDeliveryRecord) error
 	// ReplaceNotificationItemProjection replaces one coalesced inbox item.
 	ReplaceNotificationItemProjection(context.Context, NotificationItemRecord, uint64) (uint64, error)
+	// PutNotificationSource records one authoritative event a rule may derive
+	// from. It is idempotent on the event ID: the same source observed twice is
+	// one source.
+	PutNotificationSource(context.Context, NotificationSourceRecord) error
+	// ReplaceNotificationWorkerCursor advances a worker cursor under CAS, so two
+	// workers sharing one identity cannot both believe they own the position.
+	ReplaceNotificationWorkerCursor(context.Context, NotificationWorkerCursor, uint64) (uint64, error)
+	// PutNotificationPendingDerivation records unsettled work, and
+	// ClearNotificationPendingDerivation removes it once it settles.
+	PutNotificationPendingDerivation(context.Context, NotificationPendingDerivation) error
+	ClearNotificationPendingDerivation(context.Context, string, string, string, string) error
+	// PutNotificationAdapterJob stages or updates one adapter delivery stream.
+	PutNotificationAdapterJob(context.Context, NotificationAdapterJob) error
 	// PutProjectHealthUpdate retains one authorized health update.
 	PutProjectHealthUpdate(context.Context, ProjectHealthRecord) error
 	ReplaceProjectHealthProjection(context.Context, ProjectHealthProjectionRecord, uint64) (uint64, error)

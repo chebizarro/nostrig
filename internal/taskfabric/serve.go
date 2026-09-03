@@ -118,6 +118,8 @@ type Handler struct {
 	// Inboxes joins coalesced notifications with their owner's own state. A nil
 	// assembler refuses rather than reporting an empty inbox.
 	Inboxes InboxAssembler
+	// NotificationDeliveries prepares worker-signed private deliveries.
+	NotificationDeliveries NotificationDeliveryPreparingLedger
 	// RepositoryPolicies resolves the policy revision the virtual default
 	// preference document is pinned to. Without it the default has no revision
 	// to commit to, so the read refuses rather than inventing one.
@@ -304,6 +306,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("notification preferences publication requires durable dual-write execution")
 	case handleInboxStatePublish:
 		return nil, fmt.Errorf("inbox state publication requires durable dual-write execution")
+	case handleNotificationDeliveryPublish:
+		return nil, fmt.Errorf("notification delivery requires durable dual-write execution")
 	case handleNotificationPreferencesQuery:
 		return h.dispatchNotificationPreferencesQuery(ctx, p, caller)
 	case handleInboxQuery:

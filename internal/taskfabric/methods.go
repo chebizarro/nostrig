@@ -57,6 +57,11 @@ const (
 	// a grant scoping one must not admit the other.
 	ResourceNotificationPreferences ResourceExpectation = "notification-preferences"
 	ResourceInbox                   ResourceExpectation = "inbox"
+	// ResourceNotificationDelivery is a worker-signed delivery to somebody
+	// else. It is a separate resource from the two above because it answers to
+	// the opposite authority: those are a principal acting on their own state,
+	// this is a machine acting on somebody's behalf.
+	ResourceNotificationDelivery ResourceExpectation = "notification-delivery"
 
 	ResourceOrganization ResourceExpectation = "organization"
 	ResourceTeam         ResourceExpectation = "team"
@@ -141,6 +146,11 @@ const (
 	// seen something before any relay agreed they had.
 	MutationNotificationPreferences MutationKind = "notification-preferences"
 	MutationInboxState              MutationKind = "inbox-state"
+	// MutationNotificationDelivery is the worker-signed private delivery. It is
+	// never offline-queueable: its authority is a grant that can be revoked
+	// between queueing and sending, and its recipient's right to read the
+	// source is rechecked immediately before it is prepared.
+	MutationNotificationDelivery MutationKind = "notification-delivery"
 )
 
 type methodHandler uint8
@@ -193,6 +203,7 @@ const (
 	handleNotificationPreferencesQuery
 	handleInboxStatePublish
 	handleInboxQuery
+	handleNotificationDeliveryPublish
 )
 
 // OfflineQueuePolicy states whether a client may durably hold a signed request
@@ -914,6 +925,15 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "inbox_event"}, Optional: []string{"expected_event_id"}},
 		AllowedRoles: savedViewAuthorRoles(),
 	},
+	// The worker's own method. It is the one notification method not authorized
+	// by authorship, and the only descriptor that lists the notification-worker
+	// service role -- which is why that role inherits nothing.
+	{
+		Name: "notification/deliver", CLIOperation: "notification-deliver", Handler: handleNotificationDeliveryPublish, Mutation: MutationNotificationDelivery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceNotificationDelivery, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "delivery_event", "gift_wrap"}},
+		AllowedRoles: []Role{RoleNotificationWorker},
+	},
 	{
 		Name: "cycle/get", CLIOperation: "cycle-get", Handler: handleCycleQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceCycle, Revision: RevisionNone,
@@ -1062,10 +1082,15 @@ func ServiceRolesForGrantRoles(roles []protocol.GrantRole) []Role {
 			mapped[RoleReviewer] = struct{}{}
 		case protocol.GrantRoleReadOnly, protocol.GrantRoleTeamGuest:
 			mapped[RoleReadOnly] = struct{}{}
-		case protocol.GrantRoleIntegrationBot, protocol.GrantRoleNotificationWorker:
-			// Reserved names with no broad implication. A descriptor must list
-			// them explicitly before they authorize anything, so mapping them
-			// to an existing role here would invent capability.
+		case protocol.GrantRoleNotificationWorker:
+			// Mapped onto its own service role and onto nothing else. The only
+			// descriptor that lists it is notification/deliver, so this grant
+			// role authorizes exactly one method and inherits nothing.
+			mapped[RoleNotificationWorker] = struct{}{}
+		case protocol.GrantRoleIntegrationBot:
+			// Reserved with no broad implication. A descriptor must list it
+			// explicitly before it authorizes anything, so mapping it to an
+			// existing role here would invent capability.
 		}
 	}
 	out := make([]Role, 0, len(mapped))

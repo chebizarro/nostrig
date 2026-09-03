@@ -534,7 +534,10 @@ func (i *Indexer) rebuildNotificationItemProjections(ctx context.Context, genera
 		return keys[a].IdempotencyKey < keys[b].IdempotencyKey
 	})
 	for _, key := range keys {
-		fold := foldNotificationDeliveries(identities[key], indexstore.NotificationDeliveryRecord{}, generation)
+		// A rebuild replays signed deliveries only. A locally derived item is
+		// not a signed event, so it is re-derived by whoever derived it rather
+		// than reconstructed here.
+		fold := foldNotificationDeliveries(identities[key], indexstore.NotificationDeliveryRecord{}, generation, false)
 		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
 			for _, revision := range fold.retained {
 				if err := tx.PutNotificationDeliveryRevision(ctx, revision); err != nil {

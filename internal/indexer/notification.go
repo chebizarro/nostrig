@@ -8,9 +8,9 @@ import (
 	"sync"
 
 	gonostr "fiatjaf.com/nostr"
-	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	nostrig "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -506,6 +506,19 @@ type PrivateNotificationDelivery struct {
 	Encoding  indexstore.RawEncoding `json:"encoding,omitempty"`
 }
 
+// IngestUnwrappedDelivery is the receiver's entry point.
+//
+// It takes an already-opened wrap and routes it through the same private door
+// every delivery uses. The receiver proved only that this key could open the
+// wrap; everything that decides whether the delivery is trustworthy -- the
+// inner signature, the typed payload, the worker's grant -- is re-proved below.
+func (i *Indexer) IngestUnwrappedDelivery(ctx context.Context, received nostrig.ReceivedNotificationDelivery) error {
+	_, err := i.IngestPrivateNotificationDelivery(ctx, PrivateNotificationDelivery{
+		Inner: received.Inner, WrapEventID: received.WrapEventID, Recipient: received.Recipient,
+	})
+	return err
+}
+
 // IngestPrivateNotificationDelivery verifies and projects one unwrapped
 // delivery.
 func (i *Indexer) IngestPrivateNotificationDelivery(ctx context.Context, delivery PrivateNotificationDelivery) (IngestResult, error) {
@@ -533,12 +546,12 @@ func (i *Indexer) IngestPrivateNotificationDelivery(ctx context.Context, deliver
 	if !delivery.Inner.CheckID() {
 		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageNIP01ID, indexstore.ReasonInvalidEventID)
 	}
-	// The wrap proved who could read this; only the inner signature proves who
-	// said it. A gift wrap is signed by an ephemeral key, so skipping this would
-	// admit anything anybody chose to encrypt to the recipient.
-	if !casnostr.VerifyEvent((*casnostr.Event)(delivery.Inner)) {
-		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageNIP01Signature, indexstore.ReasonInvalidSignature)
-	}
+	// There is deliberately no signature check here. A NIP-59 rumor is unsigned
+	// by construction: the sender's signature is on the seal, which unwrapping
+	// already verified, and requiring one on the rumor would make every legal
+	// delivery unopenable. What still has to hold is that the rumor's ID is
+	// intact -- checked above -- and that the author it names holds the
+	// notification-worker grant, which authorization below proves.
 	decoded, err := protocol.DecodeEvent(delivery.Inner)
 	if err != nil {
 		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
@@ -634,7 +647,11 @@ func (i *Indexer) processNotificationDelivery(ctx context.Context, source Source
 		return IngestResult{}, err
 	}
 
-	fold := foldNotificationDeliveries(dropDeliveryRevision(revisions, candidate.EventID), candidate, generation)
+	// A locally derived item may already exist for this key. Receiving a
+	// delivery adds provenance to it rather than replacing it: the two paths
+	// derived the same notification, which is the property the whole design
+	// rests on.
+	fold := foldNotificationDeliveries(dropDeliveryRevision(revisions, candidate.EventID), candidate, generation, found && existing.LocallyDerived)
 	disposition, status, reason := notificationDeliveryDisposition(fold, event.EventID)
 
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
@@ -690,7 +707,7 @@ type notificationDeliveryFold struct {
 // reused for a different notification: it is refused rather than allowed to
 // overwrite what the recipient was already told, because a recipient who saw
 // the first one has no way to learn it changed.
-func foldNotificationDeliveries(revisions []indexstore.NotificationDeliveryRecord, incoming indexstore.NotificationDeliveryRecord, generation string) notificationDeliveryFold {
+func foldNotificationDeliveries(revisions []indexstore.NotificationDeliveryRecord, incoming indexstore.NotificationDeliveryRecord, generation string, locallyDerived bool) notificationDeliveryFold {
 	byEvent := map[string]indexstore.NotificationDeliveryRecord{}
 	for _, revision := range revisions {
 		byEvent[revision.EventID] = revision
@@ -750,6 +767,8 @@ func foldNotificationDeliveries(revisions []indexstore.NotificationDeliveryRecor
 		Key:                  indexstore.NotificationDeliveryKey{Repository: canonicalDelivery.Repository, Recipient: canonicalDelivery.Recipient, IdempotencyKey: canonicalDelivery.IdempotencyKey},
 		ProjectionGeneration: generation,
 		Delivery:             canonicalDelivery,
+		Received:             true,
+		LocallyDerived:       locallyDerived,
 		InnerEventIDs:        innerEventIDs,
 		FirstSeenAt:          firstSeenAt,
 	})

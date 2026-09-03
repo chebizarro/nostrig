@@ -87,6 +87,90 @@ func (i *Indexer) EffectiveNotificationPreferences(ctx context.Context, reposito
 	return ResolveEffectiveNotificationPreferences(record, found, repository, owner, policy, policyEventID)
 }
 
+// RecordDerivedNotification stores a notification this workspace derived for
+// itself.
+//
+// This is the Nostr-first path made durable. A relay-direct client evaluates
+// the same pure rules over the same signed facts and records what it found,
+// with no worker involved at all. When a worker's delivery for the same source,
+// rule, and channel arrives later, it carries the same idempotency key and
+// merges into this row rather than becoming a second entry -- which is what
+// makes "derive your own inbox" safe to do while also receiving deliveries.
+//
+// It publishes nothing. A locally derived item names no delivery event because
+// there is none: nobody signed anything, and this workspace is not claiming
+// anybody did.
+func (i *Indexer) RecordDerivedNotification(ctx context.Context, delivery protocol.NotificationDeliveryV1, derivedAt int64) (indexstore.NotificationItemRecord, error) {
+	if i == nil {
+		return indexstore.NotificationItemRecord{}, fmt.Errorf("indexer is nil")
+	}
+	if derivedAt <= 0 {
+		return indexstore.NotificationItemRecord{}, fmt.Errorf("a derived notification requires the instant it was derived at")
+	}
+	canonical, err := protocol.CanonicalNotificationDeliveryV1(delivery)
+	if err != nil {
+		return indexstore.NotificationItemRecord{}, err
+	}
+	generation, err := i.ensureActiveGeneration(ctx, canonical.Repository)
+	if err != nil {
+		return indexstore.NotificationItemRecord{}, err
+	}
+	key := indexstore.NotificationDeliveryKey{
+		Repository: canonical.Repository, Recipient: canonical.Recipient, IdempotencyKey: canonical.IdempotencyKey,
+	}
+	owner := i.notificationDeliveryOwner(key)
+	owner.mu.Lock()
+	defer owner.mu.Unlock()
+
+	var existing indexstore.NotificationItemRecord
+	var found bool
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		existing, found, e = tx.NotificationItem(ctx, key, generation)
+		return e
+	}); err != nil {
+		return indexstore.NotificationItemRecord{}, err
+	}
+
+	item := indexstore.NotificationItemRecord{
+		Key: key, ProjectionGeneration: generation, Delivery: canonical,
+		LocallyDerived: true, FirstSeenAt: derivedAt,
+	}
+	expected := uint64(0)
+	if found {
+		if !indexstore.SameNotification(existing.Delivery, canonical) {
+			// The same key for a different notification. A local derivation
+			// never overwrites what a worker already told this recipient.
+			return existing, fmt.Errorf("%w: idempotency key %s already names another notification",
+				indexstore.ErrIntegrityViolation, canonical.IdempotencyKey)
+		}
+		// A received delivery already defines the semantic content; local
+		// derivation only adds that this workspace reached the same conclusion.
+		item.Delivery = existing.Delivery
+		item.Received = existing.Received
+		item.InnerEventIDs = existing.InnerEventIDs
+		item.FirstSeenAt = existing.FirstSeenAt
+		if derivedAt < item.FirstSeenAt {
+			item.FirstSeenAt = derivedAt
+		}
+		expected = existing.RowRevision
+	}
+	canonicalItem, err := indexstore.CanonicalNotificationItemRecord(item)
+	if err != nil {
+		return indexstore.NotificationItemRecord{}, err
+	}
+	if found && existing.ProjectionDigest == canonicalItem.ProjectionDigest {
+		return existing, nil
+	}
+	if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		_, err := tx.ReplaceNotificationItemProjection(ctx, canonicalItem, expected)
+		return err
+	}); err != nil {
+		return indexstore.NotificationItemRecord{}, err
+	}
+	return canonicalItem, nil
+}
+
 // InboxRequest asks for one principal's own inbox.
 type InboxRequest struct {
 	Repository string `json:"repository"`

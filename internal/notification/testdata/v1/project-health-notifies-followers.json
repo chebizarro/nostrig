@@ -85,8 +85,8 @@
         "source_type": "project-health-operation",
         "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
         "source_created_at": 1772957400,
-        "rule_revision": "7e5b1695de8a6e546f9367f9c1fa1fbc5ad8a3566468a9e16be5264c7c256a8b",
-        "idempotency_key": "9effa43dd16e4ccd9ac5d0f5c85fe3ad043f51ca56ed05e75ecb03a567c1fe36",
+        "rule_revision": "a55d5707506a4142e5b6d3fd19f6ae171ef8340750d21e29136bb8859b0f29c3",
+        "idempotency_key": "bd77479ff2c0f40f6ae56f8d99d0d2584d1f550391b77d90d8120aa3e9a167b8",
         "evidence": {
           "schema": "manifest.notification-derivation.v1",
           "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
@@ -103,10 +103,10 @@
             "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
             "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
             "preference_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
             "preference_digest": "4d82c57ca240bca12a9901712ec6c83dad0b6a9378a6942345d97919501b7ae5"
           },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
           "evaluated_at": 1772962200,
           "complete": true
         }
@@ -127,7 +127,7 @@
       "omission_count": 0,
       "complete": true,
       "input_digest": "65e858a77c22af36446042ade4a2da5f3755b69cfb677088167a44e4d6681e97",
-      "result_digest": "8b9489aff353983ee86c5ea5b55d3f1ae7151706b5a43f61ce966e61783b40b8"
+      "result_digest": "8dcb58524873cc4467bbabdd2ee76fa989136e0fb3205d90c06f37e14af53d28"
     }
   }
 }

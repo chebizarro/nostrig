@@ -49,15 +49,14 @@ func newNotificationFixture(t *testing.T) notificationFixture {
 func (f notificationFixture) delivery(t *testing.T) protocol.NotificationDeliveryV1 {
 	t.Helper()
 	pins := protocol.NotificationRulePinsV1{
-		EvaluatorRevision:  protocol.NotificationEvaluatorRevisionV1,
-		Rule:               protocol.NotificationRuleTaskAssigned,
-		SubjectType:        protocol.NotificationSubjectTask,
-		Subject:            "task-1",
-		Team:               f.team,
-		ActorRoot:          f.owner,
-		PolicyEventID:      f.policyEvent,
-		VisibilityRevision: strings.Repeat("1", 64),
-		PreferenceDigest:   strings.Repeat("2", 64),
+		EvaluatorRevision: protocol.NotificationEvaluatorRevisionV1,
+		Rule:              protocol.NotificationRuleTaskAssigned,
+		SubjectType:       protocol.NotificationSubjectTask,
+		Subject:           "task-1",
+		Team:              f.team,
+		ActorRoot:         f.owner,
+		PolicyEventID:     f.policyEvent,
+		PreferenceDigest:  strings.Repeat("2", 64),
 	}
 	revision, err := protocol.NotificationRuleRevisionV1(pins)
 	if err != nil {
@@ -88,9 +87,10 @@ func (f notificationFixture) delivery(t *testing.T) protocol.NotificationDeliver
 			Source: protocol.NotificationSourcePinV1{
 				Type: protocol.NotificationSourceTask, EventID: f.sourceEvent, CreatedAt: 1_772_957_400,
 			},
-			Pins:        pins,
-			EvaluatedAt: 1_772_957_430,
-			Complete:    true,
+			Pins:               pins,
+			VisibilityRevision: strings.Repeat("1", 64),
+			EvaluatedAt:        1_772_957_430,
+			Complete:           true,
 		},
 	}
 }

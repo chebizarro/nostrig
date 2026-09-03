@@ -260,11 +260,18 @@ type NotificationRulePinsV1 struct {
 	// ActorRoot is the resolved root principal of the source signer, never the
 	// raw delegated device key and never a field of the source payload.
 	ActorRoot string `json:"actor_root"`
-	// PolicyEventID and VisibilityRevision pin the authorization state the
-	// recipient's right to read the source was decided against. A notification
-	// derived under a stale policy is a notification nobody can justify later.
-	PolicyEventID      string `json:"policy_event_id"`
-	VisibilityRevision string `json:"visibility_revision"`
+	// PolicyEventID pins the repository policy revision the derivation was made
+	// under. It belongs in the identity because it is signed state every
+	// deriver reads identically: two honest derivers cannot disagree about it.
+	//
+	// The recipient's visibility revision deliberately does *not* live here. It
+	// is the one input two honest derivers can legitimately differ on -- a
+	// relay-direct client decides its own readability from the events it holds,
+	// a worker decides everyone's from projected grants -- and anything the two
+	// can differ on would give them different keys and stop their results from
+	// coalescing. It travels in the evidence instead, where a difference is
+	// visible without being an identity.
+	PolicyEventID string `json:"policy_event_id"`
 	// PreferenceEventID is the exact signed preference revision applied, or
 	// empty when the recipient has published none and the virtual default
 	// applies. PreferenceDigest is always set, including for that default, so
@@ -289,13 +296,18 @@ type NotificationRulePinsV1 struct {
 // "you should be told" are different statements and only one of them is worth
 // waking somebody for.
 type NotificationDerivationEvidenceV1 struct {
-	Schema      string                  `json:"schema"`
-	Repository  string                  `json:"repository"`
-	Source      NotificationSourcePinV1 `json:"source"`
-	Pins        NotificationRulePinsV1  `json:"pins"`
-	EvaluatedAt int64                   `json:"evaluated_at"`
-	Complete    bool                    `json:"complete"`
-	Reasons     []string                `json:"reasons,omitempty"`
+	Schema     string                  `json:"schema"`
+	Repository string                  `json:"repository"`
+	Source     NotificationSourcePinV1 `json:"source"`
+	Pins       NotificationRulePinsV1  `json:"pins"`
+	// VisibilityRevision is the authorization state this deriver decided the
+	// recipient's readability against. It is evidence rather than identity: two
+	// derivers that reached the same conclusion from different evidence have
+	// produced the same notification, and their results must coalesce.
+	VisibilityRevision string   `json:"visibility_revision"`
+	EvaluatedAt        int64    `json:"evaluated_at"`
+	Complete           bool     `json:"complete"`
+	Reasons            []string `json:"reasons,omitempty"`
 }
 
 // NotificationDeliveryV1 is the typed value of a notification/deliver
@@ -378,9 +390,6 @@ func CanonicalNotificationRulePinsV1(input NotificationRulePinsV1) (Notification
 	}
 	if !lowerHexID(pins.PolicyEventID) {
 		return NotificationRulePinsV1{}, fmt.Errorf("policy_event_id must be a lowercase event ID")
-	}
-	if !lowerHexID(pins.VisibilityRevision) {
-		return NotificationRulePinsV1{}, fmt.Errorf("visibility_revision must be a lowercase SHA-256 digest")
 	}
 	if pins.PreferenceEventID != "" && !lowerHexID(pins.PreferenceEventID) {
 		return NotificationRulePinsV1{}, fmt.Errorf("preference_event_id must be a lowercase event ID")
@@ -471,6 +480,9 @@ func CanonicalNotificationDerivationEvidenceV1(input NotificationDerivationEvide
 		return NotificationDerivationEvidenceV1{}, err
 	}
 	evidence.Pins = pins
+	if evidence.VisibilityRevision == "" {
+		return NotificationDerivationEvidenceV1{}, fmt.Errorf("derivation evidence must name the visibility revision it decided against")
+	}
 	if pins.SubjectType == NotificationSubjectProject {
 		repository, err := ProjectCoordinateRepository(pins.Subject)
 		if err != nil {

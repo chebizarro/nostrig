@@ -1,6 +1,6 @@
 # Notification and inbox rollout
 
-Status: **items 1–3 of 4 landed.** Protocol, pure derivation, discovery, authorization, projections, and the owner-facing registry and CLI are in the tree; the worker is not started.
+Status: **complete.** All four work items landed; `nostrig-8pq` is done.
 
 Bead: `nostrig-8pq` (Phase 2, notification/inbox service). This document tracks the rollout across its four sequential work items. It is updated as each item lands; nothing below describes an intention except where a section is explicitly marked as not started.
 
@@ -109,10 +109,77 @@ What makes running it twice safe is the idempotency key. Recipient + source even
 
 **Schema note.** The plan named three CLI result schemas. Two are CLI mutation envelopes — `manifest.notification-preferences-command-result.v1` and `manifest.inbox-command-result.v1`. The third is a read, and reads pass the service envelope through exactly as `view list` does, so it is named for the method that produces it: `manifest.inbox-list.v1`, alongside `manifest.notify-prefs-get.v1`.
 
-## Item 4 — worker, delivery, adapters (not started)
+## Item 4 — worker, delivery, adapters (landed)
 
-One-shot `manifest notify run` and supervised `manifest notify daemon`; source replay and r2y delta consumption; exact grant checks for the serve identity; NIP-44 plus kind-1059 wrapping; journal/outbox at-least-once retry; the receive and dedupe path; fail-closed adapter interfaces with a reference stdout adapter only; crash/restart and end-to-end dual-derivation parity.
+| Piece | Where |
+|---|---|
+| NIP-59 wrap and receive boundary | `internal/nostr/notification_delivery.go` |
+| Worker source feed on the applied path | `internal/indexer/notification_source.go` |
+| Worker operational tables | `internal/indexstore/sqlite/migrations/0016_notification_worker.sql` |
+| Fact builder, read authority, assignee fold | `internal/notificationworker/facts.go` |
+| Replay algorithm and two-watermark cursor | `internal/notificationworker/worker.go` |
+| Sign, wrap, publish, receive | `internal/notificationworker/submit.go` |
+| Adapter contract and reference adapter | `internal/notificationworker/adapter.go` |
+| Registered `notification/deliver` | `internal/taskfabric/notification_delivery_mutation.go` |
+| Local derivation and merge | `internal/indexer/notification_resolve.go` |
+| `manifest notify run\|daemon`, `manifest inbox derive` | `cmd/manifest/notify_cli.go` |
+| End-to-end acceptance | `internal/notificationworker/acceptance_test.go` |
+
+**Settled decisions worth knowing before reading the code.**
+
+- *The rumor is unsigned.* NIP-59 puts the sender's signature on the seal, which unwrapping verifies. A signed rumor would be publishable on its own, which is exactly what this domain must not produce, so the wrapper refuses to seal a rumor whose author is not the configured signer and the ingest path checks the ID rather than a signature that cannot exist.
+- *The cursor has two watermarks.* Arrival order finds work; semantic order derives it. A source with a high arrival sequence and a low semantic tuple is evidence that arrived late, and it lowers a dirty watermark so the interval it lands in is derived again. A forward-only cursor would skip it silently for ever.
+- *The cursor never advances past work it did not settle.* Incomplete evidence becomes a pending row carrying the evaluator's own reason codes, and the run stops there. Skipping would turn a retryable gap into a notification nobody will ever send.
+- *Adapters are told that something happened, never what.* The payload is an idempotency key, a rule name, and eight-character prefixes. A title in a push payload would be private repository content living in somebody else's logs.
+- *Adapter failure cannot reach canonical delivery.* A job is staged only after the wrap is durable, retried on a bounded budget from one second to fifteen minutes, and dead-lettered independently. Nostr publication's retry is unbounded because the delivery is the promise; an adapter's is bounded because it is a courtesy.
+- *The notification-worker role inherits from nothing.* It maps onto its own service role, exactly one descriptor lists it, and the repository owner is not a fallback. Admin, operator, and the ordinary worker role are broader authorities in every other sense and none of them is a notification worker.
+
+**Contract correction made here.** Item 1 put `visibility_revision` inside the digested rule pins. That made it part of the idempotency key — and it is the one input two honest derivers can legitimately differ on, because a relay-direct client decides its own readability from the events it holds while a worker decides everyone's from projected grants. Two correct derivations of one notification would therefore have produced two keys and two inbox entries, which is precisely the failure the key exists to prevent. It now travels in the derivation evidence, where a difference is visible without being an identity. §4.8 records this.
+
+## Stated derivation boundary
+
+The worker derives from **task assignee changes and comment creation**. It does not yet derive `project-health-updated`, `grant-changed`, `view-task-entered`, or `view-task-left`.
+
+This is a boundary, not an omission, and it is enforced rather than described: `TestNotificationSourceFamiliesAreDeclaredOnce` fails if the source feed records a family no fact builder handles, and `internal/indexer.NotificationSourceTypes` and the worker's own declaration are held together by it. Recording sources nothing derives from would look like coverage while producing no notifications.
+
+What the remaining four need is the same thing: exact before/after facts at a source cut. The assignee rule gets them from a field-scoped fold over the task's audit trail — narrow enough not to be a second implementation of task semantics. Project health, grants, and both view rules need whole-entity or whole-view state at two cuts, which means re-materializing at a point in history. That machinery is worth its own bead rather than a rushed corner of this one; until it exists, those rules are inert in the worker and fully available to any client that can build the facts itself, because the evaluator that decides them is pure and already landed.
+
+## Operating a worker
+
+```
+manifest notify run \
+  --repo-addr <repository> --index-db <path> \
+  --worker-identity <identity> \
+  --policy <policy-coordinate> --policy-event-id <revision>
+```
+
+- The worker identity must equal the identity the signed `notification-worker` grant binds. It is required rather than defaulted: it is the accountability record printed on every delivery, and a default would produce deliveries nobody authorized under a name nobody chose.
+- `--dry-run` reports where the cursor would resume from and whether that is a rewind, without deriving or publishing. Run it first against a backlog.
+- `manifest notify daemon` repeats the same bounded pass on an interval. Cancellation stops admitting new sources; the pass in flight is already durable and the cursor only advanced through settled work, so a restart resumes exactly where it stopped.
+- A generation swap resets the cursor with it. The worker re-derives, and every re-derived notification carries the same idempotency key, so it coalesces into the item already there rather than arriving twice.
+
+## Deriving your own inbox
+
+```
+manifest inbox derive --repo-addr <repository> --index-db <path> \
+  --policy <coordinate> --policy-event-id <revision> [--record]
+```
+
+This runs the same pure evaluator the worker runs, over the signed facts the workspace already holds, with no worker and no service. `--record` stores what it found; a worker's later delivery for the same source, rule, and channel merges into that row rather than becoming a second entry.
+
+## Privacy, rollback, and limits
+
+- **Rollback:** migrations 0015 and 0016 have no down migration. An older binary must restore a pre-0015 backup or rebuild a fresh index. Wire events stay safe: an older query plan asks for neither the new entity topics nor gift wraps.
+- **Private teams:** preference documents are public to everyone who can read the entity. Task and project subscriptions for a private team therefore cannot be admitted until encrypted entity state exists. This limits private-team preferences rather than leaking them.
+- **Removed members:** removal stops the next delivery and cannot unsay one already made. Both instants are checked — readable when the source was signed, and readable now.
+- **Duplicates:** wraps repeat, workers retry, generations reset. All of it coalesces by idempotency key, and none of it is an error.
 
 ## Deferred to separate beads
 
-Notification and inbox web UI; production Slack, email, and push adapters; triage routing (`nostrig-n75`); digest batching and schedule execution; AI-generated rules; team-epoch encryption of notification content, which waits on a general encrypted-content contract; and any mention grammar.
+- **Fact builders for the remaining four rules** — project health, grant changes, and both view-membership rules. They need before/after entity and view state at a source cut, which means re-materializing at a point in history. The rules themselves are landed, frozen, and golden-vector certified; only the worker's ability to feed them is missing.
+- Notification and inbox web UI.
+- Production Slack, email, and push adapters, and the webhook adapter's operator-side endpoint resolution, allowlisting, SSRF checks, and HMAC signing. Only the `DeliveryAdapter` contract and a redacted reference adapter land here; an adapter that resolves an external endpoint is a security surface, and this workstream ships the contract rather than the surface.
+- Triage routing (`nostrig-n75`).
+- Digest batching and daily/weekly schedule execution. The vocabulary is frozen and validated; nothing executes it, and a batched route reports a stable `schedule-not-supported` omission rather than delivering immediately.
+- Team-epoch encryption of notification content, which waits on a general encrypted-content contract.
+- Canonical mention parsing, and AI-generated rules.

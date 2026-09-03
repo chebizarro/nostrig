@@ -16,6 +16,11 @@ const (
 	KindTaskCheckpoint = 30911
 	// KindPresence is an ephemeral presence or synchronization hint.
 	KindPresence = 20900
+	// KindGiftWrap is the NIP-59 wrap a private notification delivery travels
+	// in. It carries no Manifest schema of its own -- it is a transport
+	// envelope -- but it is named here so the query that asks for one and the
+	// receiver that opens one cannot drift apart.
+	KindGiftWrap = 1059
 )
 
 const (

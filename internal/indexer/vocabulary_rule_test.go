@@ -344,7 +344,7 @@ func TestNotificationGiftWrapQueryLeaksNothingButTheRecipient(t *testing.T) {
 		t.Fatalf("gift wrap query has %d filters, want 1", len(set.Filters))
 	}
 	filter := set.Filters[0]
-	if len(filter.Kinds) != 1 || int(filter.Kinds[0]) != KindGiftWrap {
+	if len(filter.Kinds) != 1 || int(filter.Kinds[0]) != protocol.KindGiftWrap {
 		t.Fatalf("gift wrap kinds = %v", filter.Kinds)
 	}
 	if len(filter.Tags) != 1 {

@@ -1540,6 +1540,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.NotificationStateMutations = &NotificationStateMutationPreparer{State: notificationState}
 		handler.NotificationState = notificationState
 		handler.Inboxes = IndexstoreInboxAssembler{Store: hierarchyStore}
+		handler.NotificationDeliveries = &NotificationDeliveryPreparer{State: notificationState}
 		savedViewRunner := viewquery.Runner{Store: hierarchyStore}
 		handler.SavedViewRuns, handler.SavedViewDeltas = savedViewRunner, savedViewRunner
 		cycleSnapshots := cycle.IndexstoreTaskSnapshotSource{Store: hierarchyStore}

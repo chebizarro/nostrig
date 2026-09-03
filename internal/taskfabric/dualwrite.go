@@ -805,6 +805,42 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationNotificationDelivery {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("notification delivery requires durable dual-write execution")
+		}
+		preparer := h.NotificationDeliveries
+		if preparer == nil {
+			preparer, _ = h.Ledger.(NotificationDeliveryPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support notification delivery preparation")
+		}
+		inner, err := decodeSignedEventParam(params, "delivery_event")
+		if err != nil {
+			return nil, err
+		}
+		wrap, err := decodeSignedEventParam(params, "gift_wrap")
+		if err != nil {
+			return nil, err
+		}
+		bundle, err := preparer.PrepareNotificationDelivery(ctx, NotificationDeliveryPublishRequest{
+			Repository: stringParam(params, "repo_addr"), SignedInner: cloneNostrEvent(*inner),
+			GiftWrap: cloneNostrEvent(*wrap), CommandID: event.ID.Hex(), CommandSigner: caller,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare a notification delivery bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationCycleRollover {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

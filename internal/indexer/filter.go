@@ -198,18 +198,12 @@ func NotificationGiftWrapFilters(recipient string, bounds QueryBounds) (FilterSe
 		return FilterSet{}, fmt.Errorf("gift wrap recipient must be a lowercase public key")
 	}
 	filter := gonostr.Filter{
-		Kinds: []gonostr.Kind{gonostr.Kind(KindGiftWrap)},
+		Kinds: []gonostr.Kind{gonostr.Kind(protocol.KindGiftWrap)},
 		Tags:  gonostr.TagMap{protocol.TagPubKey: {recipient}},
 	}
 	applyBounds(&filter, bounds)
 	return NewFilterSet(indexstore.RelayStreamPrivateNotifications, []gonostr.Filter{filter})
 }
-
-// KindGiftWrap is the NIP-59 wrap kind a private notification delivery travels
-// in. It is named here rather than in the protocol contract because it is a
-// transport envelope: nothing in the Manifest schema vocabulary is defined by
-// it.
-const KindGiftWrap = 1059
 
 // OrganizationAnchoredEntities is every family whose `a` tag is an organization
 // coordinate. A team entity's scope is its owning organization, including a

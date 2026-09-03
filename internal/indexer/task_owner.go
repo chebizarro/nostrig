@@ -128,6 +128,15 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 				return err
 			}
 		}
+		if disposition == indexstore.DispositionApplied {
+			// The notification source feed records what happened, in the same
+			// transaction that recorded it happening. A source written outside
+			// this write could survive an operation that did not apply, and the
+			// worker would derive a notification about a change no reader sees.
+			if err := recordNotificationSource(ctx, tx, generation, record, operation); err != nil {
+				return err
+			}
+		}
 		if projectionAvailable {
 			if _, err := tx.ReplaceTaskProjection(ctx, projection, rowRevision); err != nil {
 				return err

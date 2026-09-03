@@ -389,10 +389,12 @@ func (r NotificationDeliveryRecord) Clone() NotificationDeliveryRecord {
 // construction -- if they are not, the newcomer is quarantined instead of
 // overwriting what the recipient was already told.
 //
-// Client-derived notifications coalesce into this same row by the same key.
-// Recording one needs a derivation path to record from, so that merge lands
-// with the worker in the delivery workstream rather than as a flag nothing can
-// yet set.
+// LocallyDerived and Received are provenance, not semantics. A relay-direct
+// client evaluates the rules itself and records what it derived; a worker later
+// delivers the same notification to the same person; both carry the same
+// idempotency key, so this row records that it arrived twice rather than
+// becoming two entries. That coalescence is the Nostr-first claim made
+// checkable: the two paths are independent and they agree.
 type NotificationItemRecord struct {
 	Key                  NotificationDeliveryKey         `json:"key"`
 	ProjectionGeneration string                          `json:"projection_generation"`
@@ -401,8 +403,10 @@ type NotificationItemRecord struct {
 	// OccurredAt is the source event's signed instant, which is what orders an
 	// inbox. A worker catching up a day late must not reorder somebody's inbox
 	// around whenever it happened to run.
-	OccurredAt    int64    `json:"occurred_at"`
-	InnerEventIDs []string `json:"inner_event_ids"`
+	OccurredAt     int64    `json:"occurred_at"`
+	LocallyDerived bool     `json:"locally_derived,omitempty"`
+	Received       bool     `json:"received,omitempty"`
+	InnerEventIDs  []string `json:"inner_event_ids,omitempty"`
 	// FirstSeenAt is the earliest signed instant of any contributing delivery.
 	FirstSeenAt         int64        `json:"first_seen_at"`
 	CanonicalDataDigest string       `json:"canonical_data_digest"`
@@ -463,14 +467,27 @@ func CanonicalNotificationItemRecord(input NotificationItemRecord) (Notification
 			return NotificationItemRecord{}, fmt.Errorf("notification item provenance must be lowercase event IDs")
 		}
 	}
-	if len(out.InnerEventIDs) == 0 {
-		return NotificationItemRecord{}, fmt.Errorf("a notification item must name the delivery it came from")
+	if !out.LocallyDerived && !out.Received {
+		return NotificationItemRecord{}, fmt.Errorf("a notification item must record how it arrived")
+	}
+	if out.Received && len(out.InnerEventIDs) == 0 {
+		return NotificationItemRecord{}, fmt.Errorf("a received notification item must name the delivery it came from")
+	}
+	if !out.Received && len(out.InnerEventIDs) != 0 {
+		return NotificationItemRecord{}, fmt.Errorf("only a received notification item names delivery events")
 	}
 	if out.FirstSeenAt <= 0 {
 		return NotificationItemRecord{}, fmt.Errorf("notification item requires a positive first_seen_at")
 	}
 	if out.Completeness == "" {
 		out.Completeness = CompletenessComplete
+	}
+	derived, received := "0", "0"
+	if out.LocallyDerived {
+		derived = "1"
+	}
+	if out.Received {
+		received = "1"
 	}
 	// The item digest deliberately names no single event: an item is the
 	// coalescence of however many deliveries carried it, and a digest keyed to
@@ -481,6 +498,8 @@ func CanonicalNotificationItemRecord(input NotificationItemRecord) (Notification
 			"channel=" + string(canonical.Channel),
 			"subject=" + string(canonical.SubjectType) + ":" + canonical.Subject,
 			"source=" + string(canonical.SourceType) + ":" + canonical.SourceEventID,
+			"derived=" + derived,
+			"received=" + received,
 			"first_seen=" + strconv.FormatInt(out.FirstSeenAt, 10),
 			"inner=" + strconv.Itoa(len(out.InnerEventIDs)),
 		}, out.InnerEventIDs...))

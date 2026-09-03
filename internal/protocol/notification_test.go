@@ -12,15 +12,14 @@ import (
 
 func (f savedViewFixture) pins() NotificationRulePinsV1 {
 	return NotificationRulePinsV1{
-		EvaluatorRevision:  NotificationEvaluatorRevisionV1,
-		Rule:               NotificationRuleTaskAssigned,
-		SubjectType:        NotificationSubjectTask,
-		Subject:            "task-1",
-		Team:               f.team,
-		ActorRoot:          f.owner,
-		PolicyEventID:      f.policyEvent,
-		VisibilityRevision: strings.Repeat("1", 64),
-		PreferenceDigest:   strings.Repeat("2", 64),
+		EvaluatorRevision: NotificationEvaluatorRevisionV1,
+		Rule:              NotificationRuleTaskAssigned,
+		SubjectType:       NotificationSubjectTask,
+		Subject:           "task-1",
+		Team:              f.team,
+		ActorRoot:         f.owner,
+		PolicyEventID:     f.policyEvent,
+		PreferenceDigest:  strings.Repeat("2", 64),
 	}
 }
 
@@ -69,9 +68,10 @@ func (f savedViewFixture) delivery(t *testing.T, pins NotificationRulePinsV1) No
 			Source: NotificationSourcePinV1{
 				Type: NotificationSourceTask, EventID: strings.Repeat("7", 64), CreatedAt: 1772957400,
 			},
-			Pins:        pins,
-			EvaluatedAt: 1772957460,
-			Complete:    true,
+			Pins:               pins,
+			VisibilityRevision: strings.Repeat("1", 64),
+			EvaluatedAt:        1772957460,
+			Complete:           true,
 		},
 	}
 }
@@ -197,7 +197,6 @@ func TestRuleRevisionCommitsToEveryDiscriminator(t *testing.T) {
 		"preference digest":  func(p *NotificationRulePinsV1) { p.PreferenceDigest = strings.Repeat("8", 64) },
 		"preference event":   func(p *NotificationRulePinsV1) { p.PreferenceEventID = strings.Repeat("8", 64) },
 		"policy revision":    func(p *NotificationRulePinsV1) { p.PolicyEventID = strings.Repeat("8", 64) },
-		"visibility":         func(p *NotificationRulePinsV1) { p.VisibilityRevision = strings.Repeat("8", 64) },
 		"route target":       func(p *NotificationRulePinsV1) { p.TargetRef = "ops/primary" },
 		"actor":              func(p *NotificationRulePinsV1) { p.ActorRoot = strings.Repeat("8", 64) },
 		"evaluator revision": func(p *NotificationRulePinsV1) { p.EvaluatorRevision = "manifest.notification-rules.v2" },

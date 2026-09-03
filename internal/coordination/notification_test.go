@@ -55,7 +55,7 @@ func (c teamPolicyContext) deliveryPayload(t *testing.T, recipient, workerIdenti
 		Rule:              protocol.NotificationRuleTaskAssigned,
 		SubjectType:       protocol.NotificationSubjectTask, Subject: "task-1", Team: team,
 		ActorRoot: c.owner, PolicyEventID: c.resolved.EventID,
-		VisibilityRevision: strings.Repeat("1", 64), PreferenceDigest: strings.Repeat("2", 64),
+		PreferenceDigest: strings.Repeat("2", 64),
 	}
 	revision, err := protocol.NotificationRuleRevisionV1(pins)
 	if err != nil {
@@ -78,7 +78,8 @@ func (c teamPolicyContext) deliveryPayload(t *testing.T, recipient, workerIdenti
 			Source: protocol.NotificationSourcePinV1{
 				Type: protocol.NotificationSourceTask, EventID: source, CreatedAt: 1_700_000_000,
 			},
-			Pins: pins, EvaluatedAt: 1_700_000_010, Complete: true,
+			Pins: pins, VisibilityRevision: strings.Repeat("1", 64),
+			EvaluatedAt: 1_700_000_010, Complete: true,
 		},
 	})
 	if err != nil {

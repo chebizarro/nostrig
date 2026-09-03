@@ -30,13 +30,20 @@ const (
 	RoleWorker     Role = "worker"
 	RoleReviewer   Role = "reviewer"
 	RoleReadOnly   Role = "read-only"
+	// RoleNotificationWorker is the one service role Phase 2 adds, and it is
+	// added because it inherits from nothing. Deriving who should be told what,
+	// and sending it to them privately, is not something an admin or an
+	// operator implicitly may do: mapping the signed notification-worker role
+	// onto any existing service role would hand that capability to everybody
+	// who already held a broader one.
+	RoleNotificationWorker Role = "notification-worker"
 )
 
 // serviceRoles is the closed set a method descriptor may list. It is
 // deliberately unchanged by Phase 2: a signed role narrows onto one of these,
 // and no descriptor grows a new role by adding one to the signed vocabulary.
 func serviceRoles() []Role {
-	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly}
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleNotificationWorker}
 }
 
 // AuthorizationMode is the closed operating mode of the service ACL.
@@ -813,6 +820,28 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 			if err := requireViewIntentMethodScope(descriptor.Name, payload); err != nil {
 				return "", nil, err
+			}
+		}
+		return requestedRepo, nil, nil
+	case ResourceNotificationDelivery:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationNotificationDelivery {
+			event, err := decodeSignedEventParam(p, "delivery_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid notification delivery")
+			}
+			operation, err := protocol.ValidateOperationEvent(event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid notification delivery")
+			}
+			payload, err := protocol.DecodeNotificationDelivery(*operation, int64(event.CreatedAt))
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid notification delivery")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("notification delivery repository mismatch")
 			}
 		}
 		return requestedRepo, nil, nil

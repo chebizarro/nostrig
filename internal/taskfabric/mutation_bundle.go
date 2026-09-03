@@ -68,6 +68,11 @@ const (
 	// are different acts, and a grant scoping one must not admit the other.
 	ResourceKindNotificationPreferences MutationResourceKind = "notification-preferences"
 	ResourceKindInboxState              MutationResourceKind = "inbox-state"
+	// ResourceKindNotificationDelivery is a worker-signed delivery. Unlike every
+	// other caller-signed kind, the event it publishes is not the event it
+	// carries: the bundle stages a NIP-59 wrap, and the signed rumor inside it
+	// never reaches a relay.
+	ResourceKindNotificationDelivery MutationResourceKind = "notification-delivery"
 
 	ResourceKindOrganization MutationResourceKind = "organization"
 	ResourceKindTeam         MutationResourceKind = "team"

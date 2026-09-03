@@ -601,6 +601,8 @@ func generationScopedProjectionTables() []string {
 		"notification_preference_revisions", "notification_preference_projections",
 		"inbox_state_revisions", "inbox_state_projections",
 		"notification_delivery_revisions", "notification_items",
+		"notification_sources", "notification_worker_cursors",
+		"notification_pending_derivations", "notification_adapter_outbox",
 	}
 }
 

@@ -92,8 +92,8 @@
         "source_type": "task-operation",
         "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
         "source_created_at": 1772957400,
-        "rule_revision": "d3421397e1249ba15ef1ea5453e314e5f81fc38cc042639b7e2c88dda1ecb73d",
-        "idempotency_key": "b7644f717332d8313a363ce8d516a1007819fed08a01954fafb124ad86aeab01",
+        "rule_revision": "9f989cba86bdc9856d257cfcb147400b9f8b8915a2afe87deeedc821120547e3",
+        "idempotency_key": "40558fdf709d11818ba7905a4ba27cc3320b24cfd198c880f20129f5ff0542a0",
         "evidence": {
           "schema": "manifest.notification-derivation.v1",
           "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
@@ -110,7 +110,6 @@
             "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
             "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
             "preference_digest": "2fc379af53eb01f62bc20a9941f9b6c08a6b25e12a2a97df092273aa1355edd1",
             "view_coordinate": "30910:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
             "view_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
@@ -118,6 +117,7 @@
             "membership_delta_digest": "9e445b0b89848798fc9a966a0b595d7c2486b8aba8f21e47acaaba3041ead12d",
             "transition": "left"
           },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
           "evaluated_at": 1772962200,
           "complete": true
         }
@@ -132,8 +132,8 @@
         "source_type": "task-operation",
         "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
         "source_created_at": 1772957400,
-        "rule_revision": "fcc078960ee75202fd38fc651cb943403c883a406424af0fb1a290047bd10db4",
-        "idempotency_key": "8f9c8e0fba2c48eb95577eb784cf257d17838de5930ec35bde808acd20e968c0",
+        "rule_revision": "c40c5b11540b3786bfa53501517950ba9cb5e04d71dd1068c75b649206525b8c",
+        "idempotency_key": "d01f09b2592d7f76e371b10ec027d0148b9b4f8667cb7eab7bee3e990209f2a6",
         "evidence": {
           "schema": "manifest.notification-derivation.v1",
           "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
@@ -150,7 +150,6 @@
             "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
             "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
             "preference_digest": "2fc379af53eb01f62bc20a9941f9b6c08a6b25e12a2a97df092273aa1355edd1",
             "view_coordinate": "30910:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.my-work",
             "view_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
@@ -158,6 +157,7 @@
             "membership_delta_digest": "9e445b0b89848798fc9a966a0b595d7c2486b8aba8f21e47acaaba3041ead12d",
             "transition": "entered"
           },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
           "evaluated_at": 1772962200,
           "complete": true
         }
@@ -178,7 +178,7 @@
       "omission_count": 0,
       "complete": true,
       "input_digest": "464c49592a644995d3143c662a8e59e9300b2ff7e64cfcf333940b1a8391717a",
-      "result_digest": "6012c55b9a6b0aa5b985412742863af3dec9008f68fad58022f592a41426f24c"
+      "result_digest": "4fc4dc3b453c3d46222e26324e2bfb426a0c4c1a7c9ec558433fa08f6a533784"
     }
   }
 }

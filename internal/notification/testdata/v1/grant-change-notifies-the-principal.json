@@ -54,8 +54,8 @@
         "source_type": "security-operation",
         "source_event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
         "source_created_at": 1772957400,
-        "rule_revision": "38911cdf1c8feb8626da0acda367d8a3a68f37ce985cc4b3b182ecccb43a37ae",
-        "idempotency_key": "662147addeec924fa22968b81a6eee4e7a191a5b5a578b3629a76d79e91cbc47",
+        "rule_revision": "a4bcdd1890f6c4eac2c680c8886f2bbad64ee91d971b0c3838b0bcda320835ba",
+        "idempotency_key": "eeeea4e84101912b94c7a3d90acf6b176dc493773636e1f130e7484377850aa9",
         "evidence": {
           "schema": "manifest.notification-derivation.v1",
           "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
@@ -72,9 +72,9 @@
             "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
             "actor_root": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "policy_event_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-            "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
             "preference_digest": "2fc379af53eb01f62bc20a9941f9b6c08a6b25e12a2a97df092273aa1355edd1"
           },
+          "visibility_revision": "0000000000000000000000000000000000000000000000000000000000000000",
           "evaluated_at": 1772962200,
           "complete": true
         }
@@ -95,7 +95,7 @@
       "omission_count": 0,
       "complete": true,
       "input_digest": "72a94ff58e2905e20f7f63db8d7ae3240ceedbaacded32a1e2cbcbdbbfe64b15",
-      "result_digest": "041c4395d2a3f6587624a2fd72f59e754295fc033a827baf3af2b66040aec643"
+      "result_digest": "8c3783c7d89a836cea043814b3eb70526947193b8c7bc398c8ab13c61e6ee0c7"
     }
   }
 }

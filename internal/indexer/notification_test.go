@@ -142,7 +142,7 @@ func (s *notificationScenario) delivery(t *testing.T, subject, sourceEventID, wo
 		Rule:              protocol.NotificationRuleTaskAssigned,
 		SubjectType:       protocol.NotificationSubjectTask, Subject: subject,
 		ActorRoot: s.ownerPub, PolicyEventID: s.policyEvent,
-		VisibilityRevision: hexKey(0x11), PreferenceDigest: hexKey(0x22),
+		PreferenceDigest: hexKey(0x22),
 	}
 	revision, err := protocol.NotificationRuleRevisionV1(pins)
 	if err != nil {
@@ -164,7 +164,8 @@ func (s *notificationScenario) delivery(t *testing.T, subject, sourceEventID, wo
 			Source: protocol.NotificationSourcePinV1{
 				Type: protocol.NotificationSourceTask, EventID: sourceEventID, CreatedAt: sourceCreatedAt,
 			},
-			Pins: pins, EvaluatedAt: sourceCreatedAt + 5, Complete: true,
+			Pins: pins, VisibilityRevision: hexKey(0x11),
+			EvaluatedAt: sourceCreatedAt + 5, Complete: true,
 		},
 	})
 	if err != nil {

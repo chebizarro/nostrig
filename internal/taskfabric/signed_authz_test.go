@@ -427,12 +427,17 @@ func TestOverlayRoleCeilingNormalizesSignedRoles(t *testing.T) {
 			t.Fatalf("ceiling(%q) = %q,%v want %q", input, got, ok, want)
 		}
 	}
-	// Reserved signed roles are a valid ceiling of nothing, which narrows.
-	for _, reserved := range []Role{"integration-bot", "notification-worker"} {
+	// A reserved signed role is a valid ceiling of nothing, which narrows.
+	for _, reserved := range []Role{"integration-bot"} {
 		got, ok := OverlayRoleCeiling(reserved)
 		if !ok || got != "" {
 			t.Fatalf("ceiling(%q) = %q,%v", reserved, got, ok)
 		}
+	}
+	// The notification worker is no longer reserved: it ceilings onto its own
+	// service role, which exactly one descriptor lists.
+	if got, ok := OverlayRoleCeiling("notification-worker"); !ok || got != RoleNotificationWorker {
+		t.Fatalf("ceiling(notification-worker) = %q,%v", got, ok)
 	}
 	if _, ok := OverlayRoleCeiling("root"); ok {
 		t.Fatal("an unknown role produced a ceiling")
