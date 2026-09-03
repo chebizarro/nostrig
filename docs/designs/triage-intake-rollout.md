@@ -2,7 +2,7 @@
 
 Phase 2 workstream for §10 "Triage and intake" of the Linear/Beads replacement plan: accept, decline, merge, snooze, route, forms, and basic SLA, entirely in signed Nostr state.
 
-Items 1 and 2 of four are landed: the contract and submission surface, then the projections, discovery, authorization, and migration 0017. Items 3–4 land the triage decision commands and conversion, then the end-to-end acceptance suite and contract freeze.
+Items 1–3 of four are landed: the contract and submission surface, the projections/discovery/authorization with migration 0017, and the triage decision commands with intake→task conversion. Item 4 lands the end-to-end acceptance suite and the contract freeze.
 
 ## Item 1 — contract and submission surface
 
@@ -131,7 +131,7 @@ Note the naming hazard, since the index already had one: the indexer's **ingest 
 
 The index **stores everything**, admitted and quarantined alike. Filtering at write time would make a quarantine unrecoverable and destroy the one thing it is for — being listable by a triager who wants to release a false positive. The rule lives in `internal/coordination`, where a caller identity exists.
 
-- Triagers and repository owners see everything; everyone else sees admitted only.
+- Repository owners and holders of the signed **triager** role see everything; everyone else sees admitted only. The triager role inherits from nothing — being an admin, an operator, or a maintainer makes somebody none of the things a triager is — and the repository owner is the one exception, because an owner is an implicit writer everywhere else in this protocol.
 - **A submitter always sees their own**, whatever the disposition. Without it a quarantine is a black hole and an outside contributor can never learn why their request went nowhere. The objection — that it tells a spammer they were caught — does not survive contact with reality: they already learn that from nothing happening, and can read the relay directly.
 - The carve-out is **one store predicate** (`disposition = admitted OR submitter = caller`), applied before ordering and limiting. Two queries would each apply their own limit, return overlapping rows in incompatible orders, and leak the withheld population through their own totals.
 - "Admitted" is only trusted when a triager decided it or the baseline actually resolved; an admitted-on-unresolved-evidence row is the index not knowing either way.
@@ -157,6 +157,77 @@ The index **stores everything**, admitted and quarantined alike. Filtering at wr
 - **Denied or authorization-pending parents look missing.** `KnownDecisionIntake` is built from projected decisions, so a parent retained but never materialized is classified `missing_parent` (a wait) rather than invalid ancestry. Conservative, but permanently unsettled; **filed as follow-up**.
 - **Upgrade recovery.** An index that ran an item-1 binary holds intake events retained as "unsupported typed entity". Ingest short-circuits on events it has already seen, so **rediscovery does not fix them** — a generation rebuild does, because it replays the retained corpus rather than re-fetching. Migration 0017 does no backfill by design; the recovery is `manifest sync`'s rebuild.
 
+## Item 3 — triage decisions, conversion, read commands
+
+| Artifact | Where |
+|---|---|
+| Decision preparer, frontier CAS, method/operation pairing | `internal/taskfabric/triage_mutation.go` |
+| Accept conversion (two-child group) | `internal/taskfabric/triage_accept.go` |
+| `intake/list`, `intake/show`, visibility | `internal/taskfabric/intake_query.go` |
+| Registry, dispatch, repository resolution | `internal/taskfabric/{methods,dualwrite,serve,authz,relay}.go` |
+| `intake_request_refs` mutation surface | `internal/protocol/task_fields.go`, `internal/taskfabric/rich_handlers.go` |
+| `manifest triage accept\|decline\|merge\|snooze\|route` | `cmd/manifest/triage_cli.go` |
+| `manifest intake list\|show` | `cmd/manifest/intake_cli.go` |
+
+### Settled: the transactional shape of a conversion
+
+Accepting is **two signed statements, and only one of them is the service's to make.** The task is created through the ordinary signed task-creation path — the same operations, the same checkpoint, the same compatibility event any other task gets — because a task that came from an intake is not a different kind of task, and giving it a private creation path is how a second, unreduced meaning for "created" gets in. The acceptance is the triager's own signed decision, republished byte for byte.
+
+They travel as one durable mutation group, **task first and acceptance last**, following both landed precedents: `cycle/rollover` publishes the closing revision last because seeing it implies everything it names was durably planned ahead of it, and `task/supersede` publishes the replacement before the close for the same reason. Like supersede, the intent carries `Bundles` without a `Group`, so `SaveBundleGroup` persists both children whole before either publishes.
+
+**The ordering is the whole argument.** If the acceptance published first and the creation failed, the intake would read `accepted` with a `linked_task` naming a task that does not exist — a dangling reference burned into an audit trail whose entire purpose is to be trustworthy. Task-first leaves the opposite failure: a created task whose back-link names a request still `new`. That is visible, repairable, and a retry republishes the byte-identical acceptance. One is an inconsistency; the other is a lie.
+
+Relay publication is not atomic and this does not pretend otherwise. What the journal guarantees is that both children are persisted before either is published, and that a retry resumes byte-identical children rather than deciding again.
+
+The client mints the canonical task ID, exactly as `bd create` already does — so the decision can name the task it creates before either exists, and the two children can be prepared together. The command refuses when the decision's `linked_task` and the command's `task_id` disagree.
+
+### Settled: how the task links back
+
+`intake_request_refs` was already a materialized OR-set field with **no command surface at all** — no create parameter, no update parameter, no compiler path. Item 3 added `TaskFieldIntakeRequestRefs` to the protocol vocabulary, `set_intake_refs`/`add_intake_refs`/`remove_intake_refs` to the rich set-delta handler, and the parameters to `task/create` and `task/update`.
+
+The back-link is filled **by the service from the decision itself**, not accepted from the caller: the task and the decision must name each other, and a caller-supplied link is one more thing that can disagree.
+
+### Settled: what "route may enqueue" means
+
+A queue holds task IDs and a routed request has no task yet, so routing cannot enqueue anything at the moment it happens. Routing records the destination in signed state; the acceptance that finally produces a task places it there through **`task/create`'s own `queue` parameter** — the same machinery every other creation uses, with `manifest triage accept` defaulting to the intake's routed queue. Queues stay ordered containers of work and never become the triage lifecycle, which is the standing rule.
+
+### Settled: decisions extend the OBSERVED frontier
+
+`PrepareTriageDecision` is optimistic concurrency over the decision stream, and the CAS is against the **observed** frontier rather than the applied one. Parenting onto the applied head alone would fork past a branch this workspace has merely failed to resolve, and the next reader would see two concurrent heads where the author believed there was one. A stream still holding pending decisions is refused outright (`unsettled_triage_frontier`): its evidence may change what the stream says, so deciding now would be deciding against a state nobody can read.
+
+The preparer additionally refuses a decision whose pinned revision it cannot resolve. Admitting one would report success for a decision that then sits pending in the projection forever.
+
+### Registry discipline (nostrig-xuf)
+
+Five methods are registered because five handlers exist. **`triage/admission-set` is deliberately absent**: the operation is frozen in the protocol vocabulary from item 1, but nothing on this surface builds one, and a registered name with no command behind it is the exact defect that rule exists to prevent. Two tests hold the line from both ends — the registry's own reachability rule, and a CLI test asserting no method exists for a verb with no command.
+
+Each method's descriptor pins its operation, and both `resolveAuthorizationRepo` and the dispatch check that the signed decision matches. Without that the five method scopes would be interchangeable at the wire, and a grant naming only `triage/snooze` would authorize a decline.
+
+### Read commands
+
+`intake/list` and `intake/show` are **service reads, not local index reads**. What a caller may see of a repository's quarantine is decided against their authenticated key, and only the service has one; a local read would return whatever the machine happens to hold under a name that promises otherwise. The rule is item 2's, applied here: triagers and repository owners see everything, everyone else sees admitted plus their own, widening the disposition requires triager authority while narrowing never does, and an invisible intake has the same shape as a nonexistent one.
+
+Evidence travels on every row and reads fail closed without `--allow-incomplete`. SLA **breach is computed at the instant of the read** and never returned from storage, for the reason item 2 gives.
+
+### Corrections applied after the item-3 implementation review
+
+- `checkIntakeState` validated only the subject pin. A merge naming a survivor revision that does not exist, or exists at another coordinate, was published and then sat pending in the fold forever — worse than a refusal, because it becomes a head every later decision has to descend from. The preparer now resolves the survivor and runs the same `ValidateIntakeDecisionPins` the fold runs, which also catches a decision signed before the revision it claims to have decided.
+- The unsettled-frontier check tested the whole pending set rather than the heads being extended. It now requires every observed head to have applied — refusing less over irrelevant history, and refusing correctly when a head is unapplied for some other reason.
+- A decision pinning a policy revision other than the one admission was derived against is now refused (`stale_policy_revision`). Publishing it would be judged by the indexer under a different policy, and the signature is over the stale pin, so no retry repairs it.
+- An explicit `disposition` filter now means what it says: `admitted` clears the own-submission widening (which was silently returning the caller's own quarantined rows), and `quarantined` is narrowed to the caller rather than refused — a caller may always ask what became of what they submitted, and never what became of anybody else's.
+- `intakeReadRule` passed `intake/list` to the permission resolver while serving `intake/show`; it now passes the method actually being served.
+- **Not a defect, checked:** the review flagged the CLI never embedding a grant in the signed operation. Triager authority resolves by *signer* at the indexer (`DecideTriageDecision` passes `Signer: event.PubKey`), exactly as project health does, so a grant-less decision from a granted triager projects normally. No `--grant` flag was added; unused surface is the defect the registry discipline exists to prevent.
+
+### Known limitation: concurrent conversions
+
+The frontier check in `PrepareTriageDecision` is a read against a projection that lags publication, so it is a preflight rather than a compare-and-swap. Two triagers accepting the same frontier concurrently would each pass it and each create a task, and only one acceptance would win the fold. Preparation is serialized per intake coordinate, which closes the window for one coordinator — the case a single service actually has — and does not close it across coordinators.
+
+What survives that case is detectable rather than silent: the losing task exists and back-links the intake, while the intake's own `linked_task` names the winner, so `intake/list --linked-task` finds the discrepancy. Reserving the frontier durably alongside the mutation group would close it properly and belongs with the executor. **Filed as a follow-up.**
+
+### Deferred: SLA breach as a notification source
+
+Not landed, and not trivially expressible. Making a breach notify would need a new `NotificationSourceTypeV1` and a new rule in the closed `NotificationRuleV1` vocabulary — and a notification is derived from *an authoritative source event*, whereas a breach is derived from the **absence** of one plus the passage of time. There is no source event to pin, no `source_event_id` to key the frozen four-field idempotency digest on, and therefore nothing to make the dual-derivation coalescing work. That is precisely the source-cut question `nostrig-c33` owns, so it is left there rather than pre-empted with a rule whose identity could not be computed. **Filed for the orchestrator to route to c33.**
+
 ## Deferred, with reasons
 
 - **Requester withdrawal.** A requester withdrawing their own request is a real lifecycle event, and `declined` is not the same statement. It is not landed because expressing it would need either a requester-authored kind-1900 operation — which breaks the stated boundary that submission is the *one* family a non-writer may author — or a new triager operation that misattributes the act. Adding an operation later is forward-incompatible for deployed readers, so this needs a decision rather than a default. **Filed for the orchestrator to track.**
@@ -174,6 +245,6 @@ All are fail-closed, and all mean readers upgrade before writers publish:
 3. Migration 0017 takes the index to schema version 17. It is additive and disposable — six generation-scoped tables, no backfill, no existing table touched — but an older binary will not maintain the new projections, so a rollback means ignoring the intake state and rebuilding after returning to the newer binary.
 4. The read-side plan gains one repository-anchored round, so a daemon holds one more subscription and a sync performs one more scan per relay. Existing rounds' filter digests are unchanged, which is what preserves every landed cursor and coverage row.
 
-## Quality gates (items 1 and 2)
+## Quality gates (items 1–3)
 
-`go build ./...`, `go test ./...`, `go test -race -gcflags=all=-d=checkptr=0` on the touched packages, and `make compat` — all green for both items. Item 1 carried no migration; item 2 lands migration 0017 and moves the index schema version to 17, with the compatibility goldens updated to match.
+`go build ./...`, `go test ./...`, `go test -race -gcflags=all=-d=checkptr=0` on the touched packages, and `make compat` — all green for every item. Item 1 carried no migration; item 2 landed migration 0017 and moved the index schema version to 17, with the compatibility goldens updated to match; item 3 adds no migration.

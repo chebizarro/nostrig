@@ -63,6 +63,14 @@ const (
 	// this is a machine acting on somebody's behalf.
 	ResourceNotificationDelivery ResourceExpectation = "notification-delivery"
 
+	// ResourceIntake is one submitted request, and ResourceTriage a decision
+	// about one. They are separate resources because they answer to opposite
+	// authority: submitting is the one act in this system a principal performs
+	// with no grant at all, and deciding somebody else's request is an
+	// authorized act a grant has to admit.
+	ResourceIntake ResourceExpectation = "intake"
+	ResourceTriage ResourceExpectation = "triage"
+
 	ResourceOrganization ResourceExpectation = "organization"
 	ResourceTeam         ResourceExpectation = "team"
 	ResourceRoleGrant    ResourceExpectation = "role-grant"
@@ -138,6 +146,11 @@ const (
 	// Its CAS basis is the projected health frontier, which only exists at
 	// submission time, so it is never offline-queueable.
 	MutationProjectHealth MutationKind = "project-health"
+	// MutationTriage is one caller-signed triage decision.
+	MutationTriage MutationKind = "triage"
+	// MutationTriageAccept is the two-child conversion: the coordinator-signed
+	// task creation first, the caller-signed acceptance last.
+	MutationTriageAccept MutationKind = "triage-accept"
 	// MutationNotificationPreferences is the owner-signed preference
 	// publication, and MutationInboxState the owner-signed read, snooze,
 	// dismissal, or cursor advance. Both take CAS against the projected current
@@ -204,6 +217,9 @@ const (
 	handleInboxStatePublish
 	handleInboxQuery
 	handleNotificationDeliveryPublish
+	handleTriageAccept
+	handleTriageDecision
+	handleIntakeQuery
 )
 
 // OfflineQueuePolicy states whether a client may durably hold a signed request
@@ -282,7 +298,7 @@ var methodRegistry = []MethodDescriptor{
 			// reserves an authoritative name, so it is declared here rather than
 			// left implicit: an undeclared parameter is how a caller comes to
 			// send one the coordinator never reads (nostrig-8va).
-			Optional: []string{"description", "status", "priority", "parent", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "set_spec_ids", "alias", "provisional_alias", "display_prefix", "allocation_id", "allocate_display_id", "team_id", "expected_generation"},
+			Optional: []string{"description", "status", "priority", "parent", "epic", "assignee", "labels", "depends_on", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "review_required", "review_requirements", "quality_required", "feature_id", "nip34_event_id", "nip34_kind", "dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "set_spec_ids", "alias", "provisional_alias", "display_prefix", "allocation_id", "allocate_display_id", "team_id", "expected_generation", "set_intake_refs"},
 		},
 		AllowedRoles: allWriteRoles(),
 	},
@@ -315,7 +331,7 @@ var methodRegistry = []MethodDescriptor{
 			// comes to be signed and silently dropped (nostrig-8va, nostrig-j1c).
 			// `parent` is the hierarchy input; the projected `parent_id` is not an
 			// input name and is deliberately absent.
-			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "parent", "epic", "issue_type", "acceptance_criteria", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields", "workflow_state_id", "set_label_ids", "add_label_ids", "remove_label_ids"},
+			Optional: []string{"repo_addr", "status", "assignee", "title", "description", "priority", "parent", "epic", "issue_type", "acceptance_criteria", "set_labels", "add_labels", "remove_labels", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "feature_id", "nip34_event_id", "nip34_kind", "status_reason", "blocker_description", "notes", "evidence_ids", "checkpoint_summary", "checkpoint_id", "checkpoint_status", "checkpoint_evidence_ids", "request_validation", "reviewer", "review_requirements", "execution_attempt_id", "attempt_status", "attempt_status_reason", "attempt_branch", "attempt_commits", "attempt_pull_requests", "attempt_evidence_ids", "agent_session_status", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields", "workflow_state_id", "set_label_ids", "add_label_ids", "remove_label_ids", "set_intake_refs", "add_intake_refs", "remove_intake_refs"},
 		},
 		AllowedRoles: append(allWriteRoles(), RoleWorker),
 		FieldAuthorization: []FieldAuthorization{
@@ -778,6 +794,61 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "successor_event", "close_event", "expected_event_id"}},
 		AllowedRoles: cycleManagementRoles(),
 	},
+	// Only the triage methods that have handlers are registered. Registering a
+	// name before its handler exists is how a method comes to authorize, fall
+	// through, and fail with a message about something the caller never asked
+	// for (nostrig-xuf). `triage/admission-set` is deliberately absent: the
+	// operation is frozen in the protocol vocabulary, but nothing on this
+	// surface builds one yet, and a registered name with no command behind it
+	// is the exact defect that rule exists to prevent.
+	{
+		Name: "triage/accept", CLIOperation: "triage-accept", Handler: handleTriageAccept, Mutation: MutationTriageAccept, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTriage, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "accept_event", "task_id", "title"},
+			// The creation fields are declared because the acceptance dispatch
+			// forwards them to `task/create`: an undeclared parameter is how a
+			// flag comes to be signed and silently dropped (nostrig-8va).
+			Optional: []string{"expected_frontier_digest", "description", "status", "priority", "parent", "assignee", "labels", "issue_type", "owner", "acceptance_criteria", "notes", "project", "queue", "estimate_points", "due_at", "design", "team_id", "alias"},
+		},
+		AllowedRoles: triageRoles(),
+	},
+	{
+		Name: "triage/decline", CLIOperation: "triage-decline", Handler: handleTriageDecision, Mutation: MutationTriage, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTriage, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "decision_event"}, Optional: []string{"expected_frontier_digest"}},
+		AllowedRoles: triageRoles(),
+	},
+	{
+		Name: "triage/merge", CLIOperation: "triage-merge", Handler: handleTriageDecision, Mutation: MutationTriage, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTriage, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "decision_event"}, Optional: []string{"expected_frontier_digest"}},
+		AllowedRoles: triageRoles(),
+	},
+	{
+		Name: "triage/snooze", CLIOperation: "triage-snooze", Handler: handleTriageDecision, Mutation: MutationTriage, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTriage, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "decision_event"}, Optional: []string{"expected_frontier_digest"}},
+		AllowedRoles: triageRoles(),
+	},
+	{
+		Name: "triage/route", CLIOperation: "triage-route", Handler: handleTriageDecision, Mutation: MutationTriage, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTriage, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "decision_event"}, Optional: []string{"expected_frontier_digest"}},
+		AllowedRoles: triageRoles(),
+	},
+	{
+		Name: "intake/list", CLIOperation: "intake-list", Handler: handleIntakeQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceIntake, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"state", "disposition", "submitter", "linked_task", "limit", "allow_incomplete"}},
+		AllowedRoles: intakeReadRoles(),
+	},
+	{
+		Name: "intake/show", CLIOperation: "intake-show", Handler: handleIntakeQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceIntake, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "intake"}, Optional: []string{"allow_incomplete"}},
+		AllowedRoles: intakeReadRoles(),
+	},
 	// Only the view methods that have handlers are registered. Registering a
 	// name before its handler exists is how a method comes to authorize, fall
 	// through, and fail with a message about something the caller never asked
@@ -1019,6 +1090,22 @@ func teamPolicyCoordinationRoles() []Role {
 // the delegate proposal still needs an active scope-matching parent grant.
 func teamPolicyDelegationRoles() []Role {
 	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleWorker, RoleReviewer}
+}
+
+// triageRoles gates the decision commands on the service surface. Deciding
+// whose requests become work is a maintainer-shaped act, and the signed
+// triager role narrows onto it. Holding the service role is necessary and never
+// sufficient: the coordination layer independently requires the signed triager
+// role or repository ownership, so a maintainer without one decides nothing.
+func triageRoles() []Role {
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
+}
+
+// intakeReadRoles gates the intake read commands. Every role that may read at
+// all may run them, because what a caller actually sees is decided by the
+// visibility rule against their own key rather than by their service role.
+func intakeReadRoles() []Role {
+	return teamPolicyReadRoles()
 }
 
 func teamPolicyReadRoles() []Role {

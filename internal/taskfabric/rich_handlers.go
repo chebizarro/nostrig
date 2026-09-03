@@ -152,6 +152,11 @@ func richTaskUpdateDelta(params map[string]any) (*TaskProtocolDelta, error) {
 		{protocol.TaskFieldSkills, "set_skills", "add_skills", "remove_skills"},
 		{protocol.TaskFieldSpecIDs, "set_spec_ids", "add_spec_ids", "remove_spec_ids"},
 		{protocol.TaskFieldLabelIDs, "set_label_ids", "add_label_ids", "remove_label_ids"},
+		// The intake back-link is an ordinary string set, so accepting a
+		// request records the link the same way every other membership is
+		// recorded: as a signed statement on the task, not as a row a
+		// projection keeps about it.
+		{protocol.TaskFieldIntakeRequestRefs, "set_intake_refs", "add_intake_refs", "remove_intake_refs"},
 	} {
 		_, hasSet := params[item.setKey]
 		_, hasAdd := params[item.addKey]

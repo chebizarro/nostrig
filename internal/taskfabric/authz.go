@@ -802,6 +802,49 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceIntake:
+		// The intake read commands are repository-scoped. What a caller
+		// actually sees inside that repository is decided by the visibility
+		// rule against their own key, not here.
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		return requestedRepo, nil, nil
+	case ResourceTriage:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		// The repository under authorization is the one the signed decision
+		// itself names, so a caller cannot have one repository authorized
+		// while deciding a request in another. The intake coordinate carries
+		// its own anchor, so both are checked rather than trusted.
+		param := "decision_event"
+		if descriptor.Mutation == MutationTriageAccept {
+			param = "accept_event"
+		}
+		event, err := decodeSignedEventParam(p, param)
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid triage decision")
+		}
+		operation, payload, err := validateTriageOperation(*event)
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid triage decision")
+		}
+		if requestedRepo != operation.Repository {
+			return "", nil, fmt.Errorf("triage decision repository mismatch")
+		}
+		anchor, err := protocol.IntakeCoordinateRepository(payload.Intake)
+		if err != nil || anchor != requestedRepo {
+			return "", nil, fmt.Errorf("triage decision subject repository mismatch")
+		}
+		// The method and the operation must agree. Without this the five
+		// method scopes would be interchangeable at the wire, and a grant
+		// naming only triage/snooze would authorize a decline.
+		expected, ok := triageOperationForMethod(descriptor.Name)
+		if !ok || operation.Op != expected {
+			return "", nil, fmt.Errorf("method %s requires a %s operation", descriptor.Name, expected)
+		}
+		return requestedRepo, nil, nil
 	case ResourceViewIntent:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

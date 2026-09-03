@@ -145,6 +145,11 @@ type Handler struct {
 	ProjectMembership *ProjectMembershipPreparer
 	// ProjectHealthMutations prepares caller-signed health updates.
 	ProjectHealthMutations ProjectHealthPreparingLedger
+	// TriageMutations prepares caller-signed triage decisions.
+	TriageMutations TriagePreparingLedger
+	// Intakes reads the projected intake a triage decision is judged against
+	// and a read command answers from.
+	Intakes IntakeStateRepository
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -300,6 +305,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("saved view publication requires durable dual-write execution")
 	case handleViewIntentPublish:
 		return nil, fmt.Errorf("view intent publication requires durable dual-write execution")
+	case handleIntakeQuery:
+		return h.dispatchIntakeQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleSavedViewQuery:
 		return h.dispatchSavedViewQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleNotificationPreferencesPublish:

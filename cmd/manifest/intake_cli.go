@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +37,95 @@ const (
 func newIntakeCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "intake", Short: "Submit and validate signed intake requests: the one surface a non-writer may author"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newIntakeValidateCmd(), newIntakeSubmitCmd())
+	cmd.AddCommand(newIntakeValidateCmd(), newIntakeSubmitCmd(), newIntakeListCmd(), newIntakeShowCmd())
+	return cmd
+}
+
+// newIntakeListCmd lists projected intakes through the service.
+//
+// It is a service read rather than a local index read, and that is the point:
+// what a caller may see of a repository's quarantine is decided against their
+// authenticated key, and only the service has one. A local index read would
+// return whatever the machine happens to hold, under a name that promises
+// otherwise.
+func newIntakeListCmd() *cobra.Command {
+	opts := defaultMutationOptions()
+	repository := strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+	var state, disposition, submitter, linkedTask string
+	var limit int
+	var allowIncomplete bool
+	cmd := &cobra.Command{
+		Use: "list", Short: "List projected intake requests visible to you",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(repository) == "" {
+				return exitError(exitUsage, fmt.Errorf("--repo-addr or MANIFEST_REPO_ADDR is required"))
+			}
+			params := map[string]any{"repo_addr": strings.TrimSpace(repository)}
+			for key, value := range map[string]string{
+				"state": state, "disposition": disposition,
+				"submitter": submitter, "linked_task": linkedTask,
+			} {
+				if trimmed := strings.TrimSpace(value); trimmed != "" {
+					params[key] = trimmed
+				}
+			}
+			if limit > 0 {
+				params["limit"] = strconv.Itoa(limit)
+			}
+			if allowIncomplete {
+				params["allow_incomplete"] = "true"
+			}
+			event, err := buildAgentCommand("intake-list", opts, params)
+			if err != nil {
+				return err
+			}
+			return runAgentCommand(cmd, "intake.list", event, opts, nil)
+		},
+	}
+	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().StringVar(&state, "state", "", "Restrict to one triage state")
+	cmd.Flags().StringVar(&disposition, "disposition", "", "admitted, quarantined, or all; quarantined and all require triager authority")
+	cmd.Flags().StringVar(&submitter, "submitter", "", "Restrict to one submitter public key")
+	cmd.Flags().StringVar(&linkedTask, "linked-task", "", "Restrict to the intake a task came from")
+	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum rows to return")
+	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Accept qualified incomplete evidence")
+	addMutationFlags(cmd, &opts)
+	return cmd
+}
+
+// newIntakeShowCmd reads one projected intake and the frontier a decision about
+// it has to extend.
+func newIntakeShowCmd() *cobra.Command {
+	opts := defaultMutationOptions()
+	repository := strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR"))
+	var allowIncomplete bool
+	cmd := &cobra.Command{
+		Use: "show <intake-coordinate>", Short: "Read one projected intake request and its triage evidence", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			coordinate := strings.TrimSpace(args[0])
+			if strings.TrimSpace(repository) == "" {
+				// The coordinate carries its own anchor, so a caller who named
+				// one does not have to name the repository twice.
+				anchor, err := protocol.IntakeCoordinateRepository(coordinate)
+				if err != nil {
+					return exitError(exitUsage, err)
+				}
+				repository = anchor
+			}
+			params := map[string]any{"repo_addr": strings.TrimSpace(repository), "intake": coordinate}
+			if allowIncomplete {
+				params["allow_incomplete"] = "true"
+			}
+			event, err := buildAgentCommand("intake-show", opts, params)
+			if err != nil {
+				return err
+			}
+			return runAgentCommand(cmd, "intake.show", event, opts, nil)
+		},
+	}
+	cmd.Flags().StringVar(&repository, "repo-addr", repository, "Repository coordinate; defaults to the intake's own anchor")
+	cmd.Flags().BoolVar(&allowIncomplete, "allow-incomplete", false, "Accept qualified incomplete evidence")
+	addMutationFlags(cmd, &opts)
 	return cmd
 }
 

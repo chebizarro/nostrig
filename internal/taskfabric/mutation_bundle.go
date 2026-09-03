@@ -49,6 +49,13 @@ const (
 	// append-only stream, and it folds outside task materialization.
 	ResourceKindProjectHealth MutationResourceKind = "project-health"
 
+	// ResourceKindTriage is a caller-signed triage decision. It travels as an
+	// operation rather than an entity for the reason the contract gives: a
+	// decision is an audit fact in a stream, not a revision of the requester's
+	// own replaceable statement -- which the requester's key is the only key
+	// that could write.
+	ResourceKindTriage MutationResourceKind = "triage"
+
 	// ResourceKindCycle is a caller-signed cycle entity. Like every caller-signed
 	// entity it travels as EntityEvent and is republished byte for byte.
 	ResourceKindCycle MutationResourceKind = "cycle"

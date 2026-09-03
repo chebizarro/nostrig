@@ -529,6 +529,57 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationTriageAccept {
+		return h.prepareTriageAcceptIntent(ctx, event, request, descriptor, params, now.UTC())
+	}
+	if descriptor.Mutation == MutationTriage {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("triage publication requires durable dual-write execution")
+		}
+		preparer := h.TriageMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(TriagePreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support triage preparation")
+		}
+		decisionEvent, err := decodeSignedEventParam(params, "decision_event")
+		if err != nil {
+			return nil, err
+		}
+		if decisionEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal triage decision signer")
+		}
+		operation, err := protocol.ValidateOperationEvent(decisionEvent)
+		if err != nil {
+			return nil, err
+		}
+		// The method and the signed operation must agree about which decision
+		// is being made. Accepting a mismatch would let a grant scoped to
+		// `triage/snooze` publish a decline.
+		expected, ok := triageOperationForMethod(request.Method)
+		if !ok || operation.Op != expected {
+			return nil, fmt.Errorf("method %s requires a %s operation, got %s", request.Method, expected, operation.Op)
+		}
+		bundle, err := preparer.PrepareTriageDecision(ctx, TriageDecisionPublishRequest{
+			Repository:             stringParam(params, "repo_addr"),
+			ExpectedFrontierDigest: stringParam(params, "expected_frontier_digest"),
+			SignedOperation:        cloneNostrEvent(*decisionEvent),
+			CommandID:              event.ID.Hex(), CommandSigner: caller, Now: now.UTC(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || len(bundle.Operations) == 0 {
+			return nil, fmt.Errorf("method %s did not prepare a triage bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationProjectHealth {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

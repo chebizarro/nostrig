@@ -1541,6 +1541,14 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.NotificationState = notificationState
 		handler.Inboxes = IndexstoreInboxAssembler{Store: hierarchyStore}
 		handler.NotificationDeliveries = &NotificationDeliveryPreparer{State: notificationState}
+		// One intake reader serves the read surface and the decision CAS, so a
+		// show and the decision that follows it cannot be taken against
+		// different revisions -- which matters more here than elsewhere,
+		// because the frontier a triager was shown is the frontier their
+		// decision has to extend.
+		intakeState := IndexstoreIntakeStateRepository{Store: hierarchyStore}
+		handler.TriageMutations = &TriageMutationPreparer{Intakes: intakeState}
+		handler.Intakes = intakeState
 		savedViewRunner := viewquery.Runner{Store: hierarchyStore}
 		handler.SavedViewRuns, handler.SavedViewDeltas = savedViewRunner, savedViewRunner
 		cycleSnapshots := cycle.IndexstoreTaskSnapshotSource{Store: hierarchyStore}
