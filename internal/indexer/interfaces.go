@@ -81,6 +81,41 @@ type SecurityOperationAuthorizer interface {
 	DecideSecurityOperation(context.Context, AuthorizedEvent, protocol.Operation, protocol.SecurityOperationPayload) (AuthorizationResult, error)
 }
 
+// IntakeAuthorizer is the fail-closed extension for the one entity family a
+// non-writer may author, and for the triage decisions taken about it.
+//
+// Submission authorization deliberately does not decide admission. A submission
+// that fails the owner's intake rule is still allowed through this seam, because
+// the contract says a failed submission is quarantined rather than dropped, and
+// a denial here would remove it from projection entirely -- which is dropping it
+// under another name. What this seam answers is narrower: can the policy
+// revision in force be resolved at all? Unresolved fails closed to retryable
+// quarantine, exactly as it does everywhere else.
+//
+// Triage decisions are the opposite case. They are authorized acts, so a signer
+// without the triager authority the repository requires is denied outright.
+type IntakeAuthorizer interface {
+	DecideIntakeRequest(context.Context, AuthorizedEvent, protocol.IntakeRequestV1) (AuthorizationResult, error)
+	DecideIntakeConfiguration(context.Context, AuthorizedEvent, protocol.IntakeConfigurationV1) (AuthorizationResult, error)
+	DecideTriageDecision(context.Context, AuthorizedEvent, protocol.Operation, protocol.IntakeDecisionV1) (AuthorizationResult, error)
+}
+
+// IntakePolicyResolver supplies the exact repository policy revision one intake
+// projection pass derives admission against.
+//
+// It is a separate seam from the authorizer because it is resolved once per
+// repository per pass and then held immutable, not consulted per row. A
+// TTL-cached policy read independently for every request would let an expiry
+// halfway through a rebuild judge some requests under the old policy and some
+// under the new one -- with no corpus change for the rebuild comparison to
+// notice, and no way afterwards to tell which answer was which.
+//
+// A nil resolver, or one that cannot resolve, leaves admission unresolved. It
+// never falls back to a permissive default.
+type IntakePolicyResolver interface {
+	ResolveIntakePolicy(context.Context, string) (protocol.AppliedRepositoryPolicyV1, error)
+}
+
 // ProjectAuthorizer is the fail-closed extension for caller-signed
 // project-family entities. Like every other typed entity authorizer it is
 // optional and separate, so an Indexer configured with an authorizer that

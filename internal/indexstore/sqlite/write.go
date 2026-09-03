@@ -603,6 +603,9 @@ func generationScopedProjectionTables() []string {
 		"notification_delivery_revisions", "notification_items",
 		"notification_sources", "notification_worker_cursors",
 		"notification_pending_derivations", "notification_adapter_outbox",
+		"intake_policy_snapshots", "intake_request_revisions",
+		"intake_configuration_revisions", "intake_configuration_projections",
+		"intake_decisions", "intake_triage_projections",
 	}
 }
 

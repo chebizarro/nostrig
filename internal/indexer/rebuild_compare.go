@@ -87,3 +87,30 @@ func compareMemoryProjection(key indexstore.MemoryKey, active indexstore.MemoryR
 	rightJSON, _ := json.Marshal(right)
 	return MemoryRebuildComparison{Memory: key, Active: left, Staging: right, Equivalent: bytes.Equal(leftJSON, rightJSON)}
 }
+
+// IntakeProjectionComparison is one generation's answer about one intake, with
+// operational metadata removed.
+//
+// The applied policy revision is part of the comparison rather than excluded
+// from it. Two generations that reached different dispositions because they
+// derived admission against different policy revisions have not shown
+// nondeterminism -- they have shown a mixed policy epoch, which is a different
+// bug and must be attributable rather than blamed on the fold.
+type IntakeProjectionComparison struct {
+	Present              bool   `json:"present"`
+	ProjectionDigest     string `json:"projection_digest,omitempty"`
+	State                string `json:"state,omitempty"`
+	Disposition          string `json:"disposition,omitempty"`
+	BaselineDisposition  string `json:"baseline_disposition,omitempty"`
+	AppliedPolicyEventID string `json:"applied_policy_event_id,omitempty"`
+	Completeness         string `json:"completeness,omitempty"`
+}
+
+// IntakeRebuildComparison is the activation-blocking equivalence result for one
+// intake coordinate.
+type IntakeRebuildComparison struct {
+	Coordinate string                     `json:"coordinate"`
+	Active     IntakeProjectionComparison `json:"active"`
+	Staging    IntakeProjectionComparison `json:"staging"`
+	Equivalent bool                       `json:"equivalent"`
+}

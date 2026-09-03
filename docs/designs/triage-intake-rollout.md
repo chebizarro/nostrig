@@ -2,9 +2,9 @@
 
 Phase 2 workstream for §10 "Triage and intake" of the Linear/Beads replacement plan: accept, decline, merge, snooze, route, forms, and basic SLA, entirely in signed Nostr state.
 
-Item 1 of four landed the contract and the submission surface. Items 2–4 land projections/discovery/authorization with migration 0017, the triage decision commands and conversion, and the end-to-end acceptance suite plus contract freeze.
+Items 1 and 2 of four are landed: the contract and submission surface, then the projections, discovery, authorization, and migration 0017. Items 3–4 land the triage decision commands and conversion, then the end-to-end acceptance suite and contract freeze.
 
-## What item 1 landed
+## Item 1 — contract and submission surface
 
 | Artifact | Where |
 |---|---|
@@ -84,9 +84,78 @@ Two consequences the CLI handles explicitly:
 - **Per-relay results.** `PublishSigned` reports each relay separately instead of stopping at the first refusal. Partial acceptance is success with warnings: republishing the same signed event is idempotent, while minting a second request would be a duplicate somebody has to triage. Total refusal is a failure.
 - **Proof of work is ground before signing, against a declared author.** The event ID commits to the public key, so grinding against an unset one would destroy the work the moment the event was signed — which is why an authorless grind is refused rather than attempted. Grinding is cancellable and leaves no signed or published artifact behind. `BuildManifestCollaborationEntityEventAs` exists so the submitter is declared up front: a misattributed request is refused before it spends a signature, or before it spends the work.
 
-## Corrections applied after the implementation review
+## Corrections applied after the item-1 implementation review
 
 Beyond the two above, the review found and this item fixed: `IntakeSLABreached` reporting a breach before the deadline had passed; `ValidateIntakeNonceTags` skipping a malformed one-element `["nonce"]` tag instead of refusing it; the `supersedes_intake` self-reference check comparing `d` values, which would have refused one submitter the right to supersede another's request that derived the same digest (moved to event validation, where full coordinates are comparable); `EvaluateIntakeAdmission` accepting a policy struct with no way to check it belonged to the repository (now `AppliedRepositoryPolicyV1`, which states and checks that claim and records the revision in the decision); `BuildIntakeDecisionOperation` silently overwriting a caller-stated frontier digest rather than verifying it; and, in the CLI, a total relay refusal printing a success row before exiting non-zero, `--requester-ref` being silently ignored when it disagreed with the document, and the policy preview accepting trailing JSON.
+
+## Item 2 — projections, discovery, authorization, migration 0017
+
+| Artifact | Where |
+|---|---|
+| Pure triage fold (relay-direct runnable) | `internal/intake/{types,fold}.go` + purity test |
+| Records, queries, digests | `internal/indexstore/intake.go` |
+| Schema | `internal/indexstore/sqlite/migrations/0017_intake.sql`, `internal/indexstore/sqlite/intake.go` |
+| Ingest, refold, admission refresh | `internal/indexer/intake.go` |
+| Seams, discovery round, dispatch, rebuild | `internal/indexer/{interfaces,authorization,filter,verify,rebuild,rebuild_compare}.go` |
+| Submission + triager authorization | `internal/coordination/intake.go` |
+| Quarantine visibility read rule | `internal/coordination/intake_visibility.go` |
+| Resolver wiring | `internal/localindex/policy.go` |
+
+### Settled: the admission-policy snapshot
+
+Admission is derived from the policy revision in force. The first design consulted the cached policy resolver per row; review killed it. A TTL expiring halfway through a rebuild would judge some requests under the old policy and some under the new one, with **no corpus change for the rebuild comparison to notice** — one generation quietly holding two policy epochs.
+
+So `intake_policy_snapshots` records the exact revision once per `(repository, generation)`, and every fold in the pass reads that immutable value. `RefreshIntakeAdmission` takes the repository gate exclusively, installs the new snapshot, and refolds; the first-use path uses insert-if-absent so two concurrent ingests cannot install different revisions. A resolver that cannot answer leaves the previous snapshot in place rather than erasing it — erasing it would turn a transient relay problem into a repository-wide "admission unresolved", which reads to a triager exactly like a repository that has closed intake.
+
+The projection records `applied_policy_event_id`, and rebuild comparison includes it: two generations that disagreed because they used different policy revisions have shown a mixed epoch, not fold nondeterminism, and the difference must be attributable.
+
+### Settled: breach is derived at read time, never stored
+
+`SLAStatus` carries deadlines and the events that answered them. It does **not** carry `breached`. A generation folded at 09:59 would record "not breached" and a rebuild of the identical signed corpus at 10:01 would record "breached", so activation comparison would fail for no reason but the clock. `RespondBreachedAt(instant)` derives it, and returns false while the SLA is unsettled — a pending decision may be the very acceptance that answered in time. Settlement depends only on pending decisions that could *affect* an SLA dimension, so a pending moderation does not suppress a real breach.
+
+### Settled: three outcomes, mapped onto the existing seam
+
+- **invalid** → structural refusal (item 1).
+- **unresolved** → `AuthorizationUnresolved` ⇒ `IngestQuarantined` + gap + retryable. No projected disposition at all.
+- **quarantined** → `AuthorizationAllowed` ⇒ `IngestApplied`, projected `disposition='quarantined'`.
+
+`DecideIntakeRequest` therefore never *denies* a failed admission: denial would drop the submission from projection, which is dropping it under a politer name. Triage decisions are the opposite — an authorized act, so a signer without triager authority is denied outright.
+
+Note the naming hazard, since the index already had one: the indexer's **ingest quarantine** means "verified, retained, unresolved authorization, retryable". Intake's **disposition quarantine** means "valid, authorized to store, failed the owner's admission rule". They are different layers and the code keeps them apart.
+
+### Settled: discovery names no authors
+
+`IntakeRepositoryAnchoredEntities` is its own `FilterSet`, so the landed repository round's digest — and therefore its cursor and coverage row — does not move. The filter constrains kind and `t` topics and **nothing else**: every other kind-30910 family is written by somebody the repository already knows, and an intake request is written by whoever is asking. A round that constrained authors would make the one family that exists for outsiders discoverable only for insiders. Asserted directly in `TestIntakeDiscoveryNamesNoAuthors`.
+
+### Settled: quarantine visibility is a service read rule
+
+The index **stores everything**, admitted and quarantined alike. Filtering at write time would make a quarantine unrecoverable and destroy the one thing it is for — being listable by a triager who wants to release a false positive. The rule lives in `internal/coordination`, where a caller identity exists.
+
+- Triagers and repository owners see everything; everyone else sees admitted only.
+- **A submitter always sees their own**, whatever the disposition. Without it a quarantine is a black hole and an outside contributor can never learn why their request went nowhere. The objection — that it tells a spammer they were caught — does not survive contact with reality: they already learn that from nothing happening, and can read the relay directly.
+- The carve-out is **one store predicate** (`disposition = admitted OR submitter = caller`), applied before ordering and limiting. Two queries would each apply their own limit, return overlapping rows in incompatible orders, and leak the withheld population through their own totals.
+- "Admitted" is only trusted when a triager decided it or the baseline actually resolved; an admitted-on-unresolved-evidence row is the index not knowing either way.
+- The store's disposition filter has an **invalid zero value**. A default would look like safety while silently omitting quarantined rows from a rebuild, an audit, or a triager's queue.
+
+**This is not confidentiality, and the code says so.** The events are public on every relay that stored them, and a local index is readable by whoever owns the machine. What the rule buys is that ordinary queries do not surface unmoderated submissions to people who did not ask to moderate anything.
+
+### Corrections applied after the item-2 implementation review
+
+- `writeIntakeDecisionDispositions` rebuilt each decision row from the fold's reduced view, erasing the policy, grant, and authorization evidence of a signed operation on **every** refold. It now updates the stored row's fold-owned fields only.
+- Breach was in the projection digest and derived from a per-coordinate `now()` call — not rebuild-equivalent. Removed from the schema and the fold.
+- Refolds loaded every request and decision in the repository per event, making an open submission surface quadratic in retained requests — a cost an outsider can inflict deliberately. Now: local rows by coordinate, then indexed lookups for only the pins and parents actually referenced.
+- Evidence arriving at another coordinate did not release dependents. `refoldIntakeDependents` refolds by exact reference (subject pin, merge survivor), using the indexes rather than a sweep.
+- First-use snapshot install raced under a read lock; now insert-if-absent.
+- SLA satisfaction could predate the current revision, letting a request re-signed at 200 report itself answered at 150. Satisfaction is now measured against the selected revision.
+- Proof-of-work extraction turned a missing source event into "no proof supplied", which would quarantine a submission that did the work. It is an integrity error now.
+- Fixed en route: `localindex.NewIndexedPolicyAuthorizer` built the team-policy resolver but never attached it for notifications, leaving every non-owner notification delivery permanently unresolved.
+
+### Known limitations, stated rather than hidden
+
+- **Crash mid-refresh.** `RefreshIntakeAdmission` writes projections per coordinate. A crash partway leaves some rows folded under the new snapshot and some under the old. Every fold is idempotent and re-derivable, so the next refresh or rebuild repairs it, and `applied_policy_event_id` makes the mixed state visible rather than silent. Making the whole repository atomic needs a staged-generation write path; **filed as follow-up**.
+- **Crash between revision persist and refold.** The revision is stored and the projection is not; the next related event or a rebuild repairs it. A materialization-pending marker would close it; **filed as follow-up**.
+- **Denied or authorization-pending parents look missing.** `KnownDecisionIntake` is built from projected decisions, so a parent retained but never materialized is classified `missing_parent` (a wait) rather than invalid ancestry. Conservative, but permanently unsettled; **filed as follow-up**.
+- **Upgrade recovery.** An index that ran an item-1 binary holds intake events retained as "unsupported typed entity". Ingest short-circuits on events it has already seen, so **rediscovery does not fix them** — a generation rebuild does, because it replays the retained corpus rather than re-fetching. Migration 0017 does no backfill by design; the recovery is `manifest sync`'s rebuild.
 
 ## Deferred, with reasons
 
@@ -98,11 +167,13 @@ Beyond the two above, the review found and this item fixed: `IntakeSLABreached` 
 
 ## Rolling-upgrade constraints
 
-Both are fail-closed, and both mean readers upgrade before writers publish:
+All are fail-closed, and all mean readers upgrade before writers publish:
 
 1. Policy decoding is strict, so a policy carrying the additive `intake` object is **refused** by binaries predating this revision. Upgrade readers before publishing the first policy that opens intake.
 2. The operation vocabulary is closed, so `triage/*` operations are refused by binaries predating this revision. Upgrade readers before triage decisions enter a repository.
+3. Migration 0017 takes the index to schema version 17. It is additive and disposable — six generation-scoped tables, no backfill, no existing table touched — but an older binary will not maintain the new projections, so a rollback means ignoring the intake state and rebuilding after returning to the newer binary.
+4. The read-side plan gains one repository-anchored round, so a daemon holds one more subscription and a sync performs one more scan per relay. Existing rounds' filter digests are unchanged, which is what preserves every landed cursor and coverage row.
 
-## Quality gates (item 1)
+## Quality gates (items 1 and 2)
 
-`go build ./...`, `go test ./...`, `go test -race -gcflags=all=-d=checkptr=0` on `internal/protocol`, `internal/nostr`, `cmd/manifest`, and `cmd/bd`, and `make compat` — all green. No migration and no schema-version change in this item; migration 0017 lands with the projections in item 2.
+`go build ./...`, `go test ./...`, `go test -race -gcflags=all=-d=checkptr=0` on the touched packages, and `make compat` — all green for both items. Item 1 carried no migration; item 2 lands migration 0017 and moves the index schema version to 17, with the compatibility goldens updated to match.

@@ -84,6 +84,36 @@ type ReadTx interface {
 	ViewUserIntentRevision(context.Context, string, string, string) (ViewUserIntentRecord, bool, error)
 	ListViewUserIntents(context.Context, string, ViewUserIntentQuery) ([]ViewUserIntentRecord, error)
 	ListViewUserIntentRevisions(context.Context, string, ViewUserIntentQuery) ([]ViewUserIntentRecord, error)
+	// IntakeRequestRevision returns one retained intake request revision by
+	// exact event ID. It stays answerable after the request has been
+	// republished, which is what makes a triage decision's pinned revision
+	// resolvable rather than guessed.
+	IntakeRequestRevision(context.Context, string, string, string) (IntakeRequestRecord, bool, error)
+	// ListIntakeRequestRevisions returns retained request revisions ordered by
+	// the same (created_at, event_id) total order replaceable resolution uses.
+	ListIntakeRequestRevisions(context.Context, string, IntakeRequestQuery) ([]IntakeRequestRecord, error)
+	// IntakeTriage returns the folded projection of one intake.
+	IntakeTriage(context.Context, IntakeRequestKey, string) (IntakeTriageRecord, bool, error)
+	// ListIntakeTriage lists folded intakes. The query must state which
+	// dispositions it wants; see IntakeDispositionFilter for why there is no
+	// default.
+	ListIntakeTriage(context.Context, string, IntakeRequestQuery) ([]IntakeTriageRecord, error)
+	// IntakeConfiguration returns the current owner-signed configuration.
+	IntakeConfiguration(context.Context, string, string) (IntakeConfigurationRecord, bool, error)
+	// IntakeConfigurationRevision returns one retained configuration revision by
+	// exact event ID, so a request's pinned window stays answerable after the
+	// owner has changed it.
+	IntakeConfigurationRevision(context.Context, string, string, string) (IntakeConfigurationRecord, bool, error)
+	ListIntakeConfigurationRevisions(context.Context, string, IntakeConfigurationQuery) ([]IntakeConfigurationRecord, error)
+	// ListIntakeDecisionsByPin returns the decisions that pinned one exact
+	// intake revision, so a revision arriving can release the decisions waiting
+	// on it without scanning the repository.
+	ListIntakeDecisionsByPin(context.Context, string, string, string) ([]IntakeDecisionRecord, error)
+	// ListIntakeDecisions returns retained triage decisions.
+	ListIntakeDecisions(context.Context, string, IntakeDecisionQuery) ([]IntakeDecisionRecord, error)
+	// IntakePolicySnapshot returns the policy revision this generation derived
+	// intake admission against.
+	IntakePolicySnapshot(context.Context, string, string) (IntakePolicySnapshot, bool, error)
 	// NotificationPreferences returns the current projection of one principal's
 	// preference document.
 	NotificationPreferences(context.Context, NotificationPreferencesKey, string) (NotificationPreferencesRecord, bool, error)
@@ -194,6 +224,28 @@ type WriteTx interface {
 	// completeness qualification the fold owns.
 	PutSavedViewRevision(context.Context, SavedViewRecord) error
 	ReplaceSavedViewProjection(context.Context, SavedViewRecord, uint64) (uint64, error)
+	// PutIntakeRequestRevision retains one authorized intake request revision,
+	// keyed by its own event ID, so a repeated ingest of the same bytes updates
+	// only the completeness qualification the fold owns.
+	PutIntakeRequestRevision(context.Context, IntakeRequestRecord) error
+	// ReplaceIntakeTriageProjection replaces one folded intake under CAS.
+	ReplaceIntakeTriageProjection(context.Context, IntakeTriageRecord, uint64) (uint64, error)
+	// PutIntakeConfigurationRevision retains one authorized configuration
+	// revision.
+	PutIntakeConfigurationRevision(context.Context, IntakeConfigurationRecord) error
+	ReplaceIntakeConfigurationProjection(context.Context, IntakeConfigurationRecord, uint64) (uint64, error)
+	// PutIntakeDecision retains one authorized triage decision with the
+	// disposition the fold gave it.
+	PutIntakeDecision(context.Context, IntakeDecisionRecord) error
+	// PutIntakePolicySnapshotIfAbsent installs a snapshot only when the
+	// generation has none. It is the first-use path, where two concurrent
+	// ingests could otherwise resolve two different revisions and leave one
+	// generation judged under both.
+	PutIntakePolicySnapshotIfAbsent(context.Context, IntakePolicySnapshot) error
+	// PutIntakePolicySnapshot records the exact policy revision one intake
+	// projection pass derived admission against. It is written once per
+	// generation per repository so admission cannot differ within a generation.
+	PutIntakePolicySnapshot(context.Context, IntakePolicySnapshot) error
 	// PutViewUserIntentRevision retains one authorized intent revision.
 	PutViewUserIntentRevision(context.Context, ViewUserIntentRecord) error
 	ReplaceViewUserIntentProjection(context.Context, ViewUserIntentRecord, uint64) (uint64, error)

@@ -188,6 +188,36 @@ func authorizationEvent(record indexstore.ValidEventRecord, source SourceEnvelop
 	}
 }
 
+func (i *Indexer) decideIntakeRequest(ctx context.Context, event AuthorizedEvent, payload protocol.IntakeRequestV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(IntakeAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{},
+			fmt.Errorf("intake authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideIntakeRequest(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideIntakeConfiguration(ctx context.Context, event AuthorizedEvent, payload protocol.IntakeConfigurationV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(IntakeAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{},
+			fmt.Errorf("intake authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideIntakeConfiguration(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideTriageDecision(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.IntakeDecisionV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(IntakeAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{},
+			fmt.Errorf("intake authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideTriageDecision(ctx, event, operation, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func authorizationEvidence(record indexstore.ValidEventRecord, attempt uint64, result AuthorizationResult) (indexstore.AuthorizationEvidence, error) {
 	_, digest, err := indexstore.CanonicalAuthorizationDecision(result.Decision)
 	if err != nil {

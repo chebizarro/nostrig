@@ -134,9 +134,9 @@ func TestDaemonSubscribesAtDiscoveredOrganizationAndTeamScopes(t *testing.T) {
 	}()
 
 	// Operations, checkpoints, the repository-anchored entity query, the
-	// owner-keyed notification query beside it, one query per organization, and
-	// one per team.
-	want := 6
+	// owner-keyed notification query beside it, the intake query beside that,
+	// one query per organization, and one per team.
+	want := 7
 	waitFor(t, 5*time.Second, func() bool {
 		return status.Snapshot().ActiveSubscriptions == want
 	})

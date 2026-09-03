@@ -87,20 +87,21 @@ func TestRefreshScansDeterministicallyRebuildsAndThenRunsCompatibility(t *testin
 	if report.Schema != ReportSchemaV1 || report.Incomplete || !report.Rebuild.Activated || report.ActiveGeneration == "" {
 		t.Fatalf("report=%#v", report)
 	}
-	if report.Compatibility.State != CompatibilityUpdated || compatibilityCalls != 1 || len(report.Scans) != 8 {
+	if report.Compatibility.State != CompatibilityUpdated || compatibilityCalls != 1 || len(report.Scans) != 10 {
 		t.Fatalf("compatibility=%#v calls=%d scans=%d", report.Compatibility, compatibilityCalls, len(report.Scans))
 	}
 	source.mu.Lock()
 	requests := append([]indexer.BackfillRequest(nil), source.requests...)
 	source.mu.Unlock()
 	wantRelays := []string{"wss://a.example", "wss://b.example"}
-	// Two entity rounds, not one: the landed shared-state round and the
-	// owner-keyed notification round beside it. They are separate FilterSets so
-	// the landed round's digest -- and therefore its cursor and its coverage
-	// row -- does not move when notification state is added.
+	// Three entity rounds, not one: the landed shared-state round, the
+	// owner-keyed notification round, and the intake round. They are separate
+	// FilterSets so the landed round's digest -- and therefore its cursor and
+	// its coverage row -- does not move when a family is added beside it.
 	wantStreams := []indexstore.RelayStream{
 		indexstore.RelayStreamOperations, indexstore.RelayStreamCheckpoints,
 		indexstore.RelayStreamEntities, indexstore.RelayStreamEntities,
+		indexstore.RelayStreamEntities,
 	}
 	perRelay := len(wantStreams)
 	for index, request := range requests {

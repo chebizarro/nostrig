@@ -55,6 +55,11 @@ type Options struct {
 	SubscriptionBufferSize int                 `json:"subscription_buffer_size"`
 	MaxBackfillEvents      int                 `json:"max_backfill_events"`
 	Materializer           materializer.Config `json:"materializer"`
+	// Now supplies the evaluation instant derived projections are judged
+	// against -- today only the intake SLA. It is injectable because an SLA
+	// breach must be reproducible in a test rather than depending on when the
+	// test ran.
+	Now func() time.Time `json:"-"`
 }
 
 // RebuildOptions controls one caller-owned crash-safe repository rebuild.
@@ -74,6 +79,7 @@ type RebuildResult struct {
 	InputSetDigest     string                    `json:"input_set_digest"`
 	Comparisons        []TaskRebuildComparison   `json:"comparisons"`
 	MemoryComparisons  []MemoryRebuildComparison `json:"memory_comparisons"`
+	IntakeComparisons  []IntakeRebuildComparison `json:"intake_comparisons,omitempty"`
 	Scans              []ScanResult              `json:"scans,omitempty"`
 	Activated          bool                      `json:"activated"`
 }

@@ -96,6 +96,7 @@ type IndexerAuthorizer struct {
 	cycles            CyclePermissionResolver
 	views             ViewPermissionResolver
 	notifications     NotificationPermissionResolver
+	intake            IntakePermissionResolver
 }
 
 func NewIndexerAuthorizer(resolver RepositoryPolicyResolver) *IndexerAuthorizer {

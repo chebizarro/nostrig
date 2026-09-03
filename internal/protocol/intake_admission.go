@@ -213,6 +213,32 @@ type IntakeEventEvidenceV1 struct {
 	NonceTargets []int
 }
 
+// Validate bounds evidence that did not come from IntakeEventEvidence.
+//
+// The extractor enforces "at most one nonce tag" against a real event, but this
+// struct is exported and a rebuild reconstructs it from stored rows. Trusting
+// the extractor's invariant everywhere would mean a value built any other way
+// could carry two declared targets, and a conservative "take the lowest" rule
+// would then let [30, 1] satisfy a 1-bit requirement with 30 bits of luck --
+// admitting a submission that declared nothing of the sort.
+func (e IntakeEventEvidenceV1) Validate() error {
+	if !lowerHexID(e.Author) {
+		return fmt.Errorf("intake submitter must be a lowercase public key")
+	}
+	if !lowerHexID(e.EventID) {
+		return fmt.Errorf("intake event id must be a lowercase event ID")
+	}
+	if len(e.NonceTargets) > 1 {
+		return fmt.Errorf("an intake event declares at most one proof-of-work target, not %d", len(e.NonceTargets))
+	}
+	for _, target := range e.NonceTargets {
+		if target < 0 || target > MaxIntakeDifficultyBits {
+			return fmt.Errorf("declared proof-of-work target must be 0..%d", MaxIntakeDifficultyBits)
+		}
+	}
+	return nil
+}
+
 // IntakeAdmissionV1 is the complete derived admission decision, including the
 // inputs that produced it so a reader can recompute rather than believe it.
 type IntakeAdmissionV1 struct {
@@ -265,11 +291,8 @@ func EvaluateIntakeAdmission(applied AppliedRepositoryPolicyV1, evidence IntakeE
 	if err != nil {
 		return IntakeAdmissionV1{}, err
 	}
-	if !lowerHexID(evidence.Author) {
-		return IntakeAdmissionV1{}, fmt.Errorf("intake submitter must be a lowercase public key")
-	}
-	if !lowerHexID(evidence.EventID) {
-		return IntakeAdmissionV1{}, fmt.Errorf("intake event id must be a lowercase event ID")
+	if err := evidence.Validate(); err != nil {
+		return IntakeAdmissionV1{}, err
 	}
 	settings := policy.ResolvedIntakeSettings()
 	if !settings.Mode.Valid() {
@@ -369,12 +392,11 @@ func evaluateIntakeProofOfWork(admission IntakeAdmissionV1, required int, eviden
 		admission.Reasons = []IntakeAdmissionReasonV1{IntakeReasonWorkMissing}
 		return admission
 	}
+	// Exactly one target, guaranteed by IntakeEventEvidenceV1.Validate. There is
+	// deliberately no "lowest of several" rule: choosing among declarations
+	// would let a submission that declared two things be judged by whichever
+	// one happened to suit it.
 	declared := evidence.NonceTargets[0]
-	for _, target := range evidence.NonceTargets[1:] {
-		if target < declared {
-			declared = target
-		}
-	}
 	admission.DeclaredDifficultyBits = declared
 	var reasons []IntakeAdmissionReasonV1
 	if declared < required {

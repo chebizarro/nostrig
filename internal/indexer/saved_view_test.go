@@ -619,12 +619,12 @@ func TestSavedViewDiscoveryCoversEveryScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// It runs two repository-anchored queries: the landed shared-state round
-	// and the owner-keyed notification round beside it. They are separate sets
-	// on purpose -- a FilterSet's digest is its cursor identity, so folding the
-	// notification topics into the landed set would discard the resumption
+	// It runs three repository-anchored queries: the landed shared-state round,
+	// the owner-keyed notification round, and the intake round. They are
+	// separate sets on purpose -- a FilterSet's digest is its cursor identity,
+	// so folding new topics into the landed set would discard the resumption
 	// evidence of everything already fetched through it.
-	if len(plan) != 2 || plan[0].Digest != repositoryRound.Digest {
+	if len(plan) != 3 || plan[0].Digest != repositoryRound.Digest {
 		t.Fatalf("undiscovered plan = %d sets", len(plan))
 	}
 	// Discovering a team adds exactly one more stable per-scope filter.
@@ -634,7 +634,7 @@ func TestSavedViewDiscoveryCoversEveryScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(discovered) != 4 || discovered[0].Digest != repositoryRound.Digest {
+	if len(discovered) != 5 || discovered[0].Digest != repositoryRound.Digest {
 		t.Fatalf("discovered plan = %d sets, and the repository digest must not move", len(discovered))
 	}
 }

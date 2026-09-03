@@ -84,6 +84,7 @@ func OperationFilters(repository string, bounds QueryBounds) (FilterSet, error) 
 		// every operation, at the repository the project belongs to. It is
 		// therefore repository-scoped here rather than discovered per project.
 		operationFilter(repository, protocol.DomainProjectHealth, projectHealthOperations(), bounds),
+		operationFilter(repository, protocol.DomainTriage, triageOperations(), bounds),
 	}
 	return NewFilterSet(indexstore.RelayStreamOperations, filters)
 }
@@ -91,6 +92,13 @@ func OperationFilters(repository string, bounds QueryBounds) (FilterSet, error) 
 // projectHealthOperations is the publishable project-health vocabulary.
 func projectHealthOperations() []protocol.OperationName {
 	return protocol.DomainOperations(protocol.DomainProjectHealth)
+}
+
+// triageOperations is the closed triage decision vocabulary, read from the
+// protocol rather than copied, so a new operation cannot be added without this
+// round asking for it.
+func triageOperations() []protocol.OperationName {
+	return protocol.DomainOperations(protocol.DomainTriage)
 }
 
 // securityOperations is the publishable security vocabulary. Key distribution
@@ -175,6 +183,24 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 // identity, discard the resumption evidence of everything already fetched
 // through it, and strand the superseded digest's coverage row -- which nothing
 // prunes -- as a permanently open incompleteness.
+// IntakeRepositoryAnchoredEntities is the intake discovery family.
+//
+// It is a separate set, and therefore a separate FilterSet, for the same reason
+// notification state is: adding these topics to the existing repository round
+// would change that round's filter digest and reset every cursor built against
+// it.
+//
+// The filter it produces names no authors, and that is the whole point of this
+// round. Every other kind-30910 family is written by somebody the repository
+// already knows; an intake request is written by whoever is asking, which may
+// be a key this workspace has never seen. Constraining authors here would make
+// the one family that exists for outsiders discoverable only for insiders.
+func IntakeRepositoryAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{
+		protocol.EntityIntake, protocol.EntityIntakeConfiguration,
+	}
+}
+
 func NotificationStateRepositoryAnchoredEntities() []protocol.EntityType {
 	return []protocol.EntityType{
 		protocol.EntityNotificationPreferences, protocol.EntityInboxState,
@@ -255,7 +281,15 @@ func EntityQueryPlan(repository string, scopes EntityScopes, bounds QueryBounds)
 	if err != nil {
 		return nil, err
 	}
-	plan := []FilterSet{repositoryScoped, notificationState}
+	intakeScoped, err := CollaborationEntityFilters(
+		repository,
+		IntakeRepositoryAnchoredEntities(),
+		bounds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	plan := []FilterSet{repositoryScoped, notificationState, intakeScoped}
 
 	organizations, err := canonicalEntityScopes("organization", scopes.Organizations, func(coordinate string) error {
 		_, _, parseErr := protocol.ParseOrganizationCoordinate(coordinate)

@@ -54,7 +54,15 @@ type Indexer struct {
 	// notificationDeliveries is keyed by (repository, recipient, idempotency):
 	// one notification, however many deliveries carry it.
 	notificationDeliveries sync.Map // map[indexstore.NotificationDeliveryKey]*notificationDeliveryOwner
-	repos                  sync.Map // map[string]*sync.RWMutex
+	// intakes is keyed by the intake coordinate: a request's revisions and its
+	// triage stream converge together, because a decision's pin resolves
+	// against those revisions and a new revision can release a pending
+	// decision.
+	intakes sync.Map // map[string]*intakeOwner
+	// intakeConfigurations is keyed by repository: one owner-signed
+	// configuration per repository.
+	intakeConfigurations sync.Map // map[string]*intakeConfigurationOwner
+	repos                sync.Map // map[string]*sync.RWMutex
 }
 
 type taskOwner struct{ mu sync.Mutex }

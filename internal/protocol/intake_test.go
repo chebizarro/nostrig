@@ -1102,13 +1102,13 @@ func TestIntakeDecisionPinsAreBoundToResolvedRevisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	subject := ResolvedIntakeRevisionV1{Coordinate: f.coordinate, EventID: f.intakeEvent, Request: canonical}
+	subject := ResolvedIntakeRevisionV1{Coordinate: f.coordinate, EventID: f.intakeEvent, CreatedAt: 1_699_999_000, Request: canonical}
 	if err := subject.Validate(); err != nil {
 		t.Fatalf("a consistent resolved revision was rejected: %v", err)
 	}
 
 	decision := f.decision(IntakeReasonOutOfScope)
-	if err := ValidateIntakeDecisionPins(decision, subject, nil); err != nil {
+	if err := ValidateIntakeDecisionPins(decision, 1_700_000_000, subject, nil); err != nil {
 		t.Fatalf("a correctly pinned decision was rejected: %v", err)
 	}
 
@@ -1119,7 +1119,7 @@ func TestIntakeDecisionPinsAreBoundToResolvedRevisions(t *testing.T) {
 	if _, err := DecodeIntakeDecision(f.operation(OpTriageDecline, wrongRevision), 1_700_000_000); err != nil {
 		t.Fatalf("structural validation was expected to accept a well-formed foreign pin: %v", err)
 	}
-	if err := ValidateIntakeDecisionPins(wrongRevision, subject, nil); err == nil {
+	if err := ValidateIntakeDecisionPins(wrongRevision, 1_700_000_000, subject, nil); err == nil {
 		t.Fatal("a decision pinning another revision was bound to this one")
 	}
 
@@ -1141,34 +1141,55 @@ func TestIntakeDecisionPinsAreBoundToResolvedRevisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	survivor := ResolvedIntakeRevisionV1{Coordinate: f.otherIntake, EventID: tpKey(0xc6), Request: otherCanonical}
+	survivor := ResolvedIntakeRevisionV1{Coordinate: f.otherIntake, EventID: tpKey(0xc6), CreatedAt: 1_699_999_000, Request: otherCanonical}
 	merge := f.decision(IntakeReasonDuplicate)
 	merge.MergeTarget = &IntakeMergeTargetV1{Type: IntakeMergeIntoIntake, Intake: f.otherIntake, IntakeEventID: survivor.EventID}
-	if err := ValidateIntakeDecisionPins(merge, subject, &survivor); err != nil {
+	if err := ValidateIntakeDecisionPins(merge, 1_700_000_000, subject, &survivor); err != nil {
 		t.Fatalf("a correctly pinned merge was rejected: %v", err)
 	}
-	if err := ValidateIntakeDecisionPins(merge, subject, nil); err == nil {
+	if err := ValidateIntakeDecisionPins(merge, 1_700_000_000, subject, nil); err == nil {
 		t.Fatal("a merge into another intake was accepted with no resolved survivor")
 	}
 	staleSurvivor := survivor
 	staleSurvivor.EventID = tpKey(0xc7)
-	if err := ValidateIntakeDecisionPins(merge, subject, &staleSurvivor); err == nil {
+	if err := ValidateIntakeDecisionPins(merge, 1_700_000_000, subject, &staleSurvivor); err == nil {
 		t.Fatal("a merge whose survivor pin does not match the resolved revision was accepted")
 	}
 	taskMerge := f.decision(IntakeReasonDuplicate)
 	taskMerge.MergeTarget = &IntakeMergeTargetV1{Type: IntakeMergeIntoTask, Task: "manifest-7"}
-	if err := ValidateIntakeDecisionPins(taskMerge, subject, &survivor); err == nil {
+	if err := ValidateIntakeDecisionPins(taskMerge, 1_700_000_000, subject, &survivor); err == nil {
 		t.Fatal("a merge into a task resolved a surviving intake")
 	}
-	if err := ValidateIntakeDecisionPins(taskMerge, subject, nil); err != nil {
+	if err := ValidateIntakeDecisionPins(taskMerge, 1_700_000_000, subject, nil); err != nil {
 		t.Fatalf("a merge into a task was rejected: %v", err)
 	}
 
 	// A decision whose target coordinate is not the resolved one is refused.
 	elsewhere := decision
 	elsewhere.Intake = f.otherIntake
-	if err := ValidateIntakeDecisionPins(elsewhere, subject, nil); err == nil {
+	if err := ValidateIntakeDecisionPins(elsewhere, 1_700_000_000, subject, nil); err == nil {
 		t.Fatal("a decision about another request was bound to this one")
+	}
+
+	// A decision cannot answer a request that had not been signed yet. That is
+	// not a late answer, it is an incoherent one.
+	if err := ValidateIntakeDecisionPins(decision, subject.CreatedAt-1, subject, nil); err == nil {
+		t.Fatal("a decision predating the revision it decided was accepted")
+	}
+
+	// Evidence built by hand, rather than extracted from an event, cannot
+	// declare two proof-of-work targets and be judged by the friendlier one.
+	if err := (IntakeEventEvidenceV1{Author: f.outsider, EventID: f.intakeEvent, NonceTargets: []int{30, 1}}).Validate(); err == nil {
+		t.Fatal("evidence declaring two proof-of-work targets was accepted")
+	}
+	if err := (IntakeEventEvidenceV1{Author: f.outsider, EventID: f.intakeEvent, NonceTargets: []int{MaxIntakeDifficultyBits + 1}}).Validate(); err == nil {
+		t.Fatal("evidence declaring an impossible proof-of-work target was accepted")
+	}
+	twoTargets := f.applied(&RepositoryIntakeSettingsV1{Mode: IntakeModeProofOfWork, MinDifficultyBits: 1})
+	if _, err := EvaluateIntakeAdmission(twoTargets, IntakeEventEvidenceV1{
+		Author: f.outsider, EventID: "000f" + strings.Repeat("0", 60), NonceTargets: []int{30, 1},
+	}); err == nil {
+		t.Fatal("admission judged a submission declaring two proof-of-work targets")
 	}
 }
 

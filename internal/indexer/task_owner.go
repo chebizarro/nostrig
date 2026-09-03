@@ -48,6 +48,17 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 		}
 		return i.processProjectHealth(ctx, source, record, operation, payload, attempt)
 	}
+	if operation.Domain == protocol.DomainTriage {
+		// Triage has its own reducer for the same reason project health does: a
+		// decision is about a request, and folding it through task
+		// materialization would give an intake's state a second, unreduced
+		// meaning inside a task.
+		payload, err := protocol.DecodeIntakeDecision(operation, record.CreatedAt)
+		if err != nil {
+			return IngestResult{}, err
+		}
+		return i.processTriageDecision(ctx, source, record, operation, payload, attempt)
+	}
 	decision := i.decideOperation(ctx, authorizationEvent(record, source), operation)
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, record, decision, attempt, false)

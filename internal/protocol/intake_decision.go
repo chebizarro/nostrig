@@ -435,7 +435,11 @@ func BuildIntakeDecisionOperation(op OperationName, decision IntakeDecisionV1, p
 type ResolvedIntakeRevisionV1 struct {
 	Coordinate string
 	EventID    string
-	Request    IntakeRequestV1
+	// CreatedAt is the revision's signed instant. It is here because a
+	// decision that claims to answer a request signed after it is incoherent,
+	// and refusing that is only possible where both instants are in hand.
+	CreatedAt int64
+	Request   IntakeRequestV1
 }
 
 // Validate proves a resolved revision is internally consistent -- that the
@@ -447,6 +451,9 @@ func (r ResolvedIntakeRevisionV1) Validate() error {
 	}
 	if !lowerHexID(r.EventID) {
 		return fmt.Errorf("resolved intake event id must be a lowercase event ID")
+	}
+	if r.CreatedAt <= 0 {
+		return fmt.Errorf("resolved intake revision must carry its signed instant")
 	}
 	if err := ValidateIntakeRequest(r.Request); err != nil {
 		return fmt.Errorf("resolved intake request: %w", err)
@@ -471,14 +478,25 @@ func (r ResolvedIntakeRevisionV1) Validate() error {
 // intake A while pinning intake B's event would otherwise be applied to A and
 // audited against B.
 //
+// decidedAt is the decision's own signed instant; a decision that precedes the
+// request revision it claims to have read is refused rather than folded, because
+// answering something before it was said is not a late answer, it is an
+// incoherent one.
+//
 // survivor is the resolved merge destination and is required exactly when the
 // decision merges into another intake. A caller that could not resolve a pin
 // MUST report the decision unresolved and leave it out of the fold entirely --
 // never apply it to whichever revision is current, which is the loss the
 // content-bound identity exists to make impossible.
-func ValidateIntakeDecisionPins(decision IntakeDecisionV1, subject ResolvedIntakeRevisionV1, survivor *ResolvedIntakeRevisionV1) error {
+func ValidateIntakeDecisionPins(decision IntakeDecisionV1, decidedAt int64, subject ResolvedIntakeRevisionV1, survivor *ResolvedIntakeRevisionV1) error {
 	if err := subject.Validate(); err != nil {
 		return err
+	}
+	if decidedAt <= 0 {
+		return fmt.Errorf("a decision must carry its signed instant")
+	}
+	if decidedAt < subject.CreatedAt {
+		return fmt.Errorf("decision precedes the intake revision it claims to have decided")
 	}
 	if decision.Intake != subject.Coordinate {
 		return fmt.Errorf("decision names intake %s, but the resolved revision lives at %s", decision.Intake, subject.Coordinate)

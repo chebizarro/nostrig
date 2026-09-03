@@ -46,6 +46,13 @@ func NewIndexedPolicyAuthorizer(relays []string, store indexstore.Store) indexer
 		// that certifies it acts for its owner. Without it, an owner signing
 		// directly still works and everything else stays unresolved.
 		authorizer = authorizer.WithViewPermissionResolver(resolver)
+		// Triage decisions need the same resolver for the triager role. Without
+		// it, a repository owner can still triage their own inbox and everybody
+		// else stays unresolved -- fail-closed, and never fail-open on its own.
+		authorizer = authorizer.WithIntakePermissionResolver(resolver)
+		// The notification worker resolver was constructed here and never
+		// attached, which left every non-owner delivery permanently unresolved.
+		authorizer = authorizer.WithNotificationPermissionResolver(resolver)
 	}
 	return authorizer
 }

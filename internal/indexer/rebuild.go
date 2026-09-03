@@ -119,6 +119,12 @@ func (i *Indexer) RebuildRepository(ctx context.Context, repository string, opti
 		return result, errors.Join(scanErr, err)
 	}
 	result.MemoryComparisons = memoryComparisons
+	intakeComparisons, err := i.compareIntakeGenerations(ctx, repository, oldActive, generation)
+	if err != nil {
+		i.failGeneration(ctx, repository, generation, err)
+		return result, errors.Join(scanErr, err)
+	}
+	result.IntakeComparisons = intakeComparisons
 	if activeInputDigest == finalCorpus.digest {
 		for _, comparison := range comparisons {
 			if !comparison.Equivalent {
@@ -134,12 +140,20 @@ func (i *Indexer) RebuildRepository(ctx context.Context, repository string, opti
 				return result, errors.Join(scanErr, err)
 			}
 		}
+		for _, comparison := range intakeComparisons {
+			if !comparison.Equivalent {
+				err := fmt.Errorf("%w: identical input set produced different intake projection for %s", indexstore.ErrIntegrityViolation, comparison.Coordinate)
+				i.failGeneration(ctx, repository, generation, err)
+				return result, errors.Join(scanErr, err)
+			}
+		}
 	}
 	comparisonJSON, err := json.Marshal(struct {
 		Schema   string                    `json:"schema"`
 		Tasks    []TaskRebuildComparison   `json:"tasks"`
 		Memories []MemoryRebuildComparison `json:"memories"`
-	}{"nostrig.rebuild-comparison.v2", comparisons, memoryComparisons})
+		Intakes  []IntakeRebuildComparison `json:"intakes"`
+	}{"nostrig.rebuild-comparison.v3", comparisons, memoryComparisons, intakeComparisons})
 	if err != nil {
 		return result, errors.Join(scanErr, err)
 	}
@@ -370,7 +384,12 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildInboxStateProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
-	return i.rebuildNotificationItemProjections(ctx, generation, corpus.inputs)
+	if err := i.rebuildNotificationItemProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	// Intake last: its fold reads the request, configuration, and decision
+	// corpora it replays here, and nothing else reads intake.
+	return i.rebuildIntakeProjections(ctx, generation, corpus.inputs)
 }
 
 // rebuildNotificationPreferencesProjections re-derives every principal's
@@ -740,6 +759,40 @@ func replayCollaborationEntity(input indexstore.ReplayInput, entityType protocol
 		return nil, nil
 	}
 	return entity, nil
+}
+
+// replayIntakeNonceTargets recovers a retained intake event's NIP-13
+// commitment from its raw bytes.
+func replayIntakeNonceTargets(input indexstore.ReplayInput) ([]int, error) {
+	var event gonostr.Event
+	if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+		return nil, fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+	}
+	evidence, err := protocol.IntakeEventEvidence(&event)
+	if err != nil {
+		return nil, fmt.Errorf("%w: replay intake evidence %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+	}
+	return evidence.NonceTargets, nil
+}
+
+// replayTriageOperation decodes one retained triage operation.
+func replayTriageOperation(input indexstore.ReplayInput) (*protocol.Operation, error) {
+	if input.Event.Kind != protocol.KindOperation || input.Event.OperationDomain != protocol.DomainTriage {
+		return nil, nil
+	}
+	var event gonostr.Event
+	if err := json.Unmarshal(input.Event.Raw, &event); err != nil {
+		return nil, fmt.Errorf("%w: decode replay event %s: %v", indexstore.ErrCorruptCanonicalJSON, input.Event.EventID, err)
+	}
+	decoded, err := protocol.DecodeEvent(&event)
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
+	}
+	operation, ok := decoded.(*protocol.Operation)
+	if !ok || operation.Domain != protocol.DomainTriage {
+		return nil, nil
+	}
+	return operation, nil
 }
 
 func sortedSavedViewKeys[T any](values map[indexstore.SavedViewKey]T) []indexstore.SavedViewKey {
@@ -1558,5 +1611,255 @@ func (i *Indexer) syncSeedGaps(ctx context.Context, generation string, keys []in
 		} else {
 			_ = i.closeGap(ctx, taskGapID(key, "checkpoint-seed"))
 		}
+	}
+}
+
+// rebuildIntakeProjections re-derives every intake in a repository from the
+// retained corpus.
+//
+// It runs the same fold live ingestion runs, against the same immutable policy
+// snapshot, so a rebuilt generation and a live one differ only if the inputs
+// did. Configurations are replayed before requests because a request's pinned
+// window resolves against a configuration revision, and requests before
+// decisions because a decision's pin resolves against a request revision.
+//
+// It also recovers events an item-1 binary retained as an unsupported typed
+// entity. Rediscovery alone would not: ingest short-circuits on an event it has
+// already seen, so those requests only become projections by being replayed
+// from the retained corpus rather than re-fetched from a relay.
+func (i *Indexer) rebuildIntakeProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	repositories := map[string]struct{}{}
+	configurations := []indexstore.IntakeConfigurationRecord{}
+	requests := []indexstore.IntakeRequestRecord{}
+	decisions := []indexstore.IntakeDecisionRecord{}
+
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		switch {
+		case input.Event.Kind == protocol.KindCollaborationEntity && input.Event.EntityType == protocol.EntityIntakeConfiguration:
+			entity, err := replayCollaborationEntity(input, protocol.EntityIntakeConfiguration)
+			if err != nil {
+				return err
+			}
+			if entity == nil {
+				continue
+			}
+			payload, err := protocol.DecodeIntakeConfiguration(*entity)
+			if err != nil {
+				return err
+			}
+			record, err := indexstore.CanonicalIntakeConfigurationRecord(indexstore.IntakeConfigurationRecord{
+				ProjectionGeneration: generation, Configuration: payload, EventID: input.Event.EventID,
+				Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+				AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+			})
+			if err != nil {
+				return err
+			}
+			configurations = append(configurations, record)
+			repositories[record.Repository] = struct{}{}
+		case input.Event.Kind == protocol.KindCollaborationEntity && input.Event.EntityType == protocol.EntityIntake:
+			entity, err := replayCollaborationEntity(input, protocol.EntityIntake)
+			if err != nil {
+				return err
+			}
+			if entity == nil {
+				continue
+			}
+			payload, err := protocol.DecodeIntakeRequest(*entity)
+			if err != nil {
+				return err
+			}
+			// The proof-of-work commitment lives in the event's tags rather
+			// than its payload, so it is recovered from the retained raw event
+			// -- the same bytes the live path read it from.
+			targets, err := replayIntakeNonceTargets(input)
+			if err != nil {
+				return err
+			}
+			record, err := indexstore.CanonicalIntakeRequestRecord(indexstore.IntakeRequestRecord{
+				ProjectionGeneration: generation, Request: payload, EventID: input.Event.EventID,
+				Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+				HasProofOfWork:                  len(targets) == 1,
+				DeclaredDifficultyBits:          firstOrZero(targets),
+				AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+			})
+			if err != nil {
+				return err
+			}
+			requests = append(requests, record)
+			repositories[record.Key.Repository] = struct{}{}
+		case input.Event.Kind == protocol.KindOperation && input.Event.OperationDomain == protocol.DomainTriage:
+			operation, err := replayTriageOperation(input)
+			if err != nil {
+				return err
+			}
+			if operation == nil {
+				continue
+			}
+			payload, err := protocol.DecodeIntakeDecision(*operation, input.Event.CreatedAt)
+			if err != nil {
+				return err
+			}
+			record, err := indexstore.CanonicalIntakeDecisionRecord(indexstore.IntakeDecisionRecord{
+				ProjectionGeneration: generation, EventID: input.Event.EventID, Op: operation.Op,
+				Decision: payload, Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+				Parents: operation.Parents, Policy: operation.Policy, PolicyEventID: operation.PolicyEventID,
+				Grant:                           operation.Grant,
+				AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+			})
+			if err != nil {
+				return err
+			}
+			decisions = append(decisions, record)
+			repositories[record.Repository] = struct{}{}
+		}
+	}
+	if len(repositories) == 0 {
+		return nil
+	}
+
+	if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		for _, record := range configurations {
+			if err := tx.PutIntakeConfigurationRevision(ctx, record); err != nil {
+				return err
+			}
+		}
+		for _, record := range requests {
+			if err := tx.PutIntakeRequestRevision(ctx, record); err != nil {
+				return err
+			}
+		}
+		for _, record := range decisions {
+			if err := tx.PutIntakeDecision(ctx, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	ordered := make([]string, 0, len(repositories))
+	for repository := range repositories {
+		ordered = append(ordered, repository)
+	}
+	sort.Strings(ordered)
+	for _, repository := range ordered {
+		if err := i.rebuildIntakeConfigurationProjection(ctx, generation, repository, configurations); err != nil {
+			return err
+		}
+		// One snapshot per repository, resolved once, then held immutable for
+		// every fold in the pass.
+		if err := i.installIntakePolicySnapshot(ctx, generation, repository); err != nil {
+			// Unresolvable policy leaves admission unresolved for the whole
+			// repository rather than defaulting it either way.
+			continue
+		}
+	}
+	for _, repository := range ordered {
+		if err := i.refreshRepositoryIntakes(ctx, generation, repository); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (i *Indexer) rebuildIntakeConfigurationProjection(ctx context.Context, generation, repository string, configurations []indexstore.IntakeConfigurationRecord) error {
+	var winner indexstore.IntakeConfigurationRecord
+	found := false
+	for _, record := range configurations {
+		if record.Repository != repository {
+			continue
+		}
+		if !found || replaceableEntityWins(winner.CreatedAt, winner.EventID, record.CreatedAt, record.EventID) {
+			winner, found = record, true
+		}
+	}
+	if !found {
+		return nil
+	}
+	return i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		_, err := tx.ReplaceIntakeConfigurationProjection(ctx, winner, 0)
+		return err
+	})
+}
+
+// compareIntakeGenerations proves two generations built from one input set
+// reached the same triage answers.
+//
+// Adding a rebuilder without adding this would let an activation succeed while
+// the two generations disagreed about who was quarantined -- which is exactly
+// the class of difference nobody would notice until somebody's request had
+// silently vanished from a queue.
+func (i *Indexer) compareIntakeGenerations(ctx context.Context, repository, active, staging string) ([]IntakeRebuildComparison, error) {
+	if active == "" {
+		return nil, nil
+	}
+	coordinates := map[string]struct{}{}
+	var activeRows, stagingRows []indexstore.IntakeTriageRecord
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		var err error
+		activeRows, err = tx.ListIntakeTriage(ctx, active, indexstore.IntakeRequestQuery{
+			Repository: repository, Disposition: indexstore.IntakeDispositionFilterAll,
+		})
+		if err != nil {
+			return err
+		}
+		stagingRows, err = tx.ListIntakeTriage(ctx, staging, indexstore.IntakeRequestQuery{
+			Repository: repository, Disposition: indexstore.IntakeDispositionFilterAll,
+		})
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	byCoordinate := map[string]indexstore.IntakeTriageRecord{}
+	for _, row := range activeRows {
+		coordinates[row.Coordinate] = struct{}{}
+		byCoordinate[row.Coordinate] = row
+	}
+	stagingByCoordinate := map[string]indexstore.IntakeTriageRecord{}
+	for _, row := range stagingRows {
+		coordinates[row.Coordinate] = struct{}{}
+		stagingByCoordinate[row.Coordinate] = row
+	}
+	ordered := make([]string, 0, len(coordinates))
+	for coordinate := range coordinates {
+		ordered = append(ordered, coordinate)
+	}
+	sort.Strings(ordered)
+
+	comparisons := make([]IntakeRebuildComparison, 0, len(ordered))
+	for _, coordinate := range ordered {
+		activeRow, hasActive := byCoordinate[coordinate]
+		stagingRow, hasStaging := stagingByCoordinate[coordinate]
+		comparison := IntakeRebuildComparison{
+			Coordinate: coordinate,
+			Active:     intakeComparison(activeRow, hasActive),
+			Staging:    intakeComparison(stagingRow, hasStaging),
+		}
+		comparison.Equivalent = comparison.Active == comparison.Staging
+		comparisons = append(comparisons, comparison)
+	}
+	return comparisons, nil
+}
+
+// intakeComparison strips the operational metadata a comparison must not
+// depend on: the row's local CAS revision, its generation, and when it was
+// resolved. What is left is the answer a reader would act on.
+func intakeComparison(record indexstore.IntakeTriageRecord, present bool) IntakeProjectionComparison {
+	if !present {
+		return IntakeProjectionComparison{}
+	}
+	return IntakeProjectionComparison{
+		Present:              true,
+		ProjectionDigest:     record.ProjectionDigest,
+		State:                string(record.State),
+		Disposition:          string(record.Disposition),
+		BaselineDisposition:  string(record.BaselineDisposition),
+		AppliedPolicyEventID: record.AppliedPolicyEventID,
+		Completeness:         string(record.Completeness),
 	}
 }

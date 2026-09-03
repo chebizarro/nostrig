@@ -184,6 +184,21 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			// An intent is always repository-anchored and owner-scoped: it says
 			// nothing about a team even when the view it names is a team view.
 			repository = payload.Repository
+		case protocol.EntityIntake:
+			payload, decodeErr := protocol.DecodeIntakeRequest(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			// An intake request is repository-anchored and carries no team: the
+			// requester is asking which team should own it, so making them name
+			// one would be asking for the answer.
+			repository = payload.Repository
+		case protocol.EntityIntakeConfiguration:
+			payload, decodeErr := protocol.DecodeIntakeConfiguration(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = payload.Repository
 		case protocol.EntityNotificationPreferences:
 			payload, decodeErr := protocol.DecodeNotificationPreferences(*body)
 			if decodeErr != nil {
@@ -299,6 +314,12 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityViewUserIntent:
 			payload, _ := protocol.DecodeViewUserIntent(*body)
 			return i.processViewUserIntent(ctx, source, record, *body, payload, 1)
+		case protocol.EntityIntake:
+			payload, _ := protocol.DecodeIntakeRequest(*body)
+			return i.processIntakeRequest(ctx, source, record, *body, payload, 1)
+		case protocol.EntityIntakeConfiguration:
+			payload, _ := protocol.DecodeIntakeConfiguration(*body)
+			return i.processIntakeConfiguration(ctx, source, record, *body, payload, 1)
 		case protocol.EntityNotificationPreferences:
 			payload, _ := protocol.DecodeNotificationPreferences(*body)
 			return i.processNotificationPreferences(ctx, source, record, *body, payload, 1)
