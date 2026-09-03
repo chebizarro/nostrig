@@ -55,7 +55,9 @@ func addCycleSourceFlags(cmd *cobra.Command, opts *cycleSourceOptions) {
 func newCycleCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "cycle", Short: "Publish and read signed cycles: team timeboxes with schedules, targets, and rollover policy"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newCycleValidateCmd(), newCycleCreateCmd(), newCycleUpdateCmd(), newCycleGetCmd(), newCycleListCmd())
+	cmd.AddCommand(newCycleValidateCmd(), newCycleCreateCmd(), newCycleUpdateCmd(), newCycleGetCmd(),
+		newCycleListCmd(), newCycleScopeCmd(), newCycleCloseCmd(), newCycleRolloverCmd(),
+		newCycleMembershipCmd(true), newCycleMembershipCmd(false))
 	return cmd
 }
 

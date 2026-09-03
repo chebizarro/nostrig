@@ -461,8 +461,89 @@ type CycleV1 struct {
 // put one task in two cycles' velocity at once.
 const CycleMembershipField = "cycle_id"
 
+// CycleRolloverOptOutMetadataKey is the task metadata key a task sets to keep
+// itself out of a rollover. It is task metadata rather than cycle state because
+// the decision belongs to the task: a cycle's policy says whether opt-outs are
+// honoured at all, and the task says whether it is exercising one.
+const CycleRolloverOptOutMetadataKey = "manifest.cycle_rollover"
+
+// CycleRolloverOptOutValue is the only value that opts a task out. A closed
+// value keeps "excluded deliberately" distinguishable from "somebody wrote
+// something in this key".
+const CycleRolloverOptOutValue = "exclude"
+
+// CycleRolloverGroupSource is the import-metadata source every task operation a
+// rollover publishes carries, alongside the group's manifest digest as its
+// batch. It is what lets a reader recognise one rollover's children as one
+// transition rather than as unrelated moves that happened to be adjacent.
+const CycleRolloverGroupSource = "cycle-rollover"
+
+// MaxCycleRolloverGroupTasks bounds one rollover's task moves. It is well under
+// the durable mutation group's own bound, so a rollover that fits this limit
+// always fits the group that carries it.
+const MaxCycleRolloverGroupTasks = 256
+
 // Closed reports whether this revision terminates the cycle.
 func (c CycleV1) Closed() bool { return c.CloseSnapshot != nil }
+
+// ValidateCycleMembershipOperation enforces the single membership convention on
+// a field/set or field/clear naming cycle_id.
+//
+// The operation's target and (on set) its JSON value must be the same stable
+// cycle coordinate. They are read by different consumers -- a relay indexes the
+// target, the materializer writes the value into TaskStateV3.CycleID -- so
+// letting them disagree would make a task discoverable under one cycle while
+// counting toward another. A clear names the cycle being left, which is what
+// makes a departure discoverable by the cycle it departs from at all.
+func ValidateCycleMembershipOperation(operation *Operation) error {
+	if operation == nil || operation.Field != CycleMembershipField {
+		return nil
+	}
+	if operation.Op != OpFieldSet && operation.Op != OpFieldClear {
+		return fmt.Errorf("%s is changed only by field/set and field/clear", CycleMembershipField)
+	}
+	if len(operation.Targets) != 1 {
+		return fmt.Errorf("%s requires exactly the cycle coordinate as its target", CycleMembershipField)
+	}
+	coordinate := operation.Targets[0]
+	_, repository, _, _, err := ParseCycleCoordinate(coordinate)
+	if err != nil {
+		return fmt.Errorf("%s target: %w", CycleMembershipField, err)
+	}
+	if repository != operation.Repository {
+		return fmt.Errorf("%s target must be a cycle in repository %s", CycleMembershipField, operation.Repository)
+	}
+	if operation.Op == OpFieldClear {
+		if len(operation.Value) != 0 {
+			return fmt.Errorf("%s field/clear forbids value; the target names the cycle being left", CycleMembershipField)
+		}
+		return nil
+	}
+	var value string
+	if err := strictFormulaDecode(operation.Value, &value); err != nil {
+		return fmt.Errorf("%s value must be the cycle coordinate string: %w", CycleMembershipField, err)
+	}
+	if value != coordinate {
+		return fmt.Errorf("%s value must equal its target", CycleMembershipField)
+	}
+	return nil
+}
+
+// CycleRolloverManifestDigest is the stable identity of one rollover: the
+// source cycle revision being closed, the successor identity, the policy, and
+// the exact sorted set of tasks the preflight found eligible.
+//
+// It is computed from the decided plan rather than from a command ID so a retry
+// of the same plan produces the same digest and a changed plan cannot reuse it.
+func CycleRolloverManifestDigest(sourceCycle, sourceEventID, successorCycle string, policy CycleRolloverPolicy, taskIDs []string) string {
+	sorted := append([]string(nil), taskIDs...)
+	sort.Strings(sorted)
+	parts := []string{
+		"cycle-rollover.v1", sourceCycle, sourceEventID, successorCycle, string(policy),
+	}
+	parts = append(parts, sorted...)
+	return FrontierDigest(parts)
+}
 
 // Scope returns the canonical entity scope of this cycle.
 func (c CycleV1) Scope() (string, error) { return CycleScope(c.Repository, c.Team) }
@@ -784,6 +865,23 @@ func CyclePhaseAt(payload CycleV1, at time.Time) CyclePhase {
 	default:
 		return CyclePhasePast
 	}
+}
+
+// NextCycleSchedule returns the local dates a successor of this cycle must
+// run to, so a caller producing one cannot accidentally produce a chain the
+// sequence fold then refuses. It is the chain rule read forwards: the successor
+// starts one cooldown after this cycle ends and runs for the same duration.
+func NextCycleSchedule(payload CycleV1) (start, end string, err error) {
+	previousEnd, err := parseCycleDate(payload.EndDate)
+	if err != nil {
+		return "", "", err
+	}
+	duration, err := CycleDurationDays(payload)
+	if err != nil {
+		return "", "", err
+	}
+	startDate := previousEnd.AddDate(0, 0, int(payload.CooldownDays))
+	return startDate.Format(cycleDateLayout), startDate.AddDate(0, 0, duration).Format(cycleDateLayout), nil
 }
 
 // CycleDurationDays returns the timebox length in whole local days.

@@ -98,6 +98,10 @@ const (
 	// scope, the projected sequence chain; neither exists offline, so it is never
 	// offline-queueable.
 	MutationCycle MutationKind = "cycle"
+	// MutationCycleRollover is the caller-signed close-with-successor
+	// transition. It is its own kind because it publishes a durable group -- two
+	// entities and every task move between them -- rather than one entity.
+	MutationCycleRollover MutationKind = "cycle-rollover"
 	// MutationProjectHealth is the caller-signed project-health publication.
 	// Its CAS basis is the projected health frontier, which only exists at
 	// submission time, so it is never offline-queueable.
@@ -142,6 +146,8 @@ const (
 	handleProjectQuery
 	handleCyclePublish
 	handleCycleQuery
+	handleCycleMembership
+	handleCycleRollover
 	handleProjectMembership
 	handleProjectHealthPublish
 	handleRoadmapQuery
@@ -689,6 +695,34 @@ var methodRegistry = []MethodDescriptor{
 		Name: "cycle/update", CLIOperation: "cycle-update", Handler: handleCyclePublish, Mutation: MutationCycle, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceCycle, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "cycle_event", "expected_event_id"}},
+		AllowedRoles: cycleManagementRoles(),
+	},
+	// Cycle membership travels as an ordinary task mutation, so it declares the
+	// task resource and revision: it is based on the task's own current revision
+	// and conflicts on the task, which is what stops two people moving one task
+	// into two cycles at once.
+	{
+		Name: "cycle/add-task", CLIOperation: "cycle-add-task", Handler: handleCycleMembership, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "cycle", "task_id", "base_event_id"}, Optional: []string{"expected_cycle_event_id", "expected_current_cycle"}},
+		AllowedRoles: cycleManagementRoles(),
+	},
+	{
+		Name: "cycle/remove-task", CLIOperation: "cycle-remove-task", Handler: handleCycleMembership, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTask, Revision: RevisionTask,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "cycle", "task_id", "base_event_id"}, Optional: []string{"expected_cycle_event_id", "expected_current_cycle"}},
+		AllowedRoles: cycleManagementRoles(),
+	},
+	{
+		Name: "cycle/close", CLIOperation: "cycle-close", Handler: handleCyclePublish, Mutation: MutationCycle, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCycle, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "cycle_event", "expected_event_id"}},
+		AllowedRoles: cycleManagementRoles(),
+	},
+	{
+		Name: "cycle/rollover", CLIOperation: "cycle-rollover", Handler: handleCycleRollover, Mutation: MutationCycleRollover, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCycle, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "successor_event", "close_event", "expected_event_id"}},
 		AllowedRoles: cycleManagementRoles(),
 	},
 	{

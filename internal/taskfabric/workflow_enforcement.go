@@ -2,6 +2,7 @@ package taskfabric
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
+	"github.com/chebizarro/nostrig/internal/cycle"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -214,6 +216,88 @@ func (e *WorkflowEnforcer) Enforce(ctx context.Context, input workflowMutationIn
 // canonical status and category come from the pinned configuration, so a caller
 // cannot assert a category the state does not carry.
 func (l *RelayLedger) enforceWorkflow(ctx context.Context, request TaskMutationRequest, repository string, policy PolicyReference,
+	current protocol.TaskStateV3, desired *beadspb.Issue, delta *TaskProtocolDelta, at time.Time) (workflowMutationOutcome, *TaskProtocolDelta, error) {
+	outcome, delta, err := l.enforceWorkflowConfiguration(ctx, request, repository, policy, current, desired, delta, at)
+	if err != nil {
+		return outcome, delta, err
+	}
+	// Auto-assignment runs after the lifecycle decision and before the delta is
+	// compiled into signed operations, so the cycle it adds travels as an
+	// ordinary scalar write in the same mutation. Putting it anywhere later
+	// would have made cycle membership a projection side effect that no reader
+	// could verify from signed events.
+	delta, err = l.applyCycleAutoAssignment(ctx, repository, current, outcome, delta, at)
+	return outcome, delta, err
+}
+
+// applyCycleAutoAssignment appends the derived cycle_id write, or reports why
+// nothing was derived.
+//
+// A skip is silent in the operation stream on purpose -- there is nothing to
+// sign -- but an enabled rule that cannot reach settled evidence aborts the
+// whole mutation rather than quietly leaving the task outside its cycle.
+func (l *RelayLedger) applyCycleAutoAssignment(ctx context.Context, repository string, current protocol.TaskStateV3,
+	outcome workflowMutationOutcome, delta *TaskProtocolDelta, at time.Time) (*TaskProtocolDelta, error) {
+	if l == nil || l.CycleAutoAssignment == nil {
+		return delta, nil
+	}
+	destination := autoAssignmentDestination(outcome, delta)
+	if destination == "" {
+		return delta, nil
+	}
+	decision, err := l.CycleAutoAssignment.Evaluate(ctx, cycle.AutoAssignmentRequest{
+		Repository: repository, TaskID: current.ID, TeamID: current.TeamID,
+		FromCategory: current.StatusCategory, ToCategory: destination,
+		CurrentCycle: current.CycleID, ExplicitMembership: deltaWritesCycle(delta), At: at.UTC(),
+	})
+	if err != nil {
+		return delta, err
+	}
+	if decision.Assign == "" {
+		return delta, nil
+	}
+	value, err := json.Marshal(decision.Assign)
+	if err != nil {
+		return delta, err
+	}
+	if delta == nil {
+		delta = &TaskProtocolDelta{}
+	}
+	delta.Scalars = append(delta.Scalars, protocol.TaskScalarMutation{
+		Field: protocol.TaskFieldCycleID, Action: protocol.TaskScalarSet, Value: value,
+	})
+	return delta, nil
+}
+
+// autoAssignmentDestination reports the category this mutation moves the task
+// into, taking the configuration's decision when one was enforced and the
+// mutation's own lifecycle statement otherwise. A mutation that changes no
+// lifecycle has no destination and the hook is not consulted.
+func autoAssignmentDestination(outcome workflowMutationOutcome, delta *TaskProtocolDelta) protocol.StatusCategory {
+	if outcome.Enforced && outcome.Decision.DestinationCategory != "" {
+		return outcome.Decision.DestinationCategory
+	}
+	if delta != nil && delta.Lifecycle != nil {
+		return delta.Lifecycle.StatusCategory
+	}
+	return ""
+}
+
+// deltaWritesCycle reports whether the caller's own mutation already states the
+// task's cycle. An explicit statement always wins over a derived one.
+func deltaWritesCycle(delta *TaskProtocolDelta) bool {
+	if delta == nil {
+		return false
+	}
+	for _, scalar := range delta.Scalars {
+		if scalar.Field == protocol.TaskFieldCycleID {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *RelayLedger) enforceWorkflowConfiguration(ctx context.Context, request TaskMutationRequest, repository string, policy PolicyReference,
 	current protocol.TaskStateV3, desired *beadspb.Issue, delta *TaskProtocolDelta, at time.Time) (workflowMutationOutcome, *TaskProtocolDelta, error) {
 	if l == nil || l.Workflow == nil {
 		return workflowMutationOutcome{}, delta, nil

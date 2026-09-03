@@ -122,6 +122,13 @@ func (a *IndexerAuthorizer) DecideOperation(ctx context.Context, event indexer.A
 	if err != nil || result.Resolution != indexstore.AuthorizationAllowed {
 		return result, err
 	}
+	// Cycle membership is the same question one family over: a signer able to
+	// edit a task must not thereby be able to move it between two teams'
+	// velocity records.
+	result, err = a.verifyCycleMembership(ctx, event, operation, resolved, result)
+	if err != nil || result.Resolution != indexstore.AuthorizationAllowed {
+		return result, err
+	}
 	return a.verifyWorkflowEvidence(ctx, operation, resolved, result)
 }
 

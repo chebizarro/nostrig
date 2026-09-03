@@ -580,29 +580,60 @@ A closed cycle's velocity cannot be recomputed later, because membership is the 
 
 Every aggregate carries all six fixed `StatusCategory` buckets in canonical order, each with a task count, an estimated-task count, and a point sum, and its totals MUST equal the sum of its buckets. Estimated tasks are counted apart from points because a nil estimate is not a zero-point task: it is a task nobody sized. Cycles introduce no status vocabulary of their own; the states their work moves through are the task states a configured workflow already governs.
 
-The three aggregates are reductions of the same signed facts, over exactly these task sets:
+The three aggregates are reductions of the same signed facts, all measured at the close cutoff, over exactly these task sets:
 
 | Aggregate | Tasks |
 |---|---|
-| `initial_scope` | tasks whose signed `cycle_id` named this cycle at the local start-date instant, and whose state then was neither deleted, archived, completed, nor canceled |
-| `final_scope` | tasks assigned immediately before `closed_at`, excluding the same states |
-| `completed_scope` | tasks assigned at any point in `[start, closed_at]` that are completed at the final cutoff and are neither deleted nor archived |
+| `initial_scope` | every task whose signed `cycle_id` names this cycle at the cutoff, in all six categories — the denominator |
+| `final_scope` | those of them that are still live work: neither deleted, archived, completed, nor canceled |
+| `completed_scope` | those of them that are completed and neither deleted nor archived |
+
+All three are read at one cutoff rather than at the cycle's start, because membership is the task's own mutable scalar and this protocol revision defines no way to replay a task's membership at a past instant. A snapshot therefore states what the cycle held when it closed, what it did not finish, and what it did — each pinned to the frontier its numbers were read at, so any reader replaying the same events recomputes the same figures. Per-task "was this a member when the cycle started" evidence is the named extension point; it requires per-task replay and MUST arrive under a new schema name.
 
 Each task appears at most once in `task_facts`: the task ID is the unique key, duplicates are refused, and the facts are sorted by it. A fact is never both `eligible` and `excluded`, because a reader would otherwise have to guess which counter the task belongs in. A nil estimate contributes to the task and unestimated counts and zero points.
+
+`facts_digest` covers the canonical facts and all three aggregates. A verifier MUST recompute it over the facts a snapshot actually carries before comparing it to its own: comparing the two digests alone would accept inflated aggregates carrying an honest digest copied from elsewhere.
 
 `task_facts` holds at most 1,000 entries, and the entity as a whole is bound by the kind-30910 data limit. A cycle whose eligible membership exceeds either bound cannot be closed in this contract revision — it fails closed rather than publishing a partial velocity record. A chunked, content-addressed snapshot is the named extension point for that case, and it MUST arrive under a new schema name rather than as a new field on `manifest.cycle.v1`.
 
 The exclusion vocabulary is `deleted`, `archived`, `completed`, `canceled`, `rollover-opt-out`. Missing evidence is deliberately not in it: a task whose history, checkpoint, workflow, or relay coverage has not arrived aborts the close or rollover before anything is journaled, because recording an unknown as an exclusion would bake a synchronization gap into a signed velocity fact forever.
 
-A `rollover-successor` revision carries `rollover_intent`, naming the predecessor being closed, the policy, and the manifest digest identifying the whole transition; its pins MUST agree with the sequence chain's. The matching `rollover-close` revision carries `close_snapshot.rollover_result` under the same manifest digest, naming the successor and the tasks actually moved. A rollover under policy `none` moves no tasks.
+#### 5.3.4 Rollover
 
-#### 5.3.4 Cycle membership
+A rollover is one transition published as three kinds of signed event: the successor cycle, one ordinary task operation per moved task, and the terminal revision of the source.
+
+A `rollover-successor` revision carries `rollover_intent`, naming the predecessor being closed, the policy, and the manifest digest identifying the whole transition; its pins MUST agree with the sequence chain's, and its schedule MUST satisfy the chain rule, so a rollover cannot produce a successor the chain then refuses. The matching `rollover-close` revision carries `close_snapshot.rollover_result` under the same manifest digest, naming the successor's exact event and the sorted task IDs actually moved. The two revisions therefore point at each other, which is what makes a half-published rollover recognisable as one transition rather than two unrelated cycles.
+
+The manifest digest is `FrontierDigest` over `["cycle-rollover.v1", source cycle, source revision, successor cycle, policy, sorted moved task IDs]`. It is a function of the decided plan, so a retry of the same plan produces the same digest and a changed plan cannot reuse it.
+
+Eligibility is fixed and workflow-aware. Live work in `triage`, `backlog`, `unstarted`, and `started` moves; `completed`, `canceled`, deleted, and archived work does not, and each exclusion is named in the facts. The policy decides only whether anything moves at all (`none` moves nothing) and whether a task's own signed opt-out is honoured (`unfinished-except-opt-out`). A task opts out by carrying task metadata `manifest.cycle_rollover = "exclude"`; the key is task metadata rather than cycle state because the decision belongs to the task. A rollover moves at most 256 tasks; more fails before anything is signed rather than truncating the manifest.
+
+Every moved task's operation carries import metadata with the manifest digest as its batch and `source = "cycle-rollover"`, so a reader recognises one rollover's children as one transition.
+
+Publication is not atomic — no relay offers that. What atomicity exists is preparation and journaling: the group is decided against one complete generation and journaled whole or not at all, ordered successor first, task moves in task-id order, closing revision last. A reader that sees the closing revision knows every move it names was journaled before it; a reader that sees only the successor knows the source has not closed. A retry of the same command resumes the byte-identical children rather than deciding again, and a task that leaves the cycle after preparation makes the group incomplete rather than silently moving work somebody else reassigned — recovering from that needs a new command, not a regenerated plan.
+
+#### 5.3.5 Cycle membership
 
 A task belongs to a cycle by naming that cycle's stable coordinate in its own scalar `cycle_id`. No cycle entity or projection stores member task IDs, so there is no second copy to disagree with the task.
 
-`cycle_id` is a scalar and not an observed-remove set, unlike `project_ids`. A task is in at most one cycle, so two concurrent assignments are a genuine conflict resolved by the task's own last-writer rule rather than a union that would put one task in two cycles' velocity at once.
+`cycle_id` is a scalar and not an observed-remove set, unlike `project_ids`. A task is in at most one cycle, so two concurrent assignments are a genuine conflict resolved by the task's own last-writer rule rather than a union that would put one task in two cycles' velocity at once. Moving a task between cycles is therefore one signed write, not a removal and an addition: a task is never in two cycles, not even for the instant between two operations.
 
-#### 5.3.5 Cycle authority
+Membership is written by exactly one convention:
+
+- assign: `field/set` with `field=cycle_id`, a JSON string value equal to the stable cycle coordinate, and exactly that coordinate in `targets`;
+- depart: `field/clear` with the same field, exactly the cycle being left in `targets`, and no value.
+
+The target and the value are read by different consumers — a relay indexes the target, the materializer writes the value into `TaskStateV3.CycleID` — so an operation in which they disagree is invalid. A departure names the cycle it leaves so the change stays discoverable by that cycle at all.
+
+A task may join only a cycle in its own scope: a task naming a team joins that team's cycles, a teamless task joins repository-scoped ones. Upcoming and current cycles accept membership; past and closed ones do not, because their velocity is about to be recorded or already has been.
+
+#### 5.3.6 Auto-assignment
+
+A cycle whose `auto_assignment` is `on-enter-started` claims an unassigned task when an authorized mutation moves it from a non-started category into `started`. The result is an ordinary signed `cycle_id` write in the same mutation, never a projection side effect: a reader verifying why a task is in a cycle sees one signed statement whether a person or the rule decided it.
+
+The rule is consulted only when the mutation's own lifecycle decision crosses into `started`. An explicit `cycle_id` in the caller's mutation always wins and suppresses it; a task already in a cycle keeps it; a scope running no cycle at that instant assigns nothing. Each of those is a named skip. Evidence that has not settled aborts the whole mutation rather than silently skipping an enabled rule, because a quiet skip would leave the task outside its cycle with nothing downstream to notice.
+
+#### 5.3.7 Cycle authority
 
 All positive authority comes from the anchor repository owner or from a signed grant; a local policy file can only narrow it. The signed `action` selects the method:
 
@@ -615,7 +646,9 @@ All positive authority comes from the anchor repository owner or from a signed g
 
 A non-owner signer needs a complete, active, unexpired grant intersecting the exact repository, the exact team when the cycle names one, and that method, whose effective roles are administrative (admin, operator, maintainer, organization admin, organization owner, or team lead). Beyond the grant, a root revision signed by a non-owner MUST name the grant chain's resolved **root principal** as its `creator`. Narrowing is applied to that principal rather than to the key that signed, so a delegated device acts as its principal instead of being refused for delegating, and a creator who never signed anything is refused. The rule applies to roots only: a later revision may legitimately be signed by another authorized key, and the `creator` it carries is the immutable record of who opened the cycle rather than a claim about who is writing now. Task membership and auto-assignment additionally require `cycle/add-task` or `cycle/remove-task` alongside ordinary task write authority: a signer able to edit a task must not thereby be able to move it between two teams' velocity records. Nothing in the payload — the team it names, the creator it names, the sequence it claims — confers authority.
 
-The caller signs the complete entity before submitting `cycle/create` or `cycle/update`; the service verifies authorization, that the payload's `previous_event_id` and the caller's expected event ID both name the projected current revision, and that the succession rules hold, then journals and publishes that exact event without rewriting or re-signing it. A command and its signed action MUST agree.
+The caller signs the complete entity before submitting `cycle/create`, `cycle/update`, `cycle/close`, or `cycle/rollover`; the service verifies authorization, that the payload's `previous_event_id` and the caller's expected event ID both name the projected current revision, and that the succession rules hold, then journals and publishes that exact event without rewriting or re-signing it. A command and its signed action MUST agree.
+
+For `cycle/close` and `cycle/rollover` the service additionally re-derives the velocity facts and, for a rollover, the whole manifest from its own index, and refuses anything it does not compute identically. A velocity record is therefore a number both the author and the service derived from the same events, rather than one the author asserted.
 
 A `molecule-run` entity carries closed `manifest.molecule-run.v1` data. It binds a stable run/instance identity to exact formula, proto, and plan digests plus immutable sorted step/edge bindings. Only lifecycle state and its strictly increasing revision evolve; task progress and readiness are derived elsewhere and are not embedded. Its generic identity is repository scope, run ID, and `d=molecule:<encoded-repository>:<run-id>`.
 

@@ -273,6 +273,12 @@ func compileRichOperationPlan(
 				}
 				op := base(protocol.OpFieldClear)
 				op.Field = string(mutation.Field)
+				// A cycle departure names the cycle being left, so it stays
+				// discoverable by that cycle. The compiler supplies it because
+				// only the compiler knows the task's current membership.
+				if mutation.Field == protocol.TaskFieldCycleID {
+					op.Targets = []string{intent.Current.CycleID}
+				}
 				plan.scalars = append(plan.scalars, op)
 			case protocol.TaskScalarSet:
 				if present && bytes.Equal(current, mutation.Value) || !present && richScalarZeroEqual(mutation.Field, mutation.Value) {
@@ -281,6 +287,13 @@ func compileRichOperationPlan(
 				op := base(protocol.OpFieldSet)
 				op.Field = string(mutation.Field)
 				op.Value = append(json.RawMessage(nil), mutation.Value...)
+				if mutation.Field == protocol.TaskFieldCycleID {
+					var coordinate string
+					if err := json.Unmarshal(mutation.Value, &coordinate); err != nil {
+						return richOperationPlan{}, fmt.Errorf("cycle membership value: %w", err)
+					}
+					op.Targets = []string{coordinate}
+				}
 				plan.scalars = append(plan.scalars, op)
 			}
 		}
@@ -310,6 +323,13 @@ func compileRichOperationPlan(
 					op.Field = string(mutation.Field)
 					op.ElementID = match.ElementID
 					op.ObservedAdds = append([]string(nil), match.Dots...)
+					// Project membership names its project in the target as well
+					// as the element id: the element id is what the OR-set
+					// converges on, and the target is what a relay indexes.
+					// Without it the protocol refuses the operation outright.
+					if mutation.Field == protocol.TaskFieldProjectIDs {
+						op.Targets = []string{value}
+					}
 					plan.removes = append(plan.removes, op)
 				}
 			}
@@ -328,6 +348,12 @@ func compileRichOperationPlan(
 				op.Field = string(mutation.Field)
 				op.ElementID = stableMutationID("set", intent.CommandID, string(mutation.Field), value)
 				op.Value, _ = json.Marshal(value)
+				if mutation.Field == protocol.TaskFieldProjectIDs {
+					// The element id, the target, and the value must all be the
+					// same coordinate; see the removal above.
+					op.ElementID = value
+					op.Targets = []string{value}
+				}
 				plan.adds = append(plan.adds, op)
 			}
 		}
@@ -389,6 +415,8 @@ func currentRichScalar(state protocol.TaskStateV3, field protocol.TaskMutationFi
 		value, present = state.Pinned, state.Pinned
 	case protocol.TaskFieldHooked:
 		value, present = state.Hooked, state.Hooked
+	case protocol.TaskFieldCycleID:
+		value, present = state.CycleID, state.CycleID != ""
 	default:
 		return nil, false, fmt.Errorf("field %q is not a direct rich scalar", field)
 	}
@@ -416,6 +444,10 @@ func currentRichSet(state protocol.TaskStateV3, field protocol.TaskMutationField
 		values = state.SpecIDs
 	case protocol.TaskFieldAliases:
 		values = state.Aliases
+	case protocol.TaskFieldLabelIDs:
+		values = state.LabelIDs
+	case protocol.TaskFieldProjectIDs:
+		values = state.ProjectIDs
 	}
 	result := make(map[string]struct{}, len(values))
 	for _, value := range values {

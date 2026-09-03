@@ -650,6 +650,15 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			bundle, err = preparer.PrepareCycleCreate(ctx, cycleRequest)
 		case "cycle/update":
 			bundle, err = preparer.PrepareCycleUpdate(ctx, cycleRequest)
+		case "cycle/close":
+			if h.CycleClose == nil {
+				return nil, fmt.Errorf("cycle close evidence is unavailable")
+			}
+			bundle, err = h.CycleClose.PrepareClose(ctx, CycleClosePublishRequest{
+				Repository: cycleRequest.Repository, ExpectedEventID: cycleRequest.ExpectedEventID,
+				SignedEntity: cycleRequest.SignedEntity, CommandID: cycleRequest.CommandID,
+				CommandSigner: cycleRequest.CommandSigner, At: now.UTC(),
+			})
 		default:
 			return nil, fmt.Errorf("method %s has no cycle handler", request.Method)
 		}
@@ -661,6 +670,45 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
+	if descriptor.Mutation == MutationCycleRollover {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("cycle rollover requires durable dual-write execution")
+		}
+		if h.CycleRollover == nil {
+			return nil, fmt.Errorf("cycle rollover evidence is unavailable")
+		}
+		successorEvent, err := decodeSignedEventParam(params, "successor_event")
+		if err != nil {
+			return nil, err
+		}
+		closeEvent, err := decodeSignedEventParam(params, "close_event")
+		if err != nil {
+			return nil, err
+		}
+		if successorEvent.PubKey.Hex() != caller || closeEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal both cycle signers")
+		}
+		policy := PolicyReference{}
+		if h.DualWrite != nil {
+			policy = h.DualWrite.PolicyReferences[stringParam(params, "repo_addr")]
+		}
+		group, err := h.CycleRollover.PrepareRollover(ctx, CycleRolloverRequest{
+			Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"),
+			SuccessorEntity: cloneNostrEvent(*successorEvent), ClosingEntity: cloneNostrEvent(*closeEvent),
+			CommandID: event.ID.Hex(), CommandSigner: caller, Policy: policy, At: now.UTC(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		primary := group.Bundles[len(group.Bundles)-1]
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(primary), Bundles: cloneMutationBundles(group.Bundles),
+			Group: cloneMutationGroup(group), LegacyResult: append(json.RawMessage(nil), primary.LegacyResult...)}, nil
 	}
 	if descriptor.Mutation == MutationFormula {
 		caller := event.PubKey.Hex()

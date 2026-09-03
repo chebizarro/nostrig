@@ -55,6 +55,18 @@ func (r *readTx) QueryTasks(ctx context.Context, generationID string, query inde
 			rows.Close()
 			return indexstore.TaskPage{}, err
 		}
+		// The cycle predicate is applied here rather than in SQL because
+		// cycle_id lives inside the projected checkpoint rather than in a
+		// column. Filtering before sorting and pagination is what keeps a
+		// limited page from being drawn only from rows the predicate discards.
+		match, err := taskMatchesCycles(record, normalized.CycleIDs)
+		if err != nil {
+			rows.Close()
+			return indexstore.TaskPage{}, err
+		}
+		if !match {
+			continue
+		}
 		items = append(items, taskQueryRow{record: record, document: document})
 	}
 	if err := rows.Err(); err != nil {
@@ -123,11 +135,64 @@ func (r *readTx) CountTasks(ctx context.Context, generationID string, query inde
 		return 0, err
 	}
 	where, args := compileTaskPredicates(generationID, normalized)
+	if len(normalized.CycleIDs) > 0 {
+		// A count that ignored the cycle predicate would disagree with the
+		// listing it is supposed to describe, so it walks the same rows.
+		rows, err := r.q.QueryContext(ctx, `SELECT p.record_json FROM task_projections p WHERE `+where, args...)
+		if err != nil {
+			return 0, err
+		}
+		defer rows.Close()
+		var counted uint64
+		for rows.Next() {
+			var body []byte
+			if err := rows.Scan(&body); err != nil {
+				return 0, err
+			}
+			record, _, err := decodeQueryTask(body, normalized.Repository, generationID)
+			if err != nil {
+				return 0, err
+			}
+			match, err := taskMatchesCycles(record, normalized.CycleIDs)
+			if err != nil {
+				return 0, err
+			}
+			if match {
+				counted++
+			}
+		}
+		return counted, rows.Err()
+	}
 	var count uint64
 	if err := r.q.QueryRowContext(ctx, `SELECT count(*) FROM task_projections p WHERE `+where, args...).Scan(&count); err != nil {
 		return 0, err
 	}
 	return count, nil
+}
+
+// taskMatchesCycles reports whether a projected task names one of the requested
+// cycles. An empty predicate matches everything.
+func taskMatchesCycles(record indexstore.TaskRecord, cycles []string) (bool, error) {
+	if len(cycles) == 0 {
+		return true, nil
+	}
+	var checkpoint struct {
+		Task struct {
+			CycleID string `json:"cycle_id"`
+		} `json:"task"`
+	}
+	if len(record.CheckpointJSON) == 0 {
+		return false, nil
+	}
+	if err := json.Unmarshal(record.CheckpointJSON, &checkpoint); err != nil {
+		return false, fmt.Errorf("%w: decode task %s cycle: %v", indexstore.ErrCorruptCanonicalJSON, record.Key.TaskID, err)
+	}
+	for _, cycle := range cycles {
+		if checkpoint.Task.CycleID == cycle {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func normalizeTaskQuery(input indexstore.TaskQuery) (indexstore.TaskQuery, string, error) {
@@ -142,6 +207,7 @@ func normalizeTaskQuery(input indexstore.TaskQuery) (indexstore.TaskQuery, strin
 	query.IssueTypes = canonicalStrings(query.IssueTypes, false)
 	query.Queues = canonicalStrings(query.Queues, false)
 	query.ParentIDs = canonicalStrings(query.ParentIDs, false)
+	query.CycleIDs = canonicalStrings(query.CycleIDs, false)
 	query.Labels.All = canonicalStrings(query.Labels.All, false)
 	query.Labels.Any = canonicalStrings(query.Labels.Any, false)
 	query.Priorities = canonicalPriorities(query.Priorities)

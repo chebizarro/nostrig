@@ -366,10 +366,14 @@ func TestCycleMethodRegistrySurface(t *testing.T) {
 		handler methodHandler
 		mutates bool
 	}{
-		"cycle/create": {handleCyclePublish, true},
-		"cycle/update": {handleCyclePublish, true},
-		"cycle/get":    {handleCycleQuery, false},
-		"cycle/list":   {handleCycleQuery, false},
+		"cycle/create":      {handleCyclePublish, true},
+		"cycle/update":      {handleCyclePublish, true},
+		"cycle/close":       {handleCyclePublish, true},
+		"cycle/rollover":    {handleCycleRollover, false},
+		"cycle/add-task":    {handleCycleMembership, false},
+		"cycle/remove-task": {handleCycleMembership, false},
+		"cycle/get":         {handleCycleQuery, false},
+		"cycle/list":        {handleCycleQuery, false},
 	}
 	seen := map[string]bool{}
 	for _, descriptor := range MethodDescriptors() {
@@ -384,8 +388,14 @@ func TestCycleMethodRegistrySurface(t *testing.T) {
 		if descriptor.Handler != want.handler {
 			t.Errorf("method %q handler = %d", descriptor.Name, descriptor.Handler)
 		}
-		if descriptor.Resource != ResourceCycle {
-			t.Errorf("method %q resource = %q", descriptor.Name, descriptor.Resource)
+		// Membership is a task mutation and declares the task resource, because
+		// it is based on the task's own revision and conflicts on the task.
+		wantResource := ResourceCycle
+		if descriptor.Handler == handleCycleMembership {
+			wantResource = ResourceTask
+		}
+		if descriptor.Resource != wantResource {
+			t.Errorf("method %q resource = %q, want %q", descriptor.Name, descriptor.Resource, wantResource)
 		}
 		if descriptor.OfflineQueue != OfflineQueueNever {
 			t.Errorf("method %q is offline-queueable; its CAS basis only exists at submission time", descriptor.Name)

@@ -86,6 +86,14 @@ type Handler struct {
 	// CycleResolver answers cycle reads from the same projection, so a list and
 	// the update that follows it cannot be taken against different revisions.
 	CycleResolver CycleReadService
+	// CycleMembership prepares the scalar cycle_id change a membership command
+	// carries. It is nil until a deployment can read both cycles and tasks.
+	CycleMembership *CycleMembershipPreparer
+	// CycleClose verifies a caller-signed terminal revision against this
+	// workspace's own evidence before it can be published.
+	CycleClose *CycleClosePreparer
+	// CycleRollover assembles the durable group one rollover publishes.
+	CycleRollover *CycleRolloverPreparer
 	// Projects reads the projected project a read answers from. It is nil until
 	// a deployment indexes project entities, and a nil reader refuses rather
 	// than reporting an empty roadmap.
@@ -250,6 +258,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("project publication requires durable dual-write execution")
 	case handleCyclePublish:
 		return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
+	case handleCycleRollover:
+		return nil, fmt.Errorf("cycle rollover requires durable dual-write execution")
 	case handleCycleQuery:
 		return h.dispatchCycleQuery(ctx, descriptor, p, now.UTC())
 	case handleWorkflowQuery:
@@ -619,6 +629,47 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r := taskResult(record.Issue, record.EventID)
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
+	case handleCycleMembership:
+		id := strings.TrimPrefix(get("task_id"), "task:")
+		if id == "" {
+			return nil, fmt.Errorf("task_id is required")
+		}
+		base, err := requireBaseParam(p)
+		if err != nil {
+			return nil, err
+		}
+		if h.CycleMembership == nil {
+			return nil, fmt.Errorf("cycle membership state is unavailable")
+		}
+		add := descriptor.Name == "cycle/add-task"
+		request := CycleMembershipRequest{
+			Repository: get("repo_addr"), Cycle: strings.TrimSpace(get("cycle")), TaskID: id,
+			ExpectedCycleEventID: strings.TrimSpace(get("expected_cycle_event_id")),
+			ExpectedCurrentCycle: strings.TrimSpace(get("expected_current_cycle")),
+		}
+		plan, err := h.CycleMembership.PrepareAddTask(ctx, request)
+		if !add {
+			plan, err = h.CycleMembership.PrepareRemoveTask(ctx, request)
+		}
+		if err != nil {
+			return nil, err
+		}
+		record, err := h.Ledger.MutateTask(ctx, id, func(current *TaskRecord) (TaskMutationResult, error) {
+			if current == nil || current.Issue == nil {
+				return TaskMutationResult{}, fmt.Errorf("task %s not found", id)
+			}
+			if err := checkTaskBase(current, base); err != nil {
+				return TaskMutationResult{}, err
+			}
+			if plan.Unchanged {
+				return TaskMutationResult{Issue: cloneIssue(current.Issue)}, nil
+			}
+			return TaskMutationResult{Issue: cloneIssue(current.Issue), ProtocolDelta: cloneTaskProtocolDelta(plan.Delta)}, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return cycleMembershipResult(request, record.EventID, plan, add), nil
 	case handleProjectMembership:
 		id := strings.TrimPrefix(get("task_id"), "task:")
 		if id == "" {

@@ -55,6 +55,77 @@ func CycleMethodForAction(action protocol.CycleRevisionAction) (string, bool) {
 	return method, ok
 }
 
+// ClassifyCycleMembershipOperation reports the cycle-scoped method a task
+// operation acts under, and the cycle coordinate it acts on.
+//
+// The coordinate comes from the operation's exact target rather than from any
+// caller assertion: the target is what a relay indexes, and the protocol already
+// requires it to equal the value on a set and to name the cycle being left on a
+// clear.
+func ClassifyCycleMembershipOperation(operation protocol.Operation) (method, coordinate string, ok bool) {
+	if operation.Field != protocol.CycleMembershipField || len(operation.Targets) != 1 {
+		return "", "", false
+	}
+	target := operation.Targets[0]
+	if _, repository, _, _, err := protocol.ParseCycleCoordinate(target); err != nil || repository != operation.Repository {
+		return "", "", false
+	}
+	switch operation.Op {
+	case protocol.OpFieldSet:
+		return CycleAddTaskMethod, target, true
+	case protocol.OpFieldClear:
+		return CycleRemoveTaskMethod, target, true
+	default:
+		return "", "", false
+	}
+}
+
+// verifyCycleMembership narrows an already-allowed task operation that moves a
+// task between cycles.
+//
+// Repository write authority is not cycle authority. A membership change alters
+// what a cycle's velocity will record, so it is additionally resolved against
+// the cycle's own scope -- and evidence that has not arrived leaves the
+// operation retryable rather than admitted.
+func (a *IndexerAuthorizer) verifyCycleMembership(ctx context.Context, event indexer.AuthorizedEvent, operation protocol.Operation, resolved ResolvedPolicy, allowed indexer.AuthorizationResult) (indexer.AuthorizationResult, error) {
+	method, coordinate, ok := ClassifyCycleMembershipOperation(operation)
+	if !ok {
+		if operation.Field == protocol.CycleMembershipField {
+			return deniedResult(resolved, "cycle membership requires exactly one cycle-coordinate target"), nil
+		}
+		return allowed, nil
+	}
+	scope, _, team, _, err := protocol.ParseCycleCoordinate(coordinate)
+	if err != nil {
+		return deniedResult(resolved, fmt.Sprintf("cycle membership target: %v", err)), nil
+	}
+	_ = scope
+	if event.PubKey == resolved.RepositoryOwner {
+		return allowed, nil
+	}
+	if a.cycles == nil {
+		return unresolvedResult("cycle permission resolver is not configured"), nil
+	}
+	granted, err := a.cycles.Resolve(ctx, teampolicy.PermissionRequest{
+		Repository: operation.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Team: team, Method: method,
+	})
+	if err != nil {
+		return unresolvedResult(err.Error()), nil
+	}
+	switch granted.Resolution {
+	case indexstore.AuthorizationAllowed:
+		if !cycleAdministrativeGrant(granted) {
+			return deniedResult(resolved, fmt.Sprintf("cycle membership signer holds no administrative role for %s", coordinate)), nil
+		}
+		return allowed, nil
+	case indexstore.AuthorizationDenied:
+		return deniedResult(resolved, fmt.Sprintf("cycle membership signer holds no matching active grant: %s", granted.Detail)), nil
+	default:
+		return unresolvedResult(fmt.Sprintf("cycle membership authority is unresolved: %s", granted.Detail)), nil
+	}
+}
+
 // CyclePermissionResolver answers whether a signer holds an active,
 // scope-matching grant for a cycle action. It is satisfied by the landed
 // team-policy resolver and kept optional so a deployment without projected

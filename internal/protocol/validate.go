@@ -448,6 +448,9 @@ func validateOperationShape(body *Operation, signerPubKey string, createdAt int6
 	if err := ValidateProjectMembershipOperation(body); err != nil {
 		return invalid("%v", err)
 	}
+	if err := ValidateCycleMembershipOperation(body); err != nil {
+		return invalid("%v", err)
+	}
 	return nil
 }
 

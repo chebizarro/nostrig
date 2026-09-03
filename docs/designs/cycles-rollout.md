@@ -1,14 +1,13 @@
-# Cycles rollout (in progress)
+# Cycles rollout (frozen)
 
 This is the operational half of `nostrig-zx0`. The normative contract is
 [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md)
 §5.3; this document covers activation, readiness, rollback, and what is
 deliberately not here yet.
 
-**This document describes items 1 and 2 of three.** The wire contract, the
-caller-signed publication surface, the projection, and the read side have
-landed. Close, rollover, task membership, and auto-assignment are item 3.
-Everything under "Not landed yet" is outstanding by design, not by omission.
+**All three items have landed.** `manifest.cycle.v1` and the scalar `cycle_id`
+membership convention are frozen: a field may not be added, removed, or given a
+second meaning without a new schema name.
 
 ## What landed
 
@@ -23,8 +22,12 @@ Everything under "Not landed yet" is outstanding by design, not by omission.
 | `DecideCycle` signed-grant authorization, wired into sync and daemon | Landed |
 | Migration 13 (`cycle_revisions`, `cycle_projections`) | Landed, additive, no backfill |
 | Two-stage fold: per-identity lineage, then per-scope sequence chain | Landed |
-| `cycle get` / `cycle list` offline reads over the local index | Landed |
+| `cycle get` / `cycle list` / `cycle scope` offline reads over the local index | Landed |
 | Revision lookup by exact event ID, and `CurrentForScope` | Landed |
+| Scalar `cycle_id` task membership, `cycle add-task` / `remove-task` | Landed |
+| `cycle close` with signed velocity source facts, service-verified | Landed |
+| `cycle rollover` as one durable, resumable mutation group | Landed |
+| Auto-assignment on entering `started` | Landed |
 | bd shim exposure | **None.** Beads has no cycle vocabulary; see [`bd-compatibility-contract.md`](bd-compatibility-contract.md) |
 
 ## Wire compatibility
@@ -164,20 +167,43 @@ committing a signature to it, and `manifest cycle create cycle.json --dry-run
 - **`--at` changes what a reader is told about today, never canonical state.**
   It is a read parameter because a phase is a function of the clock.
 
-## Not landed yet
+## Membership, close, and rollover behaviour worth stating
 
-Sequenced as item 3 of this workstream:
+- **Membership is one scalar write.** Moving a task between cycles is a single
+  signed `field/set`, not a removal and an addition, so a task is never in two
+  cycles — not even for the instant between two operations. That is the whole
+  reason `cycle_id` is a scalar while `project_ids` is a set.
+- **A membership operation names its cycle in `targets`.** Without it the
+  protocol refuses the operation, and a departure would not be discoverable by
+  the cycle it left.
+- **A close is verified, not trusted.** The caller derives the velocity facts
+  from its own index and signs them; the service re-derives them and refuses
+  anything it does not compute identically. The facts digest is recomputed over
+  the submitted numbers before it is compared, so inflated aggregates carrying
+  an honest digest are refused.
+- **Unproven coverage refuses before signing.** A close is terminal: a figure
+  signed over partial evidence could never be corrected, so a paged-out member
+  list or an unsettled task aborts the close rather than shrinking the
+  denominator.
+- **Rollover atomicity is preparation atomicity.** The group is decided against
+  one complete generation and journaled whole; publication itself is not atomic
+  because no relay offers that. A retry of the same command resumes the
+  byte-identical children. A task that leaves the cycle after preparation makes
+  the group incomplete and needs a new command rather than a regenerated plan.
+- **Auto-assignment aborts rather than skipping quietly.** An enabled rule that
+  silently did nothing because evidence had not settled would leave the task
+  outside its cycle with nothing downstream to notice.
 
-- completeness-qualified live scope and velocity reads over task membership;
-- `cycle/close`, and the `close_snapshot` service that computes velocity source
-  facts from one proof-bound evidence snapshot;
-- `cycle/rollover` as a resumable, proof-bound durable mutation group;
-- the scalar `cycle_id` task mutation field and `cycle add-task|remove-task`;
-- auto-assignment on entering `started`.
+## Known limitation
 
-Registration deliberately waits for the handler in each case: a method
-registered before the code that answers it authorizes, falls through, and fails
-with a message about something the caller never asked for (`nostrig-xuf`).
+**Close aggregates are measured at the close cutoff, not at the cycle's start.**
+Membership is the task's own mutable scalar and this contract revision defines
+no way to replay a task's membership at a past instant, so `initial_scope` is
+every member the cycle held when it closed rather than every member it held on
+day one. A task moved out mid-cycle is therefore absent from the record. The
+figures are still reproducible — every fact pins the frontier it was read at —
+and per-task "was this a member at the start" evidence is the named extension
+point, requiring per-task replay under a new schema name.
 
 ## Deferred to other beads
 

@@ -48,16 +48,20 @@ type TaskQuery struct {
 	IssueTypes       []string                  `json:"issue_types,omitempty"`
 	Queues           []string                  `json:"queues,omitempty"`
 	ParentIDs        []string                  `json:"parent_ids,omitempty"`
-	RootOnly         bool                      `json:"root_only,omitempty"`
-	Labels           StringSetPredicate        `json:"labels,omitempty"`
-	CreatedAt        Int64Range                `json:"created_at,omitempty"`
-	UpdatedAt        Int64Range                `json:"updated_at,omitempty"`
-	DueAt            Int64Range                `json:"due_at,omitempty"`
-	IncludeDeleted   bool                      `json:"include_deleted,omitempty"`
-	Sort             TaskSortField             `json:"sort,omitempty"`
-	Direction        SortDirection             `json:"direction,omitempty"`
-	Limit            int                       `json:"limit,omitempty"`
-	Cursor           string                    `json:"cursor,omitempty"`
+	// CycleIDs restricts to tasks whose scalar cycle_id names one of these
+	// cycles. It is how a cycle's membership is enumerated at all: a cycle never
+	// stores a member list, so the only place membership exists is here.
+	CycleIDs       []string           `json:"cycle_ids,omitempty"`
+	RootOnly       bool               `json:"root_only,omitempty"`
+	Labels         StringSetPredicate `json:"labels,omitempty"`
+	CreatedAt      Int64Range         `json:"created_at,omitempty"`
+	UpdatedAt      Int64Range         `json:"updated_at,omitempty"`
+	DueAt          Int64Range         `json:"due_at,omitempty"`
+	IncludeDeleted bool               `json:"include_deleted,omitempty"`
+	Sort           TaskSortField      `json:"sort,omitempty"`
+	Direction      SortDirection      `json:"direction,omitempty"`
+	Limit          int                `json:"limit,omitempty"`
+	Cursor         string             `json:"cursor,omitempty"`
 }
 
 type TaskPage struct {

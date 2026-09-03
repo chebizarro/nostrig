@@ -47,6 +47,12 @@ const (
 	// coordinates, so a task belongs to a project by its own signed statement
 	// and no project projection stores a member list to disagree with it.
 	TaskFieldProjectIDs TaskMutationField = TaskMutationField(ProjectMembershipField)
+	// TaskFieldCycleID is the task's cycle membership. It is a direct rich
+	// scalar and not a set, unlike project membership: a task is in at most one
+	// cycle, so two concurrent assignments are a genuine conflict for the task's
+	// own last-writer rule to settle rather than a union that would put one task
+	// in two cycles' velocity at once.
+	TaskFieldCycleID TaskMutationField = TaskMutationField(CycleMembershipField)
 )
 
 // TaskScalarMutationAction is the closed direct-scalar mutation vocabulary.
@@ -80,7 +86,8 @@ func (field TaskMutationField) Valid() bool {
 		TaskFieldExpiresAt, TaskFieldDesign, TaskFieldTemplateID, TaskFieldSkills, TaskFieldSpecIDs,
 		TaskFieldParentID, TaskFieldAliases, TaskFieldDuplicateOf,
 		TaskFieldSupersededBy, TaskFieldPinned, TaskFieldHooked,
-		TaskFieldStatus, TaskFieldStatusCategory, TaskFieldLabelIDs, TaskFieldProjectIDs:
+		TaskFieldStatus, TaskFieldStatusCategory, TaskFieldLabelIDs, TaskFieldProjectIDs,
+		TaskFieldCycleID:
 		return true
 	default:
 		return false
@@ -93,7 +100,8 @@ func (field TaskMutationField) Valid() bool {
 func (field TaskMutationField) DirectRichScalar() bool {
 	switch field {
 	case TaskFieldEstimatePoints, TaskFieldDueAt, TaskFieldExpiresAt,
-		TaskFieldDesign, TaskFieldTemplateID, TaskFieldParentID, TaskFieldPinned, TaskFieldHooked:
+		TaskFieldDesign, TaskFieldTemplateID, TaskFieldParentID, TaskFieldPinned, TaskFieldHooked,
+		TaskFieldCycleID:
 		return true
 	default:
 		return false
@@ -190,6 +198,18 @@ func canonicalRichScalarValue(field TaskMutationField, raw json.RawMessage) (jso
 			return nil, fmt.Errorf("field %q requires a boolean", field)
 		}
 		return json.Marshal(flag)
+	case TaskFieldCycleID:
+		// A membership value is a stable cycle coordinate, not a free string.
+		// Admitting anything else would let a task claim membership in something
+		// no reference could ever resolve, and no velocity record could count.
+		text, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf("field %q requires a cycle coordinate", field)
+		}
+		if _, _, _, _, err := ParseCycleCoordinate(text); err != nil {
+			return nil, fmt.Errorf("field %q requires a cycle coordinate: %w", field, err)
+		}
+		return json.Marshal(text)
 	default:
 		return nil, fmt.Errorf("field %q is not a direct rich scalar", field)
 	}

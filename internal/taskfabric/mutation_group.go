@@ -50,6 +50,7 @@ func canonicalMutationGroup(input *MutationGroup) (*MutationGroup, error) {
 	switch input.Kind {
 	case MutationGroupMoleculePour, MutationGroupMoleculePromote, MutationGroupMoleculeBurn:
 	case MutationGroupGrantIssue, MutationGroupGrantDelegate, MutationGroupGrantRevoke, MutationGroupGrantRotateKey:
+	case MutationGroupCycleRollover:
 	default:
 		return nil, fmt.Errorf("unknown mutation group kind %q", input.Kind)
 	}

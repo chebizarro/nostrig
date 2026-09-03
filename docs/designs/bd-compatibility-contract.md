@@ -287,5 +287,8 @@ cataloged.
   sequence, cooldown, rollover policy, or velocity figure, so `cmd/bd` is
   untouched by the cycle workstream and a task's scalar `cycle_id` is simply
   absent from every bd-facing projection rather than flattened into a label,
-  which would invent a mapping no Beads corpus could round-trip.
+  which would invent a mapping no Beads corpus could round-trip. Cycle
+  membership, close, and rollover add no V2 field and no kind-30900 tag: a
+  rollover moves tasks through the same signed task path any other write uses,
+  so the compatibility document it produces is the one it always produced.
 - Legal approval to distribute a binary named `bd` remains unresolved.

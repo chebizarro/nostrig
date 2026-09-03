@@ -723,6 +723,25 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")
 		}
+		if descriptor.Mutation == MutationCycleRollover {
+			// A rollover names its repository through both signed entities, so a
+			// caller cannot have one repository authorized while closing a cycle
+			// in another.
+			for _, name := range []string{"successor_event", "close_event"} {
+				event, err := decodeSignedEventParam(p, name)
+				if err != nil {
+					return "", nil, fmt.Errorf("invalid cycle entity")
+				}
+				_, payload, err := validateCycleEntity(*event)
+				if err != nil {
+					return "", nil, fmt.Errorf("invalid cycle entity")
+				}
+				if requestedRepo != payload.Repository {
+					return "", nil, fmt.Errorf("cycle repository mismatch")
+				}
+			}
+			return requestedRepo, nil, nil
+		}
 		if descriptor.Mutation == MutationCycle {
 			// The repository under authorization is the one the signed entity
 			// itself names, so a caller cannot have one repository authorized

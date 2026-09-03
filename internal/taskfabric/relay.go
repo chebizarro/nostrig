@@ -52,6 +52,9 @@ type RelayLedger struct {
 	// anything is signed. A nil enforcer leaves every mutation exactly as it
 	// was, which is what a repository that never adopted workflows gets.
 	Workflow *WorkflowEnforcer
+	// CycleAutoAssignment derives the cycle a task entering started joins. It is
+	// nil until a deployment indexes cycles, and a nil hook assigns nothing.
+	CycleAutoAssignment *cycle.AutoAssignmentHook
 
 	claimTaskLoader  func(context.Context, string) (*TaskRecord, error)
 	claimQueueLoader func(context.Context, string, string) (*QueueRecord, error)
@@ -1512,8 +1515,18 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		cycleState := IndexstoreCycleStateRepository{Store: hierarchyStore}
 		handler.CycleMutations = &CycleMutationPreparer{State: cycleState}
 		handler.Cycles = cycleState
+		handler.CycleMembership = &CycleMembershipPreparer{
+			State: cycleState, Tasks: IndexstoreCycleTaskReader{Store: hierarchyStore},
+		}
 		if resolver, resolverErr := cycle.NewResolver(hierarchyStore); resolverErr == nil {
 			handler.CycleResolver = resolver
+			relayLedger.CycleAutoAssignment = &cycle.AutoAssignmentHook{Cycles: resolver}
+		}
+		cycleSnapshots := cycle.IndexstoreTaskSnapshotSource{Store: hierarchyStore}
+		cycleTasks := IndexstoreCycleTaskReader{Store: hierarchyStore}
+		handler.CycleClose = &CycleClosePreparer{State: cycleState, Snapshots: cycleSnapshots}
+		handler.CycleRollover = &CycleRolloverPreparer{
+			State: cycleState, Snapshots: cycleSnapshots, Tasks: taskPreparer, Members: cycleTasks,
 		}
 		handler.ProjectGraph = project.IndexStoreSnapshotSource{Store: hierarchyStore}
 		if resolver, resolverErr := project.NewResolver(hierarchyStore); resolverErr == nil {
