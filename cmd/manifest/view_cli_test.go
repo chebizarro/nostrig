@@ -278,6 +278,135 @@ func TestViewCLIRefusesFlagsThatContradictTheDocument(t *testing.T) {
 	}
 }
 
+// A subscription is one principal's own statement, pinned to the exact revision
+// it subscribed to: a membership delta is only meaningful against one question,
+// so an unpinned subscription is a usage error rather than a guess.
+func TestViewSubscribeCLISignsOwnerIntent(t *testing.T) {
+	signer := viewCLISigner(t)
+	repository, policy, policyEvent, _ := viewCLIFixture(t, signer)
+	coordinate, err := protocol.SavedViewCoordinate(signer.Public().Hex(), protocol.ViewScopePersonal, repository, "my-work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewEvent := strings.Repeat("d", 64)
+
+	if output, err := runWorkflowCLI("view", "subscribe", coordinate, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent); err == nil {
+		t.Fatalf("a subscription without --view-event-id was accepted: %s", output)
+	}
+
+	output, err := runWorkflowCLI("view", "subscribe", coordinate, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent,
+		"--view-event-id", viewEvent)
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	var envelope teamPolicyEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatalf("output=%s err=%v", output, err)
+	}
+	if envelope.Schema != viewIntentResultSchema || envelope.Operation != "view-subscribe" {
+		t.Fatalf("envelope = %s/%s", envelope.Schema, envelope.Operation)
+	}
+	entity := mustEntity(t, envelope)
+	if entity.Type != protocol.EntityViewUserIntent || entity.Scope != repository {
+		t.Fatalf("entity identity = %s/%s", entity.Type, entity.Scope)
+	}
+	intent, err := protocol.DecodeViewUserIntent(*entity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if intent.Owner != signer.Public().Hex() || intent.ViewCoordinate != coordinate {
+		t.Fatalf("intent identity = %s/%s", intent.Owner, intent.ViewCoordinate)
+	}
+	if intent.Subscription == nil || !intent.Subscription.Enabled || intent.Subscription.ViewEventID != viewEvent {
+		t.Fatalf("subscription = %+v", intent.Subscription)
+	}
+	if intent.Subscription.Target.Type != protocol.ViewTargetPrincipal || intent.Subscription.Target.Principal != intent.Owner {
+		t.Fatalf("target = %+v", intent.Subscription.Target)
+	}
+
+	// A Slack target carries an opaque reference and nothing else. There is no
+	// flag on this command that could carry a webhook or a token.
+	output, err = runWorkflowCLI("view", "subscribe", coordinate, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent,
+		"--view-event-id", viewEvent, "--slack-channel", "fleet/alerts")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	slack, err := protocol.DecodeViewUserIntent(*mustEntity(t, envelope))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slack.Subscription.Target.Type != protocol.ViewTargetSlackChannel || slack.Subscription.Target.ChannelRef != "fleet/alerts" {
+		t.Fatalf("slack target = %+v", slack.Subscription.Target)
+	}
+	if slack.Subscription.Target.Principal != "" {
+		t.Fatal("a channel target carried a principal")
+	}
+}
+
+// Withdrawing an intent always succeeds a revision: turning off something that
+// was never on is not a statement anybody made.
+func TestViewIntentCLIWithdrawalRequiresItsPredecessor(t *testing.T) {
+	signer := viewCLISigner(t)
+	repository, policy, policyEvent, _ := viewCLIFixture(t, signer)
+	coordinate, err := protocol.SavedViewCoordinate(signer.Public().Hex(), protocol.ViewScopePersonal, repository, "my-work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := strings.Repeat("e", 64)
+
+	if output, err := runWorkflowCLI("view", "favorite", coordinate, "--json", "--dry-run", "--disable",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent); err == nil {
+		t.Fatalf("an unfavorite with nothing to undo was accepted: %s", output)
+	}
+	output, err := runWorkflowCLI("view", "favorite", coordinate, "--json", "--dry-run", "--disable",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent,
+		"--expected-event-id", previous)
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	var envelope teamPolicyEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Operation != "view-unfavorite" {
+		t.Fatalf("operation = %q", envelope.Operation)
+	}
+	intent, err := protocol.DecodeViewUserIntent(*mustEntity(t, envelope))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if intent.Favorite || intent.PreviousEventID != previous || intent.Action != protocol.ViewIntentUnfavorite {
+		t.Fatalf("unfavorite intent = %+v", intent)
+	}
+
+	// The entity is complete state, so a favorite that has a subscription
+	// restates it. The flags exist for exactly that, and the service refuses a
+	// successor that would silently drop the other half.
+	output, err = runWorkflowCLI("view", "favorite", coordinate, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent,
+		"--expected-event-id", previous,
+		"--keep-subscription-view-event-id", strings.Repeat("d", 64), "--keep-subscription-enabled")
+	if err != nil {
+		t.Fatalf("err=%v output=%s", err, output)
+	}
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	restated, err := protocol.DecodeViewUserIntent(*mustEntity(t, envelope))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !restated.Favorite || restated.Subscription == nil || !restated.Subscription.Enabled {
+		t.Fatalf("restated intent = %+v", restated)
+	}
+}
+
 func mustEntity(t *testing.T, envelope teamPolicyEnvelope) *protocol.CollaborationEntity {
 	t.Helper()
 	if len(envelope.Events) != 1 {

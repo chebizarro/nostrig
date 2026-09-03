@@ -102,6 +102,9 @@ type Handler struct {
 	// deployment indexes tasks, and a nil runner refuses rather than reporting
 	// an empty result.
 	SavedViewRuns SavedViewRunService
+	// SavedViewDeltas derives entering/leaving evidence between two
+	// generations. It produces evidence and delivers nothing.
+	SavedViewDeltas SavedViewDeltaService
 	// CycleMembership prepares the scalar cycle_id change a membership command
 	// carries. It is nil until a deployment can read both cycles and tasks.
 	CycleMembership *CycleMembershipPreparer

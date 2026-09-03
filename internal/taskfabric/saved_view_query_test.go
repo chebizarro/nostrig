@@ -197,6 +197,104 @@ func TestRunWithoutARunnerRefuses(t *testing.T) {
 	}
 }
 
+// The membership-delta method is the notification workstream's contract, and
+// the boundary is enforced by what it can do: it derives evidence, refuses
+// anything it cannot answer exhaustively, and has no way to deliver.
+func TestMembershipDeltaMethodProducesEvidenceAndNothingElse(t *testing.T) {
+	f := newSavedViewFixture(t)
+	ctx := context.Background()
+	live := f.view(t, f.owner, protocol.ViewScopePersonal, "mine", "")
+	f.state.record, f.state.found = f.record(t, live, strings.Repeat("3", 64)), true
+	descriptor := viewQueryDescriptor(t, "view/membership-delta")
+	params := map[string]any{
+		"repo_addr": f.repository, "view": live.ViewCoordinate,
+		"from_generation": "gen-1", "to_generation": "gen-2",
+	}
+
+	// No delta service attached: a refusal, never an empty delta. "Nothing
+	// changed" and "this deployment cannot tell" are different answers.
+	handler := &Handler{SavedViews: f.state}
+	if _, err := handler.dispatchSavedViewQuery(ctx, descriptor, params, f.owner, f.at); err == nil {
+		t.Fatal("a delta was reported with no service attached")
+	}
+
+	deltas := &stubViewDeltas{}
+	handler = &Handler{SavedViews: f.state, SavedViewDeltas: deltas}
+	result, err := handler.dispatchSavedViewQuery(ctx, descriptor, params, f.owner, f.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delta, ok := result.(savedview.MembershipDelta)
+	if !ok {
+		t.Fatalf("result type %T", result)
+	}
+	if delta.Schema != savedview.SchemaMembershipDeltaV1 {
+		t.Fatalf("schema = %q", delta.Schema)
+	}
+	if deltas.request.FromGeneration != "gen-1" || deltas.request.ToGeneration != "gen-2" {
+		t.Fatalf("generations = %+v", deltas.request)
+	}
+	if deltas.request.ViewEventID != f.state.record.EventID {
+		t.Fatal("the delta was not pinned to the projected revision")
+	}
+	// The parameters a delivery decision would need are not in this method's
+	// contract at all, so no caller can smuggle one through it.
+	for _, forbidden := range []string{"recipient", "channel", "target", "deliver", "notify", "cursor"} {
+		for _, name := range append(append([]string(nil), descriptor.Parameters.Required...), descriptor.Parameters.Optional...) {
+			if strings.Contains(name, forbidden) {
+				t.Fatalf("view/membership-delta accepts a delivery parameter %q", name)
+			}
+		}
+	}
+
+	// A view whose own revision is unsettled has no honest delta, and there is
+	// no allow_incomplete escape here: the consumer notifies people.
+	unsettled := f.record(t, live, strings.Repeat("3", 64))
+	unsettled.Completeness = indexstore.CompletenessPendingParents
+	unsettled.Reason = indexstore.ReasonMissingParent
+	requalified, err := indexstore.CanonicalSavedViewRecord(unsettled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.state.record = requalified
+	if _, err := handler.dispatchSavedViewQuery(ctx, descriptor,
+		map[string]any{
+			"repo_addr": f.repository, "view": live.ViewCoordinate,
+			"from_generation": "gen-1", "to_generation": "gen-2", "allow_incomplete": "true",
+		}, f.owner, f.at); err == nil {
+		t.Fatal("a delta was computed over an unsettled view revision")
+	}
+}
+
+// A delta about somebody else's personal view is refused exactly as a read of
+// it is: visibility is one rule, applied wherever a view is resolved.
+func TestMembershipDeltaHonoursVisibility(t *testing.T) {
+	f := newSavedViewFixture(t)
+	ctx := context.Background()
+	theirs := f.view(t, f.other, protocol.ViewScopePersonal, "theirs", "")
+	f.state.record, f.state.found = f.record(t, theirs, strings.Repeat("2", 64)), true
+	handler := &Handler{SavedViews: f.state, SavedViewDeltas: &stubViewDeltas{}}
+	if _, err := handler.dispatchSavedViewQuery(ctx, viewQueryDescriptor(t, "view/membership-delta"),
+		map[string]any{
+			"repo_addr": f.repository, "view": theirs.ViewCoordinate,
+			"from_generation": "gen-1", "to_generation": "gen-2",
+		}, f.owner, f.at); err == nil {
+		t.Fatal("a delta disclosed another principal's personal view")
+	}
+}
+
+type stubViewDeltas struct{ request viewquery.DeltaRequest }
+
+func (s *stubViewDeltas) MembershipDelta(_ context.Context, request viewquery.DeltaRequest) (savedview.MembershipDelta, error) {
+	s.request = request
+	return savedview.MembershipDelta{
+		Schema: savedview.SchemaMembershipDeltaV1, Repository: request.Repository,
+		ViewCoordinate: request.View.ViewCoordinate, ViewEventID: request.ViewEventID,
+		From: savedview.MembershipSide{GenerationID: request.FromGeneration},
+		To:   savedview.MembershipSide{GenerationID: request.ToGeneration},
+	}, nil
+}
+
 type stubViewRunner struct{}
 
 func (stubViewRunner) Run(_ context.Context, request viewquery.RunRequest) (viewquery.RunResult, error) {

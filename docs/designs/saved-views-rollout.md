@@ -1,6 +1,6 @@
 # Saved views rollout
 
-Status: **protocol and reference semantics landed; projection, registry, commands, and subscription intent pending.**
+Status: **complete.** All four work items landed; `nostrig-r2y` is done.
 
 Bead: `nostrig-r2y` (Phase 2, saved views/search). This document tracks the rollout of the saved-view family across its four sequential work items. It is updated as each item lands; nothing below describes an intention, only what is in the tree.
 
@@ -114,10 +114,24 @@ The facts a run evaluates are all materialized state — the task's own canonica
 
 **Not in this item, by design.** `view/favorite|subscribe` have registry methods, authorization, and publication, but no CLI surface: they land with the membership-delta work that gives a subscription something to consume. Notification delivery, inbox state, and Slack delivery remain out of this bead entirely.
 
-## Item 4 — subscription intent and membership deltas (pending)
+## Item 4 — subscription intent and membership deltas (landed)
 
-Planned: signed favorite/subscribe intent through the registry and CLI, plus deterministic generation-to-generation entering/leaving evidence for `nostrig-8pq`. Notification delivery, inbox state, and Slack delivery stay out of this bead.
+**Intent CLI.** `manifest view favorite|subscribe <view-coordinate>`, both with `--disable` to withdraw, signing the owner's own `manifest.view-user-intent.v1` entity natively or through NIP-46 and publishing it through the registry methods item 3 landed. A subscription requires `--view-event-id`: it pins the exact revision it subscribed to, because a membership delta is only meaningful against one question. A withdrawal requires `--expected-event-id`, because turning off something that was never on is not a statement anybody made. A Slack target takes only `--slack-channel`, an opaque reference — there is no flag on either command that could carry a webhook or a token.
+
+Because the entity carries complete state, each command has flags to restate the other half (`--favorite` on subscribe, `--keep-subscription-*` on favorite), and the service **refuses** a successor that would change the half its action is not about (`view_intent_favorite_changed`, `view_intent_subscription_changed`). Preserving it silently would mean the service authoring bytes nobody signed; refusing tells the caller to say what they meant.
+
+**Membership deltas.** `savedview.EvaluateMembershipDelta` is pure: two `EvaluationInput`s in, one `manifest.view-membership-delta.v1` artifact out, no index and no clock. `viewquery.Runner.MembershipDelta` supplies the two sides from two explicitly named index generations, read inside one transaction so a generation cannot be activated or reset between the halves of one comparison. A generation the workspace does not hold is a refusal rather than a fallback to the active one — silently comparing two states that were never adjacent is how a delta comes to name tasks that never moved.
+
+The artifact and its rules are frozen in [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md) §5.4. In short: sorted `entered`/`left` task IDs, an `unchanged` count, both sides' generation/instant/input/result digests, and a digest of the whole thing; both sides must answer the same revision with byte-identical payloads; both must be exhaustive, with no `allow_incomplete` escape; neither may be paged; time may stand still but not run backwards. Recomputation is byte-identical, which is what lets a consumer verify a delta rather than trust it.
+
+**The `nostrig-8pq` boundary, stated plainly.** This workstream produces evidence and delivers nothing. There is no recipient, channel, schedule, delivery status, or cursor in the delta artifact; `view/membership-delta` accepts no delivery parameter and has no CLI command; and nothing in `internal/savedview` or `internal/viewquery` can send anything — the reference package's import graph is held to protocol and the tokenizer by a rule test. Deciding *whether* a task entering a view should notify somebody, *who* to tell, *when*, and *what happens if it fails* is entirely the notification workstream's, and it consumes this artifact to do it. `TestMembershipDeltaNamesEnteringAndLeavingTasks` asserts the artifact's field set so the boundary cannot erode by accident, and `TestMembershipDeltaMethodProducesEvidenceAndNothingElse` asserts the method's parameter set for the same reason.
+
+**End-to-end acceptance.** `TestSavedViewEndToEndAcceptance` runs the whole bead: a signed view is prepared by the service and projected by the indexer; the projected revision is run through both the compiled path and the pure reference path and the two agree down to the result digest; one principal publishes a subscription intent pinned to that exact revision and it projects; a task changes so the membership changes in a second generation; and the delta names `entered=[t-2]`, `left=[t-1]`, `unchanged=1`, reproducibly, against the same revision the subscription pinned.
 
 ## Rollback
 
-Item 1 adds no storage and no migration. Rolling it back is reverting the commit: existing signed events of the two new families are simply unknown typed entities to an older binary, exactly as they were before the freeze.
+Migration 14 (item 2) is additive and stores only disposable projections; there is no down migration. Rolling back means stopping writers, restoring a schema-13 backup or deleting the index, running the older binary, and rebuilding. A schema-13 binary refuses a schema-14 index rather than ignoring unknown tables. Items 1, 3, and 4 add no storage: reverting them leaves existing signed events of the two families as unknown typed entities to an older binary, exactly as they were before the freeze.
+
+## Status
+
+`nostrig-r2y` is complete. Deferred to separate beads, unchanged from the plan: notification delivery, worker cursors, and inbox/read/snooze state (`nostrig-8pq`); Slack API delivery and credentials; the web UI and its TypeScript port (this bead supplies its golden vectors and its reference path); private-entity encryption beyond the existing client-side decrypted-search rules; any bd command or vocabulary; AI/natural-language filter generation; and any second search engine or backend.

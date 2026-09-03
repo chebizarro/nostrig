@@ -52,8 +52,202 @@ func newViewCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "view", Short: "Publish, read, and run signed saved views: declarative filters over tasks"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
 	cmd.AddCommand(newViewValidateCmd(), newViewCreateCmd(), newViewUpdateCmd(), newViewDeleteCmd(),
-		newViewGetCmd(), newViewListCmd(), newViewRunCmd())
+		newViewGetCmd(), newViewListCmd(), newViewRunCmd(),
+		newViewIntentCmd(viewIntentFavorite), newViewIntentCmd(viewIntentSubscribe))
 	return cmd
+}
+
+const viewIntentResultSchema = "manifest.view-intent-command-result.v1"
+
+// viewIntentKind is which half of a principal's own intent a command sets.
+type viewIntentKind string
+
+const (
+	viewIntentFavorite  viewIntentKind = "favorite"
+	viewIntentSubscribe viewIntentKind = "subscribe"
+)
+
+// newViewIntentCmd builds `view favorite` or `view subscribe`.
+//
+// Both commands publish the same owner-signed entity, because both halves live
+// in one replaceable event: one principal has one intent per view. That is also
+// why each command carries flags for the other half. The entity is complete
+// state rather than a delta, so a successor that omitted the other half would
+// clear it -- and the service refuses to guess, on purpose, rather than
+// authoring bytes nobody signed. Restating what you already had is the price of
+// an artifact a reader can verify without asking a server what it used to say.
+func newViewIntentCmd(kind viewIntentKind) *cobra.Command {
+	opts := defaultViewSourceOptions()
+	mutation := defaultMutationOptions()
+	var expectedEventID, viewEventID, slackChannel string
+	var disable, keepFavorite, keepSubscriptionEnabled bool
+
+	use := "favorite <view-coordinate>"
+	short := "Favorite a saved view for yourself, or --disable to remove it"
+	if kind == viewIntentSubscribe {
+		use = "subscribe <view-coordinate>"
+		short = "Record your own subscription intent for a saved view, or --disable to withdraw it"
+	}
+	cmd := &cobra.Command{
+		Use: use, Short: short, Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			signer, _, err := signerFromOptions(cmd.Context(), signingOptions{}, true)
+			if err != nil {
+				return err
+			}
+			owner, err := publicKeyFromSigner(cmd.Context(), signer)
+			if err != nil {
+				return err
+			}
+			if kind == viewIntentSubscribe && !disable && strings.TrimSpace(viewEventID) == "" {
+				// A subscription pins the exact revision it subscribed to: a
+				// membership delta is only meaningful against one question.
+				return exitError(exitUsage, fmt.Errorf("--view-event-id is required to subscribe"))
+			}
+			if disable && strings.TrimSpace(expectedEventID) == "" {
+				// Turning off something that was never on is not a statement
+				// anybody made, so a disable always succeeds a revision.
+				return exitError(exitUsage, fmt.Errorf("--expected-event-id is required to withdraw an intent"))
+			}
+			payload, err := buildViewIntent(kind, args[0], owner, opts, viewIntentFlags{
+				disable: disable, keepFavorite: keepFavorite, viewEventID: viewEventID,
+				slackChannel: slackChannel, previousEventID: strings.TrimSpace(expectedEventID),
+				keepSubscriptionEnabled: keepSubscriptionEnabled,
+			})
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+			operation := "view-" + string(payload.Action)
+			return submitViewIntent(cmd, operation, payload, expectedEventID, mutation, signer)
+		},
+	}
+	addViewSourceFlags(cmd, &opts)
+	cmd.Flags().StringVar(&expectedEventID, "expected-event-id", "", "Current indexed intent event ID when replacing one")
+	cmd.Flags().BoolVar(&disable, "disable", false, "Withdraw this half of the intent instead of setting it")
+	if kind == viewIntentSubscribe {
+		cmd.Flags().StringVar(&viewEventID, "view-event-id", "", "Exact view revision this subscription is pinned to")
+		cmd.Flags().StringVar(&slackChannel, "slack-channel", "", "Opaque Slack channel reference; omit to subscribe yourself")
+		cmd.Flags().BoolVar(&keepFavorite, "favorite", false, "Restate that this view is favorited; the entity carries whole state")
+	} else {
+		cmd.Flags().StringVar(&viewEventID, "keep-subscription-view-event-id", "", "Restate an existing subscription's pinned view revision")
+		cmd.Flags().StringVar(&slackChannel, "keep-subscription-slack-channel", "", "Restate an existing subscription's channel reference")
+		cmd.Flags().BoolVar(&keepSubscriptionEnabled, "keep-subscription-enabled", false, "Restate that the existing subscription is enabled rather than withdrawn")
+	}
+	addMutationFlags(cmd, &mutation)
+	return cmd
+}
+
+type viewIntentFlags struct {
+	disable      bool
+	keepFavorite bool
+	// keepSubscriptionEnabled restates whether an existing subscription is on.
+	// It matters because withdrawing a subscription leaves a disabled one
+	// behind -- that is how "never subscribed" and "unsubscribed" stay
+	// distinguishable -- so restating it as enabled would be a change.
+	keepSubscriptionEnabled bool
+	viewEventID             string
+	slackChannel            string
+	previousEventID         string
+}
+
+// buildViewIntent assembles the complete owner-signed intent state.
+func buildViewIntent(kind viewIntentKind, coordinate, owner string, opts viewSourceOptions, flags viewIntentFlags) (protocol.ViewUserIntentV1, error) {
+	coordinate = strings.TrimSpace(coordinate)
+	_, _, _, repository, _, _, err := protocol.ParseSavedViewCoordinate(coordinate)
+	if err != nil {
+		return protocol.ViewUserIntentV1{}, err
+	}
+	if flag := strings.TrimSpace(opts.repository); flag != "" && flag != repository {
+		return protocol.ViewUserIntentV1{}, fmt.Errorf("saved view %s is not anchored in repository %s", coordinate, flag)
+	}
+	intentID, err := protocol.ViewUserIntentID(coordinate)
+	if err != nil {
+		return protocol.ViewUserIntentV1{}, err
+	}
+	payload := protocol.ViewUserIntentV1{
+		Schema: protocol.SchemaViewUserIntentV1, Repository: repository, Owner: owner,
+		ViewCoordinate: coordinate, IntentID: intentID,
+		Policy: strings.TrimSpace(opts.policy), PolicyEventID: strings.TrimSpace(opts.policyEventID),
+		PreviousEventID: flags.previousEventID,
+	}
+	if payload.Policy == "" || payload.PolicyEventID == "" {
+		return protocol.ViewUserIntentV1{}, fmt.Errorf("--policy and --policy-event-id are required to publish an intent")
+	}
+
+	subscription := func(enabled bool) (*protocol.ViewSubscriptionV1, error) {
+		target := protocol.ViewSubscriptionTargetV1{Type: protocol.ViewTargetPrincipal, Principal: owner}
+		if channel := strings.TrimSpace(flags.slackChannel); channel != "" {
+			target = protocol.ViewSubscriptionTargetV1{Type: protocol.ViewTargetSlackChannel, ChannelRef: channel}
+		}
+		pinned := strings.TrimSpace(flags.viewEventID)
+		if pinned == "" {
+			return nil, fmt.Errorf("a subscription must pin the exact view revision it subscribed to")
+		}
+		return &protocol.ViewSubscriptionV1{Enabled: enabled, Target: target, ViewEventID: pinned}, nil
+	}
+
+	switch kind {
+	case viewIntentFavorite:
+		payload.Action = protocol.ViewIntentFavorite
+		payload.Favorite = true
+		if flags.disable {
+			payload.Action, payload.Favorite = protocol.ViewIntentUnfavorite, false
+		}
+		// The subscription half is restated only when the caller says it exists.
+		if strings.TrimSpace(flags.viewEventID) != "" {
+			existing, err := subscription(flags.keepSubscriptionEnabled)
+			if err != nil {
+				return protocol.ViewUserIntentV1{}, err
+			}
+			payload.Subscription = existing
+		}
+	default:
+		payload.Action = protocol.ViewIntentSubscribe
+		enabled := true
+		if flags.disable {
+			payload.Action, enabled = protocol.ViewIntentUnsubscribe, false
+		}
+		existing, err := subscription(enabled)
+		if err != nil {
+			return protocol.ViewUserIntentV1{}, err
+		}
+		payload.Subscription = existing
+		payload.Favorite = flags.keepFavorite
+	}
+	return protocol.CanonicalViewUserIntentV1(payload)
+}
+
+// submitViewIntent signs the intent and submits the command that publishes it.
+func submitViewIntent(cmd *cobra.Command, operation string, payload protocol.ViewUserIntentV1, expectedEventID string, mutation mutationOptions, signer nip34.Signer) error {
+	entityEvent, err := nip34.BuildViewUserIntentEntityEvent(payload, time.Now().UTC())
+	if err != nil {
+		return exitError(exitUsage, err)
+	}
+	if err := signTeamPolicyEvent(cmd.Context(), signer, entityEvent); err != nil {
+		return err
+	}
+	params := map[string]any{"repo_addr": payload.Repository, "intent_event": entityEvent}
+	if trimmed := strings.TrimSpace(expectedEventID); trimmed != "" {
+		params["expected_event_id"] = trimmed
+	}
+	command, err := buildAgentCommand(operation, mutation, params)
+	if err != nil {
+		return err
+	}
+	subscribed := payload.Subscription != nil && payload.Subscription.Enabled
+	return runTeamPolicyCommand(cmd, teamPolicySubmission{
+		schema: viewIntentResultSchema, operation: operation, command: command,
+		public: []*gonostr.Event{entityEvent},
+		textRow: fmt.Sprintf("view-intent\t%s\t%s\t%s\t%t\t%t",
+			payload.ViewCoordinate, payload.Owner, payload.Action, payload.Favorite, subscribed),
+		evidenceIDs: signedEventIDs(entityEvent),
+	}, mutation, signer, map[string]any{
+		"repository": payload.Repository, "view": payload.ViewCoordinate,
+		"owner": payload.Owner, "intent_id": payload.IntentID, "action": string(payload.Action),
+		"favorite": payload.Favorite, "subscribed": subscribed,
+		"entity_event_id": entityEvent.ID.Hex(), "intent_event_id": entityEvent.ID.Hex(),
+		"intent_event": entityEvent,
+	})
 }
 
 // viewValidationEnvelope is the deterministic report of a local validation.

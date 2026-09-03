@@ -750,6 +750,22 @@ Its generic scope is the referenced view's anchor repository and its generic ID 
 
 A subscription pins the exact `view_event_id` it subscribed to and names one target: `principal`, which MUST be the owner, or `slack-channel`, which carries only an opaque lowercase `channel_ref` of at most 128 bytes matching `[a-z0-9][a-z0-9._/-]*`. The schema is closed, so there is no field a URL, webhook, or token could be written into. An unsubscribe retains the disabled target so "never subscribed" and "unsubscribed" stay distinguishable. This entity records intent only: delivery, inbox state, read marks, and worker cursors belong to the notification workstream.
 
+Because a revision carries the complete state rather than a delta, a successor MUST restate the half its own action is not about: a `favorite` may not change the subscription, and a `subscribe` may not change the favorite. A service refuses such a successor rather than preserving the other half on the author's behalf, because preserving it would mean publishing bytes nobody signed.
+
+#### Membership-delta evidence
+
+`manifest.view-membership-delta.v1` is derived evidence, not signed state: it is recomputed from two evaluated states rather than published, and it is never a kind-30910 entity. It answers exactly one question — which tasks entered and which left one view revision's membership between two states of the world — and it is deliberately incapable of answering any other. There is no recipient, channel, schedule, delivery status, or cursor anywhere in its shape.
+
+| Field | Meaning |
+|---|---|
+| `repository`, `view_coordinate`, `view_event_id`, `view_digest`, `time_zone` | the one revision both sides answer |
+| `from`, `to` | each side's `generation_id`, `evaluated_at`, `input_digest`, `result_digest`, `task_count`, `match_count` |
+| `entered`, `left` | sorted task IDs |
+| `unchanged` | count of tasks that matched on both sides |
+| `digest` | lowercase SHA-256 of the canonical JSON with `digest` empty |
+
+Both sides MUST evaluate the same revision — same coordinate, same event ID, byte-identical payload — because a revised view asks a different question and the difference between two answers to two questions is not a delta. Both sides MUST be exhaustive: an incomplete side, on either end, is a refusal, since "this task entered" and "this task could not be read last time" are different facts and the consumer of this evidence notifies people. Neither side may be paged. The two sides may share a generation — a relative date such as "due today" changes membership with no index change at all — but `to.evaluated_at` MUST NOT precede `from.evaluated_at`, or every task that left would be reported as having entered. A recomputation of the same delta produces the same digest, which is what lets a consumer verify evidence it was handed instead of trusting it.
+
 ## 6. TaskCheckpointV3: kind 30911
 
 A checkpoint is a parameterized-replaceable, authorized materialization. It does not erase operation history and cannot legitimize an unauthorized operation.

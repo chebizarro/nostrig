@@ -798,6 +798,20 @@ var methodRegistry = []MethodDescriptor{
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "view"}, Optional: []string{"event_id", "evaluation_at", "limit", "allow_incomplete", "reference"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
+	// The membership-delta read is the contract the notification workstream
+	// consumes. It derives evidence and publishes nothing: there is no
+	// recipient, channel, or schedule in its parameters or its result, and no
+	// CLI command for it, because a delta is something a service computes rather
+	// than something a person asks for.
+	{
+		Name: "view/membership-delta", CLIOperation: "view-membership-delta", Handler: handleSavedViewQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSavedView, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "view", "from_generation", "to_generation"},
+			Optional: []string{"event_id", "from_at", "to_at"},
+		},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
 	// One principal's intent about a view. The four actions are separate methods
 	// because a grant naming one must not admit the others, and they share one
 	// handler because they are one transition over one entity.

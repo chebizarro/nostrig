@@ -28,6 +28,14 @@ type SavedViewRunService interface {
 	Run(ctx context.Context, request viewquery.RunRequest) (viewquery.RunResult, error)
 }
 
+// SavedViewDeltaService derives membership evidence between two generations. It
+// is separate from the run service because it answers a different question for
+// a different consumer: a run tells a person what a view contains now, a delta
+// tells the notification workstream what changed.
+type SavedViewDeltaService interface {
+	MembershipDelta(ctx context.Context, request viewquery.DeltaRequest) (savedview.MembershipDelta, error)
+}
+
 // SavedViewView is the projected view a reader needs, with the evidence that
 // projection rests on. Completeness travels with the view rather than beside it
 // so a caller cannot render it and forget the qualification.
@@ -289,9 +297,59 @@ func (h *Handler) dispatchSavedViewQuery(ctx context.Context, descriptor MethodD
 		return result, nil
 	case "view/run":
 		return h.dispatchSavedViewRun(ctx, repository, params, caller, now, allowIncomplete)
+	case "view/membership-delta":
+		return h.dispatchSavedViewMembershipDelta(ctx, repository, params, caller, now)
 	default:
 		return nil, fmt.Errorf("unsupported saved view query %q", descriptor.Name)
 	}
+}
+
+// dispatchSavedViewMembershipDelta derives entering/leaving evidence for one
+// visible revision between two generations.
+//
+// This is the whole of what this workstream gives the notification service: two
+// sorted task-ID sets, the evidence that makes them reproducible, and a digest.
+// It sends nothing, queues nothing, and records no delivery. Whether anybody
+// should be told about a task that entered a view is a question this method
+// deliberately cannot answer.
+func (h *Handler) dispatchSavedViewMembershipDelta(ctx context.Context, repository string, params map[string]any, caller string, now time.Time) (any, error) {
+	if h.SavedViewDeltas == nil {
+		return nil, fmt.Errorf("saved view membership evidence is unavailable")
+	}
+	record, found, err := h.resolveSavedView(ctx, repository, params, caller, now)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("saved view %s is not projected in repository %s", strings.TrimSpace(stringParam(params, "view")), repository)
+	}
+	if record.Deleted() {
+		return nil, fmt.Errorf("saved view %s is deleted and has no membership", record.Coordinate)
+	}
+	if record.Completeness != indexstore.CompletenessComplete {
+		// A delta over a view whose own revision is unsettled could name tasks
+		// as entering a question nobody has settled yet. There is no
+		// allow_incomplete here on purpose: the consumer notifies people.
+		return nil, fmt.Errorf("saved view %s evidence is %s: %s", record.Coordinate, record.Completeness, record.Reason)
+	}
+	fromAt, err := savedViewInstantParam(params, "from_at", now)
+	if err != nil {
+		return nil, err
+	}
+	toAt, err := savedViewInstantParam(params, "to_at", now)
+	if err != nil {
+		return nil, err
+	}
+	delta, err := h.SavedViewDeltas.MembershipDelta(ctx, viewquery.DeltaRequest{
+		Repository: repository, View: record.View, ViewEventID: record.EventID,
+		FromGeneration: strings.TrimSpace(stringParam(params, "from_generation")),
+		ToGeneration:   strings.TrimSpace(stringParam(params, "to_generation")),
+		FromAt:         fromAt, ToAt: toAt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return delta, nil
 }
 
 // dispatchSavedViewRun evaluates one visible revision and reports its evidence.
@@ -486,13 +544,17 @@ func savedViewListQuery(params map[string]any, repository string) (indexstore.Sa
 // against. It changes what a reader is told about today; it never changes
 // canonical state, which is why it is a read parameter and not a signed field.
 func savedViewEvaluationInstant(params map[string]any, now time.Time) (time.Time, error) {
-	raw := strings.TrimSpace(stringParam(params, "evaluation_at"))
+	return savedViewInstantParam(params, "evaluation_at", now)
+}
+
+func savedViewInstantParam(params map[string]any, name string, now time.Time) (time.Time, error) {
+	raw := strings.TrimSpace(stringParam(params, name))
 	if raw == "" {
 		return now.UTC(), nil
 	}
 	parsed, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("evaluation_at must be an RFC 3339 instant")
+		return time.Time{}, fmt.Errorf("%s must be an RFC 3339 instant", name)
 	}
 	return parsed.UTC(), nil
 }

@@ -54,6 +54,12 @@ type RunRequest struct {
 	AllowIncomplete bool
 	// ForceReference runs the pure-reference path even when the filter compiles.
 	ForceReference bool
+	// Generation pins the projection generation to answer from. An empty value
+	// means the active one, which is what an ordinary read wants; a membership
+	// delta names two explicit generations instead, because "what the view said
+	// before" has to mean one exact state of the index rather than whichever
+	// state happened to be active when the question was asked.
+	Generation string
 }
 
 // RunResult is the answer plus everything needed to check how it was produced.
@@ -125,12 +131,9 @@ func (r Runner) Run(ctx context.Context, request RunRequest) (RunResult, error) 
 
 	result := RunResult{Path: path, Plan: plan, PathReason: reason, Repository: repository}
 	err = r.Store.View(ctx, func(tx indexstore.ReadTx) error {
-		generation, ok, e := tx.ActiveGeneration(ctx, repository)
+		generation, e := resolveGeneration(ctx, tx, repository, request.Generation)
 		if e != nil {
 			return e
-		}
-		if !ok {
-			return fmt.Errorf("repository %s has no active index generation", repository)
 		}
 		result.Generation = generation
 
@@ -166,6 +169,130 @@ func (r Runner) Run(ctx context.Context, request RunRequest) (RunResult, error) 
 		return RunResult{}, err
 	}
 	return result, nil
+}
+
+// DeltaRequest asks what entered and left one view revision's membership
+// between two index generations.
+//
+// The view payload and its revision are supplied once and used for both sides,
+// because a delta is about tasks changing rather than about the question
+// changing: a revised view is a different question, and the difference between
+// two answers to two questions is not a delta.
+type DeltaRequest struct {
+	Repository  string
+	View        protocol.SavedViewV1
+	ViewEventID string
+	// FromGeneration and ToGeneration are exact projection generations. Both
+	// are required: "the previous one" is not a fact this service can invent.
+	FromGeneration string
+	ToGeneration   string
+	// FromAt and ToAt are the instants each side resolves relative dates
+	// against. They are separate because a view can change membership with no
+	// index change at all -- "due today" rolls over at midnight -- and a delta
+	// that could not express that would silently miss it.
+	FromAt time.Time
+	ToAt   time.Time
+}
+
+// MembershipDelta derives entering/leaving evidence for one view revision
+// between two generations.
+//
+// Both sides are evaluated over the whole materialized task set with no
+// candidate narrowing, and both must be exhaustive. That is deliberate: a
+// prefiltered or qualified side would make "this task entered" and "this task
+// was unknown last time" indistinguishable, and the consumer of this evidence
+// decides whether to notify somebody.
+//
+// It produces evidence and delivers nothing. There is no recipient, channel,
+// schedule, or cursor anywhere in the result, and this package has no way to
+// send one.
+func (r Runner) MembershipDelta(ctx context.Context, request DeltaRequest) (savedview.MembershipDelta, error) {
+	if r.Store == nil {
+		return savedview.MembershipDelta{}, fmt.Errorf("saved view index is unavailable")
+	}
+	view, err := protocol.CanonicalSavedViewV1(request.View)
+	if err != nil {
+		return savedview.MembershipDelta{}, err
+	}
+	if view.Deleted() {
+		return savedview.MembershipDelta{}, fmt.Errorf("saved view %s is deleted and has no membership", view.ViewCoordinate)
+	}
+	repository := strings.TrimSpace(request.Repository)
+	if repository == "" || repository != view.Repository {
+		return savedview.MembershipDelta{}, fmt.Errorf("saved view %s is not anchored in repository %s", view.ViewCoordinate, repository)
+	}
+	if strings.TrimSpace(request.FromGeneration) == "" || strings.TrimSpace(request.ToGeneration) == "" {
+		return savedview.MembershipDelta{}, fmt.Errorf("a membership delta names two exact generations")
+	}
+	fromAt := request.FromAt.UTC().Truncate(time.Second)
+	toAt := request.ToAt.UTC().Truncate(time.Second)
+	if fromAt.Unix() <= 0 || toAt.Unix() <= 0 {
+		return savedview.MembershipDelta{}, fmt.Errorf("a membership delta requires an explicit evaluation instant on both sides")
+	}
+
+	var from, to savedview.EvaluationInput
+	err = r.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		// Both snapshots are read inside one transaction, so a generation
+		// cannot be activated, reset, or pruned between the two halves of one
+		// comparison.
+		fromFacts, e := r.snapshot(ctx, tx, repository, request.FromGeneration)
+		if e != nil {
+			return e
+		}
+		toFacts, e := r.snapshot(ctx, tx, repository, request.ToGeneration)
+		if e != nil {
+			return e
+		}
+		from = savedview.EvaluationInput{
+			View: view, ViewEventID: request.ViewEventID, Facts: fromFacts, EvaluatedAt: fromAt.Unix(),
+		}
+		to = savedview.EvaluationInput{
+			View: view, ViewEventID: request.ViewEventID, Facts: toFacts, EvaluatedAt: toAt.Unix(),
+		}
+		return nil
+	})
+	if err != nil {
+		return savedview.MembershipDelta{}, err
+	}
+	return savedview.EvaluateMembershipDelta(from, to)
+}
+
+// snapshot loads one generation's complete fact set.
+func (r Runner) snapshot(ctx context.Context, tx indexstore.ReadTx, repository, generation string) (savedview.FactSnapshot, error) {
+	resolved, err := resolveGeneration(ctx, tx, repository, generation)
+	if err != nil {
+		return savedview.FactSnapshot{}, err
+	}
+	records, err := scanTasks(ctx, tx, resolved, indexstore.TaskQuery{Repository: repository})
+	if err != nil {
+		return savedview.FactSnapshot{}, err
+	}
+	return factsFromRecords(ctx, tx, resolved, repository, records)
+}
+
+// resolveGeneration returns the generation a read answers from: the pinned one
+// when a caller named it, the active one otherwise.
+//
+// A pinned generation that does not exist is a refusal rather than a fallback to
+// the active one. Silently answering from a different state of the index is
+// exactly how a delta would come to compare two things that were never adjacent.
+func resolveGeneration(ctx context.Context, tx indexstore.ReadTx, repository, pinned string) (string, error) {
+	if trimmed := strings.TrimSpace(pinned); trimmed != "" {
+		if _, found, err := tx.Generation(ctx, repository, trimmed); err != nil {
+			return "", err
+		} else if !found {
+			return "", fmt.Errorf("repository %s has no generation %s", repository, trimmed)
+		}
+		return trimmed, nil
+	}
+	generation, ok, err := tx.ActiveGeneration(ctx, repository)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("repository %s has no active index generation", repository)
+	}
+	return generation, nil
 }
 
 // candidates runs the compiled plan and returns the task IDs it selected.

@@ -25,6 +25,16 @@ const (
 	// ViewIntentConflictIdentityConflict means this owner's intent about this
 	// view is already held by a different signer's root.
 	ViewIntentConflictIdentityConflict = "view_intent_identity_conflict"
+	// ViewIntentConflictFavoriteChanged and
+	// ViewIntentConflictSubscriptionChanged mean a successor changed the half of
+	// the intent its own action is not about.
+	//
+	// The entity is complete state rather than a delta, so a subscribe that
+	// omitted the favorite would clear it. The service will not quietly preserve
+	// it -- that would mean authoring bytes the caller did not sign -- so it
+	// refuses instead and tells the caller to restate what they meant.
+	ViewIntentConflictFavoriteChanged     = "view_intent_favorite_changed"
+	ViewIntentConflictSubscriptionChanged = "view_intent_subscription_changed"
 )
 
 // ViewUserIntentPublishRequest carries one owner-signed intent unchanged.
@@ -174,6 +184,9 @@ func (p *ViewUserIntentMutationPreparer) PrepareViewUserIntent(ctx context.Conte
 		if err := protocol.ValidateViewUserIntentSuccession(current.Intent, payload); err != nil {
 			return nil, err
 		}
+		if reason := viewIntentPreservesOtherHalf(current.Intent, payload); reason != "" {
+			return nil, &ConflictError{Resource: resource, Reason: reason, ActualEventID: current.EventID}
+		}
 	}
 
 	bundle := &MutationBundle{
@@ -187,6 +200,34 @@ func (p *ViewUserIntentMutationPreparer) PrepareViewUserIntent(ctx context.Conte
 		ExpectedSnapshotDigest: indexstore.DigestBytes(entity.Data),
 	}
 	return cloneMutationBundle(bundle), nil
+}
+
+// viewIntentPreservesOtherHalf reports whether a successor changed the half of
+// the intent its own action is not about.
+//
+// A favorite action may set or clear the favorite; it may not touch the
+// subscription, and vice versa. Without this rule the commonest possible
+// mistake -- subscribing with a client that forgot the favorite field -- would
+// silently unfavorite the view, and the caller would be told it succeeded.
+func viewIntentPreservesOtherHalf(current, next protocol.ViewUserIntentV1) string {
+	switch next.Action {
+	case protocol.ViewIntentFavorite, protocol.ViewIntentUnfavorite:
+		if !sameViewSubscription(current.Subscription, next.Subscription) {
+			return ViewIntentConflictSubscriptionChanged
+		}
+	case protocol.ViewIntentSubscribe, protocol.ViewIntentUnsubscribe:
+		if current.Favorite != next.Favorite {
+			return ViewIntentConflictFavoriteChanged
+		}
+	}
+	return ""
+}
+
+func sameViewSubscription(current, next *protocol.ViewSubscriptionV1) bool {
+	if current == nil || next == nil {
+		return current == next
+	}
+	return *current == *next
 }
 
 func validateViewUserIntentEntity(event gonostr.Event) (*protocol.CollaborationEntity, protocol.ViewUserIntentV1, error) {

@@ -1532,7 +1532,8 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		viewIntentState := IndexstoreViewUserIntentStateRepository{Store: hierarchyStore}
 		handler.ViewIntentMutations = &ViewUserIntentMutationPreparer{State: viewIntentState}
 		handler.ViewIntents = viewIntentState
-		handler.SavedViewRuns = viewquery.Runner{Store: hierarchyStore}
+		savedViewRunner := viewquery.Runner{Store: hierarchyStore}
+		handler.SavedViewRuns, handler.SavedViewDeltas = savedViewRunner, savedViewRunner
 		cycleSnapshots := cycle.IndexstoreTaskSnapshotSource{Store: hierarchyStore}
 		cycleTasks := IndexstoreCycleTaskReader{Store: hierarchyStore}
 		handler.CycleClose = &CycleClosePreparer{State: cycleState, Snapshots: cycleSnapshots}
