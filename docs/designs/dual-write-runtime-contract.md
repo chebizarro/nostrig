@@ -18,6 +18,20 @@ compatibility event. Memory projections are a kind-30910 `memory-snapshot` entit
 that depends directly on the operation stage; they have no kind-30900 compatibility
 event. A bundle may contain a task checkpoint or a memory entity, never both.
 
+The stage graph admits two projection-free shapes deliberately. Append-only domain
+facts, such as project-health and team-security operations, may be an operation-only
+bundle because there is no replaceable projection whose publication must follow
+them. Caller-signed collaboration entities, such as projects, workflow
+configurations, saved views, and grant snapshots, may be a standalone entity
+bundle and therefore have no operation dependency. An auxiliary-only bundle
+remains valid for opaque deliveries. These exceptions do not weaken dependent
+ordering: when operations and a projection share a bundle, the checkpoint or
+entity still depends on operation quorum; compatibility still depends on its
+checkpoint; and auxiliary events still depend on the entity or compatibility
+stage they follow. Checkpoints without operations, compatibility without a
+checkpoint, multiple projection slots, and operations mixed with otherwise
+unanchored auxiliary slots remain invalid.
+
 Only then is the ACK signed and persisted. Its legacy result is byte-derived from
 the durable bundle receipt and retains the existing `event_id`, `revision`, task,
 status, assignee, and evidence fields. It adds `operation_id`, `operation_ids`,

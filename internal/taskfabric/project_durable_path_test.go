@@ -197,16 +197,15 @@ func TestProjectBundlesSurviveAJournalRestartByteIdentical(t *testing.T) {
 // description of it.
 func TestProjectEntitySurvivesAnOutboxRetryByteIdentical(t *testing.T) {
 	ctx := context.Background()
-	_, _, signed := projectDurableBundles(t)
+	_, bundles, signed := projectDurableBundles(t)
 	path := filepath.Join(t.TempDir(), "outbox.json")
 
 	// The relay is deliberately unreachable: a publication that cannot be
 	// acknowledged is exactly the state a retry exists for, and reaching a real
-	// relay is not what this proves.
+	// relay is not what this proves. Every bundle still has to cross the staged
+	// publisher's real graph validator before it can enter that retry state.
 	publisher := unreachablePublisher(t, path)
-	if _, err := publisher.PublishSigned(ctx, signed...); err == nil {
-		t.Fatal("an unreachable relay acknowledged a publication")
-	}
+	enqueueStagedBundles(t, ctx, publisher, bundles)
 	publisher.Close()
 
 	// The spool is reopened from its own file, which is what a retry after a
@@ -242,13 +241,11 @@ func TestProjectEntitySurvivesAnOutboxRetryByteIdentical(t *testing.T) {
 // revision would be published as the first.
 func TestProjectRevisionsStayDistinctInTheSpool(t *testing.T) {
 	ctx := context.Background()
-	_, _, signed := projectDurableBundles(t)
+	_, bundles, _ := projectDurableBundles(t)
 	path := filepath.Join(t.TempDir(), "outbox.json")
 	publisher := unreachablePublisher(t, path)
 	defer publisher.Close()
-	if _, err := publisher.PublishSigned(ctx, signed...); err == nil {
-		t.Fatal("an unreachable relay acknowledged a publication")
-	}
+	enqueueStagedBundles(t, ctx, publisher, bundles)
 	store, err := nostrig.OpenOutbox(path)
 	if err != nil {
 		t.Fatal(err)
@@ -274,30 +271,15 @@ func TestProjectRevisionsStayDistinctInTheSpool(t *testing.T) {
 	}
 }
 
-// The staged bundle path refuses both shapes the project family produces: a
-// project revision is an entity with no operation, and a health update is an
-// operation with no entity, while the publisher requires an entity to depend on
-// an operation and an operation to be accompanied by one.
-//
-// This is asserted rather than worked around because it is a real disagreement
-// between what the preparers build and what the publisher accepts, and nothing
-// exercised the two together before. It is recorded as the current boundary so
-// that whoever reconciles them is told by a failing test that this expectation
-// -- and the plain-publication path the family uses meanwhile -- needs
-// revisiting.
-func TestProjectBundlesAreNotYetPublishableAsStagedBundles(t *testing.T) {
-	ctx := context.Background()
-	_, bundles, _ := projectDurableBundles(t)
-	publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
-	defer publisher.Close()
+func enqueueStagedBundles(t *testing.T, ctx context.Context, publisher *nostrig.ReliablePublisher, bundles []*MutationBundle) {
+	t.Helper()
 	for _, bundle := range bundles {
-		_, err := publisher.EnqueueSignedBundle(ctx, signedPublicationBundle(bundle))
-		if err == nil {
-			t.Fatalf("bundle %s (%s) is now publishable as a staged bundle; the durable-path tests "+
-				"should move onto it and this boundary should be removed", bundle.BundleID, bundle.ResourceKind)
+		report, err := publisher.EnqueueSignedBundle(ctx, signedPublicationBundle(bundle))
+		if err != nil {
+			t.Fatalf("enqueue staged bundle %s (%s): %v", bundle.BundleID, bundle.ResourceKind, err)
 		}
-		if !strings.Contains(err.Error(), "publication stage") && !strings.Contains(err.Error(), "publication bundle") {
-			t.Fatalf("bundle %s refused for an unexpected reason: %v", bundle.BundleID, err)
+		if report == nil || len(report.Slots) == 0 {
+			t.Fatalf("staged bundle %s (%s) produced no durable slot receipt", bundle.BundleID, bundle.ResourceKind)
 		}
 	}
 }

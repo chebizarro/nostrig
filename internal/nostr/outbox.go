@@ -1079,8 +1079,12 @@ func validateAndSortPublications(events []SignedPublication) error {
 		counts[publication.Stage]++
 		wantDependency := PublicationStage("")
 		switch publication.Stage {
-		case PublicationStageCheckpoint, PublicationStageEntity:
+		case PublicationStageCheckpoint:
 			wantDependency = PublicationStageOperation
+		case PublicationStageEntity:
+			if counts[PublicationStageOperation] > 0 {
+				wantDependency = PublicationStageOperation
+			}
 		case PublicationStageCompatibility:
 			wantDependency = PublicationStageCheckpoint
 		case PublicationStageAuxiliary:
@@ -1106,11 +1110,16 @@ func validateAndSortPublications(events []SignedPublication) error {
 	if counts[PublicationStageOperation] > 0 {
 		hasTaskProjection := counts[PublicationStageCheckpoint] == 1 && counts[PublicationStageCompatibility] == 1 && counts[PublicationStageEntity] == 0
 		hasEntityProjection := counts[PublicationStageEntity] == 1 && counts[PublicationStageCheckpoint] == 0 && counts[PublicationStageCompatibility] == 0
-		if !hasTaskProjection && !hasEntityProjection {
-			return fmt.Errorf("publication bundle requires exactly one checkpoint/compatibility pair or one entity")
+		hasNoProjection := counts[PublicationStageCheckpoint] == 0 && counts[PublicationStageEntity] == 0 && counts[PublicationStageCompatibility] == 0 && counts[PublicationStageAuxiliary] == 0
+		if !hasTaskProjection && !hasEntityProjection && !hasNoProjection {
+			return fmt.Errorf("publication bundle requires operations alone, one checkpoint/compatibility pair, or one entity")
 		}
-	} else if counts[PublicationStageCheckpoint] != 0 || counts[PublicationStageEntity] != 0 || counts[PublicationStageCompatibility] != 0 || counts[PublicationStageAuxiliary] == 0 {
-		return fmt.Errorf("publication bundle must be a task sequence or auxiliary-only sequence")
+	} else {
+		hasStandaloneEntity := counts[PublicationStageEntity] == 1 && counts[PublicationStageCheckpoint] == 0 && counts[PublicationStageCompatibility] == 0
+		hasAuxiliaryOnly := counts[PublicationStageEntity] == 0 && counts[PublicationStageCheckpoint] == 0 && counts[PublicationStageCompatibility] == 0 && counts[PublicationStageAuxiliary] > 0
+		if !hasStandaloneEntity && !hasAuxiliaryOnly {
+			return fmt.Errorf("publication bundle must be a standalone entity or auxiliary-only sequence when it has no operations")
+		}
 	}
 	return nil
 }

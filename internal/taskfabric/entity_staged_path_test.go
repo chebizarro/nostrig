@@ -1,0 +1,60 @@
+package taskfabric
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/chebizarro/nostrig/internal/protocol"
+)
+
+// These entity families all execute through OrderedBundlePublisher in
+// production. Keeping the real ReliablePublisher at this boundary prevents a
+// fake publisher from accepting a producer shape that the outbox rejects.
+func TestOperationlessEntityFamiliesEnterTheStagedOutbox(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("workflow configuration", func(t *testing.T) {
+		f := newWorkflowFixture(t)
+		configuration := f.configuration("", "")
+		event := f.signedEvent(t, configuration, f.ownerKey, f.at)
+		bundle, err := f.preparer().PrepareWorkflowPublish(ctx, f.request(event, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
+	})
+
+	t.Run("saved view", func(t *testing.T) {
+		f := newSavedViewFixture(t)
+		payload := f.view(t, f.owner, protocol.ViewScopePersonal, "assigned", "")
+		event := f.sign(t, payload, f.ownerKey, f.at)
+		bundle, err := f.preparer.PrepareSavedViewCreate(ctx, f.request(event, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
+	})
+
+	t.Run("grant operation and snapshot", func(t *testing.T) {
+		f := newTeamPolicyFixture(t)
+		f.withTeam(t, protocol.VisibilityPublic, 0, "")
+		grant := f.grantEvent(t, f.member)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = f.grantSnapshot(t, grant.ID.Hex(), f.authorityKey)
+		group, err := f.preparer().PrepareGrantIssue(ctx, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(group.Bundles) != 2 || len(group.Bundles[0].Operations) != 1 || group.Bundles[1].EntityEvent == nil {
+			t.Fatalf("grant group did not contain operation-only then entity-only bundles: %#v", group.Bundles)
+		}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, group.Bundles)
+	})
+}
