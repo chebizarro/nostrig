@@ -97,6 +97,30 @@ func eventGap(eventID, kind, repository string, source SourceEnvelope, reason in
 	}
 }
 
+func intakeGapID(subject, kind string) string {
+	return "intake-gap:" + indexstore.DigestBytes([]byte(kind+"\n"+subject))
+}
+
+// intakeGap records that a retained intake input has not yet been folded into
+// the projection that explains it.
+//
+// Retaining an input and deriving from it are two transactions -- the fold has
+// to read the corpus the input is now part of -- so a process that stops
+// between them leaves a signed request or decision stored with a projection
+// that predates it. The gap is opened with the first transaction and closed
+// after the second, which turns an invisible staleness into an open question a
+// reader is told about and a refresh can answer.
+func intakeGap(subject, kind, repository string, source SourceEnvelope, reason indexstore.ReasonCode, message string) indexstore.CoverageGap {
+	details, _ := json.Marshal(struct {
+		Subject string `json:"intake_subject"`
+		Message string `json:"message,omitempty"`
+	}{subject, message})
+	return indexstore.CoverageGap{
+		ID: intakeGapID(subject, kind), Key: sourceCursorKey(source, repository),
+		Reason: reason, DetailsJSON: details, ScanGeneration: source.ScanGeneration, OpenedAt: receivedAt(source),
+	}
+}
+
 func taskGap(key indexstore.TaskKey, kind string, source SourceEnvelope, reason indexstore.ReasonCode, message string) indexstore.CoverageGap {
 	details, _ := json.Marshal(struct {
 		Task    indexstore.TaskKey `json:"task"`

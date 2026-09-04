@@ -282,26 +282,68 @@ func writeClassification(ctx context.Context, tx indexstore.WriteTx, event index
 	return nil
 }
 
-// reclassifyIngest records a classification that could only be decided after
-// the input was already retained.
+// persistFoldStandings writes the disposition of every event one fold
+// classified, for the owners whose fold necessarily runs after its inputs are
+// already retained.
 //
-// Some families cannot classify an arrival before storing it, because the fold
-// that judges it reads the stored corpus the arrival is part of. Those owners
-// necessarily write a provisional disposition first; leaving it there would
-// record every triage decision as applied no matter what the fold said about
-// it, so the classification is written again once it is actually known.
-func (i *Indexer) reclassifyIngest(ctx context.Context, generation string, source SourceEnvelope, event indexstore.ValidEventRecord, fold foldStanding) (ingestClassification, error) {
-	appliedAt := receivedAt(source)
-	class, err := i.classifyIngest(ctx, generation, event, fold, appliedAt)
-	if err != nil {
-		return ingestClassification{}, err
+// It exists so that a refold triggered by something other than an arrival --
+// a dependent coordinate released by a revision that named it, a whole
+// repository re-derived after its policy changed -- keeps the recorded
+// dispositions in step with the projection it just rewrote. A refold that
+// updated rows and left dispositions behind would leave the audit trail saying
+// one thing and the projection another, which is the same defect whichever
+// event triggered it.
+func (i *Indexer) persistFoldStandings(ctx context.Context, generation string, fold foldStanding, appliedAt time.Time) ([]indexstore.DispositionRecord, error) {
+	if len(fold.order) == 0 {
+		return nil, nil
+	}
+	records := make([]indexstore.DispositionRecord, 0, len(fold.order))
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		records = records[:0]
+		for _, eventID := range fold.order {
+			event, found, err := tx.ValidEvent(ctx, eventID)
+			if err != nil {
+				return err
+			}
+			if !found {
+				continue
+			}
+			standing := fold.of(eventID)
+			records = append(records, indexstore.DispositionRecord{
+				Repository: event.Repository, GenerationID: generation, EventID: event.EventID,
+				Team: event.TeamCoordinate, Disposition: standing.disposition, Reason: standing.reason,
+				AppliedAt: appliedAt,
+			})
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, nil
 	}
 	if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		return writeClassification(ctx, tx, event, generation, appliedAt, class)
+		for _, record := range records {
+			if err := tx.SetDisposition(ctx, record); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
-		return ingestClassification{}, err
+		return nil, err
 	}
-	return class, nil
+	return records, nil
+}
+
+// closeStandingGaps closes the coverage gaps of every event a refold settled.
+func (i *Indexer) closeStandingGaps(ctx context.Context, records []indexstore.DispositionRecord) {
+	for _, record := range records {
+		if record.Disposition == indexstore.DispositionPendingParent {
+			continue
+		}
+		_ = i.closeGap(ctx, eventGapID(record.EventID, "authorization"))
+		_ = i.closeGap(ctx, eventGapID(record.EventID, "pending"))
+	}
 }
 
 // singleEventClassification is the classification of an owner that interprets

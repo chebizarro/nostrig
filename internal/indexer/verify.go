@@ -274,77 +274,87 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		Encoding: encoding, InputSequence: i.nextInputSequence(), FirstSeenAt: receivedAt(source),
 	}
 
-	effective, quarantined, err := i.existingAuthorization(ctx, record.EventID)
+	effective, quarantine, err := i.existingAuthorization(ctx, record.EventID)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if effective || quarantined {
+	if effective {
 		if err := i.observeExisting(ctx, record, source); err != nil {
 			return IngestResult{}, err
 		}
-		status := IngestDuplicate
-		if quarantined && !effective {
-			status = IngestQuarantined
-		}
 		return IngestResult{
-			Status: status, EventID: record.EventID, RawDigest: record.RawDigest,
+			Status: IngestDuplicate, EventID: record.EventID, RawDigest: record.RawDigest,
 			Task:   indexstore.TaskKey{Repository: repository, TaskID: taskID},
 			Memory: indexstore.MemoryKey{Repository: repository, MemoryID: memoryID},
 		}, nil
 	}
+	// A quarantined event is deliberately *not* short-circuited. Quarantine
+	// means "this workspace could not settle it yet", and seeing the event again
+	// is the cheapest occasion to try: policy may now be reachable, or -- the
+	// case this cost was paid for -- the binary may now understand an entity an
+	// older one retained as unsupported and left waiting for a rebuild that
+	// re-decides nothing. The retained row is keyed by event ID and inserted
+	// once, so re-driving it re-decides the event without re-ordering it.
+	attempt := uint64(1)
+	if quarantine.found {
+		if err := i.observeExisting(ctx, record, source); err != nil {
+			return IngestResult{}, err
+		}
+		attempt = quarantine.attempts + 1
+	}
 
 	switch body := decoded.(type) {
 	case *protocol.Operation:
-		return i.processOperation(ctx, source, record, *body, 1)
+		return i.processOperation(ctx, source, record, *body, attempt)
 	case *protocol.TaskCheckpointV3:
-		return i.processCheckpoint(ctx, source, record, *body, 1)
+		return i.processCheckpoint(ctx, source, record, *body, attempt)
 	case *protocol.CollaborationEntity:
 		switch body.Type {
 		case protocol.EntityMemorySnapshot:
 			snapshot, _ := protocol.DecodeMemorySnapshot(*body)
-			return i.processMemorySnapshot(ctx, source, record, snapshot, 1)
+			return i.processMemorySnapshot(ctx, source, record, snapshot, attempt)
 		case protocol.EntityFormula:
 			formula, _ := protocol.DecodeFormula(*body)
-			return i.processFormula(ctx, source, record, formula, 1)
+			return i.processFormula(ctx, source, record, formula, attempt)
 		case protocol.EntityMoleculeRun:
 			run, _ := protocol.DecodeMoleculeRun(*body)
-			return i.processMoleculeRun(ctx, source, record, run, 1)
+			return i.processMoleculeRun(ctx, source, record, run, attempt)
 		case protocol.EntityOrganization, protocol.EntityTeam:
 			payload, _ := protocol.DecodeOrganizationTeam(*body)
-			return i.processOrganizationTeam(ctx, source, record, *body, payload, 1)
+			return i.processOrganizationTeam(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityRoleGrantSnapshot:
 			payload, _ := protocol.DecodeRoleGrantSnapshot(*body)
-			return i.processRoleGrantSnapshot(ctx, source, record, payload, 1)
+			return i.processRoleGrantSnapshot(ctx, source, record, payload, attempt)
 		case protocol.EntityWorkflowConfiguration:
 			payload, _ := protocol.DecodeWorkflowConfiguration(*body)
-			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, 1)
+			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityTemplate:
 			payload, _ := protocol.DecodeTemplate(*body)
-			return i.processTemplate(ctx, source, record, *body, payload, 1)
+			return i.processTemplate(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityProject, protocol.EntityInitiative:
 			payload, _ := protocol.DecodeProject(*body)
-			return i.processProject(ctx, source, record, *body, payload, 1)
+			return i.processProject(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityCycle:
 			payload, _ := protocol.DecodeCycle(*body)
-			return i.processCycle(ctx, source, record, *body, payload, 1)
+			return i.processCycle(ctx, source, record, *body, payload, attempt)
 		case protocol.EntitySavedView:
 			payload, _ := protocol.DecodeSavedView(*body)
-			return i.processSavedView(ctx, source, record, *body, payload, 1)
+			return i.processSavedView(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityViewUserIntent:
 			payload, _ := protocol.DecodeViewUserIntent(*body)
-			return i.processViewUserIntent(ctx, source, record, *body, payload, 1)
+			return i.processViewUserIntent(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityIntake:
 			payload, _ := protocol.DecodeIntakeRequest(*body)
-			return i.processIntakeRequest(ctx, source, record, *body, payload, 1)
+			return i.processIntakeRequest(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityIntakeConfiguration:
 			payload, _ := protocol.DecodeIntakeConfiguration(*body)
-			return i.processIntakeConfiguration(ctx, source, record, *body, payload, 1)
+			return i.processIntakeConfiguration(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityNotificationPreferences:
 			payload, _ := protocol.DecodeNotificationPreferences(*body)
-			return i.processNotificationPreferences(ctx, source, record, *body, payload, 1)
+			return i.processNotificationPreferences(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityInboxState:
 			payload, _ := protocol.DecodeInboxState(*body)
-			return i.processInboxState(ctx, source, record, *body, payload, 1)
+			return i.processInboxState(ctx, source, record, *body, payload, attempt)
 		default:
 			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
 		}
@@ -424,7 +434,15 @@ func (i *Indexer) rejectRaw(ctx context.Context, source SourceEnvelope, raw []by
 	return IngestResult{Status: IngestRejected, RawDigest: digest, Reason: reason}, err
 }
 
-func (i *Indexer) existingAuthorization(ctx context.Context, eventID string) (effective, quarantined bool, err error) {
+// existingQuarantine is what the index already knows about an event it has
+// verified but not settled: that it is quarantined, and how many attempts have
+// been spent on it, so a re-drive continues the count rather than restarting it.
+type existingQuarantine struct {
+	found    bool
+	attempts uint64
+}
+
+func (i *Indexer) existingAuthorization(ctx context.Context, eventID string) (effective bool, quarantine existingQuarantine, err error) {
 	err = i.store.View(ctx, func(tx indexstore.ReadTx) error {
 		_, found, readErr := tx.ValidEvent(ctx, eventID)
 		if readErr != nil || !found {
@@ -440,8 +458,12 @@ func (i *Indexer) existingAuthorization(ctx context.Context, eventID string) (ef
 				break
 			}
 		}
-		_, quarantined, readErr = tx.Quarantine(ctx, eventID)
-		return readErr
+		record, quarantined, readErr := tx.Quarantine(ctx, eventID)
+		if readErr != nil {
+			return readErr
+		}
+		quarantine = existingQuarantine{found: quarantined, attempts: record.AttemptCount}
+		return nil
 	})
 	return
 }

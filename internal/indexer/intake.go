@@ -85,7 +85,13 @@ func (i *Indexer) processIntakeRequest(ctx context.Context, source SourceEnvelop
 		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, singleEventClassification(indexstore.DispositionApplied)); err != nil {
 			return err
 		}
-		return tx.PutIntakeRequestRevision(ctx, candidate)
+		if err := tx.PutIntakeRequestRevision(ctx, candidate); err != nil {
+			return err
+		}
+		// Retaining the revision and folding it are two transactions, so the
+		// window between them is declared rather than assumed away.
+		return tx.OpenGap(ctx, intakeGap(coordinate, "refold", event.Repository, source,
+			indexstore.ReasonProjectionUnavailable, "a retained intake revision has not been folded yet"))
 	}); err != nil {
 		return IngestResult{}, err
 	}
@@ -100,6 +106,10 @@ func (i *Indexer) processIntakeRequest(ctx context.Context, source SourceEnvelop
 	if err := i.refoldIntakeDependents(ctx, generation, event.Repository, coordinate, event.EventID); err != nil {
 		return IngestResult{}, err
 	}
+	// Closed only now: the arrival's work includes the dependents it released,
+	// and a gap closed before them would report settled a projection that is
+	// still missing part of what this revision implies.
+	_ = i.closeGap(ctx, intakeGapID(coordinate, "refold"))
 	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
 	return IngestResult{
 		Status: IngestApplied, EventID: event.EventID, RawDigest: event.RawDigest,
@@ -216,6 +226,13 @@ func (i *Indexer) processIntakeConfiguration(ctx context.Context, source SourceE
 		if err := tx.PutIntakeConfigurationRevision(ctx, candidate); err != nil {
 			return err
 		}
+		// The configuration is an input to every fold in the repository, so the
+		// work this revision implies is repository-wide and is declared as one
+		// question until the whole sweep has run.
+		if err := tx.OpenGap(ctx, intakeGap(event.Repository, "refresh", event.Repository, source,
+			indexstore.ReasonProjectionUnavailable, "a retained intake configuration has not been swept yet")); err != nil {
+			return err
+		}
 		expected := uint64(0)
 		if found {
 			if existing.ProjectionDigest == winner.ProjectionDigest {
@@ -234,6 +251,7 @@ func (i *Indexer) processIntakeConfiguration(ctx context.Context, source SourceE
 	if err := i.refreshRepositoryIntakes(ctx, generation, event.Repository); err != nil {
 		return IngestResult{}, err
 	}
+	_ = i.closeGap(ctx, intakeGapID(event.Repository, "refresh"))
 	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
 	return IngestResult{
 		Status: IngestApplied, EventID: event.EventID, RawDigest: event.RawDigest,
@@ -284,24 +302,29 @@ func (i *Indexer) processTriageDecision(ctx context.Context, source SourceEnvelo
 		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, singleEventClassification(indexstore.DispositionApplied)); err != nil {
 			return err
 		}
-		return tx.PutIntakeDecision(ctx, candidate)
+		if err := tx.PutIntakeDecision(ctx, candidate); err != nil {
+			return err
+		}
+		return tx.OpenGap(ctx, intakeGap(payload.Intake, "refold", event.Repository, source,
+			indexstore.ReasonProjectionUnavailable, "a retained triage decision has not been folded yet"))
 	}); err != nil {
 		return IngestResult{}, err
 	}
-	record, fold, err := i.refoldIntakeWithFold(ctx, generation, repository, payload.Intake)
-	if err != nil {
-		return IngestResult{}, err
-	}
 	// The decision could only be stored before the fold that judges it ran, so
-	// the provisional classification written above is corrected here -- for this
-	// decision and for every sibling decision this one released or invalidated.
-	class, err := i.reclassifyIngest(ctx, generation, source, event, intakeDecisionStanding(fold))
+	// the provisional classification written above is corrected by the refold --
+	// for this decision and for every sibling decision this one released or
+	// invalidated.
+	record, standing, err := i.refoldIntakeWithFold(ctx, generation, repository, payload.Intake)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	disposition, reason := class.incoming.disposition, class.incoming.reason
-	status := class.incoming.status()
-	i.closeSettledGaps(ctx, event.EventID, class)
+	incoming := standing.of(event.EventID)
+	disposition, reason := incoming.disposition, incoming.reason
+	status := incoming.status()
+	_ = i.closeGap(ctx, intakeGapID(payload.Intake, "refold"))
+	if incoming.settled() {
+		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	}
 	return IngestResult{
 		Status: status, EventID: event.EventID, RawDigest: event.RawDigest,
 		Disposition: disposition, Reason: reason, ProjectionRevision: record.ProjectionDigest,
@@ -320,26 +343,31 @@ func (i *Indexer) refoldIntake(ctx context.Context, generation, repository, coor
 	return record, err
 }
 
-func (i *Indexer) refoldIntakeWithFold(ctx context.Context, generation, repository, coordinate string) (indexstore.IntakeTriageRecord, intake.Fold, error) {
+func (i *Indexer) refoldIntakeWithFold(ctx context.Context, generation, repository, coordinate string) (indexstore.IntakeTriageRecord, foldStanding, error) {
 	snapshot, snapshotFound, err := i.intakePolicySnapshot(ctx, generation, repository)
 	if err != nil {
-		return indexstore.IntakeTriageRecord{}, intake.Fold{}, err
+		return indexstore.IntakeTriageRecord{}, foldStanding{}, err
 	}
 	sources, err := i.intakeFoldInput(ctx, generation, repository, coordinate, snapshot, snapshotFound)
 	if err != nil {
-		return indexstore.IntakeTriageRecord{}, intake.Fold{}, err
+		return indexstore.IntakeTriageRecord{}, foldStanding{}, err
 	}
 	fold := intake.FoldIntake(sources.input)
 	conformance, err := i.intakeFormConformance(ctx, generation, repository, sources, fold)
 	if err != nil {
-		return indexstore.IntakeTriageRecord{}, intake.Fold{}, err
+		return indexstore.IntakeTriageRecord{}, foldStanding{}, err
 	}
-	record, err := intakeTriageRecord(generation, coordinate, snapshot, snapshotFound, fold, conformance)
+	// The fold sees only the decisions this workspace stored, so a parent it was
+	// refused is indistinguishable from one nobody has published. The index does
+	// hold that evidence, and applying it here -- on the one path live ingest and
+	// rebuild both take -- is what keeps the two producing the same row.
+	standing := refineIntakeStanding(intakeDecisionStanding(fold), sources.ancestry)
+	record, err := intakeTriageRecord(generation, coordinate, snapshot, snapshotFound, fold, conformance, standing)
 	if err != nil {
-		return indexstore.IntakeTriageRecord{}, intake.Fold{}, err
+		return indexstore.IntakeTriageRecord{}, foldStanding{}, err
 	}
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := writeIntakeDecisionDispositions(ctx, tx, sources.stored, fold); err != nil {
+		if err := writeIntakeDecisionDispositions(ctx, tx, sources.stored, standing); err != nil {
 			return err
 		}
 		expected := uint64(0)
@@ -353,9 +381,100 @@ func (i *Indexer) refoldIntakeWithFold(ctx context.Context, generation, reposito
 		return err
 	})
 	if err != nil {
-		return indexstore.IntakeTriageRecord{}, intake.Fold{}, err
+		return indexstore.IntakeTriageRecord{}, foldStanding{}, err
 	}
-	return record, fold, nil
+	// Every refold reclassifies, not only the ones an arrival triggered: a
+	// dependent coordinate released by a revision that named it, or a whole
+	// repository re-derived after a policy change, must leave the recorded
+	// dispositions agreeing with the rows it just rewrote.
+	records, err := i.persistFoldStandings(ctx, generation, standing, i.now())
+	if err != nil {
+		return indexstore.IntakeTriageRecord{}, foldStanding{}, err
+	}
+	i.closeStandingGaps(ctx, records)
+	return record, standing, nil
+}
+
+// intakeAncestry is what the index knows about decision parents the fold could
+// only see as absent.
+//
+// A triage stream is a DAG of signed operations, and the fold walks it using
+// the decisions this workspace retained. A parent that authorization refused is
+// never retained, so from inside the fold it looks exactly like a parent that
+// has not been published yet -- and the child waits for evidence that will
+// never come. The refusal is index-held evidence, so the index is where the
+// two cases are told apart.
+type intakeAncestry struct {
+	// refused names a parent this workspace saw and settled against, with the
+	// reason it settled. Nothing further can make such a parent apply.
+	refused map[string]indexstore.ReasonCode
+	// unsettled names a parent this workspace saw but could not decide. It is
+	// still a wait, but a wait on authorization rather than on discovery.
+	unsettled map[string]indexstore.ReasonCode
+	// parents maps each retained decision onto the parents it declared.
+	parents map[string][]string
+}
+
+// refineIntakeStanding applies index-held authorization evidence to a fold's
+// classification of one intake's decisions.
+//
+// Only a decision the fold left waiting for a parent is reconsidered: a fold
+// that already applied or already refused a decision reached that verdict from
+// evidence this step does not have. A parent that was refused makes its whole
+// descendancy unreachable, so the refusal propagates to a fixpoint exactly as
+// the fold propagates its own.
+func refineIntakeStanding(standing foldStanding, ancestry intakeAncestry) foldStanding {
+	if len(ancestry.refused) == 0 && len(ancestry.unsettled) == 0 {
+		return standing
+	}
+	refused := map[string]struct{}{}
+	for eventID := range ancestry.refused {
+		refused[eventID] = struct{}{}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, eventID := range standing.order {
+			if _, already := refused[eventID]; already {
+				continue
+			}
+			current := standing.of(eventID)
+			if current.disposition != indexstore.DispositionPendingParent {
+				continue
+			}
+			for _, parent := range ancestry.parents[eventID] {
+				if _, isRefused := refused[parent]; !isRefused {
+					continue
+				}
+				refused[eventID] = struct{}{}
+				standing = standing.withStanding(eventID, eventStanding{
+					disposition: indexstore.DispositionRejectedMaterializer,
+					reason:      indexstore.ReasonCode(intake.ReasonIntakeInvalidAncestry),
+				})
+				changed = true
+				break
+			}
+		}
+	}
+	// A parent whose authorization this workspace could not settle leaves its
+	// children waiting, but the wait is reported for what it is. Telling a
+	// triager "missing parent" when the parent is in hand and unresolved sends
+	// them looking for an event nobody is withholding.
+	for _, eventID := range standing.order {
+		if standing.of(eventID).disposition != indexstore.DispositionPendingParent {
+			continue
+		}
+		for _, parent := range ancestry.parents[eventID] {
+			reason, isUnsettled := ancestry.unsettled[parent]
+			if !isUnsettled {
+				continue
+			}
+			standing = standing.withStanding(eventID, eventStanding{
+				disposition: indexstore.DispositionPendingParent, reason: reason,
+			})
+			break
+		}
+	}
+	return standing
 }
 
 // intakeFoldInput gathers everything one fold needs from the store, and nothing
@@ -370,6 +489,11 @@ func (i *Indexer) intakeFoldInput(ctx context.Context, generation, repository, c
 			KnownDecisionIntake: map[string]string{},
 		},
 		stored: map[string]indexstore.IntakeDecisionRecord{},
+		ancestry: intakeAncestry{
+			refused:   map[string]indexstore.ReasonCode{},
+			unsettled: map[string]indexstore.ReasonCode{},
+			parents:   map[string][]string{},
+		},
 	}
 	key, err := indexstore.IntakeRequestKeyForCoordinate(coordinate)
 	if err != nil {
@@ -405,6 +529,7 @@ func (i *Indexer) intakeFoldInput(ctx context.Context, generation, repository, c
 		referencedDecisions := map[string]struct{}{}
 		for _, record := range decisions {
 			sources.stored[record.EventID] = record
+			sources.ancestry.parents[record.EventID] = record.Parents
 			sources.input.KnownDecisionIntake[record.EventID] = record.Intake
 			sources.input.Decisions = append(sources.input.Decisions, intake.Decision{
 				EventID: record.EventID, Author: record.Author, CreatedAt: record.CreatedAt,
@@ -456,6 +581,15 @@ func (i *Indexer) intakeFoldInput(ctx context.Context, generation, repository, c
 			for _, parent := range parents {
 				sources.input.KnownDecisionIntake[parent.EventID] = parent.Intake
 			}
+			if _, resolved := sources.input.KnownDecisionIntake[eventID]; resolved {
+				continue
+			}
+			// The parent is not a retained decision. Either nobody has
+			// published it, or this workspace saw it and did not admit it --
+			// and only the durable authorization evidence can say which.
+			if e := classifyUnretainedParent(ctx, tx, eventID, sources.ancestry); e != nil {
+				return e
+			}
 		}
 		sources.existing, sources.found, e = tx.IntakeTriage(ctx, key, generation)
 		return e
@@ -474,8 +608,45 @@ func (i *Indexer) intakeFoldInput(ctx context.Context, generation, repository, c
 type intakeFoldSources struct {
 	input    intake.Input
 	stored   map[string]indexstore.IntakeDecisionRecord
+	ancestry intakeAncestry
 	existing indexstore.IntakeTriageRecord
 	found    bool
+}
+
+// classifyUnretainedParent records what the index knows about a declared parent
+// that is not a retained decision.
+//
+// An event nobody has published is left alone: waiting is the right answer and
+// discovery is the repair. An event this workspace verified and then refused is
+// recorded as refused, because no amount of further discovery will make it
+// apply. An event whose authorization could not be settled is recorded as
+// unsettled, because it may yet apply once policy can be reached.
+func classifyUnretainedParent(ctx context.Context, tx indexstore.ReadTx, eventID string, ancestry intakeAncestry) error {
+	if _, found, err := tx.ValidEvent(ctx, eventID); err != nil || !found {
+		return err
+	}
+	evidence, err := tx.AuthorizationEvidence(ctx, eventID)
+	if err != nil {
+		return err
+	}
+	for _, candidate := range evidence {
+		if !candidate.Effective {
+			continue
+		}
+		switch candidate.Resolution {
+		case indexstore.AuthorizationDenied:
+			ancestry.refused[eventID] = indexstore.ReasonAuthorizationDenied
+			return nil
+		case indexstore.AuthorizationAllowed:
+			// Allowed, verified, and still not a retained decision on any
+			// intake: the parent is some other kind of event, so it can never
+			// take part in this stream.
+			ancestry.refused[eventID] = indexstore.ReasonCode(intake.ReasonIntakeForeignParent)
+			return nil
+		}
+	}
+	ancestry.unsettled[eventID] = indexstore.ReasonAuthorizationUnresolved
+	return nil
 }
 
 // resolveIntakeConfiguration loads the exact configuration revision the current
@@ -560,6 +731,10 @@ func (i *Indexer) refreshRepositoryIntakes(ctx context.Context, generation, repo
 		if err != nil {
 			return err
 		}
+		// A sweep is also the repair: a coordinate whose fold never ran, because
+		// a process stopped between retaining its input and deriving from it,
+		// has just been derived, so its declared gap is answered.
+		_ = i.closeGap(ctx, intakeGapID(coordinate, "refold"))
 	}
 	return nil
 }
@@ -578,10 +753,38 @@ func (i *Indexer) RefreshIntakeAdmission(ctx context.Context, repository string)
 		return err
 	}
 	defer release()
-	if err := i.installIntakePolicySnapshot(ctx, generation, repository); err != nil {
+	// The snapshot moves in one transaction and the rows that were derived
+	// against the old one move in many, so a process that stops partway leaves
+	// a repository whose intakes were judged under two policy revisions. The
+	// mixed epoch is attributable -- every row records the exact policy it was
+	// derived against -- but attributable is not the same as reported, so the
+	// window is declared for as long as it is open.
+	if err := i.openIntakeEpochGap(ctx, repository); err != nil {
 		return err
 	}
-	return i.refreshRepositoryIntakes(ctx, generation, repository)
+	if err := i.installIntakePolicySnapshot(ctx, generation, repository); err != nil {
+		// Nothing moved, so nothing is in flight and the declaration is
+		// withdrawn. The refresh still failed, and its caller is told so.
+		_ = i.closeGap(ctx, intakeGapID(repository, "policy-epoch"))
+		return err
+	}
+	if err := i.refreshRepositoryIntakes(ctx, generation, repository); err != nil {
+		return err
+	}
+	_ = i.closeGap(ctx, intakeGapID(repository, "policy-epoch"))
+	return nil
+}
+
+// openIntakeEpochGap declares that a repository's derived admission is midway
+// between two policy revisions. Running RefreshIntakeAdmission again is the
+// repair, and it is idempotent by construction: it re-derives every intake from
+// the retained corpus rather than patching the rows it believes it missed.
+func (i *Indexer) openIntakeEpochGap(ctx context.Context, repository string) error {
+	return i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		return tx.OpenGap(ctx, intakeGap(repository, "policy-epoch", repository, SourceEnvelope{},
+			indexstore.ReasonProjectionUnavailable,
+			"intake admission is being re-derived against a new policy revision"))
+	})
 }
 
 // installIntakePolicySnapshot resolves the policy in force once and records it.
@@ -732,7 +935,14 @@ func (i *Indexer) intakeFormConformance(ctx context.Context, generation, reposit
 	}, nil
 }
 
-func intakeTriageRecord(generation, coordinate string, snapshot indexstore.IntakePolicySnapshot, snapshotFound bool, fold intake.Fold, conformance *indexstore.IntakeFormConformance) (indexstore.IntakeTriageRecord, error) {
+func intakeTriageRecord(generation, coordinate string, snapshot indexstore.IntakePolicySnapshot, snapshotFound bool, fold intake.Fold, conformance *indexstore.IntakeFormConformance, standing foldStanding) (indexstore.IntakeTriageRecord, error) {
+	// The row reports the standing the index actually persisted for each
+	// decision, so a decision refused for an ancestry the fold could not see is
+	// listed as refused here too rather than left in the pending column that
+	// nothing will ever clear.
+	pending, rejected := partitionIntakeStanding(fold, standing)
+	completeness := fold.Completeness
+	completeness.DecisionsSettled = len(pending) == 0
 	record := indexstore.IntakeTriageRecord{
 		Coordinate: coordinate, ProjectionGeneration: generation,
 		HasRequest: fold.HasRequest, CurrentEventID: fold.CurrentEventID,
@@ -747,13 +957,13 @@ func intakeTriageRecord(generation, coordinate string, snapshot indexstore.Intak
 		SnoozeUntil:          fold.SnoozeUntil,
 		RouteTarget:          fold.RouteTarget,
 		AppliedEventIDs:      fold.Applied,
-		PendingEventIDs:      fold.Pending,
-		RejectedEventIDs:     fold.Rejected,
+		PendingEventIDs:      pending,
+		RejectedEventIDs:     rejected,
 		AppliedFrontier:      fold.AppliedFrontier,
 		ObservedFrontier:     fold.ObservedFrontier,
 		History:              fold.History,
 		SLA:                  fold.SLA,
-		EvidenceCompleteness: fold.Completeness,
+		EvidenceCompleteness: completeness,
 	}
 	if fold.BaselineResolved {
 		record.BaselineDisposition = fold.Baseline.Disposition
@@ -781,6 +991,38 @@ func intakeTriageRecord(generation, coordinate string, snapshot indexstore.Intak
 	return indexstore.CanonicalIntakeTriageRecord(record)
 }
 
+// partitionIntakeStanding re-derives the pending and refused decision lists
+// from the standing the index persisted.
+//
+// The fold's own lists are the starting point rather than the answer: they are
+// what a client with no index would compute, and they cannot account for a
+// parent whose refusal only the index has evidence of. Order is preserved from
+// the fold so a row that changed for no reason does not change its digest.
+func partitionIntakeStanding(fold intake.Fold, standing foldStanding) ([]string, []string) {
+	var pending, rejected []string
+	for _, eventID := range fold.Pending {
+		if standing.of(eventID).disposition == indexstore.DispositionRejectedMaterializer {
+			continue
+		}
+		pending = append(pending, eventID)
+	}
+	refused := map[string]struct{}{}
+	for _, eventID := range fold.Rejected {
+		refused[eventID] = struct{}{}
+		rejected = append(rejected, eventID)
+	}
+	for _, eventID := range fold.Pending {
+		if _, already := refused[eventID]; already {
+			continue
+		}
+		if standing.of(eventID).disposition == indexstore.DispositionRejectedMaterializer {
+			rejected = append(rejected, eventID)
+		}
+	}
+	sort.Strings(rejected)
+	return pending, rejected
+}
+
 // writeIntakeDecisionDispositions rewrites every decision row with the
 // disposition this fold gave it.
 //
@@ -788,7 +1030,7 @@ func intakeTriageRecord(generation, coordinate string, snapshot indexstore.Intak
 // applied-and-quietly-ignored: a triager looking at a decision they signed
 // needs to be told it is waiting on evidence, not left to infer it from the
 // projection failing to change.
-func writeIntakeDecisionDispositions(ctx context.Context, tx indexstore.WriteTx, stored map[string]indexstore.IntakeDecisionRecord, fold intake.Fold) error {
+func writeIntakeDecisionDispositions(ctx context.Context, tx indexstore.WriteTx, stored map[string]indexstore.IntakeDecisionRecord, standing foldStanding) error {
 	eventIDs := make([]string, 0, len(stored))
 	for eventID := range stored {
 		eventIDs = append(eventIDs, eventID)
@@ -800,7 +1042,8 @@ func writeIntakeDecisionDispositions(ctx context.Context, tx indexstore.WriteTx,
 		// authorization evidence of a signed operation -- which is the audit
 		// trail this whole family exists to keep.
 		record := stored[eventID]
-		disposition, _, reason := foldDecisionDisposition(fold, eventID)
+		classification := standing.of(eventID)
+		disposition, reason := classification.disposition, classification.reason
 		record.Disposition, record.Reason = disposition, reason
 		switch disposition {
 		case indexstore.DispositionPendingParent:

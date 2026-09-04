@@ -67,7 +67,6 @@ func TestEveryOwnerPersistsAWholeClassification(t *testing.T) {
 			continue
 		}
 		builds := callsFunction(function, "classifyIngest") ||
-			callsFunction(function, "reclassifyIngest") ||
 			callsFunction(function, "singleEventClassification")
 		if !builds {
 			t.Errorf("%s persists a verified input without building a classification; "+

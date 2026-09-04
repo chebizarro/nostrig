@@ -589,21 +589,28 @@ func (i *Indexer) IngestPrivateNotificationDelivery(ctx context.Context, deliver
 		Raw: append([]byte(nil), raw...), RawDigest: digest, Encoding: encoding,
 		InputSequence: i.nextInputSequence(), FirstSeenAt: receivedAt(source),
 	}
-	effective, quarantined, err := i.existingAuthorization(ctx, record.EventID)
+	effective, quarantine, err := i.existingAuthorization(ctx, record.EventID)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if effective || quarantined {
+	if effective {
 		if err := i.observeExisting(ctx, record, source); err != nil {
 			return IngestResult{}, err
 		}
-		status := IngestDuplicate
-		if quarantined && !effective {
-			status = IngestQuarantined
-		}
-		return IngestResult{Status: status, EventID: record.EventID, RawDigest: record.RawDigest}, nil
+		return IngestResult{Status: IngestDuplicate, EventID: record.EventID, RawDigest: record.RawDigest}, nil
 	}
-	return i.processNotificationDelivery(ctx, source, record, *operation, payload, delivery.WrapEventID, 1)
+	// Re-wrapping is how a recipient recovers a delivery, so a quarantined
+	// inner rumor is re-driven on rediscovery for the same reason every other
+	// unsettled event is: the wrap arriving again is the occasion to retry the
+	// decision that could not be settled.
+	attempt := uint64(1)
+	if quarantine.found {
+		if err := i.observeExisting(ctx, record, source); err != nil {
+			return IngestResult{}, err
+		}
+		attempt = quarantine.attempts + 1
+	}
+	return i.processNotificationDelivery(ctx, source, record, *operation, payload, delivery.WrapEventID, attempt)
 }
 
 // processNotificationDelivery retains one inner delivery and coalesces it into
