@@ -7,7 +7,17 @@ import { resolveRelaySet } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
 import { webSocketFactory, type RelaySocketFactory } from '../domain/relay/socket'
 import type { FreshnessEvidence } from '../domain/store/evidence'
+import {
+  buildBoard,
+  buildCycles,
+  buildProjects,
+  findRepositoryWorkflow,
+  sortSummaries,
+  toDetail,
+  toSummary,
+} from '../domain/store/selectors'
 import type {
+  InboxEntry,
   QueryName,
   TaskSummary,
   WorkerRequest,
@@ -176,7 +186,7 @@ export class WorkerCore {
 
   private async query(request: Extract<WorkerRequest, { type: 'query' }>): Promise<WorkerResponse> {
     const state = this.require()
-    const { payload, evidence } = await this.answer(state, request.query)
+    const { payload, evidence } = await this.answer(state, request.query, request.params)
     return {
       type: 'query-result',
       requestId: request.requestId,
@@ -190,28 +200,56 @@ export class WorkerCore {
   private async answer(
     state: Configured,
     query: QueryName,
+    params: Readonly<Record<string, string>> | undefined,
   ): Promise<{ payload: unknown; evidence: FreshnessEvidence }> {
     const online = this.online()
+    const checkpointEvidence = () => state.session.freshness('checkpoints', online)
+    const entityEvidence = () => state.session.freshness('entities', online)
+
     switch (query) {
-      case 'tasks': {
-        const rows = await state.db.getAllFromIndex(
-          'projection_tasks',
-          'by-repository',
-          state.repository,
-        )
-        const payload: TaskSummary[] = rows
-          .map((row) => ({
-            taskId: row.taskId,
-            title: row.state.title,
-            status: row.status,
-            statusCategory: row.statusCategory,
-            assignee: row.state.assignee ?? null,
-            completeness: row.evidence.completeness,
-            completenessReason: row.evidence.reason,
-          }))
-          .sort((left, right) => (left.taskId < right.taskId ? -1 : 1))
-        return { payload, evidence: await state.session.freshness('checkpoints', online) }
+      case 'tasks':
+        return { payload: await this.summaries(state), evidence: await checkpointEvidence() }
+
+      case 'task': {
+        const taskId = params?.['taskId'] ?? ''
+        const projection = await state.db.get('projection_tasks', [state.repository, taskId])
+        if (projection === undefined) {
+          // A task this client has never observed is reported as unobserved,
+          // not as absent. Those are different claims, and only one of them is
+          // true.
+          return { payload: null, evidence: await checkpointEvidence() }
+        }
+        return { payload: toDetail(projection), evidence: await checkpointEvidence() }
       }
+
+      case 'board': {
+        const tasks = await this.summaries(state)
+        const entities = await state.db.getAll('projection_entities')
+        const board = buildBoard(tasks, findRepositoryWorkflow(entities, state.repository))
+        // The board depends on both streams: the tasks and the signed workflow
+        // configuration that orders them. Its verdict must be the weaker of the
+        // two, or a missing configuration would be invisible.
+        return { payload: board, evidence: weaker(await checkpointEvidence(), await entityEvidence()) }
+      }
+
+      case 'projects': {
+        const tasks = await this.summaries(state)
+        const entities = await state.db.getAll('projection_entities')
+        return {
+          payload: buildProjects(entities, tasks),
+          evidence: weaker(await entityEvidence(), await checkpointEvidence()),
+        }
+      }
+
+      case 'cycles': {
+        const tasks = await this.summaries(state)
+        const entities = await state.db.getAll('projection_entities')
+        return {
+          payload: buildCycles(entities, tasks),
+          evidence: weaker(await entityEvidence(), await checkpointEvidence()),
+        }
+      }
+
       case 'entities': {
         const rows = await state.db.getAll('projection_entities')
         return {
@@ -222,30 +260,61 @@ export class WorkerCore {
             entityId: row.entityId,
             author: row.author,
           })),
-          evidence: await state.session.freshness('entities', online),
+          evidence: await entityEvidence(),
         }
       }
+
       case 'inbox': {
         const rows = await state.db.getAllFromIndex('inbox', 'by-created_at')
-        return {
-          payload: rows.map((row) => ({
+        const payload: InboxEntry[] = rows
+          .map((row) => ({
             idempotencyKey: row.idempotencyKey,
             source: row.source,
             createdAt: row.createdAt,
             opened: row.opened,
-          })),
+          }))
+          .reverse()
+        return {
+          payload,
           evidence: await state.session.freshness('private_notifications', online),
         }
       }
+
       case 'freshness':
         return {
           payload: {
-            checkpoints: await state.session.freshness('checkpoints', online),
-            entities: await state.session.freshness('entities', online),
+            checkpoints: await checkpointEvidence(),
+            entities: await entityEvidence(),
             privateNotifications: await state.session.freshness('private_notifications', online),
           },
-          evidence: await state.session.freshness('checkpoints', online),
+          evidence: await checkpointEvidence(),
         }
     }
+  }
+
+  private async summaries(state: Configured): Promise<TaskSummary[]> {
+    const rows = await state.db.getAllFromIndex('projection_tasks', 'by-repository', state.repository)
+    return sortSummaries(rows.map(toSummary))
+  }
+}
+
+/**
+ * The weaker of two verdicts.
+ *
+ * A view built from two streams can only be as complete as its worse source. A
+ * board drawn from complete tasks and an unobserved workflow configuration is
+ * not complete, and reporting the better half would hide exactly the gap that
+ * changes what the board means.
+ */
+function weaker(left: FreshnessEvidence, right: FreshnessEvidence): FreshnessEvidence {
+  const rank = { complete: 2, stale: 1, bounded_incomplete: 0 } as const
+  const worst = rank[left.coverage] <= rank[right.coverage] ? left : right
+  const reasons = [...new Set([...left.reasons, ...right.reasons])].sort()
+  return {
+    ...worst,
+    reasons,
+    relays: [...new Set([...left.relays, ...right.relays])].sort(),
+    relaysAnswering: [...new Set([...left.relaysAnswering, ...right.relaysAnswering])].sort(),
+    filterDigests: [...new Set([...left.filterDigests, ...right.filterDigests])].sort(),
   }
 }

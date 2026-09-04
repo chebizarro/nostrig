@@ -1,0 +1,193 @@
+import { taskIdentity } from '../identity/display-alias'
+import {
+  readCycleDisplayFacts,
+  readProjectDisplayFacts,
+  readWorkflowFacts,
+} from '../entities/display-facts'
+import { STATUS_CATEGORIES } from '../protocol/task-state'
+import type { EntityProjection, TaskProjection } from './schema'
+import type {
+  BoardColumn,
+  BoardResult,
+  ScopeSummary,
+  TaskDetail,
+  TaskSummary,
+} from '../../worker/messages'
+
+/**
+ * Pure selectors over the projected state.
+ *
+ * They are pure and separate from the Worker so the presentation rules that
+ * actually matter -- which name a task is shown under, which column it lands in,
+ * what happens when the signed configuration has not arrived -- are testable
+ * without a relay, a database, or a browser.
+ */
+
+export function toSummary(projection: TaskProjection): TaskSummary {
+  const identity = taskIdentity(projection.state)
+  return {
+    taskId: identity.canonicalId,
+    displayLabel: identity.displayLabel,
+    aliasStanding: identity.standing,
+    certifiedAlias: identity.certifiedAlias,
+    otherAliases: identity.otherAliases,
+    title: projection.state.title,
+    status: projection.status,
+    statusCategory: projection.statusCategory,
+    workflowStateId: projection.state.workflow_state_id ?? null,
+    assignee: projection.state.assignee ?? null,
+    cycleId: projection.state.cycle_id ?? null,
+    projectIds: projection.state.project_ids ?? [],
+    updatedAt: projection.state.updated_at ?? null,
+    completeness: projection.evidence.completeness,
+    completenessReason: projection.evidence.reason,
+  }
+}
+
+export function toDetail(projection: TaskProjection): TaskDetail {
+  return {
+    ...toSummary(projection),
+    state: projection.state,
+    frontier: projection.evidence.frontier,
+    frontierDigest: projection.evidence.frontierDigest,
+    compatibilityRevision: projection.compatibilityRevision,
+    sourceEventId: projection.sourceEventId,
+    sourceCreatedAt: projection.sourceCreatedAt,
+  }
+}
+
+/** Canonical-id order. Stable, and independent of relay arrival order. */
+export function sortSummaries(summaries: readonly TaskSummary[]): TaskSummary[] {
+  return [...summaries].sort((left, right) => (left.taskId < right.taskId ? -1 : left.taskId > right.taskId ? 1 : 0))
+}
+
+/**
+ * Builds the workflow board.
+ *
+ * Column order comes from the repository's signed workflow configuration, never
+ * from a sort: a workflow is an ordered pipeline, and reordering it here would
+ * present a different process than the repository runs. When no configuration
+ * has been observed the board falls back to the protocol's closed status
+ * category vocabulary and reports that it did, because a made-up pipeline is
+ * worse than an admitted one.
+ *
+ * A task whose workflow state no observed configuration defines is *not* hidden
+ * and *not* forced into a column. It is listed as unmapped, because a task that
+ * silently vanished from a board is the exact failure a board is supposed to
+ * prevent.
+ */
+export function buildBoard(
+  tasks: readonly TaskSummary[],
+  workflowEntity: EntityProjection | undefined,
+): BoardResult {
+  const ordered = sortSummaries(tasks)
+  const workflow = workflowEntity === undefined ? null : readWorkflowFacts(workflowEntity.data)
+  const usable = workflow !== null && workflow.value.states.length !== 0
+
+  if (!usable) {
+    const columns: BoardColumn[] = STATUS_CATEGORIES.map((category) => ({
+      id: category,
+      name: category,
+      category,
+      disabled: false,
+      taskIds: ordered.filter((task) => task.statusCategory === category).map((task) => task.taskId),
+    }))
+    const known = new Set<string>(STATUS_CATEGORIES)
+    return {
+      columnSource: 'status-category-fallback',
+      columns,
+      unmapped: ordered.filter((task) => !known.has(task.statusCategory)).map((task) => task.taskId),
+      tasks: ordered,
+    }
+  }
+
+  const states = workflow.value.states
+  const defined = new Set(states.map((state) => state.id))
+  const columns: BoardColumn[] = states.map((state) => ({
+    id: state.id,
+    name: state.name,
+    category: state.category,
+    disabled: state.disabled,
+    taskIds: ordered.filter((task) => task.workflowStateId === state.id).map((task) => task.taskId),
+  }))
+  const unmapped = ordered
+    .filter((task) => task.workflowStateId === null || !defined.has(task.workflowStateId))
+    .map((task) => task.taskId)
+  return { columnSource: 'workflow-configuration', columns, unmapped, tasks: ordered }
+}
+
+/** The repository's own workflow configuration, if one has been observed. */
+export function findRepositoryWorkflow(
+  entities: readonly EntityProjection[],
+  repository: string,
+): EntityProjection | undefined {
+  return entities.find(
+    (entity) => entity.type === 'workflow-configuration' && entity.scope === repository,
+  )
+}
+
+export function buildProjects(
+  entities: readonly EntityProjection[],
+  tasks: readonly TaskSummary[],
+): ScopeSummary[] {
+  const counts = new Map<string, number>()
+  for (const task of tasks) {
+    for (const project of task.projectIds) {
+      counts.set(project, (counts.get(project) ?? 0) + 1)
+    }
+  }
+  return entities
+    .filter((entity) => entity.type === 'project' || entity.type === 'initiative')
+    .map((entity) => {
+      const facts = readProjectDisplayFacts(entity.data)
+      return {
+        coordinate: entity.coordinate,
+        entityId: entity.entityId,
+        name: facts.value.name,
+        description: facts.value.description,
+        payloadComplete: facts.complete,
+        // Membership is the task's own signed state, counted from the tasks
+        // actually observed -- never read from the project entity, which does
+        // not carry it.
+        taskCount: counts.get(entity.entityId) ?? 0,
+        extra: {
+          variant: facts.value.variant ?? entity.type,
+          status: facts.value.status,
+          health: facts.value.health,
+        },
+      }
+    })
+    .sort((left, right) => (left.entityId < right.entityId ? -1 : 1))
+}
+
+export function buildCycles(
+  entities: readonly EntityProjection[],
+  tasks: readonly TaskSummary[],
+): ScopeSummary[] {
+  const counts = new Map<string, number>()
+  for (const task of tasks) {
+    if (task.cycleId !== null) {
+      counts.set(task.cycleId, (counts.get(task.cycleId) ?? 0) + 1)
+    }
+  }
+  return entities
+    .filter((entity) => entity.type === 'cycle')
+    .map((entity) => {
+      const facts = readCycleDisplayFacts(entity.data)
+      return {
+        coordinate: entity.coordinate,
+        entityId: entity.entityId,
+        name: facts.value.name,
+        description: facts.value.description,
+        payloadComplete: facts.complete,
+        taskCount: counts.get(entity.entityId) ?? 0,
+        extra: {
+          start_date: facts.value.startDate,
+          // Exclusive: a cycle ending 2026-09-14 contains no work dated that day.
+          end_date_exclusive: facts.value.endDate,
+          time_zone: facts.value.timeZone,
+        },
+      }
+    })
+    .sort((left, right) => (left.entityId < right.entityId ? -1 : 1))
+}

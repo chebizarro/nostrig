@@ -238,3 +238,93 @@ fetching their own mail. A wrap addressed to anyone else is refused rather than
 stored. Received deliveries coalesce on the dual-derivation idempotency key, so
 the same delivery seen on three relays is one inbox item — and local derivation
 will meet them there when `nostrig-nu8` lands.
+
+## Auth and read views (work item 3)
+
+### There is no default repository
+
+A relay-only peer that guessed a repository would be reading somebody's project
+unasked, so the app is explicitly unconfigured until an operator names one. Every
+read view says exactly that while unconfigured — it does not render an empty
+list. The relay set *does* default, to the fleet's canonical relays, because
+those are policy rather than preference; it is configurable and deduplicated,
+since one relay counted twice would look like corroboration from two.
+
+Stored settings that no longer validate are discarded rather than partially
+applied: a half-understood configuration would point the client somewhere nobody
+chose.
+
+### The signer stays in the window
+
+NIP-07 is a window API and a NIP-46 connection carries a secret, so neither ever
+reaches the Worker. The Worker is told the caller's public key and nothing that
+could produce a signature.
+
+Reading needs an identity for exactly one reason — the private notification
+stream is addressed by recipient — so an unauthenticated session is a
+first-class mode, not a degraded one. The inbox says it needs a signer rather
+than fetching nothing and rendering an empty list.
+
+NIP-46 is parsed and modelled here (`bunker://` URI, its own relays, refusal
+codes) but not connected: a live remote-signer transport belongs with the
+caller-signed command path. The button refuses with a reason rather than
+appearing to work.
+
+### Canonical IDs and display aliases
+
+The canonical task ID is always carried and always available on screen. An alias
+is shown only with its standing, and an alias is *certified* only when the
+reserved `manifest.display_alias` marker names it **and** the task's `aliases`
+set contains it — the Go materializer's own rule. A marker without the set is a
+contradiction, and rendering it would present a name the repository never
+assigned. Anything else is labelled provisional, because a provisional alias
+quoted as final is a name only one person can resolve.
+
+Lookup precedence is canonical ID, then certified alias, then one unique generic
+alias; several generic matches are reported as ambiguous rather than resolved by
+picking one.
+
+### Every view carries its verdict
+
+No list renders a count without the coverage verdict beside it, and the count
+itself is qualified — "3 tasks" and "3 tasks so far" are different statements.
+Empty states distinguish *nothing was found* from *nothing was proven*, because
+presenting the second as the first turns an outage into "the project has no
+tasks".
+
+`bounded_incomplete` is styled as the designed state, not as an error. Under
+checkpoint-first reading it is the expected verdict for every task, and styling
+it as a failure would train people to ignore the one signal that says what they
+are looking at.
+
+A view built from two streams reports the weaker of the two verdicts. A board
+drawn from complete checkpoints and an unobserved workflow configuration is not
+complete, and reporting the better half would hide exactly the gap that changes
+what the board means.
+
+### The board shows the repository's pipeline, or admits it is not
+
+Column order comes from the signed workflow configuration, never from a sort: a
+workflow is an ordered pipeline, and reordering it in the client would present a
+process the repository does not run. With no configuration observed, the board
+falls back to the protocol's closed status-category vocabulary and says so.
+
+A task whose workflow state no observed configuration defines is listed as *not
+placed* rather than hidden or forced into a column — a task silently vanishing
+from a board is the exact failure a board exists to prevent.
+
+### Partially-read entity payloads
+
+Work item 2 stores collaboration-entity `data` verbatim and validates only the
+envelope. The project and cycle views read the handful of display fields they
+need and report `payloadComplete: false` when a field was absent or wrong-typed.
+Nothing claims the payload was validated; the view falls back to the entity id
+and the coordinate, both of which are proven.
+
+### PWA
+
+The shell is installable — a web manifest with 192/512 icons, standalone
+display — and the service worker precaches versioned shell assets only, with no
+runtime data caching. Updates are offered rather than applied: reloading
+underneath somebody mid-read would swap the code that produced what they are
+looking at.

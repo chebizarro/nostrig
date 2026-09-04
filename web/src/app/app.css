@@ -1,0 +1,151 @@
+/*
+ * Foundation styling: legible, navigable, and honest. Phase 3 owns the product
+ * surface, so this file's job is to keep the evidence visible rather than to
+ * look finished. The verdict colours are deliberately not red/green: a partial
+ * answer is the designed state under checkpoint-first reading, and styling it
+ * as a failure would train people to ignore the one signal that says what they
+ * are looking at.
+ */
+:root {
+  color-scheme: light dark;
+  --bg: #101418;
+  --fg: #e8ecef;
+  --muted: #9aa7b2;
+  --line: #2a333d;
+  --accent: #7cc4ff;
+  --complete: #2f6f4f;
+  --stale: #6b5a24;
+  --partial: #3a4b63;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: baseline;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-header h1 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.app-header nav {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.app-header a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.app-status {
+  margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+main {
+  padding: 1rem;
+  max-width: 68rem;
+}
+
+.view-header {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.badge {
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.badge-complete { background: var(--complete); }
+.badge-stale { background: var(--stale); }
+.badge-bounded_incomplete { background: var(--partial); }
+
+.evidence {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  margin: 0.75rem 0;
+  font-size: 0.85rem;
+}
+
+.evidence dl { display: grid; grid-template-columns: 12rem 1fr; gap: 0.15rem 1rem; }
+.evidence dt { color: var(--muted); }
+.evidence dd { margin: 0; overflow-wrap: anywhere; }
+
+.notice { color: var(--muted); font-size: 0.85rem; }
+.error { color: #ff9d9d; }
+.empty { color: var(--muted); }
+
+.task-list, .scope-list, .inbox { list-style: none; padding: 0; }
+.task-list button {
+  display: grid;
+  grid-template-columns: minmax(10rem, 16rem) 1fr 7rem;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  padding: 0.5rem 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.identity { display: inline-flex; gap: 0.4rem; align-items: baseline; flex-wrap: wrap; }
+.identity-label { font-weight: 600; }
+.identity-standing { font-size: 0.7rem; text-transform: uppercase; color: var(--muted); }
+.identity-provisional { color: #d7b56d; }
+.identity-canonical, .identity-other { color: var(--muted); font-size: 0.75rem; }
+
+.task-completeness { grid-column: 1 / -1; color: var(--muted); font-size: 0.75rem; }
+.task-completeness-why { color: var(--muted); }
+
+.task-detail { display: grid; grid-template-columns: 12rem 1fr; gap: 0.15rem 1rem; }
+.task-detail dt { color: var(--muted); }
+.task-detail dd { margin: 0; overflow-wrap: anywhere; }
+
+.board { display: flex; gap: 1rem; overflow-x: auto; align-items: flex-start; }
+.board-column {
+  min-width: 12rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.5rem;
+}
+.board-column h3 { margin: 0 0 0.25rem; font-size: 0.9rem; }
+.board-column ul { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.board-column button, .board-unmapped button {
+  background: none; border: 0; color: var(--accent); padding: 0.15rem 0; cursor: pointer; font: inherit;
+}
+
+.scope-list li { border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
+.scope-list dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.25rem; }
+.scope-list dt { color: var(--muted); font-size: 0.75rem; }
+.scope-list dd { margin: 0; }
+
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 1rem; }
+label { display: block; margin: 0.5rem 0; }
+input[type='text'], textarea { width: 100%; max-width: 40rem; background: #0b0f13; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 0.35rem; font: inherit; }
+button { background: #1b232c; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 0.35rem 0.7rem; cursor: pointer; font: inherit; }
+code { font-size: 0.8em; }

@@ -10,5 +10,6 @@ export default defineConfig({
     // `@vitest-environment` docblock.
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    setupFiles: ['src/test/setup.ts'],
   },
 })

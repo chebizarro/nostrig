@@ -10,6 +10,7 @@ import {
   buildGiftWrapEvent,
   fakeRelayFleet,
 } from '../test/relay-fixtures'
+import type { BoardResult, ScopeSummary, TaskDetail } from './messages'
 
 const coordinator = new TestSigner(41)
 const reader = new TestSigner(43)
@@ -150,6 +151,144 @@ describe('the worker boundary', () => {
       query: 'tasks',
     })) as QueryResultResponse
     expect(tasks.coverage).toBe('stale')
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+})
+
+describe('the read selectors, end to end', () => {
+  const workflow = buildEntityEvent(coordinator, {
+    type: 'workflow-configuration',
+    scope: REPOSITORY,
+    id: 'current',
+    createdAt: 5,
+    data: {
+      schema: 'manifest.workflow-configuration.v1',
+      initial_state_id: 'todo',
+      states: [
+        { id: 'todo', name: 'Todo', category: 'unstarted' },
+        { id: 'doing', name: 'Doing', category: 'started' },
+      ],
+    },
+  })
+  const project = buildEntityEvent(coordinator, {
+    type: 'project',
+    scope: REPOSITORY,
+    id: 'roadmap',
+    createdAt: 6,
+    data: { schema: 'manifest.project.v1', name: 'Roadmap', status: 'active' },
+  })
+  const cycle = buildEntityEvent(coordinator, {
+    type: 'cycle',
+    scope: REPOSITORY,
+    id: 'c-2026-01',
+    createdAt: 7,
+    data: {
+      schema: 'manifest.cycle.v1',
+      name: 'Cycle 1',
+      start_date: '2026-09-01',
+      end_date: '2026-09-14',
+      time_zone: 'America/Vancouver',
+    },
+  })
+
+  async function synced() {
+    const checkpoint = buildCheckpointEvent(coordinator, {
+      taskId: 'task-1',
+      createdAt: 100,
+      assignee: 'alice',
+      projectIds: ['roadmap'],
+    })
+    const worker = core({ events: [checkpoint, workflow, project, cycle] })
+    await configure(worker)
+    await worker.handle({ type: 'sync', requestId: nextRequestId() })
+    return worker
+  }
+
+  it('answers a task detail with the checkpoint it was read from', async () => {
+    const worker = await synced()
+    const response = (await worker.handle({
+      type: 'query',
+      requestId: nextRequestId(),
+      query: 'task',
+      params: { taskId: 'task-1' },
+    })) as QueryResultResponse
+    const detail = response.payload as TaskDetail
+    expect(detail.taskId).toBe('task-1')
+    expect(detail.assignee).toBe('alice')
+    expect(detail.frontierDigest).toHaveLength(64)
+    expect(detail.completeness).toBe('bounded_incomplete')
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+
+  it('reports an unobserved task as unobserved, not as absent', async () => {
+    const worker = await synced()
+    const response = (await worker.handle({
+      type: 'query',
+      requestId: nextRequestId(),
+      query: 'task',
+      params: { taskId: 'task-missing' },
+    })) as QueryResultResponse
+    // Null payload plus a coverage verdict: the view can tell the difference.
+    expect(response.payload).toBeNull()
+    expect(response.coverage).toBe('complete')
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+
+  it('draws the board from the repository own signed workflow', async () => {
+    const worker = await synced()
+    const response = (await worker.handle({
+      type: 'query',
+      requestId: nextRequestId(),
+      query: 'board',
+    })) as QueryResultResponse
+    const board = response.payload as BoardResult
+    expect(board.columnSource).toBe('workflow-configuration')
+    expect(board.columns.map((column) => column.id)).toEqual(['todo', 'doing'])
+    // The task names no workflow state, so it is listed rather than hidden.
+    expect(board.unmapped).toEqual(['task-1'])
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+
+  it('counts project and cycle membership from the tasks own state', async () => {
+    const worker = await synced()
+    const projects = (await worker.handle({
+      type: 'query',
+      requestId: nextRequestId(),
+      query: 'projects',
+    })) as QueryResultResponse
+    expect((projects.payload as ScopeSummary[])[0]).toMatchObject({ name: 'Roadmap', taskCount: 1 })
+
+    const cycles = (await worker.handle({
+      type: 'query',
+      requestId: nextRequestId(),
+      query: 'cycles',
+    })) as QueryResultResponse
+    expect((cycles.payload as ScopeSummary[])[0]).toMatchObject({ name: 'Cycle 1', taskCount: 0 })
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+
+  it('reports a board as no more complete than its weakest source', async () => {
+    // Checkpoints answered; the entity stream never did. A board that reported
+    // the better half would hide the missing workflow configuration.
+    const checkpoint = buildCheckpointEvent(coordinator, { taskId: 'task-1', createdAt: 100 })
+    const worker = core({
+      eventsByStream: { checkpoints: [checkpoint], entities: [] },
+      withholdEose: false,
+    })
+    await configure(worker)
+    await worker.handle({ type: 'sync', requestId: nextRequestId() })
+    const tasks = (await worker.handle({
+      type: 'query',
+      requestId: nextRequestId(),
+      query: 'tasks',
+    })) as QueryResultResponse
+    const board = (await worker.handle({
+      type: 'query',
+      requestId: nextRequestId(),
+      query: 'board',
+    })) as QueryResultResponse
+    expect(tasks.coverage).toBe('complete')
+    expect((board.payload as BoardResult).columnSource).toBe('status-category-fallback')
     await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
   })
 })

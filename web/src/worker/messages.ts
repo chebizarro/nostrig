@@ -1,4 +1,6 @@
 import type { Coverage, FreshnessEvidence, TaskCompleteness } from '../domain/store/evidence'
+import type { AliasStanding } from '../domain/identity/display-alias'
+import type { TaskStateV3 } from '../domain/protocol/task-state'
 
 /**
  * The window/Worker protocol.
@@ -40,7 +42,15 @@ export interface RebuildRequest {
   readonly reason: 'schema-version' | 'operator-request' | 'corruption'
 }
 
-export type QueryName = 'tasks' | 'entities' | 'inbox' | 'freshness'
+export type QueryName =
+  | 'tasks'
+  | 'task'
+  | 'board'
+  | 'projects'
+  | 'cycles'
+  | 'entities'
+  | 'inbox'
+  | 'freshness'
 
 export interface QueryRequest {
   readonly type: 'query'
@@ -71,13 +81,73 @@ export interface ReadyResponse {
 }
 
 export interface TaskSummary {
+  /** The canonical, immutable, repository-scoped id. Always present. */
   readonly taskId: string
+  /** What to show. May be the canonical id; `standing` says how far to trust it. */
+  readonly displayLabel: string
+  readonly aliasStanding: AliasStanding
+  readonly certifiedAlias: string | null
+  readonly otherAliases: readonly string[]
   readonly title: string
   readonly status: string
   readonly statusCategory: string
+  readonly workflowStateId: string | null
   readonly assignee: string | null
+  readonly cycleId: string | null
+  readonly projectIds: readonly string[]
+  readonly updatedAt: number | null
   readonly completeness: TaskCompleteness
   readonly completenessReason: string
+}
+
+/** The full detail view of one task, plus the checkpoint it was read from. */
+export interface TaskDetail extends TaskSummary {
+  readonly state: TaskStateV3
+  readonly frontier: readonly string[]
+  readonly frontierDigest: string
+  readonly compatibilityRevision: string
+  readonly sourceEventId: string
+  readonly sourceCreatedAt: number
+}
+
+export interface BoardColumn {
+  readonly id: string
+  readonly name: string
+  readonly category: string
+  readonly disabled: boolean
+  readonly taskIds: readonly string[]
+}
+
+export interface BoardResult {
+  /**
+   * Where the columns came from. A workflow configuration is the repository's
+   * own signed pipeline; the fallback groups by the protocol's closed status
+   * category vocabulary and says so, because inventing a pipeline would present
+   * a process the repository does not run.
+   */
+  readonly columnSource: 'workflow-configuration' | 'status-category-fallback'
+  readonly columns: readonly BoardColumn[]
+  /** Tasks whose workflow state no observed configuration defines. */
+  readonly unmapped: readonly string[]
+  readonly tasks: readonly TaskSummary[]
+}
+
+export interface ScopeSummary {
+  readonly coordinate: string
+  readonly entityId: string
+  readonly name: string | null
+  readonly description: string | null
+  /** False when the stored payload did not carry the fields a view wanted. */
+  readonly payloadComplete: boolean
+  readonly taskCount: number
+  readonly extra: Readonly<Record<string, string | null>>
+}
+
+export interface InboxEntry {
+  readonly idempotencyKey: string
+  readonly source: 'received' | 'derived'
+  readonly createdAt: number
+  readonly opened: boolean
 }
 
 /**

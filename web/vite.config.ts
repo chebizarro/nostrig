@@ -12,10 +12,10 @@ export default defineConfig({
     preact(),
     VitePWA({
       registerType: 'prompt',
-      injectRegister: null,
+      injectRegister: false,
       manifest: false,
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         runtimeCaching: [],
         navigateFallback: 'index.html',
       },
