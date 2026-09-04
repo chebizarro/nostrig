@@ -63,7 +63,10 @@ func shortPrefix(value string) string {
 // DeliveryAdapter delivers one notification to one external channel.
 type DeliveryAdapter interface {
 	Channel() protocol.NotificationChannelV1
-	Deliver(context.Context, AdapterMessage) error
+	// targetRef is local operator-routing metadata. It is deliberately separate
+	// from AdapterMessage so an implementation cannot disclose it merely by
+	// serializing the external payload.
+	Deliver(context.Context, string, AdapterMessage) error
 }
 
 // PermanentAdapterError marks a failure retrying cannot fix.
@@ -107,7 +110,7 @@ func (a *StdoutAdapter) Channel() protocol.NotificationChannelV1 { return a.chan
 // Writes are serialized because two concurrent routes interleaving mid-line
 // would produce a log nobody can parse, and a writer failure propagates because
 // an adapter that swallowed it would report a delivery that never happened.
-func (a *StdoutAdapter) Deliver(_ context.Context, message AdapterMessage) error {
+func (a *StdoutAdapter) Deliver(_ context.Context, _ string, message AdapterMessage) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	encoded, err := json.Marshal(message)
@@ -188,7 +191,7 @@ func DrainAdapterJobs(ctx context.Context, feed SourceFeed, registry *AdapterReg
 		if !configured {
 			deliveryErr = Permanent(fmt.Errorf("channel %q has no configured adapter", job.Channel))
 		} else {
-			deliveryErr = adapter.Deliver(ctx, NewAdapterMessage(updated))
+			deliveryErr = adapter.Deliver(ctx, job.TargetRef, NewAdapterMessage(updated))
 		}
 
 		switch {

@@ -119,7 +119,7 @@ What makes running it twice safe is the idempotency key. Recipient + source even
 | Fact builder, read authority, exact source-cut folds | `internal/notificationworker/facts.go` |
 | Replay algorithm and two-watermark cursor | `internal/notificationworker/worker.go` |
 | Sign, wrap, publish, receive | `internal/notificationworker/submit.go` |
-| Adapter contract and reference adapter | `internal/notificationworker/adapter.go` |
+| Adapter contract, reference adapter, and secure webhook egress | `internal/notificationworker/{adapter,webhook}.go` |
 | Registered `notification/deliver` | `internal/taskfabric/notification_delivery_mutation.go` |
 | Local derivation and merge | `internal/indexer/notification_resolve.go` |
 | `manifest notify run\|daemon`, `manifest inbox derive` | `cmd/manifest/notify_cli.go` |
@@ -145,6 +145,16 @@ The worker does not implement a second task, grant, intent, or saved-view semant
 An active subscription whose pinned view or either cut cannot be reconstructed blocks the source and leaves it pending. Treating missing evidence as an empty delta would permanently lose a notification while claiming the source was settled.
 
 **SLA-breach notifications now use a separate V2 timer lane.** `manifest.notification-timer-source.v1` gives response and resolution deadlines deterministic `timer_id` values for scheduler storage while keeping `source_event_id` equal to the real retained intake-request event. The timer digest is never placed in an event-ID field. The worker reconciles n75's current admitted intake projections into a worker-owned SQLite sidecar, schedules the strict first second after each deadline, leases due rows, and freezes the complete candidate set before publication. Unsettled SLA evidence remains blocked and retryable. Event-source cursor semantics and every V1 rule revision/key remain unchanged.
+
+### Webhook adapter security surface (`nostrig-i0z`)
+
+A webhook route's signed `target_ref` remains an opaque local lookup key. Operator-owned `WebhookAdapterConfig` maps it to an endpoint and secret, and every endpoint's exact HTTPS origin must also appear in the explicit allowlist. There are no wildcard origins, dynamic URLs, implicit environment proxies, HTTP endpoints, userinfo, fragments, local/reserved hostnames, or weak HMAC secrets. Endpoint paths and queries are permitted for provider compatibility but are treated as secret operational configuration and never appear in adapter errors.
+
+Each attempt resolves DNS again and rejects the whole result if it is empty or contains any private, loopback, link-local, carrier-grade NAT, documentation, benchmarking, multicast, reserved, or otherwise non-public address. The per-attempt transport dials only the already-approved IPs while preserving the configured hostname for HTTP Host and TLS SNI/certificate verification. It uses TLS 1.2 or later, disables proxies, keep-alive reuse, and decompression, bounds headers and time, and refuses every redirect without contacting its `Location`.
+
+The external body is still only the redacted `AdapterMessage`; `target_ref`, endpoint, repository coordinate, full recipient/source keys, and secret are absent. Requests carry `X-Manifest-Webhook-Idempotency-Key`, `X-Manifest-Webhook-Timestamp`, and `X-Manifest-Webhook-Signature`. The signature is lowercase HMAC-SHA256 rendered as `v1=<hex>` over the exact bytes `manifest-notification-webhook-v1\n<unix-seconds>\n<body>`. Receivers should check it with constant-time comparison, enforce their chosen timestamp-skew window, and deduplicate by idempotency key because delivery remains at least once.
+
+Any 2xx response succeeds. HTTP 408, 425, 429, 5xx, DNS failure, timeout, and ordinary connection failure reuse the existing bounded retry/backoff stream. Redirects, other 4xx responses, invalid TLS, forbidden addresses, malformed messages, and missing target mappings go directly to the existing dead-letter state. Neither outcome changes the already-durable canonical notification.
 
 ## Operating a worker
 
@@ -180,7 +190,7 @@ This runs the same pure evaluator the worker runs, over the signed facts the wor
 
 - **SLA-breach notifications** — landed by `nostrig-2ms` as evaluator V2 plus a durable worker-owned timer sidecar; the timer identity never substitutes for the retained intake event ID.
 - Notification and inbox web UI.
-- Production Slack, email, and push adapters, and the webhook adapter's operator-side endpoint resolution, allowlisting, SSRF checks, and HMAC signing. Only the `DeliveryAdapter` contract and a redacted reference adapter land here; an adapter that resolves an external endpoint is a security surface, and this workstream ships the contract rather than the surface.
+- Production Slack, email, and push adapters. The secure webhook adapter landed in `nostrig-i0z`; operator configuration-file/secret-manager wiring, administration UI, and dead-letter replay commands remain integration-host work.
 - Triage routing (`nostrig-n75`).
 - Digest batching and daily/weekly schedule execution. The vocabulary is frozen and validated; nothing executes it, and a batched route reports a stable `schedule-not-supported` omission rather than delivering immediately.
 - Team-epoch encryption of notification content, which waits on a general encrypted-content contract.

@@ -725,6 +725,8 @@ Webhook subscriptions are stored as integration configuration, not canonical tas
 - Deliveries use HMAC signatures, retry/backoff, DLQ, and replay commands.
 - Consumers must deduplicate by delivery/source ID.
 
+> **Secure notification-webhook slice landed (`nostrig-i0z`).** The notification worker now has an operator-configured webhook adapter that resolves opaque target references only through an exact HTTPS-origin allowlist, rejects non-public or mixed DNS answers, pins the approved address through connection establishment, refuses redirects and proxies, and HMAC-signs the existing redacted adapter body. It reuses the notification adapter outbox's bounded retry/backoff/dead-letter lifecycle. This does not yet provide a production worker host, endpoint administration UI, secret-manager/config-file wiring, replay commands, or the broader integrations platform.
+
 ### Integration adapters
 
 Define a common reconciliation adapter for:

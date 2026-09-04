@@ -280,11 +280,11 @@ func TestStdoutAdapterRedactsEverythingButIdentifiers(t *testing.T) {
 		SourceEventID: hex64(0x11), OccurredAt: 100, State: indexstore.NotificationAdapterPending,
 		CreatedAt: 100, UpdatedAt: 100,
 	}
-	if err := adapter.Deliver(context.Background(), NewAdapterMessage(job)); err != nil {
+	if err := adapter.Deliver(context.Background(), "ops/private", NewAdapterMessage(job)); err != nil {
 		t.Fatal(err)
 	}
 	output := buffer.String()
-	for _, forbidden := range []string{"ops/secret-endpoint", job.Repository, "task-1"} {
+	for _, forbidden := range []string{"ops/secret-endpoint", "ops/private", job.Repository, "task-1"} {
 		if strings.Contains(output, forbidden) {
 			t.Fatalf("the adapter payload disclosed %q: %s", forbidden, output)
 		}
@@ -355,7 +355,7 @@ type failingAdapter struct {
 }
 
 func (a *failingAdapter) Channel() protocol.NotificationChannelV1 { return a.channel }
-func (a *failingAdapter) Deliver(context.Context, AdapterMessage) error {
+func (a *failingAdapter) Deliver(context.Context, string, AdapterMessage) error {
 	return errors.New("the far side is unavailable")
 }
 
