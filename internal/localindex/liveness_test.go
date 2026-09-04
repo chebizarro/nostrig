@@ -89,6 +89,26 @@ func TestRefreshAgainstAReachableEmptyRelayRecordsCompleteCoverage(t *testing.T)
 // A relay that drops the stream before acknowledging it has proven nothing
 // either, and the recorded gap says that it was a lost stream rather than an
 // unreachable host.
+//
+// One refresh runs several scans -- operations, checkpoints, and each entity
+// query -- over one pooled connection, and this relay drops that connection on
+// every subscription it is asked for. The first scan's subscription is provably
+// established before the drop, because the relay does not close until it has
+// read the REQ, so its failure is a lost stream and is asserted exactly. A later
+// scan can honestly reach a different verdict: the pool learns its cached
+// connection died asynchronously, so a scan that starts before it has noticed
+// writes its subscription onto a socket that is already gone and reports, truly,
+// that it never established one.
+//
+// That ambiguity is not something the fake can synchronize away -- it lives in
+// the client's connection pool between scans, not in the relay's script -- and
+// it does not weaken anything: both labels withhold coverage, which is the
+// guarantee. What the labels must never become is a truncation, because that
+// would claim the relay answered and the client stopped early.
+//
+// The per-failure distinction itself is proved deterministically one layer down,
+// on a single scan against a fresh pool, by
+// internal/nostr.TestFetchReportsAStreamThatDiesBeforeEndOfStoredEvents.
 func TestRefreshAgainstARelayThatDiesMidStreamWithholdsCoverage(t *testing.T) {
 	ctx := context.Background()
 	relay := fakerelay.Start(t, fakerelay.Script{Behavior: fakerelay.BehaviorDropBeforeEOSE})
@@ -99,10 +119,39 @@ func TestRefreshAgainstARelayThatDiesMidStreamWithholdsCoverage(t *testing.T) {
 	if !report.Incomplete || report.Coverage.State == indexstore.CompletenessComplete {
 		t.Fatalf("report=%#v, want withheld coverage", report)
 	}
+	if len(report.Coverage.OpenGaps) == 0 {
+		t.Fatal("no gap records why the refresh proved nothing")
+	}
+	if len(report.Scans) == 0 {
+		t.Fatal("no scan was recorded")
+	}
+
+	withheld := map[indexstore.ReasonCode]bool{
+		indexstore.ReasonSubscriptionLost: true, indexstore.ReasonRelayUnreachable: true,
+	}
 	for _, gap := range report.Coverage.OpenGaps {
-		if gap.Reason != indexstore.ReasonSubscriptionLost {
-			t.Fatalf("gap %s reason=%s, want %s", gap.ID, gap.Reason, indexstore.ReasonSubscriptionLost)
+		if !withheld[gap.Reason] {
+			t.Fatalf("gap %s reason=%s, want a reason that withholds coverage", gap.ID, gap.Reason)
 		}
+	}
+
+	// The first scan runs against a pool holding no connection, so nothing it
+	// does can be a stale one. Its subscription was established and then lost,
+	// and the gap has to say so.
+	first := report.Scans[0].Coverage.Key
+	found := false
+	for _, gap := range report.Coverage.OpenGaps {
+		if gap.Key != first {
+			continue
+		}
+		found = true
+		if gap.Reason != indexstore.ReasonSubscriptionLost {
+			t.Fatalf("the first scan's gap %s reason=%s, want %s: a stream that died mid-flight is not the same fact as a relay that was never reached",
+				gap.ID, gap.Reason, indexstore.ReasonSubscriptionLost)
+		}
+	}
+	if !found {
+		t.Fatalf("the first scan %+v recorded no gap", first)
 	}
 }
 

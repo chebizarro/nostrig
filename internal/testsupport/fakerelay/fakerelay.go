@@ -31,6 +31,18 @@ const (
 	BehaviorComplete Behavior = "complete"
 	// BehaviorDropBeforeEOSE sends the scripted events and then severs the
 	// connection without acknowledging anything.
+	//
+	// The drop is already synchronized as far as a relay can synchronize it: it
+	// happens only after the REQ has been read, so the subscription it kills was
+	// provably established. What it cannot control is what a client does with
+	// the *next* subscription: a pool learns that a cached connection died
+	// asynchronously, so a caller that opens several subscriptions in a row may
+	// write one onto a socket that is already gone and classify that as never
+	// having connected. Both are true statements about what happened, and a
+	// test that needs one exact classification must either open a single
+	// subscription against a fresh client or assert the withheld-coverage
+	// guarantee rather than the label. Making this behaviour wait longer does
+	// not fix that; it only makes the race rarer.
 	BehaviorDropBeforeEOSE Behavior = "drop_before_eose"
 	// BehaviorClosed answers with a CLOSED message instead of an
 	// acknowledgement.
