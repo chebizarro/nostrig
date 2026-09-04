@@ -111,6 +111,12 @@ type Dependencies struct {
 	MethodAuthorizer MethodAuthorizer
 	// Mutations are the seams of the publishable surface.
 	Mutations MutationDependencies
+	// Secrets is the process keyring. Every local secret this service needs is
+	// derived from it with a purpose label, so a subscription cursor and a
+	// preparation token can never be forged from one another.
+	Secrets *SecretKeyring
+	// Subscriptions bounds the generation stream.
+	Subscriptions SubscriptionConfig
 	// Now is injectable so evaluation instants are explicit rather than read
 	// implicitly from the wall clock.
 	Now func() time.Time
@@ -118,9 +124,10 @@ type Dependencies struct {
 
 // Server is one configured GraphQL endpoint.
 type Server struct {
-	schema *gql.Schema
-	config Config
-	deps   Dependencies
+	schema  *gql.Schema
+	config  Config
+	deps    Dependencies
+	streams *streamLimiter
 }
 
 // NewServer validates the configuration and compiles the schema against the
@@ -137,6 +144,13 @@ func NewServer(deps Dependencies, config Config) (*Server, error) {
 	if deps.Now == nil {
 		deps.Now = func() time.Time { return time.Now().UTC() }
 	}
+	if deps.Mutations.Secrets == nil {
+		deps.Mutations.Secrets = deps.Secrets
+	}
+	if deps.Secrets == nil {
+		deps.Secrets = deps.Mutations.Secrets
+	}
+	deps.Subscriptions = deps.Subscriptions.withDefaults()
 	if err := deps.Mutations.validate(); err != nil {
 		return nil, err
 	}
@@ -155,7 +169,7 @@ func NewServer(deps Dependencies, config Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("compile collaboration API schema: %w", err)
 	}
-	return &Server{schema: schema, config: config, deps: deps}, nil
+	return &Server{schema: schema, config: config, deps: deps, streams: newStreamLimiter(deps.Subscriptions.MaxStreams)}, nil
 }
 
 // Schema exposes the compiled schema for tests and readiness checks.
@@ -289,9 +303,24 @@ func (s *Server) Exec(ctx context.Context, req request) *gql.Response {
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
 		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if httpRequest.Method == http.MethodGet {
+			// GET is the subscription transport and is not a query channel: a
+			// query in a URL is a query in a proxy log, so only the
+			// event-stream negotiation is served here.
+			if !strings.Contains(httpRequest.Header.Get("Accept"), "text/event-stream") {
+				writeResponse(writer, http.StatusMethodNotAllowed, errorResponse(apiError(CodeBadUserInput,
+					"the GraphQL endpoint accepts POST for queries and GET only with Accept: text/event-stream")))
+				return
+			}
+			identity, err := s.deps.Authenticator.Authenticate(httpRequest, nil)
+			if err != nil {
+				writeResponse(writer, http.StatusUnauthorized, errorResponse(classifyToAPIError(err)))
+				return
+			}
+			s.serveEventStream(writer, httpRequest, identity)
+			return
+		}
 		if httpRequest.Method != http.MethodPost {
-			// GET is reserved for the subscription transport and is not a query
-			// channel: a query in a URL is a query in a proxy log.
 			writeResponse(writer, http.StatusMethodNotAllowed,
 				errorResponse(apiError(CodeBadUserInput, "the GraphQL endpoint accepts POST")))
 			return
@@ -387,8 +416,11 @@ func (s *Server) authorizerFor(identity RequestIdentity) Authorizer {
 // depends on it. Refusing here makes the misconfiguration an operator's problem
 // before it is a caller's.
 func (d MutationDependencies) validate() error {
+	// The keyring is deliberately not a signal here: it is the process-wide
+	// secret every local artifact is derived from, and a read-only deployment
+	// that serves subscriptions needs one without publishing anything.
 	configured := strings.TrimSpace(d.Recipient) != "" || d.Publisher != nil ||
-		d.Delegated != nil || d.Broker.Len() != 0 || d.Secrets != nil
+		d.Delegated != nil || d.Broker.Len() != 0 || len(d.Relays) != 0
 	if !configured {
 		return nil
 	}

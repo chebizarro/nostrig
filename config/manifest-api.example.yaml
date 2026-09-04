@@ -1,0 +1,81 @@
+# Manifest Collaboration API — example deployment configuration.
+#
+# This service is for THIRD-PARTY INTEGRATIONS ONLY. The Manifest web client is
+# a Nostr peer: it reads relays and signs events, and nothing in it depends on
+# this process. Everything served here is a projection of signed Nostr events
+# that a relay-direct client can rebuild for itself.
+#
+# Every secret below is a PATH, never a value. A secret in a configuration value
+# or an environment variable is disclosed by process listings, container
+# inspection, and any log that records how a process was started.
+
+# Where the GraphQL endpoint listens. Terminate TLS in front of it.
+listen_addr: "127.0.0.1:8090"
+
+# Liveness and readiness only, on a separate listener so an operator can expose
+# readiness without exposing the API. Readiness names the repositories this
+# instance serves, which is why it is not on the public listener.
+operational_addr: "127.0.0.1:8091"
+
+# The origin callers reach this service at. It is the ONLY source of the URL a
+# NIP-98 signature is checked against: proxy headers and the request Host are
+# deliberately ignored, because anybody able to set a header could otherwise
+# choose the string the signature is compared with.
+#
+# MANIFEST_ENV=production requires https here.
+public_base_url: "https://api.manifest.example"
+
+# The repositories this instance serves. Required: a service that served every
+# repository it could read would have the whole index as its blast radius.
+repositories:
+  - "30617:14907326f89ebdfc9cfdabe17bd492aa48abbd59ad5d8cc25295760bdf0e5015:fleet-planning"
+
+# The read-only projection this service answers from. It is disposable state
+# rebuilt from Nostr; nothing here is canonical.
+index_path: "/var/lib/manifest/index.db"
+
+# The process keyring root, 0400 and owned by the service user. Preparation
+# tokens and subscription cursors are derived from it with distinct purpose
+# labels, so one can never be forged from the other.
+secret_file: "/etc/manifest/api.secret"
+
+# Optional derived credentials. A credential is never a principal: it names the
+# principal it may present and the exact on-Nostr grant it was issued against,
+# and both are re-resolved on every request. There is no issuance endpoint.
+# token_file: "/etc/manifest/api-tokens.json"
+
+# Optional local authorization narrowing. It can only remove capability; a local
+# file can never restore what signed state withheld.
+# overlay_path: "/etc/manifest/authorization.json"
+
+# The coordinator signed commands are addressed to, and the relays they are
+# published to. Omit all three to serve a read-only deployment.
+# recipient: "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac"
+# relays:
+#   - "wss://relay.sharegap.net"
+#   - "wss://nos.lol"
+
+# Optional NIP-46 delegated signers, loaded from an owner-only file with
+# -broker-file. Each is bound to one principal by one exact grant and may act
+# for nobody else. A raw private key is not configurable: one in this process
+# would be a service signing key.
+
+# May narrow the frozen NIP-98 freshness bounds (60s age, 10s skew). Cannot
+# widen them.
+# max_auth_event_age: 30s
+# max_auth_event_skew: 5s
+
+subscriptions:
+  poll_interval: 2s
+  heartbeat_interval: 15s
+  write_timeout: 10s
+  max_streams: 64
+
+limits:
+  max_body_bytes: 262144
+  max_document_bytes: 65536
+  max_depth: 12
+  max_parallelism: 8
+  cost_budget: 10000
+
+shutdown_timeout: 20s

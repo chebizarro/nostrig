@@ -1,0 +1,55 @@
+# Manifest Collaboration API — hardened unit example.
+#
+# The service holds no signing key and writes nothing: it reads a projection,
+# resolves authority from current on-Nostr grants, and forwards signed bytes its
+# callers produced. The hardening below reflects that: a read-only filesystem, a
+# private tmp, no new privileges, and secrets mounted 0400.
+[Unit]
+Description=Manifest Collaboration API (third-party integrations only)
+Documentation=file:///usr/share/doc/manifest/collaboration-api-v1.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=manifest
+Group=manifest
+Environment=MANIFEST_ENV=production
+ExecStartPre=/usr/local/bin/manifest-api -config /etc/manifest/manifest-api.yaml -check
+ExecStart=/usr/local/bin/manifest-api -config /etc/manifest/manifest-api.yaml
+
+# Termination is graceful: streams end through the process context rather than
+# being severed, so a client sees a closed stream instead of a truncated record.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+
+# The API's replay barrier is process-local. Run one instance behind a single
+# ingress, or pin sessions to an instance; several instances behind a
+# round-robin would each admit the same captured request once.
+# See docs/designs/collaboration-api-v1.md, "Operational limits".
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadOnlyPaths=/etc/manifest
+ReadWritePaths=/var/lib/manifest
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

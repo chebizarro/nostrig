@@ -600,7 +600,46 @@ type Mutation {
   executeDelegatedMutation(repository: String!, method: String!, params: JSON!, signer: String!, timeoutSeconds: Int = 30): DelegatedMutationV1!
 }
 
+# GenerationRecordV1 is one observation of a repository's active projection
+# generation.
+#
+# It is an observation, never a semantic delta. This service keeps no ordered
+# log of generation transitions, so it never claims to have replayed the ones a
+# client missed: a client whose cursor is stale is told so and refetches its
+# queries at the reported generation.
+type GenerationRecordV1 {
+  # kind is one of current, recovery-required, or unavailable.
+  kind: String!
+  repository: String!
+  # cursor is the position to resume from, and is what the transport places in
+  # the SSE id field. It is empty on an unavailable record, because there is no
+  # position to resume from.
+  cursor: String!
+  generationId: String!
+  inputSetDigest: String!
+  observedAt: Long!
+  # recovery marks a record that tells the client its already-fetched data is
+  # stale. It is always emitted before the current record it accompanies, so a
+  # stream can never look fresh to a client whose data is not.
+  recovery: Boolean!
+  # terminal marks a record after which the stream closes.
+  terminal: Boolean!
+  evidence: IndexEvidenceV1!
+}
+
+# The subscription surface.
+#
+# It is served over Server-Sent Events on this same endpoint: send a GET with
+# Accept: text/event-stream, the document in the query parameter, and the same
+# authentication a query uses. Resume with Last-Event-ID. WebSocket is
+# deliberately not offered: this stream is one-directional, resumable by an
+# identifier the protocol already carries, and survives an ordinary HTTP proxy.
+type Subscription {
+  indexGeneration(repository: String!): GenerationRecordV1!
+}
+
 schema {
   query: Query
   mutation: Mutation
+  subscription: Subscription
 }

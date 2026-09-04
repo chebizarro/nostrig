@@ -25,10 +25,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
-	"github.com/chebizarro/nostrig/internal/project"
 	"github.com/chebizarro/nostrig/internal/protocol"
-	"github.com/chebizarro/nostrig/internal/teampolicy"
-	"github.com/chebizarro/nostrig/internal/viewquery"
 	"github.com/chebizarro/nostrig/internal/workflow"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -1496,23 +1493,19 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.MoleculeMutations, handler.MoleculeLifecycle = moleculePreparer, moleculePreparer
 		handler.GateMutations = &GateMutationPreparer{State: IndexstoreGateMutationStateRepository{Store: hierarchyStore}, Authorization: opts.DualWrite.MigrationAuthorization}
 		handler.TeamPolicyMutations = &TeamPolicyMutationPreparer{State: IndexstoreTeamPolicyStateRepository{Store: hierarchyStore}}
-		handler.TeamPolicyQueries = &teampolicy.ReadService{Store: hierarchyStore}
-		workflowState := IndexstoreWorkflowConfigurationStateRepository{Store: hierarchyStore}
+		// Every read service comes from the shared composition, and the
+		// preparers below take their compare-and-swap basis from exactly the
+		// readers it returned. That is what keeps a get and the update that
+		// follows it on one revision -- and what keeps the integration API,
+		// which attaches the same composition, from answering reads differently
+		// from this coordinator.
+		indexed := AttachIndexedReadServices(handler, hierarchyStore)
+		workflowState := indexed.Workflows
 		handler.WorkflowMutations = &WorkflowConfigurationMutationPreparer{State: workflowState}
-		handler.WorkflowConfigurations = workflowState
-		// One template reader serves the read surface, the publication CAS, and
-		// the exact-revision resolution a template-backed create performs, so a
-		// get, the update that follows it, and the create that uses it cannot be
-		// taken against different revisions.
-		templateState := IndexstoreTemplateStateRepository{Store: hierarchyStore}
+		templateState := indexed.Templates
 		handler.TemplateMutations = &TemplateMutationPreparer{State: templateState}
-		handler.Templates = templateState
-		// One project reader serves both the read surface and the publication CAS,
-		// so a get and the update that follows it cannot be taken against
-		// different revisions.
-		projectState := IndexstoreProjectStateRepository{Store: hierarchyStore}
+		projectState := indexed.Projects
 		handler.ProjectMutations = &ProjectMutationPreparer{State: projectState}
-		handler.Projects = projectState
 		handler.ProjectMembership = &ProjectMembershipPreparer{State: projectState}
 		handler.ProjectHealthMutations = &ProjectHealthMutationPreparer{
 			Projects: projectState, Health: IndexstoreProjectHealthStateRepository{Store: hierarchyStore},
@@ -1520,44 +1513,32 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		// One cycle reader serves both the read surface and the publication CAS,
 		// so a list and the update that follows it cannot be taken against
 		// different revisions.
-		cycleState := IndexstoreCycleStateRepository{Store: hierarchyStore}
+		cycleState := indexed.Cycles
 		handler.CycleMutations = &CycleMutationPreparer{State: cycleState}
-		handler.Cycles = cycleState
 		handler.CycleMembership = &CycleMembershipPreparer{
 			State: cycleState, Tasks: IndexstoreCycleTaskReader{Store: hierarchyStore},
 		}
-		if resolver, resolverErr := cycle.NewResolver(hierarchyStore); resolverErr == nil {
-			handler.CycleResolver = resolver
+		if resolver, ok := handler.CycleResolver.(*cycle.Resolver); ok && resolver != nil {
 			relayLedger.CycleAutoAssignment = &cycle.AutoAssignmentHook{Cycles: resolver}
 		}
-		// One view reader serves the read surface and the publication CAS, so a
-		// get and the update that follows it cannot be taken against different
-		// revisions; the runner answers from the same index.
-		savedViewState := IndexstoreSavedViewStateRepository{Store: hierarchyStore}
+		savedViewState := indexed.SavedViews
 		handler.SavedViewMutations = &SavedViewMutationPreparer{State: savedViewState}
-		handler.SavedViews = savedViewState
-		viewIntentState := IndexstoreViewUserIntentStateRepository{Store: hierarchyStore}
+		viewIntentState := indexed.ViewIntents
 		handler.ViewIntentMutations = &ViewUserIntentMutationPreparer{State: viewIntentState}
-		handler.ViewIntents = viewIntentState
 		// One notification reader serves the read surface and the publication
 		// CAS, so an inbox list and the read mark that follows it cannot be
 		// taken against different revisions. The inbox is assembled by the same
 		// join the read side uses rather than a second one here.
-		notificationState := IndexstoreNotificationStateRepository{Store: hierarchyStore}
+		notificationState := indexed.NotificationState
 		handler.NotificationStateMutations = &NotificationStateMutationPreparer{State: notificationState}
-		handler.NotificationState = notificationState
-		handler.Inboxes = IndexstoreInboxAssembler{Store: hierarchyStore}
 		handler.NotificationDeliveries = &NotificationDeliveryPreparer{State: notificationState}
 		// One intake reader serves the read surface and the decision CAS, so a
 		// show and the decision that follows it cannot be taken against
 		// different revisions -- which matters more here than elsewhere,
 		// because the frontier a triager was shown is the frontier their
 		// decision has to extend.
-		intakeState := IndexstoreIntakeStateRepository{Store: hierarchyStore}
+		intakeState := indexed.Intakes
 		handler.TriageMutations = &TriageMutationPreparer{Intakes: intakeState}
-		handler.Intakes = intakeState
-		savedViewRunner := viewquery.Runner{Store: hierarchyStore}
-		handler.SavedViewRuns, handler.SavedViewDeltas = savedViewRunner, savedViewRunner
 		cycleSnapshots := cycle.IndexstoreTaskSnapshotSource{Store: hierarchyStore}
 		cycleTasks := IndexstoreCycleTaskReader{Store: hierarchyStore}
 		handler.CycleClose = &CycleClosePreparer{State: cycleState, Snapshots: cycleSnapshots}
@@ -1568,15 +1549,11 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		// revision, so the read needs the same resolver everything else
 		// authorizes against rather than a revision of its own.
 		handler.RepositoryPolicies = opts.RepositoryPolicyResolver
-		handler.ProjectGraph = project.IndexStoreSnapshotSource{Store: hierarchyStore}
-		if resolver, resolverErr := project.NewResolver(hierarchyStore); resolverErr == nil {
-			handler.ProjectResolver = resolver
-		}
 		// One resolver serves both the read surface and mutation enforcement, so
 		// a check-transition answer and the mutation that follows it cannot be
-		// taken against different configurations.
-		if resolver, resolverErr := workflow.NewResolver(hierarchyStore); resolverErr == nil {
-			handler.WorkflowResolver = resolver
+		// taken against different configurations. It is the one the shared
+		// composition attached.
+		if resolver, ok := handler.WorkflowResolver.(*workflow.Resolver); ok && resolver != nil {
 			if policies := opts.RepositoryPolicyResolver; policies != nil {
 				relayLedger.Workflow = &WorkflowEnforcer{
 					Configurations: resolver, Policies: IndexstoreWorkflowPolicyModes{Resolver: policies},

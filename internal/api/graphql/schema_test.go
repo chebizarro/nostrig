@@ -96,11 +96,20 @@ func TestSchemaDocumentPublishesTheV1Contract(t *testing.T) {
 			t.Errorf("the published schema does not declare %q", required)
 		}
 	}
-	// Subscriptions land in a later revision. A schema that declared one before
-	// its resolver existed would advertise a capability the service does not
-	// have.
-	if strings.Contains(source, "type Subscription {") {
-		t.Error("the v1 schema must not declare a Subscription root yet")
+	for _, required := range []string{
+		"type Subscription {", "indexGeneration(", "type GenerationRecordV1 {",
+	} {
+		if !strings.Contains(source, required) {
+			t.Errorf("the published schema does not declare %q", required)
+		}
+	}
+	// The published contract is one document. Every root the service serves is
+	// declared in it, so an integrator generating a client from this file gets
+	// the whole surface and nothing the service does not implement.
+	for _, root := range []string{"query: Query", "mutation: Mutation", "subscription: Subscription"} {
+		if !strings.Contains(source, root) {
+			t.Errorf("the schema block does not declare %q", root)
+		}
 	}
 	// Nothing in the publishable surface may accept or return a signing key,
 	// and nothing may offer to sign on a caller's behalf outside the explicitly

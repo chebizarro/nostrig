@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -107,6 +108,7 @@ type fixture struct {
 	identity   RequestIdentity
 	replay     *ReplayCache
 	secrets    *SecretKeyring
+	authNonce  int
 }
 
 // newFixture builds one SQLite-backed repository and the API server over it.
@@ -206,7 +208,8 @@ func newFixture(t *testing.T, withHidden bool) *fixture {
 		Authenticator: &Authenticator{
 			NIP98: verifier, Now: func() time.Time { return f.now },
 		},
-		Now: func() time.Time { return f.now },
+		Secrets: secrets,
+		Now:     func() time.Time { return f.now },
 	}, Config{})
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +222,15 @@ func newFixture(t *testing.T, withHidden bool) *fixture {
 // exactly as a third-party client would.
 func (f *fixture) signAuthEvent(t *testing.T, key gonostr.SecretKey, method, target string, body []byte) string {
 	t.Helper()
-	tags := gonostr.Tags{{"u", fixtureBaseURL + target}, {"method", strings.ToUpper(method)}}
+	// A nonce keeps two otherwise identical requests from producing the same
+	// event identifier, which the replay cache would correctly refuse. A real
+	// client gets this from its own clock; a test signing several requests at
+	// one pinned instant has to say so.
+	f.authNonce++
+	tags := gonostr.Tags{
+		{"u", fixtureBaseURL + target}, {"method", strings.ToUpper(method)},
+		{"nonce", strconv.Itoa(f.authNonce)},
+	}
 	if len(body) != 0 {
 		digest := sha256.Sum256(body)
 		tags = append(tags, gonostr.Tag{"payload", hex.EncodeToString(digest[:])})
@@ -236,6 +247,39 @@ func (f *fixture) signAuthEvent(t *testing.T, key gonostr.SecretKey, method, tar
 		t.Fatal(err)
 	}
 	return AuthorizationScheme + " " + base64.StdEncoding.EncodeToString(encoded)
+}
+
+// writeTaskStates replaces the given task projections in one generation.
+func (f *fixture) writeTaskStates(t *testing.T, generation string, states ...protocol.TaskStateV3) {
+	t.Helper()
+	ctx := context.Background()
+	if err := f.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		for _, state := range states {
+			checkpoint, err := json.Marshal(protocol.TaskCheckpointV3{
+				Schema: protocol.SchemaTaskCheckpointV3, Repository: state.Repository,
+				ProtocolVersion: "3", MaterializerVersion: "api-fixture", Task: state,
+			})
+			if err != nil {
+				return err
+			}
+			record, err := indexstore.CanonicalTaskRecord(indexstore.TaskRecord{
+				Key:                      indexstore.TaskKey{Repository: state.Repository, TaskID: state.ID},
+				ProjectionGeneration:     generation,
+				CheckpointJSON:           checkpoint,
+				MaterializerCompleteness: indexstore.CompletenessComplete,
+				ProtocolVersion:          "3", MaterializerVersion: "api-fixture",
+			})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ReplaceTaskProjection(ctx, record, 0); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *fixture) writeTasks() {

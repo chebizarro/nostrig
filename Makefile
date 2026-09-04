@@ -4,8 +4,13 @@ LEGACY_BINARY_NAME := nostrig
 # gated on an unresolved external naming/trademark review; see
 # docs/legal/bd-binary-name-review.md. Local and CI builds are unaffected.
 COMPAT_BINARY_NAME := bd
+# The third-party integration API. It is a separate binary because it is a
+# separate trust surface: it holds no signing key, reads a read-only projection,
+# and serves nobody the coordinator serves. The web client never talks to it.
+API_BINARY_NAME := manifest-api
 CMD_DIR := ./cmd/manifest
 COMPAT_CMD_DIR := ./cmd/bd
+API_CMD_DIR := ./cmd/manifest-api
 NAME_REVIEW_DOC := docs/legal/bd-binary-name-review.md
 BIN_DIR := ./bin
 BUILD_DIR ?= ./build
@@ -26,7 +31,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean
+.PHONY: proto build install test vet race api-contract fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean
 
 proto:
 	$(GO_CMD) generate ./...
@@ -35,11 +40,13 @@ build:
 	@mkdir -p $(BIN_DIR)
 	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(BINARY_NAME) $(CMD_DIR)
 	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(COMPAT_BINARY_NAME) $(COMPAT_CMD_DIR)
+	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(API_BINARY_NAME) $(API_CMD_DIR)
 	@ln -sfn $(BINARY_NAME) $(BIN_DIR)/$(LEGACY_BINARY_NAME)
 
 install:
 	$(GO_CMD) install -mod=readonly $(CMD_DIR)
 	$(GO_CMD) install -mod=readonly $(COMPAT_CMD_DIR)
+	$(GO_CMD) install -mod=readonly $(API_CMD_DIR)
 	@bin_dir="$$(GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) env GOBIN)"; \
 	if [ -z "$$bin_dir" ]; then bin_dir="$$(GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) env GOPATH)/bin"; fi; \
 	ln -sfn $(BINARY_NAME) "$$bin_dir/$(LEGACY_BINARY_NAME)"
@@ -54,6 +61,12 @@ race:
 	# fiatjaf.com/nostr's pinned optimized serializer trips checkptr under -race.
 	# Keep race instrumentation enabled while disabling only that incompatible check.
 	$(GO_CMD) test -mod=readonly -race -gcflags=all=-d=checkptr=0 ./...
+
+# The published API contract gate. The schema document and the two generated
+# catalogs are what an integrator writes a client against, so a change to either
+# has to be acknowledged rather than merely compile.
+api-contract:
+	$(GO_CMD) test -mod=readonly -run='^(TestSchemaCompilesAgainstTheResolver|TestSchemaDocumentPublishesTheV1Contract|TestMutationCatalogMatchesTheCheckedInContract|TestReadCatalogPublishesOnlyAnsweredMethods)$$' ./internal/api/graphql
 
 fuzz-smoke:
 	$(GO_CMD) test -mod=readonly -run='^$$' -fuzz='^FuzzContextVMIntentEventJSON$$' -fuzztime=$(FUZZ_SMOKE_COUNT) -parallel=1 ./internal/taskfabric
@@ -164,13 +177,20 @@ test-binaries: build
 	@$(BIN_DIR)/$(BINARY_NAME) --help >/dev/null
 	@$(BIN_DIR)/$(LEGACY_BINARY_NAME) --help >/dev/null
 	@$(BIN_DIR)/$(COMPAT_BINARY_NAME) --help >/dev/null
+	# The API binary must refuse an empty configuration rather than start with
+	# one: a service that came up serving nothing safely is one an operator
+	# discovers is misconfigured from a caller's error report.
+	@if $(BIN_DIR)/$(API_BINARY_NAME) -check >/dev/null 2>&1; then \
+	  echo "manifest-api accepted an empty configuration" >&2; \
+	  exit 1; \
+	fi
 	@$(BIN_DIR)/$(COMPAT_BINARY_NAME) dolt >/dev/null 2>&1; \
 	  status=$$?; \
 	  if [ "$$status" -ne 9 ]; then \
 	    echo "bd dolt exited $$status, want the documented not-implemented code 9" >&2; \
 	    exit 1; \
 	  fi
-	@printf 'built %s, %s, and %s\n' "$(BINARY_NAME)" "$(LEGACY_BINARY_NAME)" "$(COMPAT_BINARY_NAME)"
+	@printf 'built %s, %s, %s, and %s\n' "$(BINARY_NAME)" "$(LEGACY_BINARY_NAME)" "$(COMPAT_BINARY_NAME)" "$(API_BINARY_NAME)"
 
 # Release packaging is blocked until the bd naming/trademark review is
 # externally approved. Approving it is a legal and product decision, not an
@@ -178,7 +198,7 @@ test-binaries: build
 bd-name-review-gate:
 	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
 
-check: test vet race
+check: test vet race api-contract
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 
