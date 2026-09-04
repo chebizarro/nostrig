@@ -55,6 +55,30 @@ function isTestFile(path: string): boolean {
   return /\.test\.tsx?$/.test(path) || path.includes(`${sep}test${sep}`)
 }
 
+const semanticRoots = ['protocol', 'taskmodel', 'materializer']
+  .map((name) => join(sourceRoot, 'domain', name))
+  .filter((path) => {
+    try {
+      return statSync(path).isDirectory()
+    } catch {
+      return false
+    }
+  })
+
+const impureSemanticRule = /\b(?:window|navigator)\.|\bdocument\.(?:body|head|querySelector|getElementById|createElement|addEventListener|removeEventListener)|\b(?:localStorage|sessionStorage|indexedDB)\b|\b(?:fetch|WebSocket|XMLHttpRequest)\s*\(|\b(?:Date\.now|Math\.random|performance\.now)\s*\(|\bcrypto\.(?:randomUUID|getRandomValues)|from\s+['"]node:/
+
+describe('the semantic fold substrate is pure and deterministic', () => {
+  const files = semanticRoots.flatMap(sourceFiles).filter((path) => !isTestFile(path))
+
+  it('finds semantic source to check', () => {
+    expect(files.length).toBeGreaterThan(5)
+  })
+
+  it.each(files)('%s uses no browser, storage, clock, randomness, or Node API', (path) => {
+    expect(impureSemanticRule.exec(readFileSync(path, 'utf8')), path).toBeNull()
+  })
+})
+
 describe('the web foundation has no backend, API, CLI, or daemon dependency', () => {
   const files = sourceFiles(sourceRoot).filter((path) => !path.endsWith('no-backend.test.ts'))
 

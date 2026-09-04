@@ -23,6 +23,7 @@ import { JsonNumber, RawJson, WireError, type JsonObject, type JsonValue } from 
  */
 
 const ESCAPE_TABLE: readonly string[] = buildEscapeTable()
+const UTF8_ENCODER = new TextEncoder()
 
 function buildEscapeTable(): readonly string[] {
   const table: string[] = new Array<string>(0x80).fill('')
@@ -137,12 +138,21 @@ function encode(value: JsonValue | undefined, options: EncodeOptions): string {
   return `{${parts.join(',')}}`
 }
 
-/** Compares strings by UTF-8 code unit, the way Go's `sort.Strings` does. */
+/** Compares strings bytewise as UTF-8, the way Go's `sort.Strings` does. */
 export function compareGoStrings(left: string, right: string): number {
   if (left === right) {
     return 0
   }
-  return left < right ? -1 : 1
+  const leftBytes = UTF8_ENCODER.encode(left)
+  const rightBytes = UTF8_ENCODER.encode(right)
+  const common = Math.min(leftBytes.length, rightBytes.length)
+  for (let index = 0; index < common; index += 1) {
+    const difference = (leftBytes[index] as number) - (rightBytes[index] as number)
+    if (difference !== 0) {
+      return difference < 0 ? -1 : 1
+    }
+  }
+  return leftBytes.length < rightBytes.length ? -1 : 1
 }
 
 /** Encodes in Go struct order: keys stay in insertion order. */
@@ -319,40 +329,18 @@ class JsonParser {
   }
 
   private parseNumber(): JsonNumber {
-    const start = this.index
-    if (this.text[this.index] === '-') {
-      this.index += 1
-    }
-    while (this.index < this.text.length && isDigit(this.text.charCodeAt(this.index))) {
-      this.index += 1
-    }
-    if (this.text[this.index] === '.') {
-      this.index += 1
-      while (this.index < this.text.length && isDigit(this.text.charCodeAt(this.index))) {
-        this.index += 1
-      }
-    }
-    const exponent = this.text[this.index]
-    if (exponent === 'e' || exponent === 'E') {
-      this.index += 1
-      const sign = this.text[this.index]
-      if (sign === '+' || sign === '-') {
-        this.index += 1
-      }
-      while (this.index < this.text.length && isDigit(this.text.charCodeAt(this.index))) {
-        this.index += 1
-      }
-    }
-    const literal = this.text.slice(start, this.index)
-    if (literal.length === 0 || Number.isNaN(Number(literal))) {
+    // Match the JSON number grammar exactly. Number(...) is deliberately not
+    // used as the validator: JavaScript accepts forms such as `1.`, while
+    // encoding/json rejects them before protocol validation begins.
+    const match = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(
+      this.text.slice(this.index),
+    )
+    if (match === null) {
       this.fail('invalid number')
     }
-    return new JsonNumber(literal)
+    this.index += match[0].length
+    return new JsonNumber(match[0])
   }
-}
-
-function isDigit(code: number): boolean {
-  return code >= 0x30 && code <= 0x39
 }
 
 /** Decodes exactly one JSON value, keeping number literals verbatim. */

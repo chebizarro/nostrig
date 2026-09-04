@@ -38,10 +38,16 @@ describe('Go-equivalent JSON encoding', () => {
     expect(canonicalizeJson('{"b":1,"a":{"d":2,"c":3}}')).toBe('{"a":{"c":3,"d":2},"b":1}')
   })
 
-  it('preserves number literals through canonicalization', () => {
-    expect(canonicalizeJson('{"a":1.50,"b":1e3}')).toBe('{"a":1.50,"b":1e3}')
+  it('preserves valid number literals and rejects non-JSON spellings', () => {
+    expect(canonicalizeJson('{"a":1.50,"b":1e3,"c":-0,"d":1E+3}')).toBe(
+      '{"a":1.50,"b":1e3,"c":-0,"d":1E+3}',
+    )
     expect(parseJsonPreservingNumbers('7')).toBeInstanceOf(JsonNumber)
     expect(parseStrictJson('7')).toBe(7)
+
+    for (const malformed of ['.5', '+1', '01', '1.', '1e', '1e+']) {
+      expect(() => parseJsonPreservingNumbers(malformed)).toThrow(WireError)
+    }
   })
 
   it('omits undefined fields rather than writing null', () => {

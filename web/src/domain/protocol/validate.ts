@@ -16,6 +16,12 @@ import {
 } from './coordinates'
 import { decodeTaskState } from './decode-task-state'
 import type { FieldConflictRecord, TaskStateV3 } from './task-state'
+import {
+  MAX_OPERATION_BYTES,
+  SCHEMA_OPERATION_V1,
+  validateOperationContent,
+  type Operation,
+} from './operation'
 import { ENTITY_NAMESPACES, isEntityType, entityTopic, type EntityType } from '../relay/entity-types'
 
 /**
@@ -31,6 +37,7 @@ import { ENTITY_NAMESPACES, isEntityType, entityTopic, type EntityType } from '.
  * discoverable under a claim it does not actually make.
  */
 
+export { SCHEMA_OPERATION_V1 }
 export const SCHEMA_TASK_CHECKPOINT_V3 = 'manifest.task-checkpoint.v3'
 export const SCHEMA_COLLABORATION_ENTITY_V1 = 'manifest.collaboration-entity.v1'
 
@@ -233,6 +240,24 @@ function validateTaskCollections(task: TaskStateV3): void {
   if (task.estimate_points !== undefined && task.estimate_points < 0) {
     invalid('estimate_points must be non-negative')
   }
+}
+
+/** Strict structural validation for the task/comment/gate subset of kind 1900. */
+export function validateOperationEvent(event: NostrEvent): Operation {
+  requireKindAndSize(event, 1900, MAX_OPERATION_BYTES)
+  validateTagShape(event)
+  const operation = validateOperationContent(event.content)
+  requireSingleTag(event, 's', operation.schema)
+  requireManifestTopic(event, `manifest:${operation.domain}`)
+  requireSingleTag(event, 'o', operation.op)
+  const addresses = [
+    operation.repository,
+    operation.policy,
+    ...(operation.targets ?? []),
+    ...(operation.workflow === undefined ? [] : [operation.workflow]),
+  ]
+  requireTagSet(event, 'a', addresses)
+  return operation
 }
 
 export function validateTaskCheckpointEvent(event: NostrEvent): TaskCheckpointV3 {

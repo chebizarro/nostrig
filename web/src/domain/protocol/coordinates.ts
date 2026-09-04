@@ -121,6 +121,10 @@ export function parseDValue(value: string): DValue {
   return { namespace, scope, id }
 }
 
+export function isHex(value: string, bytes: number): boolean {
+  return value.length === bytes * 2 && /^[0-9a-fA-F]*$/.test(value)
+}
+
 export function isLowerHex(value: string, bytes: number): boolean {
   return value.length === bytes * 2 && /^[0-9a-f]*$/.test(value)
 }
@@ -142,8 +146,7 @@ export function coordinateKind(value: string): number {
     String(kind) !== kindText ||
     kind < 30000 ||
     kind >= 40000 ||
-    !isLowerHex(author.toLowerCase(), 32) ||
-    author !== author.toLowerCase()
+    !isHex(author, 32)
   ) {
     throw new WireError('coordinate', 'invalid addressable coordinate')
   }
@@ -239,4 +242,58 @@ export function parseTeamCoordinate(coordinate: string): {
 export function teamAnchorRepository(teamCoordinate: string): string {
   const { organizationCoordinate } = parseTeamCoordinate(teamCoordinate)
   return parseOrganizationCoordinate(organizationCoordinate).anchorRepository
+}
+
+function scopedRepository(scope: string, family: 'workflow' | 'cycle'): string {
+  const kind = coordinateKind(scope)
+  if (kind === KIND_REPOSITORY) {
+    return scope
+  }
+  if (kind === KIND_COLLABORATION_ENTITY) {
+    return teamAnchorRepository(scope)
+  }
+  throw new WireError('coordinate', `${family} scope must be a repository or team coordinate`)
+}
+
+export function parseWorkflowConfigurationCoordinate(coordinate: string): {
+  scope: string
+  repository: string
+} {
+  const parsed = parseEntityCoordinate(coordinate, 'workflow', 'workflow configuration')
+  if (parsed.id !== 'current') {
+    throw new WireError('coordinate', 'workflow configuration coordinate id must be "current"')
+  }
+  return { scope: parsed.scope, repository: scopedRepository(parsed.scope, 'workflow') }
+}
+
+export function parseProjectCoordinate(coordinate: string): {
+  type: 'project' | 'initiative'
+  repository: string
+  id: string
+} {
+  const { kind, d } = coordinateParts(coordinate)
+  if (kind !== KIND_COLLABORATION_ENTITY) {
+    throw new WireError('coordinate', `project coordinate must use kind ${KIND_COLLABORATION_ENTITY}`)
+  }
+  const parsed = parseDValue(d)
+  if (parsed.namespace !== 'project' && parsed.namespace !== 'initiative') {
+    throw new WireError('coordinate', 'project coordinate must use the project or initiative namespace')
+  }
+  assertRepositoryCoordinate(parsed.scope)
+  if (!isTeamPolicyIdentifier(parsed.id)) {
+    throw new WireError('coordinate', 'project coordinate id is not a canonical identifier')
+  }
+  return { type: parsed.namespace, repository: parsed.scope, id: parsed.id }
+}
+
+export function parseCycleCoordinate(coordinate: string): {
+  scope: string
+  repository: string
+  id: string
+} {
+  const parsed = parseEntityCoordinate(coordinate, 'cycle', 'cycle')
+  if (!isTeamPolicyIdentifier(parsed.id)) {
+    throw new WireError('coordinate', 'cycle coordinate id is not a canonical identifier')
+  }
+  return { scope: parsed.scope, repository: scopedRepository(parsed.scope, 'cycle'), id: parsed.id }
 }
