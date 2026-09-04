@@ -71,7 +71,7 @@ test('configures a repository and still reports honestly with no relay answering
   await expect(page.getByTestId('empty-state')).toContainText('not a claim')
 
   await page.getByRole('link', { name: 'board' }).click()
-  await expect(page.getByTestId('board-fallback')).toContainText('No signed workflow configuration')
+  await expect(page.getByTestId('qualified-view')).toHaveAttribute('data-qualified-state', 'nothing-proven')
 
   await page.getByRole('link', { name: 'projects' }).click()
   await expect(page.getByTestId('empty-state')).toContainText('not a claim')

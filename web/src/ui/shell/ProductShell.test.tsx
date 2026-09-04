@@ -30,7 +30,7 @@ describe('ProductShell keyboard navigation', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Board' }))
     expect(screen.getByRole('heading', { name: 'Board' })).toBeVisible()
     expect(screen.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page')
-    await waitFor(() => expect(screen.getByTestId('route-announcer')).toHaveTextContent('Navigated to Board'))
+    await waitFor(() => expect(screen.getByTestId('route-announcer')).toHaveTextContent('Navigated to Workflow board'))
   })
 
   it('restores focus to the route heading after navigation', async () => {

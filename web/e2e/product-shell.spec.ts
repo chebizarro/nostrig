@@ -36,7 +36,7 @@ test('keyboard navigation skips, restores focus, and announces without reload', 
   await page.getByRole('link', { name: 'Board' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'Board' })).toBeFocused()
-  await expect(page.getByTestId('route-announcer')).toHaveText('Navigated to Board')
+  await expect(page.getByTestId('route-announcer')).toHaveText('Navigated to Workflow board')
   expect(documents).toBe(1)
   expect(nonStaticHttp).toEqual([])
 })

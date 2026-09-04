@@ -4,6 +4,7 @@ import { bootstrapRepository } from '../domain/ingest/discovery'
 import { openManifestDatabase, type ManifestDatabase } from '../domain/store/schema'
 import { projectionsAreStale, rebuildProjections, unresolvedOperationAuthorization } from '../domain/store/repository'
 import { assembleTaskWorkspace } from '../domain/store/task-workspace'
+import { assembleSavedViewBoard, assembleWorkflowBoard } from '../domain/store/boards'
 import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
 import { resolveRelaySet } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
@@ -277,6 +278,30 @@ export class WorkerCore {
         return {
           payload: toDetail(projection, operations),
           evidence: weaker(await checkpointEvidence(), operations),
+        }
+      }
+
+      case 'workflow-board': {
+        const operations = await operationEvidence()
+        const evidence = weaker(await checkpointEvidence(), operations, await entityEvidence())
+        return {
+          payload: await assembleWorkflowBoard(state.db, state.repository, evidence),
+          evidence,
+        }
+      }
+
+      case 'saved-view-board': {
+        const operations = await operationEvidence()
+        const evidence = weaker(await checkpointEvidence(), operations, await entityEvidence())
+        return {
+          payload: await assembleSavedViewBoard(
+            state.db,
+            state.repository,
+            params?.['viewId'] ?? '',
+            evidence,
+            Math.floor((this.deps.now ?? Date.now)() / 1000),
+          ),
+          evidence,
         }
       }
 

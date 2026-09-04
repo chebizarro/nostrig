@@ -50,6 +50,8 @@ export type QueryName =
   | 'task'
   | 'task-workspace'
   | 'board'
+  | 'workflow-board'
+  | 'saved-view-board'
   | 'projects'
   | 'cycles'
   | 'entities'
@@ -139,6 +141,39 @@ export interface BoardResult {
   /** Tasks whose workflow state no observed configuration defines. */
   readonly unmapped: readonly string[]
   readonly tasks: readonly TaskSummary[]
+}
+
+export interface QualifiedBoardCount {
+  readonly value: number
+  readonly qualification: 'proven' | 'qualified'
+  readonly reasons: readonly string[]
+}
+
+export interface BoardTask extends TaskSummary {
+  readonly checkpointEventId: string
+}
+
+export interface BoardModelColumn {
+  readonly id: string
+  readonly name: string
+  readonly category: string | null
+  readonly disabled: boolean
+  readonly unresolved: boolean
+  readonly taskIds: readonly string[]
+  readonly count: QualifiedBoardCount
+}
+
+export interface BoardModel {
+  readonly kind: 'workflow' | 'saved-view'
+  readonly name: string
+  readonly sourceRevision: string
+  readonly columns: readonly BoardModelColumn[]
+  readonly tasks: readonly BoardTask[]
+  readonly unknownTaskIds: readonly string[]
+  readonly truncated: boolean
+  readonly count: QualifiedBoardCount
+  readonly workflowStates: readonly { readonly id: string; readonly name: string; readonly category: string; readonly disabled: boolean }[]
+  readonly evidence: FreshnessEvidence
 }
 
 export interface ScopeSummary {

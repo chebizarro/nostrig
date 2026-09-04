@@ -14,16 +14,19 @@ import {
 } from './settings-client'
 import { registerApplicationShell } from './pwa'
 import { SettingsView } from '../ui/SettingsView'
-import { BoardView, InboxView, ScopeListView, TaskListView } from '../ui/views'
+import { InboxView, ScopeListView, TaskListView } from '../ui/views'
+import { Board } from '../ui/board/board'
 import { TaskWorkspaceView } from '../ui/task/task-workspace'
 import type { ResolutionAvailability, WorkspaceConflict } from '../ui/task/conflict-resolution-dialog'
 import { QualifiedView } from '../ui/components/qualified-view'
 import { CommentForm, CreateTaskForm, MutationOutcomeNotice, QueueView, TransitionControl } from '../ui/mutations'
 import { describeDisposition, openMutationSession, type MutationSession } from './mutations'
 import { planConflictResolution } from '../domain/mutation/conflict-planner'
+import { planBoardMove } from '../domain/mutation/board-move-planner'
 import type { FreshnessEvidence } from '../domain/store/evidence'
 import type {
-  BoardResult,
+  BoardModel,
+  BoardTask,
   InboxEntry,
   QueueEntrySummary,
   ScopeSummary,
@@ -52,7 +55,8 @@ export function App() {
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null)
   const [tasks, setTasks] = useState<QueryOutcome<TaskSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [workspace, setWorkspace] = useState<QueryOutcome<TaskWorkspace>>({ payload: null, evidence: UNPROVEN, error: null })
-  const [board, setBoard] = useState<QueryOutcome<BoardResult>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [board, setBoard] = useState<QueryOutcome<BoardModel>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [pendingMoves, setPendingMoves] = useState<Readonly<Record<string, string>>>({})
   const [projects, setProjects] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [cycles, setCycles] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [inbox, setInbox] = useState<QueryOutcome<InboxEntry[]>>({ payload: null, evidence: UNPROVEN, error: null })
@@ -105,7 +109,11 @@ export function App() {
       return
     }
     setTasks(await runQuery<TaskSummary[]>(client, 'tasks'))
-    setBoard(await runQuery<BoardResult>(client, 'board'))
+    setBoard(await runQuery<BoardModel>(
+      client,
+      route?.name === 'board' && route.view !== undefined ? 'saved-view-board' : 'workflow-board',
+      route?.name === 'board' && route.view !== undefined ? { viewId: route.view } : undefined,
+    ))
     setProjects(await runQuery<ScopeSummary[]>(client, 'projects'))
     setCycles(await runQuery<ScopeSummary[]>(client, 'cycles'))
     setInbox(await runQuery<InboxEntry[]>(client, 'inbox'))
@@ -251,6 +259,64 @@ export function App() {
     })))
   }, [online, runMutation, workspace])
 
+  const moveTask = useCallback((task: BoardTask, targetStateId: string) => {
+    if (board.payload === null) return
+    const target = board.payload.workflowStates.find((state) => state.id === targetStateId)
+    if (target === undefined) {
+      setOutcome('The target workflow state is not part of the observed workflow revision.')
+      return
+    }
+    const plan = planBoardMove(task, target, {
+      eventId: board.payload.sourceRevision,
+      observedTaskCheckpointEventId: task.checkpointEventId,
+      online,
+    })
+    if ('refusal' in plan) {
+      setOutcome(plan.refusal)
+      return
+    }
+    if (mutations === null) {
+      setOutcome('Connect a signer and configure a coordinator before submitting a command.')
+      return
+    }
+    setPendingMoves((current) => ({ ...current, [task.taskId]: target.name }))
+    setMutating(true)
+    void mutations.service.submit({
+      cliOperation: plan.cliOperation,
+      params: plan.params,
+      expectedBaseEventId: plan.expectedBaseEventId,
+    }).then((disposition) => {
+      setOutcome(describeDisposition(disposition))
+      if (disposition.kind === 'refused' || disposition.kind === 'rejected' || disposition.kind === 'conflicted') {
+        setPendingMoves((current) => {
+          const next = { ...current }
+          delete next[task.taskId]
+          return next
+        })
+      }
+    }).catch((error) => setOutcome((error as Error).message)).finally(async () => {
+      setMutating(false)
+      await refresh()
+    })
+  }, [board, mutations, online, refresh])
+
+  useEffect(() => {
+    if (board.payload === null) return
+    setPendingMoves((current) => {
+      const next = { ...current }
+      let changed = false
+      for (const task of board.payload?.tasks ?? []) {
+        const pending = current[task.taskId]
+        const observed = board.payload?.workflowStates.find((state) => state.id === task.workflowStateId)?.name
+        if (pending !== undefined && pending === observed) {
+          delete next[task.taskId]
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+  }, [board.payload])
+
   return (
     <ProductShell
       route={route}
@@ -370,9 +436,9 @@ export function App() {
                 />
                 <TransitionControl
                   task={workspace.payload.task}
-                  states={(board.payload?.columns ?? []).map((column) => ({
-                    id: column.id,
-                    name: column.name,
+                  states={(board.payload?.workflowStates ?? []).map((state) => ({
+                    id: state.id,
+                    name: state.name,
                   }))}
                   online={online}
                   disabled={mutations === null || mutating}
@@ -393,10 +459,12 @@ export function App() {
         )
       case 'board':
         return (
-          <BoardView
-            board={board.payload}
+          <Board
+            model={board.payload}
             evidence={evidenceOf(board)}
+            pendingMoves={pendingMoves}
             onOpen={(taskId) => navigate({ name: 'task', taskId })}
+            onPlanMove={moveTask}
           />
         )
       case 'projects':

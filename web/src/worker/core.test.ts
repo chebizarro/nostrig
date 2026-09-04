@@ -12,7 +12,7 @@ import {
   buildOperationEvent,
   fakeRelayFleet,
 } from '../test/relay-fixtures'
-import type { BoardResult, ScopeSummary, TaskDetail, TaskWorkspace } from './messages'
+import type { BoardModel, BoardResult, ScopeSummary, TaskDetail, TaskWorkspace } from './messages'
 import { allowSignedOperation } from '../domain/store/repository'
 import { applyEvent, createMaterializer, snapshot, type AuthorizationDecision } from '../domain/materializer'
 
@@ -358,6 +358,14 @@ describe('the read selectors, end to end', () => {
     expect(board.columns.map((column) => column.id)).toEqual(['todo', 'doing'])
     // The task names no workflow state, so it is listed rather than hidden.
     expect(board.unmapped).toEqual(['task-1'])
+
+    const qualified = (await worker.handle({
+      type: 'query', requestId: nextRequestId(), query: 'workflow-board',
+    })) as QueryResultResponse
+    const model = qualified.payload as BoardModel
+    expect(model.sourceRevision).toHaveLength(64)
+    expect(model.columns.map((column) => column.id)).toEqual(['todo', 'doing', '__unresolved__'])
+    expect(model.columns.every((column) => column.count.qualification === 'qualified')).toBe(true)
     await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
   })
 

@@ -22,7 +22,9 @@ export function routeMetadata(route: ProductRoute): RouteMetadata {
     case 'task':
       return { label: `Task ${route.taskId}`, requiredIdentity: 'anonymous', breadcrumbs: [root('Tasks', { name: 'tasks' })] }
     case 'board':
-      return { label: route.view === undefined ? 'Board' : `Board: ${route.view}`, requiredIdentity: 'anonymous', breadcrumbs: [] }
+      return route.view === undefined
+        ? { label: 'Workflow board', requiredIdentity: 'anonymous', breadcrumbs: [] }
+        : { label: `Saved-view board: ${route.view}`, requiredIdentity: 'anonymous', breadcrumbs: [root('Workflow board', { name: 'board' })] }
     case 'roadmap':
       return { label: 'Roadmap', requiredIdentity: 'anonymous', breadcrumbs: [] }
     case 'projects':
