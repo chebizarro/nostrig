@@ -242,10 +242,15 @@ func authorizationEvidence(record indexstore.ValidEventRecord, attempt uint64, r
 }
 
 func (i *Indexer) persistNonMaterialized(ctx context.Context, source SourceEnvelope, record indexstore.ValidEventRecord, decision AuthorizationResult, attempt uint64, checkpoint bool) (IngestResult, error) {
-	generation, err := i.ensureActiveGeneration(ctx, record.Repository)
+	// The round is taken here for the same reason every owner takes one: the
+	// disposition this writes names a generation, and a generation read outside
+	// the gate can be replaced before the write lands. Callers reach this before
+	// entering their own round, never inside one, so the read hold cannot nest.
+	generation, release, err := i.beginRepositoryRound(ctx, record.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
+	defer release()
 	evidence, err := authorizationEvidence(record, attempt, decision)
 	if err != nil {
 		return IngestResult{}, err

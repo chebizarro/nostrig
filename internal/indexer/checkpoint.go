@@ -21,27 +21,20 @@ func (i *Indexer) processCheckpoint(ctx context.Context, source SourceEnvelope, 
 		return IngestResult{}, err
 	}
 	key := indexstore.TaskKey{Repository: checkpoint.Repository, TaskID: checkpoint.Task.ID}
-	if _, err := i.ensureActiveGeneration(ctx, key.Repository); err != nil {
+	generation, release, err := i.beginRepositoryRound(ctx, key.Repository)
+	if err != nil {
 		return IngestResult{}, err
 	}
-	gate := i.repositoryGate(key.Repository)
-	gate.RLock()
-	defer gate.RUnlock()
+	defer release()
 	owner := i.taskOwner(key)
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
 
-	var generation string
 	var active indexstore.TaskRecord
 	var activeFound bool
 	var candidates []indexstore.CheckpointCandidate
 	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
-		var ok bool
 		var err error
-		generation, ok, err = tx.ActiveGeneration(ctx, key.Repository)
-		if err != nil || !ok {
-			return err
-		}
 		active, activeFound, err = tx.Task(ctx, key, generation)
 		if err != nil {
 			return err

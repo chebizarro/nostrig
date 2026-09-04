@@ -31,13 +31,11 @@ func (i *Indexer) processSavedView(ctx context.Context, source SourceEnvelope, e
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	key, err := indexstore.SavedViewKeyForCoordinate(payload.ViewCoordinate)
 	if err != nil {
@@ -84,10 +82,15 @@ func (i *Indexer) processSavedView(ctx context.Context, source SourceEnvelope, e
 	}
 
 	fold := foldSavedViewLineage(selectSavedViewIdentity(revisions, key, candidate), candidate)
-	disposition, status, reason := savedViewDisposition(fold, event.EventID)
+	class, err := i.classifyIngest(ctx, generation, event, savedViewStanding(fold), receivedAt(source))
+	if err != nil {
+		return IngestResult{}, err
+	}
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
 
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		for _, revision := range fold.retained {
@@ -111,9 +114,7 @@ func (i *Indexer) processSavedView(ctx context.Context, source SourceEnvelope, e
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if disposition != indexstore.DispositionPendingParent {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
-	}
+	i.closeSettledGaps(ctx, event.EventID, class)
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest
@@ -266,14 +267,20 @@ func savedViewRevisionEligibility(revision indexstore.SavedViewRecord, all map[s
 	return ""
 }
 
+// savedViewStanding is the fold reduced to the shared classification every entity
+// owner persists: what this fold now says about every revision it retained, not
+// only about the one that arrived.
+func savedViewStanding(fold savedViewLineageFold) foldStanding {
+	retained := make([]string, 0, len(fold.retained))
+	for _, revision := range fold.retained {
+		retained = append(retained, revision.EventID)
+	}
+	return lineageFoldStanding(retained, fold.pending, fold.rejected)
+}
+
 func savedViewDisposition(fold savedViewLineageFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
-	if reason, rejected := fold.rejected[eventID]; rejected {
-		return indexstore.DispositionRejectedMaterializer, IngestRejected, reason
-	}
-	if _, pending := fold.pending[eventID]; pending {
-		return indexstore.DispositionPendingParent, IngestQuarantined, indexstore.ReasonMissingParent
-	}
-	return indexstore.DispositionApplied, IngestApplied, ""
+	standing := savedViewStanding(fold).of(eventID)
+	return standing.disposition, standing.status(), standing.reason
 }
 
 // selectSavedViewIdentity narrows a scope-token listing to one identity and
@@ -296,13 +303,11 @@ func (i *Indexer) processViewUserIntent(ctx context.Context, source SourceEnvelo
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	key := indexstore.ViewUserIntentKey{
 		Repository: payload.Repository, Owner: payload.Owner, IntentID: payload.IntentID,
@@ -348,10 +353,15 @@ func (i *Indexer) processViewUserIntent(ctx context.Context, source SourceEnvelo
 	}
 
 	fold := foldViewUserIntentLineage(dropViewIntentRevision(revisions, candidate.EventID), candidate)
-	disposition, status, reason := viewUserIntentDisposition(fold, event.EventID)
+	class, err := i.classifyIngest(ctx, generation, event, viewUserIntentStanding(fold), receivedAt(source))
+	if err != nil {
+		return IngestResult{}, err
+	}
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
 
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		for _, revision := range fold.retained {
@@ -375,9 +385,7 @@ func (i *Indexer) processViewUserIntent(ctx context.Context, source SourceEnvelo
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if disposition != indexstore.DispositionPendingParent {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
-	}
+	i.closeSettledGaps(ctx, event.EventID, class)
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest
@@ -513,14 +521,20 @@ func viewUserIntentEligibility(revision indexstore.ViewUserIntentRecord, all map
 	return ""
 }
 
+// viewUserIntentStanding is the fold reduced to the shared classification every entity
+// owner persists: what this fold now says about every revision it retained, not
+// only about the one that arrived.
+func viewUserIntentStanding(fold viewUserIntentLineageFold) foldStanding {
+	retained := make([]string, 0, len(fold.retained))
+	for _, revision := range fold.retained {
+		retained = append(retained, revision.EventID)
+	}
+	return lineageFoldStanding(retained, fold.pending, fold.rejected)
+}
+
 func viewUserIntentDisposition(fold viewUserIntentLineageFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
-	if reason, rejected := fold.rejected[eventID]; rejected {
-		return indexstore.DispositionRejectedMaterializer, IngestRejected, reason
-	}
-	if _, pending := fold.pending[eventID]; pending {
-		return indexstore.DispositionPendingParent, IngestQuarantined, indexstore.ReasonMissingParent
-	}
-	return indexstore.DispositionApplied, IngestApplied, ""
+	standing := viewUserIntentStanding(fold).of(eventID)
+	return standing.disposition, standing.status(), standing.reason
 }
 
 func dropViewIntentRevision(revisions []indexstore.ViewUserIntentRecord, eventID string) []indexstore.ViewUserIntentRecord {

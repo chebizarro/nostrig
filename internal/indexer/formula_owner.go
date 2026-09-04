@@ -13,13 +13,11 @@ func (i *Indexer) processFormula(ctx context.Context, source SourceEnvelope, eve
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 	key := indexstore.FormulaKey{Repository: event.Repository, FormulaID: formula.FormulaID}
 	owner := i.formulaOwner(key)
 	owner.mu.Lock()

@@ -14,13 +14,11 @@ func (i *Indexer) processGateResponse(ctx context.Context, source SourceEnvelope
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 	key := indexstore.GateKey{Repository: event.Repository, SourceTaskID: operation.TaskID, GateID: response.GateID}
 	owner := i.gateOwner(key)
 	owner.mu.Lock()

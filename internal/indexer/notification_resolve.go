@@ -111,10 +111,11 @@ func (i *Indexer) RecordDerivedNotification(ctx context.Context, delivery protoc
 	if err != nil {
 		return indexstore.NotificationItemRecord{}, err
 	}
-	generation, err := i.ensureActiveGeneration(ctx, canonical.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, canonical.Repository)
 	if err != nil {
 		return indexstore.NotificationItemRecord{}, err
 	}
+	defer release()
 	key := indexstore.NotificationDeliveryKey{
 		Repository: canonical.Repository, Recipient: canonical.Recipient, IdempotencyKey: canonical.IdempotencyKey,
 	}

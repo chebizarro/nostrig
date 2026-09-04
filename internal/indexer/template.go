@@ -35,13 +35,11 @@ func (i *Indexer) processTemplate(ctx context.Context, source SourceEnvelope, ev
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	scope, err := payload.Scope()
 	if err != nil {
@@ -85,10 +83,15 @@ func (i *Indexer) processTemplate(ctx context.Context, source SourceEnvelope, ev
 		return IngestResult{}, err
 	}
 	fold := foldTemplateRevisions(append(replaceTemplateRevision(revisions, candidate), candidate), candidate)
-	disposition, status, reason := templateDisposition(fold, event.EventID)
+	class, err := i.classifyIngest(ctx, generation, event, templateStanding(fold), receivedAt(source))
+	if err != nil {
+		return IngestResult{}, err
+	}
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
 
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		for _, revision := range fold.retained {
@@ -112,9 +115,7 @@ func (i *Indexer) processTemplate(ctx context.Context, source SourceEnvelope, ev
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if disposition != indexstore.DispositionPendingParent {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
-	}
+	i.closeSettledGaps(ctx, event.EventID, class)
 	// An intake request that pinned this exact revision has been sitting on an
 	// unprovable form. Now that the definition exists, refold exactly those --
 	// by index lookup, never by scanning the repository.
@@ -283,14 +284,20 @@ func templateEligibility(revision indexstore.TemplateRecord, all map[string]inde
 	return ""
 }
 
+// templateStanding is the fold reduced to the shared classification every entity
+// owner persists: what this fold now says about every revision it retained, not
+// only about the one that arrived.
+func templateStanding(fold templateFold) foldStanding {
+	retained := make([]string, 0, len(fold.retained))
+	for _, revision := range fold.retained {
+		retained = append(retained, revision.EventID)
+	}
+	return lineageFoldStanding(retained, fold.pending, fold.rejected)
+}
+
 func templateDisposition(fold templateFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
-	if reason, rejected := fold.rejected[eventID]; rejected {
-		return indexstore.DispositionRejectedMaterializer, IngestRejected, reason
-	}
-	if _, pending := fold.pending[eventID]; pending {
-		return indexstore.DispositionPendingParent, IngestQuarantined, indexstore.ReasonMissingParent
-	}
-	return indexstore.DispositionApplied, IngestApplied, ""
+	standing := templateStanding(fold).of(eventID)
+	return standing.disposition, standing.status(), standing.reason
 }
 
 // replaceTemplateRevision drops any stored copy of the incoming revision so the

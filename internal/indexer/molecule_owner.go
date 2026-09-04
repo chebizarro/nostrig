@@ -14,13 +14,11 @@ func (i *Indexer) processMoleculeRun(ctx context.Context, source SourceEnvelope,
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 	key := indexstore.MoleculeRunKey{Repository: event.Repository, RunID: run.RunID}
 	owner := i.moleculeOwner(key)
 	owner.mu.Lock()

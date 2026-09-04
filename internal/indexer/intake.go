@@ -42,13 +42,11 @@ func (i *Indexer) processIntakeRequest(ctx context.Context, source SourceEnvelop
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	coordinate, err := protocol.IntakeRequestCoordinate(event.PubKey, payload.Repository, payload.IntakeID)
 	if err != nil {
@@ -84,7 +82,7 @@ func (i *Indexer) processIntakeRequest(ctx context.Context, source SourceEnvelop
 	}
 
 	if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, indexstore.DispositionApplied); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, singleEventClassification(indexstore.DispositionApplied)); err != nil {
 			return err
 		}
 		return tx.PutIntakeRequestRevision(ctx, candidate)
@@ -166,13 +164,11 @@ func (i *Indexer) processIntakeConfiguration(ctx context.Context, source SourceE
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	if payload.Repository != event.Repository || entity.Type != protocol.EntityIntakeConfiguration {
 		return IngestResult{}, errIntegrity("intake configuration identity disagrees with its entity")
@@ -214,7 +210,7 @@ func (i *Indexer) processIntakeConfiguration(ctx context.Context, source SourceE
 	winner := selectIntakeConfigurationWinner(revisions, candidate)
 
 	if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, indexstore.DispositionApplied); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, singleEventClassification(indexstore.DispositionApplied)); err != nil {
 			return err
 		}
 		if err := tx.PutIntakeConfigurationRevision(ctx, candidate); err != nil {
@@ -252,13 +248,11 @@ func (i *Indexer) processTriageDecision(ctx context.Context, source SourceEnvelo
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	repository, err := protocol.IntakeCoordinateRepository(payload.Intake)
 	if err != nil {
@@ -287,7 +281,7 @@ func (i *Indexer) processTriageDecision(ctx context.Context, source SourceEnvelo
 	}
 
 	if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, indexstore.DispositionApplied); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, singleEventClassification(indexstore.DispositionApplied)); err != nil {
 			return err
 		}
 		return tx.PutIntakeDecision(ctx, candidate)
@@ -298,10 +292,16 @@ func (i *Indexer) processTriageDecision(ctx context.Context, source SourceEnvelo
 	if err != nil {
 		return IngestResult{}, err
 	}
-	disposition, status, reason := foldDecisionDisposition(fold, event.EventID)
-	if disposition != indexstore.DispositionPendingParent {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	// The decision could only be stored before the fold that judges it ran, so
+	// the provisional classification written above is corrected here -- for this
+	// decision and for every sibling decision this one released or invalidated.
+	class, err := i.reclassifyIngest(ctx, generation, source, event, intakeDecisionStanding(fold))
+	if err != nil {
+		return IngestResult{}, err
 	}
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
+	i.closeSettledGaps(ctx, event.EventID, class)
 	return IngestResult{
 		Status: status, EventID: event.EventID, RawDigest: event.RawDigest,
 		Disposition: disposition, Reason: reason, ProjectionRevision: record.ProjectionDigest,
@@ -573,13 +573,11 @@ func (i *Indexer) refreshRepositoryIntakes(ctx context.Context, generation, repo
 // immutable for the whole pass, so a policy change halfway through cannot leave
 // one repository holding two answers.
 func (i *Indexer) RefreshIntakeAdmission(ctx context.Context, repository string) error {
-	generation, err := i.ensureActiveGeneration(ctx, repository)
+	generation, release, err := i.beginExclusiveRepositoryRound(ctx, repository)
 	if err != nil {
 		return err
 	}
-	gate := i.repositoryGate(repository)
-	gate.Lock()
-	defer gate.Unlock()
+	defer release()
 	if err := i.installIntakePolicySnapshot(ctx, generation, repository); err != nil {
 		return err
 	}
@@ -821,6 +819,18 @@ func writeIntakeDecisionDispositions(ctx context.Context, tx indexstore.WriteTx,
 		}
 	}
 	return nil
+}
+
+// intakeDecisionStanding is the intake fold reduced to the shared
+// classification every owner persists: what the fold now says about every
+// decision it judged, not only about the one that arrived.
+func intakeDecisionStanding(fold intake.Fold) foldStanding {
+	standing := foldStanding{}
+	for eventID := range fold.Dispositions {
+		disposition, _, reason := foldDecisionDisposition(fold, eventID)
+		standing = standing.withStanding(eventID, eventStanding{disposition: disposition, reason: reason})
+	}
+	return standing
 }
 
 // foldDecisionDisposition maps a fold outcome onto the index's own disposition

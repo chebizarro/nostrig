@@ -19,16 +19,11 @@ func (i *Indexer) processMemoryOperation(ctx context.Context, source SourceEnvel
 		return i.persistMemoryNonMaterialized(ctx, source, record, decision, attempt)
 	}
 	key := indexstore.MemoryKey{Repository: operation.Repository, MemoryID: payload.MemoryID}
-	if _, err := i.ensureActiveGeneration(ctx, key.Repository); err != nil {
-		return IngestResult{}, err
-	}
-	gate := i.repositoryGate(key.Repository)
-	gate.RLock()
-	defer gate.RUnlock()
-	generation, err := i.activeGeneration(ctx, key.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, key.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
+	defer release()
 	owner := i.memoryOwner(key)
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
@@ -102,16 +97,11 @@ func (i *Indexer) processMemorySnapshot(ctx context.Context, source SourceEnvelo
 		return i.persistMemoryNonMaterialized(ctx, source, record, decision, attempt)
 	}
 	key := indexstore.MemoryKey{Repository: snapshot.Repository, MemoryID: snapshot.MemoryID}
-	if _, err := i.ensureActiveGeneration(ctx, key.Repository); err != nil {
-		return IngestResult{}, err
-	}
-	gate := i.repositoryGate(key.Repository)
-	gate.RLock()
-	defer gate.RUnlock()
-	generation, err := i.activeGeneration(ctx, key.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, key.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
+	defer release()
 	owner := i.memoryOwner(key)
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
@@ -192,10 +182,13 @@ func (i *Indexer) processMemorySnapshot(ctx context.Context, source SourceEnvelo
 }
 
 func (i *Indexer) persistMemoryNonMaterialized(ctx context.Context, source SourceEnvelope, record indexstore.ValidEventRecord, decision AuthorizationResult, attempt uint64) (IngestResult, error) {
-	generation, err := i.ensureActiveGeneration(ctx, record.Repository)
+	// Reached before the memory owner takes its own round, never inside one, so
+	// the read hold cannot nest.
+	generation, release, err := i.beginRepositoryRound(ctx, record.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
+	defer release()
 	evidence, err := authorizationEvidence(record, attempt, decision)
 	if err != nil {
 		return IngestResult{}, err

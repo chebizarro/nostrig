@@ -39,13 +39,11 @@ func (i *Indexer) processNotificationPreferences(ctx context.Context, source Sou
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	key := indexstore.NotificationPreferencesKey{Repository: payload.Repository, Owner: payload.Owner}
 	if key.Repository != event.Repository || entity.Type != protocol.EntityNotificationPreferences {
@@ -89,10 +87,15 @@ func (i *Indexer) processNotificationPreferences(ctx context.Context, source Sou
 	}
 
 	fold := foldNotificationPreferencesLineage(dropNotificationPreferencesRevision(revisions, candidate.EventID), candidate)
-	disposition, status, reason := notificationPreferencesDisposition(fold, event.EventID)
+	class, err := i.classifyIngest(ctx, generation, event, notificationPreferencesStanding(fold), receivedAt(source))
+	if err != nil {
+		return IngestResult{}, err
+	}
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
 
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		for _, revision := range fold.retained {
@@ -116,9 +119,7 @@ func (i *Indexer) processNotificationPreferences(ctx context.Context, source Sou
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if disposition != indexstore.DispositionPendingParent {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
-	}
+	i.closeSettledGaps(ctx, event.EventID, class)
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest
@@ -252,14 +253,20 @@ func notificationPreferencesEligibility(revision indexstore.NotificationPreferen
 	return ""
 }
 
+// notificationPreferencesStanding is the fold reduced to the shared classification every entity
+// owner persists: what this fold now says about every revision it retained, not
+// only about the one that arrived.
+func notificationPreferencesStanding(fold notificationPreferencesFold) foldStanding {
+	retained := make([]string, 0, len(fold.retained))
+	for _, revision := range fold.retained {
+		retained = append(retained, revision.EventID)
+	}
+	return lineageFoldStanding(retained, fold.pending, fold.rejected)
+}
+
 func notificationPreferencesDisposition(fold notificationPreferencesFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
-	if reason, rejected := fold.rejected[eventID]; rejected {
-		return indexstore.DispositionRejectedMaterializer, IngestRejected, reason
-	}
-	if _, pending := fold.pending[eventID]; pending {
-		return indexstore.DispositionPendingParent, IngestQuarantined, indexstore.ReasonMissingParent
-	}
-	return indexstore.DispositionApplied, IngestApplied, ""
+	standing := notificationPreferencesStanding(fold).of(eventID)
+	return standing.disposition, standing.status(), standing.reason
 }
 
 // processInboxState projects one owner-signed inbox revision.
@@ -268,13 +275,11 @@ func (i *Indexer) processInboxState(ctx context.Context, source SourceEnvelope, 
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	key := indexstore.InboxStateKey{Repository: payload.Repository, Owner: payload.Owner, Bucket: payload.Bucket}
 	if key.Repository != event.Repository || entity.Type != protocol.EntityInboxState {
@@ -318,10 +323,15 @@ func (i *Indexer) processInboxState(ctx context.Context, source SourceEnvelope, 
 	}
 
 	fold := foldInboxStateLineage(dropInboxStateRevision(revisions, candidate.EventID), candidate)
-	disposition, status, reason := inboxStateDisposition(fold, event.EventID)
+	class, err := i.classifyIngest(ctx, generation, event, inboxStateStanding(fold), receivedAt(source))
+	if err != nil {
+		return IngestResult{}, err
+	}
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
 
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		for _, revision := range fold.retained {
@@ -345,9 +355,7 @@ func (i *Indexer) processInboxState(ctx context.Context, source SourceEnvelope, 
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if disposition != indexstore.DispositionPendingParent {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
-	}
+	i.closeSettledGaps(ctx, event.EventID, class)
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest
@@ -475,14 +483,20 @@ func inboxStateEligibility(revision indexstore.InboxStateRecord, all map[string]
 	return ""
 }
 
+// inboxStateStanding is the fold reduced to the shared classification every entity
+// owner persists: what this fold now says about every revision it retained, not
+// only about the one that arrived.
+func inboxStateStanding(fold inboxStateFold) foldStanding {
+	retained := make([]string, 0, len(fold.retained))
+	for _, revision := range fold.retained {
+		retained = append(retained, revision.EventID)
+	}
+	return lineageFoldStanding(retained, fold.pending, fold.rejected)
+}
+
 func inboxStateDisposition(fold inboxStateFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
-	if reason, rejected := fold.rejected[eventID]; rejected {
-		return indexstore.DispositionRejectedMaterializer, IngestRejected, reason
-	}
-	if _, pending := fold.pending[eventID]; pending {
-		return indexstore.DispositionPendingParent, IngestQuarantined, indexstore.ReasonMissingParent
-	}
-	return indexstore.DispositionApplied, IngestApplied, ""
+	standing := inboxStateStanding(fold).of(eventID)
+	return standing.disposition, standing.status(), standing.reason
 }
 
 // PrivateNotificationDelivery is one gift-wrapped delivery a recipient has
@@ -599,13 +613,11 @@ func (i *Indexer) processNotificationDelivery(ctx context.Context, source Source
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	key := indexstore.NotificationDeliveryKey{
 		Repository: payload.Repository, Recipient: payload.Recipient, IdempotencyKey: payload.IdempotencyKey,
@@ -652,10 +664,15 @@ func (i *Indexer) processNotificationDelivery(ctx context.Context, source Source
 	// derived the same notification, which is the property the whole design
 	// rests on.
 	fold := foldNotificationDeliveries(dropDeliveryRevision(revisions, candidate.EventID), candidate, generation, found && existing.LocallyDerived)
-	disposition, status, reason := notificationDeliveryDisposition(fold, event.EventID)
+	class, err := i.classifyIngest(ctx, generation, event, notificationDeliveryStanding(fold), receivedAt(source))
+	if err != nil {
+		return IngestResult{}, err
+	}
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
 
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		for _, revision := range fold.retained {
@@ -782,11 +799,21 @@ func foldNotificationDeliveries(revisions []indexstore.NotificationDeliveryRecor
 	return fold
 }
 
-func notificationDeliveryDisposition(fold notificationDeliveryFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
-	if reason, rejected := fold.rejected[eventID]; rejected {
-		return indexstore.DispositionRejectedMaterializer, IngestRejected, reason
+// notificationDeliveryStanding is the coalescing fold reduced to the shared
+// classification. Deliveries have no lineage to wait on, so nothing is ever
+// pending here -- but a refold can still refuse a delivery it once kept, and
+// that verdict belongs on the delivery's own recorded disposition.
+func notificationDeliveryStanding(fold notificationDeliveryFold) foldStanding {
+	retained := make([]string, 0, len(fold.retained))
+	for _, revision := range fold.retained {
+		retained = append(retained, revision.EventID)
 	}
-	return indexstore.DispositionApplied, IngestApplied, ""
+	return lineageFoldStanding(retained, nil, fold.rejected)
+}
+
+func notificationDeliveryDisposition(fold notificationDeliveryFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
+	standing := notificationDeliveryStanding(fold).of(eventID)
+	return standing.disposition, standing.status(), standing.reason
 }
 
 // canonicalOwnerRoot picks the canonical root author of an owner-keyed lineage.

@@ -24,13 +24,11 @@ func (i *Indexer) processProjectHealth(ctx context.Context, source SourceEnvelop
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	owner := i.projectHealthOwner(event.Repository, payload.Project)
 	owner.mu.Lock()
@@ -75,10 +73,19 @@ func (i *Indexer) processProjectHealth(ctx context.Context, source SourceEnvelop
 		return IngestResult{}, err
 	}
 	fold := project.FoldHealth(healthUpdates(replaceHealthRecord(retained, candidate), candidate), seed)
-	disposition, status, reason := projectHealthDisposition(fold, event.EventID)
+	// The arriving event is classified explicitly rather than left to the
+	// fold's retained set, because this family reports an update it never saw
+	// as rejected and a missing entry must not read as applied.
+	standing := projectHealthStanding(fold).withStanding(event.EventID, healthEventStanding(fold, event.EventID))
+	class, err := i.classifyIngest(ctx, generation, event, standing, receivedAt(source))
+	if err != nil {
+		return IngestResult{}, err
+	}
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
 
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		if err := writeProjectHealthFold(ctx, tx, event.Repository, generation, payload.Project,
@@ -93,9 +100,7 @@ func (i *Indexer) processProjectHealth(ctx context.Context, source SourceEnvelop
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if disposition != indexstore.DispositionPendingParent {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
-	}
+	i.closeSettledGaps(ctx, event.EventID, class)
 	return IngestResult{
 		Status: status, EventID: event.EventID, RawDigest: event.RawDigest,
 		Disposition: disposition, Reason: reason,
@@ -239,15 +244,35 @@ func (i *Indexer) projectHealthSeed(ctx context.Context, generation, coordinate 
 	return record.Project.Health, nil
 }
 
-func projectHealthDisposition(fold project.HealthFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
+// projectHealthStanding is the health fold reduced to the shared classification.
+//
+// The health family speaks its own outcome vocabulary because the fold is
+// runnable by a client with no index at all, so each outcome is translated
+// rather than shared -- but the result is the same shape every other owner
+// persists, which is what makes an update released by a late parent get its
+// recorded disposition corrected here too.
+func projectHealthStanding(fold project.HealthFold) foldStanding {
+	standing := foldStanding{}
+	for eventID := range fold.Dispositions {
+		standing = standing.withStanding(eventID, healthEventStanding(fold, eventID))
+	}
+	return standing
+}
+
+func healthEventStanding(fold project.HealthFold, eventID string) eventStanding {
 	switch fold.Disposition(eventID) {
 	case project.HealthApplied:
-		return indexstore.DispositionApplied, IngestApplied, ""
+		return eventStanding{disposition: indexstore.DispositionApplied}
 	case project.HealthPending:
-		return indexstore.DispositionPendingParent, IngestQuarantined, indexstore.ReasonMissingParent
+		return eventStanding{disposition: indexstore.DispositionPendingParent, reason: indexstore.ReasonMissingParent}
 	default:
-		return indexstore.DispositionRejectedMaterializer, IngestRejected, fold.Reasons[eventID]
+		return eventStanding{disposition: indexstore.DispositionRejectedMaterializer, reason: fold.Reasons[eventID]}
 	}
+}
+
+func projectHealthDisposition(fold project.HealthFold, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
+	standing := healthEventStanding(fold, eventID)
+	return standing.disposition, standing.status(), standing.reason
 }
 
 // healthUpdates converts retained rows into fold inputs.

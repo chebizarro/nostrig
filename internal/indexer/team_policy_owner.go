@@ -28,13 +28,11 @@ func (i *Indexer) processOrganizationTeam(ctx context.Context, source SourceEnve
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 
 	coordinate, err := protocol.EntityCoordinate(entity.Type, event.PubKey, entity.Scope, entity.ID)
 	if err != nil {
@@ -51,7 +49,7 @@ func (i *Indexer) processOrganizationTeam(ctx context.Context, source SourceEnve
 
 	var digest string
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, indexstore.DispositionApplied); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, singleEventClassification(indexstore.DispositionApplied)); err != nil {
 			return err
 		}
 		return nil
@@ -84,13 +82,11 @@ func (i *Indexer) processRoleGrantSnapshot(ctx context.Context, source SourceEnv
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 	owner := i.teamPolicyOwner(event.Repository, payload.Team)
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
@@ -119,8 +115,12 @@ func (i *Indexer) processRoleGrantSnapshot(ctx context.Context, source SourceEnv
 		disposition = indexstore.DispositionRejectedMaterializer
 		reason = indexstore.ReasonSnapshotDisagreement
 	}
+	// A snapshot attestation folds nothing: it is one event judged against the
+	// grant row it claims to describe, so its classification has no siblings.
+	class := singleEventClassification(disposition)
+	class.incoming.reason = reason
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		if !agrees {
@@ -150,13 +150,11 @@ func (i *Indexer) processSecurityOperation(ctx context.Context, source SourceEnv
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		return i.persistNonMaterialized(ctx, source, event, decision, attempt, false)
 	}
-	generation, err := i.ensureActiveGeneration(ctx, event.Repository)
+	generation, release, err := i.beginRepositoryRound(ctx, event.Repository)
 	if err != nil {
 		return IngestResult{}, err
 	}
-	repoGate := i.repositoryGate(event.Repository)
-	repoGate.RLock()
-	defer repoGate.RUnlock()
+	defer release()
 	team := payload.TeamCoordinate()
 	owner := i.teamPolicyOwner(event.Repository, team)
 	owner.mu.Lock()
@@ -178,36 +176,56 @@ func (i *Indexer) processSecurityOperation(ctx context.Context, source SourceEnv
 	if err != nil {
 		return IngestResult{}, err
 	}
-	disposition, status, reason := securityDisposition(projection, event.EventID)
-	digest, err := i.writeTeamSecurity(ctx, source, event, operation, evidence, generation, team, projection, disposition)
+	class, err := i.classifyIngest(ctx, generation, event, securityStanding(projection), receivedAt(source))
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if disposition != indexstore.DispositionPendingParent {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	disposition, reason := class.incoming.disposition, class.incoming.reason
+	status := class.incoming.status()
+	digest, err := i.writeTeamSecurity(ctx, source, event, operation, evidence, generation, team, projection, class)
+	if err != nil {
+		return IngestResult{}, err
 	}
+	i.closeSettledGaps(ctx, event.EventID, class)
 	return IngestResult{
 		Status: status, EventID: event.EventID, RawDigest: event.RawDigest,
 		Disposition: disposition, Reason: reason, ProjectionRevision: digest,
 	}, nil
 }
 
-// securityDisposition reads one event's verdict out of the fold it took part in.
-func securityDisposition(projection teampolicy.Projection, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
+// securityStanding is the team's whole security DAG reduced to the shared
+// classification, because a security operation waiting on an unobserved parent
+// is released by the parent's arrival exactly like a replaceable revision is.
+func securityStanding(projection teampolicy.Projection) foldStanding {
+	pending := make(map[string]struct{}, len(projection.Pending))
+	for _, eventID := range projection.Pending {
+		pending[eventID] = struct{}{}
+	}
+	rejected := make(map[string]indexstore.ReasonCode, len(projection.Rejected))
 	for _, node := range projection.Rejected {
-		if node.EventID == eventID {
-			return indexstore.DispositionRejectedMaterializer, IngestRejected, node.Reason
-		}
+		rejected[node.EventID] = node.Reason
 	}
-	for _, pending := range projection.Pending {
-		if pending == eventID {
-			return indexstore.DispositionPendingParent, IngestQuarantined, indexstore.ReasonMissingParent
-		}
-	}
-	return indexstore.DispositionApplied, IngestApplied, ""
+	retained := make([]string, 0, len(projection.Applied)+len(pending)+len(rejected))
+	retained = append(retained, projection.Applied...)
+	return lineageFoldStanding(retained, pending, rejected)
 }
 
-func (i *Indexer) persistVerifiedInput(ctx context.Context, tx indexstore.WriteTx, source SourceEnvelope, event indexstore.ValidEventRecord, evidence indexstore.AuthorizationEvidence, generation string, disposition indexstore.EventDisposition) error {
+// securityDisposition reads one event's verdict out of the fold it took part in.
+func securityDisposition(projection teampolicy.Projection, eventID string) (indexstore.EventDisposition, IngestStatus, indexstore.ReasonCode) {
+	standing := securityStanding(projection).of(eventID)
+	return standing.disposition, standing.status(), standing.reason
+}
+
+// persistVerifiedInput retains one verified input with the classification the
+// owner's pass gave it.
+//
+// It takes a whole classification rather than a single disposition because a
+// fold reclassifies more than the event that triggered it: the same pass that
+// releases a revision from waiting on its predecessor must record that release
+// against the released event, not only against the arrival that caused it.
+// Making the classification the parameter is what stops a new owner family from
+// persisting the arrival and silently leaving its siblings misstated.
+func (i *Indexer) persistVerifiedInput(ctx context.Context, tx indexstore.WriteTx, source SourceEnvelope, event indexstore.ValidEventRecord, evidence indexstore.AuthorizationEvidence, generation string, class ingestClassification) error {
 	if _, err := tx.PutValidEvent(ctx, event); err != nil {
 		return err
 	}
@@ -222,10 +240,7 @@ func (i *Indexer) persistVerifiedInput(ctx context.Context, tx indexstore.WriteT
 	if err := tx.ClearQuarantine(ctx, event.EventID); err != nil {
 		return err
 	}
-	return tx.SetDisposition(ctx, indexstore.DispositionRecord{
-		Repository: event.Repository, GenerationID: generation, EventID: event.EventID,
-		Team: event.TeamCoordinate, Disposition: disposition, AppliedAt: receivedAt(source),
-	})
+	return writeClassification(ctx, tx, event, generation, receivedAt(source), class)
 }
 
 func (i *Indexer) replaceOrganization(ctx context.Context, generation string, event indexstore.ValidEventRecord, payload protocol.OrganizationTeamV1, coordinate, evidence string) (string, error) {
@@ -360,7 +375,8 @@ func (i *Indexer) foldTeamSecurity(ctx context.Context, repository, team string,
 
 // writeTeamSecurity commits one fold: the verified input, its disposition, every
 // changed grant, and the team's security row, in a single transaction.
-func (i *Indexer) writeTeamSecurity(ctx context.Context, source SourceEnvelope, event indexstore.ValidEventRecord, operation protocol.Operation, evidence indexstore.AuthorizationEvidence, generation, team string, projection teampolicy.Projection, disposition indexstore.EventDisposition) (string, error) {
+func (i *Indexer) writeTeamSecurity(ctx context.Context, source SourceEnvelope, event indexstore.ValidEventRecord, operation protocol.Operation, evidence indexstore.AuthorizationEvidence, generation, team string, projection teampolicy.Projection, class ingestClassification) (string, error) {
+	disposition := class.incoming.disposition
 	var existing []indexstore.RoleGrantRecord
 	var currentSecurity indexstore.TeamSecurityRecord
 	var securityFound bool
@@ -382,7 +398,7 @@ func (i *Indexer) writeTeamSecurity(ctx context.Context, source SourceEnvelope, 
 		previous[record.Key] = record
 	}
 	err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
+		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, class); err != nil {
 			return err
 		}
 		if disposition == indexstore.DispositionApplied {
