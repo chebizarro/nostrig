@@ -29,9 +29,9 @@ const (
 	MaxNotificationMutes             = 128
 	MaxNotificationTaskSubscriptions = 512
 	MaxNotificationProjectFollows    = 256
-	// MaxNotificationRuleFilters is the number of rules one route or mute may
-	// name. It is the size of the rule vocabulary; an empty list means all of
-	// them, so naming every rule explicitly is the largest useful filter.
+	// MaxNotificationRuleFilters is the frozen V1 vocabulary size. An empty
+	// list means all rules, including rules added by later evaluators, but a V1
+	// document may explicitly name only the original six.
 	MaxNotificationRuleFilters = 6
 	// MaxNotificationScheduleMinute is the last minute-of-day a declarative
 	// schedule may name.
@@ -612,8 +612,8 @@ func canonicalNotificationRuleFilter(input []NotificationRuleV1) ([]Notification
 	rules := append([]NotificationRuleV1(nil), input...)
 	sort.Slice(rules, func(i, j int) bool { return rules[i] < rules[j] })
 	for index, rule := range rules {
-		if !rule.Valid() {
-			return nil, fmt.Errorf("unknown notification rule %q", rule)
+		if !NotificationRuleValidForEvaluator(NotificationEvaluatorRevisionV1, rule) {
+			return nil, fmt.Errorf("notification preferences v1 cannot filter rule %q", rule)
 		}
 		if index > 0 && rules[index-1] == rule {
 			return nil, fmt.Errorf("rule %q is repeated", rule)

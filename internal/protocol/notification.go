@@ -33,13 +33,23 @@ const (
 	// SchemaNotificationDerivationV1 names the evidence envelope a delivery
 	// carries: why this recipient, under which rule, against which revisions.
 	SchemaNotificationDerivationV1 = "manifest.notification-derivation.v1"
-	// NotificationEvaluatorRevisionV1 is the versioned identity of the rule
-	// semantics themselves. It is committed into every rule revision, so a
-	// future rule change cannot silently reuse an existing idempotency key.
+	// NotificationEvaluatorRevisionV1 is the versioned identity of the original
+	// event-driven rule semantics. It remains frozen so existing rule revisions
+	// and inbox keys never move.
 	NotificationEvaluatorRevisionV1 = "manifest.notification-rules.v1"
-	// NotificationIdempotencyFramingV1 is the domain separator of the
-	// idempotency digest.
+	// NotificationEvaluatorRevisionV2 identifies the timer-driven SLA rules.
+	// Keeping them in a distinct evaluator revision is the additive extension
+	// point promised by the frozen V1 vocabulary.
+	NotificationEvaluatorRevisionV2 = "manifest.notification-rules.v2"
+	// SchemaNotificationTimerSourceV1 names a deterministic timer occurrence
+	// anchored to a real retained intake request event.
+	SchemaNotificationTimerSourceV1 = "manifest.notification-timer-source.v1"
+	// NotificationIdempotencyFramingV1 is the frozen domain separator of the
+	// delivery idempotency digest.
 	NotificationIdempotencyFramingV1 = "manifest.notification-idempotency.v1"
+	// NotificationTimerSourceFramingV1 separates timer identities from every
+	// other digest in the protocol.
+	NotificationTimerSourceFramingV1 = "manifest.notification-timer-source-id.v1"
 )
 
 // Frozen notification bounds.
@@ -70,18 +80,21 @@ const (
 type NotificationRuleV1 string
 
 const (
-	NotificationRuleTaskAssigned        NotificationRuleV1 = "task-assigned"
-	NotificationRuleTaskCommentCreated  NotificationRuleV1 = "task-comment-created"
-	NotificationRuleViewTaskEntered     NotificationRuleV1 = "view-task-entered"
-	NotificationRuleViewTaskLeft        NotificationRuleV1 = "view-task-left"
-	NotificationRuleProjectHealthUpdate NotificationRuleV1 = "project-health-updated"
-	NotificationRuleGrantChanged        NotificationRuleV1 = "grant-changed"
+	NotificationRuleTaskAssigned              NotificationRuleV1 = "task-assigned"
+	NotificationRuleTaskCommentCreated        NotificationRuleV1 = "task-comment-created"
+	NotificationRuleViewTaskEntered           NotificationRuleV1 = "view-task-entered"
+	NotificationRuleViewTaskLeft              NotificationRuleV1 = "view-task-left"
+	NotificationRuleProjectHealthUpdate       NotificationRuleV1 = "project-health-updated"
+	NotificationRuleGrantChanged              NotificationRuleV1 = "grant-changed"
+	NotificationRuleIntakeSLAResponseBreach   NotificationRuleV1 = "intake-sla-response-breached"
+	NotificationRuleIntakeSLAResolutionBreach NotificationRuleV1 = "intake-sla-resolution-breached"
 )
 
 var notificationRules = map[NotificationRuleV1]struct{}{
 	NotificationRuleTaskAssigned: {}, NotificationRuleTaskCommentCreated: {},
 	NotificationRuleViewTaskEntered: {}, NotificationRuleViewTaskLeft: {},
 	NotificationRuleProjectHealthUpdate: {}, NotificationRuleGrantChanged: {},
+	NotificationRuleIntakeSLAResponseBreach: {}, NotificationRuleIntakeSLAResolutionBreach: {},
 }
 
 func (r NotificationRuleV1) Valid() bool {
@@ -89,16 +102,48 @@ func (r NotificationRuleV1) Valid() bool {
 	return ok
 }
 
-// NotificationRules returns the complete sorted rule vocabulary so consumers,
-// preferences, and documentation are checked against it rather than a
-// hand-maintained copy.
+// NotificationRules returns the frozen V1 rule vocabulary. Existing consumers
+// and V1 preference documents must not silently acquire rules introduced by a
+// later evaluator revision.
 func NotificationRules() []NotificationRuleV1 {
-	out := make([]NotificationRuleV1, 0, len(notificationRules))
+	return NotificationRulesForEvaluator(NotificationEvaluatorRevisionV1)
+}
+
+// NotificationRulesForEvaluator returns the closed rule set owned by one
+// evaluator revision. Unknown revisions return no rules and therefore fail
+// closed at validation.
+func NotificationRulesForEvaluator(revision string) []NotificationRuleV1 {
+	var out []NotificationRuleV1
 	for rule := range notificationRules {
-		out = append(out, rule)
+		if expected, ok := NotificationRuleEvaluatorRevision(rule); ok && expected == revision {
+			out = append(out, rule)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
+}
+
+// NotificationRuleEvaluatorRevision returns the only evaluator revision that
+// may assert a rule. The V2 timer rules cannot be smuggled into V1 pins, and a
+// V1 rule cannot be reissued under V2 to manufacture a second inbox key.
+func NotificationRuleEvaluatorRevision(rule NotificationRuleV1) (string, bool) {
+	switch rule {
+	case NotificationRuleTaskAssigned, NotificationRuleTaskCommentCreated,
+		NotificationRuleViewTaskEntered, NotificationRuleViewTaskLeft,
+		NotificationRuleProjectHealthUpdate, NotificationRuleGrantChanged:
+		return NotificationEvaluatorRevisionV1, true
+	case NotificationRuleIntakeSLAResponseBreach, NotificationRuleIntakeSLAResolutionBreach:
+		return NotificationEvaluatorRevisionV2, true
+	default:
+		return "", false
+	}
+}
+
+// NotificationRuleValidForEvaluator reports whether one rule belongs to the
+// named closed evaluator vocabulary.
+func NotificationRuleValidForEvaluator(revision string, rule NotificationRuleV1) bool {
+	expected, ok := NotificationRuleEvaluatorRevision(rule)
+	return ok && expected == revision
 }
 
 // NotificationChannelV1 is the closed routing vocabulary.
@@ -152,11 +197,15 @@ const (
 	NotificationSourceComment       NotificationSourceTypeV1 = "comment-operation"
 	NotificationSourceProjectHealth NotificationSourceTypeV1 = "project-health-operation"
 	NotificationSourceSecurity      NotificationSourceTypeV1 = "security-operation"
+	// NotificationSourceIntakeSLATimer is elapsed-time derivation anchored to
+	// the real retained intake request named by source_event_id.
+	NotificationSourceIntakeSLATimer NotificationSourceTypeV1 = "intake-sla-timer"
 )
 
 var notificationSourceTypes = map[NotificationSourceTypeV1]struct{}{
 	NotificationSourceTask: {}, NotificationSourceComment: {},
 	NotificationSourceProjectHealth: {}, NotificationSourceSecurity: {},
+	NotificationSourceIntakeSLATimer: {},
 }
 
 func (t NotificationSourceTypeV1) Valid() bool {
@@ -184,11 +233,13 @@ const (
 	NotificationSubjectProject  NotificationSubjectTypeV1 = "project"
 	NotificationSubjectViewTask NotificationSubjectTypeV1 = "view-task"
 	NotificationSubjectGrant    NotificationSubjectTypeV1 = "grant"
+	NotificationSubjectIntake   NotificationSubjectTypeV1 = "intake"
 )
 
 var notificationSubjectTypes = map[NotificationSubjectTypeV1]struct{}{
 	NotificationSubjectTask: {}, NotificationSubjectProject: {},
 	NotificationSubjectViewTask: {}, NotificationSubjectGrant: {},
+	NotificationSubjectIntake: {},
 }
 
 func (t NotificationSubjectTypeV1) Valid() bool {
@@ -230,9 +281,130 @@ func (t NotificationViewTransitionV1) Rule() (NotificationRuleV1, bool) {
 	}
 }
 
+// NotificationTimerDeadlineV1 is the closed set of intake SLA clocks a timer
+// source may represent.
+type NotificationTimerDeadlineV1 string
+
+const (
+	NotificationTimerResponse   NotificationTimerDeadlineV1 = "response"
+	NotificationTimerResolution NotificationTimerDeadlineV1 = "resolution"
+)
+
+func (d NotificationTimerDeadlineV1) Valid() bool {
+	return d == NotificationTimerResponse || d == NotificationTimerResolution
+}
+
+// Rule returns the V2 rule owned by one SLA clock.
+func (d NotificationTimerDeadlineV1) Rule() (NotificationRuleV1, bool) {
+	switch d {
+	case NotificationTimerResponse:
+		return NotificationRuleIntakeSLAResponseBreach, true
+	case NotificationTimerResolution:
+		return NotificationRuleIntakeSLAResolutionBreach, true
+	default:
+		return "", false
+	}
+}
+
+// NotificationTimerSourceV1 is the durable, deterministic identity of one SLA
+// deadline. It is derived from n75's pinned request/configuration facts; it is
+// not a Nostr event and its timer_id must never be placed in source_event_id.
+// IntakeEventID is the real retained kind-30910 event that remains the source
+// component of the frozen four-field notification key.
+type NotificationTimerSourceV1 struct {
+	Schema               string                      `json:"schema"`
+	TimerID              string                      `json:"timer_id"`
+	Repository           string                      `json:"repository"`
+	Intake               string                      `json:"intake"`
+	IntakeEventID        string                      `json:"intake_event_id"`
+	IntakeCreatedAt      int64                       `json:"intake_created_at"`
+	ConfigurationEventID string                      `json:"configuration_event_id"`
+	PolicyID             string                      `json:"policy_id"`
+	Deadline             NotificationTimerDeadlineV1 `json:"deadline"`
+	DeadlineAt           int64                       `json:"deadline_at"`
+}
+
+// CanonicalNotificationTimerSourceV1 validates and completes a timer identity.
+// TimerID is the digest of every other field under a versioned domain separator.
+func CanonicalNotificationTimerSourceV1(input NotificationTimerSourceV1) (NotificationTimerSourceV1, error) {
+	source := input
+	if source.Schema != SchemaNotificationTimerSourceV1 {
+		return NotificationTimerSourceV1{}, fmt.Errorf("notification timer source schema must be %s", SchemaNotificationTimerSourceV1)
+	}
+	if err := validateRepositoryCoordinate(source.Repository); err != nil {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer repository: %w", err)
+	}
+	submitter, repository, _, err := ParseIntakeRequestCoordinate(source.Intake)
+	if err != nil {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer intake: %w", err)
+	}
+	if repository != source.Repository {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer intake is not anchored in repository %s", source.Repository)
+	}
+	if !lowerHexID(submitter) {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer intake submitter is not a lowercase public key")
+	}
+	if !lowerHexID(source.IntakeEventID) {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer intake_event_id must be a real lowercase event ID")
+	}
+	if source.IntakeCreatedAt <= 0 {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer intake_created_at must be positive")
+	}
+	if !lowerHexID(source.ConfigurationEventID) {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer configuration_event_id must be a lowercase event ID")
+	}
+	if !teamPolicyIdentifier(source.PolicyID) {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer policy_id must be a canonical lowercase identifier")
+	}
+	if !source.Deadline.Valid() {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer deadline must be response or resolution")
+	}
+	if source.DeadlineAt <= source.IntakeCreatedAt || source.DeadlineAt == int64(^uint64(0)>>1) {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer deadline_at must be after the intake instant and leave one second for strict breach evaluation")
+	}
+
+	identity := struct {
+		Schema               string                      `json:"schema"`
+		Repository           string                      `json:"repository"`
+		Intake               string                      `json:"intake"`
+		IntakeEventID        string                      `json:"intake_event_id"`
+		IntakeCreatedAt      int64                       `json:"intake_created_at"`
+		ConfigurationEventID string                      `json:"configuration_event_id"`
+		PolicyID             string                      `json:"policy_id"`
+		Deadline             NotificationTimerDeadlineV1 `json:"deadline"`
+		DeadlineAt           int64                       `json:"deadline_at"`
+	}{source.Schema, source.Repository, source.Intake, source.IntakeEventID, source.IntakeCreatedAt,
+		source.ConfigurationEventID, source.PolicyID, source.Deadline, source.DeadlineAt}
+	encoded, err := json.Marshal(identity)
+	if err != nil {
+		return NotificationTimerSourceV1{}, fmt.Errorf("encode notification timer identity: %w", err)
+	}
+	framed := append([]byte(NotificationTimerSourceFramingV1+"\n"), encoded...)
+	digest := sha256.Sum256(framed)
+	expected := hex.EncodeToString(digest[:])
+	if source.TimerID != "" && source.TimerID != expected {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer_id is not the digest of the timer source")
+	}
+	source.TimerID = expected
+	return source, nil
+}
+
+// ValidateNotificationTimerSourceV1 reports whether a timer source is valid and
+// already carries its canonical identity.
+func ValidateNotificationTimerSourceV1(source NotificationTimerSourceV1) error {
+	canonical, err := CanonicalNotificationTimerSourceV1(source)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(canonical, source) {
+		return fmt.Errorf("notification timer source is not canonical")
+	}
+	return nil
+}
+
 // NotificationSourcePinV1 pins the exact authoritative event a notification was
-// derived from. The event ID is the causal identity; created_at is its signed
-// instant, which is the only timestamp a verifier can trust.
+// derived from. Timer-driven rules still pin the real intake request event here;
+// a timer identity is never disguised as a syntactically valid event ID.
 type NotificationSourcePinV1 struct {
 	Type      NotificationSourceTypeV1 `json:"type"`
 	EventID   string                   `json:"event_id"`
@@ -376,11 +548,12 @@ func NotificationIdempotencyKeyV1(recipient, sourceEventID, ruleRevision string,
 // canonical form.
 func CanonicalNotificationRulePinsV1(input NotificationRulePinsV1) (NotificationRulePinsV1, error) {
 	pins := input
-	if pins.EvaluatorRevision != NotificationEvaluatorRevisionV1 {
-		return NotificationRulePinsV1{}, fmt.Errorf("evaluator_revision must be %s", NotificationEvaluatorRevisionV1)
-	}
-	if !pins.Rule.Valid() {
+	expectedEvaluator, knownRule := NotificationRuleEvaluatorRevision(pins.Rule)
+	if !knownRule {
 		return NotificationRulePinsV1{}, fmt.Errorf("unknown notification rule %q", pins.Rule)
+	}
+	if pins.EvaluatorRevision != expectedEvaluator {
+		return NotificationRulePinsV1{}, fmt.Errorf("rule %q requires evaluator_revision %s", pins.Rule, expectedEvaluator)
 	}
 	if !pins.SubjectType.Valid() {
 		return NotificationRulePinsV1{}, fmt.Errorf("unknown notification subject type %q", pins.SubjectType)
@@ -479,6 +652,14 @@ func CanonicalNotificationDerivationEvidenceV1(input NotificationDerivationEvide
 	if err != nil {
 		return NotificationDerivationEvidenceV1{}, err
 	}
+	// Source/rule pairing was not part of the frozen V1 validator. Enforce the
+	// new closed pairing only for V2 so previously valid V1 deliveries remain
+	// valid byte-for-byte and semantically.
+	if pins.EvaluatorRevision == NotificationEvaluatorRevisionV2 {
+		if err := validateNotificationRuleSourceAgreement(pins.Rule, evidence.Source.Type); err != nil {
+			return NotificationDerivationEvidenceV1{}, err
+		}
+	}
 	evidence.Pins = pins
 	if evidence.VisibilityRevision == "" {
 		return NotificationDerivationEvidenceV1{}, fmt.Errorf("derivation evidence must name the visibility revision it decided against")
@@ -490,6 +671,15 @@ func CanonicalNotificationDerivationEvidenceV1(input NotificationDerivationEvide
 		}
 		if repository != evidence.Repository {
 			return NotificationDerivationEvidenceV1{}, fmt.Errorf("subject project is not anchored in repository %s", evidence.Repository)
+		}
+	}
+	if pins.SubjectType == NotificationSubjectIntake {
+		_, repository, _, err := ParseIntakeRequestCoordinate(pins.Subject)
+		if err != nil {
+			return NotificationDerivationEvidenceV1{}, fmt.Errorf("subject: %w", err)
+		}
+		if repository != evidence.Repository {
+			return NotificationDerivationEvidenceV1{}, fmt.Errorf("subject intake is not anchored in repository %s", evidence.Repository)
 		}
 	}
 	if pins.ViewCoordinate != "" {
@@ -596,7 +786,6 @@ func CanonicalNotificationDeliveryV1(input NotificationDeliveryV1) (Notification
 		evidence.Pins.TargetRef != payload.TargetRef {
 		return NotificationDeliveryV1{}, fmt.Errorf("derivation_evidence does not commit to this delivery")
 	}
-
 	ruleRevision, err := NotificationRuleRevisionV1(evidence.Pins)
 	if err != nil {
 		return NotificationDeliveryV1{}, err
@@ -746,6 +935,10 @@ func validateNotificationSubject(subjectType NotificationSubjectTypeV1, subject 
 		if !lowerHexID(subject) {
 			return fmt.Errorf("subject must be a lowercase grant event ID")
 		}
+	case NotificationSubjectIntake:
+		if _, _, _, err := ParseIntakeRequestCoordinate(subject); err != nil {
+			return fmt.Errorf("subject: %w", err)
+		}
 	default:
 		return fmt.Errorf("unknown notification subject type %q", subjectType)
 	}
@@ -756,12 +949,14 @@ func validateNotificationSubject(subjectType NotificationSubjectTypeV1, subject 
 // be about anything would make a mute meaningless: you cannot silence a subject
 // you cannot name.
 var notificationRuleSubjects = map[NotificationRuleV1]NotificationSubjectTypeV1{
-	NotificationRuleTaskAssigned:        NotificationSubjectTask,
-	NotificationRuleTaskCommentCreated:  NotificationSubjectTask,
-	NotificationRuleViewTaskEntered:     NotificationSubjectViewTask,
-	NotificationRuleViewTaskLeft:        NotificationSubjectViewTask,
-	NotificationRuleProjectHealthUpdate: NotificationSubjectProject,
-	NotificationRuleGrantChanged:        NotificationSubjectGrant,
+	NotificationRuleTaskAssigned:              NotificationSubjectTask,
+	NotificationRuleTaskCommentCreated:        NotificationSubjectTask,
+	NotificationRuleViewTaskEntered:           NotificationSubjectViewTask,
+	NotificationRuleViewTaskLeft:              NotificationSubjectViewTask,
+	NotificationRuleProjectHealthUpdate:       NotificationSubjectProject,
+	NotificationRuleGrantChanged:              NotificationSubjectGrant,
+	NotificationRuleIntakeSLAResponseBreach:   NotificationSubjectIntake,
+	NotificationRuleIntakeSLAResolutionBreach: NotificationSubjectIntake,
 }
 
 // NotificationRuleSubjectType returns the subject type a rule is always about.
@@ -774,12 +969,14 @@ func NotificationRuleSubjectType(rule NotificationRuleV1) (NotificationSubjectTy
 // from. View membership rules are caused by whichever operation moved the task,
 // so they are reported under that operation's own source type.
 var notificationRuleSources = map[NotificationRuleV1][]NotificationSourceTypeV1{
-	NotificationRuleTaskAssigned:        {NotificationSourceTask},
-	NotificationRuleTaskCommentCreated:  {NotificationSourceComment},
-	NotificationRuleViewTaskEntered:     {NotificationSourceTask, NotificationSourceComment},
-	NotificationRuleViewTaskLeft:        {NotificationSourceTask, NotificationSourceComment},
-	NotificationRuleProjectHealthUpdate: {NotificationSourceProjectHealth},
-	NotificationRuleGrantChanged:        {NotificationSourceSecurity},
+	NotificationRuleTaskAssigned:              {NotificationSourceTask},
+	NotificationRuleTaskCommentCreated:        {NotificationSourceComment},
+	NotificationRuleViewTaskEntered:           {NotificationSourceTask, NotificationSourceComment},
+	NotificationRuleViewTaskLeft:              {NotificationSourceTask, NotificationSourceComment},
+	NotificationRuleProjectHealthUpdate:       {NotificationSourceProjectHealth},
+	NotificationRuleGrantChanged:              {NotificationSourceSecurity},
+	NotificationRuleIntakeSLAResponseBreach:   {NotificationSourceIntakeSLATimer},
+	NotificationRuleIntakeSLAResolutionBreach: {NotificationSourceIntakeSLATimer},
 }
 
 // NotificationRuleSourceTypes returns the sorted source families a rule may be
@@ -800,6 +997,18 @@ func validateNotificationRuleSubjectAgreement(rule NotificationRuleV1, subjectTy
 		return fmt.Errorf("rule %q is always about a %s subject, not a %s", rule, expected, subjectType)
 	}
 	return nil
+}
+
+func validateNotificationRuleSourceAgreement(rule NotificationRuleV1, sourceType NotificationSourceTypeV1) error {
+	for _, allowed := range notificationRuleSources[rule] {
+		if allowed == sourceType {
+			return nil
+		}
+	}
+	if !rule.Valid() {
+		return fmt.Errorf("unknown notification rule %q", rule)
+	}
+	return fmt.Errorf("rule %q cannot derive from source type %q", rule, sourceType)
 }
 
 func sortedUniqueReasons(values []string) ([]string, error) {

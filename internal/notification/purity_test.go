@@ -44,11 +44,12 @@ func TestDerivationDependsOnNoIndexOrService(t *testing.T) {
 			}
 		}
 	}
-	// The three packages it may depend on inside this module are the protocol
-	// contract, the saved-view reference evaluator whose membership evidence it
-	// consumes, and the tokenizer that evaluator needs. Anything else is a new
-	// layering decision that should be made deliberately.
+	// The four packages it may depend on inside this module are the protocol
+	// contract, the pure intake fold whose SLAStatus semantics it consumes, the
+	// saved-view reference evaluator, and that evaluator's tokenizer. Anything
+	// else is a new layering decision that should be made deliberately.
 	allowed := map[string]bool{
+		modulePath + "/internal/intake":    true,
 		modulePath + "/internal/protocol":  true,
 		modulePath + "/internal/savedview": true,
 		modulePath + "/internal/search":    true,

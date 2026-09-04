@@ -121,6 +121,19 @@ func TestNotificationDeliveryRecomputesItsOwnIdentity(t *testing.T) {
 	}
 }
 
+func TestNotificationDeliveryV1PreservesLegacySourceValidation(t *testing.T) {
+	f := newSavedViewFixture(t)
+	delivery := f.delivery(t, f.pins())
+	// V1 did not bind a rule to a source family. Tightening that validator now
+	// would reject previously valid signed deliveries, so the new closed source
+	// pairing is enforced only for evaluator V2.
+	delivery.SourceType = NotificationSourceComment
+	delivery.DerivationEvidence.Source.Type = NotificationSourceComment
+	if err := ValidateNotificationDelivery(delivery); err != nil {
+		t.Fatalf("an otherwise-valid legacy v1 delivery was retroactively rejected: %v", err)
+	}
+}
+
 // The idempotency framing is length-prefixed, and the exact bytes are the
 // cross-language contract: a port that hashes the components any other way
 // produces keys that never coalesce with these.
@@ -207,8 +220,8 @@ func TestRuleRevisionCommitsToEveryDiscriminator(t *testing.T) {
 			mutate(&pins)
 			revision, err := NotificationRuleRevisionV1(pins)
 			if name == "evaluator revision" {
-				// A future rule vocabulary is a different evaluator, and this
-				// contract refuses to speak for it.
+				// V2 is known, but it cannot reissue a V1 view rule under a
+				// different evaluator identity.
 				if err == nil {
 					t.Fatal("an unknown evaluator revision was accepted")
 				}
@@ -293,6 +306,52 @@ func TestNotificationVocabulariesAreClosedAndSorted(t *testing.T) {
 		if NotificationChannelV1(unknown).Valid() || NotificationSourceTypeV1(unknown).Valid() ||
 			NotificationSubjectTypeV1(unknown).Valid() {
 			t.Fatalf("unknown vocabulary value %q was accepted", unknown)
+		}
+	}
+}
+
+func TestNotificationTimerSourceUsesRealEventProvenanceAndVersionedRules(t *testing.T) {
+	owner := strings.Repeat("a", 64)
+	submitter := strings.Repeat("b", 64)
+	repository := "30617:" + owner + ":manifest"
+	intake, err := IntakeRequestCoordinate(submitter, repository, strings.Repeat("1", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventID := strings.Repeat("c", 64)
+	source, err := CanonicalNotificationTimerSourceV1(NotificationTimerSourceV1{
+		Schema: SchemaNotificationTimerSourceV1, Repository: repository, Intake: intake,
+		IntakeEventID: eventID, IntakeCreatedAt: 100,
+		ConfigurationEventID: strings.Repeat("d", 64), PolicyID: "standard",
+		Deadline: NotificationTimerResponse, DeadlineAt: 200,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.TimerID == eventID || source.IntakeEventID != eventID {
+		t.Fatalf("timer identity forged event provenance: %+v", source)
+	}
+	if err := ValidateNotificationTimerSourceV1(source); err != nil {
+		t.Fatal(err)
+	}
+	mutated := source
+	mutated.Deadline = NotificationTimerResolution
+	if _, err := CanonicalNotificationTimerSourceV1(mutated); err == nil {
+		t.Fatal("a timer kept an identity after its deadline kind changed")
+	}
+
+	v1 := NotificationRulesForEvaluator(NotificationEvaluatorRevisionV1)
+	v2 := NotificationRulesForEvaluator(NotificationEvaluatorRevisionV2)
+	if len(v1) != 6 || len(v2) != 2 {
+		t.Fatalf("evaluator partitions v1=%v v2=%v", v1, v2)
+	}
+	for _, rule := range v2 {
+		if subject, ok := NotificationRuleSubjectType(rule); !ok || subject != NotificationSubjectIntake {
+			t.Fatalf("timer rule %q subject=%q ok=%t", rule, subject, ok)
+		}
+		sources := NotificationRuleSourceTypes(rule)
+		if len(sources) != 1 || sources[0] != NotificationSourceIntakeSLATimer {
+			t.Fatalf("timer rule %q sources=%v", rule, sources)
 		}
 	}
 }

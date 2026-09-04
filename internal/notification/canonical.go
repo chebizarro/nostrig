@@ -95,7 +95,7 @@ func canonicalSourceEvent(input SourceEvent, repository string) (SourceEvent, er
 	// source carrying two bodies would let one event derive two unrelated
 	// notifications from facts nobody cross-checked.
 	present := 0
-	for _, set := range []bool{source.Task != nil, source.Comment != nil, source.ProjectHealth != nil, source.Grant != nil} {
+	for _, set := range []bool{source.Task != nil, source.Comment != nil, source.ProjectHealth != nil, source.Grant != nil, source.Timer != nil} {
 		if set {
 			present++
 		}
@@ -155,6 +155,52 @@ func canonicalSourceEvent(input SourceEvent, repository string) (SourceEvent, er
 		if _, _, err := protocol.ParseTeamCoordinate(source.Grant.Team); err != nil {
 			return SourceEvent{}, fmt.Errorf("source.grant.team: %w", err)
 		}
+	case protocol.NotificationSourceIntakeSLATimer:
+		if source.Timer == nil {
+			return SourceEvent{}, fmt.Errorf("an intake-sla-timer source must carry timer facts")
+		}
+		if source.Team != "" {
+			return SourceEvent{}, fmt.Errorf("an intake-sla-timer source is repository scoped and forbids a team")
+		}
+		timer, err := protocol.CanonicalNotificationTimerSourceV1(source.Timer.Source)
+		if err != nil {
+			return SourceEvent{}, fmt.Errorf("source.timer: %w", err)
+		}
+		submitter, _, _, _ := protocol.ParseIntakeRequestCoordinate(timer.Intake)
+		if timer.Repository != repository || timer.IntakeEventID != source.EventID ||
+			timer.IntakeCreatedAt != source.CreatedAt || submitter != source.Signer {
+			return SourceEvent{}, fmt.Errorf("source.timer does not identify this retained intake event")
+		}
+		sla := source.Timer.SLA
+		if !sla.Applies || sla.PolicyID != timer.PolicyID {
+			return SourceEvent{}, fmt.Errorf("source.timer SLA does not apply under the pinned policy")
+		}
+		expectedDeadline := sla.RespondBy
+		if timer.Deadline == protocol.NotificationTimerResolution {
+			expectedDeadline = sla.ResolveBy
+		}
+		if expectedDeadline != timer.DeadlineAt {
+			return SourceEvent{}, fmt.Errorf("source.timer deadline does not match the authoritative SLA standing")
+		}
+		for _, satisfaction := range []struct {
+			name    string
+			at      int64
+			eventID string
+		}{
+			{"response", sla.RespondedAt, sla.RespondedEventID},
+			{"resolution", sla.ResolvedAt, sla.ResolvedEventID},
+		} {
+			if satisfaction.at == 0 {
+				if satisfaction.eventID != "" {
+					return SourceEvent{}, fmt.Errorf("source.timer %s event requires its satisfaction instant", satisfaction.name)
+				}
+				continue
+			}
+			if satisfaction.at < source.CreatedAt || !lowerHexDigest(satisfaction.eventID) {
+				return SourceEvent{}, fmt.Errorf("source.timer %s satisfaction must name a real event at or after the intake instant", satisfaction.name)
+			}
+		}
+		source.Timer.Source = timer
 	}
 	return source, nil
 }

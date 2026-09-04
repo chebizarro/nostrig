@@ -30,7 +30,7 @@ What makes running it twice safe is the idempotency key. Recipient + source even
 **Settled decisions worth knowing before reading the code.**
 
 - *Mentions are deferred, structurally.* No canonical mention grammar is landed, so nothing inspects comment text — and `CommentFact` has no body field at all, so no rule could inspect one by accident. A body in the facts would only be a temptation to guess at a grammar, and the worker and a browser port would guess differently. A future mention rule is a new rule name under a new evaluator revision.
-- *Six rules, closed.* `task-assigned`, `task-comment-created`, `view-task-entered`, `view-task-left`, `project-health-updated`, `grant-changed`. Each is always about one subject type, because a mute cannot silence a subject it cannot name.
+- *Rules are closed per evaluator revision.* V1 retains its original six event rules byte-for-byte. V2 adds only `intake-sla-response-breached` and `intake-sla-resolution-breached`, both sourced by a versioned intake SLA timer and about the full intake coordinate.
 - *The rule revision is what keeps the four-field key honest.* One source event can legitimately produce several distinct notifications for one recipient on one channel — two tasks crossing one view boundary, or one channel routed to two opaque targets. `rule_revision` is a digest over every discriminating pin, so those become different keys instead of colliding into one and losing all but the last.
 - *View membership is consumed, never recomputed.* The rules read r2y's frozen `manifest.view-membership-delta.v1` evidence and pin its digest. Two implementations of one view question would eventually answer it differently, and the difference would look exactly like a task entering a view.
 - *Absent preferences are not disabled preferences.* The virtual default — enabled, one immediate inbox route, nothing subscribed — is a real constructible document whose digest is pinned into the rule revision, so "derived under the default" is checkable rather than a blank field.
@@ -144,7 +144,7 @@ The worker does not implement a second task, grant, intent, or saved-view semant
 
 An active subscription whose pinned view or either cut cannot be reconstructed blocks the source and leaves it pending. Treating missing evidence as an empty delta would permanently lose a notification while claiming the source was settled.
 
-**SLA-breach notifications remain deferred by the frozen contract.** A breach is absence plus elapsed time, not an authoritative signed source event. The four-field idempotency key frames an exact `source_event_id`, and `NotificationSourcePinV1` says that ID and instant identify the authoritative event; hashing `intake_id + deadline` into a hex-shaped value would satisfy syntax while falsifying that provenance. The worker also scans retained event sources and has no durable deadline scheduler. Landing SLA alerts therefore requires a new evaluator/contract revision that defines a timer source and subject, its deterministic occurrence identity, and its durable due-time feed. It is not a fact-builder extension to the frozen v1 rules.
+**SLA-breach notifications now use a separate V2 timer lane.** `manifest.notification-timer-source.v1` gives response and resolution deadlines deterministic `timer_id` values for scheduler storage while keeping `source_event_id` equal to the real retained intake-request event. The timer digest is never placed in an event-ID field. The worker reconciles n75's current admitted intake projections into a worker-owned SQLite sidecar, schedules the strict first second after each deadline, leases due rows, and freezes the complete candidate set before publication. Unsettled SLA evidence remains blocked and retryable. Event-source cursor semantics and every V1 rule revision/key remain unchanged.
 
 ## Operating a worker
 
@@ -178,7 +178,7 @@ This runs the same pure evaluator the worker runs, over the signed facts the wor
 
 ## Deferred to separate beads
 
-- **SLA-breach notifications** — require a versioned timer-source contract and durable scheduler; a synthesized event-shaped ID would violate v1 source provenance.
+- **SLA-breach notifications** — landed by `nostrig-2ms` as evaluator V2 plus a durable worker-owned timer sidecar; the timer identity never substitutes for the retained intake event ID.
 - Notification and inbox web UI.
 - Production Slack, email, and push adapters, and the webhook adapter's operator-side endpoint resolution, allowlisting, SSRF checks, and HMAC signing. Only the `DeliveryAdapter` contract and a redacted reference adapter land here; an adapter that resolves an external endpoint is a security surface, and this workstream ships the contract rather than the surface.
 - Triage routing (`nostrig-n75`).

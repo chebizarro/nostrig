@@ -27,6 +27,10 @@ func Evaluate(input EvaluationInput) (EvaluationResult, error) {
 	if err != nil {
 		return EvaluationResult{}, err
 	}
+	evaluatorRevision := protocol.NotificationEvaluatorRevisionV1
+	if canonical.Source.Type == protocol.NotificationSourceIntakeSLATimer {
+		evaluatorRevision = protocol.NotificationEvaluatorRevisionV2
+	}
 
 	var incomplete []string
 	if !canonical.Facts.Complete {
@@ -117,7 +121,7 @@ func Evaluate(input EvaluationInput) (EvaluationResult, error) {
 				omissions = append(omissions, omissionFor(current, route.Channel, route.TargetRef, OmissionScheduleNotSupported))
 				continue
 			}
-			candidate, err := buildCandidate(canonical, current, facts, route, preferenceDigest)
+			candidate, err := buildCandidate(canonical, current, facts, route, preferenceDigest, evaluatorRevision)
 			if err != nil {
 				return EvaluationResult{}, err
 			}
@@ -144,7 +148,7 @@ func Evaluate(input EvaluationInput) (EvaluationResult, error) {
 		// warning would publish them, and the notifications the missing facts
 		// would have produced would never be published by anybody.
 		result := EvaluationResult{}
-		evidence, err := buildEvidence(canonical, result, inputDigest, false, reasons)
+		evidence, err := buildEvidence(canonical, result, inputDigest, evaluatorRevision, false, reasons)
 		if err != nil {
 			return EvaluationResult{}, err
 		}
@@ -153,7 +157,7 @@ func Evaluate(input EvaluationInput) (EvaluationResult, error) {
 	}
 
 	result := EvaluationResult{Candidates: candidates, Omissions: omissions}
-	evidence, err := buildEvidence(canonical, result, inputDigest, true, nil)
+	evidence, err := buildEvidence(canonical, result, inputDigest, evaluatorRevision, true, nil)
 	if err != nil {
 		return EvaluationResult{}, err
 	}
@@ -162,9 +166,12 @@ func Evaluate(input EvaluationInput) (EvaluationResult, error) {
 }
 
 func buildCandidate(input EvaluationInput, current match, facts RecipientFacts,
-	route protocol.NotificationRouteV1, preferenceDigest string) (Candidate, error) {
+	route protocol.NotificationRouteV1, preferenceDigest, evaluatorRevision string) (Candidate, error) {
+	if !protocol.NotificationRuleValidForEvaluator(evaluatorRevision, current.rule) {
+		return Candidate{}, fmt.Errorf("rule %q does not belong to source evaluator %s", current.rule, evaluatorRevision)
+	}
 	pins := protocol.NotificationRulePinsV1{
-		EvaluatorRevision:     protocol.NotificationEvaluatorRevisionV1,
+		EvaluatorRevision:     evaluatorRevision,
 		Rule:                  current.rule,
 		SubjectType:           current.subjectType,
 		Subject:               current.subject,
@@ -246,7 +253,7 @@ func (c Candidate) Delivery(workerIdentity string) (protocol.NotificationDeliver
 	return protocol.CanonicalNotificationDeliveryV1(delivery)
 }
 
-func buildEvidence(input EvaluationInput, result EvaluationResult, inputDigest string,
+func buildEvidence(input EvaluationInput, result EvaluationResult, inputDigest, evaluatorRevision string,
 	complete bool, reasons []string) (EvaluationEvidence, error) {
 	resultDigest, err := digestJSON(struct {
 		Candidates []Candidate `json:"candidates"`
@@ -263,7 +270,7 @@ func buildEvidence(input EvaluationInput, result EvaluationResult, inputDigest s
 			EventID:   input.Source.EventID,
 			CreatedAt: input.Source.CreatedAt,
 		},
-		EvaluatorRevision: protocol.NotificationEvaluatorRevisionV1,
+		EvaluatorRevision: evaluatorRevision,
 		EvaluatedAt:       input.EvaluatedAt,
 		RecipientCount:    len(input.Facts.Recipients),
 		CandidateCount:    len(result.Candidates),

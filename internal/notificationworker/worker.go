@@ -90,6 +90,11 @@ type Worker struct {
 	Feed      SourceFeed
 	Facts     FactRepository
 	Submitter CommandSubmitter
+
+	// Timers and TimerFacts form an independent durable due-time lane. They are
+	// optional for the event-source Run method and required by RunDueTimers.
+	Timers     TimerStore
+	TimerFacts TimerFactRepository
 }
 
 // Run performs one bounded pass.

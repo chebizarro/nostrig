@@ -23,6 +23,7 @@ package notification
 import (
 	"errors"
 
+	"github.com/chebizarro/nostrig/internal/intake"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/savedview"
 )
@@ -82,6 +83,7 @@ const (
 	ReasonVisibilityIncomplete   = "visibility-incomplete"
 	ReasonViewEvidenceMismatched = "view-evidence-mismatched"
 	ReasonCandidateOverflow      = "candidate-overflow"
+	ReasonSLAUnsettled           = "sla-unsettled"
 )
 
 // PolicyPin is the exact repository policy revision one evaluation was made
@@ -148,7 +150,30 @@ type GrantTransition struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
-// SourceEvent is the one authoritative event a derivation is about.
+// IntakeSLATimerFact is the complete current n75 SLA standing evaluated for one
+// durable timer source. Carrying SLAStatus whole keeps response and resolution
+// semantics in the authoritative intake fold instead of inventing a reduced
+// notification-specific reducer.
+type IntakeSLATimerFact struct {
+	Source protocol.NotificationTimerSourceV1 `json:"source"`
+	SLA    intake.SLAStatus                   `json:"sla"`
+}
+
+// BreachedAt delegates to n75's authoritative strict-after-deadline methods.
+func (f IntakeSLATimerFact) BreachedAt(instant int64) bool {
+	switch f.Source.Deadline {
+	case protocol.NotificationTimerResponse:
+		return f.SLA.RespondBreachedAt(instant)
+	case protocol.NotificationTimerResolution:
+		return f.SLA.ResolveBreachedAt(instant)
+	default:
+		return false
+	}
+}
+
+// SourceEvent is the real authoritative event a derivation is anchored to.
+// For a timer rule this is still the retained intake request event; Timer is a
+// separately versioned derived identity and never substitutes for EventID.
 type SourceEvent struct {
 	Type      protocol.NotificationSourceTypeV1 `json:"type"`
 	EventID   string                            `json:"event_id"`
@@ -164,10 +189,11 @@ type SourceEvent struct {
 	Authorized bool   `json:"authorized"`
 	Team       string `json:"team,omitempty"`
 
-	Task          *TaskTransition    `json:"task,omitempty"`
-	Comment       *CommentFact       `json:"comment,omitempty"`
-	ProjectHealth *ProjectHealthFact `json:"project_health,omitempty"`
-	Grant         *GrantTransition   `json:"grant,omitempty"`
+	Task          *TaskTransition     `json:"task,omitempty"`
+	Comment       *CommentFact        `json:"comment,omitempty"`
+	ProjectHealth *ProjectHealthFact  `json:"project_health,omitempty"`
+	Grant         *GrantTransition    `json:"grant,omitempty"`
+	Timer         *IntakeSLATimerFact `json:"timer,omitempty"`
 }
 
 // RecipientFacts is everything the evaluator may know about one candidate

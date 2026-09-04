@@ -124,6 +124,31 @@ func deriveMatches(input EvaluationInput) ([]match, []string) {
 				team:        grant.Team,
 			})
 		}
+
+	case protocol.NotificationSourceIntakeSLATimer:
+		timer := source.Timer
+		if !timer.SLA.Settled {
+			incomplete = append(incomplete, ReasonSLAUnsettled)
+			break
+		}
+		if !timer.BreachedAt(input.EvaluatedAt) {
+			break
+		}
+		owner, err := protocol.RepositoryCoordinateOwner(input.Repository)
+		if err != nil {
+			incomplete = append(incomplete, ReasonSourceFactsIncomplete)
+			break
+		}
+		rule, ok := timer.Source.Deadline.Rule()
+		if !ok {
+			incomplete = append(incomplete, ReasonSourceFactsIncomplete)
+			break
+		}
+		matches = append(matches, match{
+			rule: rule, recipient: owner,
+			subjectType: protocol.NotificationSubjectIntake,
+			subject:     timer.Source.Intake,
+		})
 	}
 
 	viewMatches, viewIncomplete := deriveViewMatches(input)

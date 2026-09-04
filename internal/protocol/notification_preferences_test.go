@@ -83,6 +83,19 @@ func TestNotificationPreferencesIdentityIsNonredundant(t *testing.T) {
 	}
 }
 
+func TestNotificationPreferencesV1KeepFrozenExplicitRuleVocabulary(t *testing.T) {
+	f := newSavedViewFixture(t)
+	payload := f.preferences()
+	payload.Routes[0].Rules = []NotificationRuleV1{NotificationRuleIntakeSLAResponseBreach}
+	if err := ValidateNotificationPreferences(payload); err == nil {
+		t.Fatal("preferences v1 explicitly selected a v2 rule")
+	}
+	payload.Routes[0].Rules = nil
+	if !payload.Routes[0].AppliesTo(NotificationRuleIntakeSLAResponseBreach) {
+		t.Fatal("an empty v1 rule filter did not preserve its all-future-rules meaning")
+	}
+}
+
 // The virtual default is a real document, so "derived under the default" is a
 // digest a rule revision can commit to rather than an absent field.
 func TestDefaultPreferencesAreEnabledInboxImmediate(t *testing.T) {
