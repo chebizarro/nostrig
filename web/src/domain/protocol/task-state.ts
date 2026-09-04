@@ -11,9 +11,27 @@ import { RawJson, type JsonObject, type JsonValue } from '../wire/types'
  * exact bytes, so a field emitted in the wrong place is a different task.
  */
 
-export type StatusCategory = '' | 'unstarted' | 'started' | 'completed' | 'canceled'
+export type StatusCategory =
+  | ''
+  | 'triage'
+  | 'backlog'
+  | 'unstarted'
+  | 'started'
+  | 'completed'
+  | 'canceled'
 
+/**
+ * The whole closed vocabulary, including `triage` and `backlog`.
+ *
+ * Those two are easy to miss because the materializer corpus never reaches
+ * them, and leaving them out would have made the client refuse a perfectly
+ * valid checkpoint the moment a repository used a triage workflow -- a
+ * relay-only peer that rejects real signed state is worse than one that fails
+ * to parse it, because it looks like the state does not exist.
+ */
 export const STATUS_CATEGORIES: readonly StatusCategory[] = [
+  'triage',
+  'backlog',
   'unstarted',
   'started',
   'completed',

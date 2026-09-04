@@ -1,0 +1,361 @@
+import { RelayPool, type PoolEvent } from '../relay/pool'
+import type { RelaySocketFactory } from '../relay/socket'
+import type { FilterSet, RelayStream } from '../nostr/filter'
+import {
+  newCoverageRecord,
+  observeEose,
+  observeEvent,
+  observeFailure,
+  observeRejection,
+  summarizeFreshness,
+  type CoverageRecord,
+  type FreshnessEvidence,
+} from '../store/evidence'
+import {
+  coverageForStream,
+  getCoverage,
+  projectCheckpoint,
+  projectEntity,
+  putCoverage,
+  putRawEvent,
+  receiveGiftWrap,
+} from '../store/repository'
+import type { ManifestDatabase } from '../store/schema'
+import {
+  KIND_COLLABORATION_ENTITY,
+  KIND_GIFT_WRAP,
+  KIND_TASK_CHECKPOINT,
+} from '../protocol/coordinates'
+import type { NostrEvent } from '../wire/nostr-event'
+
+/**
+ * Ingestion.
+ *
+ * The order here is the whole contract and it never varies: verify the
+ * signature, validate the structure, persist the raw event, then project. Any
+ * other order lets something unverified become indistinguishable from something
+ * proven the moment it is read back.
+ *
+ * The second contract is that a refusal is recorded rather than swallowed. A
+ * relay that hands over an event this client cannot accept has told us
+ * something about that relay, and the coverage row says so, because the honest
+ * consequence of "one answer was wrong" is "I do not know what else is wrong".
+ */
+
+export interface IngestOptions {
+  readonly db: ManifestDatabase
+  readonly relays: readonly string[]
+  readonly socketFactory: RelaySocketFactory
+  /** The caller's own public key, when a session is authenticated. */
+  readonly recipient?: string | null
+  readonly now?: () => number
+  readonly stalenessHorizonMs?: number
+  /** How long to wait for a relay to signal end-of-stored-events. */
+  readonly eoseTimeoutMs?: number
+  readonly setTimeoutFn?: (handler: () => void, ms: number) => unknown
+  readonly clearTimeoutFn?: (handle: unknown) => void
+}
+
+export interface RoundResult {
+  readonly digest: string
+  readonly stream: RelayStream
+  readonly scope: string | null
+  readonly accepted: number
+  readonly refused: number
+  readonly duplicates: number
+  readonly relaysAnswering: readonly string[]
+  readonly relaysSilent: readonly string[]
+}
+
+interface PendingRound {
+  readonly set: FilterSet
+  readonly scope: string | null
+  readonly awaiting: Set<string>
+  accepted: number
+  refused: number
+  duplicates: number
+  readonly answered: Set<string>
+  resolve: (() => void) | null
+  timer: unknown
+}
+
+export class IngestSession {
+  private readonly options: IngestOptions
+  private readonly pool: RelayPool
+  private readonly rounds = new Map<string, PendingRound>()
+  private readonly work: Promise<unknown>[] = []
+  private readonly downRelays = new Map<string, string>()
+  /**
+   * One serialization chain per coverage row.
+   *
+   * Events stream in concurrently, and a coverage record is read, updated, and
+   * written back. Without this, two concurrent updates both read the same base
+   * row and the second write silently discards the first -- which showed up as
+   * a resumption mark that moved backwards and an EOSE that vanished. Coverage
+   * is the evidence the whole completeness story rests on, so it is updated
+   * strictly one at a time.
+   */
+  private readonly coverageChains = new Map<string, Promise<void>>()
+
+  constructor(options: IngestOptions) {
+    this.options = options
+    this.pool = new RelayPool({
+      relays: options.relays,
+      socketFactory: options.socketFactory,
+      onEvent: (event) => this.handle(event),
+      ...(options.setTimeoutFn === undefined ? {} : { setTimeoutFn: options.setTimeoutFn }),
+      ...(options.clearTimeoutFn === undefined ? {} : { clearTimeoutFn: options.clearTimeoutFn }),
+    })
+  }
+
+  private now(): number {
+    return (this.options.now ?? Date.now)()
+  }
+
+  connect(): void {
+    this.pool.connect()
+  }
+
+  close(): void {
+    this.pool.close()
+  }
+
+  /**
+   * Runs one filter set to completion, where "completion" means every relay
+   * either answered EOSE or ran out of time. A relay that timed out is recorded
+   * as an open `no-eose` gap rather than treated as having nothing to say.
+   */
+  async run(set: FilterSet, scope: string | null): Promise<RoundResult> {
+    const round: PendingRound = {
+      set,
+      scope,
+      awaiting: new Set(this.pool.relays),
+      accepted: 0,
+      refused: 0,
+      duplicates: 0,
+      answered: new Set<string>(),
+      resolve: null,
+      timer: null,
+    }
+    this.rounds.set(set.digest, round)
+    const subscriptionId = this.pool.subscribe(set)
+
+    await new Promise<void>((resolve) => {
+      round.resolve = resolve
+      const timeout = this.options.eoseTimeoutMs ?? 10_000
+      round.timer = (this.options.setTimeoutFn ?? globalThis.setTimeout)(() => {
+        round.timer = null
+        this.settle(set.digest)
+      }, timeout)
+      if (round.awaiting.size === 0) {
+        this.settle(set.digest)
+      }
+    })
+
+    this.pool.unsubscribe(subscriptionId)
+    // Every persistence task queued while events streamed in must land before
+    // this round reports what it observed; otherwise a caller could read a
+    // projection that is still being written.
+    await Promise.all(this.work.splice(0, this.work.length))
+    await this.drainCoverage()
+    this.rounds.delete(set.digest)
+
+    // Silence is measured against the relays that actually answered, not
+    // against whatever is left waiting. A relay that vanished stopped holding
+    // the round open, but it did not answer, and recording it as though it had
+    // nothing to say is exactly the false completeness this design refuses.
+    const silent = this.pool.relays.filter((relay) => !round.answered.has(relay)).sort()
+    for (const relay of silent) {
+      const reason = this.downRelays.get(relay)
+      await this.updateCoverage(relay, set, scope, (record) =>
+        observeFailure(
+          record,
+          this.now(),
+          reason === undefined ? 'no-eose' : 'relay-unreachable',
+          reason ?? 'relay did not signal end of stored events',
+        ),
+      )
+    }
+    await this.drainCoverage()
+
+    return {
+      digest: set.digest,
+      stream: set.stream,
+      scope,
+      accepted: round.accepted,
+      refused: round.refused,
+      duplicates: round.duplicates,
+      relaysAnswering: [...round.answered].sort(),
+      relaysSilent: silent,
+    }
+  }
+
+  private settle(digest: string): void {
+    const round = this.rounds.get(digest)
+    if (round === undefined || round.resolve === null) {
+      return
+    }
+    if (round.timer !== null) {
+      ;(this.options.clearTimeoutFn ?? globalThis.clearTimeout)(round.timer as never)
+      round.timer = null
+    }
+    const resolve = round.resolve
+    round.resolve = null
+    resolve()
+  }
+
+  private handle(event: PoolEvent): void {
+    switch (event.type) {
+      case 'relay-open':
+        this.downRelays.delete(event.relay)
+        return
+      case 'relay-down': {
+        this.downRelays.set(event.relay, event.reason)
+        // A relay that went away has not answered and will not, so it must stop
+        // holding a round open: waiting for it would trade an honest gap for an
+        // indefinite hang.
+        for (const [digest, round] of this.rounds) {
+          if (round.awaiting.delete(event.relay) && round.awaiting.size === 0) {
+            this.settle(digest)
+          }
+        }
+        return
+      }
+      case 'malformed':
+        return
+      case 'closed': {
+        const round = this.rounds.get(event.digest)
+        if (round === undefined) {
+          return
+        }
+        this.work.push(
+          this.updateCoverage(event.relay, round.set, round.scope, (record) =>
+            observeFailure(record, this.now(), 'relay-closed-subscription', event.reason),
+          ),
+        )
+        if (round.awaiting.delete(event.relay) && round.awaiting.size === 0) {
+          this.settle(event.digest)
+        }
+        return
+      }
+      case 'eose': {
+        const round = this.rounds.get(event.digest)
+        if (round === undefined) {
+          return
+        }
+        round.answered.add(event.relay)
+        this.work.push(
+          this.updateCoverage(event.relay, round.set, round.scope, (record) =>
+            observeEose(record, this.now()),
+          ),
+        )
+        if (round.awaiting.delete(event.relay) && round.awaiting.size === 0) {
+          this.settle(event.digest)
+        }
+        return
+      }
+      case 'event': {
+        const round = this.rounds.get(event.digest)
+        if (round === undefined) {
+          return
+        }
+        this.work.push(this.ingest(round, event.relay, event.event))
+      }
+    }
+  }
+
+  private async ingest(round: PendingRound, relay: string, event: NostrEvent): Promise<void> {
+    const at = this.now()
+    const outcome = await putRawEvent(this.options.db, event, relay, at)
+    if (!outcome.stored && !outcome.duplicate) {
+      round.refused += 1
+      await this.updateCoverage(relay, round.set, round.scope, (record) =>
+        observeRejection(record, at, `event ${event.id}: ${outcome.reason ?? 'refused'}`),
+      )
+      return
+    }
+    if (outcome.duplicate) {
+      round.duplicates += 1
+    }
+    // Duplicates still advance the cursor: the relay did answer, and the mark
+    // only ever moves forward, so a replay cannot rewind it.
+    await this.updateCoverage(relay, round.set, round.scope, (record) => observeEvent(record, event, at))
+
+    const projection = await this.project(event, at)
+    if (projection === 'refused') {
+      round.refused += 1
+      await this.updateCoverage(relay, round.set, round.scope, (record) =>
+        observeRejection(record, at, `event ${event.id} failed structural validation`),
+      )
+      return
+    }
+    if (!outcome.duplicate) {
+      round.accepted += 1
+    }
+  }
+
+  private async project(event: NostrEvent, at: number): Promise<'applied' | 'skipped' | 'refused'> {
+    switch (event.kind) {
+      case KIND_TASK_CHECKPOINT: {
+        const outcome = await projectCheckpoint(this.options.db, event)
+        if (outcome.applied) return 'applied'
+        return outcome.reason === 'superseded by a newer checkpoint revision' ? 'skipped' : 'refused'
+      }
+      case KIND_COLLABORATION_ENTITY: {
+        const outcome = await projectEntity(this.options.db, event)
+        if (outcome.applied) return 'applied'
+        return outcome.reason === 'superseded by a newer entity revision' ? 'skipped' : 'refused'
+      }
+      case KIND_GIFT_WRAP: {
+        const recipient = this.options.recipient ?? null
+        if (recipient === null) {
+          return 'skipped'
+        }
+        const outcome = await receiveGiftWrap(this.options.db, event, recipient, at)
+        if (outcome.applied || outcome.reason === 'already received') {
+          return 'applied'
+        }
+        return 'refused'
+      }
+      default:
+        // An event this client did not ask to materialize is kept as a verified
+        // raw event and projected by nothing. It is not a refusal: the fold
+        // that consumes operations arrives later, and the bytes will be here.
+        return 'skipped'
+    }
+  }
+
+  private updateCoverage(
+    relay: string,
+    set: FilterSet,
+    scope: string | null,
+    update: (record: CoverageRecord) => CoverageRecord,
+  ): Promise<void> {
+    const key = `${relay}\u0000${set.digest}`
+    const previous = this.coverageChains.get(key) ?? Promise.resolve()
+    const next = previous.then(async () => {
+      const existing =
+        (await getCoverage(this.options.db, relay, set.digest)) ??
+        newCoverageRecord(relay, set.digest, set.stream, scope)
+      await putCoverage(this.options.db, update(existing))
+    })
+    this.coverageChains.set(key, next)
+    return next
+  }
+
+  /** Waits for every queued coverage update to land before reporting. */
+  private async drainCoverage(): Promise<void> {
+    await Promise.all([...this.coverageChains.values()])
+  }
+
+  /** The honest verdict for one stream, derived from what was actually recorded. */
+  async freshness(stream: RelayStream, online = true): Promise<FreshnessEvidence> {
+    await this.drainCoverage()
+    const records = await coverageForStream(this.options.db, stream)
+    return summarizeFreshness(records, {
+      stalenessHorizonMs: this.options.stalenessHorizonMs ?? 5 * 60_000,
+      now: this.now(),
+      online,
+    })
+  }
+}

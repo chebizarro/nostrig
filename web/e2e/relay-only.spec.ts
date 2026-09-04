@@ -28,6 +28,13 @@ test('boots and renders with no backend, API, or daemon reachable', async ({ pag
 
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Manifest' })).toBeVisible()
+
+  // The semantic core starts in the browser, in its own Worker, and answers.
+  // It reports that nothing has been proven, which is the honest state for a
+  // client with no repository configured -- not an empty list presented as
+  // fact.
+  await expect(page.getByTestId('evidence')).toContainText('nothing has been proven')
+
   await page.getByRole('link', { name: 'inbox' }).click()
   await expect(page.getByRole('heading', { name: 'inbox' })).toBeVisible()
 

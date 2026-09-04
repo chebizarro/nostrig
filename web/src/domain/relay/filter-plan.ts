@@ -1,0 +1,212 @@
+import {
+  newFilterSet,
+  applyBounds,
+  type Filter,
+  type FilterSet,
+  type QueryBounds,
+} from '../nostr/filter'
+import { KIND_COLLABORATION_ENTITY, KIND_GIFT_WRAP, KIND_TASK_CHECKPOINT } from '../protocol/coordinates'
+import { parseOrganizationCoordinate, teamAnchorRepository } from '../protocol/coordinates'
+import { entityTopic, type EntityType } from './entity-types'
+import { WireError } from '../wire/types'
+import { isHex64 } from '../wire/types'
+
+/**
+ * The staged discovery plan.
+ *
+ * A collaboration entity carries exactly one `a` tag, and it is the entity's own
+ * *scope* -- which is not the repository for every family. An organization is
+ * anchored at its repository, a team at its organization, a role grant at its
+ * team. So a repository-only query returns organizations and nothing else, and a
+ * fresh client cannot name its team coordinates in advance. The plan is
+ * therefore staged: run it, discover what landed, run it again with the wider
+ * scope set. The anchor chain is three links long, so it terminates by the
+ * contract's own shape rather than by a timeout.
+ *
+ * Every discovered coordinate gets its own filter set rather than being merged
+ * into one multi-scope filter. A filter set's digest is its cursor and coverage
+ * identity, so merging would change that identity every time a new team was
+ * discovered -- discarding the resumption evidence of the teams already proven
+ * and stranding the superseded digest's coverage row, which nothing prunes, as a
+ * permanently open incompleteness.
+ */
+
+export const ENTITY_BOOTSTRAP_ROUNDS = 3
+export const MAX_ENTITY_SCOPES_PER_FAMILY = 32
+
+export interface EntityScopes {
+  readonly organizations?: readonly string[]
+  readonly teams?: readonly string[]
+}
+
+/** Families whose `a` tag is the repository itself: askable knowing nothing else. */
+export function repositoryAnchoredEntities(): EntityType[] {
+  return [
+    'memory-snapshot',
+    'formula',
+    'molecule-run',
+    'workflow-configuration',
+    'organization',
+    'project',
+    'initiative',
+    'cycle',
+    'saved-view',
+    'view-user-intent',
+  ]
+}
+
+/** Owner-keyed notification state: a principal's own preferences and buckets. */
+export function notificationStateRepositoryAnchoredEntities(): EntityType[] {
+  return ['notification-preferences', 'inbox-state']
+}
+
+/**
+ * The intake family. Its filter names no authors, and that is the entire point:
+ * every other kind-30910 family is written by somebody the repository already
+ * knows, while an intake request is written by whoever is asking. Constraining
+ * authors here would make the one family that exists for outsiders discoverable
+ * only for insiders.
+ */
+export function intakeRepositoryAnchoredEntities(): EntityType[] {
+  return ['intake', 'intake-configuration']
+}
+
+export function templateRepositoryAnchoredEntities(): EntityType[] {
+  return ['template']
+}
+
+export function templateTeamAnchoredEntities(): EntityType[] {
+  return ['template']
+}
+
+export function organizationAnchoredEntities(): EntityType[] {
+  return ['team']
+}
+
+export function teamAnchoredEntities(): EntityType[] {
+  return ['role-grant-snapshot', 'workflow-configuration', 'cycle', 'saved-view']
+}
+
+function sortedUniqueTopics(types: readonly EntityType[]): string[] {
+  const topics = types.map(entityTopic)
+  return [...new Set(topics)].sort((left, right) => (left === right ? 0 : left < right ? -1 : 1))
+}
+
+export function scopedCollaborationEntityFilters(
+  scope: string,
+  entityTypes: readonly EntityType[],
+  bounds: QueryBounds,
+): FilterSet {
+  if (scope.trim().length === 0) {
+    throw new WireError('scope', 'scope coordinate is required')
+  }
+  const topics = sortedUniqueTopics(entityTypes)
+  if (topics.length === 0) {
+    throw new WireError('scope', 'at least one collaboration entity type is required')
+  }
+  const filter: Filter = applyBounds(
+    { kinds: [KIND_COLLABORATION_ENTITY], tags: { a: [scope], t: topics } },
+    bounds,
+  )
+  return newFilterSet('entities', [filter])
+}
+
+export function collaborationEntityFilters(
+  repository: string,
+  entityTypes: readonly EntityType[],
+  bounds: QueryBounds,
+): FilterSet {
+  if (repository.length === 0) {
+    throw new WireError('repository', 'repository coordinate is required')
+  }
+  return scopedCollaborationEntityFilters(repository, entityTypes, bounds)
+}
+
+export function checkpointFilters(repository: string, bounds: QueryBounds): FilterSet {
+  if (repository.length === 0) {
+    throw new WireError('repository', 'repository coordinate is required')
+  }
+  const filter: Filter = applyBounds(
+    {
+      kinds: [KIND_TASK_CHECKPOINT],
+      tags: { a: [repository], t: ['manifest:task-checkpoint'] },
+    },
+    bounds,
+  )
+  return newFilterSet('checkpoints', [filter])
+}
+
+/**
+ * The recipient's own private delivery query: kind 1059 addressed to exactly one
+ * `p`. It names no repository, no topic, no operation, no rule, and no channel.
+ * Every one of those would tell the relay something about what this person is
+ * being notified of; the wrap exists so the relay learns only that somebody is
+ * fetching their own mail.
+ */
+export function notificationGiftWrapFilters(recipient: string, bounds: QueryBounds): FilterSet {
+  if (!isHex64(recipient)) {
+    throw new WireError('recipient', 'gift wrap recipient must be a lowercase public key')
+  }
+  const filter: Filter = applyBounds({ kinds: [KIND_GIFT_WRAP], tags: { p: [recipient] } }, bounds)
+  return newFilterSet('private_notifications', [filter])
+}
+
+function canonicalEntityScopes(
+  family: string,
+  coordinates: readonly string[] | undefined,
+  validate: (coordinate: string) => void,
+): string[] {
+  const scopes: string[] = []
+  for (const raw of coordinates ?? []) {
+    const coordinate = raw.trim()
+    if (coordinate.length === 0) {
+      continue
+    }
+    try {
+      validate(coordinate)
+    } catch (error) {
+      throw new WireError(family, `scope ${JSON.stringify(coordinate)}: ${(error as Error).message}`)
+    }
+    scopes.push(coordinate)
+  }
+  const unique = [...new Set(scopes)].sort((left, right) =>
+    left === right ? 0 : left < right ? -1 : 1,
+  )
+  if (unique.length > MAX_ENTITY_SCOPES_PER_FAMILY) {
+    // Refused rather than truncated. Quietly dropping scopes is precisely the
+    // failure this plan exists to remove, and an operator can only act on a
+    // refusal they can see.
+    throw new WireError(
+      family,
+      `${unique.length} discovered ${family} scopes exceed the ${MAX_ENTITY_SCOPES_PER_FAMILY} one query plan supports`,
+    )
+  }
+  return unique
+}
+
+export function entityQueryPlan(
+  repository: string,
+  scopes: EntityScopes,
+  bounds: QueryBounds,
+): FilterSet[] {
+  const plan: FilterSet[] = [
+    collaborationEntityFilters(repository, repositoryAnchoredEntities(), bounds),
+    collaborationEntityFilters(repository, notificationStateRepositoryAnchoredEntities(), bounds),
+    collaborationEntityFilters(repository, intakeRepositoryAnchoredEntities(), bounds),
+    collaborationEntityFilters(repository, templateRepositoryAnchoredEntities(), bounds),
+  ]
+
+  for (const organization of canonicalEntityScopes('organization', scopes.organizations, (value) => {
+    parseOrganizationCoordinate(value)
+  })) {
+    plan.push(scopedCollaborationEntityFilters(organization, organizationAnchoredEntities(), bounds))
+  }
+
+  for (const team of canonicalEntityScopes('team', scopes.teams, (value) => {
+    teamAnchorRepository(value)
+  })) {
+    plan.push(scopedCollaborationEntityFilters(team, teamAnchoredEntities(), bounds))
+    plan.push(scopedCollaborationEntityFilters(team, templateTeamAnchoredEntities(), bounds))
+  }
+  return plan
+}

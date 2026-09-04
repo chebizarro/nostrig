@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
@@ -30,14 +30,30 @@ function sourceFiles(directory: string): string[] {
   return found
 }
 
-const forbidden: readonly { readonly pattern: RegExp; readonly why: string }[] = [
+interface Rule {
+  readonly pattern: RegExp
+  readonly why: string
+  /**
+   * Refusing an HTTP origin requires naming one, so the origin literal is
+   * banned from application source but permitted in the tests that prove it is
+   * refused. Every other rule applies everywhere: no test needs to call `fetch`
+   * or reach a loopback port either.
+   */
+  readonly applicationSourceOnly?: boolean
+}
+
+const forbidden: readonly Rule[] = [
   { pattern: /\bfetch\s*\(/, why: 'an HTTP client would let a view answer from a backend' },
   { pattern: /XMLHttpRequest/, why: 'an HTTP client would let a view answer from a backend' },
   { pattern: /EventSource/, why: 'server-sent events are an API transport, not a relay one' },
   { pattern: /localhost|127\.0\.0\.1/, why: 'a loopback origin is a hidden local daemon dependency' },
   { pattern: /\/graphql/, why: 'the GraphQL integration API is not a foundation dependency' },
-  { pattern: /\bhttps?:\/\//, why: 'an HTTP origin is not a relay' },
+  { pattern: /\bhttps?:\/\//, why: 'an HTTP origin is not a relay', applicationSourceOnly: true },
 ]
+
+function isTestFile(path: string): boolean {
+  return /\.test\.tsx?$/.test(path) || path.includes(`${sep}test${sep}`)
+}
 
 describe('the web foundation has no backend, API, CLI, or daemon dependency', () => {
   const files = sourceFiles(sourceRoot).filter((path) => !path.endsWith('no-backend.test.ts'))
@@ -49,8 +65,19 @@ describe('the web foundation has no backend, API, CLI, or daemon dependency', ()
   it.each(files)('%s reaches only relays', (path) => {
     const text = readFileSync(path, 'utf8')
     for (const rule of forbidden) {
+      if (rule.applicationSourceOnly === true && isTestFile(path)) {
+        continue
+      }
       const match = rule.pattern.exec(text)
       expect(match === null || match[0] === undefined ? null : `${match[0]}: ${rule.why}`).toBeNull()
+    }
+  })
+
+  it('bans an HTTP origin outright in application source', () => {
+    const applicationSource = files.filter((path) => !isTestFile(path))
+    expect(applicationSource.length).toBeGreaterThan(5)
+    for (const path of applicationSource) {
+      expect(/\bhttps?:\/\//.exec(readFileSync(path, 'utf8')), path).toBeNull()
     }
   })
 

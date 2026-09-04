@@ -102,3 +102,139 @@ publication.
 
 Nothing in the corpora has exposed a semantic dependency that TypeScript cannot
 reproduce deterministically, so the WASM contingency stays closed.
+
+## Architecture decision: checkpoint-first reading
+
+**Decision.** The web foundation reads *materialized* state, not operation
+history. A kind-30911 `TaskCheckpointV3` is signed, validator-approved
+materialized state, so the client decodes it with the certified `TaskStateV3`
+codec instead of folding kind-1900 operations. Collaboration entities (kind
+30910) decode through the same certified wire layer. Inbox items arrive as
+received kind-1059 gift-wrapped deliveries rather than being derived locally.
+
+**Why this is sound rather than a shortcut.** A checkpoint is not a cache of the
+fold — it *is* the fold's published result, signed by a coordinator whose
+authority the repository policy already defines, and it carries its own
+`frontier`, `frontier_digest`, and `compatibility_revision`. A client that
+decodes one has exactly the same state a client that folded the operations would
+have reached at that frontier. What it does not have is anything *past* that
+frontier, and that is a completeness question, which this app answers with
+evidence rather than silence: a task read from a checkpoint alone is
+`bounded_incomplete`, the same verdict the Go materializer returns for a
+checkpoint-only restore.
+
+The inbox follows the same reasoning. The dual-derivation contract exists
+precisely so that receiving and deriving are interchangeable: a private worker
+delivery and a locally derived candidate coalesce on one idempotency key. Taking
+only the receive half is therefore safe by construction — it can miss a
+candidate the worker never sent, never invent one, and never double-count.
+
+**Upgrade path.** Each of these is an addition, not a rewrite:
+
+- `nostrig-7ul` lands the task fold. Operation ingestion then runs *alongside*
+  checkpoint ingestion: checkpoints seed, operations advance past the frontier,
+  and completeness rises from `bounded_incomplete` to `complete` or
+  `pending_parents`. The stored raw events are already the input the fold needs.
+- `nostrig-nu8` lands notification derivation. Local candidates then join
+  received deliveries under the same idempotency key, and the inbox stops
+  depending on a worker having been online.
+- `nostrig-3u1`/`nostrig-k6d` land saved-view and template evaluation over the
+  entities this item already ingests and stores.
+
+Because a filter set's digest is its cursor and coverage identity, the operation
+stream is deliberately *not* subscribed to before the fold exists: a coverage row
+for events this client cannot materialize would record knowledge it does not
+have. When `nostrig-7ul` lands, the operation stream starts from zero with its
+own honest evidence rather than inheriting a false one.
+
+## Relay ingestion and the evidence it records (work item 2)
+
+### The order that never varies
+
+Verify the signature, validate the structure, persist the raw event, then
+project. Any other order lets something unverified become indistinguishable from
+something proven the moment it is read back. Verification happens in the Worker,
+never in the window, and never after storage.
+
+A structurally invalid event that *is* correctly signed is still stored as a raw
+event, and only refused a projection. Discarding proven bytes would lose
+evidence a later schema version might understand; refusing to project them is
+what keeps this version honest about not understanding them.
+
+### NIP-01 identity is not the Go struct encoding
+
+`domain/nostr/serialize.ts` is deliberately separate from
+`wire/canonical-json.ts`. The Go struct encoder HTML-escapes by default; the
+NIP-01 id preimage does not. Using the wrong one would compute a different event
+id for any content containing `<`, `>`, or `&` — this client would reject real
+signed events as forged and address its own publications at ids no relay agrees
+with. Content carrying a raw control character is refused outright, because
+implementations disagree about its preimage and an event whose id depends on
+which library you used is not addressable at all.
+
+### Filter identity is cursor identity
+
+Filter-set digests are byte-identical to `internal/indexer`'s, and
+`domain/relay/filter-plan.test.ts` freezes the Go-produced digests for the
+checkpoint stream, the private gift-wrap stream, and the whole staged entity
+plan. This matters because a digest *is* the cursor and coverage identity: if the
+two implementations disagreed about it, every piece of resumption evidence either
+recorded would name a question the other never asked, and the disagreement would
+surface as unexplained permanent incompleteness rather than as a failing test.
+
+Each discovered scope keeps its own filter set. Merging scopes would change the
+identity of rounds already proven, discard their resumption evidence, and strand
+the superseded digest's coverage row — which nothing prunes — as a permanently
+open gap.
+
+### Freshness is evidence, not an online badge
+
+A coverage row exists per relay per filter identity, recording the inclusive
+`(created_at, event_id)` high-water mark, EOSE, last success, last error, and
+open gaps by stable reason code. `coverage` is derived from those rows, never
+asserted alongside them:
+
+- `bounded_incomplete` — any open gap: never observed, no EOSE, a relay error, a
+  closed subscription, an unreachable relay, or a rejected event.
+- `stale` — everything answered, but the client is offline or the last success
+  is past the staleness horizon.
+- `complete` — everything the *configured relays* hold for *exactly these
+  filters*. It is bounded by construction and reports its own bounds in `relays`
+  and `filterDigests`. A relay fleet is not the network, and EOSE is a statement
+  about one relay's store.
+
+A rejected event opens a gap. One wrong answer from a relay means what else it is
+withholding or mangling is unknown, and the run stays qualified until an operator
+looks.
+
+Task completeness is a *different question* from query coverage, and the two are
+kept separate. Under checkpoint-first reading every task is
+`bounded_incomplete`: its state is the fold's published result at the
+checkpoint's frontier, and nothing is known about operations published after it.
+That is the same verdict the Go materializer returns for a checkpoint-only
+restore. It rises when `nostrig-7ul` lands.
+
+No response shape in the Worker protocol lets the window render a list without
+being handed the verdict on it.
+
+### Durable versus disposable
+
+`raw_events` is the only durable store: signature-verified events are
+self-authenticating, so they are safe to keep. Projections and evidence are
+disposable and rebuildable from them, which is what makes a projection shape
+change a rebuild rather than a migration negotiation, and what lets a corrupted
+or quota-evicted projection recover without re-fetching anything. IndexedDB is
+never authoritative; it is a cache of what relays proved.
+
+Replaceable events follow the NIP-01 rule exactly — later `created_at` wins, ties
+broken by the lexically smaller id — so relay disagreement, replay, and reorder
+converge instead of leaving two clients permanently disagreeing.
+
+### The private stream stays private
+
+The gift-wrap query names the recipient and nothing else: no repository, no
+topic, no operation, no rule, no channel. The relay learns only that somebody is
+fetching their own mail. A wrap addressed to anyone else is refused rather than
+stored. Received deliveries coalesce on the dual-derivation idempotency key, so
+the same delivery seen on three relays is one inbox item — and local derivation
+will meet them there when `nostrig-nu8` lands.

@@ -165,10 +165,12 @@ export function canonicalizeJson(text: string): string {
 
 class JsonParser {
   private readonly text: string
+  private readonly rejectDuplicateKeys: boolean
   private index = 0
 
-  constructor(text: string) {
+  constructor(text: string, rejectDuplicateKeys = false) {
     this.text = text
+    this.rejectDuplicateKeys = rejectDuplicateKeys
   }
 
   parseSingleValue(): JsonValue {
@@ -244,6 +246,12 @@ class JsonParser {
         this.fail('object keys must be strings')
       }
       const key = this.parseString()
+      if (this.rejectDuplicateKeys && Object.prototype.hasOwnProperty.call(result, key)) {
+        // JSON.parse keeps the last of a duplicated key. A relay could then
+        // hand two peers the same bytes and have them agree on different
+        // content, so a duplicate is refused rather than resolved.
+        throw new WireError('', `duplicate JSON field ${JSON.stringify(key)}`)
+      }
       this.skipWhitespace()
       if (this.text[this.index] !== ':') {
         this.fail('expected :')
@@ -348,13 +356,13 @@ function isDigit(code: number): boolean {
 }
 
 /** Decodes exactly one JSON value, keeping number literals verbatim. */
-export function parseJsonPreservingNumbers(text: string): JsonValue {
-  return new JsonParser(text).parseSingleValue()
+export function parseJsonPreservingNumbers(text: string, rejectDuplicateKeys = false): JsonValue {
+  return new JsonParser(text, rejectDuplicateKeys).parseSingleValue()
 }
 
 /** Decodes exactly one JSON value with ordinary JavaScript numbers. */
-export function parseStrictJson(text: string): unknown {
-  return materializeNumbers(parseJsonPreservingNumbers(text))
+export function parseStrictJson(text: string, rejectDuplicateKeys = false): unknown {
+  return materializeNumbers(parseJsonPreservingNumbers(text, rejectDuplicateKeys))
 }
 
 function materializeNumbers(value: JsonValue): unknown {
