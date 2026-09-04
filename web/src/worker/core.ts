@@ -7,6 +7,7 @@ import { assembleTaskWorkspace } from '../domain/store/task-workspace'
 import { assembleSavedViewBoard, assembleWorkflowBoard } from '../domain/store/boards'
 import { assembleRoadmap } from '../domain/store/roadmap'
 import { assembleTriageQueue } from '../domain/store/intake'
+import { assembleAdminSnapshot } from '../domain/store/admin'
 import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
 import { resolveRelaySet } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
@@ -318,6 +319,20 @@ export class WorkerCore {
         return {
           payload: board,
           evidence: weaker(await checkpointEvidence(), operations, await entityEvidence()),
+        }
+      }
+
+      case 'admin-snapshot': {
+        const evidence = await entityEvidence()
+        return {
+          payload: await assembleAdminSnapshot(
+            state.db,
+            state.repository,
+            state.recipient,
+            evidence,
+            Math.floor((this.deps.now ?? Date.now)() / 1000),
+          ),
+          evidence,
         }
       }
 

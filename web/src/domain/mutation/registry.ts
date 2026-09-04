@@ -80,6 +80,24 @@ export const MUTATIONS: readonly MutationDescriptor[] = [
     required: ['repo_addr', 'decision_event'],
     optional: ['expected_frontier_digest'],
   })),
+  {
+    cliOperation: 'grant-issue', method: 'grant/issue', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'team', 'security_event'],
+    optional: ['grant_snapshot_event', 'rotation_event', 'team_snapshot_event', 'distribution_events'],
+  },
+  {
+    cliOperation: 'grant-revoke', method: 'grant/revoke', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'team', 'security_event'],
+    optional: ['grant_snapshot_event', 'rotation_event', 'team_snapshot_event', 'distribution_events'],
+  },
+  {
+    cliOperation: 'workflow-publish', method: 'workflow/publish', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'workflow_event'], optional: ['expected_event_id'],
+  },
+  {
+    cliOperation: 'template-publish', method: 'template/publish', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'template_event'], optional: ['expected_event_id'],
+  },
 ]
 
 const BY_OPERATION = new Map(MUTATIONS.map((descriptor) => [descriptor.cliOperation, descriptor]))

@@ -1,0 +1,82 @@
+import 'fake-indexeddb/auto'
+import { describe, expect, it } from 'vitest'
+import { buildDValue } from '../protocol/coordinates'
+import { canonicalTemplate } from '../tasktemplate'
+import { openManifestDatabase, type EntityProjection } from './schema'
+import type { FreshnessEvidence } from './evidence'
+import { assembleAdminSnapshot, buildAdminSnapshot } from './admin'
+
+const owner = 'a'.repeat(64), coordinator = 'b'.repeat(64), member = 'c'.repeat(64), stranger = 'd'.repeat(64)
+const repository = `30617:${owner}:repo`
+const policyCoordinate = `30910:${owner}:${buildDValue('policy', repository, 'current')}`
+const organization = `30910:${owner}:${buildDValue('org', repository, 'engineering')}`
+const team = `30910:${owner}:${buildDValue('team', organization, 'web')}`
+const id = (char: string) => char.repeat(64)
+const evidence: FreshnessEvidence = { coverage: 'complete', offline: false, reasons: [], relays: ['wss://relay'], relaysAnswering: ['wss://relay'], filterDigests: ['f'], lastSuccessAt: 1, highWaterCreatedAt: 1 }
+function entity(type: EntityProjection['type'], coordinate: string, scope: string, entityId: string, author: string, data: unknown, event = id('1')): EntityProjection {
+  return { type, coordinate, scope, entityId, author, data: JSON.stringify(data), sourceEventId: event, sourceCreatedAt: 1, projectionVersion: 1 }
+}
+const policy = entity('policy', policyCoordinate, repository, 'current', owner, { schema: 'manifest.repository-policy.v1', writers: [], checkpoint_publishers: [], coordination: { mode: 'coordinated', authorities: [coordinator], default_lease_seconds: 60, max_lease_seconds: 600 } }, id('1'))
+const org = entity('organization', organization, repository, 'engineering', owner, { schema: 'manifest.organization-team.v1', id: 'engineering', display_name: 'Engineering', authority_repository: repository, visibility: 'private', repository_scopes: [repository], policy: policyCoordinate, policy_event_id: id('1') }, id('2'))
+const teamRow = entity('team', team, organization, 'web', owner, { schema: 'manifest.organization-team.v1', id: 'web', display_name: 'Web', authority_repository: repository, organization, visibility: 'private', repository_scopes: [repository], policy: policyCoordinate, policy_event_id: id('1') }, id('3'))
+function grant(state: 'active' | 'revoked' = 'active', author = coordinator, methods: string[] = []): EntityProjection {
+  return entity('role-grant-snapshot', `30910:${author}:${buildDValue('grant', team, member)}`, team, member, author, { schema: 'manifest.role-grant-snapshot.v1', team, principal: member, grant_id: id('4'), state, roles: ['maintainer'], repository_scopes: [repository], method_scopes: methods, policy: policyCoordinate, policy_event_id: id('1'), grant_operation_frontier: [id('4')] }, id('5'))
+}
+const workflow = entity('workflow-configuration', `30910:${owner}:${buildDValue('workflow', team, 'current')}`, team, 'current', owner, { schema: 'manifest.workflow-configuration.v1', repository, team, policy: policyCoordinate, policy_event_id: id('1'), initial_state_id: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted' }], priorities: [0,1,2,3,4].map((value) => ({ value, name: `P${value}` })) }, id('6'))
+const templateData = canonicalTemplate({ schema: 'manifest.template.v1', repository, team, template_id: 'bug', variant: 'issue', policy: policyCoordinate, policy_event_id: id('1'), name: 'Bug', issue: { title_pattern: 'Bug' } })
+const template = entity('template', `30910:${owner}:${buildDValue('template', team, 'bug')}`, team, 'bug', owner, templateData, id('7'))
+const all = [policy, org, teamRow, grant(), workflow, template]
+
+describe('admin snapshot authority and visibility', () => {
+  it('assembles one IndexedDB query cut and reconstructs it identically after restart', async () => {
+    const name = `admin-snapshot-${crypto.randomUUID()}`
+    let db = await openManifestDatabase(name)
+    const tx = db.transaction('projection_entities', 'readwrite')
+    for (const row of all) await tx.store.put(row)
+    await tx.done
+    const first = await assembleAdminSnapshot(db, repository, owner, evidence, 10)
+    db.close()
+    db = await openManifestDatabase(name)
+    const replay = await assembleAdminSnapshot(db, repository, owner, evidence, 10)
+    expect(replay).toEqual(first)
+    db.close()
+  })
+
+  it('builds every collection for the owner and is permutation/restart stable', () => {
+    const first = buildAdminSnapshot(all, repository, owner, evidence, 10)
+    const replay = buildAdminSnapshot([...all].reverse(), repository, owner, evidence, 10)
+    expect(first.viewer.level).toBe('owner')
+    expect([first.organizations.count, first.teams.count, first.grants.count, first.workflows.count, first.templates.count]).toEqual([1,1,1,1,1])
+    expect(replay).toEqual(first)
+  })
+
+  it('applies method-scoped visibility before every count and follows account switches', () => {
+    const scoped = buildAdminSnapshot([policy, org, teamRow, grant('active', coordinator, ['workflow/publish']), workflow, template], repository, member, evidence, 10)
+    expect(scoped.viewer.canPublishWorkflow).toBe(true)
+    expect(scoped.viewer.canPublishTemplate).toBe(false)
+    expect([scoped.organizations.count, scoped.teams.count, scoped.grants.count, scoped.workflows.count, scoped.templates.count]).toEqual([1,1,0,1,0])
+    const switched = buildAdminSnapshot(all, repository, stranger, evidence, 10)
+    expect([switched.organizations.count, switched.teams.count, switched.grants.count, switched.workflows.count, switched.templates.count]).toEqual([0,0,0,0,0])
+  })
+
+  it.each([
+    ['removed member', [policy, org, teamRow, grant('revoked'), workflow, template]],
+    ['wrong coordinator', [policy, org, teamRow, grant('active', stranger), workflow, template]],
+  ])('%s cannot discover rows or counts', (_name, rows) => {
+    const snapshot = buildAdminSnapshot(rows, repository, member, evidence, 10)
+    expect(snapshot.viewer.level).toBe('none')
+    expect(Object.values(snapshot).filter((value) => typeof value === 'object' && value !== null && 'count' in value).map((value) => (value as { count: number }).count)).toEqual([0,0,0,0,0])
+  })
+
+  it('cannot expand signed authority from a local preference object', () => {
+    const result = (buildAdminSnapshot as unknown as (...args: unknown[]) => ReturnType<typeof buildAdminSnapshot>)(all, repository, stranger, evidence, 10, { showAdmin: true, role: 'owner' })
+    expect(result.viewer.level).toBe('none')
+    expect(result.organizations.count).toBe(0)
+  })
+
+  it('never turns incomplete evidence into signing authority', () => {
+    const stale = buildAdminSnapshot(all, repository, owner, { ...evidence, coverage: 'stale', offline: true }, 10)
+    expect(stale.viewer.level).toBe('owner')
+    expect(stale.viewer.complete).toBe(false)
+  })
+})

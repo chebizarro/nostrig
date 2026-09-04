@@ -13,6 +13,9 @@ export interface RouteMetadata {
   readonly breadcrumbs: readonly Breadcrumb[]
 }
 
+export const ADMIN_SECTIONS = ['hierarchy', 'grants', 'workflows', 'templates'] as const
+export type AdminSection = typeof ADMIN_SECTIONS[number]
+
 const root = (label: string, route: ProductRoute): Breadcrumb => ({ label, route })
 
 export function routeMetadata(route: ProductRoute): RouteMetadata {

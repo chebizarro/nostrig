@@ -1,0 +1,188 @@
+import type {
+  AdminAuthority, AdminCollection, AdminRole, AdminSnapshot, GrantAdminRow,
+  OrganizationAdminRow, TeamAdminRow, TemplateAdminRow, WorkflowAdminRow,
+} from '../entities/admin-types'
+import {
+  assertPolicyCoordinate, assertRepositoryCoordinate, coordinateParts, parseOrganizationCoordinate,
+  parseTeamCoordinate, parseWorkflowConfigurationCoordinate, teamAnchorRepository,
+} from '../protocol/coordinates'
+import { decodeTemplate } from '../tasktemplate'
+import type { FreshnessEvidence } from './evidence'
+import type { EntityProjection, ManifestDatabase } from './schema'
+
+const ROLES = new Set<AdminRole>([
+  'admin', 'operator', 'maintainer', 'dispatcher', 'worker', 'reviewer', 'read-only',
+  'organization-owner', 'organization-admin', 'team-lead', 'team-member', 'team-guest',
+  'triager', 'integration-bot', 'notification-worker',
+])
+const HEX64 = /^[0-9a-f]{64}$/
+const STATUS = new Set(['triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled'])
+
+function object(data: string): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(data) as unknown
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null
+  } catch { return null }
+}
+const text = (value: unknown): string | null => typeof value === 'string' && value.length > 0 ? value : null
+const strings = (value: unknown): string[] | null => Array.isArray(value) && value.every((item) => typeof item === 'string') ? [...value] as string[] : null
+const collection = <T>(rows: readonly T[]): AdminCollection<T> => ({ rows, count: rows.length })
+const unique = (values: readonly string[]): string[] => [...new Set(values)].sort()
+
+function repositoryPolicy(entities: readonly EntityProjection[], repository: string) {
+  const owner = coordinateParts(assertRepositoryCoordinate(repository)).author.toLowerCase()
+  const row = entities.find((entity) => entity.type === 'policy' && entity.scope === repository && entity.entityId === 'current' && entity.author.toLowerCase() === owner)
+  if (row === undefined) return null
+  const data = object(row.data)
+  const coordination = data === null ? null : data['coordination']
+  if (data?.['schema'] !== 'manifest.repository-policy.v1' || typeof coordination !== 'object' || coordination === null || Array.isArray(coordination)) return null
+  const record = coordination as Record<string, unknown>
+  const authorities = strings(record['authorities'])
+  if (record['mode'] !== 'coordinated' || authorities?.length !== 1 || !HEX64.test(authorities[0]!)) return null
+  const coordinate = row.coordinate
+  try { assertPolicyCoordinate(coordinate, repository) } catch { return null }
+  return { row, owner, coordinate, coordinator: authorities[0]! }
+}
+
+function organization(row: EntityProjection, repository: string, owner: string): OrganizationAdminRow | null {
+  try {
+    const parsed = parseOrganizationCoordinate(row.coordinate)
+    const data = object(row.data)
+    if (row.author.toLowerCase() !== owner || parsed.anchorRepository !== repository || row.scope !== repository || data?.['schema'] !== 'manifest.organization-team.v1' || data['id'] !== row.entityId || data['authority_repository'] !== repository) return null
+    const displayName = text(data['display_name'])
+    const visibility = text(data['visibility'])
+    return displayName === null || visibility === null ? null : { coordinate: row.coordinate, id: row.entityId, displayName, visibility, sourceEventId: row.sourceEventId }
+  } catch { return null }
+}
+
+function team(row: EntityProjection, repository: string, owner: string): TeamAdminRow | null {
+  try {
+    const parsed = parseTeamCoordinate(row.coordinate)
+    const data = object(row.data)
+    if (row.author.toLowerCase() !== owner || teamAnchorRepository(row.coordinate) !== repository || row.scope !== parsed.organizationCoordinate || data?.['schema'] !== 'manifest.organization-team.v1' || data['id'] !== row.entityId || data['authority_repository'] !== repository || data['organization'] !== parsed.organizationCoordinate) return null
+    const displayName = text(data['display_name'])
+    const visibility = text(data['visibility'])
+    return displayName === null || visibility === null ? null : {
+      coordinate: row.coordinate, organization: parsed.organizationCoordinate,
+      parent: text(data['parent']), id: row.entityId, displayName, visibility, sourceEventId: row.sourceEventId,
+    }
+  } catch { return null }
+}
+
+function grant(row: EntityProjection, repository: string, coordinator: string, policy: string, policyEventId: string): GrantAdminRow | null {
+  try {
+    if (teamAnchorRepository(row.scope) !== repository || row.author.toLowerCase() !== coordinator) return null
+    const data = object(row.data)
+    const roles = strings(data?.['roles'])
+    const repositories = strings(data?.['repository_scopes'])
+    const methods = strings(data?.['method_scopes']) ?? []
+    const frontier = strings(data?.['grant_operation_frontier'])
+    const state = data?.['state']
+    const expires = data?.['expires_at']
+    if (data?.['schema'] !== 'manifest.role-grant-snapshot.v1' || data['team'] !== row.scope || !HEX64.test(String(data['principal'] ?? '')) || !HEX64.test(String(data['grant_id'] ?? '')) || (state !== 'active' && state !== 'revoked') || roles === null || !roles.every((role) => ROLES.has(role as AdminRole)) || repositories === null || !repositories.includes(repository) || frontier === null || data['policy'] !== policy || data['policy_event_id'] !== policyEventId || (expires !== undefined && !Number.isSafeInteger(expires))) return null
+    return {
+      coordinate: row.coordinate, team: row.scope, principal: data['principal'] as string,
+      grantId: data['grant_id'] as string, state, roles: roles as AdminRole[], repositoryScopes: repositories,
+      methodScopes: methods, expiresAt: typeof expires === 'number' ? expires : null, policy, policyEventId,
+      frontier, sourceEventId: row.sourceEventId,
+    }
+  } catch { return null }
+}
+
+function workflow(row: EntityProjection, repository: string, policy: string, policyEventId: string): WorkflowAdminRow | null {
+  try {
+    const parsed = parseWorkflowConfigurationCoordinate(row.coordinate)
+    const data = object(row.data)
+    const states = Array.isArray(data?.['states']) ? data['states'] : null
+    if (parsed.repository !== repository || row.scope !== parsed.scope || data?.['schema'] !== 'manifest.workflow-configuration.v1' || data['repository'] !== repository || data['policy'] !== policy || data['policy_event_id'] !== policyEventId || states === null) return null
+    const mapped = states.map((candidate) => {
+      if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) return null
+      const state = candidate as Record<string, unknown>
+      const id = text(state['id']); const name = text(state['name']); const category = text(state['category'])
+      return id === null || name === null || category === null || !STATUS.has(category) ? null : { id, name, category, disabled: state['disabled'] === true }
+    })
+    if (mapped.some((state) => state === null)) return null
+    const team = text(data['team'])
+    if ((team ?? parsed.scope) !== parsed.scope && parsed.scope !== repository) return null
+    return {
+      coordinate: row.coordinate, scope: parsed.scope, repository, team: parsed.scope === repository ? null : parsed.scope,
+      policy: String(data['policy'] ?? ''), policyEventId: String(data['policy_event_id'] ?? ''), sourceEventId: row.sourceEventId,
+      initialStateId: String(data['initial_state_id'] ?? ''), states: mapped as WorkflowAdminRow['states'], data,
+    }
+  } catch { return null }
+}
+
+function template(row: EntityProjection, repository: string, policy: string, policyEventId: string): TemplateAdminRow | null {
+  try {
+    const decoded = decodeTemplate(JSON.parse(row.data) as never)
+    if (decoded.repository !== repository || (decoded.team ?? repository) !== row.scope || decoded.policy !== policy || decoded.policy_event_id !== policyEventId) return null
+    return { coordinate: row.coordinate, scope: row.scope, sourceEventId: row.sourceEventId, template: decoded }
+  } catch { return null }
+}
+
+function methodAllowed(grant: GrantAdminRow, method: string): boolean {
+  return grant.methodScopes.length === 0 || grant.methodScopes.includes(method)
+}
+function hasRole(grant: GrantAdminRow, allowed: readonly AdminRole[]): boolean {
+  return grant.roles.some((role) => allowed.includes(role))
+}
+
+export function buildAdminSnapshot(
+  entities: readonly EntityProjection[], repository: string, viewer: string | null,
+  evidence: FreshnessEvidence, at: number,
+): AdminSnapshot {
+  const policy = repositoryPolicy(entities, repository)
+  const emptyAuthority: AdminAuthority = {
+    level: 'none', canGrant: false, canRevoke: false, canPublishWorkflow: false, canPublishTemplate: false,
+    grantId: null, policy: policy?.coordinate ?? null, policyEventId: policy?.row.sourceEventId ?? null,
+    coordinator: policy?.coordinator ?? null, evidenceEventIds: policy === null ? [] : [policy.row.sourceEventId],
+    complete: evidence.coverage === 'complete' && policy !== null,
+    reason: policy === null ? 'signed repository policy or single coordinator unavailable' : viewer === null ? 'connect an identity' : 'identity has no administrative grant',
+  }
+  if (policy === null || viewer === null || !HEX64.test(viewer)) return hidden(repository, entities, evidence, emptyAuthority)
+
+  const grants = entities.filter((row) => row.type === 'role-grant-snapshot').map((row) => grant(row, repository, policy.coordinator, policy.coordinate, policy.row.sourceEventId)).filter((row): row is GrantAdminRow => row !== null)
+  const active = grants.filter((row) => row.state === 'active' && row.principal === viewer && (row.expiresAt === null || row.expiresAt > at))
+  const owner = viewer === policy.owner
+  const grantFor = (method: string, roles: readonly AdminRole[]) => active.some((row) => methodAllowed(row, method) && hasRole(row, roles))
+  const authority: AdminAuthority = {
+    level: owner ? 'owner' : active.length > 0 ? 'grant' : 'none',
+    canGrant: owner || grantFor('grant/issue', ['admin', 'operator', 'organization-admin']),
+    canRevoke: owner || grantFor('grant/revoke', ['admin', 'operator', 'organization-admin']),
+    canPublishWorkflow: owner || grantFor('workflow/publish', ['admin', 'operator', 'organization-admin', 'maintainer', 'team-lead']),
+    canPublishTemplate: owner || grantFor('template/publish', ['admin', 'operator', 'organization-admin', 'maintainer', 'team-lead']),
+    grantId: owner ? null : active[0]?.grantId ?? null, policy: policy.coordinate, policyEventId: policy.row.sourceEventId,
+    coordinator: policy.coordinator, evidenceEventIds: unique([policy.row.sourceEventId, ...active.map((row) => row.sourceEventId)]),
+    complete: evidence.coverage === 'complete', reason: null,
+  }
+  if (!authority.canGrant && !authority.canRevoke && !authority.canPublishWorkflow && !authority.canPublishTemplate) {
+    return hidden(repository, entities, evidence, { ...authority, level: 'none', reason: 'identity has no administrative grant' })
+  }
+  const canAuthor = (row: EntityProjection, method: string) => row.author.toLowerCase() === policy.owner || grants.some((candidate) => candidate.state === 'active' && candidate.principal === row.author.toLowerCase() && (candidate.expiresAt === null || candidate.expiresAt > at) && methodAllowed(candidate, method) && hasRole(candidate, ['admin', 'operator', 'organization-admin', 'maintainer', 'team-lead']) && (row.scope === repository || candidate.team === row.scope))
+  const visibleTeamCoordinates = new Set(owner ? entities.filter((row) => row.type === 'team').map((row) => row.coordinate) : active.map((row) => row.team))
+  const teams = entities.filter((row) => row.type === 'team').map((row) => team(row, repository, policy.owner)).filter((row): row is TeamAdminRow => row !== null && visibleTeamCoordinates.has(row.coordinate)).sort((a, b) => a.coordinate.localeCompare(b.coordinate))
+  const visibleOrganizations = new Set(teams.map((row) => row.organization))
+  const organizations = entities.filter((row) => row.type === 'organization').map((row) => organization(row, repository, policy.owner)).filter((row): row is OrganizationAdminRow => row !== null && (owner || visibleOrganizations.has(row.coordinate))).sort((a, b) => a.coordinate.localeCompare(b.coordinate))
+  const workflows = authority.canPublishWorkflow ? entities.filter((row) => row.type === 'workflow-configuration' && canAuthor(row, 'workflow/publish')).map((row) => workflow(row, repository, policy.coordinate, policy.row.sourceEventId)).filter((row): row is WorkflowAdminRow => row !== null).sort((a, b) => a.coordinate.localeCompare(b.coordinate)) : []
+  const templates = authority.canPublishTemplate ? entities.filter((row) => row.type === 'template' && canAuthor(row, 'template/publish')).map((row) => template(row, repository, policy.coordinate, policy.row.sourceEventId)).filter((row): row is TemplateAdminRow => row !== null).sort((a, b) => a.coordinate.localeCompare(b.coordinate)) : []
+  const visibleGrants = authority.canGrant || authority.canRevoke ? grants.filter((row) => owner || visibleTeamCoordinates.has(row.team)).sort((a, b) => a.coordinate.localeCompare(b.coordinate)) : []
+  return snapshot(repository, entities, evidence, authority, organizations, teams, visibleGrants, workflows, templates)
+}
+
+function hidden(repository: string, entities: readonly EntityProjection[], evidence: FreshnessEvidence, authority: AdminAuthority): AdminSnapshot {
+  return snapshot(repository, entities, evidence, authority, [], [], [], [], [])
+}
+function snapshot(repository: string, entities: readonly EntityProjection[], evidence: FreshnessEvidence, authority: AdminAuthority, organizations: readonly OrganizationAdminRow[], teams: readonly TeamAdminRow[], grants: readonly GrantAdminRow[], workflows: readonly WorkflowAdminRow[], templates: readonly TemplateAdminRow[]): AdminSnapshot {
+  return {
+    generationId: unique(entities.map((row) => row.sourceEventId)).join('|'), repository,
+    organizations: collection(organizations), teams: collection(teams), grants: collection(grants),
+    workflows: collection(workflows), templates: collection(templates), viewer: authority, evidence,
+  }
+}
+
+export async function assembleAdminSnapshot(db: ManifestDatabase, repository: string, viewer: string | null, evidence: FreshnessEvidence, at: number): Promise<AdminSnapshot> {
+  const transaction = db.transaction('projection_entities', 'readonly')
+  const entities = await transaction.store.getAll()
+  await transaction.done
+  return buildAdminSnapshot(entities, repository, viewer, evidence, at)
+}
