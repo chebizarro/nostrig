@@ -149,6 +149,8 @@ export function observeFailure(record: CoverageRecord, at: number, reason: GapRe
 export type Coverage = 'complete' | 'stale' | 'bounded_incomplete'
 
 export interface FreshnessEvidence {
+  /** True when this verdict was intentionally produced from an offline cache. */
+  readonly offline?: boolean
   readonly coverage: Coverage
   readonly reasons: readonly GapReason[]
   readonly relays: readonly string[]
@@ -197,6 +199,7 @@ export function summarizeFreshness(
 
   if (records.length === 0) {
     return {
+      offline: !options.online,
       coverage: 'bounded_incomplete',
       reasons: ['never-observed'],
       relays,
@@ -230,6 +233,7 @@ export function summarizeFreshness(
   const ordered = [...reasons].sort()
   if (ordered.length !== 0) {
     return {
+      offline: !options.online,
       coverage: 'bounded_incomplete',
       reasons: ordered,
       relays,
@@ -241,6 +245,7 @@ export function summarizeFreshness(
   }
   const aged = lastSuccessAt === null || options.now - lastSuccessAt > options.stalenessHorizonMs
   return {
+    offline: !options.online,
     coverage: !options.online || aged ? 'stale' : 'complete',
     reasons: [],
     relays,

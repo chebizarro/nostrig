@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks'
-import { matchRoute, routeHref, type Route } from './router'
+import { matchRoute, routeHref, type ProductRoute } from './router'
+import { ProductShell } from '../ui/shell/ProductShell'
 import { createSemanticCoreWorker, type SemanticCoreClient } from './worker-client'
 import { UNPROVEN, configureCore, runQuery, syncCore, type QueryOutcome } from './session'
-import { connectNip07, type Signer } from '../domain/auth/signer'
+import { connectNip07, type Signer } from './identity-client'
 import {
   EMPTY_SETTINGS,
   loadSettings,
@@ -10,10 +11,11 @@ import {
   saveSettings,
   type Settings,
   type SettingsDraft,
-} from '../domain/config/settings'
+} from './settings-client'
 import { registerApplicationShell } from './pwa'
 import { SettingsView } from '../ui/SettingsView'
 import { BoardView, InboxView, ScopeListView, TaskDetailView, TaskListView } from '../ui/views'
+import { QualifiedView } from '../ui/components/qualified-view'
 import { CommentForm, CreateTaskForm, MutationOutcomeNotice, QueueView, TransitionControl } from '../ui/mutations'
 import { describeDisposition, openMutationSession, type MutationSession } from './mutations'
 import type { FreshnessEvidence } from '../domain/store/evidence'
@@ -36,8 +38,9 @@ import type {
  * relied on.
  */
 export function App() {
-  const [route, setRoute] = useState<Route | null>(() => matchRoute(window.location.pathname))
-  const [settings, setSettings] = useState<Settings>(() => loadSettings(window.localStorage) ?? EMPTY_SETTINGS)
+  const [route, setRoute] = useState<ProductRoute | null>(() => matchRoute(window.location.pathname))
+  const [initialSettings] = useState(loadInitialSettings)
+  const [settings, setSettings] = useState<Settings>(initialSettings.settings)
   const [configured, setConfigured] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [signer, setSigner] = useState<Signer | null>(null)
@@ -59,7 +62,7 @@ export function App() {
   const client: SemanticCoreClient = useMemo(() => createSemanticCoreWorker(), [])
   useEffect(() => () => client.close(), [client])
 
-  const navigate = useCallback((target: Route) => {
+  const navigate = useCallback((target: ProductRoute) => {
     window.history.pushState(null, '', routeHref(target))
     setRoute(target)
   }, [])
@@ -216,60 +219,44 @@ export function App() {
     setSignerError(null)
   }, [signer])
 
-  const links: readonly Route[] = [
-    { name: 'tasks' },
-    { name: 'board' },
-    { name: 'projects' },
-    { name: 'cycles' },
-    { name: 'inbox' },
-    { name: 'outbox' },
-    { name: 'settings' },
-  ]
-
   return (
-    <div class="app">
-      <header class="app-header">
-        <h1>Manifest</h1>
-        <nav aria-label="Primary">
-          {links.map((target) => (
-            <a
-              key={target.name}
-              href={routeHref(target)}
-              onClick={(event) => {
-                event.preventDefault()
-                navigate(target)
-              }}
-            >
-              {target.name}
-            </a>
-          ))}
-        </nav>
-        <div class="app-status">
+    <ProductShell
+      route={route}
+      onNavigate={navigate}
+      status={(
+        <>
           <span data-testid="repository-status">
             {settings.repository.length === 0 ? 'no repository configured' : settings.repository}
           </span>
           <button type="button" onClick={onSync} disabled={!configured || syncing} data-testid="sync">
             {syncing ? 'syncing…' : 'sync'}
           </button>
-        </div>
-      </header>
+        </>
+      )}
+    >
       {applyUpdate !== null && (
         <p class="notice" role="status" data-testid="update-available">
           A new version of the application shell is available.{' '}
-          <button type="button" onClick={applyUpdate}>
-            reload
-          </button>
+          <button type="button" onClick={applyUpdate}>reload</button>
         </p>
       )}
-      <main>{renderRoute()}</main>
-    </div>
+      {renderRoute()}
+    </ProductShell>
   )
 
   function renderRoute() {
-    if (route === null) {
-      return <p>This address does not name a view.</p>
+    if (initialSettings.storageError !== null) {
+      return (
+        <section aria-labelledby="storage-heading">
+          <h2 id="storage-heading" data-route-heading>Local storage unavailable</h2>
+          <QualifiedView state={{ kind: 'fatal-storage', evidence: UNPROVEN, message: initialSettings.storageError }} />
+        </section>
+      )
     }
-    if (route.name === 'settings') {
+    if (route === null) {
+      return <section aria-labelledby="unknown-heading"><h2 id="unknown-heading" data-route-heading>Unknown address</h2><p>This address does not name a view.</p></section>
+    }
+    if (route.name === 'settings' && route.section === undefined) {
       return (
         <SettingsView
           settings={settings}
@@ -283,9 +270,20 @@ export function App() {
         />
       )
     }
+    if (route.name === 'roadmap' || route.name === 'triage' || route.name === 'admin' || (route.name === 'settings' && route.section !== undefined) || route.name === 'project' || route.name === 'cycle') {
+      const label = route.name === 'project' ? `Project ${route.projectId}` : route.name === 'cycle' ? `Cycle ${route.cycleId}` : route.name[0]?.toUpperCase() + route.name.slice(1)
+      return (
+        <section aria-labelledby="placeholder-heading" data-testid="route-placeholder">
+          <h2 id="placeholder-heading" data-route-heading>{label}</h2>
+          <p>This product surface is not implemented yet. No relay query was issued for it.</p>
+        </section>
+      )
+    }
     if (settings.repository.length === 0) {
       return (
-        <p data-testid="unconfigured">
+        <section aria-labelledby="unconfigured-heading">
+          <h2 id="unconfigured-heading" data-route-heading>{route.name[0]?.toUpperCase() + route.name.slice(1)}</h2>
+          <p data-testid="unconfigured">
           No repository is configured, so no relay has been asked anything and nothing has been
           proven. Name one in{' '}
           <a
@@ -298,7 +296,8 @@ export function App() {
             settings
           </a>
           .
-        </p>
+          </p>
+        </section>
       )
     }
     switch (route.name) {
@@ -436,6 +435,17 @@ export function App() {
             />
           </>
         )
+    }
+  }
+}
+
+function loadInitialSettings(): { settings: Settings; storageError: string | null } {
+  try {
+    return { settings: loadSettings(window.localStorage) ?? EMPTY_SETTINGS, storageError: null }
+  } catch (error) {
+    return {
+      settings: EMPTY_SETTINGS,
+      storageError: `Manifest could not read local settings: ${(error as Error).message}`,
     }
   }
 }

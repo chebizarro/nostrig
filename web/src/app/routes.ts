@@ -1,0 +1,47 @@
+import type { ProductRoute } from './router'
+
+export type IdentityLevel = 'anonymous' | 'optional' | 'required'
+
+export interface Breadcrumb {
+  readonly label: string
+  readonly route: ProductRoute
+}
+
+export interface RouteMetadata {
+  readonly label: string
+  readonly requiredIdentity: IdentityLevel
+  readonly breadcrumbs: readonly Breadcrumb[]
+}
+
+const root = (label: string, route: ProductRoute): Breadcrumb => ({ label, route })
+
+export function routeMetadata(route: ProductRoute): RouteMetadata {
+  switch (route.name) {
+    case 'tasks':
+      return { label: 'Tasks', requiredIdentity: 'anonymous', breadcrumbs: [] }
+    case 'task':
+      return { label: `Task ${route.taskId}`, requiredIdentity: 'anonymous', breadcrumbs: [root('Tasks', { name: 'tasks' })] }
+    case 'board':
+      return { label: route.view === undefined ? 'Board' : `Board: ${route.view}`, requiredIdentity: 'anonymous', breadcrumbs: [] }
+    case 'roadmap':
+      return { label: 'Roadmap', requiredIdentity: 'anonymous', breadcrumbs: [] }
+    case 'projects':
+      return { label: 'Projects', requiredIdentity: 'anonymous', breadcrumbs: [] }
+    case 'project':
+      return { label: `Project ${route.projectId}`, requiredIdentity: 'anonymous', breadcrumbs: [root('Projects', { name: 'projects' })] }
+    case 'cycles':
+      return { label: 'Cycles', requiredIdentity: 'anonymous', breadcrumbs: [] }
+    case 'cycle':
+      return { label: `Cycle ${route.cycleId}`, requiredIdentity: 'anonymous', breadcrumbs: [root('Cycles', { name: 'cycles' })] }
+    case 'inbox':
+      return { label: 'Inbox', requiredIdentity: 'required', breadcrumbs: [] }
+    case 'triage':
+      return { label: 'Triage', requiredIdentity: 'required', breadcrumbs: [] }
+    case 'admin':
+      return { label: route.section === undefined ? 'Admin' : `Admin: ${route.section}`, requiredIdentity: 'required', breadcrumbs: [] }
+    case 'outbox':
+      return { label: 'Outbox', requiredIdentity: 'required', breadcrumbs: [] }
+    case 'settings':
+      return { label: route.section === undefined ? 'Settings' : `Settings: ${route.section}`, requiredIdentity: 'optional', breadcrumbs: [] }
+  }
+}

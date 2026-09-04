@@ -1,23 +1,57 @@
 import { describe, expect, it } from 'vitest'
-import { matchRoute, normalizePathname, routeHref } from './router'
+import { matchRoute, normalizePathname, routeHref, type ProductRoute } from './router'
 
-describe('router', () => {
-  it('names the routes the foundation owns', () => {
-    expect(matchRoute('/')).toEqual({ name: 'tasks' })
-    expect(matchRoute('/board/')).toEqual({ name: 'board' })
-    expect(matchRoute('/inbox')).toEqual({ name: 'inbox' })
+const routes: readonly ProductRoute[] = [
+  { name: 'tasks' },
+  { name: 'task', taskId: 'nostrig-820' },
+  { name: 'board' },
+  { name: 'board', view: 'team/active' },
+  { name: 'roadmap' },
+  { name: 'projects' },
+  { name: 'project', projectId: 'alpha' },
+  { name: 'cycles' },
+  { name: 'cycle', cycleId: '2026.3' },
+  { name: 'inbox' },
+  { name: 'triage' },
+  { name: 'admin' },
+  { name: 'admin', section: 'relays' },
+  { name: 'outbox' },
+  { name: 'settings' },
+  { name: 'settings', section: 'identity' },
+]
+
+describe('product router', () => {
+  it.each(routes)('round-trips $name routes', (route) => {
+    expect(matchRoute(routeHref(route))).toEqual(route)
   })
 
-  it('carries a canonical task id through the path without reinterpreting it', () => {
-    expect(matchRoute('/tasks/nostrig-820')).toEqual({ name: 'task', taskId: 'nostrig-820' })
+  it('keeps the root alias and trailing slash normalization', () => {
+    expect(matchRoute('/')).toEqual({ name: 'tasks' })
+    expect(matchRoute('/board/')).toEqual({ name: 'board' })
+    expect(normalizePathname('/tasks/')).toBe('/tasks')
+  })
+
+  it('carries a canonical task id without reinterpreting it', () => {
     expect(matchRoute('/tasks/a%2Fb')).toEqual({ name: 'task', taskId: 'a/b' })
     expect(routeHref({ name: 'task', taskId: 'a/b' })).toBe('/tasks/a%2Fb')
   })
 
-  it('refuses to invent a route it does not recognise', () => {
-    expect(matchRoute('/nope')).toBeNull()
-    expect(matchRoute('/tasks/')).toEqual({ name: 'tasks' })
-    expect(matchRoute('/tasks/a/b')).toBeNull()
-    expect(normalizePathname('/tasks/')).toBe('/tasks')
+  it.each([
+    '/nope',
+    '/tasks/a/b',
+    '/tasks/%',
+    '/tasks/%00',
+    '/tasks/%0A',
+    '/tasks/%20trimmed',
+    '/roadmap/extra',
+    '/triage/extra',
+    '/admin/a/b',
+  ])('rejects malformed or unknown path %s before it can name a query', (path) => {
+    expect(matchRoute(path)).toBeNull()
+  })
+
+  it('refuses to serialize malformed identifiers', () => {
+    expect(() => routeHref({ name: 'task', taskId: '\n' })).toThrow('malformed')
+    expect(() => routeHref({ name: 'project', projectId: ' '.repeat(2) })).toThrow('malformed')
   })
 })

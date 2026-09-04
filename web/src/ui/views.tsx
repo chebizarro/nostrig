@@ -1,5 +1,6 @@
 import { CoverageBadge, EmptyState, EvidencePanel, QualifiedCount } from './Evidence'
 import { TaskIdentityLabel } from './TaskIdentityLabel'
+import { QualifiedView, qualifiedEmptyState } from './components/qualified-view'
 import type { FreshnessEvidence } from '../domain/store/evidence'
 import type {
   BoardResult,
@@ -39,7 +40,7 @@ export function TaskListView({
   return (
     <section aria-labelledby="tasks-heading">
       <header class="view-header">
-        <h2 id="tasks-heading">Tasks</h2>
+        <h2 data-route-heading id="tasks-heading">Tasks</h2>
         <QualifiedCount count={tasks.length} noun="task" coverage={evidence.coverage} />
       </header>
       <EvidencePanel evidence={evidence} subject="task checkpoints and operations" />
@@ -88,16 +89,24 @@ export function TaskDetailView({
         <button type="button" onClick={onBack}>
           back
         </button>
-        <h2 id="task-heading">{task === null ? taskId : task.title}</h2>
+        <h2 data-route-heading id="task-heading">{task === null ? taskId : task.title}</h2>
       </header>
       <EvidencePanel evidence={evidence} subject="task checkpoints and operations" />
       {task === null ? (
-        <p data-testid="task-unobserved">
-          No checkpoint for <code>{taskId}</code> has been observed. That is not the same as the task
-          not existing.
-        </p>
+        <QualifiedView state={evidence.coverage === 'complete' ? { kind: 'not-found', evidence } : qualifiedEmptyState(evidence)}>
+          <p data-testid="task-unobserved">
+            No checkpoint for <code>{taskId}</code> has been observed. That is not the same as the task
+            not existing unless the exact relay query is complete.
+          </p>
+        </QualifiedView>
       ) : (
         <>
+          {task.completeness === 'pending_parents' && (
+            <QualifiedView state={{ kind: 'pending-parent', evidence, value: task }} />
+          )}
+          {task.completeness === 'bounded_incomplete' && (
+            <QualifiedView state={{ kind: 'bounded-incomplete', evidence, value: task }} />
+          )}
           <TaskIdentityLabel
             taskId={task.taskId}
             displayLabel={task.displayLabel}
@@ -195,7 +204,7 @@ export function BoardView({
   return (
     <section aria-labelledby="board-heading">
       <header class="view-header">
-        <h2 id="board-heading">Board</h2>
+        <h2 data-route-heading id="board-heading">Board</h2>
         <CoverageBadge coverage={evidence.coverage} />
       </header>
       <EvidencePanel evidence={evidence} subject="task checkpoints, operations, and the workflow configuration" />
@@ -271,7 +280,7 @@ export function ScopeListView({
   return (
     <section aria-labelledby="scope-heading">
       <header class="view-header">
-        <h2 id="scope-heading">{heading}</h2>
+        <h2 data-route-heading id="scope-heading">{heading}</h2>
         <QualifiedCount count={scopes.length} noun={noun} coverage={evidence.coverage} />
       </header>
       <EvidencePanel evidence={evidence} subject={`${noun} entities, task checkpoints, and operations`} />
@@ -322,14 +331,16 @@ export function InboxView({
   return (
     <section aria-labelledby="inbox-heading">
       <header class="view-header">
-        <h2 id="inbox-heading">Inbox</h2>
+        <h2 data-route-heading id="inbox-heading">Inbox</h2>
         <QualifiedCount count={entries.length} noun="delivery" coverage={evidence.coverage} />
       </header>
       {!authenticated ? (
-        <p data-testid="inbox-unauthenticated">
-          The inbox is addressed to a recipient, so it needs a connected signer. Nothing has been
-          fetched, and no relay has been told who you are.
-        </p>
+        <QualifiedView state={{ kind: 'unauthorized', evidence }}>
+          <p data-testid="inbox-unauthenticated">
+            The inbox is addressed to a recipient, so it needs a connected signer. Nothing has been
+            fetched, and no relay has been told who you are.
+          </p>
+        </QualifiedView>
       ) : (
         <>
           <EvidencePanel evidence={evidence} subject="private deliveries" />

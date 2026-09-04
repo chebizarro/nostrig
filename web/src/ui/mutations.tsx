@@ -207,7 +207,7 @@ export function QueueView({
   return (
     <section aria-labelledby="queue-heading">
       <header class="view-header">
-        <h2 id="queue-heading">Outbox</h2>
+        <h2 id="queue-heading" data-route-heading>Outbox</h2>
         <button type="button" onClick={onFlush} disabled={busy} data-testid="flush-queue">
           {busy ? 'flushing…' : 'flush'}
         </button>

@@ -1,4 +1,5 @@
 import type { Coverage, FreshnessEvidence, GapReason } from '../domain/store/evidence'
+import { QualifiedView, qualifiedEmptyState } from './components/qualified-view'
 
 /**
  * How a view says what it knows.
@@ -123,8 +124,10 @@ export function EmptyState({
 }) {
   const unproven = evidence.coverage !== 'complete'
   return (
-    <p class="empty" data-testid="empty-state" data-unproven={String(unproven)}>
-      {unproven ? nothingObserved : nothingMatched}
-    </p>
+    <div class="empty" data-testid="empty-state" data-unproven={String(unproven)}>
+      <QualifiedView state={qualifiedEmptyState(evidence)}>
+        <p>{unproven ? nothingObserved : nothingMatched}</p>
+      </QualifiedView>
+    </div>
   )
 }

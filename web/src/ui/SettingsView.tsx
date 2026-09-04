@@ -1,7 +1,11 @@
 import { useState } from 'preact/hooks'
-import { shortPubkey, type Signer } from '../domain/auth/signer'
-import { settingsToDraft, type Settings, type SettingsDraft } from '../domain/config/settings'
-import { CANONICAL_FLEET_RELAYS } from '../domain/relay/relays'
+import { shortPubkey, type Signer } from '../app/identity-client'
+import {
+  CANONICAL_FLEET_RELAYS,
+  settingsToDraft,
+  type Settings,
+  type SettingsDraft,
+} from '../app/settings-client'
 
 /**
  * Configuration and identity.
@@ -38,7 +42,7 @@ export function SettingsView({
 
   return (
     <section aria-labelledby="settings-heading">
-      <h2 id="settings-heading">Settings</h2>
+      <h2 id="settings-heading" data-route-heading>Settings</h2>
 
       <form
         onSubmit={(event) => {

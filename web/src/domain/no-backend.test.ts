@@ -109,6 +109,16 @@ describe('the web foundation has no backend, API, CLI, or daemon dependency', ()
     }
   })
 
+  it('keeps Preact modules behind worker and window facades', () => {
+    const preactModules = sourceFiles(sourceRoot).filter((path) => path.endsWith('.tsx') && !isTestFile(path))
+    const implementationImport = /^import(?!\s+type\b)[^\n]+from\s+['"][^'"]*\/domain\/(?:relay|store|materializer|protocol|auth\/signer)(?:\/|['"])/gm
+    expect(preactModules.length).toBeGreaterThan(5)
+    for (const path of preactModules) {
+      expect(implementationImport.exec(readFileSync(path, 'utf8')), path).toBeNull()
+      implementationImport.lastIndex = 0
+    }
+  })
+
   it('declares no HTTP client dependency', () => {
     const manifest = JSON.parse(readFileSync(join(webRoot, 'package.json'), 'utf8')) as {
       dependencies: Record<string, string>

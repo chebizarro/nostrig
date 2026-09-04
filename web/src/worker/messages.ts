@@ -188,11 +188,15 @@ export interface SyncResultResponse {
  * relay-sourced failure is a fact the UI has to be able to present, and a stack
  * trace is not one.
  */
+export type QueryFailureKind = 'unauthorized' | 'not-found' | 'fatal-storage' | 'refused'
+
 export interface DomainErrorResponse {
   readonly type: 'domain-error'
   readonly requestId: RequestId
   readonly code: string
   readonly message: string
+  /** Stable presentation classification when the failure qualifies a view. */
+  readonly qualification?: QueryFailureKind
 }
 
 /**
