@@ -82,23 +82,22 @@ this whole workstream.
   control-character forms, lone-surrogate replacement, and integer form.
 - The NIP-01 event codec — proven by re-encoding every event in the materializer
   corpus and recomputing the event fingerprints Go hashed over those same bytes.
-- The replay-basis digest, recomputed in TypeScript over the corpus's own
-  replay bases.
-- The checkpoint frontier digest.
+- The task materializer fold: every per-arrival result and observation across
+  all 12 Go vectors, all 285 frozen arrival permutations, canonical snapshots,
+  replay-basis export, exact-basis restore, checkpoint-only bounded restore, and
+  the V2 compatibility revision.
+- Replay-basis SHA-256 integrity and the checkpoint frontier digest.
 - `protocol.TaskStateV3` decode/encode — every materialized state and checkpoint
   task in the corpus decodes closed and re-encodes to identical bytes.
 - The canonical evaluation-question digests of all four corpora: saved-view and
   notification `input_digest`, task-template issue/project/recurrence
   `input_digest`, and intake-form `answers_digest`.
 
-**Not yet ported, and therefore not yet certified:** the four evaluators
-themselves — the task fold, the saved-view evaluator, notification derivation,
-and template/recurrence evaluation. Those are the semantics, not the wire, and
-they are tracked separately. The substrate they need is now in place and proven:
-the corpus loader reads the Go directories directly, the encoder reproduces Go's
-bytes, and the state codec round-trips. A port that produces the right answer in
-the wrong bytes now fails immediately rather than at the first checkpoint
-publication.
+**Not yet ported, and therefore not yet certified:** the saved-view evaluator,
+notification derivation, and template/recurrence evaluation. Those semantics are
+tracked separately. The task fold is now a pure TypeScript peer of the Go
+materializer; it consumes the Go corpus directly, and a result that is
+semantically plausible but byte-different fails CI.
 
 Nothing in the corpora has exposed a semantic dependency that TypeScript cannot
 reproduce deterministically, so the WASM contingency stays closed.
@@ -131,10 +130,12 @@ candidate the worker never sent, never invent one, and never double-count.
 
 **Upgrade path.** Each of these is an addition, not a rewrite:
 
-- `nostrig-7ul` lands the task fold. Operation ingestion then runs *alongside*
-  checkpoint ingestion: checkpoints seed, operations advance past the frontier,
-  and completeness rises from `bounded_incomplete` to `complete` or
-  `pending_parents`. The stored raw events are already the input the fold needs.
+- `nostrig-7ul` has landed the pure task fold. It can seed from checkpoints,
+  advance with operations, and distinguish `bounded_incomplete`, `complete`, and
+  `pending_parents`; the stored raw events are already its input. Wiring a
+  kind-1900 operation-stream subscription, cursor, and honest coverage evidence
+  into relay ingestion is a separate follow-on and is intentionally not part of
+  this materializer port.
 - `nostrig-nu8` lands notification derivation. Local candidates then join
   received deliveries under the same idempotency key, and the inbox stops
   depending on a worker having been online.
@@ -142,10 +143,11 @@ candidate the worker never sent, never invent one, and never double-count.
   entities this item already ingests and stores.
 
 Because a filter set's digest is its cursor and coverage identity, the operation
-stream is deliberately *not* subscribed to before the fold exists: a coverage row
-for events this client cannot materialize would record knowledge it does not
-have. When `nostrig-7ul` lands, the operation stream starts from zero with its
-own honest evidence rather than inheriting a false one.
+stream remains deliberately unsubscribed until the follow-on adds its own cursor
+and coverage proof. The fold now exists, but silently extending the checkpoint
+filter would still record knowledge the client has not established. The future
+operation stream must start from zero with honest evidence rather than inherit a
+checkpoint cursor.
 
 ## Relay ingestion and the evidence it records (work item 2)
 
@@ -208,11 +210,12 @@ withholding or mangling is unknown, and the run stays qualified until an operato
 looks.
 
 Task completeness is a *different question* from query coverage, and the two are
-kept separate. Under checkpoint-first reading every task is
-`bounded_incomplete`: its state is the fold's published result at the
-checkpoint's frontier, and nothing is known about operations published after it.
-That is the same verdict the Go materializer returns for a checkpoint-only
-restore. It rises when `nostrig-7ul` lands.
+kept separate. A checkpoint-only restore remains `bounded_incomplete`: its state
+is the fold's published result at the checkpoint frontier, without the CRDT
+provenance needed for exact replay. An exact replay basis can reconstruct
+`complete` or `pending_parents` state today. Live relay reads remain
+checkpoint-first until the separate operation-stream subscription and coverage
+follow-on lands.
 
 No response shape in the Worker protocol lets the window render a list without
 being handed the verdict on it.
@@ -292,10 +295,10 @@ Empty states distinguish *nothing was found* from *nothing was proven*, because
 presenting the second as the first turns an outage into "the project has no
 tasks".
 
-`bounded_incomplete` is styled as the designed state, not as an error. Under
-checkpoint-first reading it is the expected verdict for every task, and styling
-it as a failure would train people to ignore the one signal that says what they
-are looking at.
+`bounded_incomplete` is styled as the designed state, not as an error. It is the
+expected verdict for a checkpoint-only task until operation ingestion supplies
+provenance past that frontier, and styling it as a failure would train people to
+ignore the one signal that says what they are looking at.
 
 A view built from two streams reports the weaker of the two verdicts. A board
 drawn from complete checkpoints and an unobserved workflow configuration is not

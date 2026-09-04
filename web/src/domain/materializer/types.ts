@@ -1,4 +1,5 @@
 import type { Operation, OperationName } from '../protocol/operation'
+import type { TaskCheckpointV3 } from '../protocol/validate'
 import type { JsonObject, JsonValue } from '../wire/types'
 
 export type ApplyStatus = 'applied' | 'pending-parent' | 'rejected'
@@ -171,9 +172,43 @@ export interface CommentHistory {
   revisions: CommentRevision[]
 }
 
-/** Item-2 observation only: checkpoint/replay/V2 fields intentionally do not exist here. */
+export const REPLAY_BASIS_VERSION = 'manifest.replay-basis.v1'
+
+export interface ReplayNode {
+  context: OperationContext
+  fingerprint: string
+}
+
+export interface ReplayPending {
+  event: JsonObject
+  context: OperationContext
+  authorization: AuthorizationDecision
+  fingerprint: string
+}
+
+export interface ReplayRejected {
+  event_id: string
+  fingerprint?: string
+  rejection: Rejection
+}
+
+export interface ReplayBasis {
+  version: typeof REPLAY_BASIS_VERSION
+  coordinate: TaskCoordinate
+  checkpoint_frontier: string[]
+  checkpoint_digest: string
+  compatibility_revision: string
+  nodes?: ReplayNode[]
+  pending?: ReplayPending[]
+  rejected?: ReplayRejected[]
+  digest: string
+}
+
 export interface MaterializerObservation {
   state: JsonObject
+  snapshot?: TaskCheckpointV3
+  replay_basis?: ReplayBasis
+  replay_basis_error?: string
   conflicts: Conflict[]
   streams: StreamObservation[]
   comments: CommentRecord[]
@@ -181,6 +216,7 @@ export interface MaterializerObservation {
   pending: PendingOperation[]
   frontier: string[]
   state_info: StateInfo
+  v2_compatibility_revision?: string
 }
 
 export class MaterializerError extends Error {

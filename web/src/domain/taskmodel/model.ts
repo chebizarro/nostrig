@@ -281,6 +281,24 @@ export function normalizeTime(input: string | undefined): string {
   return `${String(utc.year).padStart(4, '0')}-${two(utc.month)}-${two(utc.day)}T${two(utcHour)}:${two(utcMinute)}:${two(utcSecond)}${fraction === '' ? '' : `.${fraction}`}Z`
 }
 
+/** Formats safe Unix seconds as the UTC RFC3339 form used by Go's time.Unix. */
+export function unixSecondsToRFC3339(value: number | undefined): string {
+  if (value === undefined || !Number.isSafeInteger(value)) {
+    return ''
+  }
+  const days = Math.floor(value / 86400)
+  let clock = value - days * 86400
+  const hour = Math.floor(clock / 3600)
+  clock -= hour * 3600
+  const minute = Math.floor(clock / 60)
+  const second = clock - minute * 60
+  const civil = civilFromDays(days)
+  if (civil.year < 0 || civil.year > 9999) {
+    return ''
+  }
+  return `${String(civil.year).padStart(4, '0')}-${two(civil.month)}-${two(civil.day)}T${two(hour)}:${two(minute)}:${two(second)}Z`
+}
+
 function priorityNumber(priority: string): number {
   switch (priority.toUpperCase().trim()) {
     case 'P0': return 0

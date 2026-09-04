@@ -1,7 +1,7 @@
 import { encodeGoJson, parseStrictJson } from '../wire/canonical-json'
 import { sha256HexOfString } from '../wire/digest'
 import { requireObject, requireString } from '../wire/strict-json'
-import { WireError } from '../wire/types'
+import { WireError, type JsonObject } from '../wire/types'
 import { firstTagValue, tagValues, type NostrEvent } from '../wire/nostr-event'
 import {
   KIND_COLLABORATION_ENTITY,
@@ -15,7 +15,12 @@ import {
   utf8Length,
 } from './coordinates'
 import { decodeTaskState } from './decode-task-state'
-import type { FieldConflictRecord, TaskStateV3 } from './task-state'
+import {
+  encodeFieldConflict,
+  encodeTaskState,
+  type FieldConflictRecord,
+  type TaskStateV3,
+} from './task-state'
 import {
   MAX_OPERATION_BYTES,
   SCHEMA_OPERATION_V1,
@@ -184,6 +189,29 @@ export interface TaskCheckpointV3 {
   readonly compatibility_revision: string
   readonly task: TaskStateV3
   readonly conflicts?: readonly FieldConflictRecord[]
+}
+
+/** Encodes the checkpoint body in Go TaskCheckpointV3 declaration order. */
+export function encodeTaskCheckpoint(checkpoint: TaskCheckpointV3): JsonObject {
+  return {
+    schema: checkpoint.schema,
+    repository: checkpoint.repository,
+    policy: checkpoint.policy,
+    policy_event_id: checkpoint.policy_event_id,
+    protocol_version: checkpoint.protocol_version,
+    materializer_version: checkpoint.materializer_version,
+    frontier: [...checkpoint.frontier],
+    frontier_digest: checkpoint.frontier_digest,
+    compatibility_revision: checkpoint.compatibility_revision,
+    task: encodeTaskState(checkpoint.task),
+    conflicts: checkpoint.conflicts === undefined || checkpoint.conflicts.length === 0
+      ? undefined
+      : checkpoint.conflicts.map(encodeFieldConflict),
+  }
+}
+
+export function taskCheckpointJson(checkpoint: TaskCheckpointV3): string {
+  return encodeGoJson(encodeTaskCheckpoint(checkpoint))
 }
 
 const CHECKPOINT_FIELDS = [

@@ -7,12 +7,16 @@ import type { JsonValue } from '../wire/types'
 import {
   applyEvent,
   createMaterializer,
+  exportReplayBasis,
   frontier,
+  materializedTask,
   observeMaterializer,
+  restoreTask,
   type AuthorizationDecision,
   type MaterializerConfig,
   type MaterializerObservation,
   type MaterializerState,
+  type ReplayBasis,
   type TaskCoordinate,
 } from './index'
 
@@ -26,6 +30,15 @@ interface FixturePermutation {
   order: number[]
 }
 
+interface FixtureRestore {
+  use_basis: boolean
+  authority: AuthorizationDecision
+  checkpoint_event: unknown
+  basis?: ReplayBasis
+  steps: FixtureStep[]
+  observation: Record<string, unknown>
+}
+
 interface Fixture {
   name: string
   coordinate: TaskCoordinate
@@ -33,9 +46,10 @@ interface Fixture {
   steps: FixtureStep[]
   permutations?: FixturePermutation[]
   observation: Record<string, unknown>
+  restore?: FixtureRestore
 }
 
-const ITEM_TWO = [
+const CORPUS = [
   'arrival-permutations',
   'missing-parent-cascade',
   'duplicate-and-collision',
@@ -43,6 +57,11 @@ const ITEM_TWO = [
   'scalar-lww-conflict',
   'observed-remove-set',
   'stable-dependency-edge',
+  'checkpoint-exact-replay',
+  'checkpoint-only-completeness',
+  'comments-and-streams',
+  'lifecycle-coordination-gates',
+  'v2-compatibility',
 ] as const
 
 function reify(value: JsonValue): unknown {
@@ -53,7 +72,7 @@ const corpus = new Map(
   loadCorpus('materializer').map((file) => [file.name.replace(/\.json$/, ''), reify(file.value) as Fixture]),
 )
 
-function fixture(name: typeof ITEM_TWO[number]): Fixture {
+function fixture(name: typeof CORPUS[number]): Fixture {
   const found = corpus.get(name)
   if (found === undefined) throw new Error(`missing materializer corpus ${name}`)
   return found
@@ -73,12 +92,14 @@ function applySteps(candidate: Fixture, order?: readonly number[]): Materializer
 }
 
 const OBSERVATION_FIELDS: readonly (keyof MaterializerObservation)[] = [
-  'state', 'conflicts', 'streams', 'comments', 'comment_histories', 'pending', 'frontier', 'state_info',
+  'state', 'snapshot', 'replay_basis', 'replay_basis_error', 'conflicts', 'streams', 'comments',
+  'comment_histories', 'pending', 'frontier', 'state_info', 'v2_compatibility_revision',
 ]
 
 function expectObservation(candidate: Fixture, state: MaterializerState, context: string): void {
   const actual = observeMaterializer(state)
-  for (const field of OBSERVATION_FIELDS) {
+  const fields = OBSERVATION_FIELDS.filter((field) => field in candidate.observation)
+  for (const field of fields) {
     expectGoCanonicalEqual(
       actual[field] as unknown as JsonValue,
       candidate.observation[field] as JsonValue,
@@ -86,11 +107,11 @@ function expectObservation(candidate: Fixture, state: MaterializerState, context
     )
     expect(actual[field], `${context} ${field} observable shape`).toEqual(candidate.observation[field])
   }
-  expect(Object.keys(actual)).toEqual(OBSERVATION_FIELDS)
+  expect(Object.keys(actual)).toEqual(fields)
 }
 
-describe('item-2 materializer corpus certification', () => {
-  it.each(ITEM_TWO)('%s reproduces every declared arrival result and reachable observation', (name) => {
+describe('complete materializer corpus certification', () => {
+  it.each(CORPUS)('%s reproduces every declared arrival result and reachable observation', (name) => {
     const candidate = fixture(name)
     let state = createMaterializer(candidate.coordinate, candidate.config)
     candidate.steps.forEach((step, index) => {
@@ -105,9 +126,9 @@ describe('item-2 materializer corpus certification', () => {
     expectObservation(candidate, state, name)
   })
 
-  it('converges for all 253 frozen alternative arrival orders, including all 120 general orders', () => {
+  it('converges for all 285 frozen alternative arrival orders, including all 120 general orders', () => {
     let permutations = 0
-    for (const name of ITEM_TWO) {
+    for (const name of CORPUS) {
       const candidate = fixture(name)
       for (const [index, permutation] of (candidate.permutations ?? []).entries()) {
         expect(permutation.order).toHaveLength(candidate.steps.length)
@@ -117,7 +138,44 @@ describe('item-2 materializer corpus certification', () => {
       }
     }
     expect(fixture('arrival-permutations').permutations).toHaveLength(120)
-    expect(permutations).toBe(253)
+    expect(permutations).toBe(285)
+  })
+
+  it('rejects replay-basis integrity tampering and refuses checkpoint-only basis export', () => {
+    const exact = fixture('checkpoint-exact-replay')
+    const exactRestore = exact.restore as FixtureRestore
+    expect(() => restoreTask(
+      exact.config,
+      decodeNostrEvent(exactRestore.checkpoint_event),
+      { ...(exactRestore.basis as ReplayBasis), digest: '0'.repeat(64) },
+      exactRestore.authority,
+    )).toThrow('materializer invalid_value: replay basis digest mismatch')
+
+    const bounded = fixture('checkpoint-only-completeness')
+    const boundedRestore = bounded.restore as FixtureRestore
+    const boundedState = restoreTask(
+      bounded.config, decodeNostrEvent(boundedRestore.checkpoint_event), undefined, boundedRestore.authority,
+    )
+    expect(() => exportReplayBasis(boundedState)).toThrow(
+      'materializer missing_seed_provenance: checkpoint-only state cannot export an exact replay basis',
+    )
+  })
+
+  it.each(['checkpoint-exact-replay', 'checkpoint-only-completeness'] as const)('%s restores and continues byte-identically', (name) => {
+    const candidate = fixture(name)
+    const restore = candidate.restore as FixtureRestore
+    let state = restoreTask(
+      candidate.config,
+      decodeNostrEvent(restore.checkpoint_event),
+      restore.use_basis ? restore.basis : undefined,
+      restore.authority,
+    )
+    restore.steps.forEach((step, index) => {
+      const applied = applyEvent(state, event(step), step.authorization)
+      expectGoCanonicalEqual(applied.result as unknown as JsonValue, step.result as JsonValue, `${name} restore arrival ${index}`)
+      state = applied.state
+    })
+    expectObservation({ ...candidate, observation: restore.observation }, state, `${name} restore`)
   })
 })
 
@@ -228,12 +286,17 @@ describe('item-2 kernel purity', () => {
     const candidate = fixture('arrival-permutations')
     const initial = createMaterializer(candidate.coordinate, candidate.config)
     const firstStep = candidate.steps[0] as FixtureStep
+    const secondStep = candidate.steps[1] as FixtureStep
     const left = applyEvent(initial, event(firstStep), firstStep.authorization)
     const right = applyEvent(initial, event(firstStep), firstStep.authorization)
+    const leftReady = applyEvent(left.state, event(secondStep), secondStep.authorization)
+    const rightReady = applyEvent(right.state, event(secondStep), secondStep.authorization)
 
-    expect(observeMaterializer(initial).state).toEqual(observeMaterializer(createMaterializer(candidate.coordinate, candidate.config)).state)
+    expect(materializedTask(initial)).toEqual(materializedTask(createMaterializer(candidate.coordinate, candidate.config)))
+    expect(observeMaterializer(initial)).toMatchObject({ state: { id: candidate.coordinate.task_id }, replay_basis_error: expect.any(String) })
     expect(left.result).toEqual(right.result)
-    expect(observeMaterializer(left.state)).toEqual(observeMaterializer(right.state))
+    expect(leftReady.result).toEqual(rightReady.result)
+    expect(observeMaterializer(leftReady.state)).toEqual(observeMaterializer(rightReady.state))
   })
 
   it('does not retain retryable authorization outcomes', () => {

@@ -1,16 +1,30 @@
 import { canonicalCommentAppendPayload, type CommentAppendPayload } from '../protocol/comments'
-import type { Operation } from '../protocol/operation'
+import { encodeOperation, type Operation } from '../protocol/operation'
 import {
   encodeArtifact,
   encodeTaskState,
   newTaskState,
+  type FieldConflictRecord,
   type StatusCategory,
+  type TaskArtifact,
+  type TaskCheckpointRecord,
   type TaskDependency,
+  type TaskQualityGate,
+  type TaskReview,
   type TaskStateV3,
 } from '../protocol/task-state'
-import { validateOperationEvent } from '../protocol/validate'
+import {
+  SCHEMA_TASK_CHECKPOINT_V3,
+  frontierDigest,
+  taskCheckpointJson,
+  validateOperationEvent,
+  validateTaskCheckpointEvent,
+  type TaskCheckpointV3,
+} from '../protocol/validate'
+import { taskCheckpointDValue } from '../protocol/coordinates'
 import { compareGoStrings, encodeGoJson, encodeGoJsonSorted, parseJsonPreservingNumbers } from '../wire/canonical-json'
-import { eventFingerprint, ZERO_HEX_64, type NostrEvent } from '../wire/nostr-event'
+import { decodeNostrEvent, encodeNostrEvent, eventFingerprint, ZERO_HEX_128, ZERO_HEX_64, type NostrEvent } from '../wire/nostr-event'
+import { sha256HexOfString } from '../wire/digest'
 import { JsonNumber, RawJson, type JsonObject, type JsonValue } from '../wire/types'
 import type {
   AppendEntry,
@@ -34,7 +48,13 @@ import type {
   TaskCoordinate,
   VersionRef,
 } from './types'
-import { MaterializerError } from './types'
+import {
+  materialRevision,
+  unixSecondsToRFC3339,
+  type ArtifactDocument,
+  type IssueDocument,
+} from '../taskmodel/model'
+import { MaterializerError, REPLAY_BASIS_VERSION, type ReplayBasis } from './types'
 
 const encoder = new TextEncoder()
 const STREAM_KINDS: readonly StreamKind[] = [
@@ -47,6 +67,20 @@ const CAPABILITIES: readonly AuthorityCapability[] = [
 const STATUS_CATEGORIES: readonly StatusCategory[] = [
   'triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled',
 ]
+const OPERATION_NAMES = new Set([
+  'field/set', 'field/clear', 'set/add', 'set/remove', 'dependency/add', 'dependency/remove',
+  'checkpoint/append', 'lifecycle/transition', 'claim/request', 'claim/grant', 'claim/release',
+  'review/request', 'review/approve', 'review/reject', 'evidence/attach', 'execution/start',
+  'execution/update', 'execution/end', 'session/start', 'session/update', 'session/end',
+  'quality/require', 'quality/respond', 'delete/soft', 'delete/restore', 'delete/purge-marker',
+  'comment/append', 'gate/respond',
+])
+const REJECTION_CODES = new Set<RejectionCode>([
+  'invalid_event', 'wrong_materializer_scope', 'coordinate_mismatch', 'event_id_collision',
+  'authorization_unresolved', 'authorization_denied', 'authority_missing', 'missing_seed_provenance',
+  'invalid_causal_reference', 'parent_rejected', 'invalid_field', 'invalid_value',
+  'illegal_transition', 'protocol_limit',
+])
 const STRING_SET_FIELDS = new Set([
   'skills', 'spec_ids', 'project_ids', 'label_ids', 'labels', 'commits',
   'pull_requests', 'customer_request_refs', 'intake_request_refs', 'aliases',
@@ -77,6 +111,7 @@ interface Node {
   parents: string[]
   ancestors: Set<string>
   authority: AuthorizationDecision
+  trustedReplay: boolean
 }
 
 interface PendingRecord {
@@ -137,13 +172,23 @@ interface StoredEntry {
   value: string
 }
 
+interface StoredCommentRevision {
+  payload: CommentAppendPayload
+  version: VersionRef
+  moderated: boolean
+  imported?: JsonObject
+}
+
 interface StoredComment {
   id: string
-  payload: CommentAppendPayload
+  mode: 'comment' | 'note'
+  parentId?: string
   creator: string
   createdAt: number
-  signer: string
+  assertedAuthor?: string
+  assertedCreatedAt?: number
   imported?: JsonObject
+  revisions: Map<string, StoredCommentRevision>
 }
 
 interface StateData {
@@ -158,6 +203,13 @@ interface StateData {
   dependencies: Map<string, DependencyRegister>
   streams: Map<StreamKind, Map<string, StoredEntry>>
   comments: Map<string, StoredComment>
+  baseTask?: TaskStateV3
+  baseConflicts: FieldConflictRecord[]
+  basePolicy: string
+  basePolicyEventId: string
+  seedAnchors: Set<string>
+  boundedRestore: boolean
+  legacyCommentBaseline: number
 }
 
 const STATE = Symbol('materializer-state')
@@ -212,12 +264,17 @@ function cloneRef(ref: VersionRef): VersionRef {
   return { ...ref }
 }
 
+function cloneTaskState(task: TaskStateV3): TaskStateV3 {
+  return JSON.parse(encodeGoJson(encodeTaskState(task))) as TaskStateV3
+}
+
 function cloneData(input: StateData): StateData {
   const nodes = new Map<string, Node>()
   for (const [id, node] of input.nodes) {
     nodes.set(id, {
       context: cloneContext(node.context), fingerprint: node.fingerprint,
       parents: [...node.parents], ancestors: new Set(node.ancestors), authority: cloneAuthorization(node.authority),
+      trustedReplay: node.trustedReplay,
     })
   }
   const pending = new Map<string, PendingRecord>()
@@ -259,18 +316,34 @@ function cloneData(input: StateData): StateData {
   }
   const comments = new Map<string, StoredComment>()
   for (const [id, comment] of input.comments) {
+    const revisions = new Map<string, StoredCommentRevision>()
+    for (const [revisionId, revision] of comment.revisions) {
+      revisions.set(revisionId, {
+        payload: {
+          ...revision.payload,
+          ...(revision.payload.evidence === undefined ? {} : { evidence: revision.payload.evidence.map((artifact) => ({ ...artifact })) }),
+        },
+        version: cloneRef(revision.version),
+        moderated: revision.moderated,
+        ...(revision.imported === undefined ? {} : { imported: jsonClone(revision.imported) as JsonObject }),
+      })
+    }
     comments.set(id, {
       ...comment,
-      payload: {
-        ...comment.payload,
-        ...(comment.payload.evidence === undefined ? {} : { evidence: comment.payload.evidence.map((artifact) => ({ ...artifact })) }),
-      },
+      revisions,
       ...(comment.imported === undefined ? {} : { imported: jsonClone(comment.imported) as JsonObject }),
     })
   }
   return {
     coordinate: { ...input.coordinate }, config: { ...input.config }, nodes, pending, rejected,
     frontier: [...input.frontier], registers, sets, dependencies, streams, comments,
+    ...(input.baseTask === undefined ? {} : { baseTask: cloneTaskState(input.baseTask) }),
+    baseConflicts: input.baseConflicts.map((conflict) => ({ ...conflict })),
+    basePolicy: input.basePolicy,
+    basePolicyEventId: input.basePolicyEventId,
+    seedAnchors: new Set(input.seedAnchors),
+    boundedRestore: input.boundedRestore,
+    legacyCommentBaseline: input.legacyCommentBaseline,
   }
 }
 
@@ -293,7 +366,8 @@ export function createMaterializer(coordinate: Readonly<TaskCoordinate>, config:
   return { [STATE]: {
     coordinate: { ...coordinate }, config: { ...config }, nodes: new Map(), pending: new Map(),
     rejected: new Map(), frontier: [], registers: new Map(), sets: new Map(), dependencies: new Map(),
-    streams: new Map(), comments: new Map(),
+    streams: new Map(), comments: new Map(), baseConflicts: [], basePolicy: '', basePolicyEventId: '',
+    seedAnchors: new Set(), boundedRestore: false, legacyCommentBaseline: 0,
   } }
 }
 
@@ -330,7 +404,13 @@ function canonicalStrings(values: readonly string[]): string[] {
   return sorted.filter((value, index) => index === 0 || value !== sorted[index - 1])
 }
 
-function newNode(data: StateData, context: OperationContext, fingerprint: string, authority: AuthorizationDecision): Node {
+function newNode(
+  data: StateData,
+  context: OperationContext,
+  fingerprint: string,
+  authority: AuthorizationDecision,
+  trustedReplay = false,
+): Node {
   const ancestors = new Set<string>()
   for (const parentId of context.operation.parents ?? []) {
     ancestors.add(parentId)
@@ -339,7 +419,7 @@ function newNode(data: StateData, context: OperationContext, fingerprint: string
   }
   return {
     context: cloneContext(context), fingerprint, parents: [...(context.operation.parents ?? [])],
-    ancestors, authority: cloneAuthorization(authority),
+    ancestors, authority: cloneAuthorization(authority), trustedReplay,
   }
 }
 
@@ -351,7 +431,7 @@ function causalReferences(operation: Operation): string[] {
 }
 
 function missingReferences(data: StateData, operation: Operation): string[] {
-  return causalReferences(operation).filter((id) => !data.nodes.has(id))
+  return causalReferences(operation).filter((id) => !data.nodes.has(id) && !data.seedAnchors.has(id))
 }
 
 function rejectedReference(data: StateData, operation: Operation): string | undefined {
@@ -368,6 +448,38 @@ function pendingCycle(data: StateData, eventId: string, parents: readonly string
     return pending === undefined ? false : (pending.context.operation.parents ?? []).some(reaches)
   }
   return parents.some(reaches)
+}
+
+function validateSeedCoverage(data: StateData, node: Node): Rejection | undefined {
+  if (!data.boundedRestore || data.seedAnchors.size === 0) return undefined
+  for (const seed of data.seedAnchors) {
+    if (!node.ancestors.has(seed)) return rejection('invalid_causal_reference', `operation does not cover checkpoint frontier member ${seed}`)
+  }
+  return undefined
+}
+
+function validateSeedProvenance(data: StateData, operation: Operation): Rejection | undefined {
+  if (!data.boundedRestore) return undefined
+  if (operation.op === 'set/remove') {
+    for (const dot of operation.observed_adds ?? []) {
+      if (!data.nodes.has(dot)) return rejection('missing_seed_provenance', `set add dot ${dot} predates the checkpoint replay basis`, true)
+    }
+  }
+  if (operation.op === 'comment/append') {
+    try {
+      const payload = canonicalCommentAppendPayload(operation).payload
+      for (const id of [payload.comment_id, payload.parent_id]) {
+        if (id !== undefined && !data.comments.has(id)) return rejection('missing_seed_provenance', `comment create ${id} predates the checkpoint replay basis`, true)
+      }
+    } catch { /* strict protocol/reducer validation reports malformed payloads */ }
+  }
+  if (operation.op === 'dependency/add' || operation.op === 'dependency/remove') {
+    const edgeId = operation.edge?.id ?? operation.edge_id ?? ''
+    if (!data.dependencies.has(edgeId) && data.baseTask?.dependencies?.some((edge) => edge.edge_id === edgeId) === true) {
+      return rejection('missing_seed_provenance', `dependency edge ${edgeId} predates the checkpoint replay basis`, true)
+    }
+  }
+  return undefined
 }
 
 function updateFrontier(data: StateData, node: Node): void {
@@ -734,6 +846,198 @@ function claimRequest(operation: Operation): { canonical?: string; error?: Rejec
   return { canonical: encodeGoJson({ worker, lease_id: lease }) }
 }
 
+function payloadObject(operation: Operation, allowed: readonly string[], message: string): { source?: JsonObject; error?: Rejection } {
+  const source = objectValue(operation.value)
+  if (source === undefined) return { error: rejection('invalid_value', `${operation.op} payload: ${message}`) }
+  for (const key of Object.keys(source)) {
+    if (!allowed.includes(key)) {
+      return { error: rejection('invalid_value', `${operation.op} payload: ${message}: json: unknown field ${JSON.stringify(key)}`) }
+    }
+  }
+  return { source }
+}
+
+function stringField(source: JsonObject, field: string): string {
+  const value = source[field]
+  return typeof value === 'string' ? value : ''
+}
+
+function stringArrayField(source: JsonObject, field: string): string[] | undefined {
+  const value = source[field]
+  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value as string[] : undefined
+}
+
+function canonicalArtifacts(value: JsonValue | undefined): TaskArtifact[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) return undefined
+  const artifacts: TaskArtifact[] = []
+  for (const item of value) {
+    const object = objectValue(item)
+    if (object === undefined || typeof object['url'] !== 'string' || typeof object['sha256'] !== 'string') return undefined
+    artifacts.push(object as unknown as TaskArtifact)
+  }
+  return artifacts
+}
+
+function reduceCheckpoint(data: StateData, node: Node): Rejection | undefined {
+  const decoded = payloadObject(node.context.operation, ['id', 'status', 'actor', 'summary', 'evidence'], 'checkpoint requires id and summary')
+  if (decoded.error !== undefined) return decoded.error
+  const source = decoded.source as JsonObject
+  const id = stringField(source, 'id')
+  const summary = stringField(source, 'summary')
+  const evidence = canonicalArtifacts(source['evidence'])
+  if (!validIdentifier(id) || summary.trim() === '' || (source['evidence'] !== undefined && evidence === undefined)) {
+    return rejection('invalid_value', 'checkpoint/append payload: checkpoint requires id and summary')
+  }
+  addStream(data, 'checkpoint', node, encodeGoJson({
+    id, status: optionalString(source['status']), actor: optionalString(source['actor']), summary,
+    evidence: evidence?.map(encodeArtifact),
+  }))
+  return undefined
+}
+
+function reduceClaim(data: StateData, node: Node): Rejection | undefined {
+  const operation = node.context.operation
+  if (operation.op === 'claim/request') {
+    const decoded = claimRequest(operation)
+    if (decoded.error !== undefined) return decoded.error
+    addStream(data, 'claim', node, decoded.canonical as string)
+    return undefined
+  }
+  if (operation.op === 'claim/grant') {
+    const decoded = payloadObject(operation, ['worker', 'lease_id', 'expires_at', 'request_event_id', 'frontier'], 'claim grant requires worker, lease, future expiry, and request event')
+    if (decoded.error !== undefined) return decoded.error
+    const source = decoded.source as JsonObject
+    const worker = stringField(source, 'worker')
+    const lease = stringField(source, 'lease_id')
+    const expires = integerValue(source['expires_at'] as JsonValue)
+    const requestId = stringField(source, 'request_event_id')
+    const frontierIds = stringArrayField(source, 'frontier')
+    if (!validIdentifier(worker) || !validIdentifier(lease) || expires === undefined || expires <= node.context.created_at || !/^[0-9a-f]{64}$/.test(requestId) || frontierIds === undefined) {
+      return rejection('invalid_value', 'claim/grant payload: claim grant requires worker, lease, future expiry, and request event')
+    }
+    if (!node.ancestors.has(requestId)) return rejection('invalid_causal_reference', `claim grant does not descend from request ${requestId}`)
+    const requestNode = data.nodes.get(requestId)
+    const requestSource = requestNode === undefined ? undefined : objectValue(requestNode.context.operation.value)
+    if (requestNode?.context.operation.op !== 'claim/request' || requestSource === undefined || stringField(requestSource, 'worker') !== worker) {
+      return rejection('invalid_causal_reference', 'claim grant request does not match worker')
+    }
+    for (const id of frontierIds) if (!node.ancestors.has(id)) return rejection('invalid_causal_reference', `claim frontier event ${id} is not causal`)
+    addRegisterVersion(data.registers, 'assignee', node, encodeGoJson(worker), false)
+    addRegisterVersion(data.registers, 'claimed_at', node, String(node.context.created_at), false)
+    addStream(data, 'claim', node, encodeGoJson({ worker, lease_id: lease, expires_at: expires, request_event_id: requestId, frontier: frontierIds }))
+    return undefined
+  }
+  const decoded = payloadObject(operation, ['worker', 'lease_id', 'reason'], 'claim release requires worker and lease')
+  if (decoded.error !== undefined) return decoded.error
+  const source = decoded.source as JsonObject
+  const worker = stringField(source, 'worker')
+  const lease = stringField(source, 'lease_id')
+  if (!validIdentifier(worker) || !validIdentifier(lease)) return rejection('invalid_value', 'claim/release payload: claim release requires worker and lease')
+  const current = causalRegisterWinner(data.registers.get('assignee'), node)
+  if (current === undefined || current.clear) return rejection('illegal_transition', 'claim release requires an active causal claim')
+  if (decodedRegisterString(current) !== worker) return rejection('illegal_transition', 'claim release worker does not hold the causal claim')
+  addRegisterVersion(data.registers, 'assignee', node, 'null', true)
+  addRegisterVersion(data.registers, 'claimed_at', node, 'null', true)
+  addStream(data, 'claim', node, encodeGoJson({ worker, lease_id: lease, reason: optionalString(source['reason']) }))
+  return undefined
+}
+
+function reduceReview(data: StateData, node: Node): Rejection | undefined {
+  const operation = node.context.operation
+  if (operation.op === 'review/request') {
+    const decoded = payloadObject(operation, ['reviewer', 'requirements'], 'review request requires unique requirements')
+    if (decoded.error !== undefined) return decoded.error
+    const source = decoded.source as JsonObject
+    const requirements = stringArrayField(source, 'requirements')
+    if (requirements === undefined || new Set(requirements).size !== requirements.length || requirements.some((value) => !validIdentifier(value))) {
+      return rejection('invalid_value', 'review/request payload: review request requires unique requirements')
+    }
+    const reviewer = optionalString(source['reviewer'])
+    const review: TaskReview = { required: true, ...(requirements.length === 0 ? {} : { requirements: [...requirements] }), ...(reviewer === undefined ? {} : { reviewer }), state: 'requested' }
+    addRegisterVersion(data.registers, 'review', node, encodeGoJson(review as unknown as JsonValue), false)
+    addRegisterVersion(data.registers, 'reviewed_at', node, String(node.context.created_at), false)
+    addStream(data, 'review', node, encodeGoJson({ reviewer, requirements }))
+    return undefined
+  }
+  const decoded = payloadObject(operation, ['reviewer', 'reason'], 'review decision requires reviewer')
+  if (decoded.error !== undefined) return decoded.error
+  const source = decoded.source as JsonObject
+  const reviewer = stringField(source, 'reviewer')
+  if (!validIdentifier(reviewer)) return rejection('invalid_value', `${operation.op} payload: review decision requires reviewer`)
+  const current = causalRegisterWinner(data.registers.get('review'), node)
+  if (current === undefined) return rejection('illegal_transition', 'review decision requires a causal review request')
+  const prior = objectValue(parseJsonPreservingNumbers(current.value))
+  if (prior === undefined) return rejection('illegal_transition', 'review decision requires a causal review request')
+  const review: TaskReview = {
+    ...(prior['required'] === true ? { required: true } : {}),
+    ...(Array.isArray(prior['requirements']) ? { requirements: prior['requirements'] as string[] } : {}),
+    reviewer,
+    state: operation.op === 'review/approve' ? 'approved' : 'rejected',
+  }
+  addRegisterVersion(data.registers, 'review', node, encodeGoJson(review as unknown as JsonValue), false)
+  addRegisterVersion(data.registers, 'reviewed_at', node, String(node.context.created_at), false)
+  addStream(data, 'review', node, encodeGoJson({ reviewer, reason: optionalString(source['reason']) }))
+  return undefined
+}
+
+function reduceQuality(data: StateData, node: Node): Rejection | undefined {
+  const operation = node.context.operation
+  const decoded = payloadObject(operation, ['state', 'source', 'reason', 'evidence'], 'quality gate requires a state and valid evidence')
+  if (decoded.error !== undefined) return decoded.error
+  const source = decoded.source as JsonObject
+  const state = stringField(source, 'state')
+  const sourceName = stringField(source, 'source')
+  const evidence = canonicalArtifacts(source['evidence'])
+  if (state.trim() === '' || (source['evidence'] !== undefined && evidence === undefined)) {
+    return rejection('invalid_value', `${operation.op} payload: quality gate requires a state and valid evidence`)
+  }
+  const gate: TaskQualityGate = { required: true, state, ...(optionalString(source['reason']) === undefined ? {} : { reason: stringField(source, 'reason') }) }
+  if (operation.op === 'quality/require') {
+    if (sourceName.trim() !== '' || (evidence?.length ?? 0) !== 0) return rejection('invalid_value', 'a quality requirement has no source or evidence; use quality/respond')
+  } else {
+    if (sourceName.trim() === '') return rejection('invalid_value', 'a quality response requires the source that decided')
+    gate.source = sourceName
+    gate.checked_at = node.context.created_at
+    if ((evidence?.length ?? 0) !== 0) gate.evidence = evidence
+  }
+  addRegisterVersion(data.registers, 'quality_gate', node, encodeGoJson(gate as unknown as JsonValue), false)
+  addStream(data, 'quality', node, encodeGoJson({ state, source: optionalString(source['source']), reason: optionalString(source['reason']), evidence: evidence?.map(encodeArtifact) }))
+  return undefined
+}
+
+function reduceGate(data: StateData, node: Node): Rejection | undefined {
+  const decoded = payloadObject(node.context.operation, ['state', 'source', 'reason', 'evidence'], 'gate response requires state, source, and valid evidence')
+  if (decoded.error !== undefined) return decoded.error
+  const source = decoded.source as JsonObject
+  const state = stringField(source, 'state')
+  const gateSource = stringField(source, 'source')
+  const evidence = canonicalArtifacts(source['evidence'])
+  if (state.trim() === '' || gateSource.trim() === '' || (source['evidence'] !== undefined && evidence === undefined)) {
+    return rejection('invalid_value', 'gate/respond payload: gate response requires state, source, and valid evidence')
+  }
+  const gate: TaskQualityGate = {
+    required: true, state, source: gateSource,
+    ...(optionalString(source['reason']) === undefined ? {} : { reason: stringField(source, 'reason') }),
+    checked_at: node.context.created_at,
+    ...((evidence?.length ?? 0) === 0 ? {} : { evidence }),
+  }
+  addRegisterVersion(data.registers, 'quality_gate', node, encodeGoJson(gate as unknown as JsonValue), false)
+  addStream(data, 'gate', node, encodeGoJson({ state, source: gateSource, reason: optionalString(source['reason']), evidence: evidence?.map(encodeArtifact) }))
+  return undefined
+}
+
+function nodeHasCapability(node: Node, capability: AuthorityCapability): boolean {
+  return node.authority.capabilities?.includes(capability) === true
+}
+
+function hasCausalDelete(comment: StoredComment, node: Node): boolean {
+  for (const [revisionId, revision] of comment.revisions) {
+    if (revision.payload.action === 'delete' && node.ancestors.has(revisionId)) return true
+  }
+  return false
+}
+
 function reduceComment(data: StateData, node: Node): Rejection | undefined {
   let canonical: ReturnType<typeof canonicalCommentAppendPayload>
   try {
@@ -741,34 +1045,67 @@ function reduceComment(data: StateData, node: Node): Rejection | undefined {
   } catch (error) {
     return rejection('invalid_value', `comment/append payload: invalid typed comment: ${error instanceof Error ? error.message : String(error)}`)
   }
-  if (canonical.payload.action !== 'create') {
-    return rejection('wrong_materializer_scope', `operation ${JSON.stringify(node.context.operation.op)} does not materialize item-2 value state`)
-  }
-  if (data.comments.has(node.context.event_id)) {
-    return rejection('invalid_value', `comment create ID ${node.context.event_id} already exists`)
-  }
-  const parentId = canonical.payload.parent_id
-  if (parentId !== undefined) {
-    const parent = data.comments.get(parentId)
-    if (parent === undefined || parent.payload.mode !== 'comment') {
-      return rejection('invalid_causal_reference', `comment parent ${parentId} is not a comment create`)
+  const payload = canonical.payload
+  if (payload.action === 'create') {
+    if (data.comments.has(node.context.event_id)) {
+      return rejection('invalid_value', `comment create ID ${node.context.event_id} already exists`)
     }
-    if (!node.ancestors.has(parentId)) return rejection('invalid_causal_reference', `comment create does not descend from parent ${parentId}`)
-  }
-  const imported = node.context.operation.import
-  if (imported?.source_id !== undefined && imported.source_id !== '') {
-    for (const existing of data.comments.values()) {
-      const identity = existing.imported
-      if (identity?.['source'] === imported.source && identity['source_id'] === imported.source_id) {
-        return rejection('invalid_value', `duplicate imported comment identity ${imported.source}/${imported.source_id}`)
+    const parentId = payload.parent_id
+    if (parentId !== undefined) {
+      const parent = data.comments.get(parentId)
+      if (parent === undefined || parent.mode !== 'comment') {
+        return rejection('invalid_causal_reference', `comment parent ${parentId} is not a comment create`)
+      }
+      if (!node.ancestors.has(parentId)) return rejection('invalid_causal_reference', `comment create does not descend from parent ${parentId}`)
+    }
+    const imported = node.context.operation.import
+    if (imported?.source_id !== undefined && imported.source_id !== '') {
+      for (const existing of data.comments.values()) {
+        const identity = existing.imported
+        if (identity?.['source'] === imported.source && identity['source_id'] === imported.source_id) {
+          return rejection('invalid_value', `duplicate imported comment identity ${imported.source}/${imported.source_id}`)
+        }
       }
     }
+    const importValue = node.context.operation.import === undefined
+      ? undefined
+      : jsonClone(node.context.operation.import as unknown as JsonObject) as JsonObject
+    data.comments.set(node.context.event_id, {
+      id: node.context.event_id,
+      mode: payload.mode,
+      ...(payload.parent_id === undefined ? {} : { parentId: payload.parent_id }),
+      creator: node.context.signer,
+      createdAt: node.context.created_at,
+      ...(payload.asserted_author === undefined ? {} : { assertedAuthor: payload.asserted_author }),
+      ...(payload.asserted_created_at === undefined ? {} : { assertedCreatedAt: payload.asserted_created_at }),
+      ...(importValue === undefined ? {} : { imported: importValue }),
+      revisions: new Map([[node.context.event_id, {
+        payload: { ...payload, ...(payload.evidence === undefined ? {} : { evidence: payload.evidence.map((artifact) => ({ ...artifact })) }) },
+        version: versionRef(node.context), moderated: false,
+        ...(importValue === undefined ? {} : { imported: importValue }),
+      }]]),
+    })
+  } else {
+    const target = payload.comment_id ?? ''
+    const comment = data.comments.get(target)
+    if (comment === undefined || comment.mode !== 'comment') {
+      return rejection('invalid_causal_reference', `comment target ${target} is not an editable comment create`)
+    }
+    if (!node.ancestors.has(target)) {
+      return rejection('invalid_causal_reference', `comment revision does not descend from create ${target}`)
+    }
+    const moderated = node.context.signer !== comment.creator
+    if (moderated && !node.trustedReplay && !nodeHasCapability(node, 'comment-moderation')) {
+      return rejection('authority_missing', 'comment revision by non-creator requires capability "comment-moderation"')
+    }
+    if (payload.action === 'edit' && hasCausalDelete(comment, node)) {
+      return rejection('illegal_transition', 'comment edit cannot causally follow a delete')
+    }
+    comment.revisions.set(node.context.event_id, {
+      payload: { ...payload, ...(payload.evidence === undefined ? {} : { evidence: payload.evidence.map((artifact) => ({ ...artifact })) }) },
+      version: versionRef(node.context), moderated,
+    })
   }
-  data.comments.set(node.context.event_id, {
-    id: node.context.event_id, payload: canonical.payload, creator: node.context.signer,
-    createdAt: node.context.created_at, signer: node.context.signer,
-    ...(node.context.operation.import === undefined ? {} : { imported: jsonClone(node.context.operation.import as unknown as JsonObject) as JsonObject }),
-  })
   addStream(data, 'comment', node, encodeGoJson(canonical.value))
   return undefined
 }
@@ -800,6 +1137,8 @@ function reduceOperation(data: StateData, node: Node): Rejection | undefined {
     }
     case 'dependency/remove':
       return removeDependency(data, node, operation.edge_id ?? '')
+    case 'checkpoint/append':
+      return reduceCheckpoint(data, node)
     case 'lifecycle/transition': {
       const decoded = lifecyclePayload(operation)
       if (decoded.error !== undefined) return decoded.error
@@ -808,12 +1147,19 @@ function reduceOperation(data: StateData, node: Node): Rejection | undefined {
       addStream(data, 'lifecycle', node, decoded.canonical as string)
       return undefined
     }
-    case 'claim/request': {
-      const decoded = claimRequest(operation)
-      if (decoded.error !== undefined) return decoded.error
-      addStream(data, 'claim', node, decoded.canonical as string)
-      return undefined
-    }
+    case 'claim/request':
+    case 'claim/grant':
+    case 'claim/release':
+      return reduceClaim(data, node)
+    case 'review/request':
+    case 'review/approve':
+    case 'review/reject':
+      return reduceReview(data, node)
+    case 'quality/require':
+    case 'quality/respond':
+      return reduceQuality(data, node)
+    case 'gate/respond':
+      return reduceGate(data, node)
     case 'comment/append':
       return reduceComment(data, node)
     default:
@@ -821,9 +1167,17 @@ function reduceOperation(data: StateData, node: Node): Rejection | undefined {
   }
 }
 
-function applyPrepared(data: StateData, context: OperationContext, fingerprint: string, authority: AuthorizationDecision): Rejection | undefined {
+function applyPrepared(
+  data: StateData,
+  context: OperationContext,
+  fingerprint: string,
+  authority: AuthorizationDecision,
+  trustedReplay = false,
+): Rejection | undefined {
   const working = cloneData(data)
-  const workingNode = newNode(working, context, fingerprint, authority)
+  const workingNode = newNode(working, context, fingerprint, authority, trustedReplay)
+  const coverageError = validateSeedCoverage(working, workingNode)
+  if (coverageError !== undefined) return coverageError
   const reason = reduceOperation(working, workingNode)
   if (reason !== undefined) return reason
   working.nodes.set(context.event_id, workingNode)
@@ -837,6 +1191,13 @@ function applyPrepared(data: StateData, context: OperationContext, fingerprint: 
   data.dependencies = working.dependencies
   data.streams = working.streams
   data.comments = working.comments
+  data.baseTask = working.baseTask
+  data.baseConflicts = working.baseConflicts
+  data.basePolicy = working.basePolicy
+  data.basePolicyEventId = working.basePolicyEventId
+  data.seedAnchors = working.seedAnchors
+  data.boundedRestore = working.boundedRestore
+  data.legacyCommentBaseline = working.legacyCommentBaseline
   return undefined
 }
 
@@ -958,6 +1319,12 @@ export function applyEvent(
     const cascade = releasePending(data)
     return { state: { [STATE]: data }, result: rejectedResult(data, eventId, reason, cascade) }
   }
+  const provenanceError = validateSeedProvenance(data, operation)
+  if (provenanceError !== undefined) {
+    data.rejected.set(eventId, { fingerprint, rejection: provenanceError })
+    const cascade = releasePending(data)
+    return { state: { [STATE]: data }, result: rejectedResult(data, eventId, provenanceError, cascade) }
+  }
   const missing = missingReferences(data, operation)
   if (missing.length !== 0) {
     data.pending.set(eventId, { event: cloneEvent(event), context: cloneContext(context), authority, fingerprint })
@@ -1015,8 +1382,9 @@ function applyRegister(task: TaskStateV3, field: string, version: ScalarVersion)
 function projectSets(data: StateData, task: TaskStateV3): void {
   for (const field of sortStrings(data.sets.keys())) {
     const set = data.sets.get(field) as ORSet
-    const values: string[] = []
-    const seen = new Set<string>()
+    const base = (task as unknown as Record<string, unknown>)[field]
+    const values: string[] = Array.isArray(base) ? [...base as string[]] : []
+    const seen = new Set<string>(values)
     for (const elementId of sortStrings(set.elements.keys())) {
       const candidates = liveSetCandidates(data, set.elements.get(elementId) as SetElement)
       if (candidates.length === 0) continue
@@ -1031,8 +1399,8 @@ function projectSets(data: StateData, task: TaskStateV3): void {
 }
 
 function projectDependencies(data: StateData, task: TaskStateV3): void {
-  const dependencies: TaskDependency[] = []
-  const local = new Set<string>()
+  const dependencies: TaskDependency[] = [...(task.dependencies ?? [])]
+  const local = new Set<string>(task.depends_on ?? [])
   for (const edgeId of sortStrings(data.dependencies.keys())) {
     const candidates = liveDependencyCandidates(data, data.dependencies.get(edgeId) as DependencyRegister)
     if (candidates.length === 0) continue
@@ -1091,7 +1459,7 @@ export function appendEntries(state: MaterializerState, kind: StreamKind): Appen
     stream: entry.stream,
     version: cloneRef(entry.version),
     ...(entry.parents.length === 0 ? {} : { parents: [...entry.parents] }),
-    value: jsonClone(parseJsonPreservingNumbers(entry.value)),
+    value: JSON.parse(encodeGoJson(parseJsonPreservingNumbers(entry.value))) as JsonValue,
   }))
 }
 
@@ -1150,51 +1518,87 @@ export function conflicts(state: MaterializerState): Conflict[] {
   return output.sort(conflictOrder)
 }
 
+function commentDeleted(comment: StoredComment): boolean {
+  return [...comment.revisions.values()].some((revision) => revision.payload.action === 'delete')
+}
+
 export function materializedTask(state: MaterializerState): TaskStateV3 {
   const data = state[STATE]
-  const task = newTaskState(data.coordinate.task_id, data.coordinate.repository)
+  const task = data.baseTask === undefined
+    ? newTaskState(data.coordinate.task_id, data.coordinate.repository)
+    : cloneTaskState(data.baseTask)
   for (const field of sortStrings(data.registers.keys())) {
     const register = data.registers.get(field) as Map<string, ScalarVersion>
     applyRegister(task, field, registerWinner(register))
   }
   projectSets(data, task)
   projectDependencies(data, task)
-  const visibleComments = [...data.comments.values()].filter((comment) => comment.payload.mode === 'comment').length
-  if (visibleComments !== 0) task.comment_count = visibleComments
+  for (const entry of orderedEntries(data.streams.get('checkpoint'), data.nodes)) {
+    const value = objectValue(parseJsonPreservingNumbers(entry.value)) as JsonObject
+    const evidence = canonicalArtifacts(value['evidence'])
+    const record: TaskCheckpointRecord = {
+      id: stringField(value, 'id'),
+      actor: optionalString(value['actor']) ?? entry.version.signer,
+      ...(optionalString(value['status']) === undefined ? {} : { status: stringField(value, 'status') }),
+      summary: stringField(value, 'summary'),
+      created_at: entry.version.created_at,
+      ...((evidence?.length ?? 0) === 0 ? {} : { evidence }),
+    }
+    task.checkpoints = [...(task.checkpoints ?? []), record]
+  }
+  const visibleComments = [...data.comments.values()].filter((comment) => comment.mode === 'comment' && !commentDeleted(comment)).length
+  const commentCount = data.legacyCommentBaseline + visibleComments
+  if (commentCount === 0) delete task.comment_count
+  else task.comment_count = commentCount
   for (const field of STRING_SET_FIELDS) {
     const values = (task as unknown as Record<string, unknown>)[field]
     if (Array.isArray(values)) (task as unknown as Record<string, unknown>)[field] = canonicalStrings(values as string[])
   }
-  return task
+  if (task.dependencies !== undefined) task.dependencies.sort((a, b) => compareGoStrings(a.edge_id, b.edge_id) || compareGoStrings(a.target, b.target) || compareGoStrings(a.type, b.type))
+  return cloneTaskState(task)
 }
 
 function orderedCommentIds(data: StateData): string[] {
-  const ids = [...data.comments.keys()]
   const entries = new Map<string, StoredEntry>()
-  for (const id of ids) {
+  for (const [id, comment] of data.comments) {
+    const revision = comment.revisions.get(id) as StoredCommentRevision
     const node = data.nodes.get(id) as Node
-    entries.set(id, { stream: 'comment', version: versionRef(node.context), parents: node.parents, value: 'null' })
+    entries.set(id, { stream: 'comment', version: revision.version, parents: node.parents, value: 'null' })
   }
   return orderedEntries(entries, data.nodes).map((entry) => entry.version.event_id)
+}
+
+function causalWinner(ids: readonly string[], data: StateData): string {
+  const maximal = ids.filter((candidate) => !ids.some((other) => other !== candidate && data.nodes.get(other)?.ancestors.has(candidate) === true))
+  maximal.sort((left, right) => compareVersion(
+    ([...data.comments.values()].find((comment) => comment.revisions.has(right))?.revisions.get(right) as StoredCommentRevision).version,
+    ([...data.comments.values()].find((comment) => comment.revisions.has(left))?.revisions.get(left) as StoredCommentRevision).version,
+  ))
+  return maximal[0] ?? ''
 }
 
 export function comments(state: MaterializerState): CommentRecord[] {
   const data = state[STATE]
   return orderedCommentIds(data).map((id, ordinal) => {
     const comment = data.comments.get(id) as StoredComment
-    const payload = comment.payload
+    const contentIds = [...comment.revisions].filter(([, revision]) => revision.payload.action !== 'delete').map(([revisionId]) => revisionId)
+    const deleteIds = [...comment.revisions].filter(([, revision]) => revision.payload.action === 'delete').map(([revisionId]) => revisionId)
+    const currentId = causalWinner(contentIds, data)
+    const content = comment.revisions.get(currentId) as StoredCommentRevision
+    const deleted = deleteIds.length !== 0
     return {
       id,
-      mode: payload.mode,
-      ...(payload.parent_id === undefined ? {} : { parent_id: payload.parent_id }),
+      mode: comment.mode,
+      ...(comment.parentId === undefined ? {} : { parent_id: comment.parentId }),
       creator: comment.creator,
       created_at: comment.createdAt,
-      current_revision_id: id,
-      ...(payload.body === undefined ? {} : { body: payload.body }),
-      ...(payload.format === undefined ? {} : { format: payload.format }),
-      ...(payload.evidence === undefined ? {} : { evidence: payload.evidence.map((artifact) => jsonClone(encodeArtifact(artifact))) }),
-      ...(payload.asserted_author === undefined ? {} : { asserted_author: payload.asserted_author }),
-      ...(payload.asserted_created_at === undefined ? {} : { asserted_created_at: payload.asserted_created_at }),
+      current_revision_id: currentId,
+      ...(deleted || content.payload.body === undefined ? {} : { body: content.payload.body }),
+      ...(deleted || content.payload.format === undefined ? {} : { format: content.payload.format }),
+      ...(deleted || content.payload.evidence === undefined ? {} : { evidence: content.payload.evidence.map((artifact) => jsonClone(encodeArtifact(artifact))) }),
+      ...(deleted ? { deleted: true, delete_event_id: causalWinner(deleteIds, data) } : {}),
+      ...(comment.assertedAuthor === undefined ? {} : { asserted_author: comment.assertedAuthor }),
+      ...(comment.assertedCreatedAt === undefined ? {} : { asserted_created_at: comment.assertedCreatedAt }),
       ...(comment.imported === undefined ? {} : { import: jsonClone(comment.imported) as JsonObject }),
       sort_ordinal: ordinal,
     }
@@ -1205,23 +1609,33 @@ export function commentHistories(state: MaterializerState): CommentHistory[] {
   const data = state[STATE]
   return comments(state).map((record) => {
     const comment = data.comments.get(record.id) as StoredComment
-    const payload = comment.payload
-    const revision: CommentRevision = {
-      comment_id: record.id,
-      revision_event_id: record.id,
-      action: 'create',
-      mode: payload.mode,
-      signer: comment.signer,
-      created_at: comment.createdAt,
-      ...(payload.body === undefined ? {} : { body: payload.body }),
-      ...(payload.format === undefined ? {} : { format: payload.format }),
-      ...(payload.evidence === undefined ? {} : { evidence: payload.evidence.map((artifact) => jsonClone(encodeArtifact(artifact))) }),
-      ...(payload.asserted_author === undefined ? {} : { asserted_author: payload.asserted_author }),
-      ...(payload.asserted_created_at === undefined ? {} : { asserted_created_at: payload.asserted_created_at }),
-      ...(comment.imported === undefined ? {} : { import: jsonClone(comment.imported) as JsonObject }),
-      revision_ordinal: 0,
+    const entries = new Map<string, StoredEntry>()
+    for (const [id, revision] of comment.revisions) {
+      const node = data.nodes.get(id) as Node
+      entries.set(id, { stream: 'comment', version: revision.version, parents: node.parents, value: 'null' })
     }
-    return { comment_id: record.id, revisions: [revision] }
+    const ids = orderedEntries(entries, data.nodes).map((entry) => entry.version.event_id)
+    const revisions: CommentRevision[] = ids.map((id, ordinal) => {
+      const revision = comment.revisions.get(id) as StoredCommentRevision
+      const payload = revision.payload
+      return {
+        comment_id: record.id,
+        revision_event_id: id,
+        action: payload.action,
+        mode: payload.mode,
+        signer: revision.version.signer,
+        created_at: revision.version.created_at,
+        ...(payload.body === undefined ? {} : { body: payload.body }),
+        ...(payload.format === undefined ? {} : { format: payload.format }),
+        ...(payload.evidence === undefined ? {} : { evidence: payload.evidence.map((artifact) => jsonClone(encodeArtifact(artifact))) }),
+        ...(revision.moderated ? { moderated: true } : {}),
+        ...(payload.asserted_author === undefined ? {} : { asserted_author: payload.asserted_author }),
+        ...(payload.asserted_created_at === undefined ? {} : { asserted_created_at: payload.asserted_created_at }),
+        ...(revision.imported === undefined ? {} : { import: jsonClone(revision.imported) as JsonObject }),
+        revision_ordinal: ordinal,
+      }
+    })
+    return { comment_id: record.id, revisions }
   })
 }
 
@@ -1238,10 +1652,374 @@ export function frontier(state: MaterializerState): string[] {
   return [...state[STATE].frontier]
 }
 
+function v2Status(status: string, category: StatusCategory): string {
+  const normalized = status.trim().toLowerCase()
+  if (['open', 'in_progress', 'blocked', 'closed', 'deferred'].includes(normalized)) return normalized
+  if (category === 'started') return 'in_progress'
+  if (category === 'completed' || category === 'canceled') return 'closed'
+  return 'open'
+}
+
+function projectArtifact(artifact: TaskArtifact): ArtifactDocument {
+  return {
+    ...(artifact.kind === undefined ? {} : { kind: artifact.kind }),
+    url: artifact.url, sha256: artifact.sha256,
+    ...(artifact.media_type === undefined ? {} : { media_type: artifact.media_type }),
+    ...(artifact.size_bytes === undefined ? {} : { size_bytes: artifact.size_bytes }),
+    ...(artifact.name === undefined ? {} : { name: artifact.name }),
+    ...(artifact.reference === undefined ? {} : { reference: artifact.reference }),
+  }
+}
+
+function v2Document(task: TaskStateV3): IssueDocument {
+  const parent = task.parent_id ?? task.epic
+  const doc: IssueDocument = {
+    id: task.id,
+    title: task.title,
+    ...(task.description === undefined ? {} : { description: task.description }),
+    status: v2Status(task.status, task.status_category),
+    ...(task.priority === undefined ? {} : { priority: `P${task.priority}` }),
+    ...(task.issue_type === undefined ? {} : { issue_type: task.issue_type }),
+    ...(task.assignee === undefined ? {} : { assignee: task.assignee }),
+    ...(task.owner === undefined ? {} : { owner: task.owner }),
+    ...(task.created_at === undefined ? {} : { created_at: unixSecondsToRFC3339(task.created_at) }),
+    ...(task.created_by === undefined ? {} : { created_by: task.created_by }),
+    ...(task.updated_at === undefined ? {} : { updated_at: unixSecondsToRFC3339(task.updated_at) }),
+    ...(task.started_at === undefined ? {} : { started_at: unixSecondsToRFC3339(task.started_at) }),
+    ...(task.claimed_at === undefined ? {} : { claimed_at: unixSecondsToRFC3339(task.claimed_at) }),
+    ...(task.blocked_at === undefined ? {} : { blocked_at: unixSecondsToRFC3339(task.blocked_at) }),
+    ...(task.reviewed_at === undefined ? {} : { reviewed_at: unixSecondsToRFC3339(task.reviewed_at) }),
+    ...(task.closed_at === undefined ? {} : { closed_at: unixSecondsToRFC3339(task.closed_at) }),
+    ...(task.close_reason === undefined ? {} : { close_reason: task.close_reason }),
+    ...(task.status_reason === undefined ? {} : { status_reason: task.status_reason }),
+    ...(task.blocker_description === undefined ? {} : { blocker_description: task.blocker_description }),
+    ...(task.acceptance_criteria === undefined ? {} : { acceptance_criteria: task.acceptance_criteria }),
+    ...(task.notes === undefined ? {} : { notes: task.notes }),
+    ...((task.labels?.length ?? 0) === 0 ? {} : { labels: [...task.labels as string[]] }),
+    ...(task.dependent_count === undefined ? {} : { dependent_count: task.dependent_count }),
+    ...(task.comment_count === undefined ? {} : { comment_count: task.comment_count }),
+    ...(task.branch === undefined ? {} : { branch: task.branch }),
+    ...((task.commits?.length ?? 0) === 0 ? {} : { commits: [...task.commits as string[]] }),
+    ...((task.pull_requests?.length ?? 0) === 0 ? {} : { pull_requests: [...task.pull_requests as string[]] }),
+    ...(task.project === undefined ? {} : { project: task.project }),
+    ...(parent === undefined ? {} : { epic: parent }),
+    ...(task.queue === undefined ? {} : { queue: task.queue }),
+    ...(task.repository === undefined ? {} : { repository: task.repository }),
+    ...(task.metadata === undefined ? {} : { metadata: { ...task.metadata } }),
+  }
+  const dependencies = (task.dependencies ?? [])
+    .filter((edge) => ['blocks', 'blocked-by', 'parent-child', 'discovered-from'].includes(edge.type.trim().toLowerCase()))
+    .filter((edge) => !edge.target.startsWith('external:') && !(edge.target.split(':', 3).length === 3 && (edge.target.split(':', 3)[1] ?? '').length === 64))
+    .map((edge) => ({
+      issue_id: task.id, depends_on_id: edge.target, type: edge.type,
+      ...(edge.created_at === undefined ? {} : { created_at: unixSecondsToRFC3339(edge.created_at) }),
+      ...(edge.created_by === undefined ? {} : { created_by: edge.created_by }),
+      ...(edge.metadata === undefined ? {} : { metadata: edge.metadata }),
+    }))
+  if ((task.dependencies?.length ?? 0) !== 0) {
+    if (dependencies.length !== 0) {
+      doc.dependencies = dependencies
+      doc.depends_on = dependencies.map((edge) => edge.depends_on_id)
+      doc.dependency_count = dependencies.length
+    }
+  } else {
+    const targets = canonicalStrings(task.depends_on ?? []).filter((target) => !target.startsWith('external:') && !(target.split(':', 3).length === 3 && (target.split(':', 3)[1] ?? '').length === 64))
+    if (targets.length !== 0) {
+      doc.dependencies = targets.map((target) => ({ issue_id: task.id, depends_on_id: target, type: 'blocks' }))
+      doc.depends_on = targets
+      if (task.dependency_count !== undefined) doc.dependency_count = task.dependency_count
+    }
+  }
+  if ((task.checkpoints?.length ?? 0) !== 0) doc.checkpoints = task.checkpoints?.map((checkpoint) => ({
+    id: checkpoint.id,
+    ...(checkpoint.actor === undefined ? {} : { actor: checkpoint.actor }),
+    ...(checkpoint.status === undefined ? {} : { status: checkpoint.status }),
+    summary: checkpoint.summary,
+    ...(checkpoint.created_at === undefined ? {} : { created_at: unixSecondsToRFC3339(checkpoint.created_at) }),
+    ...((checkpoint.evidence?.length ?? 0) === 0 ? {} : { evidence: checkpoint.evidence?.map(projectArtifact) }),
+  }))
+  if ((task.patches?.length ?? 0) !== 0) doc.patches = task.patches?.map(projectArtifact)
+  if ((task.evidence?.length ?? 0) !== 0) doc.evidence = task.evidence?.map(projectArtifact)
+  if (task.review !== undefined) doc.review = {
+    ...(task.review.required === undefined ? {} : { required: task.review.required }),
+    ...((task.review.requirements?.length ?? 0) === 0 ? {} : { requirements: [...task.review.requirements as string[]] }),
+    ...(task.review.reviewer === undefined ? {} : { reviewer: task.review.reviewer }),
+    ...(task.review.state === undefined ? {} : { state: task.review.state }),
+  }
+  if (task.quality_gate !== undefined) doc.quality_gate = {
+    ...(task.quality_gate.required === undefined ? {} : { required: task.quality_gate.required }),
+    ...(task.quality_gate.state === undefined ? {} : { state: task.quality_gate.state }),
+    ...(task.quality_gate.source === undefined ? {} : { source: task.quality_gate.source }),
+    ...(task.quality_gate.reason === undefined ? {} : { reason: task.quality_gate.reason }),
+    ...(task.quality_gate.checked_at === undefined ? {} : { checked_at: unixSecondsToRFC3339(task.quality_gate.checked_at) }),
+    ...((task.quality_gate.evidence?.length ?? 0) === 0 ? {} : { evidence: task.quality_gate.evidence?.map(projectArtifact) }),
+  }
+  return doc
+}
+
+export function v2CompatibilityRevision(state: MaterializerState): string {
+  const revision = materialRevision(v2Document(materializedTask(state)))
+  if (revision === '') throw new MaterializerError('invalid_value', 'V2 compatibility projection could not compute material revision')
+  return revision
+}
+
+function checkpointConflicts(state: MaterializerState): FieldConflictRecord[] {
+  const output = state[STATE].baseConflicts.map((value) => ({ ...value }))
+  for (const conflict of conflicts(state)) {
+    output.push({
+      field: conflict.field,
+      winner_event_id: conflict.winner.event_id,
+      loser_event_id: conflict.loser.event_id,
+      ...(conflict.winner_value === undefined ? {} : { winner_value: encodeGoJson(conflict.winner_value) }),
+      ...(conflict.loser_value === undefined ? {} : { loser_value: encodeGoJson(conflict.loser_value) }),
+    })
+  }
+  return output.sort((left, right) => compareGoStrings(left.field, right.field) || compareGoStrings(left.winner_event_id, right.winner_event_id) || compareGoStrings(left.loser_event_id, right.loser_event_id))
+}
+
+function policyReference(data: StateData): { policy: string; policyEventId: string } {
+  let selected: Node | undefined
+  for (const id of data.frontier) {
+    const node = data.nodes.get(id)
+    if (node !== undefined && (selected === undefined || compareVersion(versionRef(node.context), versionRef(selected.context)) > 0)) selected = node
+  }
+  return selected === undefined
+    ? { policy: data.basePolicy, policyEventId: data.basePolicyEventId }
+    : { policy: selected.context.operation.policy, policyEventId: selected.context.operation.policy_event_id }
+}
+
+export function snapshot(state: MaterializerState): TaskCheckpointV3 {
+  const data = state[STATE]
+  const task = materializedTask(state)
+  if (task.title.trim() === '' || task.status.trim() === '' || !STATUS_CATEGORIES.includes(task.status_category)) {
+    throw new MaterializerError('invalid_value', 'task title, status, and status_category are required')
+  }
+  const currentFrontier = frontier(state)
+  const policy = policyReference(data)
+  const checkpoint: TaskCheckpointV3 = {
+    schema: SCHEMA_TASK_CHECKPOINT_V3,
+    repository: data.coordinate.repository,
+    policy: policy.policy,
+    policy_event_id: policy.policyEventId,
+    protocol_version: data.config.protocol_version,
+    materializer_version: data.config.materializer_version,
+    frontier: currentFrontier,
+    frontier_digest: frontierDigest(currentFrontier),
+    compatibility_revision: v2CompatibilityRevision(state),
+    task,
+    ...(checkpointConflicts(state).length === 0 ? {} : { conflicts: checkpointConflicts(state) }),
+  }
+  const tags: string[][] = [
+    ['s', checkpoint.schema],
+    ['d', taskCheckpointDValue(checkpoint.repository, checkpoint.task.id)],
+    ['t', 'manifest:task-checkpoint'],
+    ['a', checkpoint.repository],
+    ['a', checkpoint.policy],
+    ['status', checkpoint.task.status],
+    ['status-category', checkpoint.task.status_category],
+  ]
+  for (const [tag, value] of [
+    ['team', checkpoint.task.team_id], ['workflow-state', checkpoint.task.workflow_state_id],
+    ['assignee', checkpoint.task.assignee], ['cycle', checkpoint.task.cycle_id],
+  ] as const) if (value !== undefined && value !== '') tags.push([tag, value])
+  for (const project of checkpoint.task.project_ids ?? []) tags.push(['project', project])
+  try {
+    validateTaskCheckpointEvent({
+      kind: 30911, id: ZERO_HEX_64, pubkey: ZERO_HEX_64, created_at: 0,
+      tags, content: taskCheckpointJson(checkpoint), sig: ZERO_HEX_128,
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const code: RejectionCode = /at most|exceed|too large/.test(message) ? 'protocol_limit' : 'invalid_value'
+    throw new MaterializerError(code, `constructed checkpoint failed protocol validation: ${message}`)
+  }
+  return checkpoint
+}
+
+function encodeAuthorization(value: AuthorizationDecision): JsonObject {
+  return {
+    outcome: value.outcome,
+    capabilities: value.capabilities === undefined || value.capabilities.length === 0 ? undefined : [...value.capabilities],
+    protected_transition: value.protected_transition === true ? true : undefined,
+    reason: value.reason === undefined || value.reason === '' ? undefined : value.reason,
+  }
+}
+
+function encodeContext(value: OperationContext): JsonObject {
+  return {
+    event_id: value.event_id,
+    signer: value.signer,
+    created_at: value.created_at,
+    operation: encodeOperation(value.operation),
+  }
+}
+
+function encodeReplayBasis(value: ReplayBasis): JsonObject {
+  return {
+    version: value.version,
+    coordinate: { repository: value.coordinate.repository, task_id: value.coordinate.task_id },
+    checkpoint_frontier: [...value.checkpoint_frontier],
+    checkpoint_digest: value.checkpoint_digest,
+    compatibility_revision: value.compatibility_revision,
+    nodes: value.nodes?.map((node) => ({ context: encodeContext(node.context), fingerprint: node.fingerprint })),
+    pending: value.pending?.map((record) => ({
+      event: record.event, context: encodeContext(record.context), authorization: encodeAuthorization(record.authorization), fingerprint: record.fingerprint,
+    })),
+    rejected: value.rejected?.map((record) => ({
+      event_id: record.event_id,
+      fingerprint: record.fingerprint === undefined || record.fingerprint === '' ? undefined : record.fingerprint,
+      rejection: { code: record.rejection.code, message: record.rejection.message, retryable: record.rejection.retryable },
+    })),
+    digest: value.digest,
+  }
+}
+
+function replayBasisDigest(value: ReplayBasis): string {
+  return sha256HexOfString(encodeGoJson(encodeReplayBasis({ ...value, digest: '' })))
+}
+
+export function exportReplayBasis(state: MaterializerState): ReplayBasis {
+  const data = state[STATE]
+  if (data.boundedRestore) throw new MaterializerError('missing_seed_provenance', 'checkpoint-only state cannot export an exact replay basis')
+  const checkpoint = snapshot(state)
+  const nodes = [...data.nodes.values()]
+    .sort((left, right) => compareVersion(versionRef(left.context), versionRef(right.context)))
+    .map((node) => ({ context: cloneContext(node.context), fingerprint: node.fingerprint }))
+  const pending = [...data.pending.values()].sort(pendingOrder).map((record) => ({
+    event: JSON.parse(encodeNostrEvent(record.event)) as JsonObject,
+    context: cloneContext(record.context), authorization: cloneAuthorization(record.authority), fingerprint: record.fingerprint,
+  }))
+  const rejected = sortStrings(data.rejected.keys()).map((eventId) => {
+    const record = data.rejected.get(eventId) as RejectedRecord
+    return { event_id: eventId, ...(record.fingerprint === '' ? {} : { fingerprint: record.fingerprint }), rejection: { ...record.rejection } }
+  })
+  const basis: ReplayBasis = {
+    version: REPLAY_BASIS_VERSION,
+    coordinate: { ...data.coordinate },
+    checkpoint_frontier: [...checkpoint.frontier],
+    checkpoint_digest: checkpoint.frontier_digest,
+    compatibility_revision: checkpoint.compatibility_revision,
+    ...(nodes.length === 0 ? {} : { nodes }),
+    ...(pending.length === 0 ? {} : { pending }),
+    ...(rejected.length === 0 ? {} : { rejected }),
+    digest: '',
+  }
+  basis.digest = replayBasisDigest(basis)
+  return basis
+}
+
+function validHex64(value: string): boolean {
+  return /^[0-9a-f]{64}$/.test(value)
+}
+
+export function restoreTask(
+  config: Readonly<MaterializerConfig>,
+  checkpointEvent: NostrEvent,
+  basis: Readonly<ReplayBasis> | undefined,
+  authority: Readonly<AuthorizationDecision>,
+): MaterializerState {
+  let checkpoint: TaskCheckpointV3
+  try {
+    checkpoint = validateTaskCheckpointEvent(checkpointEvent)
+  } catch (error) {
+    throw new MaterializerError('invalid_event', `validate checkpoint: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (checkpointEvent.id === ZERO_HEX_64 || checkpointEvent.pubkey === ZERO_HEX_64) throw new MaterializerError('invalid_event', 'verified checkpoint ID and signer are required')
+  const authorityError = validateAuthorization({
+    schema: 'manifest.operation.v1', domain: 'task', op: 'field/set', repository: checkpoint.repository,
+    task_id: checkpoint.task.id, policy: checkpoint.policy, policy_event_id: checkpoint.policy_event_id, field: 'title', value: '',
+  }, cloneAuthorization(authority as AuthorizationDecision))
+  if (authorityError !== undefined) throw new MaterializerError(authorityError.code, authorityError.message)
+  if (checkpoint.protocol_version !== config.protocol_version || checkpoint.materializer_version !== config.materializer_version) {
+    throw new MaterializerError('invalid_value', 'checkpoint versions do not match materializer config')
+  }
+  let state = createMaterializer({ repository: checkpoint.repository, task_id: checkpoint.task.id }, config)
+  let data = state[STATE]
+  data.basePolicy = checkpoint.policy
+  data.basePolicyEventId = checkpoint.policy_event_id
+  if (basis === undefined) {
+    data.baseTask = cloneTaskState(checkpoint.task)
+    if (data.baseTask.parent_id === undefined && data.baseTask.epic !== undefined) data.baseTask.parent_id = data.baseTask.epic
+    data.baseTask.epic = data.baseTask.parent_id
+    data.legacyCommentBaseline = checkpoint.task.comment_count ?? 0
+    data.baseConflicts = (checkpoint.conflicts ?? []).map((conflict) => ({ ...conflict }))
+    data.frontier = [...checkpoint.frontier]
+    data.seedAnchors = new Set(checkpoint.frontier)
+    data.boundedRestore = true
+    return state
+  }
+  const candidate = basis as ReplayBasis
+  if (candidate.version !== REPLAY_BASIS_VERSION) throw new MaterializerError('invalid_value', `unsupported replay basis version ${JSON.stringify(candidate.version)}`)
+  if (candidate.digest === '' || replayBasisDigest(candidate) !== candidate.digest) throw new MaterializerError('invalid_value', 'replay basis digest mismatch')
+  if (candidate.coordinate.repository !== checkpoint.repository || candidate.coordinate.task_id !== checkpoint.task.id) throw new MaterializerError('coordinate_mismatch', 'replay basis coordinate does not match checkpoint')
+  if (encodeGoJson([...candidate.checkpoint_frontier]) !== encodeGoJson([...checkpoint.frontier]) || candidate.checkpoint_digest !== checkpoint.frontier_digest || candidate.checkpoint_digest !== frontierDigest([...candidate.checkpoint_frontier])) {
+    throw new MaterializerError('invalid_value', 'replay basis frontier does not match checkpoint')
+  }
+  if (candidate.compatibility_revision !== checkpoint.compatibility_revision) throw new MaterializerError('invalid_value', 'replay basis compatibility revision does not match checkpoint')
+  const records = [...(candidate.nodes ?? [])]
+  const rejectedRecords = [...(candidate.rejected ?? [])]
+  for (let index = 1; index < rejectedRecords.length; index += 1) {
+    if (compareGoStrings((rejectedRecords[index - 1] as typeof rejectedRecords[number]).event_id, (rejectedRecords[index] as typeof rejectedRecords[number]).event_id) >= 0) {
+      throw new MaterializerError('invalid_value', 'replay basis rejections are not canonically sorted')
+    }
+  }
+  for (let index = 1; index < records.length; index += 1) {
+    if (compareVersion(versionRef((records[index - 1] as typeof records[number]).context), versionRef((records[index] as typeof records[number]).context)) > 0) {
+      throw new MaterializerError('invalid_value', 'replay basis nodes are not canonically sorted')
+    }
+  }
+  const remaining = new Map(records.map((record) => [record.context.event_id, record]))
+  if (remaining.size !== records.length) throw new MaterializerError('invalid_value', 'duplicate replay node')
+  while (remaining.size !== 0) {
+    const ready = [...remaining.values()].filter((record) => missingReferences(data, record.context.operation).length === 0)
+      .sort((left, right) => compareVersion(versionRef(left.context), versionRef(right.context)))
+    if (ready.length === 0) throw new MaterializerError('invalid_causal_reference', 'replay basis contains missing references or a causal cycle')
+    for (const record of ready) {
+      if (!validHex64(record.context.event_id) || !validHex64(record.context.signer) || !validHex64(record.fingerprint)) throw new MaterializerError('invalid_value', 'replay node identity/fingerprint is malformed')
+      const operation = record.context.operation
+      if (!OPERATION_NAMES.has(operation.op) || !['task', 'comment', 'gate'].includes(operation.domain)) throw new MaterializerError('wrong_materializer_scope', 'replay node has unsupported operation scope')
+      if (operation.repository !== data.coordinate.repository || operation.task_id !== data.coordinate.task_id) throw new MaterializerError('coordinate_mismatch', 'replay node coordinate mismatch')
+      for (let index = 1; index < (operation.parents?.length ?? 0); index += 1) {
+        if (compareGoStrings((operation.parents as string[])[index - 1] as string, (operation.parents as string[])[index] as string) > 0) throw new MaterializerError('invalid_causal_reference', 'replay node parents are not sorted')
+      }
+      const reason = applyPrepared(data, record.context, record.fingerprint, { outcome: 'allow' }, true)
+      if (reason !== undefined) throw new MaterializerError(reason.code, `restore operation ${record.context.event_id}: ${reason.message}`)
+      remaining.delete(record.context.event_id)
+    }
+  }
+  if (encodeGoJson(data.frontier) !== encodeGoJson(candidate.checkpoint_frontier)) throw new MaterializerError('invalid_value', 'reconstructed frontier does not match replay basis')
+  for (const record of rejectedRecords) {
+    if (!validHex64(record.event_id) || !REJECTION_CODES.has(record.rejection.code) || typeof record.rejection.message !== 'string' || typeof record.rejection.retryable !== 'boolean') throw new MaterializerError('invalid_value', 'malformed replay rejection')
+    if (data.nodes.has(record.event_id)) throw new MaterializerError('event_id_collision', 'rejected event duplicates an applied replay node')
+    data.rejected.set(record.event_id, { fingerprint: record.fingerprint ?? '', rejection: { ...record.rejection } })
+  }
+  for (const record of candidate.pending ?? []) {
+    let pendingEvent: NostrEvent
+    try {
+      pendingEvent = decodeNostrEvent(record.event)
+    } catch (error) {
+      throw new MaterializerError('invalid_event', `decode pending replay event: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    if (eventFingerprint(pendingEvent) !== record.fingerprint || pendingEvent.id !== record.context.event_id) throw new MaterializerError('invalid_event', 'pending replay event does not match its context/fingerprint')
+    if (data.nodes.has(record.context.event_id) || data.pending.has(record.context.event_id)) throw new MaterializerError('event_id_collision', 'pending replay event duplicates another record')
+    data.pending.set(record.context.event_id, {
+      event: cloneEvent(pendingEvent), context: cloneContext(record.context),
+      authority: cloneAuthorization(record.authorization), fingerprint: record.fingerprint,
+    })
+  }
+  const checkpointCount = checkpoint.task.comment_count ?? 0
+  const derivedCount = [...data.comments.values()].filter((comment) => comment.mode === 'comment' && !commentDeleted(comment)).length
+  if (checkpointCount < derivedCount) throw new MaterializerError('invalid_value', 'replay basis derives more live comments than its paired checkpoint')
+  data.legacyCommentBaseline = checkpointCount - derivedCount
+  state = { [STATE]: data }
+  if (taskCheckpointJson(snapshot(state)) !== taskCheckpointJson(checkpoint)) throw new MaterializerError('invalid_value', 'replay basis does not reconstruct its paired checkpoint')
+  return state
+}
+
 export function stateInfo(state: MaterializerState): StateInfo {
   const data = state[STATE]
   return {
-    completeness: data.pending.size === 0 ? 'complete' : 'pending_parents',
+    completeness: data.boundedRestore ? 'bounded_incomplete' : data.pending.size === 0 ? 'complete' : 'pending_parents',
     applied_count: data.nodes.size,
     pending_count: data.pending.size,
     rejected_count: data.rejected.size,
@@ -1253,8 +2031,21 @@ export function observeMaterializer(state: MaterializerState): MaterializerObser
     const entries = appendEntries(state, kind)
     return { kind, ...(entries.length === 0 ? {} : { entries }) }
   })
+  let currentSnapshot: TaskCheckpointV3 | undefined
+  let basis: ReplayBasis | undefined
+  let basisError: string | undefined
+  try {
+    currentSnapshot = snapshot(state)
+    basis = exportReplayBasis(state)
+  } catch (error) {
+    basisError = error instanceof Error ? error.message : String(error)
+  }
   return {
     state: JSON.parse(encodeGoJson(encodeTaskState(materializedTask(state)))) as JsonObject,
+    ...(currentSnapshot === undefined ? {} : { snapshot: JSON.parse(taskCheckpointJson(currentSnapshot)) as TaskCheckpointV3 }),
+    ...(basis === undefined
+      ? { replay_basis_error: basisError as string }
+      : { replay_basis: JSON.parse(encodeGoJson(encodeReplayBasis(basis))) as ReplayBasis }),
     conflicts: conflicts(state),
     streams: streamObservations,
     comments: comments(state),
@@ -1262,5 +2053,6 @@ export function observeMaterializer(state: MaterializerState): MaterializerObser
     pending: pendingOperations(state),
     frontier: frontier(state),
     state_info: stateInfo(state),
+    ...(currentSnapshot === undefined ? {} : { v2_compatibility_revision: currentSnapshot.compatibility_revision }),
   }
 }
