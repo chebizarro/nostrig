@@ -33,36 +33,48 @@ func (s IndexstoreTaskSnapshotSource) CycleMembers(ctx context.Context, reposito
 			return e
 		}
 		complete = true
-		page, e := tx.QueryTasks(ctx, generation, indexstore.TaskQuery{
-			Repository: repository, CycleIDs: []string{coordinate},
-			// Deleted tasks are read deliberately. A task deleted inside a cycle
-			// is an exclusion the velocity record has to state, and a query that
-			// hid it would silently shrink the denominator.
-			IncludeDeleted: true, Limit: MaxCycleMemberScan,
-		})
-		if e != nil {
-			return e
-		}
-		if page.NextCursor != "" {
-			// More members than one page can carry means the answer would be a
-			// prefix of the truth, and a prefix signed as a velocity fact is
-			// worse than no answer.
-			complete = false
-			return nil
-		}
-		for _, record := range page.Tasks {
-			state, decodeErr := TaskStateFromRecord(record)
-			if decodeErr != nil {
-				return decodeErr
-			}
-			members = append(members, MemberTask{
-				TaskID: record.Key.TaskID, State: state,
-				FrontierDigest: record.FrontierDigest,
-				Frontier:       append([]string(nil), record.Frontier...),
-				Completeness:   record.MaterializerCompleteness,
+		// The scan is paged because MaxCycleMemberScan is a bound on the whole
+		// snapshot, not on one query: a store enforces its own page size, and
+		// asking for the whole bound in a single call is a request no store has
+		// to honour. Reading page by page keeps the bound meaning what it says
+		// while leaving the refusal below in place.
+		cursor := ""
+		for {
+			page, e := tx.QueryTasks(ctx, generation, indexstore.TaskQuery{
+				Repository: repository, CycleIDs: []string{coordinate},
+				// Deleted tasks are read deliberately. A task deleted inside a
+				// cycle is an exclusion the velocity record has to state, and a
+				// query that hid it would silently shrink the denominator.
+				IncludeDeleted: true, Limit: cycleMemberPageSize, Cursor: cursor,
 			})
+			if e != nil {
+				return e
+			}
+			for _, record := range page.Tasks {
+				state, decodeErr := TaskStateFromRecord(record)
+				if decodeErr != nil {
+					return decodeErr
+				}
+				members = append(members, MemberTask{
+					TaskID: record.Key.TaskID, State: state,
+					FrontierDigest: record.FrontierDigest,
+					Frontier:       append([]string(nil), record.Frontier...),
+					Completeness:   record.MaterializerCompleteness,
+				})
+			}
+			if page.NextCursor == "" {
+				return nil
+			}
+			if len(members) >= MaxCycleMemberScan {
+				// More members than a close snapshot can carry means the answer
+				// would be a prefix of the truth, and a prefix signed as a
+				// velocity fact is worse than no answer.
+				complete = false
+				members = nil
+				return nil
+			}
+			cursor = page.NextCursor
 		}
-		return nil
 	})
 	if err != nil {
 		return nil, "", false, err

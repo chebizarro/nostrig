@@ -122,6 +122,39 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # The Phase 2 team acceptance walk, live relay tier.
+  #
+  # The hermetic tier of the same walk runs inside `make check` on every push;
+  # this job adds the evidence a scripted in-process relay cannot give — that a
+  # real relay implementation accepts, stores, and re-serves the team's signed
+  # configuration. Like compat-live it is independent, so a relay container that
+  # fails to start can never block the quality gate.
+  team-acceptance-live:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: 1.25.12
+          cache-dependency-path: go.sum
+
+      - name: Run the live team acceptance walk
+        run: make acceptance-team-live GO_TOOLCHAIN=local
+
+      - name: Upload live evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: team-acceptance-live-${{ github.sha }}
+          path: build/team-acceptance-live/**
+          if-no-files-found: warn
+          retention-days: 14
+
   extended:
     needs: quality
     runs-on: ubuntu-24.04

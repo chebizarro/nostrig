@@ -15,6 +15,12 @@ import (
 // scanning further would only find more work to refuse.
 const MaxCycleMemberScan = 10_000
 
+// cycleMemberPageSize is one page of that scan. It is the largest page the
+// landed index store accepts, and it is deliberately smaller than
+// MaxCycleMemberScan: the bound is on how much of a repository one close reads
+// in total, and a store is entitled to refuse a single query that large.
+const cycleMemberPageSize = 500
+
 // TaskSnapshotSource reads the task evidence a close or rollover rests on.
 //
 // It is deliberately narrow. A cycle service must not be able to reach into

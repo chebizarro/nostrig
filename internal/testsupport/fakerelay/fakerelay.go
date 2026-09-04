@@ -81,6 +81,20 @@ func (r *Relay) Requests() int { return int(r.requests.Load()) }
 // Close stops the relay early; Start already registers cleanup.
 func (r *Relay) Close() { r.server.Close() }
 
+// Recover changes the termination behaviour every later subscription gets.
+//
+// It exists because a subscription gap is recorded against the relay it was
+// opened on. Proving that a client recovers a gap therefore requires the same
+// relay to answer properly afterwards — which is what a client reconnecting to
+// a relay that had dropped it actually looks like. Starting a second relay
+// would prove something weaker and different: that another relay is complete,
+// while the first relay's gap stays open forever.
+func (r *Relay) Recover(behavior Behavior) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.script.Behavior = behavior
+}
+
 func (r *Relay) handle(writer http.ResponseWriter, request *http.Request) {
 	connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
