@@ -1,0 +1,516 @@
+# Manifest Collaboration API v1.
+#
+# This surface exists for third-party integrations only. The Manifest web
+# client is a Nostr peer: it reads relays and signs events, and nothing in it
+# may depend on this API. Every capability exposed here is also reachable by a
+# relay-direct client, because everything here is a projection of signed Nostr
+# facts that a relay-direct client can rebuild for itself.
+#
+# It is a facade, never a second semantic model. Every field delegates to a
+# landed read service; the visibility rules that hold over ContextVM dispatch --
+# personal saved views, intake quarantine, local authorization narrowing -- hold
+# here unchanged, and an object a caller may not see is reported as absent
+# rather than as forbidden.
+#
+# Every result carries `evidence`. A projection is disposable and may be
+# incomplete; a result without the evidence it was proven against would be a
+# claim this service cannot make.
+
+# JSON is one landed read service's own validated result value. It is never raw
+# storage bytes: an unchecked checkpoint or projection row is decoded and
+# validated by the service that owns it before it reaches this field.
+scalar JSON
+
+# Long is a 64-bit integer, used for Nostr timestamps and counts that GraphQL's
+# 32-bit Int cannot hold.
+scalar Long
+
+# IndexGapV1 is one open coverage gap in the active generation.
+type IndexGapV1 {
+  id: String!
+  reason: String!
+  openedAt: Long!
+}
+
+# IndexEvidenceV1 qualifies every result with the projection generation it was
+# read from and how complete that projection is known to be.
+type IndexEvidenceV1 {
+  repository: String!
+  # generationId is the active projection generation. indexRevision is equal to
+  # it in v1: this service does not mint a second revision identity for a thing
+  # the index already names.
+  generationId: String!
+  indexRevision: String!
+  # inputSetDigest is copied from the generation record. It is the identity of
+  # the durable Nostr input set this projection was built from.
+  inputSetDigest: String!
+  generationStatus: String!
+  generationMode: String!
+  coverage: String!
+  coverageReason: String!
+  completeness: String!
+  missingSeedProvenance: Boolean!
+  pendingCount: Int!
+  openGaps: [IndexGapV1!]!
+  # authoritative is true only when coverage and completeness are both complete,
+  # no seed provenance is missing, and nothing is pending.
+  authoritative: Boolean!
+}
+
+type TaskV1 {
+  id: String!
+  repository: String!
+  title: String!
+  status: String!
+  statusCategory: String!
+  assignee: String!
+  issueType: String!
+  parentId: String!
+  displayAlias: String!
+  priority: Int
+  labels: [String!]!
+  # projectionRevision is this index's own integrity digest and means nothing to
+  # anyone else. compatibilityRevision is the material revision a mutation cites
+  # as the revision it is editing.
+  projectionRevision: String!
+  compatibilityRevision: String!
+  materializerCompleteness: String!
+  # state is the validated protocol task state. It is decoded through the
+  # indexer's own checkpoint decoder, never unmarshalled from a projection row.
+  state: JSON!
+}
+
+type CommentV1 {
+  id: String!
+  mode: String!
+  parentId: String!
+  author: String!
+  createdAt: Long!
+  body: String!
+  deleted: Boolean!
+  revisions: Int!
+}
+
+type ConflictV1 {
+  kind: String!
+  field: String!
+  elementId: String!
+  winnerEventId: String!
+  loserEventId: String!
+}
+
+type DependencyEdgeV1 {
+  edgeId: String!
+  sourceTaskId: String!
+  targetTaskId: String!
+  type: String!
+  direction: String!
+  depth: Int!
+  # targetPresent is false when the edge names a task this generation has not
+  # projected. The edge is reported with the gap rather than dropped, because a
+  # dropped edge would make an incomplete graph look settled.
+  targetPresent: Boolean!
+}
+
+type TaskAuditSummaryV1 {
+  total: Int!
+  allowed: Int!
+  denied: Int!
+  unresolved: Int!
+  applied: Int!
+  pending: Int!
+  rejected: Int!
+  latestEventId: String!
+  latestOccurredAt: Long!
+  latestDisposition: String!
+}
+
+type TaskDetailV1 {
+  task: TaskV1!
+  frontier: [String!]!
+  dependencies: [DependencyEdgeV1!]!
+  conflicts: [ConflictV1!]!
+  comments: [CommentV1!]!
+  audit: TaskAuditSummaryV1!
+}
+
+type TaskResultV1 {
+  evidence: IndexEvidenceV1!
+  found: Boolean!
+  task: TaskDetailV1
+}
+
+type TaskPageV1 {
+  evidence: IndexEvidenceV1!
+  tasks: [TaskV1!]!
+  # nextCursor is opaque and bound to this repository, generation, and query. It
+  # fails closed once the active generation changes, because resuming it would
+  # silently answer from a different projection.
+  nextCursor: String!
+}
+
+type CommentPageV1 {
+  evidence: IndexEvidenceV1!
+  comments: [CommentV1!]!
+}
+
+type SearchHitV1 {
+  task: TaskV1!
+  score: Long!
+  matchedFields: [String!]!
+  snippet: String!
+}
+
+type SearchPageV1 {
+  evidence: IndexEvidenceV1!
+  terms: [String!]!
+  hits: [SearchHitV1!]!
+  nextCursor: String!
+}
+
+type RevisionEvidenceV1 {
+  generationId: String!
+  projectionRevision: String!
+  eventId: String!
+  frontier: [String!]!
+  frontierDigest: String!
+  stateDigest: String!
+  completeness: String!
+  provenanceBoundary: String!
+  exact: Boolean!
+}
+
+type HistoryEntryV1 {
+  eventId: String!
+  actor: String!
+  occurredAt: Long!
+  domain: String!
+  operation: String!
+  authorization: String!
+  disposition: String!
+  reason: String!
+  effect: String!
+  frontier: [String!]!
+  stateDigest: String!
+  # record is the landed history service's own entry, including field changes,
+  # conflict audits, and -- only when explicitly requested -- the payload.
+  record: JSON!
+}
+
+type TaskHistoryPageV1 {
+  evidence: IndexEvidenceV1!
+  revisionEvidence: RevisionEvidenceV1!
+  entries: [HistoryEntryV1!]!
+  nextCursor: String!
+}
+
+type TaskConflictPageV1 {
+  evidence: IndexEvidenceV1!
+  conflicts: [ConflictV1!]!
+}
+
+type TaskGraphNodeV1 {
+  depth: Int!
+  task: TaskV1!
+}
+
+type TaskGraphProofV1 {
+  repository: String!
+  generationId: String!
+  rootTaskId: String!
+  direction: String!
+  maxDepth: Int!
+  scannedTasks: Int!
+  scanTruncated: Boolean!
+  nodeCount: Int!
+  edgeCount: Int!
+  deepestReached: Int!
+  depthLimited: Boolean!
+  missingTargetIds: [String!]!
+  cyclicTaskIds: [String!]!
+  completeness: String!
+  queryDigest: String!
+  graphDigest: String!
+}
+
+type TaskGraphPageV1 {
+  evidence: IndexEvidenceV1!
+  root: TaskV1!
+  nodes: [TaskGraphNodeV1!]!
+  edges: [DependencyEdgeV1!]!
+  proof: TaskGraphProofV1!
+  nextCursor: String!
+}
+
+type ProjectV1 {
+  coordinate: String!
+  id: String!
+  variant: String!
+  repository: String!
+  team: String!
+  eventId: String!
+  author: String!
+  createdAt: Long!
+  name: String!
+  owner: String!
+  lead: String!
+  status: String!
+  health: String!
+  priority: Int!
+  parent: String!
+  archived: Boolean!
+  completeness: String!
+  reason: String!
+  # record is the landed project read service's own view, including the complete
+  # signed definition.
+  record: JSON!
+}
+
+type ProjectResultV1 {
+  evidence: IndexEvidenceV1!
+  found: Boolean!
+  project: ProjectV1
+}
+
+# Projects, cycles, saved views, comments, conflicts, and intake are bounded
+# lists in v1 rather than cursor pages: the landed services behind them have no
+# page cursor, and inventing one in this facade would be a second pagination
+# semantics over the same rows. A request beyond the documented maximum is
+# refused rather than silently truncated.
+type ProjectPageV1 {
+  evidence: IndexEvidenceV1!
+  projects: [ProjectV1!]!
+}
+
+type CycleV1 {
+  coordinate: String!
+  id: String!
+  repository: String!
+  team: String!
+  scope: String!
+  eventId: String!
+  author: String!
+  createdAt: Long!
+  name: String!
+  sequence: Int!
+  timeZone: String!
+  startDate: String!
+  endDate: String!
+  durationDays: Int!
+  # phase is derived from the signed dates and the evaluation instant, so two
+  # readings taken at different instants may legitimately disagree.
+  phase: String!
+  closed: Boolean!
+  completeness: String!
+  reason: String!
+  chainReason: String!
+  record: JSON!
+}
+
+type CycleResultV1 {
+  evidence: IndexEvidenceV1!
+  found: Boolean!
+  evaluatedAt: Long!
+  cycle: CycleV1
+}
+
+type CyclePageV1 {
+  evidence: IndexEvidenceV1!
+  evaluatedAt: Long!
+  cycles: [CycleV1!]!
+}
+
+type SavedViewV1 {
+  coordinate: String!
+  id: String!
+  repository: String!
+  scope: String!
+  team: String!
+  visibility: String!
+  owner: String!
+  name: String!
+  description: String!
+  timeZone: String!
+  action: String!
+  deleted: Boolean!
+  eventId: String!
+  author: String!
+  createdAt: Long!
+  completeness: String!
+  reason: String!
+  # record carries the complete signed saved-view payload including its filter
+  # AST. A relay-direct client needs the AST itself, not a rendering of it, and
+  # this API deliberately exposes no filter language of its own.
+  record: JSON!
+}
+
+type ViewResultV1 {
+  evidence: IndexEvidenceV1!
+  found: Boolean!
+  view: SavedViewV1
+}
+
+type ViewPageV1 {
+  evidence: IndexEvidenceV1!
+  views: [SavedViewV1!]!
+}
+
+type ViewRunMatchV1 {
+  taskId: String!
+  score: Long!
+  matchedFields: [String!]!
+  snippet: String!
+  groupKeys: [String!]!
+}
+
+type ViewRunV1 {
+  evidence: IndexEvidenceV1!
+  coordinate: String!
+  # viewEventId is the exact revision that was evaluated. A run never answers
+  # "the current view" without saying which revision that was.
+  viewEventId: String!
+  generation: String!
+  evaluatedAt: Long!
+  timeZone: String!
+  path: String!
+  capability: String!
+  complete: Boolean!
+  incompleteReasons: [String!]!
+  taskCount: Int!
+  candidateCount: Int!
+  matchCount: Int!
+  unknownCount: Int!
+  truncated: Boolean!
+  matches: [ViewRunMatchV1!]!
+  viewDigest: String!
+  inputDigest: String!
+  resultDigest: String!
+  record: JSON!
+}
+
+type IntakeV1 {
+  coordinate: String!
+  repository: String!
+  submitter: String!
+  intakeId: String!
+  hasRequest: Boolean!
+  currentEventId: String!
+  submittedAt: Long!
+  title: String!
+  source: String!
+  state: String!
+  # disposition is empty when admission is unresolved. That is a third answer,
+  # not a quiet "admitted".
+  disposition: String!
+  linkedTask: String!
+  observedFrontierDigest: String!
+  completeness: String!
+  reason: String!
+  record: JSON!
+}
+
+type IntakeResultV1 {
+  evidence: IndexEvidenceV1!
+  authority: String!
+  found: Boolean!
+  intake: IntakeV1
+}
+
+type IntakePageV1 {
+  evidence: IndexEvidenceV1!
+  authority: String!
+  intakes: [IntakeV1!]!
+}
+
+# MutationSpecV1 is one publishable method, derived from the coordinator's own
+# method registry rather than restated here. It is the contract a client signs
+# against; the mutation resolvers that consume it land in a later revision of
+# this API.
+type MutationSpecV1 {
+  method: String!
+  mutation: String!
+  resource: String!
+  revision: String!
+  cliOperation: String!
+  offlineQueue: String!
+  aliases: [String!]!
+  requiredParams: [String!]!
+  optionalParams: [String!]!
+  allowedRoles: [String!]!
+}
+
+type MutationCatalogV1 {
+  version: String!
+  methods: [MutationSpecV1!]!
+}
+
+# ReadSpecV1 is one non-mutating method this facade answers, likewise derived
+# from the registry. It is published so an integration can see exactly which
+# grant scopes its queries require.
+type ReadSpecV1 {
+  method: String!
+  resource: String!
+  requiredParams: [String!]!
+  optionalParams: [String!]!
+  allowedRoles: [String!]!
+}
+
+type ReadCatalogV1 {
+  version: String!
+  methods: [ReadSpecV1!]!
+}
+
+# TaskFilterV1 is the task predicate the list and search fields share. It is
+# deliberately narrow and closed: a saved view is the way to express a real
+# filter, and its AST is signed rather than assembled from GraphQL arguments.
+input TaskFilterV1 {
+  taskIds: [String!]
+  statuses: [String!]
+  statusCategories: [String!]
+  assignees: [String!]
+  priorities: [Int!]
+  issueTypes: [String!]
+  queues: [String!]
+  parentIds: [String!]
+  cycleIds: [String!]
+  projectIds: [String!]
+  teamIds: [String!]
+  labels: [String!]
+  rootOnly: Boolean
+  includeDeleted: Boolean
+  sort: String
+  direction: String
+}
+
+type Query {
+  # mutationCatalog and readCatalog are this API's contract. They are generated
+  # from the coordinator's method registry, so they cannot drift from what the
+  # coordinator will actually accept.
+  mutationCatalog: MutationCatalogV1!
+  readCatalog: ReadCatalogV1!
+
+  task(repository: String!, task: String!, includeDeletedComments: Boolean = false, allowIncomplete: Boolean = false): TaskResultV1!
+  tasks(repository: String!, filter: TaskFilterV1, limit: Int = 100, cursor: String = "", allowIncomplete: Boolean = false): TaskPageV1!
+  comments(repository: String!, task: String!, limit: Int = 100, includeDeleted: Boolean = false, allowIncomplete: Boolean = false): CommentPageV1!
+  search(repository: String!, text: String!, filter: TaskFilterV1, limit: Int = 100, cursor: String = "", allowIncomplete: Boolean = false): SearchPageV1!
+  taskHistory(repository: String!, task: String!, limit: Int = 50, cursor: String = "", includePayload: Boolean = false, allowIncomplete: Boolean = false): TaskHistoryPageV1!
+  taskConflicts(repository: String!, task: String!, allowIncomplete: Boolean = false): TaskConflictPageV1!
+  taskGraph(repository: String!, task: String!, direction: String = "outbound", maxDepth: Int = 4, limit: Int = 100, cursor: String = "", includeDeleted: Boolean = false, allowIncomplete: Boolean = false): TaskGraphPageV1!
+
+  project(repository: String!, project: String!, allowIncomplete: Boolean = false): ProjectResultV1!
+  projects(repository: String!, team: String = "", parent: String = "", variant: String = "", includeArchived: Boolean = false, limit: Int = 100, allowIncomplete: Boolean = false): ProjectPageV1!
+
+  cycle(repository: String!, cycle: String!, at: String = "", allowIncomplete: Boolean = false): CycleResultV1!
+  cycles(repository: String!, team: String = "", phase: String = "", at: String = "", includeClosed: Boolean = false, limit: Int = 100, allowIncomplete: Boolean = false): CyclePageV1!
+
+  view(repository: String!, view: String!, eventId: String = "", includeDeleted: Boolean = false, allowIncomplete: Boolean = false): ViewResultV1!
+  views(repository: String!, scope: String = "", team: String = "", owner: String = "", includeDeleted: Boolean = false, limit: Int = 100, allowIncomplete: Boolean = false): ViewPageV1!
+  viewRun(repository: String!, view: String!, eventId: String = "", evaluationAt: String = "", limit: Int = 100, reference: Boolean = false, allowIncomplete: Boolean = false): ViewRunV1!
+
+  intake(repository: String!, intake: String!, allowIncomplete: Boolean = false): IntakeResultV1!
+  intakes(repository: String!, state: String = "", disposition: String = "", submitter: String = "", linkedTask: String = "", limit: Int = 100, allowIncomplete: Boolean = false): IntakePageV1!
+}
+
+schema {
+  query: Query
+}

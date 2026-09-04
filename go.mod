@@ -8,6 +8,7 @@ require (
 	fiatjaf.com/nostr v0.0.0-20260708011110-a7bfc0e9da62
 	git.sharegap.net/cascadia/cascadia-go v1.3.0
 	github.com/coder/websocket v1.8.13
+	github.com/graph-gophers/graphql-go v1.8.0
 	github.com/spf13/cobra v1.8.1
 	github.com/spf13/pflag v1.0.5
 	google.golang.org/protobuf v1.36.11

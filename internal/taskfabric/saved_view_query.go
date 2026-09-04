@@ -249,7 +249,7 @@ func (h *Handler) dispatchSavedViewQuery(ctx context.Context, descriptor MethodD
 
 	switch descriptor.Name {
 	case "view/list":
-		query, err := savedViewListQuery(params, repository)
+		query, requested, err := savedViewListQuery(params, repository)
 		if err != nil {
 			return nil, err
 		}
@@ -272,11 +272,27 @@ func (h *Handler) dispatchSavedViewQuery(ctx context.Context, descriptor MethodD
 				// personal views exist.
 				continue
 			}
+			if requested > 0 && len(result.Views) == requested {
+				// The requested limit is applied to what the caller may see,
+				// never to what the store scanned. Passing it down as the SQL
+				// LIMIT let invisible rows consume the caller's page: a listing
+				// bounded at ten would return four, and the shortfall was
+				// exactly a count of somebody else's personal views.
+				break
+			}
 			view := NewSavedViewView(record)
 			result.Views = append(result.Views, view)
 			if err := requireCompleteSavedViewEvidence(view, allowIncomplete); err != nil {
 				return result, err
 			}
+		}
+		if len(records) >= savedViewVisibilityScanLimit && (requested == 0 || len(result.Views) < requested) {
+			// The scan hit its bound before the visible page could be filled,
+			// so this listing is a prefix of an unknown remainder. Returning it
+			// as though it were the whole answer is the silent truncation the
+			// bound exists to make visible.
+			return nil, fmt.Errorf("%w: saved view listing scanned %d records without filling the requested page; narrow the query with scope, team, or owner",
+				indexstore.ErrHygieneScanLimit, len(records))
 		}
 		return result, nil
 	case "view/get":
@@ -508,22 +524,36 @@ func (h *Handler) savedViewVisible(ctx context.Context, caller string, record in
 	}
 }
 
-// savedViewListQuery builds the store query one listing runs.
-func savedViewListQuery(params map[string]any, repository string) (indexstore.SavedViewQuery, error) {
+// savedViewVisibilityScanLimit bounds how many projected views one listing may
+// scan while filtering for visibility. It is a scan bound rather than a page
+// size: the page the caller asked for is applied to visible rows only.
+const savedViewVisibilityScanLimit = 10_000
+
+// savedViewListQuery builds the store query one listing runs and, separately,
+// the page size the caller asked for.
+//
+// The two are deliberately different numbers. The store limit bounds the scan;
+// the requested limit bounds what the caller is shown after the visibility rule
+// has run. Collapsing them -- which is what this function used to do -- pushed
+// the caller's page size into SQL, so rows the caller may not see were counted
+// against the page before anybody checked whether they were visible.
+func savedViewListQuery(params map[string]any, repository string) (indexstore.SavedViewQuery, int, error) {
 	query := indexstore.SavedViewQuery{
 		Repository: repository, IncludeDeleted: boolParam(params, "include_deleted"),
+		Limit: savedViewVisibilityScanLimit,
 	}
+	requested := 0
 	if raw := strings.TrimSpace(stringParam(params, "scope")); raw != "" {
 		scope := protocol.ViewScope(raw)
 		if !scope.Valid() {
-			return indexstore.SavedViewQuery{}, fmt.Errorf("scope must be personal, team, or repository")
+			return indexstore.SavedViewQuery{}, 0, fmt.Errorf("scope must be personal, team, or repository")
 		}
 		query.Scope = scope
 	}
 	if team := strings.TrimSpace(stringParam(params, "team")); team != "" {
 		anchor, err := protocol.TeamAnchorRepository(team)
 		if err != nil || anchor != repository {
-			return indexstore.SavedViewQuery{}, fmt.Errorf("team is not anchored in repository %s", repository)
+			return indexstore.SavedViewQuery{}, 0, fmt.Errorf("team is not anchored in repository %s", repository)
 		}
 		query.Team, query.ScopeToken = team, team
 	}
@@ -533,11 +563,14 @@ func savedViewListQuery(params map[string]any, repository string) (indexstore.Sa
 	if raw := strings.TrimSpace(stringParam(params, "limit")); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed <= 0 {
-			return indexstore.SavedViewQuery{}, fmt.Errorf("limit must be a positive integer")
+			return indexstore.SavedViewQuery{}, 0, fmt.Errorf("limit must be a positive integer")
 		}
-		query.Limit = parsed
+		if parsed > savedViewVisibilityScanLimit {
+			return indexstore.SavedViewQuery{}, 0, fmt.Errorf("limit must not exceed %d", savedViewVisibilityScanLimit)
+		}
+		requested = parsed
 	}
-	return query, nil
+	return query, requested, nil
 }
 
 // savedViewEvaluationInstant reads the optional instant relative dates resolve

@@ -232,6 +232,11 @@ const (
 	handleTriageAccept
 	handleTriageDecision
 	handleIntakeQuery
+	// handleTaskQuery answers the canonical non-mutating task reads. They are
+	// registry methods rather than an API-private surface so that a grant can
+	// scope them, and so a relay-direct caller can address exactly the same
+	// capability an HTTP integration does.
+	handleTaskQuery
 )
 
 // OfflineQueuePolicy states whether a client may durably hold a signed request
@@ -1075,6 +1080,56 @@ var methodRegistry = []MethodDescriptor{
 		Name: "cycle/list", CLIOperation: "cycle-list", Handler: handleCycleQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceCycle, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "phase", "at", "include_closed", "limit", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	// The canonical task reads.
+	//
+	// Every other family already had named read methods, so a grant could scope
+	// "may list cycles" without also admitting "may publish one". Tasks did not:
+	// a caller reading a task over a service surface had to be authorized
+	// against some unrelated task mutation, which is how a read comes to require
+	// write authority -- or, worse, how a write scope comes to be treated as
+	// proof that a read was allowed. These five methods name the read
+	// capabilities themselves. No role receives them implicitly; a grant has to
+	// say so.
+	{
+		Name: "task/get", CLIOperation: "task-get", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTask, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "task_id"}, Optional: []string{"include_deleted_comments", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "task/list", CLIOperation: "task-list", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTaskSet, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr"},
+			Optional: []string{"status", "status_category", "assignee", "priority", "issue_type", "queue", "parent",
+				"cycle", "project", "team", "label", "task_id", "root_only", "include_deleted",
+				"sort", "direction", "limit", "cursor", "allow_incomplete"},
+		},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "task/search", CLIOperation: "task-search", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTaskSet, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "text"},
+			Optional: []string{"status", "status_category", "assignee", "priority", "issue_type", "queue", "parent",
+				"cycle", "project", "team", "label", "task_id", "root_only", "include_deleted",
+				"limit", "cursor", "allow_incomplete"},
+		},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "task/history", CLIOperation: "task-history", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTask, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "task_id"}, Optional: []string{"limit", "cursor", "include_payload", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "task/graph", CLIOperation: "task-graph", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceTask, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "task_id"}, Optional: []string{"direction", "max_depth", "limit", "cursor", "include_deleted", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
 }

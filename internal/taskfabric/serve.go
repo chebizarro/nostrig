@@ -161,6 +161,15 @@ type Handler struct {
 	// Intakes reads the projected intake a triage decision is judged against
 	// and a read command answers from.
 	Intakes IntakeStateRepository
+	// TaskReads is the read-only projection the canonical task read methods
+	// answer from. It is nil until a deployment indexes tasks, and a nil reader
+	// refuses rather than reporting that a repository has no tasks.
+	//
+	// It is the store rather than a bespoke service because every task read
+	// already belongs to a landed indexer or history service that takes one:
+	// giving this handler a second task service would be the second semantic
+	// model those services exist to prevent.
+	TaskReads indexstore.Store
 }
 
 func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.Time) (*gonostr.Event, error) {
@@ -322,6 +331,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("view intent publication requires durable dual-write execution")
 	case handleIntakeQuery:
 		return h.dispatchIntakeQuery(ctx, descriptor, p, caller, now.UTC())
+	case handleTaskQuery:
+		return h.dispatchTaskQuery(ctx, descriptor, p)
 	case handleSavedViewQuery:
 		return h.dispatchSavedViewQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleNotificationPreferencesPublish:

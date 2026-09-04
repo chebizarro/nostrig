@@ -267,6 +267,7 @@ func TestEveryRegisteredMethodReachesADispatchCase(t *testing.T) {
 		handleInboxStatePublish: true, handleInboxQuery: true,
 		handleNotificationDeliveryPublish: true,
 		handleTriageAccept:                true, handleTriageDecision: true, handleIntakeQuery: true,
+		handleTaskQuery: true,
 	}
 	for handler := range handled {
 		if !served[handler] {
@@ -292,6 +293,34 @@ func TestEveryProjectReadMethodIsAnsweredByItsHandler(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "unsupported project query") {
 			t.Fatalf("read method %q is registered but its handler does not answer it", descriptor.Name)
 		}
+	}
+}
+
+// The same rule for the task read handler. These five methods are the only
+// named read capabilities for tasks, so a registered name the handler does not
+// answer would leave a grant scope that authorizes nothing.
+func TestEveryTaskReadMethodIsAnsweredByItsHandler(t *testing.T) {
+	handler := &Handler{Audit: discardAudit{}}
+	answered := 0
+	for _, descriptor := range MethodDescriptors() {
+		if descriptor.Handler != handleTaskQuery {
+			continue
+		}
+		answered++
+		if descriptor.Mutation != MutationNone {
+			t.Errorf("task read method %q declares mutation %q", descriptor.Name, descriptor.Mutation)
+		}
+		// A nil task reader is used deliberately: the handler refuses on the
+		// missing projection before the name switch, so reaching the switch's
+		// default is the only way "unsupported task query" can be produced.
+		_, err := handler.dispatchTaskQuery(context.Background(), descriptor,
+			map[string]any{"repo_addr": "30617:" + strings.Repeat("a", 64) + ":manifest"})
+		if err != nil && strings.Contains(err.Error(), "unsupported task query") {
+			t.Fatalf("read method %q is registered but its handler does not answer it", descriptor.Name)
+		}
+	}
+	if answered == 0 {
+		t.Fatal("no task read method is registered, so the rule proved nothing")
 	}
 }
 

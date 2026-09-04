@@ -1,0 +1,1946 @@
+{
+  "Version": "manifest.api.mutation-catalog.v1",
+  "Methods": [
+    {
+      "Method": "beads/import-apply",
+      "Mutation": "import",
+      "Resource": "import",
+      "Revision": "none",
+      "CLIOperation": "beads-import-apply",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "at",
+        "command_id",
+        "generation_token",
+        "import",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource"
+      ],
+      "OptionalParams": [
+        "base_event_id",
+        "comment",
+        "desired",
+        "operation_event",
+        "task_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "beads/revert-apply",
+      "Mutation": "import",
+      "Resource": "import",
+      "Revision": "none",
+      "CLIOperation": "beads-revert-apply",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "at",
+        "command_id",
+        "generation_token",
+        "original_batch_id",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource",
+        "resource_id",
+        "revert_batch_id"
+      ],
+      "OptionalParams": [
+        "base_event_id",
+        "operation_event",
+        "original_event_id",
+        "projection_digest"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "cycle/add-task",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "cycle-add-task",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "cycle",
+        "repo_addr",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "expected_current_cycle",
+        "expected_cycle_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "cycle/close",
+      "Mutation": "cycle",
+      "Resource": "cycle",
+      "Revision": "none",
+      "CLIOperation": "cycle-close",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "cycle_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "cycle/create",
+      "Mutation": "cycle",
+      "Resource": "cycle",
+      "Revision": "none",
+      "CLIOperation": "cycle-create",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "cycle_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "cycle/remove-task",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "cycle-remove-task",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "cycle",
+        "repo_addr",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "expected_current_cycle",
+        "expected_cycle_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "cycle/rollover",
+      "Mutation": "cycle-rollover",
+      "Resource": "cycle",
+      "Revision": "none",
+      "CLIOperation": "cycle-rollover",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "close_event",
+        "expected_event_id",
+        "repo_addr",
+        "successor_event"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "cycle/update",
+      "Mutation": "cycle",
+      "Resource": "cycle",
+      "Revision": "none",
+      "CLIOperation": "cycle-update",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "cycle_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "epic/close-eligible",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "none",
+      "CLIOperation": "epic-close-eligible",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "epic_task_id",
+        "expected_generation",
+        "expected_hierarchy_digest",
+        "expected_projection_revision",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "acceptance_evidence_ids",
+        "close_reason"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "formula/publish",
+      "Mutation": "formula",
+      "Resource": "formula",
+      "Revision": "none",
+      "CLIOperation": "formula-publish",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "formula_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "grant/delegate",
+      "Mutation": "team-policy",
+      "Resource": "role-grant",
+      "Revision": "none",
+      "CLIOperation": "grant-delegate",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "OptionalParams": [
+        "distribution_events",
+        "grant_event",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "grant/issue",
+      "Mutation": "team-policy",
+      "Resource": "role-grant",
+      "Revision": "none",
+      "CLIOperation": "grant-issue",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "OptionalParams": [
+        "distribution_events",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "operator"
+      ]
+    },
+    {
+      "Method": "grant/revoke",
+      "Mutation": "team-policy",
+      "Resource": "role-grant",
+      "Revision": "none",
+      "CLIOperation": "grant-revoke",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "OptionalParams": [
+        "distribution_events",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "operator"
+      ]
+    },
+    {
+      "Method": "grant/rotate-key",
+      "Mutation": "team-policy",
+      "Resource": "role-grant",
+      "Revision": "none",
+      "CLIOperation": "grant-rotate-key",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "OptionalParams": [
+        "distribution_events",
+        "team_snapshot_event"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "operator"
+      ]
+    },
+    {
+      "Method": "inbox/advance",
+      "Mutation": "inbox-state",
+      "Resource": "inbox",
+      "Revision": "none",
+      "CLIOperation": "inbox-advance",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "inbox_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "inbox/dismiss",
+      "Mutation": "inbox-state",
+      "Resource": "inbox",
+      "Revision": "none",
+      "CLIOperation": "inbox-dismiss",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "inbox_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "inbox/read",
+      "Mutation": "inbox-state",
+      "Resource": "inbox",
+      "Revision": "none",
+      "CLIOperation": "inbox-read",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "inbox_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "inbox/snooze",
+      "Mutation": "inbox-state",
+      "Resource": "inbox",
+      "Revision": "none",
+      "CLIOperation": "inbox-snooze",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "inbox_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "initiative/create",
+      "Mutation": "project",
+      "Resource": "project",
+      "Revision": "none",
+      "CLIOperation": "initiative-create",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "project_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "initiative/update",
+      "Mutation": "project",
+      "Resource": "project",
+      "Revision": "none",
+      "CLIOperation": "initiative-update",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "memory/forget",
+      "Mutation": "memory",
+      "Resource": "memory",
+      "Revision": "none",
+      "CLIOperation": "memory-forget",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "operation_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "memory/remember",
+      "Mutation": "memory",
+      "Resource": "memory",
+      "Revision": "none",
+      "CLIOperation": "memory-remember",
+      "OfflineQueue": "allowed",
+      "Aliases": [],
+      "RequiredParams": [
+        "operation_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "molecule/burn",
+      "Mutation": "molecule",
+      "Resource": "molecule",
+      "Revision": "none",
+      "CLIOperation": "molecule-burn",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "evaluation_time",
+        "expected_generation",
+        "expected_run_event_id",
+        "expected_run_revision",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "run_id",
+        "task_base_revisions"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "molecule/gate-respond",
+      "Mutation": "gate",
+      "Resource": "gate",
+      "Revision": "none",
+      "CLIOperation": "molecule-gate-respond",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "operation_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer"
+      ]
+    },
+    {
+      "Method": "molecule/pour",
+      "Mutation": "molecule",
+      "Resource": "molecule",
+      "Revision": "none",
+      "CLIOperation": "molecule-pour",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "bindings",
+        "category",
+        "evaluation_time",
+        "instance_key",
+        "mode",
+        "policy",
+        "policy_event_id",
+        "proto",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "allocate_display_ids",
+        "display_prefix",
+        "expected_generation",
+        "root_alias",
+        "team_id",
+        "ttl_seconds"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "molecule/promote",
+      "Mutation": "molecule",
+      "Resource": "molecule",
+      "Revision": "none",
+      "CLIOperation": "molecule-promote",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "evaluation_time",
+        "expected_generation",
+        "expected_run_event_id",
+        "expected_run_revision",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "run_id",
+        "task_base_revisions"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "notification/deliver",
+      "Mutation": "notification-delivery",
+      "Resource": "notification-delivery",
+      "Revision": "none",
+      "CLIOperation": "notification-deliver",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "delivery_event",
+        "gift_wrap",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "notification-worker"
+      ]
+    },
+    {
+      "Method": "notify-prefs/set",
+      "Mutation": "notification-preferences",
+      "Resource": "notification-preferences",
+      "Revision": "none",
+      "CLIOperation": "notify-prefs-set",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "preference_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "org/publish",
+      "Mutation": "team-policy",
+      "Resource": "organization",
+      "Revision": "none",
+      "CLIOperation": "org-publish",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "organization_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "operator"
+      ]
+    },
+    {
+      "Method": "project/add-task",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "project-add-task",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "project",
+        "repo_addr",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "expected_project_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "project/archive",
+      "Mutation": "project",
+      "Resource": "project",
+      "Revision": "none",
+      "CLIOperation": "project-archive",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "project/create",
+      "Mutation": "project",
+      "Resource": "project",
+      "Revision": "none",
+      "CLIOperation": "project-create",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "project_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "project/health-add",
+      "Mutation": "project-health",
+      "Resource": "project",
+      "Revision": "none",
+      "CLIOperation": "project-health-add",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "health_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_frontier_digest"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "project/remove-task",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "project-remove-task",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "project",
+        "repo_addr",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "expected_project_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "project/update",
+      "Mutation": "project",
+      "Resource": "project",
+      "Revision": "none",
+      "CLIOperation": "project-update",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "queue/claim-next",
+      "Mutation": "task",
+      "Resource": "queue",
+      "Revision": "queue",
+      "CLIOperation": "queue-claim-next",
+      "OfflineQueue": "never",
+      "Aliases": [
+        "queue/dequeue"
+      ],
+      "RequiredParams": [
+        "base_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "lease_seconds",
+        "queue"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "worker"
+      ]
+    },
+    {
+      "Method": "queue/enqueue",
+      "Mutation": "queue",
+      "Resource": "queue-task",
+      "Revision": "queue",
+      "CLIOperation": "queue-enqueue",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "repo_addr",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "queue"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/archive",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-archive",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/assign",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-assign",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "assignee",
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "agent_session_id",
+        "branch",
+        "execution_attempt_id",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/claim",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-claim",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "agent_session_id",
+        "branch",
+        "claimer",
+        "dispatch",
+        "execution_attempt_id",
+        "lease_seconds",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "worker"
+      ]
+    },
+    {
+      "Method": "task/close",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-close",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "acceptance_evidence_ids",
+        "close_reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "task/comment-add",
+      "Mutation": "comment",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-comment-add",
+      "OfflineQueue": "allowed",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "body",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "evidence_ids",
+        "format",
+        "parent_id",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "task/comment-delete",
+      "Mutation": "comment",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-comment-delete",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "comment_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "task/comment-edit",
+      "Mutation": "comment",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-comment-edit",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "body",
+        "comment_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "evidence_ids",
+        "format",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "task/create",
+      "Mutation": "task",
+      "Resource": "task-create",
+      "Revision": "none",
+      "CLIOperation": "task-create",
+      "OfflineQueue": "validate-params",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "acceptance_criteria",
+        "add_edges",
+        "alias",
+        "allocate_display_id",
+        "allocation_id",
+        "assignee",
+        "dependencies",
+        "depends_on",
+        "description",
+        "design",
+        "display_prefix",
+        "due_at",
+        "epic",
+        "estimate_points",
+        "expected_generation",
+        "expires_at",
+        "feature_id",
+        "issue_type",
+        "labels",
+        "nip34_event_id",
+        "nip34_kind",
+        "notes",
+        "occurrence_index",
+        "occurrence_utc",
+        "owner",
+        "parent",
+        "priority",
+        "project",
+        "provisional_alias",
+        "quality_required",
+        "queue",
+        "remove_edge_ids",
+        "review_required",
+        "review_requirements",
+        "set_intake_refs",
+        "set_label_ids",
+        "set_skills",
+        "set_spec_ids",
+        "status",
+        "team_id",
+        "template_event_id",
+        "template_ref",
+        "title",
+        "workflow_state_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/defer",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-defer",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "defer_until",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/delete",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-delete",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "recover_until",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/duplicate",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-duplicate",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "duplicate_of",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/duplicate-merge",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-duplicate-merge",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "duplicate_of",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/hook",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-hook",
+      "OfflineQueue": "allowed",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/note-add",
+      "Mutation": "comment",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-note-add",
+      "OfflineQueue": "allowed",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "body",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "evidence_ids",
+        "format",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "task/pin",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-pin",
+      "OfflineQueue": "allowed",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/purge",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-purge",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "reason",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer"
+      ]
+    },
+    {
+      "Method": "task/release",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-release",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "lease_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "queue",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "worker"
+      ]
+    },
+    {
+      "Method": "task/reopen",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-reopen",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr",
+        "status"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/restore",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-restore",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/supersede",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-supersede",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "replacement_base_event_id",
+        "replacement_task_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/unarchive",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-unarchive",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/undefer",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-undefer",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "status",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "reason",
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/unhook",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-unhook",
+      "OfflineQueue": "allowed",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/unpin",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-unpin",
+      "OfflineQueue": "allowed",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "repo_addr"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "task/update",
+      "Mutation": "task",
+      "Resource": "task",
+      "Revision": "task",
+      "CLIOperation": "task-update",
+      "OfflineQueue": "validate-params",
+      "Aliases": [],
+      "RequiredParams": [
+        "base_event_id",
+        "task_id"
+      ],
+      "OptionalParams": [
+        "acceptance_criteria",
+        "add_dependencies",
+        "add_edges",
+        "add_intake_refs",
+        "add_label_ids",
+        "add_labels",
+        "add_skills",
+        "add_spec_ids",
+        "add_typed_dependencies",
+        "agent_session_status",
+        "assignee",
+        "attempt_branch",
+        "attempt_commits",
+        "attempt_evidence_ids",
+        "attempt_pull_requests",
+        "attempt_status",
+        "attempt_status_reason",
+        "blocker_description",
+        "checkpoint_evidence_ids",
+        "checkpoint_id",
+        "checkpoint_status",
+        "checkpoint_summary",
+        "clear_fields",
+        "description",
+        "design",
+        "due_at",
+        "epic",
+        "estimate_points",
+        "evidence_ids",
+        "execution_attempt_id",
+        "expires_at",
+        "feature_id",
+        "issue_type",
+        "nip34_event_id",
+        "nip34_kind",
+        "notes",
+        "parent",
+        "priority",
+        "remove_dependencies",
+        "remove_edge_ids",
+        "remove_intake_refs",
+        "remove_label_ids",
+        "remove_labels",
+        "remove_skills",
+        "remove_spec_ids",
+        "remove_typed_dependencies",
+        "repo_addr",
+        "request_validation",
+        "review_requirements",
+        "reviewer",
+        "set_intake_refs",
+        "set_label_ids",
+        "set_labels",
+        "set_skills",
+        "set_spec_ids",
+        "status",
+        "status_reason",
+        "title",
+        "workflow_state_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "worker"
+      ]
+    },
+    {
+      "Method": "team/publish",
+      "Mutation": "team-policy",
+      "Resource": "team",
+      "Revision": "none",
+      "CLIOperation": "team-publish",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "team_event"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "operator"
+      ]
+    },
+    {
+      "Method": "template/publish",
+      "Mutation": "template",
+      "Resource": "template",
+      "Revision": "none",
+      "CLIOperation": "template-publish",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "template_event"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "triage/accept",
+      "Mutation": "triage-accept",
+      "Resource": "triage",
+      "Revision": "none",
+      "CLIOperation": "triage-accept",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "accept_event",
+        "repo_addr",
+        "task_id",
+        "title"
+      ],
+      "OptionalParams": [
+        "acceptance_criteria",
+        "alias",
+        "assignee",
+        "description",
+        "design",
+        "due_at",
+        "estimate_points",
+        "expected_frontier_digest",
+        "issue_type",
+        "labels",
+        "notes",
+        "owner",
+        "parent",
+        "priority",
+        "project",
+        "queue",
+        "status",
+        "team_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "triage/decline",
+      "Mutation": "triage",
+      "Resource": "triage",
+      "Revision": "none",
+      "CLIOperation": "triage-decline",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "decision_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_frontier_digest"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "triage/merge",
+      "Mutation": "triage",
+      "Resource": "triage",
+      "Revision": "none",
+      "CLIOperation": "triage-merge",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "decision_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_frontier_digest"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "triage/route",
+      "Mutation": "triage",
+      "Resource": "triage",
+      "Revision": "none",
+      "CLIOperation": "triage-route",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "decision_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_frontier_digest"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "triage/snooze",
+      "Mutation": "triage",
+      "Resource": "triage",
+      "Revision": "none",
+      "CLIOperation": "triage-snooze",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "decision_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_frontier_digest"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "view/create",
+      "Mutation": "saved-view",
+      "Resource": "saved-view",
+      "Revision": "none",
+      "CLIOperation": "view-create",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "view_event"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "view/delete",
+      "Mutation": "saved-view",
+      "Resource": "saved-view",
+      "Revision": "none",
+      "CLIOperation": "view-delete",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "repo_addr",
+        "view_event"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "view/favorite",
+      "Mutation": "view-intent",
+      "Resource": "view-intent",
+      "Revision": "none",
+      "CLIOperation": "view-favorite",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "intent_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "view/share",
+      "Mutation": "saved-view",
+      "Resource": "saved-view",
+      "Revision": "none",
+      "CLIOperation": "view-share",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "view_event"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "view/subscribe",
+      "Mutation": "view-intent",
+      "Resource": "view-intent",
+      "Revision": "none",
+      "CLIOperation": "view-subscribe",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "intent_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "view/unfavorite",
+      "Mutation": "view-intent",
+      "Resource": "view-intent",
+      "Revision": "none",
+      "CLIOperation": "view-unfavorite",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "intent_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "view/unsubscribe",
+      "Mutation": "view-intent",
+      "Resource": "view-intent",
+      "Revision": "none",
+      "CLIOperation": "view-unsubscribe",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "intent_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "view/update",
+      "Mutation": "saved-view",
+      "Resource": "saved-view",
+      "Revision": "none",
+      "CLIOperation": "view-update",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "repo_addr",
+        "view_event"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "workflow/publish",
+      "Mutation": "workflow-configuration",
+      "Resource": "workflow",
+      "Revision": "none",
+      "CLIOperation": "workflow-publish",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "workflow_event"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    }
+  ]
+}
