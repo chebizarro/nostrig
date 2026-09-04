@@ -91,23 +91,6 @@ func (h *Handler) prepareTriageAcceptIntent(ctx context.Context, event *gonostr.
 		return nil, fmt.Errorf("triage acceptance names task %q but the command creates %q", payload.LinkedTask, taskID)
 	}
 
-	// One conversion per intake at a time on this coordinator. The frontier
-	// check is a read against a projection that lags publication, so it is a
-	// preflight rather than a compare-and-swap: two triagers accepting the same
-	// frontier concurrently would each pass it and each create a task, and only
-	// one acceptance would win the fold. Serializing here closes that window
-	// for one coordinator, which is the case a single service actually has.
-	//
-	// It does not close it across coordinators, and nothing here pretends
-	// otherwise. What survives that case is detectable rather than silent: the
-	// losing task exists and back-links the intake, while the intake's own
-	// `linked_task` names the winner, so `intake/list --linked-task` finds the
-	// discrepancy. Reserving the frontier durably alongside the group would
-	// close it properly and belongs with the executor.
-	lock := relayMutationLock("triage|" + repository + "|" + payload.Intake)
-	lock.Lock()
-	defer lock.Unlock()
-
 	// The task is prepared first, through the ordinary `task/create` dispatch,
 	// so it is authorized as a creation as well as an acceptance: converting a
 	// request into work requires both authorities, and borrowing one to skip
@@ -154,6 +137,11 @@ func (h *Handler) prepareTriageAcceptIntent(ctx context.Context, event *gonostr.
 	return &PreparedIntent{
 		Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 		Bundle: cloneMutationBundle(decisionBundle), Bundles: cloneMutationBundles(bundles),
+		IntakeConversion: &IntakeConversionReservation{
+			Repository: repository, Intake: payload.Intake,
+			FrontierDigest: payload.PreviousFrontierDigest,
+			CommandEventID: event.ID.Hex(), TaskID: taskID,
+		},
 		LegacyResult: append(json.RawMessage(nil), legacyJSON...),
 	}, nil
 }

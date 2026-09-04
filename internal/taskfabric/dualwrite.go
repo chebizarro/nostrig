@@ -104,13 +104,14 @@ func validMigrationCapability(capability materializer.AuthorityCapability) bool 
 // PreparedIntent is the immutable bridge between existing handler semantics and
 // the durable executor. LegacyResult is persisted inside Bundle before publish.
 type PreparedIntent struct {
-	Command      gonostr.Event
-	Request      cascontextvm.Request
-	Mutation     MutationKind
-	Bundle       *MutationBundle
-	Bundles      []*MutationBundle
-	Group        *MutationGroup
-	LegacyResult json.RawMessage
+	Command          gonostr.Event
+	Request          cascontextvm.Request
+	Mutation         MutationKind
+	Bundle           *MutationBundle
+	Bundles          []*MutationBundle
+	Group            *MutationGroup
+	IntakeConversion *IntakeConversionReservation
+	LegacyResult     json.RawMessage
 }
 
 type preparationLedger struct {
@@ -1376,6 +1377,9 @@ func (e *MutationExecutor) prepareAndPersist(ctx context.Context, current *Comma
 			}
 		}
 		return e.Journal.SaveMutationGroup(current.EventID, prepared.Group, e.now())
+	}
+	if prepared.IntakeConversion != nil {
+		return e.Journal.SaveIntakeConversionGroup(current.EventID, bundles, *prepared.IntakeConversion, e.now())
 	}
 	return e.Journal.SaveBundleGroup(current.EventID, bundles, e.now())
 }

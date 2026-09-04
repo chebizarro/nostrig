@@ -19,9 +19,10 @@ import (
 	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/durable"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
-const commandJournalVersion = 5
+const commandJournalVersion = 6
 
 const defaultCommandRetention = 30 * 24 * time.Hour
 
@@ -130,6 +131,23 @@ type MutationWorkflowError struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// IntakeConversionReservation is the durable compare-and-set for turning one
+// intake frontier into one task. It lives beside the command journal rather
+// than in the lagging intake projection: SaveIntakeConversionGroup records the
+// reservation and every immutable child in one file-locked write, so another
+// coordinator sharing the journal can never make a second task publishable.
+//
+// Reservations are intentionally permanent. Once any child of a task-first
+// conversion may have reached a relay, releasing its frontier would permit a
+// later command to manufacture the duplicate this record exists to prevent.
+type IntakeConversionReservation struct {
+	Repository     string `json:"repository"`
+	Intake         string `json:"intake"`
+	FrontierDigest string `json:"frontier_digest"`
+	CommandEventID string `json:"command_event_id"`
+	TaskID         string `json:"task_id"`
+}
+
 type CommandRecord struct {
 	EventID              string                             `json:"event_id"`
 	SourceEventID        string                             `json:"source_event_id"`
@@ -170,11 +188,12 @@ type CommandRecord struct {
 }
 
 type commandJournalDisk struct {
-	Version        int              `json:"version"`
-	RejectBefore   time.Time        `json:"reject_before,omitempty"`
-	Cursor         CommandCursor    `json:"cursor"`
-	GiftWrapCursor CommandCursor    `json:"gift_wrap_cursor,omitempty"`
-	Commands       []*CommandRecord `json:"commands"`
+	Version           int                           `json:"version"`
+	RejectBefore      time.Time                     `json:"reject_before,omitempty"`
+	Cursor            CommandCursor                 `json:"cursor"`
+	GiftWrapCursor    CommandCursor                 `json:"gift_wrap_cursor,omitempty"`
+	Commands          []*CommandRecord              `json:"commands"`
+	IntakeConversions []IntakeConversionReservation `json:"intake_conversions,omitempty"`
 }
 
 type CommandJournal struct {
@@ -368,13 +387,21 @@ func (j *CommandJournal) LatestDependencyBundle(repository, excludeEventID strin
 // SaveBundle persists the fully signed immutable plan before any publication.
 // Repeating the exact bundle is idempotent; changing it is a stable conflict.
 func (j *CommandJournal) SaveBundle(eventID string, bundle *MutationBundle, now time.Time) (*CommandRecord, error) {
-	return j.saveBundleGroup(eventID, []*MutationBundle{bundle}, nil, now)
+	return j.saveBundleGroup(eventID, []*MutationBundle{bundle}, nil, nil, now)
 }
 
 // SaveBundleGroup atomically journals every immutable child before any child is
 // eligible for publication. Exact retries are idempotent; order is significant.
 func (j *CommandJournal) SaveBundleGroup(eventID string, bundles []*MutationBundle, now time.Time) (*CommandRecord, error) {
-	return j.saveBundleGroup(eventID, bundles, nil, now)
+	return j.saveBundleGroup(eventID, bundles, nil, nil, now)
+}
+
+// SaveIntakeConversionGroup atomically reserves the exact projected frontier
+// and journals the task-first acceptance group. A competing coordinator sees a
+// stable conflict before either of its signed children is eligible for outbox
+// publication. Repeating the winning command and bytes is idempotent.
+func (j *CommandJournal) SaveIntakeConversionGroup(eventID string, bundles []*MutationBundle, reservation IntakeConversionReservation, now time.Time) (*CommandRecord, error) {
+	return j.saveBundleGroup(eventID, bundles, nil, &reservation, now)
 }
 
 // SaveMutationGroup atomically persists group evidence and all immutable signed
@@ -384,14 +411,21 @@ func (j *CommandJournal) SaveMutationGroup(eventID string, group *MutationGroup,
 	if err != nil {
 		return nil, err
 	}
-	return j.saveBundleGroup(eventID, canonical.Bundles, canonical, now)
+	return j.saveBundleGroup(eventID, canonical.Bundles, canonical, nil, now)
 }
 
-func (j *CommandJournal) saveBundleGroup(eventID string, bundles []*MutationBundle, group *MutationGroup, now time.Time) (*CommandRecord, error) {
+func (j *CommandJournal) saveBundleGroup(eventID string, bundles []*MutationBundle, group *MutationGroup, reservation *IntakeConversionReservation, now time.Time) (*CommandRecord, error) {
 	if len(bundles) == 0 {
 		return nil, fmt.Errorf("at least one mutation bundle is required")
 	}
 	bundles = cloneMutationBundles(bundles)
+	if reservation != nil {
+		canonical, err := canonicalIntakeConversionReservation(eventID, bundles, *reservation)
+		if err != nil {
+			return nil, err
+		}
+		reservation = &canonical
+	}
 	for _, bundle := range bundles {
 		if bundle != nil && bundle.ResourceKind == "" && bundle.TaskID != "" {
 			bundle.ResourceKind, bundle.ResourceID = ResourceKindTask, bundle.TaskID
@@ -429,6 +463,24 @@ func (j *CommandJournal) saveBundleGroup(eventID string, bundles []*MutationBund
 		return nil, fmt.Errorf("command %s not found", eventID)
 	}
 	ensureBundleGroup(record)
+	if reservation != nil {
+		for _, existing := range disk.IntakeConversions {
+			if intakeConversionReservationKey(existing) != intakeConversionReservationKey(*reservation) {
+				continue
+			}
+			if existing.CommandEventID != eventID {
+				return nil, &ConflictError{
+					Resource: triageConflictResource(reservation.Intake), Reason: TriageConflictFrontierReserved,
+					ExpectedEventID: eventID, ActualEventID: existing.CommandEventID,
+				}
+			}
+			if existing != *reservation {
+				return nil, fmt.Errorf("command %s intake conversion reservation conflicts with durable reservation", eventID)
+			}
+			reservation = nil // Exact retry; do not append the reservation twice.
+			break
+		}
+	}
 	if len(record.BundleFingerprints) > 0 {
 		existing, _ := json.Marshal(record.BundleFingerprints)
 		incoming, _ := json.Marshal(fingerprints)
@@ -442,6 +494,9 @@ func (j *CommandJournal) saveBundleGroup(eventID string, bundles []*MutationBund
 	}
 	if record.Phase != CommandReceived {
 		return nil, &CommandPhaseConflictError{EventID: eventID, Expected: CommandReceived, Actual: record.Phase}
+	}
+	if reservation != nil {
+		disk.IntakeConversions = append(disk.IntakeConversions, *reservation)
 	}
 	record.MutationBundles = cloneMutationBundles(bundles)
 	record.BundleFingerprints = append([]string(nil), fingerprints...)
@@ -478,6 +533,42 @@ func (j *CommandJournal) saveBundleGroup(eventID string, bundles []*MutationBund
 		return nil, err
 	}
 	return cloneCommandRecord(record), nil
+}
+
+func canonicalIntakeConversionReservation(eventID string, bundles []*MutationBundle, reservation IntakeConversionReservation) (IntakeConversionReservation, error) {
+	reservation.Repository = strings.TrimSpace(reservation.Repository)
+	reservation.Intake = strings.TrimSpace(reservation.Intake)
+	reservation.FrontierDigest = strings.TrimSpace(reservation.FrontierDigest)
+	reservation.CommandEventID = strings.TrimSpace(reservation.CommandEventID)
+	reservation.TaskID = strings.TrimPrefix(strings.TrimSpace(reservation.TaskID), "task:")
+	if reservation.Repository == "" || reservation.Intake == "" || reservation.TaskID == "" {
+		return IntakeConversionReservation{}, fmt.Errorf("intake conversion repository, intake, and task are required")
+	}
+	if reservation.CommandEventID != eventID {
+		return IntakeConversionReservation{}, fmt.Errorf("intake conversion command event ID must equal the journal command")
+	}
+	if id, err := gonostr.IDFromHex(reservation.FrontierDigest); err != nil || id.Hex() != reservation.FrontierDigest {
+		return IntakeConversionReservation{}, fmt.Errorf("intake conversion frontier digest must be canonical lowercase hex")
+	}
+	if len(bundles) != 2 || bundles[0] == nil || bundles[1] == nil {
+		return IntakeConversionReservation{}, fmt.Errorf("intake conversion reservation does not match its task-first acceptance group")
+	}
+	task, decision := bundles[0], bundles[1]
+	if task.Repository != reservation.Repository || task.ResourceKind != ResourceKindTask || task.TaskID != reservation.TaskID ||
+		decision.Repository != reservation.Repository || decision.ResourceKind != ResourceKindTriage || decision.ResourceID != reservation.Intake ||
+		len(decision.Operations) != 1 {
+		return IntakeConversionReservation{}, fmt.Errorf("intake conversion reservation does not match its task-first acceptance group")
+	}
+	operation, payload, err := validateTriageOperation(decision.Operations[0].Event)
+	if err != nil || operation.Op != protocol.OpTriageAccept || payload.Intake != reservation.Intake ||
+		payload.LinkedTask != reservation.TaskID || payload.PreviousFrontierDigest != reservation.FrontierDigest {
+		return IntakeConversionReservation{}, fmt.Errorf("intake conversion reservation does not match its signed acceptance")
+	}
+	return reservation, nil
+}
+
+func intakeConversionReservationKey(reservation IntakeConversionReservation) string {
+	return reservation.Repository + "\x00" + reservation.Intake + "\x00" + reservation.FrontierDigest
 }
 
 func verifyJournalGroupRetry(record *CommandRecord, group *MutationGroup) error {
@@ -994,6 +1085,40 @@ func (j *CommandJournal) loadLocked() (commandJournalDisk, error) {
 		}
 		disk.Version = commandJournalVersion
 	}
+	if disk.Version == 5 {
+		// V5 has no durable intake-conversion reservation. Resuming any V5
+		// mutation after a rolling handoff could publish a task that was planned
+		// outside the V6 CAS boundary, so use the established journal-upgrade
+		// rule: completed history migrates; in-flight work must finish on the old
+		// binary or be reconciled explicitly.
+		if loadedVersion == 5 {
+			for _, record := range disk.Commands {
+				if record.Phase != CommandComplete {
+					return commandJournalDisk{}, fmt.Errorf("%w: command %s is at phase %s", ErrLegacyInFlightJournal, record.EventID, record.Phase)
+				}
+				reservation, found, err := legacyIntakeConversionReservation(record)
+				if err != nil {
+					return commandJournalDisk{}, fmt.Errorf("migrate completed V5 intake conversion %s: %w", record.EventID, err)
+				}
+				if !found {
+					continue
+				}
+				alreadyPresent := false
+				for _, existing := range disk.IntakeConversions {
+					if intakeConversionReservationKey(existing) == intakeConversionReservationKey(reservation) {
+						if existing != reservation {
+							return commandJournalDisk{}, fmt.Errorf("completed V5 intake conversions conflict at %s", reservation.Intake)
+						}
+						alreadyPresent = true
+					}
+				}
+				if !alreadyPresent {
+					disk.IntakeConversions = append(disk.IntakeConversions, reservation)
+				}
+			}
+		}
+		disk.Version = commandJournalVersion
+	}
 	if disk.Version != commandJournalVersion {
 		return commandJournalDisk{}, fmt.Errorf("unsupported command journal version %d", disk.Version)
 	}
@@ -1001,6 +1126,32 @@ func (j *CommandJournal) loadLocked() (commandJournalDisk, error) {
 		disk.Commands = []*CommandRecord{}
 	}
 	return disk, nil
+}
+
+func legacyIntakeConversionReservation(record *CommandRecord) (IntakeConversionReservation, bool, error) {
+	if record == nil {
+		return IntakeConversionReservation{}, false, nil
+	}
+	var request cascontextvm.Request
+	if err := json.Unmarshal([]byte(record.Command.Content), &request); err != nil {
+		return IntakeConversionReservation{}, false, nil
+	}
+	if request.Method != "triage/accept" {
+		return IntakeConversionReservation{}, false, nil
+	}
+	ensureBundleGroup(record)
+	if len(record.MutationBundles) != 2 || record.MutationBundles[1] == nil || len(record.MutationBundles[1].Operations) != 1 {
+		return IntakeConversionReservation{}, false, fmt.Errorf("completed acceptance has no recoverable task-first group")
+	}
+	operation, payload, err := validateTriageOperation(record.MutationBundles[1].Operations[0].Event)
+	if err != nil || operation.Op != protocol.OpTriageAccept {
+		return IntakeConversionReservation{}, false, fmt.Errorf("completed acceptance has no recoverable signed decision")
+	}
+	reservation, err := canonicalIntakeConversionReservation(record.EventID, record.MutationBundles, IntakeConversionReservation{
+		Repository: operation.Repository, Intake: payload.Intake, FrontierDigest: payload.PreviousFrontierDigest,
+		CommandEventID: record.EventID, TaskID: payload.LinkedTask,
+	})
+	return reservation, true, err
 }
 
 func (j *CommandJournal) pruneLocked(disk *commandJournalDisk, now time.Time) {

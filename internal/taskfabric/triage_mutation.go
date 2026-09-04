@@ -41,6 +41,11 @@ const (
 	// often it was signed before the revision it claims to have decided, or it
 	// merges into a survivor that is not where it says it is.
 	TriageConflictIncoherent = "incoherent_decision"
+	// TriageConflictFrontierReserved means another durable command already
+	// reserved this exact intake frontier for conversion. The reservation is
+	// acquired atomically with the task-first mutation group, before either
+	// child can be published.
+	TriageConflictFrontierReserved = "triage_frontier_reserved"
 )
 
 // DefaultTriageSkew bounds how far a decision's signed instant may be from the
