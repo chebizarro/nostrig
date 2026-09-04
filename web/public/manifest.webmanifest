@@ -1,0 +1,11 @@
+{
+  "name": "Manifest",
+  "short_name": "Manifest",
+  "description": "A relay-only Nostr peer for Manifest repositories.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101418",
+  "theme_color": "#101418",
+  "icons": []
+}

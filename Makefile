@@ -20,6 +20,16 @@ GEN_DIR := ./gen
 
 PROTOC ?= protoc
 GO ?= go
+
+# The relay-only web client. It is a separate toolchain because it is a
+# separate runtime, not because it is a separate product: its semantic core is
+# certified against the Go-generated corpora in internal/*/testdata, so a
+# divergence between the two implementations fails a build rather than shipping
+# a browser that quietly disagrees about what a task is.
+WEB_DIR ?= web
+NODE ?= node
+PNPM ?= pnpm
+PNPM_RUN := $(PNPM) --dir $(WEB_DIR)
 GO_TOOLCHAIN ?= go1.25.12
 GO_CMD := GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO)
 FUZZ_SMOKE_COUNT ?= 100x
@@ -31,7 +41,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean
+.PHONY: proto build install test vet race api-contract fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -201,6 +211,36 @@ bd-name-review-gate:
 check: test vet race api-contract
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
+
+# --- Relay-only web client -------------------------------------------------
+#
+# These targets are additive. They do not appear in `check`, `test`, `race`,
+# `api-contract`, `compat`, or `test-binaries`: the Go gates keep meaning
+# exactly what they meant, and the web gate is required alongside them rather
+# than folded into them.
+
+web-install:
+	$(PNPM_RUN) install --frozen-lockfile
+
+web-typecheck: web-install
+	$(PNPM_RUN) run typecheck
+
+# The vector certification. It reads the Go-owned corpora in
+# internal/*/testdata directly -- never a copy -- so regenerating a corpus
+# without updating the port fails here.
+web-test: web-typecheck
+	$(PNPM_RUN) run test
+
+web-build: web-install
+	$(PNPM_RUN) run build
+
+# Proves the one property the unit tests cannot: the built application boots
+# and runs with every non-application origin blocked.
+web-e2e: web-build
+	$(PNPM_RUN) exec playwright install --with-deps chromium
+	$(PNPM_RUN) run e2e
+
+web-check: web-test web-build
 
 image:
 	docker build --pull --tag $(IMAGE_NAME) .

@@ -1,0 +1,1582 @@
+{
+  "name": "scalar-lww-conflict",
+  "about": "Two concurrent writes to one scalar at the same instant are ordered deterministically and both are reported as an unresolved conflict; the loser is not silently discarded.",
+  "coordinate": {
+    "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+    "task_id": "task-1"
+  },
+  "config": {
+    "protocol_version": "3",
+    "materializer_version": "work-item-1"
+  },
+  "steps": [
+    {
+      "event": {
+        "kind": 1900,
+        "id": "8258f13c4fafa11b7539564f1ca5be36208563bfea32f63b90897830193c982e",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 10,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "field/set"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"field\":\"title\",\"value\":\"conflicted\"}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation"
+        ]
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "8258f13c4fafa11b7539564f1ca5be36208563bfea32f63b90897830193c982e",
+        "frontier": [
+          "8258f13c4fafa11b7539564f1ca5be36208563bfea32f63b90897830193c982e"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 20,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "lifecycle/transition"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"8258f13c4fafa11b7539564f1ca5be36208563bfea32f63b90897830193c982e\"],\"value\":{\"status\":\"open\",\"status_category\":\"unstarted\"}}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation",
+          "protected-transition"
+        ],
+        "protected_transition": true
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d",
+        "frontier": [
+          "d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 30,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "field/set"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d\"],\"field\":\"description\",\"value\":\"left branch\"}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation"
+        ]
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+        "frontier": [
+          "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 30,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "field/set"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d\"],\"field\":\"description\",\"value\":\"right branch\"}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation"
+        ]
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948",
+        "frontier": [
+          "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+          "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "10fc1ae9acfb1b257a7169fe416f42d35f3d2a221581dea7b5213731d4544ea2",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 31,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "field/set"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d\"],\"field\":\"owner\",\"value\":\"resolver\"}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation"
+        ]
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "10fc1ae9acfb1b257a7169fe416f42d35f3d2a221581dea7b5213731d4544ea2",
+        "frontier": [
+          "10fc1ae9acfb1b257a7169fe416f42d35f3d2a221581dea7b5213731d4544ea2",
+          "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+          "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948"
+        ]
+      }
+    }
+  ],
+  "permutations": [
+    {
+      "order": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "order": [
+        0,
+        1,
+        2,
+        4,
+        3
+      ]
+    },
+    {
+      "order": [
+        0,
+        1,
+        3,
+        2,
+        4
+      ]
+    },
+    {
+      "order": [
+        0,
+        1,
+        3,
+        4,
+        2
+      ]
+    },
+    {
+      "order": [
+        0,
+        1,
+        4,
+        2,
+        3
+      ]
+    },
+    {
+      "order": [
+        0,
+        1,
+        4,
+        3,
+        2
+      ]
+    },
+    {
+      "order": [
+        0,
+        2,
+        1,
+        3,
+        4
+      ]
+    },
+    {
+      "order": [
+        0,
+        2,
+        1,
+        4,
+        3
+      ]
+    },
+    {
+      "order": [
+        0,
+        2,
+        3,
+        1,
+        4
+      ]
+    },
+    {
+      "order": [
+        0,
+        2,
+        3,
+        4,
+        1
+      ]
+    },
+    {
+      "order": [
+        0,
+        2,
+        4,
+        1,
+        3
+      ]
+    },
+    {
+      "order": [
+        0,
+        2,
+        4,
+        3,
+        1
+      ]
+    },
+    {
+      "order": [
+        0,
+        3,
+        1,
+        2,
+        4
+      ]
+    },
+    {
+      "order": [
+        0,
+        3,
+        1,
+        4,
+        2
+      ]
+    },
+    {
+      "order": [
+        0,
+        3,
+        2,
+        1,
+        4
+      ]
+    },
+    {
+      "order": [
+        0,
+        3,
+        2,
+        4,
+        1
+      ]
+    },
+    {
+      "order": [
+        0,
+        3,
+        4,
+        1,
+        2
+      ]
+    },
+    {
+      "order": [
+        0,
+        3,
+        4,
+        2,
+        1
+      ]
+    },
+    {
+      "order": [
+        0,
+        4,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "order": [
+        0,
+        4,
+        1,
+        3,
+        2
+      ]
+    },
+    {
+      "order": [
+        0,
+        4,
+        2,
+        1,
+        3
+      ]
+    },
+    {
+      "order": [
+        0,
+        4,
+        2,
+        3,
+        1
+      ]
+    },
+    {
+      "order": [
+        0,
+        4,
+        3,
+        1,
+        2
+      ]
+    },
+    {
+      "order": [
+        0,
+        4,
+        3,
+        2,
+        1
+      ]
+    },
+    {
+      "order": [
+        1,
+        0,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "order": [
+        1,
+        0,
+        2,
+        4,
+        3
+      ]
+    },
+    {
+      "order": [
+        1,
+        0,
+        3,
+        2,
+        4
+      ]
+    },
+    {
+      "order": [
+        1,
+        0,
+        3,
+        4,
+        2
+      ]
+    },
+    {
+      "order": [
+        1,
+        0,
+        4,
+        2,
+        3
+      ]
+    },
+    {
+      "order": [
+        1,
+        0,
+        4,
+        3,
+        2
+      ]
+    },
+    {
+      "order": [
+        1,
+        2,
+        0,
+        3,
+        4
+      ]
+    },
+    {
+      "order": [
+        1,
+        2,
+        0,
+        4,
+        3
+      ]
+    },
+    {
+      "order": [
+        1,
+        2,
+        3,
+        0,
+        4
+      ]
+    },
+    {
+      "order": [
+        1,
+        2,
+        3,
+        4,
+        0
+      ]
+    },
+    {
+      "order": [
+        1,
+        2,
+        4,
+        0,
+        3
+      ]
+    },
+    {
+      "order": [
+        1,
+        2,
+        4,
+        3,
+        0
+      ]
+    },
+    {
+      "order": [
+        1,
+        3,
+        0,
+        2,
+        4
+      ]
+    },
+    {
+      "order": [
+        1,
+        3,
+        0,
+        4,
+        2
+      ]
+    },
+    {
+      "order": [
+        1,
+        3,
+        2,
+        0,
+        4
+      ]
+    },
+    {
+      "order": [
+        1,
+        3,
+        2,
+        4,
+        0
+      ]
+    },
+    {
+      "order": [
+        1,
+        3,
+        4,
+        0,
+        2
+      ]
+    },
+    {
+      "order": [
+        1,
+        3,
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "order": [
+        1,
+        4,
+        0,
+        2,
+        3
+      ]
+    },
+    {
+      "order": [
+        1,
+        4,
+        0,
+        3,
+        2
+      ]
+    },
+    {
+      "order": [
+        1,
+        4,
+        2,
+        0,
+        3
+      ]
+    },
+    {
+      "order": [
+        1,
+        4,
+        2,
+        3,
+        0
+      ]
+    },
+    {
+      "order": [
+        1,
+        4,
+        3,
+        0,
+        2
+      ]
+    },
+    {
+      "order": [
+        1,
+        4,
+        3,
+        2,
+        0
+      ]
+    },
+    {
+      "order": [
+        2,
+        0,
+        1,
+        3,
+        4
+      ]
+    },
+    {
+      "order": [
+        2,
+        0,
+        1,
+        4,
+        3
+      ]
+    },
+    {
+      "order": [
+        2,
+        0,
+        3,
+        1,
+        4
+      ]
+    },
+    {
+      "order": [
+        2,
+        0,
+        3,
+        4,
+        1
+      ]
+    },
+    {
+      "order": [
+        2,
+        0,
+        4,
+        1,
+        3
+      ]
+    },
+    {
+      "order": [
+        2,
+        0,
+        4,
+        3,
+        1
+      ]
+    },
+    {
+      "order": [
+        2,
+        1,
+        0,
+        3,
+        4
+      ]
+    },
+    {
+      "order": [
+        2,
+        1,
+        0,
+        4,
+        3
+      ]
+    },
+    {
+      "order": [
+        2,
+        1,
+        3,
+        0,
+        4
+      ]
+    },
+    {
+      "order": [
+        2,
+        1,
+        3,
+        4,
+        0
+      ]
+    },
+    {
+      "order": [
+        2,
+        1,
+        4,
+        0,
+        3
+      ]
+    },
+    {
+      "order": [
+        2,
+        1,
+        4,
+        3,
+        0
+      ]
+    },
+    {
+      "order": [
+        2,
+        3,
+        0,
+        1,
+        4
+      ]
+    },
+    {
+      "order": [
+        2,
+        3,
+        0,
+        4,
+        1
+      ]
+    },
+    {
+      "order": [
+        2,
+        3,
+        1,
+        0,
+        4
+      ]
+    },
+    {
+      "order": [
+        2,
+        3,
+        1,
+        4,
+        0
+      ]
+    },
+    {
+      "order": [
+        2,
+        3,
+        4,
+        0,
+        1
+      ]
+    },
+    {
+      "order": [
+        2,
+        3,
+        4,
+        1,
+        0
+      ]
+    },
+    {
+      "order": [
+        2,
+        4,
+        0,
+        1,
+        3
+      ]
+    },
+    {
+      "order": [
+        2,
+        4,
+        0,
+        3,
+        1
+      ]
+    },
+    {
+      "order": [
+        2,
+        4,
+        1,
+        0,
+        3
+      ]
+    },
+    {
+      "order": [
+        2,
+        4,
+        1,
+        3,
+        0
+      ]
+    },
+    {
+      "order": [
+        2,
+        4,
+        3,
+        0,
+        1
+      ]
+    },
+    {
+      "order": [
+        2,
+        4,
+        3,
+        1,
+        0
+      ]
+    },
+    {
+      "order": [
+        3,
+        0,
+        1,
+        2,
+        4
+      ]
+    },
+    {
+      "order": [
+        3,
+        0,
+        1,
+        4,
+        2
+      ]
+    },
+    {
+      "order": [
+        3,
+        0,
+        2,
+        1,
+        4
+      ]
+    },
+    {
+      "order": [
+        3,
+        0,
+        2,
+        4,
+        1
+      ]
+    },
+    {
+      "order": [
+        3,
+        0,
+        4,
+        1,
+        2
+      ]
+    },
+    {
+      "order": [
+        3,
+        0,
+        4,
+        2,
+        1
+      ]
+    },
+    {
+      "order": [
+        3,
+        1,
+        0,
+        2,
+        4
+      ]
+    },
+    {
+      "order": [
+        3,
+        1,
+        0,
+        4,
+        2
+      ]
+    },
+    {
+      "order": [
+        3,
+        1,
+        2,
+        0,
+        4
+      ]
+    },
+    {
+      "order": [
+        3,
+        1,
+        2,
+        4,
+        0
+      ]
+    },
+    {
+      "order": [
+        3,
+        1,
+        4,
+        0,
+        2
+      ]
+    },
+    {
+      "order": [
+        3,
+        1,
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "order": [
+        3,
+        2,
+        0,
+        1,
+        4
+      ]
+    },
+    {
+      "order": [
+        3,
+        2,
+        0,
+        4,
+        1
+      ]
+    },
+    {
+      "order": [
+        3,
+        2,
+        1,
+        0,
+        4
+      ]
+    },
+    {
+      "order": [
+        3,
+        2,
+        1,
+        4,
+        0
+      ]
+    },
+    {
+      "order": [
+        3,
+        2,
+        4,
+        0,
+        1
+      ]
+    },
+    {
+      "order": [
+        3,
+        2,
+        4,
+        1,
+        0
+      ]
+    },
+    {
+      "order": [
+        3,
+        4,
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "order": [
+        3,
+        4,
+        0,
+        2,
+        1
+      ]
+    },
+    {
+      "order": [
+        3,
+        4,
+        1,
+        0,
+        2
+      ]
+    },
+    {
+      "order": [
+        3,
+        4,
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "order": [
+        3,
+        4,
+        2,
+        0,
+        1
+      ]
+    },
+    {
+      "order": [
+        3,
+        4,
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "order": [
+        4,
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "order": [
+        4,
+        0,
+        1,
+        3,
+        2
+      ]
+    },
+    {
+      "order": [
+        4,
+        0,
+        2,
+        1,
+        3
+      ]
+    },
+    {
+      "order": [
+        4,
+        0,
+        2,
+        3,
+        1
+      ]
+    },
+    {
+      "order": [
+        4,
+        0,
+        3,
+        1,
+        2
+      ]
+    },
+    {
+      "order": [
+        4,
+        0,
+        3,
+        2,
+        1
+      ]
+    },
+    {
+      "order": [
+        4,
+        1,
+        0,
+        2,
+        3
+      ]
+    },
+    {
+      "order": [
+        4,
+        1,
+        0,
+        3,
+        2
+      ]
+    },
+    {
+      "order": [
+        4,
+        1,
+        2,
+        0,
+        3
+      ]
+    },
+    {
+      "order": [
+        4,
+        1,
+        2,
+        3,
+        0
+      ]
+    },
+    {
+      "order": [
+        4,
+        1,
+        3,
+        0,
+        2
+      ]
+    },
+    {
+      "order": [
+        4,
+        1,
+        3,
+        2,
+        0
+      ]
+    },
+    {
+      "order": [
+        4,
+        2,
+        0,
+        1,
+        3
+      ]
+    },
+    {
+      "order": [
+        4,
+        2,
+        0,
+        3,
+        1
+      ]
+    },
+    {
+      "order": [
+        4,
+        2,
+        1,
+        0,
+        3
+      ]
+    },
+    {
+      "order": [
+        4,
+        2,
+        1,
+        3,
+        0
+      ]
+    },
+    {
+      "order": [
+        4,
+        2,
+        3,
+        0,
+        1
+      ]
+    },
+    {
+      "order": [
+        4,
+        2,
+        3,
+        1,
+        0
+      ]
+    },
+    {
+      "order": [
+        4,
+        3,
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "order": [
+        4,
+        3,
+        0,
+        2,
+        1
+      ]
+    },
+    {
+      "order": [
+        4,
+        3,
+        1,
+        0,
+        2
+      ]
+    },
+    {
+      "order": [
+        4,
+        3,
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "order": [
+        4,
+        3,
+        2,
+        0,
+        1
+      ]
+    },
+    {
+      "order": [
+        4,
+        3,
+        2,
+        1,
+        0
+      ]
+    }
+  ],
+  "observation": {
+    "state": {
+      "id": "task-1",
+      "title": "conflicted",
+      "description": "right branch",
+      "status": "open",
+      "status_category": "unstarted",
+      "owner": "resolver",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+    },
+    "snapshot": {
+      "schema": "manifest.task-checkpoint.v3",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+      "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+      "protocol_version": "3",
+      "materializer_version": "work-item-1",
+      "frontier": [
+        "10fc1ae9acfb1b257a7169fe416f42d35f3d2a221581dea7b5213731d4544ea2",
+        "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+        "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948"
+      ],
+      "frontier_digest": "4f8c7e0b85dc30c1f7e64f5e4b21e658d4ce68a8d9247b7de57df9c90a150666",
+      "compatibility_revision": "92906dbd3dbebcea5feb6378beb6533723610bb69c36ade98a27f96a5d3c11d1",
+      "task": {
+        "id": "task-1",
+        "title": "conflicted",
+        "description": "right branch",
+        "status": "open",
+        "status_category": "unstarted",
+        "owner": "resolver",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+      },
+      "conflicts": [
+        {
+          "field": "description",
+          "winner_event_id": "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948",
+          "loser_event_id": "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+          "winner_value": "right branch",
+          "loser_value": "left branch"
+        }
+      ]
+    },
+    "replay_basis": {
+      "version": "manifest.replay-basis.v1",
+      "coordinate": {
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+        "task_id": "task-1"
+      },
+      "checkpoint_frontier": [
+        "10fc1ae9acfb1b257a7169fe416f42d35f3d2a221581dea7b5213731d4544ea2",
+        "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+        "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948"
+      ],
+      "checkpoint_digest": "4f8c7e0b85dc30c1f7e64f5e4b21e658d4ce68a8d9247b7de57df9c90a150666",
+      "compatibility_revision": "92906dbd3dbebcea5feb6378beb6533723610bb69c36ade98a27f96a5d3c11d1",
+      "nodes": [
+        {
+          "context": {
+            "event_id": "8258f13c4fafa11b7539564f1ca5be36208563bfea32f63b90897830193c982e",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 10,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "field/set",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "field": "title",
+              "value": "conflicted"
+            }
+          },
+          "fingerprint": "e5ff19a2c1e69d671795ce254ddf59e48723e56e11124c40e7e516720301b32a"
+        },
+        {
+          "context": {
+            "event_id": "d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 20,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "lifecycle/transition",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "8258f13c4fafa11b7539564f1ca5be36208563bfea32f63b90897830193c982e"
+              ],
+              "value": {
+                "status": "open",
+                "status_category": "unstarted"
+              }
+            }
+          },
+          "fingerprint": "125b2a305cf73b92d4e91954703a86ed76a91ed806c29dda79b4c791628ce1af"
+        },
+        {
+          "context": {
+            "event_id": "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 30,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "field/set",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d"
+              ],
+              "field": "description",
+              "value": "left branch"
+            }
+          },
+          "fingerprint": "90b6a5e5a0e64cc65363907518dd9c69dbfceb7a4ea3870a8783851639d2bae1"
+        },
+        {
+          "context": {
+            "event_id": "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 30,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "field/set",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d"
+              ],
+              "field": "description",
+              "value": "right branch"
+            }
+          },
+          "fingerprint": "2f5f1e8cd18c27f955bf4482d22751f2ff911077f03e70123ac87016e7bc6f20"
+        },
+        {
+          "context": {
+            "event_id": "10fc1ae9acfb1b257a7169fe416f42d35f3d2a221581dea7b5213731d4544ea2",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 31,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "field/set",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d"
+              ],
+              "field": "owner",
+              "value": "resolver"
+            }
+          },
+          "fingerprint": "1628783a73dbb1e2ed0108fb0b3a495493c9c193152ca1616f0375e1115d773f"
+        }
+      ],
+      "digest": "de41237dabd49d9a718b8aa606e8e1d444b9e036087c5a0790048bb2d9577438"
+    },
+    "conflicts": [
+      {
+        "kind": "scalar",
+        "field": "description",
+        "winner": {
+          "event_id": "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948",
+          "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+          "created_at": 30,
+          "operation": "field/set"
+        },
+        "loser": {
+          "event_id": "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+          "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+          "created_at": 30,
+          "operation": "field/set"
+        },
+        "winner_value": "right branch",
+        "loser_value": "left branch"
+      }
+    ],
+    "streams": [
+      {
+        "kind": "checkpoint"
+      },
+      {
+        "kind": "comment"
+      },
+      {
+        "kind": "note"
+      },
+      {
+        "kind": "lifecycle",
+        "entries": [
+          {
+            "stream": "lifecycle",
+            "version": {
+              "event_id": "d00867a4d654b84a49cfb1b5d78a95feb26c37e32176fb979893e0babb12f00d",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 20,
+              "operation": "lifecycle/transition"
+            },
+            "parents": [
+              "8258f13c4fafa11b7539564f1ca5be36208563bfea32f63b90897830193c982e"
+            ],
+            "value": {
+              "status": "open",
+              "status_category": "unstarted"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "claim"
+      },
+      {
+        "kind": "review"
+      },
+      {
+        "kind": "evidence"
+      },
+      {
+        "kind": "execution"
+      },
+      {
+        "kind": "session"
+      },
+      {
+        "kind": "quality"
+      },
+      {
+        "kind": "delete"
+      },
+      {
+        "kind": "gate"
+      }
+    ],
+    "comments": [],
+    "comment_histories": [],
+    "pending": [],
+    "frontier": [
+      "10fc1ae9acfb1b257a7169fe416f42d35f3d2a221581dea7b5213731d4544ea2",
+      "d879bb662c6a37df90e5a1675ff7f701ef7c9ce3846945386927f12800a2061b",
+      "db0870c6151573dcdfa75dd88f3f530164ce3d70be0b55ebbff0bf79f004a948"
+    ],
+    "state_info": {
+      "completeness": "complete",
+      "applied_count": 5,
+      "pending_count": 0,
+      "rejected_count": 0
+    },
+    "v2_compatibility_revision": "92906dbd3dbebcea5feb6378beb6533723610bb69c36ade98a27f96a5d3c11d1"
+  }
+}

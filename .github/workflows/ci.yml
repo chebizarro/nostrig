@@ -139,8 +139,69 @@ jobs:
       - name: Run fuzz smoke and acceptance contract
         run: make fuzz-smoke acceptance-contract acceptance-smoke GO_TOOLCHAIN=local
 
+  # The relay-only web client. It is a required job rather than an optional
+  # one because its semantic core is certified against the Go-generated corpora
+  # in internal/*/testdata: if the browser and the reference implementation
+  # disagree about what a task is, that is a build failure, not a follow-up.
+  # It does not run any Go gate and changes none of them.
+  web:
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.14.0
+
+      - name: Install Node
+        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        with:
+          node-version-file: web/.node-version
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      # --frozen-lockfile: a job that could resolve a different dependency tree
+      # than the one reviewed would not be certifying the same code.
+      - name: Install dependencies
+        run: make web-install
+
+      - name: Typecheck and certify against the Go corpora
+        run: make web-test
+
+      - name: Build the application shell
+        run: make web-build
+
+      - name: Install Playwright browser
+        run: pnpm --dir web exec playwright install --with-deps chromium
+
+      - name: Prove the app runs with no backend reachable
+        run: pnpm --dir web run e2e
+
+      - name: Upload built shell
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-dist-${{ github.sha }}
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload web failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-failures-${{ github.sha }}
+          path: |
+            web/playwright-report
+            web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   image:
-    needs: [quality, extended, compat]
+    needs: [quality, extended, compat, web]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source

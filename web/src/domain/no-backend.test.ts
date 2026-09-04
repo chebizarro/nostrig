@@ -1,0 +1,66 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * The Nostr-first directive, enforced in source rather than asserted in prose.
+ *
+ * This app is a relay-only peer. If it could reach the GraphQL API, the CLI, a
+ * daemon, or a localhost origin, then "works without a backend" would be a
+ * deployment accident rather than a property, and the first outage would prove
+ * it. So the ban is a test: any HTTP client, API path, or loopback origin in
+ * application source fails the build.
+ */
+const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const sourceRoot = join(webRoot, 'src')
+
+function sourceFiles(directory: string): string[] {
+  const found: string[] = []
+  for (const entry of readdirSync(directory)) {
+    const path = join(directory, entry)
+    if (statSync(path).isDirectory()) {
+      found.push(...sourceFiles(path))
+      continue
+    }
+    if (/\.(ts|tsx)$/.test(entry)) {
+      found.push(path)
+    }
+  }
+  return found
+}
+
+const forbidden: readonly { readonly pattern: RegExp; readonly why: string }[] = [
+  { pattern: /\bfetch\s*\(/, why: 'an HTTP client would let a view answer from a backend' },
+  { pattern: /XMLHttpRequest/, why: 'an HTTP client would let a view answer from a backend' },
+  { pattern: /EventSource/, why: 'server-sent events are an API transport, not a relay one' },
+  { pattern: /localhost|127\.0\.0\.1/, why: 'a loopback origin is a hidden local daemon dependency' },
+  { pattern: /\/graphql/, why: 'the GraphQL integration API is not a foundation dependency' },
+  { pattern: /\bhttps?:\/\//, why: 'an HTTP origin is not a relay' },
+]
+
+describe('the web foundation has no backend, API, CLI, or daemon dependency', () => {
+  const files = sourceFiles(sourceRoot).filter((path) => !path.endsWith('no-backend.test.ts'))
+
+  it('finds application source to check', () => {
+    expect(files.length).toBeGreaterThan(5)
+  })
+
+  it.each(files)('%s reaches only relays', (path) => {
+    const text = readFileSync(path, 'utf8')
+    for (const rule of forbidden) {
+      const match = rule.pattern.exec(text)
+      expect(match === null || match[0] === undefined ? null : `${match[0]}: ${rule.why}`).toBeNull()
+    }
+  })
+
+  it('declares no HTTP client dependency', () => {
+    const manifest = JSON.parse(readFileSync(join(webRoot, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>
+    }
+    const banned = ['axios', 'graphql', '@apollo/client', 'urql', 'superagent', 'ky', 'node-fetch']
+    for (const name of banned) {
+      expect(Object.keys(manifest.dependencies)).not.toContain(name)
+    }
+  })
+})
