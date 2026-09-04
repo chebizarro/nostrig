@@ -55,7 +55,11 @@ function isTestFile(path: string): boolean {
   return /\.test\.tsx?$/.test(path) || path.includes(`${sep}test${sep}`)
 }
 
-const semanticRoots = ['protocol', 'taskmodel', 'materializer', 'savedview']
+// NOTE (nostrig-k6d): `tasktemplate` joins this list because its recurrence
+// evaluator resolves civil time. Purity is the property that makes a derived
+// occurrence key a shared identity, so "the DST logic never reads the ambient
+// clock or zone" is enforced here rather than asserted in a comment.
+const semanticRoots = ['protocol', 'taskmodel', 'materializer', 'savedview', 'tasktemplate']
   .map((name) => join(sourceRoot, 'domain', name))
   .filter((path) => {
     try {

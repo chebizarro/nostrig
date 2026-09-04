@@ -92,10 +92,21 @@ this whole workstream.
 - The canonical evaluation-question digests of all four corpora: saved-view and
   notification `input_digest`, task-template issue/project/recurrence
   `input_digest`, and intake-form `answers_digest`.
+- Task-template instantiation, intake-form conformance, and recurrence
+  evaluation: all 12 vectors in `internal/tasktemplate/testdata/v1`, including
+  every `template_digest`, `input_digest`, `result_digest`, and `answers_digest`,
+  the exact refusal strings of the two refusing vectors, and the derived
+  occurrence keys and task IDs. The recurrence evaluator resolves civil time
+  through `Intl` where Go resolves it through tzdata, so each vector carries both
+  `occurrence_local` and `occurrence_utc`: a zone-database disagreement between
+  the two toolchains would fail CI rather than quietly produce two identities for
+  one occurrence. None has.
 
-**Not yet ported, and therefore not yet certified:** the saved-view evaluator,
-notification derivation, and template/recurrence evaluation. Those semantics are
-tracked separately. The task fold is now a pure TypeScript peer of the Go
+**All four semantic cores are now ported and certified:** the task materializer
+fold (`nostrig-7ul`), the saved-view evaluator (`nostrig-3u1`), notification
+derivation (`nostrig-nu8`), and template/recurrence evaluation (`nostrig-k6d`)
+— each byte-for-byte against its Go-exported corpus, with the certification
+suites standing in `make web-test`. The task fold is a pure TypeScript peer of the Go
 materializer; it consumes the Go corpus directly, and a result that is
 semantically plausible but byte-different fails CI.
 
