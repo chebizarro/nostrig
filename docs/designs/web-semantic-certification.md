@@ -328,3 +328,155 @@ display — and the service worker precaches versioned shell assets only, with n
 runtime data caching. Updates are offered rather than applied: reloading
 underneath somebody mid-read would swap the code that produced what they are
 looking at.
+
+## Caller-signed mutations and the offline queue (work item 4)
+
+### The command is built exactly as the CLI builds it
+
+A kind-25910 rumor carrying a JSON-RPC 2.0 request whose id is the caller's
+nanosecond clock, tagged `p`/`method`/`domain`/`op`/`schema`. The rumor is
+*unsigned* by design: NIP-59 puts the caller's authorization in the signed seal,
+and a separately signed rumor would be a publishable command in its own right.
+Its id is still computed, because both the coordinator's journal and this
+client's queue identify the command by it.
+
+Parameters are checked against the registry before anything is signed. A missing
+required parameter or an undeclared one is refused up front — a signed command
+the coordinator will reject has still been published.
+
+### The registry is exported, not copied
+
+`internal/taskfabric/testdata/v1/mutation-contract.json` is a test-only export of
+the method registry: every CLI-addressable method with its parameters, revision
+requirement, and offline-queue policy, plus frozen queue-eligibility verdicts for
+eighteen concrete parameter sets — including the refusals, which are the half an
+untested allowlist gets wrong.
+
+The browser declares a small explicit subset rather than shipping 117 descriptors,
+and `registry.test.ts` holds that subset to the export: method name, revision
+requirement, offline policy, declared parameters, and every queue verdict. During
+this work that test caught a parameter this client had invented. Everything absent
+from the subset fails closed.
+
+### The envelope
+
+Rumor → kind-13 seal signed by the caller and encrypted to the coordinator →
+kind-1059 gift wrap under a freshly generated ephemeral key. The seal is the
+authorization, which is precisely why this application must never be able to
+produce one: NIP-44 encryption toward the coordinator is performed *by the
+signer*. Only the outer wrap uses a key this app generates, because that key is
+ephemeral and disposable.
+
+Unwrapping checks every layer rather than assuming any: the wrap must decrypt,
+the seal must be a kind-13, the rumor must carry no signature and must hash to
+the id it claims, and its author must be the seal's author. A rumor naming a
+different author than the seal that carried it is unauthorized by construction.
+
+### The gift-wrap timestamp window
+
+NIP-59 requires the seal and wrap `created_at` to be randomized into the past, so
+an outer timestamp is not a sequence. The response query therefore looks back
+`command.created_at - 24h`, never `since: command.created_at`. Without it a
+waiter is told there are no responses, waits out its whole timeout, and reports a
+**definitive rejection as an ambiguous timeout**. The live end-to-end test has the
+coordinator stamp its answer eleven hours into the past specifically so a
+regression here fails rather than passes slowly.
+
+Correlation is proved by the decrypted rumor's `e`/`correlation`/`request` tags or
+its JSON-RPC id — never by the timestamp.
+
+### Compare-and-swap comes from the local checkpoint
+
+The base revision is the checkpoint event id the local state was decoded from, so
+the command says "apply this to the revision I actually looked at". A task with no
+observed checkpoint is refused rather than built against a guess: a command with
+no base is not a compare-and-swap, and the coordinator would apply it to whatever
+is current, which is not what the person who wrote it saw.
+
+### The offline queue
+
+Eligible work is signed now and submitted later; everything else is refused
+offline, deterministically and by name. Creating a task and commenting on one are
+queueable; changing a status is not, because a status is an authority decision
+rather than a field edit, and accepting one locally would tell an operator that
+something happened which has not. The UI disables the control and says why rather
+than hiding it.
+
+What is stored is the **exact signed bytes**. A flush republishes them and never
+rebuilds or re-signs: a rebuilt request would carry a new event id, and a
+coordinator that had already accepted the first would apply the mutation twice.
+The signer's public key is recorded — never a secret — so a flush refuses before
+publication if a different identity is now connected.
+
+States are `pending`, `published`, `materialized`, `conflicted`, `rejected`. The
+last three are frozen and never retried silently. An **acknowledgement is not
+materialization**: an entry stays `published` until this client's own projection
+proves the acknowledged revision moved past the base. An ambiguous publication —
+partial, timed out, or unconfirmed — is reported rather than resubmitted, because
+some relay may already hold the command.
+
+A rebase changes only the base revision, re-runs eligibility, re-signs, and links
+the replacement to the original; the intent that lost the race keeps its bytes,
+its state, and its error, so it stays auditable.
+
+### Where the transport runs, and why
+
+In the window, beside the signer. The signer is a window API whose material must
+never reach a context that persists anything, and the transport needs it twice:
+to sign the seal and to decrypt the wrapped response. It shares the Worker's
+IndexedDB database — the queue is the only store it writes — which is what lets
+the Worker serve the queue view and the transport prove materialization from the
+same projections. All reads remain the Worker's.
+
+### The live tier, scoped honestly
+
+`make web-e2e-live` starts a disposable `nostr-rs-relay`, publishes a real signed
+checkpoint to it, runs a coordinator that is a real Nostr peer with a real key,
+and drives a real browser: the app discovers the repository over a real socket,
+signature-verifies and materializes it, connects a NIP-07 signer whose key lives
+outside the page (Playwright's exposed functions model an extension's boundary
+exactly), signs a comment, wraps it, publishes it, and correlates the answer.
+
+It is **not** a substitute for `make acceptance-live`. The coordinator here opens
+the envelope and answers correctly, but it is not `manifest serve` and does not
+run the real handlers; the Go acceptance suite owns those semantics, and a
+browser test that reimplemented that ceremony would prove less while breaking
+more. Without a relay the tier skips loudly — a skipped live tier reported as a
+pass is worse than no live tier at all.
+
+## nostrig-820: what the foundation proves, and what it does not
+
+**Proven, and gated in CI.**
+
+- The browser reaches relays and nothing else — no backend, API, CLI, daemon, or
+  loopback origin — enforced in source and in an end-to-end run.
+- The wire layer reproduces Go's bytes exactly: event fingerprints, replay-basis
+  digests, frontier digests, the `TaskStateV3` codec, and the canonical input
+  digests of all four semantic corpora.
+- Discovery reproduces the Go indexer's staged plan and its filter digests, so
+  cursors and coverage rows mean the same thing on both sides.
+- Freshness and completeness are recorded evidence, presented honestly in every
+  view, and never upgraded by going offline.
+- Canonical IDs are always available; only a coordinator-certified alias is
+  presented as final.
+- Mutations are caller-signed, CAS'd against observed state, wrapped per NIP-59,
+  correlated past the randomization window, and queued or refused exactly as the
+  registry says.
+
+**Not proven here, deliberately.**
+
+- The four evaluator ports remain open beads: the task fold (`nostrig-7ul`),
+  saved views (`nostrig-3u1`), notifications (`nostrig-nu8`), and
+  templates/recurrence (`nostrig-k6d`). Until the fold lands, task state is read
+  from checkpoints and reported as `bounded_incomplete`; until notification
+  derivation lands, the inbox shows received deliveries only. Both are stated in
+  the UI rather than implied.
+- `gate/respond` cannot materialize at all (`nostrig-z47`, found by this corpus).
+  The vectors freeze the current refusal, because they certify equivalence with
+  Go rather than correctness.
+- The coordinator's own handler semantics are the Go acceptance suite's, not this
+  client's.
+
+Each remaining item is an addition to what is here, not a revision of it. The
+corpora, the evidence model, and the transport do not change when the ports land;
+completeness rises, and the queue gains local derivation to coalesce with.

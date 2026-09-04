@@ -181,6 +181,13 @@ jobs:
       - name: Prove the app runs with no backend reachable
         run: pnpm --dir web run e2e
 
+      # The live tier: a real relay, real signatures, a real NIP-59 envelope.
+      # It skips loudly rather than passing quietly if the relay does not come
+      # up, and it is not a substitute for `make acceptance-live`, which owns
+      # the coordinator's own handler semantics.
+      - name: Prove the wire path against a real relay
+        run: make web-e2e-live
+
       - name: Upload built shell
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

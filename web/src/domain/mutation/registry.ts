@@ -1,0 +1,204 @@
+import { WireError } from '../wire/types'
+
+/**
+ * The mutation surface this client is allowed to address.
+ *
+ * It is deliberately a small, explicit subset of the coordinator's registry
+ * rather than a copy of it: shipping 117 method descriptors into a browser
+ * bundle would be a second source of truth that nothing forces to stay honest.
+ * What keeps this honest instead is that every entry here is certified against
+ * the exported Go contract in `registry.test.ts` -- method name, revision
+ * requirement, and offline policy all have to match, and the queue verdicts
+ * have to reproduce Go's for every probe the contract carries.
+ *
+ * Everything absent fails closed. A client that guessed at an operation would
+ * be signing a command the coordinator will refuse, and the user would have
+ * been told their work was accepted.
+ */
+
+export type OfflineQueuePolicy = 'never' | 'allowed' | 'validate-params'
+export type RevisionExpectation = 'none' | 'task' | 'queue'
+
+export interface MutationDescriptor {
+  readonly cliOperation: string
+  readonly method: string
+  readonly revision: RevisionExpectation
+  readonly offlineQueue: OfflineQueuePolicy
+  readonly required: readonly string[]
+  readonly optional: readonly string[]
+}
+
+/**
+ * The foundation's mutation surface: create a task, comment on one, and move
+ * one through its workflow. The third is deliberately included *because* it is
+ * refused offline -- a queue whose refusals are untested is an allowlist
+ * nobody has checked.
+ */
+export const MUTATIONS: readonly MutationDescriptor[] = [
+  {
+    cliOperation: 'task-create',
+    method: 'task/create',
+    revision: 'none',
+    offlineQueue: 'validate-params',
+    // `task_id` is required: the caller proposes the canonical id, and the
+    // coordinator decides. A display alias is emphatically not proposed here --
+    // it is a scarce allocated name, and the parameters that ask for one are
+    // exactly what makes a create unqueueable.
+    required: ['repo_addr', 'task_id'],
+    optional: [
+      'title', 'description', 'priority', 'issue_type', 'assignee', 'parent', 'epic',
+      'acceptance_criteria', 'design', 'notes', 'labels', 'set_skills', 'set_spec_ids',
+      'due_at', 'estimate_points', 'workflow_state_id',
+    ],
+  },
+  {
+    cliOperation: 'task-comment-add',
+    method: 'task/comment-add',
+    revision: 'task',
+    offlineQueue: 'allowed',
+    required: ['task_id', 'base_event_id', 'body'],
+    optional: ['repo_addr', 'parent_id', 'format', 'evidence_ids'],
+  },
+  {
+    cliOperation: 'task-update',
+    method: 'task/update',
+    revision: 'task',
+    offlineQueue: 'validate-params',
+    required: ['task_id', 'base_event_id'],
+    optional: ['repo_addr', 'status', 'workflow_state_id', 'title', 'description', 'priority', 'notes', 'design'],
+  },
+]
+
+const BY_OPERATION = new Map(MUTATIONS.map((descriptor) => [descriptor.cliOperation, descriptor]))
+
+export function descriptorFor(cliOperation: string): MutationDescriptor {
+  const descriptor = BY_OPERATION.get(cliOperation.trim())
+  if (descriptor === undefined) {
+    throw new WireError('operation', `unknown CLI operation ${JSON.stringify(cliOperation)}`)
+  }
+  return descriptor
+}
+
+/**
+ * Parameters a client may hold locally for `task/update`.
+ *
+ * Everything outside it -- status, assignee, and every unknown key -- is
+ * refused fail-closed, because those fields encode an authority decision rather
+ * than a field edit. The list is certified against the Go registry's own.
+ */
+export const QUEUEABLE_TASK_UPDATE_FIELDS: ReadonlySet<string> = new Set([
+  'title', 'description', 'priority', 'epic', 'notes',
+  'set_labels', 'add_labels', 'remove_labels',
+  'add_dependencies', 'remove_dependencies',
+  'add_typed_dependencies', 'remove_typed_dependencies',
+  'add_edges', 'remove_edge_ids',
+  'design', 'due_at', 'expires_at', 'estimate_points',
+  'set_skills', 'add_skills', 'remove_skills',
+  'set_spec_ids', 'add_spec_ids', 'remove_spec_ids',
+  'clear_fields',
+])
+
+/** Routing parameters that identify the target rather than change it. */
+export const QUEUE_ROUTING_PARAMETERS: ReadonlySet<string> = new Set([
+  'task_id',
+  'base_event_id',
+  'repo_addr',
+])
+
+/** Display-identity and certification requests: scarce allocated names. */
+export const QUEUE_DENIED_TASK_CREATE_FIELDS: ReadonlySet<string> = new Set([
+  'alias', 'provisional_alias', 'display_prefix',
+  'allocation_id', 'allocate_display_id', 'allocate_display_ids', 'root_alias',
+])
+
+export interface QueueRefusal {
+  readonly operation: string
+  readonly reason: string
+  readonly field: string | null
+}
+
+export type QueueEligibility = { readonly queueable: true } | { readonly queueable: false; readonly refusal: QueueRefusal }
+
+const QUEUEABLE: QueueEligibility = { queueable: true }
+
+function refuse(operation: string, reason: string, field: string | null = null): QueueEligibility {
+  return { queueable: false, refusal: { operation, reason, field } }
+}
+
+/**
+ * Whether a signed request may be durably held before any relay has seen it.
+ *
+ * Fail-closed by construction: an unknown operation, an unknown policy, and any
+ * parameter the policy does not explicitly accept are all refusals. Accepting
+ * one locally would tell an operator that something happened which has not.
+ */
+export function checkQueueEligibility(
+  cliOperation: string,
+  params: Readonly<Record<string, unknown>>,
+): QueueEligibility {
+  const operation = cliOperation.trim()
+  const descriptor = BY_OPERATION.get(operation)
+  if (descriptor === undefined) {
+    return refuse(operation, 'unknown CLI operation')
+  }
+  switch (descriptor.offlineQueue) {
+    case 'allowed':
+      return QUEUEABLE
+    case 'never':
+      return refuse(operation, 'the operation requires an authoritative response at submission time')
+    case 'validate-params':
+      return validateParams(descriptor, params)
+  }
+}
+
+function validateParams(
+  descriptor: MutationDescriptor,
+  params: Readonly<Record<string, unknown>>,
+): QueueEligibility {
+  const operation = descriptor.cliOperation
+  if (descriptor.method === 'task/create') {
+    for (const key of Object.keys(params)) {
+      const normalized = key.trim()
+      if (QUEUE_DENIED_TASK_CREATE_FIELDS.has(normalized)) {
+        return refuse(operation, 'display identity allocation cannot be requested offline', normalized)
+      }
+      if (normalized.includes('certif')) {
+        return refuse(operation, 'certification cannot be requested offline', normalized)
+      }
+    }
+    return QUEUEABLE
+  }
+  if (descriptor.method === 'task/update') {
+    let changed = 0
+    for (const key of Object.keys(params)) {
+      const normalized = key.trim()
+      if (QUEUE_ROUTING_PARAMETERS.has(normalized)) {
+        continue
+      }
+      if (!QUEUEABLE_TASK_UPDATE_FIELDS.has(normalized)) {
+        return refuse(operation, 'field cannot be updated offline', normalized)
+      }
+      changed += 1
+    }
+    if (changed === 0) {
+      return refuse(operation, 'no queueable field was requested', null)
+    }
+    // Clearing a field a client may not set would be an equivalent bypass.
+    const clear = params['clear_fields']
+    if (Array.isArray(clear)) {
+      for (const entry of clear) {
+        const field = typeof entry === 'string' ? entry.trim() : ''
+        if (!QUEUEABLE_TASK_UPDATE_FIELDS.has(field)) {
+          return refuse(operation, 'field cannot be updated offline', field)
+        }
+      }
+    }
+    return QUEUEABLE
+  }
+  return refuse(operation, 'the method declares parameter validation but implements none')
+}
+
+export function refusalMessage(refusal: QueueRefusal): string {
+  const suffix = refusal.field === null || refusal.field.length === 0 ? '' : ` (${refusal.field})`
+  return `${refusal.operation} cannot be queued offline: ${refusal.reason}${suffix}`
+}

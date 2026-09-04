@@ -1,0 +1,2120 @@
+{
+  "schema": "manifest.mutation-contract.v1",
+  "transport": {
+    "intent_kind": 25910,
+    "stored_gift_wrap_kind": 1059,
+    "ephemeral_gift_wrap_kind": 21059,
+    "seal_kind": 13,
+    "intent_schema_tag": "cascadia.task.v1",
+    "jsonrpc_version": "2.0",
+    "correlation_tags": [
+      "e",
+      "correlation",
+      "request"
+    ],
+    "gift_wrap_timestamp_window_seconds": 86400
+  },
+  "methods": [
+    {
+      "cli_operation": "beads-import-apply",
+      "method": "beads/import-apply",
+      "mutation": "import",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "resource",
+        "command_id",
+        "generation_token",
+        "at",
+        "policy",
+        "policy_event_id",
+        "import"
+      ],
+      "optional": [
+        "desired",
+        "task_id",
+        "base_event_id",
+        "comment",
+        "operation_event"
+      ]
+    },
+    {
+      "cli_operation": "beads-import-plan",
+      "method": "beads/import-plan",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "resource",
+        "command_id",
+        "generation_token",
+        "at",
+        "policy",
+        "policy_event_id",
+        "import"
+      ],
+      "optional": [
+        "desired",
+        "task_id",
+        "base_event_id",
+        "comment",
+        "operation_event"
+      ]
+    },
+    {
+      "cli_operation": "beads-revert-apply",
+      "method": "beads/revert-apply",
+      "mutation": "import",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "resource",
+        "resource_id",
+        "command_id",
+        "generation_token",
+        "at",
+        "policy",
+        "policy_event_id",
+        "original_batch_id",
+        "revert_batch_id",
+        "plan_digest"
+      ],
+      "optional": [
+        "base_event_id",
+        "projection_digest",
+        "original_event_id",
+        "operation_event"
+      ]
+    },
+    {
+      "cli_operation": "beads-revert-plan",
+      "method": "beads/revert-plan",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "resource",
+        "resource_id",
+        "command_id",
+        "generation_token",
+        "at",
+        "policy",
+        "policy_event_id",
+        "original_batch_id",
+        "revert_batch_id",
+        "plan_digest"
+      ],
+      "optional": [
+        "base_event_id",
+        "projection_digest",
+        "original_event_id",
+        "operation_event"
+      ]
+    },
+    {
+      "cli_operation": "cycle-add-task",
+      "method": "cycle/add-task",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "cycle",
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "expected_cycle_event_id",
+        "expected_current_cycle"
+      ]
+    },
+    {
+      "cli_operation": "cycle-close",
+      "method": "cycle/close",
+      "mutation": "cycle",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "cycle_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "cycle-create",
+      "method": "cycle/create",
+      "mutation": "cycle",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "cycle_event"
+      ]
+    },
+    {
+      "cli_operation": "cycle-get",
+      "method": "cycle/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "cycle"
+      ],
+      "optional": [
+        "event_id",
+        "at",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "cycle-list",
+      "method": "cycle/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "team",
+        "phase",
+        "at",
+        "include_closed",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "cycle-remove-task",
+      "method": "cycle/remove-task",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "cycle",
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "expected_cycle_event_id",
+        "expected_current_cycle"
+      ]
+    },
+    {
+      "cli_operation": "cycle-rollover",
+      "method": "cycle/rollover",
+      "mutation": "cycle-rollover",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "successor_event",
+        "close_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "cycle-update",
+      "method": "cycle/update",
+      "mutation": "cycle",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "cycle_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "epic-close-eligible",
+      "method": "epic/close-eligible",
+      "mutation": "task",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "epic_task_id",
+        "expected_generation",
+        "expected_hierarchy_digest",
+        "expected_projection_revision"
+      ],
+      "optional": [
+        "close_reason",
+        "acceptance_evidence_ids"
+      ]
+    },
+    {
+      "cli_operation": "formula-publish",
+      "method": "formula/publish",
+      "mutation": "formula",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "formula_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "grant-check",
+      "method": "grant/check",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "signer"
+      ],
+      "optional": [
+        "team",
+        "project",
+        "method",
+        "worker_identity",
+        "reviewer_identity",
+        "grant",
+        "at",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "grant-delegate",
+      "method": "grant/delegate",
+      "mutation": "team-policy",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "team",
+        "security_event"
+      ],
+      "optional": [
+        "grant_event",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event",
+        "distribution_events"
+      ]
+    },
+    {
+      "cli_operation": "grant-issue",
+      "method": "grant/issue",
+      "mutation": "team-policy",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "team",
+        "security_event"
+      ],
+      "optional": [
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event",
+        "distribution_events"
+      ]
+    },
+    {
+      "cli_operation": "grant-list",
+      "method": "grant/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "team",
+        "principal",
+        "delegated_key",
+        "state",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "grant-revoke",
+      "method": "grant/revoke",
+      "mutation": "team-policy",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "team",
+        "security_event"
+      ],
+      "optional": [
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event",
+        "distribution_events"
+      ]
+    },
+    {
+      "cli_operation": "grant-rotate-key",
+      "method": "grant/rotate-key",
+      "mutation": "team-policy",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "team",
+        "security_event"
+      ],
+      "optional": [
+        "team_snapshot_event",
+        "distribution_events"
+      ]
+    },
+    {
+      "cli_operation": "inbox-advance",
+      "method": "inbox/advance",
+      "mutation": "inbox-state",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "inbox_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "inbox-dismiss",
+      "method": "inbox/dismiss",
+      "mutation": "inbox-state",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "inbox_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "inbox-list",
+      "method": "inbox/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "owner",
+        "after_cursor",
+        "include_read",
+        "include_snoozed",
+        "include_dismissed",
+        "limit",
+        "evaluated_at",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "inbox-read",
+      "method": "inbox/read",
+      "mutation": "inbox-state",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "inbox_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "inbox-snooze",
+      "method": "inbox/snooze",
+      "mutation": "inbox-state",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "inbox_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "initiative-create",
+      "method": "initiative/create",
+      "mutation": "project",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project_event"
+      ]
+    },
+    {
+      "cli_operation": "initiative-list",
+      "method": "initiative/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "team",
+        "parent",
+        "include_archived",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "initiative-update",
+      "method": "initiative/update",
+      "mutation": "project",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "intake-list",
+      "method": "intake/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "state",
+        "disposition",
+        "submitter",
+        "linked_task",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "intake-show",
+      "method": "intake/show",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "intake"
+      ],
+      "optional": [
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "memory-forget",
+      "method": "memory/forget",
+      "mutation": "memory",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "operation_event"
+      ]
+    },
+    {
+      "cli_operation": "memory-list",
+      "method": "memory/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "scope",
+        "scope_ref",
+        "owner",
+        "tags",
+        "search"
+      ]
+    },
+    {
+      "cli_operation": "memory-prime",
+      "method": "memory/prime",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "scope",
+        "scope_ref",
+        "owner",
+        "tags",
+        "query",
+        "max_bytes",
+        "max_tokens"
+      ]
+    },
+    {
+      "cli_operation": "memory-recall",
+      "method": "memory/recall",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "identifier"
+      ],
+      "optional": [
+        "scope",
+        "scope_ref",
+        "owner"
+      ]
+    },
+    {
+      "cli_operation": "memory-remember",
+      "method": "memory/remember",
+      "mutation": "memory",
+      "revision": "none",
+      "offline_queue": "allowed",
+      "required": [
+        "repo_addr",
+        "operation_event"
+      ]
+    },
+    {
+      "cli_operation": "molecule-burn",
+      "method": "molecule/burn",
+      "mutation": "molecule",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "run_id",
+        "expected_run_event_id",
+        "expected_run_revision",
+        "expected_generation",
+        "plan_digest",
+        "task_base_revisions",
+        "evaluation_time",
+        "policy",
+        "policy_event_id"
+      ]
+    },
+    {
+      "cli_operation": "molecule-gate-respond",
+      "method": "molecule/gate-respond",
+      "mutation": "gate",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "operation_event"
+      ]
+    },
+    {
+      "cli_operation": "molecule-pour",
+      "method": "molecule/pour",
+      "mutation": "molecule",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "proto",
+        "bindings",
+        "instance_key",
+        "category",
+        "mode",
+        "evaluation_time",
+        "policy",
+        "policy_event_id"
+      ],
+      "optional": [
+        "ttl_seconds",
+        "expected_generation",
+        "allocate_display_ids",
+        "display_prefix",
+        "root_alias",
+        "team_id"
+      ]
+    },
+    {
+      "cli_operation": "molecule-promote",
+      "method": "molecule/promote",
+      "mutation": "molecule",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "run_id",
+        "expected_run_event_id",
+        "expected_run_revision",
+        "expected_generation",
+        "plan_digest",
+        "task_base_revisions",
+        "evaluation_time",
+        "policy",
+        "policy_event_id"
+      ]
+    },
+    {
+      "cli_operation": "notification-deliver",
+      "method": "notification/deliver",
+      "mutation": "notification-delivery",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "delivery_event",
+        "gift_wrap"
+      ]
+    },
+    {
+      "cli_operation": "notify-prefs-get",
+      "method": "notify-prefs/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "owner",
+        "event_id",
+        "policy",
+        "policy_event_id",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "notify-prefs-set",
+      "method": "notify-prefs/set",
+      "mutation": "notification-preferences",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "preference_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "org-get",
+      "method": "org/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "organization"
+      ],
+      "optional": [
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "org-list",
+      "method": "org/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "org-publish",
+      "method": "org/publish",
+      "mutation": "team-policy",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "organization_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "project-add-task",
+      "method": "project/add-task",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project",
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "expected_project_event_id"
+      ]
+    },
+    {
+      "cli_operation": "project-archive",
+      "method": "project/archive",
+      "mutation": "project",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "project-create",
+      "method": "project/create",
+      "mutation": "project",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project_event"
+      ]
+    },
+    {
+      "cli_operation": "project-get",
+      "method": "project/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project"
+      ],
+      "optional": [
+        "event_id",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "project-health-add",
+      "method": "project/health-add",
+      "mutation": "project-health",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "health_event"
+      ],
+      "optional": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "cli_operation": "project-health-list",
+      "method": "project/health-list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project"
+      ],
+      "optional": [
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "project-list",
+      "method": "project/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "variant",
+        "team",
+        "parent",
+        "include_archived",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "project-remove-task",
+      "method": "project/remove-task",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project",
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "expected_project_event_id"
+      ]
+    },
+    {
+      "cli_operation": "project-rollup",
+      "method": "project/rollup",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project"
+      ],
+      "optional": [
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "project-update",
+      "method": "project/update",
+      "mutation": "project",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "project_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "queue-claim-next",
+      "method": "queue/claim-next",
+      "mutation": "task",
+      "revision": "queue",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "base_event_id"
+      ],
+      "optional": [
+        "queue",
+        "lease_seconds"
+      ]
+    },
+    {
+      "cli_operation": "queue-enqueue",
+      "method": "queue/enqueue",
+      "mutation": "queue",
+      "revision": "queue",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "queue"
+      ]
+    },
+    {
+      "cli_operation": "queue-list",
+      "method": "queue/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "queue"
+      ]
+    },
+    {
+      "cli_operation": "roadmap-list",
+      "method": "roadmap/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "team",
+        "variant",
+        "include_archived",
+        "include_rollup",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "task-archive",
+      "method": "task/archive",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-assign",
+      "method": "task/assign",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "assignee",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "execution_attempt_id",
+        "agent_session_id",
+        "branch"
+      ]
+    },
+    {
+      "cli_operation": "task-claim",
+      "method": "task/claim",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "claimer",
+        "lease_seconds",
+        "dispatch",
+        "execution_attempt_id",
+        "agent_session_id",
+        "branch"
+      ]
+    },
+    {
+      "cli_operation": "task-close",
+      "method": "task/close",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "close_reason",
+        "acceptance_evidence_ids"
+      ]
+    },
+    {
+      "cli_operation": "task-comment-add",
+      "method": "task/comment-add",
+      "mutation": "comment",
+      "revision": "task",
+      "offline_queue": "allowed",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "body"
+      ],
+      "optional": [
+        "repo_addr",
+        "parent_id",
+        "format",
+        "evidence_ids"
+      ]
+    },
+    {
+      "cli_operation": "task-comment-delete",
+      "method": "task/comment-delete",
+      "mutation": "comment",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "comment_id"
+      ],
+      "optional": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "task-comment-edit",
+      "method": "task/comment-edit",
+      "mutation": "comment",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "comment_id",
+        "body"
+      ],
+      "optional": [
+        "repo_addr",
+        "format",
+        "evidence_ids"
+      ]
+    },
+    {
+      "cli_operation": "task-create",
+      "method": "task/create",
+      "mutation": "task",
+      "revision": "none",
+      "offline_queue": "validate-params",
+      "required": [
+        "repo_addr",
+        "task_id"
+      ],
+      "optional": [
+        "title",
+        "description",
+        "status",
+        "priority",
+        "parent",
+        "epic",
+        "assignee",
+        "labels",
+        "depends_on",
+        "issue_type",
+        "owner",
+        "acceptance_criteria",
+        "notes",
+        "project",
+        "queue",
+        "review_required",
+        "review_requirements",
+        "quality_required",
+        "feature_id",
+        "nip34_event_id",
+        "nip34_kind",
+        "dependencies",
+        "add_edges",
+        "remove_edge_ids",
+        "estimate_points",
+        "due_at",
+        "expires_at",
+        "design",
+        "set_skills",
+        "set_spec_ids",
+        "alias",
+        "provisional_alias",
+        "display_prefix",
+        "allocation_id",
+        "allocate_display_id",
+        "team_id",
+        "expected_generation",
+        "set_intake_refs",
+        "workflow_state_id",
+        "set_label_ids",
+        "template_ref",
+        "template_event_id",
+        "occurrence_utc",
+        "occurrence_index"
+      ]
+    },
+    {
+      "cli_operation": "task-defer",
+      "method": "task/defer",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "defer_until"
+      ],
+      "optional": [
+        "repo_addr",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-delete",
+      "method": "task/delete",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "recover_until",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-duplicate",
+      "method": "task/duplicate",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "duplicate_of"
+      ],
+      "optional": [
+        "repo_addr",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-duplicate-merge",
+      "method": "task/duplicate-merge",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "duplicate_of"
+      ],
+      "optional": [
+        "repo_addr",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-get",
+      "method": "task/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "task_id"
+      ],
+      "optional": [
+        "include_deleted_comments",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "task-graph",
+      "method": "task/graph",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "task_id"
+      ],
+      "optional": [
+        "direction",
+        "max_depth",
+        "limit",
+        "cursor",
+        "include_deleted",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "task-history",
+      "method": "task/history",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "task_id"
+      ],
+      "optional": [
+        "limit",
+        "cursor",
+        "include_payload",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "task-hook",
+      "method": "task/hook",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "allowed",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "task-list",
+      "method": "task/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "status",
+        "status_category",
+        "assignee",
+        "priority",
+        "issue_type",
+        "queue",
+        "parent",
+        "cycle",
+        "project",
+        "team",
+        "label",
+        "task_id",
+        "root_only",
+        "include_deleted",
+        "sort",
+        "direction",
+        "limit",
+        "cursor",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "task-note-add",
+      "method": "task/note-add",
+      "mutation": "comment",
+      "revision": "task",
+      "offline_queue": "allowed",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "body"
+      ],
+      "optional": [
+        "repo_addr",
+        "format",
+        "evidence_ids"
+      ]
+    },
+    {
+      "cli_operation": "task-pin",
+      "method": "task/pin",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "allowed",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "task-purge",
+      "method": "task/purge",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "reason"
+      ],
+      "optional": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "task-quality-status",
+      "method": "task/quality-status",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "task_id",
+        "task_ids",
+        "queue"
+      ]
+    },
+    {
+      "cli_operation": "task-release",
+      "method": "task/release",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "lease_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "queue"
+      ]
+    },
+    {
+      "cli_operation": "task-reopen",
+      "method": "task/reopen",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "status",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-restore",
+      "method": "task/restore",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-search",
+      "method": "task/search",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "text"
+      ],
+      "optional": [
+        "status",
+        "status_category",
+        "assignee",
+        "priority",
+        "issue_type",
+        "queue",
+        "parent",
+        "cycle",
+        "project",
+        "team",
+        "label",
+        "task_id",
+        "root_only",
+        "include_deleted",
+        "limit",
+        "cursor",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "task-supersede",
+      "method": "task/supersede",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "replacement_task_id",
+        "replacement_base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-unarchive",
+      "method": "task/unarchive",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-undefer",
+      "method": "task/undefer",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "never",
+      "required": [
+        "task_id",
+        "base_event_id",
+        "status"
+      ],
+      "optional": [
+        "repo_addr",
+        "reason"
+      ]
+    },
+    {
+      "cli_operation": "task-unhook",
+      "method": "task/unhook",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "allowed",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "task-unpin",
+      "method": "task/unpin",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "allowed",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "task-update",
+      "method": "task/update",
+      "mutation": "task",
+      "revision": "task",
+      "offline_queue": "validate-params",
+      "required": [
+        "task_id",
+        "base_event_id"
+      ],
+      "optional": [
+        "repo_addr",
+        "status",
+        "assignee",
+        "title",
+        "description",
+        "priority",
+        "parent",
+        "epic",
+        "issue_type",
+        "acceptance_criteria",
+        "set_labels",
+        "add_labels",
+        "remove_labels",
+        "add_dependencies",
+        "remove_dependencies",
+        "add_typed_dependencies",
+        "remove_typed_dependencies",
+        "feature_id",
+        "nip34_event_id",
+        "nip34_kind",
+        "status_reason",
+        "blocker_description",
+        "notes",
+        "evidence_ids",
+        "checkpoint_summary",
+        "checkpoint_id",
+        "checkpoint_status",
+        "checkpoint_evidence_ids",
+        "request_validation",
+        "reviewer",
+        "review_requirements",
+        "execution_attempt_id",
+        "attempt_status",
+        "attempt_status_reason",
+        "attempt_branch",
+        "attempt_commits",
+        "attempt_pull_requests",
+        "attempt_evidence_ids",
+        "agent_session_status",
+        "add_edges",
+        "remove_edge_ids",
+        "estimate_points",
+        "due_at",
+        "expires_at",
+        "design",
+        "set_skills",
+        "add_skills",
+        "remove_skills",
+        "set_spec_ids",
+        "add_spec_ids",
+        "remove_spec_ids",
+        "clear_fields",
+        "workflow_state_id",
+        "set_label_ids",
+        "add_label_ids",
+        "remove_label_ids",
+        "set_intake_refs",
+        "add_intake_refs",
+        "remove_intake_refs"
+      ]
+    },
+    {
+      "cli_operation": "team-get",
+      "method": "team/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "team"
+      ],
+      "optional": [
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "team-list",
+      "method": "team/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "organization",
+        "parent",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "team-publish",
+      "method": "team/publish",
+      "mutation": "team-policy",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "team_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "template-get",
+      "method": "template/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "team",
+        "scope",
+        "template_id",
+        "event_id",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "template-list",
+      "method": "template/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "team",
+        "scope",
+        "variant",
+        "recurring",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "template-publish",
+      "method": "template/publish",
+      "mutation": "template",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "template_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "triage-accept",
+      "method": "triage/accept",
+      "mutation": "triage-accept",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "accept_event",
+        "task_id",
+        "title"
+      ],
+      "optional": [
+        "expected_frontier_digest",
+        "description",
+        "status",
+        "priority",
+        "parent",
+        "assignee",
+        "labels",
+        "issue_type",
+        "owner",
+        "acceptance_criteria",
+        "notes",
+        "project",
+        "queue",
+        "estimate_points",
+        "due_at",
+        "design",
+        "team_id",
+        "alias"
+      ]
+    },
+    {
+      "cli_operation": "triage-decline",
+      "method": "triage/decline",
+      "mutation": "triage",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "decision_event"
+      ],
+      "optional": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "cli_operation": "triage-merge",
+      "method": "triage/merge",
+      "mutation": "triage",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "decision_event"
+      ],
+      "optional": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "cli_operation": "triage-route",
+      "method": "triage/route",
+      "mutation": "triage",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "decision_event"
+      ],
+      "optional": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "cli_operation": "triage-snooze",
+      "method": "triage/snooze",
+      "mutation": "triage",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "decision_event"
+      ],
+      "optional": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "cli_operation": "view-create",
+      "method": "view/create",
+      "mutation": "saved-view",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "cli_operation": "view-delete",
+      "method": "view/delete",
+      "mutation": "saved-view",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "view_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "view-favorite",
+      "method": "view/favorite",
+      "mutation": "view-intent",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "intent_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "view-get",
+      "method": "view/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "view"
+      ],
+      "optional": [
+        "event_id",
+        "include_deleted",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "view-list",
+      "method": "view/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "scope",
+        "team",
+        "owner",
+        "include_deleted",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "view-membership-delta",
+      "method": "view/membership-delta",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "view",
+        "from_generation",
+        "to_generation"
+      ],
+      "optional": [
+        "event_id",
+        "from_at",
+        "to_at"
+      ]
+    },
+    {
+      "cli_operation": "view-run",
+      "method": "view/run",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "view"
+      ],
+      "optional": [
+        "event_id",
+        "evaluation_at",
+        "limit",
+        "allow_incomplete",
+        "reference"
+      ]
+    },
+    {
+      "cli_operation": "view-share",
+      "method": "view/share",
+      "mutation": "saved-view",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "cli_operation": "view-subscribe",
+      "method": "view/subscribe",
+      "mutation": "view-intent",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "intent_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "view-unfavorite",
+      "method": "view/unfavorite",
+      "mutation": "view-intent",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "intent_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "view-unsubscribe",
+      "method": "view/unsubscribe",
+      "mutation": "view-intent",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "intent_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "view-update",
+      "method": "view/update",
+      "mutation": "saved-view",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "view_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "workflow-check-transition",
+      "method": "workflow/check-transition",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "task_id",
+        "to_state_id"
+      ],
+      "optional": [
+        "team",
+        "from_state_id",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "workflow-get",
+      "method": "workflow/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "team",
+        "scope",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "workflow-list",
+      "method": "workflow/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "team",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "workflow-publish",
+      "method": "workflow/publish",
+      "mutation": "workflow-configuration",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "workflow_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    }
+  ],
+  "queue_probes": [
+    {
+      "about": "an ordinary create is queueable",
+      "cli_operation": "task-create",
+      "params": {
+        "description": "written on a train",
+        "title": "offline task"
+      }
+    },
+    {
+      "about": "a create that presumes an allocated display name is not",
+      "cli_operation": "task-create",
+      "params": {
+        "allocate_display_id": true,
+        "title": "offline task"
+      },
+      "error": "operation \"task-create\" cannot be queued offline: display identity allocation cannot be requested offline (allocate_display_id)"
+    },
+    {
+      "about": "a create that asks for certification is not",
+      "cli_operation": "task-create",
+      "params": {
+        "certify_alias": true,
+        "title": "offline task"
+      },
+      "error": "operation \"task-create\" cannot be queued offline: certification cannot be requested offline (certify_alias)"
+    },
+    {
+      "about": "a reviewed field update is queueable",
+      "cli_operation": "task-update",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task_id": "task-1",
+        "title": "renamed"
+      }
+    },
+    {
+      "about": "a status change is an authority decision, not a field edit",
+      "cli_operation": "task-update",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "closed",
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-update\" cannot be queued offline: field cannot be updated offline (status)"
+    },
+    {
+      "about": "so is an assignment",
+      "cli_operation": "task-update",
+      "params": {
+        "assignee": "alice",
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-update\" cannot be queued offline: field cannot be updated offline (assignee)"
+    },
+    {
+      "about": "an update that changes nothing queueable is refused",
+      "cli_operation": "task-update",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-update\" cannot be queued offline: no queueable field was requested"
+    },
+    {
+      "about": "clearing a field a client may not set is the same bypass",
+      "cli_operation": "task-update",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "clear_fields": [
+          "assignee"
+        ],
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-update\" cannot be queued offline: field cannot be cleared offline (assignee)"
+    },
+    {
+      "about": "a comment is queueable",
+      "cli_operation": "task-comment-add",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "body": "noted",
+        "task_id": "task-1"
+      }
+    },
+    {
+      "about": "a note is queueable",
+      "cli_operation": "task-note-add",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "body": "noted",
+        "task_id": "task-1"
+      }
+    },
+    {
+      "about": "editing a comment is not",
+      "cli_operation": "task-comment-edit",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "body": "edited",
+        "comment_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-comment-edit\" cannot be queued offline: the operation requires an authoritative response at submission time"
+    },
+    {
+      "about": "closing a task is not",
+      "cli_operation": "task-close",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-close\" cannot be queued offline: the operation requires an authoritative response at submission time"
+    },
+    {
+      "about": "claiming is not: a lease is decided at submission time",
+      "cli_operation": "task-claim",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-claim\" cannot be queued offline: the operation requires an authoritative response at submission time"
+    },
+    {
+      "about": "assigning is not",
+      "cli_operation": "task-assign",
+      "params": {
+        "assignee": "alice",
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-assign\" cannot be queued offline: the operation requires an authoritative response at submission time"
+    },
+    {
+      "about": "pinning is",
+      "cli_operation": "task-pin",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task_id": "task-1"
+      }
+    },
+    {
+      "about": "remembering a memory is",
+      "cli_operation": "memory-remember",
+      "params": {
+        "content": "remembered",
+        "identifier": "note-1"
+      }
+    },
+    {
+      "about": "forgetting one is not",
+      "cli_operation": "memory-forget",
+      "params": {
+        "identifier": "note-1"
+      },
+      "error": "operation \"memory-forget\" cannot be queued offline: the operation requires an authoritative response at submission time"
+    },
+    {
+      "about": "an unknown operation fails closed",
+      "cli_operation": "task-invent",
+      "params": {},
+      "error": "operation \"task-invent\" cannot be queued offline: unknown CLI operation"
+    }
+  ]
+}

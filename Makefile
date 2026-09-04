@@ -30,6 +30,9 @@ WEB_DIR ?= web
 NODE ?= node
 PNPM ?= pnpm
 PNPM_RUN := $(PNPM) --dir $(WEB_DIR)
+WEB_E2E_RELAY_IMAGE ?= scsibug/nostr-rs-relay:0.9.0
+WEB_E2E_RELAY_NAME ?= manifest-web-e2e-relay
+WEB_E2E_RELAY_PORT ?= 18080
 GO_TOOLCHAIN ?= go1.25.12
 GO_CMD := GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO)
 FUZZ_SMOKE_COUNT ?= 100x
@@ -41,7 +44,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-check
+.PHONY: proto build install test vet race api-contract fuzz-smoke acceptance-contract acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -239,6 +242,17 @@ web-build: web-install
 web-e2e: web-build
 	$(PNPM_RUN) exec playwright install --with-deps chromium
 	$(PNPM_RUN) run e2e
+
+# The live tier. It runs the browser against a real relay with real signatures
+# and a real NIP-59 envelope. It is opt-in and it skips loudly without a relay,
+# because a skipped live tier reported as a pass is worse than no live tier at
+# all. It is emphatically not a substitute for `make acceptance-live`, which
+# owns the coordinator's own handler semantics.
+web-e2e-live:
+	@echo "starting a disposable relay on 127.0.0.1:$(WEB_E2E_RELAY_PORT)"
+	@docker run -d --rm --name $(WEB_E2E_RELAY_NAME) -p $(WEB_E2E_RELAY_PORT):8080 $(WEB_E2E_RELAY_IMAGE) >/dev/null
+	@sleep 4
+	@MANIFEST_WEB_E2E_LIVE=1 $(PNPM_RUN) exec playwright test live-relay; 	  status=$$?; 	  docker stop $(WEB_E2E_RELAY_NAME) >/dev/null 2>&1 || true; 	  exit $$status
 
 web-check: web-test web-build
 

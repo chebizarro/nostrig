@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { NostrEvent } from '../wire/nostr-event'
 import type { TaskStateV3 } from '../protocol/task-state'
 import type { CoverageRecord, TaskEvidence } from './evidence'
+import type { QueueEntry } from '../mutation/queue'
 import type { EntityType } from '../relay/entity-types'
 
 /**
@@ -18,7 +19,7 @@ import type { EntityType } from '../relay/entity-types'
  */
 
 export const DATABASE_NAME = 'manifest-web'
-export const DATABASE_VERSION = 1
+export const DATABASE_VERSION = 2
 
 /**
  * Bumped whenever a projection's *shape or meaning* changes without the
@@ -120,6 +121,18 @@ export interface ManifestSchema extends DBSchema {
     key: string
     value: MetaRecord
   }
+  /**
+   * Signed mutation intents awaiting an authoritative outcome.
+   *
+   * This store is durable and is *not* a projection: it holds bytes a caller
+   * signed, which cannot be rebuilt from anything else. A rebuild must never
+   * clear it.
+   */
+  mutation_queue: {
+    key: string
+    value: QueueEntry
+    indexes: { 'by-state': string; 'by-resource': string }
+  }
 }
 
 export type ManifestDatabase = IDBPDatabase<ManifestSchema>
@@ -154,6 +167,11 @@ export async function openManifestDatabase(name: string = DATABASE_NAME): Promis
       }
       if (!db.objectStoreNames.contains('meta')) {
         db.createObjectStore('meta', { keyPath: 'key' })
+      }
+      if (!db.objectStoreNames.contains('mutation_queue')) {
+        const queue = db.createObjectStore('mutation_queue', { keyPath: 'queueId' })
+        queue.createIndex('by-state', 'state')
+        queue.createIndex('by-resource', 'resourceId')
       }
     },
     blocked() {

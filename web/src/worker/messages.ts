@@ -43,6 +43,7 @@ export interface RebuildRequest {
 }
 
 export type QueryName =
+  | 'queue'
   | 'tasks'
   | 'task'
   | 'board'
@@ -185,6 +186,29 @@ export interface DomainErrorResponse {
   readonly requestId: RequestId
   readonly code: string
   readonly message: string
+}
+
+/**
+ * The queue, as the Worker reads it.
+ *
+ * The Worker does not run the mutation transport -- that lives in the window
+ * with the signer -- but it owns the database, so it serves the queue view from
+ * the same store the transport writes. It deliberately exposes no request
+ * content and no acknowledgement payload: inspecting the queue is diagnosing
+ * delivery, not reading back the contents of signed commands.
+ */
+export interface QueueEntrySummary {
+  readonly queueId: string
+  readonly cliOperation: string
+  readonly method: string
+  readonly resourceId: string | null
+  readonly state: string
+  readonly attempts: number
+  readonly ambiguous: boolean
+  readonly error: string | null
+  readonly supersededBy: string | null
+  readonly rebasedFrom: string | null
+  readonly createdAt: number
 }
 
 export type WorkerResponse =

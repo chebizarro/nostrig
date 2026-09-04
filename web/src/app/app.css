@@ -149,3 +149,11 @@ label { display: block; margin: 0.5rem 0; }
 input[type='text'], textarea { width: 100%; max-width: 40rem; background: #0b0f13; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 0.35rem; font: inherit; }
 button { background: #1b232c; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 0.35rem 0.7rem; cursor: pointer; font: inherit; }
 code { font-size: 0.8em; }
+
+.mutation-form { border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 1rem 0; max-width: 40rem; }
+.mutation-form h3 { margin: 0 0 0.25rem; font-size: 0.95rem; }
+.queue { list-style: none; padding: 0; }
+.queue li { border-bottom: 1px solid var(--line); padding: 0.5rem 0; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
+.queue-state { text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.04em; }
+.queue li[data-state='conflicted'] .queue-state, .queue li[data-state='rejected'] .queue-state { color: #d7b56d; }
+.queue li[data-state='materialized'] .queue-state { color: #7fd6a2; }

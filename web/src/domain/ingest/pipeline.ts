@@ -96,6 +96,8 @@ export class IngestSession {
    * strictly one at a time.
    */
   private readonly coverageChains = new Map<string, Promise<void>>()
+  /** Extra observers of raw pool traffic, e.g. the mutation publisher. */
+  private readonly observers: ((event: PoolEvent) => void)[] = []
 
   constructor(options: IngestOptions) {
     this.options = options
@@ -204,7 +206,25 @@ export class IngestSession {
     resolve()
   }
 
+  /** Lets another component share this session's single relay connection. */
+  observe(observer: (event: PoolEvent) => void): () => void {
+    this.observers.push(observer)
+    return () => {
+      const index = this.observers.indexOf(observer)
+      if (index >= 0) {
+        this.observers.splice(index, 1)
+      }
+    }
+  }
+
+  get relayPool(): RelayPool {
+    return this.pool
+  }
+
   private handle(event: PoolEvent): void {
+    for (const observer of this.observers) {
+      observer(event)
+    }
     switch (event.type) {
       case 'relay-open':
         this.downRelays.delete(event.relay)
@@ -222,6 +242,7 @@ export class IngestSession {
         return
       }
       case 'malformed':
+      case 'ok':
         return
       case 'closed': {
         const round = this.rounds.get(event.digest)

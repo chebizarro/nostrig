@@ -19,6 +19,7 @@ import {
 import type {
   InboxEntry,
   QueryName,
+  QueueEntrySummary,
   TaskSummary,
   WorkerRequest,
   WorkerResponse,
@@ -262,6 +263,26 @@ export class WorkerCore {
           })),
           evidence: await entityEvidence(),
         }
+      }
+
+      case 'queue': {
+        const rows = await state.db.getAll('mutation_queue')
+        const payload: QueueEntrySummary[] = rows
+          .sort((left, right) => left.createdAt - right.createdAt)
+          .map((row) => ({
+            queueId: row.queueId,
+            cliOperation: row.cliOperation,
+            method: row.method,
+            resourceId: row.resourceId,
+            state: row.state,
+            attempts: row.attempts,
+            ambiguous: row.ambiguous,
+            error: row.error,
+            supersededBy: row.supersededBy,
+            rebasedFrom: row.rebasedFrom,
+            createdAt: row.createdAt,
+          }))
+        return { payload, evidence: await checkpointEvidence() }
       }
 
       case 'inbox': {

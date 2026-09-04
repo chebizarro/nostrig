@@ -21,6 +21,13 @@ export type PoolEvent =
   | { readonly type: 'relay-open'; readonly relay: string }
   | { readonly type: 'relay-down'; readonly relay: string; readonly reason: string }
   | { readonly type: 'malformed'; readonly relay: string; readonly reason: string }
+  | {
+      readonly type: 'ok'
+      readonly relay: string
+      readonly eventId: string
+      readonly accepted: boolean
+      readonly reason: string
+    }
 
 export interface RelayPoolOptions {
   readonly relays: readonly string[]
@@ -100,6 +107,26 @@ export class RelayPool {
       this.sendRequest(connection, subscription)
     }
     return id
+  }
+
+  /**
+   * Publishes to every connected relay.
+   *
+   * It returns which relays were even *asked*. Whether they accepted is an
+   * `ok` event, because a relay that took the event and then said no is a
+   * different fact from one that never heard the question, and a caller that
+   * conflated them would report an accepted command as a failure.
+   */
+  publishToAll(event: NostrEvent): string[] {
+    const asked: string[] = []
+    const frame = JSON.stringify(['EVENT', event])
+    for (const connection of this.connections.values()) {
+      if (connection.open && connection.socket !== null) {
+        connection.socket.send(frame)
+        asked.push(connection.url)
+      }
+    }
+    return asked
   }
 
   unsubscribe(id: string): void {
@@ -256,8 +283,21 @@ export class RelayPool {
         }
         return
       }
+      case 'OK': {
+        // A relay's verdict on something this client published. It is reported
+        // rather than acted on here: whether a partial acceptance is good
+        // enough is a decision for the caller who knows what was published.
+        const eventId = typeof message[1] === 'string' ? message[1] : ''
+        this.options.onEvent({
+          type: 'ok',
+          relay: connection.url,
+          eventId,
+          accepted: message[2] === true,
+          reason: typeof message[3] === 'string' ? message[3] : '',
+        })
+        return
+      }
       case 'NOTICE':
-      case 'OK':
       case 'AUTH':
         return
       default:

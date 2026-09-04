@@ -5,6 +5,9 @@ import { defineConfig, devices } from '@playwright/test'
 // and no API origin reachable.
 export default defineConfig({
   testDir: './e2e',
+  // The live tier is opt-in and skips loudly when its relay is absent, so a
+  // missing relay is never reported as a pass.
+  testIgnore: process.env['MANIFEST_WEB_E2E_LIVE'] === '1' ? [] : ['**/live-relay.spec.ts'],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

@@ -15,7 +15,12 @@ import type { JsonValue } from '../domain/wire/types'
  */
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
-export type CorpusPackage = 'materializer' | 'savedview' | 'notification' | 'tasktemplate'
+export type CorpusPackage =
+  | 'materializer'
+  | 'savedview'
+  | 'notification'
+  | 'tasktemplate'
+  | 'taskfabric'
 
 export interface CorpusFile {
   readonly name: string
@@ -42,4 +47,16 @@ export function loadCorpus(pkg: CorpusPackage): CorpusFile[] {
     const text = readFileSync(path, 'utf8')
     return { name, path, text, value: parseJsonPreservingNumbers(text) }
   })
+}
+
+/**
+ * The exported mutation contract.
+ *
+ * Read from the Go package that owns it, for the same reason the vector corpora
+ * are: a copy would drift, and the drift would be a browser signing commands
+ * the coordinator refuses.
+ */
+export function loadMutationContract(): Record<string, unknown> {
+  const path = join(corpusDirectory('taskfabric'), 'mutation-contract.json')
+  return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
 }

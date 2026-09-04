@@ -29,12 +29,17 @@ export interface Signer {
   readonly pubkey: string
   /** A human-readable account label, when the provider offers one. */
   readonly label: string
-  /**
-   * Signing is present on the interface because the identity and the capability
-   * are the same object; the foundation's read views never call it. Mutations
-   * arrive with the caller-signed command transport.
-   */
   sign(event: UnsignedEvent): Promise<NostrEvent>
+  /**
+   * NIP-44 encryption toward a peer, performed *by the signer*.
+   *
+   * The caller's secret never enters this application, so the seal in a NIP-59
+   * envelope -- which is encrypted with the caller's own key -- has to be
+   * produced by whoever holds it. Only the outer gift wrap uses a key this app
+   * generates, because that key is ephemeral and deliberately disposable.
+   */
+  nip44Encrypt(peerPubkey: string, plaintext: string): Promise<string>
+  nip44Decrypt(peerPubkey: string, ciphertext: string): Promise<string>
   disconnect(): Promise<void>
 }
 
@@ -42,6 +47,10 @@ export interface Signer {
 export interface Nip07Provider {
   getPublicKey(): Promise<string>
   signEvent(event: UnsignedEvent & { pubkey?: string }): Promise<NostrEvent>
+  nip44?: {
+    encrypt(pubkey: string, plaintext: string): Promise<string>
+    decrypt(pubkey: string, ciphertext: string): Promise<string>
+  }
 }
 
 export interface Nip07Window {
@@ -54,6 +63,7 @@ export type SignerFailure =
   | 'invalid-pubkey'
   | 'invalid-bunker-uri'
   | 'connect-failed'
+  | 'no-encryption'
 
 export class SignerError extends Error {
   readonly failure: SignerFailure
@@ -93,6 +103,20 @@ export async function connectNip07(scope: Nip07Window): Promise<Signer> {
     async sign(event) {
       return provider.signEvent({ ...event, pubkey })
     },
+    async nip44Encrypt(peerPubkey, plaintext) {
+      if (provider.nip44 === undefined) {
+        // Without NIP-44 the extension cannot seal a NIP-59 envelope, and this
+        // app must not fall back to a weaker scheme on the user's behalf.
+        throw new SignerError('no-encryption', 'this signer does not support NIP-44 encryption')
+      }
+      return provider.nip44.encrypt(peerPubkey, plaintext)
+    },
+    async nip44Decrypt(peerPubkey, ciphertext) {
+      if (provider.nip44 === undefined) {
+        throw new SignerError('no-encryption', 'this signer does not support NIP-44 encryption')
+      }
+      return provider.nip44.decrypt(peerPubkey, ciphertext)
+    },
     async disconnect() {
       // A NIP-07 extension holds the session, not this app. There is nothing
       // to tear down beyond forgetting the public key.
@@ -103,6 +127,8 @@ export async function connectNip07(scope: Nip07Window): Promise<Signer> {
 export interface BunkerConnection {
   readonly pubkey: string
   sign(event: UnsignedEvent): Promise<NostrEvent>
+  nip44Encrypt(peerPubkey: string, plaintext: string): Promise<string>
+  nip44Decrypt(peerPubkey: string, ciphertext: string): Promise<string>
   close(): Promise<void>
 }
 
@@ -162,6 +188,8 @@ export async function connectNip46(uri: string, connect: BunkerConnector): Promi
     pubkey: connection.pubkey,
     label: `remote signer ${parsed.remotePubkey.slice(0, 8)}`,
     sign: (event) => connection.sign(event),
+    nip44Encrypt: (peerPubkey, plaintext) => connection.nip44Encrypt(peerPubkey, plaintext),
+    nip44Decrypt: (peerPubkey, ciphertext) => connection.nip44Decrypt(peerPubkey, ciphertext),
     disconnect: () => connection.close(),
   }
 }

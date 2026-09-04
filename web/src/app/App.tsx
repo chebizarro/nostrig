@@ -14,8 +14,17 @@ import {
 import { registerApplicationShell } from './pwa'
 import { SettingsView } from '../ui/SettingsView'
 import { BoardView, InboxView, ScopeListView, TaskDetailView, TaskListView } from '../ui/views'
+import { CommentForm, CreateTaskForm, MutationOutcomeNotice, QueueView, TransitionControl } from '../ui/mutations'
+import { describeDisposition, openMutationSession, type MutationSession } from './mutations'
 import type { FreshnessEvidence } from '../domain/store/evidence'
-import type { BoardResult, InboxEntry, ScopeSummary, TaskDetail, TaskSummary } from '../worker/messages'
+import type {
+  BoardResult,
+  InboxEntry,
+  QueueEntrySummary,
+  ScopeSummary,
+  TaskDetail,
+  TaskSummary,
+} from '../worker/messages'
 
 /**
  * The foundation shell.
@@ -41,6 +50,11 @@ export function App() {
   const [projects, setProjects] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [cycles, setCycles] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [inbox, setInbox] = useState<QueryOutcome<InboxEntry[]>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [queue, setQueue] = useState<QueryOutcome<QueueEntrySummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [mutations, setMutations] = useState<MutationSession | null>(null)
+  const [outcome, setOutcome] = useState<string | null>(null)
+  const [mutating, setMutating] = useState(false)
+  const [online, setOnline] = useState(() => navigator.onLine)
 
   const client: SemanticCoreClient = useMemo(() => createSemanticCoreWorker(), [])
   useEffect(() => () => client.close(), [client])
@@ -89,11 +103,64 @@ export function App() {
     setProjects(await runQuery<ScopeSummary[]>(client, 'projects'))
     setCycles(await runQuery<ScopeSummary[]>(client, 'cycles'))
     setInbox(await runQuery<InboxEntry[]>(client, 'inbox'))
+    setQueue(await runQuery<QueueEntrySummary[]>(client, 'queue'))
   }, [client, configured])
 
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+
+  // The mutation transport opens only once there is an identity to sign with
+  // and a repository to address. Anything less and there is no command to build.
+  useEffect(() => {
+    if (signer === null || settings.repository.length === 0) {
+      return
+    }
+    let session: MutationSession | null = null
+    let cancelled = false
+    void openMutationSession(settings, signer).then((opened) => {
+      if (cancelled) {
+        opened.close()
+        return
+      }
+      session = opened
+      setMutations(opened)
+    })
+    return () => {
+      cancelled = true
+      session?.close()
+      setMutations(null)
+    }
+  }, [settings, signer])
+
+  const runMutation = useCallback(
+    async (run: (session: MutationSession) => Promise<string>) => {
+      if (mutations === null) {
+        setOutcome('Connect a signer and configure a coordinator before submitting a command.')
+        return
+      }
+      setMutating(true)
+      try {
+        setOutcome(await run(mutations))
+      } catch (error) {
+        setOutcome((error as Error).message)
+      } finally {
+        setMutating(false)
+        await refresh()
+      }
+    },
+    [mutations, refresh],
+  )
 
   useEffect(() => {
     if (route?.name !== 'task' || !configured) {
@@ -155,6 +222,7 @@ export function App() {
     { name: 'projects' },
     { name: 'cycles' },
     { name: 'inbox' },
+    { name: 'outbox' },
     { name: 'settings' },
   ]
 
@@ -244,12 +312,51 @@ export function App() {
         )
       case 'task':
         return (
-          <TaskDetailView
-            task={detail.payload}
-            taskId={route.taskId}
-            evidence={evidenceOf(detail)}
-            onBack={() => navigate({ name: 'tasks' })}
-          />
+          <>
+            <TaskDetailView
+              task={detail.payload}
+              taskId={route.taskId}
+              evidence={evidenceOf(detail)}
+              onBack={() => navigate({ name: 'tasks' })}
+            />
+            <MutationOutcomeNotice outcome={outcome} />
+            {detail.payload !== null && (
+              <>
+                <CommentForm
+                  disabled={mutations === null || mutating}
+                  onComment={(body) =>
+                    void runMutation(async (session) =>
+                      describeDisposition(
+                        await session.service.submit({
+                          cliOperation: 'task-comment-add',
+                          params: { task_id: route.taskId, body },
+                        }),
+                      ),
+                    )
+                  }
+                />
+                <TransitionControl
+                  task={detail.payload}
+                  states={(board.payload?.columns ?? []).map((column) => ({
+                    id: column.id,
+                    name: column.name,
+                  }))}
+                  online={online}
+                  disabled={mutations === null || mutating}
+                  onTransition={(status) =>
+                    void runMutation(async (session) =>
+                      describeDisposition(
+                        await session.service.submit({
+                          cliOperation: 'task-update',
+                          params: { task_id: route.taskId, status },
+                        }),
+                      ),
+                    )
+                  }
+                />
+              </>
+            )}
+          </>
         )
       case 'board':
         return (
@@ -284,6 +391,50 @@ export function App() {
             evidence={evidenceOf(inbox)}
             authenticated={signer !== null}
           />
+        )
+      case 'outbox':
+        return (
+          <>
+            <MutationOutcomeNotice outcome={outcome} />
+            <QueueView
+              entries={queue.payload ?? []}
+              busy={mutating}
+              onFlush={() =>
+                void runMutation(async (session) => {
+                  const dispositions = await session.service.flush()
+                  if (dispositions.length === 0) {
+                    return 'Nothing was owing an outcome.'
+                  }
+                  return dispositions.map(describeDisposition).join(' ')
+                })
+              }
+              onRebase={(queueId) =>
+                void runMutation(async (session) =>
+                  describeDisposition(await session.service.rebase(queueId)),
+                )
+              }
+            />
+            <CreateTaskForm
+              disabled={mutations === null || mutating}
+              disabledReason={
+                mutations === null ? 'Connect a signer and configure a coordinator first.' : null
+              }
+              onCreate={(input) =>
+                void runMutation(async (session) =>
+                  describeDisposition(
+                    await session.service.submit({
+                      cliOperation: 'task-create',
+                      params: {
+                        task_id: input.taskId,
+                        title: input.title,
+                        ...(input.description.length === 0 ? {} : { description: input.description }),
+                      },
+                    }),
+                  ),
+                )
+              }
+            />
+          </>
         )
     }
   }

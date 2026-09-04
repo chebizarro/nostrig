@@ -36,6 +36,13 @@ describe('NIP-07', () => {
     await expect(connectNip07(scope)).rejects.toMatchObject({ failure: 'refused' })
   })
 
+  it('refuses to seal without NIP-44 rather than falling back to something weaker', async () => {
+    const signer = await connectNip07({
+      nostr: { getPublicKey: async () => PUBKEY, signEvent: vi.fn() },
+    } as Nip07Window)
+    await expect(signer.nip44Encrypt(PUBKEY, 'x')).rejects.toMatchObject({ failure: 'no-encryption' })
+  })
+
   it('refuses an extension that returns something that is not a public key', async () => {
     const scope: Nip07Window = {
       nostr: { getPublicKey: async () => 'not-a-key', signEvent: vi.fn() },
@@ -67,6 +74,8 @@ describe('NIP-46', () => {
     const signer = await connectNip46(`bunker://${PUBKEY}?relay=wss://signer.example`, async () => ({
       pubkey: 'b'.repeat(64),
       sign: vi.fn(),
+      nip44Encrypt: vi.fn(async () => 'sealed'),
+      nip44Decrypt: vi.fn(async () => 'plain'),
       close: vi.fn(async () => undefined),
     }))
     expect(signer.kind).toBe('nip46')

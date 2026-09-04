@@ -14,6 +14,7 @@ export type Route =
   | { readonly name: 'projects' }
   | { readonly name: 'cycles' }
   | { readonly name: 'inbox' }
+  | { readonly name: 'outbox' }
   | { readonly name: 'settings' }
 
 export type RouteName = Route['name']
@@ -25,6 +26,7 @@ const staticRoutes: ReadonlyMap<string, Route> = new Map<string, Route>([
   ['/projects', { name: 'projects' }],
   ['/cycles', { name: 'cycles' }],
   ['/inbox', { name: 'inbox' }],
+  ['/outbox', { name: 'outbox' }],
   ['/settings', { name: 'settings' }],
 ])
 
@@ -65,6 +67,8 @@ export function routeHref(route: Route): string {
       return '/cycles'
     case 'inbox':
       return '/inbox'
+    case 'outbox':
+      return '/outbox'
     case 'settings':
       return '/settings'
   }
