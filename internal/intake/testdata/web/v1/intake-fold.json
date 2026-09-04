@@ -1,0 +1,877 @@
+{
+  "schema": "manifest.web-intake-fold.v1",
+  "vectors": [
+    {
+      "name": "admitted",
+      "about": "outsider admitted by the policy in force",
+      "input": {
+        "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+        "revisions": [
+          {
+            "event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+            "created_at": 1700000000,
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            },
+            "evidence": {
+              "Author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+              "EventID": "1111111111111111111111111111111111111111111111111111111111111111",
+              "NonceTargets": null
+            }
+          }
+        ],
+        "decisions": null,
+        "policy": {
+          "Repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+          "Policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+          "PolicyEventID": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "Settings": {
+            "schema": "manifest.repository-policy.v1",
+            "writers": [
+              "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+            ],
+            "checkpoint_publishers": [],
+            "coordination": {
+              "mode": "coordinated",
+              "authorities": [
+                "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+              ],
+              "default_lease_seconds": 60,
+              "max_lease_seconds": 600
+            },
+            "intake": {
+              "mode": "anyone"
+            }
+          }
+        },
+        "policy_resolved": true,
+        "configuration": {
+          "schema": "",
+          "repository": "",
+          "policy": "",
+          "policy_event_id": ""
+        },
+        "configuration_resolved": false,
+        "known_revisions": {
+          "1111111111111111111111111111111111111111111111111111111111111111": {
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "created_at": 1700000000,
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            }
+          }
+        },
+        "known_decision_intake": {},
+        "evaluation_instant": 1700100000
+      },
+      "result": {
+        "fold": {
+          "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+          "has_request": true,
+          "current_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "submitter": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+          "submitted_at": 1700000000,
+          "retained_revisions": [
+            "1111111111111111111111111111111111111111111111111111111111111111"
+          ],
+          "baseline": {
+            "disposition": "admitted",
+            "mode": "anyone",
+            "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+            "submitter_is_writer": false
+          },
+          "baseline_resolved": true,
+          "state": "new",
+          "disposition": "admitted",
+          "sla": {
+            "applies": false,
+            "settled": true
+          },
+          "completeness": {
+            "request_observed": true,
+            "admission_resolved": true,
+            "configuration_resolved": true,
+            "decisions_settled": true,
+            "template_deferred": false
+          }
+        },
+        "dispositions": {},
+        "reasons": {}
+      }
+    },
+    {
+      "name": "quarantined",
+      "about": "outsider quarantined by disabled intake",
+      "input": {
+        "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+        "revisions": [
+          {
+            "event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+            "created_at": 1700000000,
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            },
+            "evidence": {
+              "Author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+              "EventID": "1111111111111111111111111111111111111111111111111111111111111111",
+              "NonceTargets": null
+            }
+          }
+        ],
+        "decisions": null,
+        "policy": {
+          "Repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+          "Policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+          "PolicyEventID": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "Settings": {
+            "schema": "manifest.repository-policy.v1",
+            "writers": [
+              "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+            ],
+            "checkpoint_publishers": [],
+            "coordination": {
+              "mode": "coordinated",
+              "authorities": [
+                "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+              ],
+              "default_lease_seconds": 60,
+              "max_lease_seconds": 600
+            },
+            "intake": {
+              "mode": "disabled"
+            }
+          }
+        },
+        "policy_resolved": true,
+        "configuration": {
+          "schema": "",
+          "repository": "",
+          "policy": "",
+          "policy_event_id": ""
+        },
+        "configuration_resolved": false,
+        "known_revisions": {
+          "1111111111111111111111111111111111111111111111111111111111111111": {
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "created_at": 1700000000,
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            }
+          }
+        },
+        "known_decision_intake": {},
+        "evaluation_instant": 1700100000
+      },
+      "result": {
+        "fold": {
+          "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+          "has_request": true,
+          "current_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "submitter": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+          "submitted_at": 1700000000,
+          "retained_revisions": [
+            "1111111111111111111111111111111111111111111111111111111111111111"
+          ],
+          "baseline": {
+            "disposition": "quarantined",
+            "mode": "disabled",
+            "reasons": [
+              "intake-disabled"
+            ],
+            "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+            "submitter_is_writer": false
+          },
+          "baseline_resolved": true,
+          "state": "new",
+          "disposition": "quarantined",
+          "sla": {
+            "applies": false,
+            "settled": true
+          },
+          "completeness": {
+            "request_observed": true,
+            "admission_resolved": true,
+            "configuration_resolved": true,
+            "decisions_settled": true,
+            "template_deferred": false
+          }
+        },
+        "dispositions": {},
+        "reasons": {}
+      }
+    },
+    {
+      "name": "unresolved-admission",
+      "about": "missing policy remains unresolved rather than quarantined",
+      "input": {
+        "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+        "revisions": [
+          {
+            "event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+            "created_at": 1700000000,
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            },
+            "evidence": {
+              "Author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+              "EventID": "1111111111111111111111111111111111111111111111111111111111111111",
+              "NonceTargets": null
+            }
+          }
+        ],
+        "decisions": null,
+        "policy": {
+          "Repository": "",
+          "Policy": "",
+          "PolicyEventID": "",
+          "Settings": {
+            "schema": "",
+            "writers": null,
+            "checkpoint_publishers": null,
+            "coordination": {
+              "mode": "",
+              "authorities": null,
+              "default_lease_seconds": 0,
+              "max_lease_seconds": 0
+            }
+          }
+        },
+        "policy_resolved": false,
+        "configuration": {
+          "schema": "",
+          "repository": "",
+          "policy": "",
+          "policy_event_id": ""
+        },
+        "configuration_resolved": false,
+        "known_revisions": {
+          "1111111111111111111111111111111111111111111111111111111111111111": {
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "created_at": 1700000000,
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            }
+          }
+        },
+        "known_decision_intake": {},
+        "evaluation_instant": 1700100000
+      },
+      "result": {
+        "fold": {
+          "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+          "has_request": true,
+          "current_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "submitter": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+          "submitted_at": 1700000000,
+          "retained_revisions": [
+            "1111111111111111111111111111111111111111111111111111111111111111"
+          ],
+          "baseline": {
+            "disposition": "",
+            "mode": "",
+            "policy_event_id": "",
+            "submitter_is_writer": false
+          },
+          "baseline_resolved": false,
+          "state": "new",
+          "sla": {
+            "applies": false,
+            "settled": true
+          },
+          "completeness": {
+            "request_observed": true,
+            "admission_resolved": false,
+            "configuration_resolved": true,
+            "decisions_settled": true,
+            "template_deferred": false
+          }
+        },
+        "dispositions": {},
+        "reasons": {}
+      }
+    },
+    {
+      "name": "corrected-identity-and-all-decisions",
+      "about": "replaceable correction plus accept decline merge snooze route admission override and V2 withdrawal",
+      "input": {
+        "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+        "revisions": [
+          {
+            "event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+            "author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+            "created_at": 1700000050,
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            },
+            "evidence": {
+              "Author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+              "EventID": "1212121212121212121212121212121212121212121212121212121212121212",
+              "NonceTargets": null
+            }
+          },
+          {
+            "event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+            "created_at": 1700000000,
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            },
+            "evidence": {
+              "Author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+              "EventID": "1111111111111111111111111111111111111111111111111111111111111111",
+              "NonceTargets": null
+            }
+          }
+        ],
+        "decisions": [
+          {
+            "event_id": "2121212121212121212121212121212121212121212121212121212121212121",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000100,
+            "op": "triage/snooze",
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+              "reason": "deferred",
+              "snooze_until": 1700003700,
+              "previous_frontier_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "event_id": "2222222222222222222222222222222222222222222222222222222222222222",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000200,
+            "op": "triage/route",
+            "parents": [
+              "2121212121212121212121212121212121212121212121212121212121212121"
+            ],
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+              "reason": "owned-elsewhere",
+              "route_target": {
+                "type": "queue",
+                "queue": "platform"
+              },
+              "previous_frontier_digest": "76bc0935920ea38da94a3b79bba183fd132afabb50facd4ec4776c3b72e3335e"
+            }
+          },
+          {
+            "event_id": "2323232323232323232323232323232323232323232323232323232323232323",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000300,
+            "op": "triage/accept",
+            "parents": [
+              "2222222222222222222222222222222222222222222222222222222222222222"
+            ],
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+              "reason": "actionable",
+              "linked_task": "manifest-1",
+              "previous_frontier_digest": "59ccd69adadc55b8fcd4a47973716980b5615815fc8f971d29e8aa3a41b5d053"
+            }
+          },
+          {
+            "event_id": "2424242424242424242424242424242424242424242424242424242424242424",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000400,
+            "op": "triage/merge",
+            "parents": [
+              "2323232323232323232323232323232323232323232323232323232323232323"
+            ],
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+              "reason": "duplicate",
+              "merge_target": {
+                "type": "task",
+                "task": "manifest-duplicate"
+              },
+              "previous_frontier_digest": "ac410f42135bad1021b1364af96ad76ddb5e908fe785bd8f94e0a0a8ab061edf"
+            }
+          },
+          {
+            "event_id": "2525252525252525252525252525252525252525252525252525252525252525",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000500,
+            "op": "triage/decline",
+            "parents": [
+              "2424242424242424242424242424242424242424242424242424242424242424"
+            ],
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+              "reason": "out-of-scope",
+              "previous_frontier_digest": "521fc200d3e095c4548a6dfc38fadc021da33b9e5dea16cefdcb48418ef13076"
+            }
+          },
+          {
+            "event_id": "2626262626262626262626262626262626262626262626262626262626262626",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000600,
+            "op": "triage/admission-set",
+            "parents": [
+              "2525252525252525252525252525252525252525252525252525252525252525"
+            ],
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+              "reason": "false-positive",
+              "disposition": "admitted",
+              "previous_frontier_digest": "638c5256605fca17e7318e710797f53b2362757fb34c8b2d5b5aebc291fcd4f7"
+            }
+          },
+          {
+            "event_id": "2727272727272727272727272727272727272727272727272727272727272727",
+            "author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+            "created_at": 1700000700,
+            "op": "triage/withdraw",
+            "parents": [
+              "2626262626262626262626262626262626262626262626262626262626262626"
+            ],
+            "payload": {
+              "schema": "manifest.intake-decision.v2",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+              "reason": "requester-withdrawal",
+              "previous_frontier_digest": "76b6ec1fdc913398e72e8d64337200bce835cfafd043e51f1580b779c84fbb95"
+            }
+          }
+        ],
+        "policy": {
+          "Repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+          "Policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+          "PolicyEventID": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "Settings": {
+            "schema": "manifest.repository-policy.v1",
+            "writers": [
+              "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+            ],
+            "checkpoint_publishers": [],
+            "coordination": {
+              "mode": "coordinated",
+              "authorities": [
+                "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+              ],
+              "default_lease_seconds": 60,
+              "max_lease_seconds": 600
+            },
+            "intake": {
+              "mode": "anyone"
+            }
+          }
+        },
+        "policy_resolved": true,
+        "configuration": {
+          "schema": "",
+          "repository": "",
+          "policy": "",
+          "policy_event_id": ""
+        },
+        "configuration_resolved": false,
+        "known_revisions": {
+          "1111111111111111111111111111111111111111111111111111111111111111": {
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "created_at": 1700000000,
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            }
+          },
+          "1212121212121212121212121212121212121212121212121212121212121212": {
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "created_at": 1700000050,
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            }
+          }
+        },
+        "known_decision_intake": {},
+        "evaluation_instant": 1700100000
+      },
+      "result": {
+        "fold": {
+          "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+          "has_request": true,
+          "current_event_id": "1212121212121212121212121212121212121212121212121212121212121212",
+          "submitter": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+          "submitted_at": 1700000050,
+          "retained_revisions": [
+            "1111111111111111111111111111111111111111111111111111111111111111",
+            "1212121212121212121212121212121212121212121212121212121212121212"
+          ],
+          "baseline": {
+            "disposition": "admitted",
+            "mode": "anyone",
+            "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+            "submitter_is_writer": false
+          },
+          "baseline_resolved": true,
+          "state": "withdrawn",
+          "state_event_id": "2727272727272727272727272727272727272727272727272727272727272727",
+          "disposition": "admitted",
+          "disposition_event_id": "2626262626262626262626262626262626262626262626262626262626262626",
+          "applied": [
+            "2121212121212121212121212121212121212121212121212121212121212121",
+            "2222222222222222222222222222222222222222222222222222222222222222",
+            "2323232323232323232323232323232323232323232323232323232323232323",
+            "2424242424242424242424242424242424242424242424242424242424242424",
+            "2525252525252525252525252525252525252525252525252525252525252525",
+            "2626262626262626262626262626262626262626262626262626262626262626",
+            "2727272727272727272727272727272727272727272727272727272727272727"
+          ],
+          "applied_frontier": [
+            "2727272727272727272727272727272727272727272727272727272727272727"
+          ],
+          "observed_frontier": [
+            "2727272727272727272727272727272727272727272727272727272727272727"
+          ],
+          "history": [
+            "2121212121212121212121212121212121212121212121212121212121212121",
+            "2222222222222222222222222222222222222222222222222222222222222222",
+            "2323232323232323232323232323232323232323232323232323232323232323",
+            "2424242424242424242424242424242424242424242424242424242424242424",
+            "2525252525252525252525252525252525252525252525252525252525252525",
+            "2626262626262626262626262626262626262626262626262626262626262626",
+            "2727272727272727272727272727272727272727272727272727272727272727"
+          ],
+          "sla": {
+            "applies": false,
+            "settled": true
+          },
+          "completeness": {
+            "request_observed": true,
+            "admission_resolved": true,
+            "configuration_resolved": true,
+            "decisions_settled": true,
+            "template_deferred": false
+          }
+        },
+        "dispositions": {
+          "2121212121212121212121212121212121212121212121212121212121212121": "applied",
+          "2222222222222222222222222222222222222222222222222222222222222222": "applied",
+          "2323232323232323232323232323232323232323232323232323232323232323": "applied",
+          "2424242424242424242424242424242424242424242424242424242424242424": "applied",
+          "2525252525252525252525252525252525252525252525252525252525252525": "applied",
+          "2626262626262626262626262626262626262626262626262626262626262626": "applied",
+          "2727272727272727272727272727272727272727272727272727272727272727": "applied"
+        },
+        "reasons": {}
+      }
+    },
+    {
+      "name": "concurrent-decisions",
+      "about": "concurrent lifecycle and moderation decisions use deterministic causal tie breaks",
+      "input": {
+        "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+        "revisions": [
+          {
+            "event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+            "author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+            "created_at": 1700000000,
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            },
+            "evidence": {
+              "Author": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+              "EventID": "1111111111111111111111111111111111111111111111111111111111111111",
+              "NonceTargets": null
+            }
+          }
+        ],
+        "decisions": [
+          {
+            "event_id": "3131313131313131313131313131313131313131313131313131313131313131",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000100,
+            "op": "triage/accept",
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+              "reason": "actionable",
+              "linked_task": "manifest-1",
+              "previous_frontier_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "event_id": "3232323232323232323232323232323232323232323232323232323232323232",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000100,
+            "op": "triage/decline",
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+              "reason": "out-of-scope",
+              "previous_frontier_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+            "author": "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb",
+            "created_at": 1700000200,
+            "op": "triage/admission-set",
+            "payload": {
+              "schema": "manifest.intake-decision.v1",
+              "intake": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "intake_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+              "reason": "abuse",
+              "disposition": "quarantined",
+              "previous_frontier_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          }
+        ],
+        "policy": {
+          "Repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+          "Policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+          "PolicyEventID": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "Settings": {
+            "schema": "manifest.repository-policy.v1",
+            "writers": [
+              "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+            ],
+            "checkpoint_publishers": [],
+            "coordination": {
+              "mode": "coordinated",
+              "authorities": [
+                "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+              ],
+              "default_lease_seconds": 60,
+              "max_lease_seconds": 600
+            },
+            "intake": {
+              "mode": "anyone"
+            }
+          }
+        },
+        "policy_resolved": true,
+        "configuration": {
+          "schema": "",
+          "repository": "",
+          "policy": "",
+          "policy_event_id": ""
+        },
+        "configuration_resolved": false,
+        "known_revisions": {
+          "1111111111111111111111111111111111111111111111111111111111111111": {
+            "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+            "created_at": 1700000000,
+            "request": {
+              "schema": "manifest.intake-request.v1",
+              "repository": "30617:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:manifest",
+              "policy": "30910:be55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5:policy:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:current",
+              "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "intake_id": "b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+              "source": "self-service",
+              "requester": {
+                "type": "principal",
+                "pubkey": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+              },
+              "title": "Docs build fails on a clean checkout",
+              "form": {}
+            }
+          }
+        },
+        "known_decision_intake": {},
+        "evaluation_instant": 1700100000
+      },
+      "result": {
+        "fold": {
+          "coordinate": "30910:b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420:intake:30617%3Abe55e82474fd49b25a0722bc8325bf89eaa91a297b7d41ac350d338101cb48f5%3Amanifest:b2c5aa93f04ea77659509d1e13f83cb9cc65724690327704400f7430a5a2b977",
+          "has_request": true,
+          "current_event_id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "submitter": "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420",
+          "submitted_at": 1700000000,
+          "retained_revisions": [
+            "1111111111111111111111111111111111111111111111111111111111111111"
+          ],
+          "baseline": {
+            "disposition": "admitted",
+            "mode": "anyone",
+            "policy_event_id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+            "submitter_is_writer": false
+          },
+          "baseline_resolved": true,
+          "state": "declined",
+          "state_event_id": "3232323232323232323232323232323232323232323232323232323232323232",
+          "disposition": "quarantined",
+          "disposition_event_id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "applied": [
+            "3131313131313131313131313131313131313131313131313131313131313131",
+            "3232323232323232323232323232323232323232323232323232323232323232",
+            "3333333333333333333333333333333333333333333333333333333333333333"
+          ],
+          "applied_frontier": [
+            "3131313131313131313131313131313131313131313131313131313131313131",
+            "3232323232323232323232323232323232323232323232323232323232323232",
+            "3333333333333333333333333333333333333333333333333333333333333333"
+          ],
+          "observed_frontier": [
+            "3131313131313131313131313131313131313131313131313131313131313131",
+            "3232323232323232323232323232323232323232323232323232323232323232",
+            "3333333333333333333333333333333333333333333333333333333333333333"
+          ],
+          "history": [
+            "3131313131313131313131313131313131313131313131313131313131313131",
+            "3232323232323232323232323232323232323232323232323232323232323232",
+            "3333333333333333333333333333333333333333333333333333333333333333"
+          ],
+          "sla": {
+            "applies": false,
+            "settled": true
+          },
+          "completeness": {
+            "request_observed": true,
+            "admission_resolved": true,
+            "configuration_resolved": true,
+            "decisions_settled": true,
+            "template_deferred": false
+          }
+        },
+        "dispositions": {
+          "3131313131313131313131313131313131313131313131313131313131313131": "applied",
+          "3232323232323232323232323232323232323232323232323232323232323232": "applied",
+          "3333333333333333333333333333333333333333333333333333333333333333": "applied"
+        },
+        "reasons": {}
+      }
+    }
+  ]
+}

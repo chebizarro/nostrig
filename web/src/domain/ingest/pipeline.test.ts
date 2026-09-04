@@ -551,9 +551,14 @@ describe('staged entity discovery', () => {
     const intake = buildEntityEvent(outsider, {
       type: 'intake',
       scope: REPOSITORY,
-      id: 'request-1',
+      id: '1'.repeat(64),
       createdAt: 40,
-      data: { schema: 'manifest.intake.v1' },
+      data: {
+        schema: 'manifest.intake-request.v1', repository: REPOSITORY,
+        policy: `30910:${coordinator.pubkey}:policy:${encodeURIComponent(REPOSITORY)}:current`,
+        policy_event_id: 'f'.repeat(64), intake_id: '1'.repeat(64), source: 'self-service',
+        requester: { type: 'principal', pubkey: outsider.pubkey }, title: 'Outside report', form: {},
+      },
     })
     const { ingest } = session(fleetFor([intake]))
     await discoverEntities(ingest, db, REPOSITORY)

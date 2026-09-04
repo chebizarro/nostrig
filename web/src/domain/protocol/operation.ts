@@ -1,5 +1,5 @@
-import { encodeGoJson, parseJsonPreservingNumbers } from '../wire/canonical-json'
-import { JsonNumber, WireError, type JsonObject, type JsonValue } from '../wire/types'
+import { encodeGoJson } from '../wire/canonical-json'
+import { WireError, type JsonObject, type JsonValue } from '../wire/types'
 import {
   KIND_TASK_CHECKPOINT,
   assertPolicyCoordinate,
@@ -14,6 +14,7 @@ import {
 } from './coordinates'
 import { canonicalCommentAppendPayload } from './comments'
 import { canonicalGateResponseV1 } from './gate'
+import { decodeOperationEnvelope } from './operation-envelope'
 
 export const SCHEMA_OPERATION_V1 = 'manifest.operation.v1'
 export const MAX_OPERATION_BYTES = 64 << 10
@@ -119,128 +120,10 @@ function fail(message: string): never {
   throw new WireError('operation', message)
 }
 
-function object(value: JsonValue | undefined, field: string): JsonObject {
-  if (
-    value === undefined ||
-    value === null ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    value instanceof JsonNumber
-  ) {
-    fail(`${field} must be an object`)
-  }
-  return value as JsonObject
-}
-
-function stringValue(value: JsonValue | undefined, field: string): string {
-  if (value === undefined || value === null) {
-    return ''
-  }
-  if (typeof value !== 'string') {
-    fail(`${field} must be a string`)
-  }
-  return value
-}
-
-function stringArray(value: JsonValue | undefined, field: string): string[] {
-  if (value === undefined || value === null) {
-    return []
-  }
-  if (!Array.isArray(value)) {
-    fail(`${field} must be an array`)
-  }
-  return value.map((entry, index) => stringValue(entry, `${field}[${index}]`))
-}
-
-function rejectUnknown(source: JsonObject, fields: readonly string[], field: string): void {
-  for (const key of Object.keys(source)) {
-    if (!fields.includes(key)) {
-      fail(`${field}: unknown field ${JSON.stringify(key)}`)
-    }
-  }
-}
-
-function decodeEdge(value: JsonValue | undefined): DependencyEdge | undefined {
-  if (value === undefined || value === null) {
-    return undefined
-  }
-  const source = object(value, 'edge')
-  rejectUnknown(source, ['id', 'source', 'target', 'type', 'gate_mode', 'metadata'], 'edge')
-  return {
-    id: stringValue(source['id'], 'edge.id'),
-    source: stringValue(source['source'], 'edge.source'),
-    target: stringValue(source['target'], 'edge.target'),
-    type: stringValue(source['type'], 'edge.type'),
-    ...(stringValue(source['gate_mode'], 'edge.gate_mode') === ''
-      ? {}
-      : { gate_mode: stringValue(source['gate_mode'], 'edge.gate_mode') }),
-    ...(Object.prototype.hasOwnProperty.call(source, 'metadata') ? { metadata: source['metadata'] as JsonValue } : {}),
-  }
-}
-
-function decodeImport(value: JsonValue | undefined): ImportMetadata | undefined {
-  if (value === undefined || value === null) {
-    return undefined
-  }
-  const source = object(value, 'import')
-  rejectUnknown(source, ['batch_id', 'source', 'source_id'], 'import')
-  const sourceId = stringValue(source['source_id'], 'import.source_id')
-  return {
-    batch_id: stringValue(source['batch_id'], 'import.batch_id'),
-    source: stringValue(source['source'], 'import.source'),
-    ...(sourceId === '' ? {} : { source_id: sourceId }),
-  }
-}
-
-const OPERATION_FIELDS = [
-  'schema', 'domain', 'op', 'repository', 'targets', 'task_id', 'policy', 'policy_event_id',
-  'parents', 'base_checkpoint', 'grant', 'workflow', 'workflow_event_id', 'field', 'element_id',
-  'observed_adds', 'edge_id', 'edge', 'value', 'import',
-] as const
-
-/** Decodes the closed Operation struct while preserving JSON number literals in value fields. */
+/** Decodes the shared envelope, then narrows it to the materializer's frozen domains. */
 export function decodeOperation(content: string): Operation {
-  let decoded: JsonValue
-  try {
-    decoded = parseJsonPreservingNumbers(content, true)
-  } catch (error) {
-    fail(`decode operation content: ${(error as Error).message}`)
-  }
-  const source = object(decoded, 'content')
-  rejectUnknown(source, OPERATION_FIELDS, 'content')
-  const targets = stringArray(source['targets'], 'targets')
-  const parents = stringArray(source['parents'], 'parents')
-  const observedAdds = stringArray(source['observed_adds'], 'observed_adds')
-  const taskId = stringValue(source['task_id'], 'task_id')
-  const baseCheckpoint = stringValue(source['base_checkpoint'], 'base_checkpoint')
-  const grant = stringValue(source['grant'], 'grant')
-  const workflow = stringValue(source['workflow'], 'workflow')
-  const workflowEventId = stringValue(source['workflow_event_id'], 'workflow_event_id')
-  const field = stringValue(source['field'], 'field')
-  const elementId = stringValue(source['element_id'], 'element_id')
-  const edgeId = stringValue(source['edge_id'], 'edge_id')
-  return {
-    schema: stringValue(source['schema'], 'schema'),
-    domain: stringValue(source['domain'], 'domain') as OperationDomain,
-    op: stringValue(source['op'], 'op') as OperationName,
-    repository: stringValue(source['repository'], 'repository'),
-    ...(targets.length === 0 ? {} : { targets }),
-    ...(taskId === '' ? {} : { task_id: taskId }),
-    policy: stringValue(source['policy'], 'policy'),
-    policy_event_id: stringValue(source['policy_event_id'], 'policy_event_id'),
-    ...(parents.length === 0 ? {} : { parents }),
-    ...(baseCheckpoint === '' ? {} : { base_checkpoint: baseCheckpoint }),
-    ...(grant === '' ? {} : { grant }),
-    ...(workflow === '' ? {} : { workflow }),
-    ...(workflowEventId === '' ? {} : { workflow_event_id: workflowEventId }),
-    ...(field === '' ? {} : { field }),
-    ...(elementId === '' ? {} : { element_id: elementId }),
-    ...(observedAdds.length === 0 ? {} : { observed_adds: observedAdds }),
-    ...(edgeId === '' ? {} : { edge_id: edgeId }),
-    ...(decodeEdge(source['edge']) === undefined ? {} : { edge: decodeEdge(source['edge']) as DependencyEdge }),
-    ...(Object.prototype.hasOwnProperty.call(source, 'value') ? { value: source['value'] as JsonValue } : {}),
-    ...(decodeImport(source['import']) === undefined ? {} : { import: decodeImport(source['import']) as ImportMetadata }),
-  }
+  const envelope = decodeOperationEnvelope(content)
+  return { ...envelope, domain: envelope.domain as OperationDomain, op: envelope.op as OperationName }
 }
 
 function strings(values: readonly string[] | undefined): string[] | undefined {

@@ -72,9 +72,10 @@ describe('staged discovery plan', () => {
     expect(notificationGiftWrapFilters('c'.repeat(64), {}).digest).toBe(GO_DIGESTS.giftwrap)
   })
 
-  it('reproduces the whole Go entity query plan, in order', () => {
+  it('preserves the complete Go entity query plan and its order while extending discovery', () => {
     const plan = entityQueryPlan(REPOSITORY, { organizations: [ORGANIZATION], teams: [TEAM] }, {})
-    expect(plan.map((set) => set.digest)).toEqual(GO_DIGESTS.entityPlan)
+    const digests = plan.map((set) => set.digest)
+    expect(digests.filter((digest) => GO_DIGESTS.entityPlan.includes(digest as never))).toEqual(GO_DIGESTS.entityPlan)
   })
 
   it('asks a relay for the recipient and nothing else on the private stream', () => {
@@ -83,14 +84,11 @@ describe('staged discovery plan', () => {
     expect(filter?.authors).toBeUndefined()
   })
 
-  it('never constrains intake discovery by known authors', () => {
-    // The one family written by outsiders. An author constraint would make it
-    // discoverable only for insiders, which is the opposite of its purpose.
-    for (const set of entityQueryPlan(REPOSITORY, {}, {})) {
-      for (const filter of set.filters) {
-        expect(filter.authors).toBeUndefined()
-      }
-    }
+  it('never constrains outsider intake requests or decisions by known authors', () => {
+    const filters = entityQueryPlan(REPOSITORY, {}, {}).flatMap((set) => set.filters)
+      .filter((filter) => filter.tags?.['t']?.some((topic) => topic === 'manifest:intake' || topic === 'manifest:triage'))
+    expect(filters).toHaveLength(2)
+    for (const filter of filters) expect(filter.authors).toBeUndefined()
   })
 
   it('keeps each discovered scope its own filter set with its own identity', () => {

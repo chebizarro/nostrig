@@ -18,13 +18,17 @@ import { InboxView, ScopeListView, TaskListView } from '../ui/views'
 import { Board } from '../ui/board/board'
 import { TaskWorkspaceView } from '../ui/task/task-workspace'
 import { RoadmapView } from '../ui/roadmap/roadmap'
+import { TriageQueue } from '../ui/triage/triage-queue'
+import { IntakeDetail } from '../ui/triage/intake-detail'
 import type { RoadmapResult } from '../domain/entities/roadmap-types'
+import type { IntakeQueueItem, TriageQueueModel } from '../domain/entities/intake-types'
 import type { ResolutionAvailability, WorkspaceConflict } from '../ui/task/conflict-resolution-dialog'
 import { QualifiedView } from '../ui/components/qualified-view'
 import { CommentForm, CreateTaskForm, MutationOutcomeNotice, QueueView, TransitionControl } from '../ui/mutations'
 import { describeDisposition, openMutationSession, type MutationSession } from './mutations'
 import { planConflictResolution } from '../domain/mutation/conflict-planner'
 import { planBoardMove } from '../domain/mutation/board-move-planner'
+import { planTriageAction, signTriagePlan, withSignedTriageEvent, type TriageChoice } from '../domain/mutation/triage-planner'
 import type { FreshnessEvidence } from '../domain/store/evidence'
 import type {
   BoardModel,
@@ -59,6 +63,8 @@ export function App() {
   const [workspace, setWorkspace] = useState<QueryOutcome<TaskWorkspace>>({ payload: null, evidence: UNPROVEN, error: null })
   const [board, setBoard] = useState<QueryOutcome<BoardModel>>({ payload: null, evidence: UNPROVEN, error: null })
   const [roadmap, setRoadmap] = useState<QueryOutcome<RoadmapResult>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [triage, setTriage] = useState<QueryOutcome<TriageQueueModel>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [intake, setIntake] = useState<QueryOutcome<IntakeQueueItem>>({ payload: null, evidence: UNPROVEN, error: null })
   const [pendingMoves, setPendingMoves] = useState<Readonly<Record<string, string>>>({})
   const [projects, setProjects] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [cycles, setCycles] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
@@ -118,6 +124,10 @@ export function App() {
       route?.name === 'board' && route.view !== undefined ? { viewId: route.view } : undefined,
     ))
     setRoadmap(await runQuery<RoadmapResult>(client, 'roadmap'))
+    setTriage(await runQuery<TriageQueueModel>(client, 'triage'))
+    if (route?.name === 'triage' && route.intakeId !== undefined) {
+      setIntake(await runQuery<IntakeQueueItem>(client, 'intake-detail', { intakeId: route.intakeId }))
+    }
     setProjects(await runQuery<ScopeSummary[]>(client, 'projects'))
     setCycles(await runQuery<ScopeSummary[]>(client, 'cycles'))
     setInbox(await runQuery<InboxEntry[]>(client, 'inbox'))
@@ -304,6 +314,31 @@ export function App() {
     })
   }, [board, mutations, online, refresh])
 
+  const actOnIntake = useCallback((choice: TriageChoice) => {
+    if (intake.payload === null) return
+    const plan = planTriageAction(intake.payload, choice, {
+      repository: settings.repository,
+      observedRevision: intake.payload.currentRevision,
+      evidenceComplete: intake.evidence.coverage === 'complete' && triage.payload?.complete === true,
+      online,
+      canTriage: triage.payload?.canTriage === true,
+      signerPubkey: signer?.pubkey ?? null,
+      createdAt: Math.floor(Date.now() / 1000),
+    })
+    if (plan.kind === 'refused') { setOutcome(plan.reason); return }
+    if (signer === null || mutations === null) { setOutcome('Connect a signer before acting.'); return }
+    setMutating(true)
+    void signTriagePlan(plan, signer).then(async (event) => {
+      if (plan.kind === 'direct') {
+        const published = await mutations.publishDirect(event)
+        setOutcome(published.kind === 'accepted' ? 'Withdrawal published. It remains unchanged here until observed and folded from relays.' : published.reason)
+      } else {
+        const disposition = await mutations.service.submit({ cliOperation: plan.cliOperation, params: withSignedTriageEvent(plan, event), expectedBaseEventId: intake.payload!.currentRevision })
+        setOutcome(describeDisposition(disposition))
+      }
+    }).catch((error) => setOutcome((error as Error).message)).finally(async () => { setMutating(false); await refresh() })
+  }, [intake, mutations, online, refresh, settings.repository, signer, triage])
+
   useEffect(() => {
     if (board.payload === null) return
     setPendingMoves((current) => {
@@ -372,7 +407,7 @@ export function App() {
         />
       )
     }
-    if (route.name === 'triage' || route.name === 'admin' || (route.name === 'settings' && route.section !== undefined)) {
+    if (route.name === 'admin' || (route.name === 'settings' && route.section !== undefined)) {
       const label = route.name[0]?.toUpperCase() + route.name.slice(1)
       return (
         <section aria-labelledby="placeholder-heading" data-testid="route-placeholder">
@@ -473,6 +508,13 @@ export function App() {
         )
       case 'roadmap':
         return <RoadmapView result={roadmap.payload} evidence={evidenceOf(roadmap)} />
+      case 'triage':
+        return <>
+          {route.intakeId === undefined
+            ? <TriageQueue model={triage.payload} evidence={evidenceOf(triage)} onOpen={(intakeId) => navigate({ name: 'triage', intakeId })} />
+            : <IntakeDetail item={intake.payload} evidence={evidenceOf(intake)} canTriage={triage.payload?.canTriage === true} onBack={() => navigate({ name: 'triage' })} onAction={actOnIntake} />}
+          <MutationOutcomeNotice outcome={outcome} />
+        </>
       case 'project':
         return <RoadmapView result={roadmap.payload} evidence={evidenceOf(roadmap)} scope={{ kind: 'project', id: route.projectId }} />
       case 'cycle':

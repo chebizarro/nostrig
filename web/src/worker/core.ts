@@ -6,6 +6,7 @@ import { projectionsAreStale, rebuildProjections, unresolvedOperationAuthorizati
 import { assembleTaskWorkspace } from '../domain/store/task-workspace'
 import { assembleSavedViewBoard, assembleWorkflowBoard } from '../domain/store/boards'
 import { assembleRoadmap } from '../domain/store/roadmap'
+import { assembleTriageQueue } from '../domain/store/intake'
 import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
 import { resolveRelaySet } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
@@ -318,6 +319,17 @@ export class WorkerCore {
           payload: board,
           evidence: weaker(await checkpointEvidence(), operations, await entityEvidence()),
         }
+      }
+
+      case 'triage':
+      case 'intake-detail': {
+        const evidence = await entityEvidence()
+        const queue = await assembleTriageQueue(state.db, state.repository, state.recipient, evidence)
+        if (query === 'intake-detail') {
+          const coordinate = params?.['intakeId'] ?? ''
+          return { payload: queue.rows.find((row) => row.coordinate === coordinate) ?? null, evidence }
+        }
+        return { payload: queue, evidence }
       }
 
       case 'roadmap': {

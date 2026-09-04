@@ -6,7 +6,7 @@ const routes: readonly ProductRoute[] = [
   { name: 'tasks' }, { name: 'task', taskId: 't1' }, { name: 'board' },
   { name: 'roadmap' }, { name: 'projects' }, { name: 'project', projectId: 'p1' },
   { name: 'cycles' }, { name: 'cycle', cycleId: 'c1' }, { name: 'inbox' },
-  { name: 'triage' }, { name: 'admin' }, { name: 'outbox' }, { name: 'settings' },
+    { name: 'triage' }, { name: 'triage', intakeId: 'request-1' }, { name: 'admin' }, { name: 'outbox' }, { name: 'settings' },
 ]
 
 describe('route metadata', () => {

@@ -5,6 +5,8 @@ import { webSocketFactory } from '../domain/relay/socket'
 import { openManifestDatabase } from '../domain/store/schema'
 import type { Signer } from '../domain/auth/signer'
 import type { Settings } from '../domain/config/settings'
+import type { NostrEvent } from '../domain/wire/nostr-event'
+import type { PublishOutcome } from '../domain/mutation/transport'
 
 /**
  * Where the mutation transport lives, and why it lives there.
@@ -22,6 +24,7 @@ import type { Settings } from '../domain/config/settings'
  */
 export interface MutationSession {
   readonly service: MutationService
+  publishDirect(event: NostrEvent): Promise<PublishOutcome>
   close(): void
 }
 
@@ -50,6 +53,7 @@ export async function openMutationSession(
   })
   return {
     service,
+    publishDirect: (event) => publisher.publish(event),
     close() {
       pool.close()
       db.close()

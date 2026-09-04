@@ -38,7 +38,9 @@ export function routeMetadata(route: ProductRoute): RouteMetadata {
     case 'inbox':
       return { label: 'Inbox', requiredIdentity: 'required', breadcrumbs: [] }
     case 'triage':
-      return { label: 'Triage', requiredIdentity: 'required', breadcrumbs: [] }
+      return route.intakeId === undefined
+        ? { label: 'Triage', requiredIdentity: 'required', breadcrumbs: [] }
+        : { label: `Intake ${route.intakeId}`, requiredIdentity: 'required', breadcrumbs: [root('Triage', { name: 'triage' })] }
     case 'admin':
       return { label: route.section === undefined ? 'Admin' : `Admin: ${route.section}`, requiredIdentity: 'required', breadcrumbs: [] }
     case 'outbox':

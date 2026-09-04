@@ -1,3 +1,5 @@
+import { coordinateParts, parseDValue } from '../domain/protocol/coordinates'
+
 /** A closed set of product locations. Routes never imply that data exists. */
 export type ProductRoute =
   | { readonly name: 'tasks' }
@@ -7,7 +9,7 @@ export type ProductRoute =
   | { readonly name: 'project'; readonly projectId: string }
   | { readonly name: 'cycle'; readonly cycleId: string }
   | { readonly name: 'inbox' }
-  | { readonly name: 'triage' }
+  | { readonly name: 'triage'; readonly intakeId?: string }
   | { readonly name: 'admin'; readonly section?: string }
   | { readonly name: 'settings'; readonly section?: string }
   // Phase 2 index and delivery surfaces remain first-class, reachable routes.
@@ -58,6 +60,14 @@ function decodeIdentifier(segment: string): string | null {
   }
 }
 
+function isIntakeCoordinate(value: string): boolean {
+  try {
+    const parts = coordinateParts(value)
+    const d = parseDValue(parts.d)
+    return parts.kind === 30910 && /^[0-9a-f]{64}$/.test(parts.author) && d.namespace === 'intake' && /^[0-9a-f]{64}$/.test(d.id)
+  } catch { return false }
+}
+
 export function matchRoute(pathname: string): ProductRoute | null {
   const normalized = normalizePathname(pathname)
   const known = staticRoutes.get(normalized)
@@ -73,6 +83,7 @@ export function matchRoute(pathname: string): ProductRoute | null {
     case 'board': return { name: 'board', view: identifier }
     case 'projects': return { name: 'project', projectId: identifier }
     case 'cycles': return { name: 'cycle', cycleId: identifier }
+    case 'triage': return isIntakeCoordinate(identifier) ? { name: 'triage', intakeId: identifier } : null
     case 'admin': return { name: 'admin', section: identifier }
     case 'settings': return { name: 'settings', section: identifier }
     default: return null
@@ -96,7 +107,10 @@ export function routeHref(route: ProductRoute): string {
     case 'cycles': return '/cycles'
     case 'cycle': return `/cycles/${encodedIdentifier(route.cycleId)}`
     case 'inbox': return '/inbox'
-    case 'triage': return '/triage'
+    case 'triage':
+      if (route.intakeId === undefined) return '/triage'
+      if (!isIntakeCoordinate(route.intakeId)) throw new TypeError('route identifier is malformed')
+      return `/triage/${encodedIdentifier(route.intakeId)}`
     case 'admin': return route.section === undefined ? '/admin' : `/admin/${encodedIdentifier(route.section)}`
     case 'outbox': return '/outbox'
     case 'settings': return route.section === undefined ? '/settings' : `/settings/${encodedIdentifier(route.section)}`

@@ -11,6 +11,7 @@ import { entityTopic, type EntityType } from './entity-types'
 import { WireError } from '../wire/types'
 import { isHex64 } from '../wire/types'
 import { COMMENT_OPERATIONS, GATE_OPERATIONS, TASK_OPERATIONS } from '../protocol/operation'
+import { INTAKE_DECISION_OPERATIONS } from '../entities/intake-types'
 
 /**
  * The staged discovery plan.
@@ -57,6 +58,10 @@ export function repositoryAnchoredEntities(): EntityType[] {
 }
 
 /** Owner-keyed notification state: a principal's own preferences and buckets. */
+export function policyRepositoryAnchoredEntities(): EntityType[] {
+  return ['policy']
+}
+
 export function notificationStateRepositoryAnchoredEntities(): EntityType[] {
   return ['notification-preferences', 'inbox-state']
 }
@@ -121,6 +126,12 @@ export function collaborationEntityFilters(
     throw new WireError('repository', 'repository coordinate is required')
   }
   return scopedCollaborationEntityFilters(repository, entityTypes, bounds)
+}
+
+/** Outsider intake decisions are repository-addressed and never author-constrained. */
+export function intakeDecisionFilters(repository: string, bounds: QueryBounds): FilterSet {
+  const filter = applyBounds({ kinds: [KIND_OPERATION], tags: { a: [repository], t: ['manifest:triage'], o: [...INTAKE_DECISION_OPERATIONS].sort() } }, bounds)
+  return newFilterSet('entities', [filter])
 }
 
 export function materializedOperationFilters(repository: string, bounds: QueryBounds): FilterSet {
@@ -215,8 +226,10 @@ export function entityQueryPlan(
 ): FilterSet[] {
   const plan: FilterSet[] = [
     collaborationEntityFilters(repository, repositoryAnchoredEntities(), bounds),
+    collaborationEntityFilters(repository, policyRepositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, notificationStateRepositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, intakeRepositoryAnchoredEntities(), bounds),
+    intakeDecisionFilters(repository, bounds),
     collaborationEntityFilters(repository, templateRepositoryAnchoredEntities(), bounds),
   ]
 

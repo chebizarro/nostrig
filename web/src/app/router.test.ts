@@ -13,6 +13,7 @@ const routes: readonly ProductRoute[] = [
   { name: 'cycle', cycleId: '2026.3' },
   { name: 'inbox' },
   { name: 'triage' },
+  { name: 'triage', intakeId: `30910:${'a'.repeat(64)}:intake:${encodeURIComponent(`30617:${'b'.repeat(64)}:manifest`)}:${'c'.repeat(64)}` },
   { name: 'admin' },
   { name: 'admin', section: 'relays' },
   { name: 'outbox' },
@@ -43,8 +44,8 @@ describe('product router', () => {
     '/tasks/%00',
     '/tasks/%0A',
     '/tasks/%20trimmed',
-    '/roadmap/extra',
-    '/triage/extra',
+      '/roadmap/extra',
+      '/triage/extra',
     '/admin/a/b',
   ])('rejects malformed or unknown path %s before it can name a query', (path) => {
     expect(matchRoute(path)).toBeNull()

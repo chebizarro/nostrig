@@ -5,7 +5,8 @@ import { type JsonObject, type JsonValue } from '../wire/types'
 import { loadCorpus } from '../../test/corpus'
 import { expectGoCanonicalEqual } from '../../test/canonical-match'
 import { buildDValue } from './coordinates'
-import { encodeOperation } from './operation'
+import { decodeOperation, encodeOperation } from './operation'
+import { decodeOperationEnvelope } from './operation-envelope'
 import { validateOperationEvent } from './validate'
 
 function field(value: JsonValue | undefined, key: string): JsonValue | undefined {
@@ -81,6 +82,13 @@ describe('kind-1900 operation validation certified against the Go materializer c
     }
     expect(arrivals).toBe(85)
     expect(compared).toBeGreaterThan(60)
+  })
+
+  it('keeps task, comment, and gate envelope decoding byte-unchanged after shared decoding', () => {
+    for (const domain of ['task', 'comment', 'gate']) {
+      const content = corpusEvent(domain).content
+      expect(encodeGoJson(decodeOperation(content) as never)).toBe(encodeGoJson(decodeOperationEnvelope(content) as never))
+    }
   })
 
   it('canonicalizes the comment default format and the frozen gate response shape', () => {

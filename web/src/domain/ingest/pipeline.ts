@@ -32,6 +32,9 @@ import {
 } from '../protocol/coordinates'
 import type { NostrEvent } from '../wire/nostr-event'
 import type { OperationAuthorizationResolver } from '../materializer'
+import { validateIntakeRequestEvent } from './intake-events'
+import { validateTriageDecisionEvent } from './triage-events'
+import { firstTagValue } from '../wire/nostr-event'
 
 /**
  * Ingestion.
@@ -349,11 +352,16 @@ export class IngestSession {
         return outcome.reason === 'superseded by a newer checkpoint revision' ? 'skipped' : 'refused'
       }
       case KIND_COLLABORATION_ENTITY: {
+        if (firstTagValue(event, 't') === 'manifest:intake') validateIntakeRequestEvent(event)
         const outcome = await projectEntity(this.options.db, event)
         if (outcome.applied) return 'applied'
         return outcome.reason === 'superseded by a newer entity revision' ? 'skipped' : 'refused'
       }
       case KIND_OPERATION: {
+        if (round.set.stream === 'entities') {
+          validateTriageDecisionEvent(event)
+          return 'applied'
+        }
         if (round.set.stream !== 'operations' || round.scope === null) return 'skipped'
         return validateMaterializedOperation(event, round.scope).operation === undefined ? 'refused' : 'applied'
       }

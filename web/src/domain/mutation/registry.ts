@@ -67,6 +67,19 @@ export const MUTATIONS: readonly MutationDescriptor[] = [
     required: ['task_id', 'base_event_id'],
     optional: ['repo_addr', 'status', 'workflow_state_id', 'title', 'description', 'priority', 'notes', 'design'],
   },
+  {
+    cliOperation: 'triage-accept', method: 'triage/accept', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'accept_event', 'task_id', 'title'],
+    optional: ['expected_frontier_digest'],
+  },
+  ...(['decline', 'merge', 'snooze', 'route'] as const).map((action): MutationDescriptor => ({
+    cliOperation: `triage-${action}`,
+    method: `triage/${action}`,
+    revision: 'none',
+    offlineQueue: 'never',
+    required: ['repo_addr', 'decision_event'],
+    optional: ['expected_frontier_digest'],
+  })),
 ]
 
 const BY_OPERATION = new Map(MUTATIONS.map((descriptor) => [descriptor.cliOperation, descriptor]))
