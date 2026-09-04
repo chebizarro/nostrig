@@ -52,7 +52,7 @@ export type OperationName =
   | 'comment/append'
   | 'gate/respond'
 
-const TASK_OPERATIONS: readonly OperationName[] = [
+export const TASK_OPERATIONS: readonly OperationName[] = Object.freeze([
   'field/set', 'field/clear', 'set/add', 'set/remove',
   'dependency/add', 'dependency/remove', 'checkpoint/append', 'lifecycle/transition',
   'claim/request', 'claim/grant', 'claim/release',
@@ -61,12 +61,20 @@ const TASK_OPERATIONS: readonly OperationName[] = [
   'session/start', 'session/update', 'session/end',
   'quality/require', 'quality/respond',
   'delete/soft', 'delete/restore', 'delete/purge-marker',
-]
+])
+
+export const COMMENT_OPERATIONS: readonly OperationName[] = Object.freeze(['comment/append'])
+export const GATE_OPERATIONS: readonly OperationName[] = Object.freeze(['gate/respond'])
+export const MATERIALIZED_OPERATIONS: readonly OperationName[] = Object.freeze([
+  ...TASK_OPERATIONS,
+  ...COMMENT_OPERATIONS,
+  ...GATE_OPERATIONS,
+])
 
 const OPERATION_DOMAINS = new Map<string, OperationDomain>([
   ...TASK_OPERATIONS.map((name) => [name, 'task'] as const),
-  ['comment/append', 'comment'],
-  ['gate/respond', 'gate'],
+  ...COMMENT_OPERATIONS.map((name) => [name, 'comment'] as const),
+  ...GATE_OPERATIONS.map((name) => [name, 'gate'] as const),
 ])
 
 export interface DependencyEdge {

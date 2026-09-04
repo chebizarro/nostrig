@@ -1,6 +1,7 @@
 import type { Coverage, FreshnessEvidence, TaskCompleteness } from '../domain/store/evidence'
 import type { AliasStanding } from '../domain/identity/display-alias'
-import type { TaskStateV3 } from '../domain/protocol/task-state'
+import type { FieldConflictRecord, TaskStateV3 } from '../domain/protocol/task-state'
+import type { FoldSource, PendingOperation } from '../domain/materializer'
 
 /**
  * The window/Worker protocol.
@@ -99,6 +100,9 @@ export interface TaskSummary {
   readonly updatedAt: number | null
   readonly completeness: TaskCompleteness
   readonly completenessReason: string
+  readonly foldSource: FoldSource
+  readonly conflictCount: number
+  readonly pendingOperationCount: number
 }
 
 /** The full detail view of one task, plus the checkpoint it was read from. */
@@ -109,6 +113,8 @@ export interface TaskDetail extends TaskSummary {
   readonly compatibilityRevision: string
   readonly sourceEventId: string
   readonly sourceCreatedAt: number
+  readonly conflicts: readonly FieldConflictRecord[]
+  readonly pendingOperations: readonly PendingOperation[]
 }
 
 export interface BoardColumn {
@@ -169,6 +175,7 @@ export interface SyncResultResponse {
   readonly type: 'sync-result'
   readonly requestId: RequestId
   readonly checkpoints: FreshnessEvidence
+  readonly operations: FreshnessEvidence
   readonly entities: FreshnessEvidence
   readonly privateNotifications: FreshnessEvidence | null
   readonly organizations: readonly string[]

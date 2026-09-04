@@ -2,6 +2,7 @@ import {
   ENTITY_BOOTSTRAP_ROUNDS,
   checkpointFilters,
   entityQueryPlan,
+  materializedOperationFilters,
   notificationGiftWrapFilters,
   type EntityScopes,
 } from '../relay/filter-plan'
@@ -93,6 +94,7 @@ export async function discoverEntities(
 
 export interface BootstrapReport {
   readonly checkpoints: RoundResult
+  readonly operations: RoundResult
   readonly discovery: DiscoveryReport
   readonly privateNotifications: RoundResult | null
 }
@@ -100,11 +102,10 @@ export interface BootstrapReport {
 /**
  * The whole read bootstrap for one repository.
  *
- * The operation stream is deliberately absent. Until the task fold lands, this
- * client cannot materialize a kind-1900 operation, and subscribing to one would
- * write a coverage row asserting knowledge it does not have. When the fold
- * arrives the operation stream starts from zero with its own honest evidence
- * rather than inheriting a false one.
+ * Checkpoints land first, entity discovery supplies policy/team evidence, then
+ * the task/comment/gate operation stream advances each checkpoint-backed task.
+ * Operations have their own digest and start from zero; they never inherit a
+ * checkpoint cursor.
  */
 export async function bootstrapRepository(
   session: IngestSession,
@@ -115,9 +116,10 @@ export async function bootstrapRepository(
 ): Promise<BootstrapReport> {
   const checkpoints = await session.run(checkpointFilters(repository, bounds), repository)
   const discovery = await discoverEntities(session, db, repository, bounds)
+  const operations = await session.run(materializedOperationFilters(repository, bounds), repository)
   const privateNotifications =
     recipient === null
       ? null
       : await session.run(notificationGiftWrapFilters(recipient, bounds), null)
-  return { checkpoints, discovery, privateNotifications }
+  return { checkpoints, operations, discovery, privateNotifications }
 }

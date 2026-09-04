@@ -6,11 +6,15 @@ import {
   REPOSITORY,
   TestSigner,
   buildCheckpointEvent,
+  buildCheckpointFromSnapshot,
   buildEntityEvent,
   buildGiftWrapEvent,
+  buildOperationEvent,
   fakeRelayFleet,
 } from '../test/relay-fixtures'
 import type { BoardResult, ScopeSummary, TaskDetail } from './messages'
+import { allowSignedOperation } from '../domain/store/repository'
+import { applyEvent, createMaterializer, snapshot, type AuthorizationDecision } from '../domain/materializer'
 
 const coordinator = new TestSigner(41)
 const reader = new TestSigner(43)
@@ -25,6 +29,7 @@ function core(script: Parameters<typeof fakeRelayFleet>[0][number]['script'], on
     databaseName: `manifest-worker-${index}`,
     eoseTimeoutMs: 50,
     online: () => online,
+    authorizeOperation: allowSignedOperation,
   })
 }
 
@@ -91,7 +96,13 @@ describe('the worker boundary', () => {
       createdAt: 10,
     })
     const wrap = buildGiftWrapEvent(coordinator, reader.pubkey, 300, 'sealed')
-    const worker = core({ events: [checkpoint, organization, wrap] })
+    const worker = core({
+      eventsByStream: {
+        checkpoints: [checkpoint],
+        entities: [organization],
+        private_notifications: [wrap],
+      },
+    })
     await configure(worker, reader.pubkey)
 
     const sync = (await worker.handle({ type: 'sync', requestId: nextRequestId() })) as SyncResultResponse
@@ -122,6 +133,43 @@ describe('the worker boundary', () => {
     await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
   })
 
+  it('returns folded operation state and operation coverage across the worker boundary', async () => {
+    const title = buildOperationEvent(coordinator, {
+      taskId: 'task-ops', createdAt: 10, op: 'field/set', field: 'title', value: 'from operations',
+    })
+    const lifecycle = buildOperationEvent(coordinator, {
+      taskId: 'task-ops', createdAt: 20, op: 'lifecycle/transition', parents: [title.id],
+      value: { status: 'open', status_category: 'unstarted' },
+    })
+    const decision: AuthorizationDecision = {
+      outcome: 'allow',
+      capabilities: ['comment-moderation', 'coordination', 'gate', 'mutation', 'protected-transition', 'purge', 'review'],
+    }
+    let folded = createMaterializer(
+      { repository: REPOSITORY, task_id: 'task-ops' },
+      { protocol_version: '3', materializer_version: 'work-item-1' },
+    )
+    folded = applyEvent(folded, title, decision).state
+    folded = applyEvent(folded, lifecycle, decision).state
+    const checkpoint = buildCheckpointFromSnapshot(coordinator, snapshot(folded), 100)
+    const worker = core({
+      eventsByStream: { checkpoints: [checkpoint], operations: [lifecycle, title] },
+    })
+    await configure(worker)
+    const sync = await worker.handle({ type: 'sync', requestId: nextRequestId() }) as SyncResultResponse
+    expect(sync.operations.coverage).toBe('complete')
+
+    const tasks = await worker.handle({
+      type: 'query', requestId: nextRequestId(), query: 'tasks',
+    }) as QueryResultResponse
+    const task = (tasks.payload as TaskSummary[])[0]
+    expect(tasks.evidence.filterDigests).toContain(sync.operations.filterDigests[0])
+    expect(task).toMatchObject({
+      title: 'from operations', completeness: 'complete', foldSource: 'full-history',
+    })
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+
   it('never reports a count as complete when a relay went silent', async () => {
     const checkpoint = buildCheckpointEvent(coordinator, { taskId: 'task-1', createdAt: 100 })
     const worker = core({ events: [checkpoint], withholdEose: true })
@@ -141,7 +189,7 @@ describe('the worker boundary', () => {
 
   it('presents a cached answer as stale when it knows it is offline', async () => {
     const checkpoint = buildCheckpointEvent(coordinator, { taskId: 'task-1', createdAt: 100 })
-    const worker = core({ events: [checkpoint] }, false)
+    const worker = core({ eventsByStream: { checkpoints: [checkpoint] } }, false)
     await configure(worker)
     await worker.handle({ type: 'sync', requestId: nextRequestId() })
 
@@ -198,7 +246,9 @@ describe('the read selectors, end to end', () => {
       assignee: 'alice',
       projectIds: ['roadmap'],
     })
-    const worker = core({ events: [checkpoint, workflow, project, cycle] })
+    const worker = core({
+      eventsByStream: { checkpoints: [checkpoint], entities: [workflow, project, cycle] },
+    })
     await configure(worker)
     await worker.handle({ type: 'sync', requestId: nextRequestId() })
     return worker

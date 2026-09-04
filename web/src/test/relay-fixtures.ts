@@ -2,10 +2,11 @@ import { schnorr } from '@noble/curves/secp256k1'
 import { bytesToHex } from '@noble/hashes/utils'
 import { computeEventId } from '../domain/nostr/serialize'
 import { ZERO_HEX_128, type NostrEvent } from '../domain/wire/nostr-event'
-import { frontierDigest } from '../domain/protocol/validate'
+import { frontierDigest, taskCheckpointJson, type TaskCheckpointV3 } from '../domain/protocol/validate'
 import { buildDValue, taskCheckpointDValue } from '../domain/protocol/coordinates'
 import { ENTITY_NAMESPACES, type EntityType } from '../domain/relay/entity-types'
 import type { RelaySocket, RelaySocketFactory, RelaySocketHandlers } from '../domain/relay/socket'
+import type { OperationDomain, OperationName } from '../domain/protocol/operation'
 
 /** A deterministic signer, so a fixture event has a real, checkable signature. */
 export class TestSigner {
@@ -78,6 +79,73 @@ export function buildCheckpointEvent(signer: TestSigner, fixture: CheckpointFixt
   if (fixture.assignee !== undefined) tags.push(['assignee', fixture.assignee])
   for (const project of projectIds) tags.push(['project', project])
   return signer.sign({ kind: 30911, created_at: fixture.createdAt, tags, content })
+}
+
+export function buildOperationEvent(
+  signer: TestSigner,
+  options: {
+    readonly taskId: string
+    readonly createdAt: number
+    readonly domain?: OperationDomain
+    readonly op: OperationName
+    readonly parents?: readonly string[]
+    readonly field?: string
+    readonly value?: unknown
+    readonly elementId?: string
+  },
+): NostrEvent {
+  const domain = options.domain ?? 'task'
+  const body: Record<string, unknown> = {
+    schema: 'manifest.operation.v1',
+    domain,
+    op: options.op,
+    repository: REPOSITORY,
+    task_id: options.taskId,
+    policy: POLICY,
+    policy_event_id: 'c'.repeat(64),
+  }
+  if (options.parents !== undefined) body['parents'] = [...options.parents]
+  if (options.field !== undefined) body['field'] = options.field
+  if (options.elementId !== undefined) body['element_id'] = options.elementId
+  if (options.value !== undefined) body['value'] = options.value
+  return signer.sign({
+    kind: 1900,
+    created_at: options.createdAt,
+    tags: [
+      ['s', 'manifest.operation.v1'],
+      ['t', `manifest:${domain}`],
+      ['o', options.op],
+      ['a', REPOSITORY],
+      ['a', POLICY],
+    ],
+    content: JSON.stringify(body),
+  })
+}
+
+export function buildCheckpointFromSnapshot(
+  signer: TestSigner,
+  checkpoint: TaskCheckpointV3,
+  createdAt: number,
+): NostrEvent {
+  const tags: string[][] = [
+    ['s', checkpoint.schema],
+    ['d', taskCheckpointDValue(checkpoint.repository, checkpoint.task.id)],
+    ['t', 'manifest:task-checkpoint'],
+    ['a', checkpoint.repository],
+    ['a', checkpoint.policy],
+    ['status', checkpoint.task.status],
+    ['status-category', checkpoint.task.status_category],
+  ]
+  for (const [name, value] of [
+    ['team', checkpoint.task.team_id],
+    ['workflow-state', checkpoint.task.workflow_state_id],
+    ['assignee', checkpoint.task.assignee],
+    ['cycle', checkpoint.task.cycle_id],
+  ] as const) {
+    if (value !== undefined && value !== '') tags.push([name, value])
+  }
+  for (const project of checkpoint.task.project_ids ?? []) tags.push(['project', project])
+  return signer.sign({ kind: 30911, created_at: createdAt, tags, content: taskCheckpointJson(checkpoint) })
 }
 
 export function buildEntityEvent(

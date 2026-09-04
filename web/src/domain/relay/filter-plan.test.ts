@@ -3,6 +3,7 @@ import {
   MAX_ENTITY_SCOPES_PER_FAMILY,
   checkpointFilters,
   entityQueryPlan,
+  materializedOperationFilters,
   notificationGiftWrapFilters,
 } from './filter-plan'
 import { WireError } from '../wire/types'
@@ -24,6 +25,8 @@ const TEAM =
   '30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:team:30910%3Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%252Frepo%3Aacme:core'
 
 const GO_DIGESTS = {
+  operations: '0f67f2741aad890e1af916c57ce53471393516d1247359105376ad4d00f88e9f',
+  operationsBounded: '5eb04ae080a337794026a52d59de0dfd72725c15d269311b3aea8ceeff1466c6',
   checkpoints: 'adcca9d74a29d260a83c015a08dbb17af4364a76674274824d47116d7e00db34',
   checkpointsBounded: 'ad4d0243b3d4f7d16a6351fb55731ab442fa050a5aad371016ef38cda597ad0e',
   giftwrap: '2b56c3280fbbf14f842e0eaed3fdfe9ac4dd3db24d322f2bfa7563b08a77b252',
@@ -39,6 +42,25 @@ const GO_DIGESTS = {
 } as const
 
 describe('staged discovery plan', () => {
+  it('reproduces the Go task/comment/gate operation filter identity', () => {
+    const unbounded = materializedOperationFilters(REPOSITORY, {})
+    expect(unbounded.digest).toBe(GO_DIGESTS.operations)
+    expect(materializedOperationFilters(REPOSITORY, { since: 100, limit: 500 }).digest).toBe(
+      GO_DIGESTS.operationsBounded,
+    )
+    expect(unbounded.stream).toBe('operations')
+    expect(unbounded.filters).toHaveLength(3)
+    expect(unbounded.filters.map((filter) => filter.tags?.['t']?.[0])).toEqual([
+      'manifest:task', 'manifest:comment', 'manifest:gate',
+    ])
+    expect(unbounded.filters.every((filter) => filter.kinds?.[0] === 1900)).toBe(true)
+    expect(unbounded.filters.every((filter) => filter.tags?.['a']?.[0] === REPOSITORY)).toBe(true)
+    expect(unbounded.filters[1]?.tags?.['o']).toEqual(['comment/append'])
+    expect(unbounded.filters[2]?.tags?.['o']).toEqual(['gate/respond'])
+    expect(unbounded.filters[0]?.tags?.['o']).not.toContain('comment/append')
+    expect(unbounded.filters[0]?.tags?.['o']).not.toContain('gate/respond')
+  })
+
   it('reproduces the Go checkpoint filter identity', () => {
     expect(checkpointFilters(REPOSITORY, {}).digest).toBe(GO_DIGESTS.checkpoints)
     expect(checkpointFilters(REPOSITORY, { since: 100, limit: 500 }).digest).toBe(

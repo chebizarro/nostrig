@@ -115,12 +115,13 @@ reproduce deterministically, so the WASM contingency stays closed.
 
 ## Architecture decision: checkpoint-first reading
 
-**Decision.** The web foundation reads *materialized* state, not operation
-history. A kind-30911 `TaskCheckpointV3` is signed, validator-approved
-materialized state, so the client decodes it with the certified `TaskStateV3`
-codec instead of folding kind-1900 operations. Collaboration entities (kind
-30910) decode through the same certified wire layer. Inbox items arrive as
-received kind-1059 gift-wrapped deliveries rather than being derived locally.
+**Decision.** The web foundation reads checkpoint-first, then advances with
+retained operations. A kind-30911 `TaskCheckpointV3` is signed,
+validator-approved materialized state, so the client restores it with the
+certified `TaskStateV3` codec before applying later kind-1900 events through the
+certified fold. Collaboration entities (kind 30910) decode through the same
+certified wire layer. Inbox items arrive as received kind-1059 gift-wrapped
+deliveries rather than being derived locally.
 
 **Why this is sound rather than a shortcut.** A checkpoint is not a cache of the
 fold — it *is* the fold's published result, signed by a coordinator whose
@@ -141,12 +142,13 @@ candidate the worker never sent, never invent one, and never double-count.
 
 **Upgrade path.** Each of these is an addition, not a rewrite:
 
-- `nostrig-7ul` has landed the pure task fold. It can seed from checkpoints,
-  advance with operations, and distinguish `bounded_incomplete`, `complete`, and
-  `pending_parents`; the stored raw events are already its input. Wiring a
-  kind-1900 operation-stream subscription, cursor, and honest coverage evidence
-  into relay ingestion is a separate follow-on and is intentionally not part of
-  this materializer port.
+- `nostrig-7ul` landed the pure task fold. `nostrig-cjz` wires its separate
+  kind-1900 task/comment/gate filter set into relay ingestion: the latest 30911
+  checkpoint is restored first, retained operations advance through the same
+  certified `Apply` path, and complete operation coverage permits a full-history
+  fold only when the retained, authorization-resolved prefix exactly reconstructs
+  the signed checkpoint. That fold publishes its own `complete` or
+  `pending_parents` verdict.
 - `nostrig-nu8` lands notification derivation. Local candidates then join
   received deliveries under the same idempotency key, and the inbox stops
   depending on a worker having been online.
@@ -154,11 +156,11 @@ candidate the worker never sent, never invent one, and never double-count.
   entities this item already ingests and stores.
 
 Because a filter set's digest is its cursor and coverage identity, the operation
-stream remains deliberately unsubscribed until the follow-on adds its own cursor
-and coverage proof. The fold now exists, but silently extending the checkpoint
-filter would still record knowledge the client has not established. The future
-operation stream must start from zero with honest evidence rather than inherit a
-checkpoint cursor.
+stream is a separate three-filter task/comment/gate set. It started from zero
+with its own coverage rows rather than silently extending the landed checkpoint
+filter or inheriting a checkpoint cursor. A gap on that exact repository-scoped
+question keeps task state qualified even when retained operations were safely
+folded beyond the checkpoint.
 
 ## Relay ingestion and the evidence it records (work item 2)
 
@@ -189,8 +191,8 @@ which library you used is not addressable at all.
 
 Filter-set digests are byte-identical to `internal/indexer`'s, and
 `domain/relay/filter-plan.test.ts` freezes the Go-produced digests for the
-checkpoint stream, the private gift-wrap stream, and the whole staged entity
-plan. This matters because a digest *is* the cursor and coverage identity: if the
+checkpoint stream, the separate task/comment/gate operation stream, the private
+gift-wrap stream, and the whole staged entity plan. This matters because a digest *is* the cursor and coverage identity: if the
 two implementations disagreed about it, every piece of resumption evidence either
 recorded would name a question the other never asked, and the disagreement would
 surface as unexplained permanent incompleteness rather than as a failing test.
@@ -221,12 +223,17 @@ withholding or mangling is unknown, and the run stays qualified until an operato
 looks.
 
 Task completeness is a *different question* from query coverage, and the two are
-kept separate. A checkpoint-only restore remains `bounded_incomplete`: its state
-is the fold's published result at the checkpoint frontier, without the CRDT
-provenance needed for exact replay. An exact replay basis can reconstruct
-`complete` or `pending_parents` state today. Live relay reads remain
-checkpoint-first until the separate operation-stream subscription and coverage
-follow-on lands.
+kept separate. A checkpoint-only or checkpoint-tail restore remains
+`bounded_incomplete`: its state is the fold's published result at the checkpoint
+frontier plus retained tail operations, without proof that the operation answer
+is exhaustive. Once the unbounded operation set reaches EOSE on every configured
+relay with no open gap, the client additionally requires determinate operation
+authorization and proves that the causal prefix named by the checkpoint frontier
+reconstructs the signed checkpoint byte-for-byte. Only then is raw history folded
+from genesis and the task allowed to use that certified fold's `complete` or
+`pending_parents` verdict. Missing authorization evidence or a non-reconstructing
+prefix stays `bounded_incomplete`. Live relay reads therefore remain
+checkpoint-first without treating the checkpoint stream as operation coverage.
 
 No response shape in the Worker protocol lets the window render a list without
 being handed the verdict on it.
@@ -307,13 +314,14 @@ presenting the second as the first turns an outage into "the project has no
 tasks".
 
 `bounded_incomplete` is styled as the designed state, not as an error. It is the
-expected verdict for a checkpoint-only task until operation ingestion supplies
-provenance past that frontier, and styling it as a failure would train people to
-ignore the one signal that says what they are looking at.
+expected verdict for a checkpoint-only or gapped checkpoint-tail task until the
+repository operation question is proven, and styling it as a failure would train
+people to ignore the one signal that says what they are looking at.
 
-A view built from two streams reports the weaker of the two verdicts. A board
-drawn from complete checkpoints and an unobserved workflow configuration is not
-complete, and reporting the better half would hide exactly the gap that changes
+A view built from multiple streams reports the weakest verdict. A board drawn
+from complete checkpoints and operations but an unobserved workflow
+configuration is not complete, and reporting the better inputs would hide
+exactly the gap that changes
 what the board means.
 
 ### The board shows the repository's pipeline, or admits it is not

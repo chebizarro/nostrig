@@ -1,5 +1,5 @@
 import { canonicalCommentAppendPayload, type CommentAppendPayload } from '../protocol/comments'
-import { encodeOperation, type Operation } from '../protocol/operation'
+import { MATERIALIZED_OPERATIONS, encodeOperation, type Operation } from '../protocol/operation'
 import {
   encodeArtifact,
   encodeTaskState,
@@ -67,14 +67,7 @@ const CAPABILITIES: readonly AuthorityCapability[] = [
 const STATUS_CATEGORIES: readonly StatusCategory[] = [
   'triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled',
 ]
-const OPERATION_NAMES = new Set([
-  'field/set', 'field/clear', 'set/add', 'set/remove', 'dependency/add', 'dependency/remove',
-  'checkpoint/append', 'lifecycle/transition', 'claim/request', 'claim/grant', 'claim/release',
-  'review/request', 'review/approve', 'review/reject', 'evidence/attach', 'execution/start',
-  'execution/update', 'execution/end', 'session/start', 'session/update', 'session/end',
-  'quality/require', 'quality/respond', 'delete/soft', 'delete/restore', 'delete/purge-marker',
-  'comment/append', 'gate/respond',
-])
+const OPERATION_NAMES = new Set(MATERIALIZED_OPERATIONS)
 const REJECTION_CODES = new Set<RejectionCode>([
   'invalid_event', 'wrong_materializer_scope', 'coordinate_mismatch', 'event_id_collision',
   'authorization_unresolved', 'authorization_denied', 'authority_missing', 'missing_seed_provenance',
@@ -2014,6 +2007,109 @@ export function restoreTask(
   state = { [STATE]: data }
   if (taskCheckpointJson(snapshot(state)) !== taskCheckpointJson(checkpoint)) throw new MaterializerError('invalid_value', 'replay basis does not reconstruct its paired checkpoint')
   return state
+}
+
+export interface CheckpointOperationInput {
+  readonly event: NostrEvent
+  readonly authorization: AuthorizationDecision
+}
+
+export interface CheckpointOperationFold {
+  readonly state: MaterializerState
+  readonly source: 'checkpoint-only' | 'checkpoint-tail' | 'full-history'
+  readonly checkpoint_reconstructed: boolean
+  readonly authorization_complete: boolean
+}
+
+/**
+ * Folds one checkpoint-backed operation corpus without leaking causal semantics
+ * into persistence. A full-history result is eligible only when the exact
+ * checkpoint prefix is present and reconstructs the signed checkpoint bytes.
+ */
+export function foldCheckpointOperations(
+  config: Readonly<MaterializerConfig>,
+  checkpointEvent: NostrEvent,
+  operations: readonly CheckpointOperationInput[],
+  fullHistoryProven: boolean,
+): CheckpointOperationFold {
+  const checkpoint = validateTaskCheckpointEvent(checkpointEvent)
+  const ordered = operations
+    .map((input) => ({
+      event: cloneEvent(input.event),
+      authorization: cloneAuthorization(input.authorization),
+      operation: validateOperationEvent(input.event),
+    }))
+    .sort((left, right) =>
+      left.event.created_at === right.event.created_at
+        ? compareGoStrings(left.event.id, right.event.id)
+        : left.event.created_at - right.event.created_at,
+    )
+  const byId = new Map(ordered.map((input) => [input.event.id, input]))
+  const prefix = new Set<string>()
+  const remaining = [...checkpoint.frontier]
+  let prefixComplete = true
+  while (remaining.length !== 0) {
+    const eventId = remaining.pop() as string
+    if (prefix.has(eventId)) continue
+    prefix.add(eventId)
+    const record = byId.get(eventId)
+    if (record === undefined) {
+      prefixComplete = false
+      continue
+    }
+    remaining.push(...causalReferences(record.operation))
+  }
+
+  let prefixState = createMaterializer(
+    { repository: checkpoint.repository, task_id: checkpoint.task.id },
+    config,
+  )
+  for (const record of ordered) {
+    if (!prefix.has(record.event.id)) continue
+    prefixState = applyEvent(prefixState, record.event, record.authorization).state
+  }
+  let checkpointReconstructed = false
+  if (prefixComplete && encodeGoJson(frontier(prefixState)) === encodeGoJson([...checkpoint.frontier])) {
+    try {
+      checkpointReconstructed = taskCheckpointJson(snapshot(prefixState)) === taskCheckpointJson(checkpoint)
+    } catch {
+      checkpointReconstructed = false
+    }
+  }
+  const authorizationComplete = ordered.every(
+    (record) => record.authorization.outcome !== 'unresolved',
+  )
+
+  if (fullHistoryProven && authorizationComplete && checkpointReconstructed) {
+    let state = prefixState
+    for (const record of ordered) {
+      if (prefix.has(record.event.id)) continue
+      state = applyEvent(state, record.event, record.authorization).state
+    }
+    return {
+      state,
+      source: 'full-history',
+      checkpoint_reconstructed: true,
+      authorization_complete: true,
+    }
+  }
+
+  let state = restoreTask(config, checkpointEvent, undefined, {
+    outcome: 'allow',
+    capabilities: ['mutation'],
+  })
+  let tailCount = 0
+  for (const record of ordered) {
+    if (prefix.has(record.event.id)) continue
+    tailCount += 1
+    state = applyEvent(state, record.event, record.authorization).state
+  }
+  return {
+    state,
+    source: tailCount === 0 ? 'checkpoint-only' : 'checkpoint-tail',
+    checkpoint_reconstructed: checkpointReconstructed,
+    authorization_complete: authorizationComplete,
+  }
 }
 
 export function stateInfo(state: MaterializerState): StateInfo {

@@ -5,11 +5,12 @@ import {
   type FilterSet,
   type QueryBounds,
 } from '../nostr/filter'
-import { KIND_COLLABORATION_ENTITY, KIND_GIFT_WRAP, KIND_TASK_CHECKPOINT } from '../protocol/coordinates'
+import { KIND_COLLABORATION_ENTITY, KIND_GIFT_WRAP, KIND_OPERATION, KIND_TASK_CHECKPOINT } from '../protocol/coordinates'
 import { parseOrganizationCoordinate, teamAnchorRepository } from '../protocol/coordinates'
 import { entityTopic, type EntityType } from './entity-types'
 import { WireError } from '../wire/types'
 import { isHex64 } from '../wire/types'
+import { COMMENT_OPERATIONS, GATE_OPERATIONS, TASK_OPERATIONS } from '../protocol/operation'
 
 /**
  * The staged discovery plan.
@@ -120,6 +121,29 @@ export function collaborationEntityFilters(
     throw new WireError('repository', 'repository coordinate is required')
   }
   return scopedCollaborationEntityFilters(repository, entityTypes, bounds)
+}
+
+export function materializedOperationFilters(repository: string, bounds: QueryBounds): FilterSet {
+  if (repository.length === 0) {
+    throw new WireError('repository', 'repository coordinate is required')
+  }
+  const operationFilter = (topic: string, operations: readonly string[]): Filter =>
+    applyBounds(
+      {
+        kinds: [KIND_OPERATION],
+        tags: {
+          a: [repository],
+          t: [topic],
+          o: [...operations].sort((left, right) => (left === right ? 0 : left < right ? -1 : 1)),
+        },
+      },
+      bounds,
+    )
+  return newFilterSet('operations', [
+    operationFilter('manifest:task', TASK_OPERATIONS),
+    operationFilter('manifest:comment', COMMENT_OPERATIONS),
+    operationFilter('manifest:gate', GATE_OPERATIONS),
+  ])
 }
 
 export function checkpointFilters(repository: string, bounds: QueryBounds): FilterSet {

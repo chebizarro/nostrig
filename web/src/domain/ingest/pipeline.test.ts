@@ -2,20 +2,23 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { IngestSession } from './pipeline'
 import { bootstrapRepository, discoverEntities } from './discovery'
-import { checkpointFilters, notificationGiftWrapFilters } from '../relay/filter-plan'
+import { checkpointFilters, materializedOperationFilters, notificationGiftWrapFilters } from '../relay/filter-plan'
 import { openManifestDatabase, type ManifestDatabase } from '../store/schema'
-import { rebuildProjections } from '../store/repository'
+import { allowSignedOperation, rebuildProjections } from '../store/repository'
 import {
   REPOSITORY,
   TestSigner,
   buildCheckpointEvent,
+  buildCheckpointFromSnapshot,
   buildEntityEvent,
   buildGiftWrapEvent,
+  buildOperationEvent,
   fakeRelayFleet,
   organizationCoordinate,
   teamCoordinate,
 } from '../../test/relay-fixtures'
 import type { NostrEvent } from '../wire/nostr-event'
+import { applyEvent, createMaterializer, snapshot, type AuthorizationDecision } from '../materializer'
 
 const coordinator = new TestSigner(11)
 const outsider = new TestSigner(23)
@@ -39,6 +42,7 @@ const now = () => clock
 function session(
   specs: readonly { url: string; script: Parameters<typeof fakeRelayFleet>[0][number]['script'] }[],
   recipient: string | null = null,
+  authorize = true,
 ) {
   const { factory, relays } = fakeRelayFleet(specs)
   const ingest = new IngestSession({
@@ -48,6 +52,7 @@ function session(
     recipient,
     now,
     eoseTimeoutMs: 50,
+    ...(authorize ? { authorizeOperation: allowSignedOperation } : {}),
   })
   ingest.connect()
   return { ingest, relays }
@@ -261,6 +266,251 @@ describe('completeness is evidence, never a guess', () => {
     ingest.close()
     expect(freshness.coverage).toBe('bounded_incomplete')
     expect(freshness.reasons).toEqual(['never-observed'])
+  })
+})
+
+describe('checkpoint-first operation folding', () => {
+  const decision: AuthorizationDecision = {
+    outcome: 'allow',
+    capabilities: ['comment-moderation', 'coordination', 'gate', 'mutation', 'protected-transition', 'purge', 'review'],
+  }
+
+  function operationHistory() {
+    const title = buildOperationEvent(coordinator, {
+      taskId: 'task-ops', createdAt: 10, op: 'field/set', field: 'title', value: 'folded title',
+    })
+    const lifecycle = buildOperationEvent(coordinator, {
+      taskId: 'task-ops', createdAt: 20, op: 'lifecycle/transition', parents: [title.id],
+      value: { status: 'open', status_category: 'unstarted' },
+    })
+    return { title, lifecycle }
+  }
+
+  function exactCheckpoint(title: NostrEvent, lifecycle: NostrEvent): NostrEvent {
+    let state = createMaterializer(
+      { repository: REPOSITORY, task_id: 'task-ops' },
+      { protocol_version: '3', materializer_version: 'work-item-1' },
+    )
+    state = applyEvent(state, title, decision).state
+    state = applyEvent(state, lifecycle, decision).state
+    return buildCheckpointFromSnapshot(coordinator, snapshot(state), 100)
+  }
+
+  it('upgrades to the certified fold verdict only after its own operation round reaches EOSE', async () => {
+    const { title, lifecycle } = operationHistory()
+    const checkpoint = exactCheckpoint(title, lifecycle)
+    const { ingest } = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint], operations: [lifecycle, title] } },
+    }])
+    await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    expect((await db.get('projection_tasks', [REPOSITORY, 'task-ops']))?.evidence.completeness)
+      .toBe('bounded_incomplete')
+
+    const set = materializedOperationFilters(REPOSITORY, {})
+    await ingest.run(set, REPOSITORY)
+    ingest.close()
+
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    expect(projection?.state.title).toBe('folded title')
+    expect(projection?.foldSource).toBe('full-history')
+    expect(projection?.evidence.completeness).toBe('complete')
+    expect(projection?.operationFilterDigest).toBe(set.digest)
+    expect((await ingest.freshnessFor(set, REPOSITORY)).coverage).toBe('complete')
+  })
+
+  it('stays bounded when complete coverage cannot reconstruct the signed checkpoint', async () => {
+    const checkpoint = buildCheckpointEvent(coordinator, {
+      taskId: 'task-ops', title: 'checkpoint title', createdAt: 100,
+    })
+    const { title, lifecycle } = operationHistory()
+    const { ingest } = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint], operations: [title, lifecycle] } },
+    }])
+    await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    await ingest.run(materializedOperationFilters(REPOSITORY, {}), REPOSITORY)
+    ingest.close()
+
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    expect(projection?.state.title).toBe('folded title')
+    expect(projection?.foldSource).toBe('checkpoint-tail')
+    expect(projection?.evidence.completeness).toBe('bounded_incomplete')
+    expect(projection?.evidence.reason).toContain('does not reconstruct')
+  })
+
+  it('fails closed when no operation authorization resolver is configured', async () => {
+    const { title, lifecycle } = operationHistory()
+    const checkpoint = exactCheckpoint(title, lifecycle)
+    const { ingest } = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint], operations: [title, lifecycle] } },
+    }], null, false)
+    await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    await ingest.run(materializedOperationFilters(REPOSITORY, {}), REPOSITORY)
+    ingest.close()
+
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    expect(projection?.foldSource).toBe('checkpoint-only')
+    expect(projection?.evidence.completeness).toBe('bounded_incomplete')
+    expect(projection?.evidence.reason).toContain('authorization is unresolved')
+  })
+
+  it('folds a retained tail but keeps it bounded when EOSE is missing', async () => {
+    const checkpoint = buildCheckpointEvent(coordinator, {
+      taskId: 'task-ops', title: 'checkpoint title', createdAt: 100,
+    })
+    const { title, lifecycle } = operationHistory()
+    // A separate answering session establishes the checkpoint baseline before
+    // the operation relay goes silent.
+    const baseline = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint] } },
+    }])
+    await baseline.ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    baseline.ingest.close()
+    const incomplete = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { operations: [title, lifecycle] }, withholdEose: true },
+    }])
+    await incomplete.ingest.run(materializedOperationFilters(REPOSITORY, {}), REPOSITORY)
+    incomplete.ingest.close()
+
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    expect(projection?.state.title).toBe('folded title')
+    expect(projection?.foldSource).toBe('checkpoint-tail')
+    expect(projection?.evidence.completeness).toBe('bounded_incomplete')
+  })
+
+  it('matches checkpoint-plus-operations with operations-only-from-genesis when the checkpoint vector agrees', async () => {
+    const { title, lifecycle } = operationHistory()
+    const checkpoint = exactCheckpoint(title, lifecycle)
+    const { ingest } = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint], operations: [lifecycle, title] } },
+    }])
+    await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    await ingest.run(materializedOperationFilters(REPOSITORY, { limit: 50 }), REPOSITORY)
+    const checkpointTail = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    // A bounded query proves none of the retained prefix is post-checkpoint tail.
+    expect(checkpointTail?.foldSource).toBe('checkpoint-only')
+
+    await ingest.run(materializedOperationFilters(REPOSITORY, {}), REPOSITORY)
+    ingest.close()
+    const full = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    expect(full?.foldSource).toBe('full-history')
+    expect(full?.state).toEqual(checkpointTail?.state)
+    expect(full?.evidence.frontier).toEqual(checkpointTail?.evidence.frontier)
+  })
+
+  it('persists conflict losers and missing-parent quarantine from the fold', async () => {
+    const { title, lifecycle } = operationHistory()
+    const checkpoint = exactCheckpoint(title, lifecycle)
+    const left = buildOperationEvent(coordinator, {
+      taskId: 'task-ops', createdAt: 30, op: 'field/set', parents: [lifecycle.id],
+      field: 'description', value: 'left',
+    })
+    const right = buildOperationEvent(outsider, {
+      taskId: 'task-ops', createdAt: 30, op: 'field/set', parents: [lifecycle.id],
+      field: 'description', value: 'right',
+    })
+    const missing = buildOperationEvent(coordinator, {
+      taskId: 'task-ops', createdAt: 40, op: 'field/set', parents: ['f'.repeat(64)],
+      field: 'assignee', value: 'nobody',
+    })
+    const { ingest } = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint], operations: [missing, right, lifecycle, left, title] } },
+    }])
+    await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    await ingest.run(materializedOperationFilters(REPOSITORY, {}), REPOSITORY)
+    ingest.close()
+
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    expect(projection?.foldCompleteness).toBe('pending_parents')
+    expect(projection?.pendingOperations.map((operation) => operation.context.event_id)).toEqual([missing.id])
+    expect(projection?.pendingOperations[0]?.missing_parents).toEqual(['f'.repeat(64)])
+    expect(projection?.conflicts.some((conflict) =>
+      conflict.field === 'description' && [left.id, right.id].includes(conflict.loser_event_id)
+    )).toBe(true)
+  })
+
+  it('retains a signed malformed operation as raw evidence and opens a coverage gap', async () => {
+    const checkpoint = buildCheckpointEvent(coordinator, { taskId: 'task-ops', createdAt: 100 })
+    const malformed = coordinator.sign({
+      kind: 1900,
+      created_at: 30,
+      tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:task'], ['o', 'field/set']],
+      content: JSON.stringify({ schema: 'manifest.operation.v1' }),
+    })
+    const { ingest } = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint], operations: [malformed] } },
+    }])
+    await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    const set = materializedOperationFilters(REPOSITORY, {})
+    const result = await ingest.run(set, REPOSITORY)
+    const freshness = await ingest.freshnessFor(set, REPOSITORY)
+    ingest.close()
+
+    expect(result.refused).toBe(1)
+    expect(await db.get('raw_events', malformed.id)).toBeDefined()
+    expect(freshness.reasons).toContain('rejected-events')
+    expect((await db.get('projection_tasks', [REPOSITORY, 'task-ops']))?.evidence.completeness)
+      .toBe('bounded_incomplete')
+  })
+
+  it('rebuilds the identical folded projection from raw events and operation coverage', async () => {
+    const { title, lifecycle } = operationHistory()
+    const checkpoint = exactCheckpoint(title, lifecycle)
+    const set = materializedOperationFilters(REPOSITORY, {})
+    const { ingest } = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint], operations: [lifecycle, title] }, duplicateEvents: 2 },
+    }])
+    await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    await ingest.run(set, REPOSITORY)
+    ingest.close()
+    const before = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+
+    await db.clear('projection_tasks')
+    const report = await rebuildProjections(db, null, {
+      repository: REPOSITORY,
+      operationFilterDigest: set.digest,
+      relays: [RELAY_A],
+      authorizeOperation: allowSignedOperation,
+    })
+    const after = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    expect(report.operations).toBe(2)
+    expect(after).toEqual(before)
+  })
+
+  it('keeps a mid-stream drop qualified while retaining the operation it did prove', async () => {
+    const checkpoint = buildCheckpointEvent(coordinator, {
+      taskId: 'task-ops', title: 'checkpoint title', createdAt: 100,
+    })
+    const { title, lifecycle } = operationHistory()
+    const baseline = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { checkpoints: [checkpoint] } },
+    }])
+    await baseline.ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    baseline.ingest.close()
+
+    const dropped = session([{
+      url: RELAY_A,
+      script: { eventsByStream: { operations: [title, lifecycle] }, dropAfterEvents: 1 },
+    }])
+    const set = materializedOperationFilters(REPOSITORY, {})
+    await dropped.ingest.run(set, REPOSITORY)
+    const freshness = await dropped.ingest.freshnessFor(set, REPOSITORY)
+    dropped.ingest.close()
+
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-ops'])
+    expect(projection?.state.title).toBe('folded title')
+    expect(projection?.foldSource).toBe('checkpoint-tail')
+    expect(projection?.evidence.completeness).toBe('bounded_incomplete')
+    expect(freshness.coverage).toBe('bounded_incomplete')
   })
 })
 

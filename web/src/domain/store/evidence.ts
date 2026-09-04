@@ -158,6 +158,24 @@ export interface FreshnessEvidence {
   readonly highWaterCreatedAt: number | null
 }
 
+export function exactQuestionProven(
+  records: readonly CoverageRecord[],
+  expectedRelays: readonly string[],
+  digest: string,
+  scope: string | null,
+): boolean {
+  const expected = [...new Set(expectedRelays)].sort()
+  const matching = records.filter(
+    (record) => record.filterDigest === digest && record.scope === scope,
+  )
+  if (matching.length !== expected.length) return false
+  const byRelay = new Map(matching.map((record) => [record.relay, record]))
+  return expected.every((relay) => {
+    const record = byRelay.get(relay)
+    return record !== undefined && record.eoseAt !== null && record.openGaps.length === 0
+  })
+}
+
 export interface FreshnessOptions {
   /** How long an EOSE stays current before the answer is presented as stale. */
   readonly stalenessHorizonMs: number

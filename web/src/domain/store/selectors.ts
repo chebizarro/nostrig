@@ -6,6 +6,7 @@ import {
 } from '../entities/display-facts'
 import { STATUS_CATEGORIES } from '../protocol/task-state'
 import type { EntityProjection, TaskProjection } from './schema'
+import type { FreshnessEvidence, TaskCompleteness } from './evidence'
 import type {
   BoardColumn,
   BoardResult,
@@ -23,8 +24,31 @@ import type {
  * without a relay, a database, or a browser.
  */
 
-export function toSummary(projection: TaskProjection): TaskSummary {
+function effectiveTaskCompleteness(
+  projection: TaskProjection,
+  operations: FreshnessEvidence | undefined,
+): { completeness: TaskCompleteness; reason: string } {
+  if (projection.foldSource !== 'full-history') {
+    return { completeness: 'bounded_incomplete', reason: projection.evidence.reason }
+  }
+  if (operations?.coverage === 'bounded_incomplete') {
+    return {
+      completeness: 'bounded_incomplete',
+      reason: 'the folded state is retained, but current operation coverage has an open gap',
+    }
+  }
+  if (operations?.coverage === 'stale') {
+    return { completeness: 'stale', reason: 'the complete operation fold is cached but its coverage is stale' }
+  }
+  return { completeness: projection.foldCompleteness, reason: projection.evidence.reason }
+}
+
+export function toSummary(
+  projection: TaskProjection,
+  operationEvidence?: FreshnessEvidence,
+): TaskSummary {
   const identity = taskIdentity(projection.state)
+  const effective = effectiveTaskCompleteness(projection, operationEvidence)
   return {
     taskId: identity.canonicalId,
     displayLabel: identity.displayLabel,
@@ -39,20 +63,28 @@ export function toSummary(projection: TaskProjection): TaskSummary {
     cycleId: projection.state.cycle_id ?? null,
     projectIds: projection.state.project_ids ?? [],
     updatedAt: projection.state.updated_at ?? null,
-    completeness: projection.evidence.completeness,
-    completenessReason: projection.evidence.reason,
+    completeness: effective.completeness,
+    completenessReason: effective.reason,
+    foldSource: projection.foldSource,
+    conflictCount: projection.conflicts.length,
+    pendingOperationCount: projection.pendingOperations.length,
   }
 }
 
-export function toDetail(projection: TaskProjection): TaskDetail {
+export function toDetail(
+  projection: TaskProjection,
+  operationEvidence?: FreshnessEvidence,
+): TaskDetail {
   return {
-    ...toSummary(projection),
+    ...toSummary(projection, operationEvidence),
     state: projection.state,
     frontier: projection.evidence.frontier,
     frontierDigest: projection.evidence.frontierDigest,
     compatibilityRevision: projection.compatibilityRevision,
     sourceEventId: projection.sourceEventId,
     sourceCreatedAt: projection.sourceCreatedAt,
+    conflicts: projection.conflicts,
+    pendingOperations: projection.pendingOperations,
   }
 }
 

@@ -1,4 +1,5 @@
 import type { Operation, OperationName } from '../protocol/operation'
+import type { NostrEvent } from '../wire/nostr-event'
 import type { TaskCheckpointV3 } from '../protocol/validate'
 import type { JsonObject, JsonValue } from '../wire/types'
 
@@ -61,6 +62,11 @@ export interface AuthorizationDecision {
   protected_transition?: boolean
   reason?: string
 }
+
+export type OperationAuthorizationResolver = (
+  event: NostrEvent,
+  operation: Operation,
+) => AuthorizationDecision | Promise<AuthorizationDecision>
 
 export interface Rejection {
   code: RejectionCode
@@ -203,6 +209,8 @@ export interface ReplayBasis {
   rejected?: ReplayRejected[]
   digest: string
 }
+
+export type FoldSource = 'checkpoint-only' | 'checkpoint-tail' | 'full-history'
 
 export interface MaterializerObservation {
   state: JsonObject

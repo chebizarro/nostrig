@@ -1,7 +1,13 @@
 import type { NostrEvent } from '../wire/nostr-event'
 import { verifyEventIdentity } from '../nostr/verify'
-import { replaceableCoordinate, validateCollaborationEntityEvent, validateTaskCheckpointEvent } from '../protocol/validate'
-import { checkpointOnlyEvidence, type CoverageRecord } from './evidence'
+import {
+  frontierDigest,
+  replaceableCoordinate,
+  validateCollaborationEntityEvent,
+  validateOperationEvent,
+  validateTaskCheckpointEvent,
+} from '../protocol/validate'
+import { checkpointOnlyEvidence, exactQuestionProven, type CoverageRecord } from './evidence'
 import {
   PROJECTION_VERSION,
   eventFromStored,
@@ -11,9 +17,17 @@ import {
   type StoredEvent,
   type TaskProjection,
 } from './schema'
-import { KIND_COLLABORATION_ENTITY, KIND_GIFT_WRAP, KIND_TASK_CHECKPOINT } from '../protocol/coordinates'
+import { KIND_COLLABORATION_ENTITY, KIND_GIFT_WRAP, KIND_OPERATION, KIND_TASK_CHECKPOINT } from '../protocol/coordinates'
 import { firstTagValue } from '../wire/nostr-event'
 import { sha256HexOfString } from '../wire/digest'
+import {
+  foldCheckpointOperations,
+  materializedTask,
+  observeMaterializer,
+  type AuthorizationDecision,
+  type OperationAuthorizationResolver,
+} from '../materializer'
+import type { Operation } from '../protocol/operation'
 
 /**
  * Persistence.
@@ -122,6 +136,11 @@ export async function projectCheckpoint(
     taskId: checkpoint.task.id,
     state: checkpoint.task,
     evidence: checkpointOnlyEvidence(checkpoint.frontier, checkpoint.frontier_digest),
+    conflicts: checkpoint.conflicts ?? [],
+    pendingOperations: [],
+    foldSource: 'checkpoint-only',
+    foldCompleteness: 'bounded_incomplete',
+    operationFilterDigest: null,
     sourceEventId: event.id,
     sourceCreatedAt: event.created_at,
     compatibilityRevision: checkpoint.compatibility_revision,
@@ -166,6 +185,175 @@ export async function projectEntity(db: ManifestDatabase, event: NostrEvent): Pr
   await store.put(projection)
   await transaction.done
   return { applied: true }
+}
+
+export interface MaterializedOperationOutcome {
+  readonly operation?: Operation
+  readonly reason?: string
+}
+
+/** Structural admission for the task/comment/gate stream; reduction stays in the certified fold. */
+export function validateMaterializedOperation(
+  event: NostrEvent,
+  repository: string,
+): MaterializedOperationOutcome {
+  try {
+    const operation = validateOperationEvent(event)
+    if (operation.repository !== repository) {
+      return { reason: `operation targets repository ${operation.repository}` }
+    }
+    if (operation.task_id === undefined || operation.task_id === '') {
+      return { reason: 'materialized operation does not name a task' }
+    }
+    return { operation }
+  } catch (error) {
+    return { reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+const READ_FOLD_AUTHORIZATION: AuthorizationDecision = {
+  outcome: 'allow',
+  capabilities: [
+    'comment-moderation',
+    'coordination',
+    'gate',
+    'mutation',
+    'protected-transition',
+    'purge',
+    'review',
+  ],
+}
+
+/** Explicit adapter for tests or callers whose upstream index already authorized the event. */
+export const allowSignedOperation: OperationAuthorizationResolver = () => READ_FOLD_AUTHORIZATION
+
+/** The browser is not an authorization oracle; absence of policy evidence fails closed. */
+export const unresolvedOperationAuthorization: OperationAuthorizationResolver = () => ({
+  outcome: 'unresolved',
+  reason: 'no operation authorization resolver is configured',
+})
+
+export interface RefoldReport {
+  readonly tasks: number
+  readonly operations: number
+  readonly refused: number
+}
+
+/**
+ * Recomputes checkpoint-backed tasks from raw signed events.
+ *
+ * The bounded path always starts from the latest checkpoint and applies the
+ * retained tail through `applyEvent`. Once the exact repository operation
+ * question is proven, a full-history fold becomes the source of truth and its
+ * own completeness verdict is persisted. No reducer logic lives here.
+ */
+export async function refoldRepositoryTasks(
+  db: ManifestDatabase,
+  repository: string,
+  operationFilterDigest: string,
+  fullHistoryProven: boolean,
+  authorizeOperation: OperationAuthorizationResolver = unresolvedOperationAuthorization,
+): Promise<RefoldReport> {
+  const projections = await db.getAllFromIndex('projection_tasks', 'by-repository', repository)
+  const raw = await db.getAll('raw_events')
+  const operationsByTask = new Map<string, { event: NostrEvent; operation: Operation }[]>()
+  let refused = 0
+
+  for (const stored of raw) {
+    if (stored.kind !== KIND_OPERATION) continue
+    const event = eventFromStored(stored)
+    const admitted = validateMaterializedOperation(event, repository)
+    if (admitted.operation === undefined) {
+      refused += 1
+      continue
+    }
+    const taskId = admitted.operation.task_id as string
+    const group = operationsByTask.get(taskId) ?? []
+    group.push({ event, operation: admitted.operation })
+    operationsByTask.set(taskId, group)
+  }
+  for (const group of operationsByTask.values()) {
+    group.sort((left, right) =>
+      left.event.created_at === right.event.created_at
+        ? left.event.id < right.event.id ? -1 : left.event.id > right.event.id ? 1 : 0
+        : left.event.created_at - right.event.created_at,
+    )
+  }
+
+  const replacements: TaskProjection[] = []
+  let operationCount = 0
+  for (const projection of projections) {
+    const storedCheckpoint = await db.get('raw_events', projection.sourceEventId)
+    if (storedCheckpoint === undefined) {
+      refused += 1
+      continue
+    }
+    const checkpointEvent = eventFromStored(storedCheckpoint)
+    let checkpoint
+    try {
+      checkpoint = validateTaskCheckpointEvent(checkpointEvent)
+    } catch {
+      refused += 1
+      continue
+    }
+    const group = operationsByTask.get(projection.taskId) ?? []
+    operationCount += group.length
+    const decisions = await Promise.all(
+      group.map(async ({ event, operation }) => ({ event, decision: await authorizeOperation(event, operation) })),
+    )
+    const authorizationComplete = decisions.every(({ decision }) => decision.outcome !== 'unresolved')
+    const config = {
+      protocol_version: checkpoint.protocol_version,
+      materializer_version: checkpoint.materializer_version,
+    }
+
+    const folded = foldCheckpointOperations(
+      config,
+      checkpointEvent,
+      decisions.map(({ event, decision }) => ({ event, authorization: decision })),
+      fullHistoryProven,
+    )
+    const observation = observeMaterializer(folded.state)
+    const foldCompleteness = folded.source === 'full-history'
+      ? observation.state_info.completeness
+      : 'bounded_incomplete'
+    const reason = folded.source === 'full-history'
+      ? foldCompleteness === 'pending_parents'
+        ? 'the complete operation stream was folded, but retained operations still name missing parents'
+        : 'the complete operation stream reconstructed the checkpoint and was folded from genesis'
+      : !authorizationComplete
+        ? 'operation authorization is unresolved; retained operations cannot establish a complete fold'
+        : fullHistoryProven && !folded.checkpoint_reconstructed
+          ? 'operation coverage is complete, but retained history does not reconstruct the signed checkpoint'
+          : 'folded from the latest checkpoint and retained operations; the operation stream still has an open gap'
+    const task = materializedTask(folded.state)
+    replacements.push({
+      ...projection,
+      state: task,
+      evidence: {
+        completeness: foldCompleteness,
+        reason,
+        frontier: [...observation.frontier],
+        frontierDigest: frontierDigest(observation.frontier),
+      },
+      conflicts: observation.snapshot?.conflicts ?? checkpoint.conflicts ?? [],
+      pendingOperations: observation.pending,
+      foldSource: folded.source,
+      foldCompleteness,
+      operationFilterDigest,
+      compatibilityRevision: observation.v2_compatibility_revision ?? checkpoint.compatibility_revision,
+      status: task.status,
+      statusCategory: task.status_category,
+      projectionVersion: PROJECTION_VERSION,
+    })
+  }
+
+  const transaction = db.transaction('projection_tasks', 'readwrite')
+  for (const replacement of replacements) {
+    await transaction.store.put(replacement)
+  }
+  await transaction.done
+  return { tasks: replacements.length, operations: operationCount, refused }
 }
 
 /**
@@ -252,9 +440,21 @@ export async function writeMeta(db: ManifestDatabase, key: string, value: unknow
  * also the recovery path for corruption and for a quota eviction that took the
  * projections but left the events.
  */
-export async function rebuildProjections(db: ManifestDatabase, recipient: string | null): Promise<{
+export interface RebuildProjectionOptions {
+  readonly repository: string
+  readonly operationFilterDigest: string
+  readonly relays: readonly string[]
+  readonly authorizeOperation?: OperationAuthorizationResolver
+}
+
+export async function rebuildProjections(
+  db: ManifestDatabase,
+  recipient: string | null,
+  options?: RebuildProjectionOptions,
+): Promise<{
   checkpoints: number
   entities: number
+  operations: number
   refused: number
 }> {
   const clearing = db.transaction(['projection_tasks', 'projection_entities'], 'readwrite')
@@ -293,8 +493,27 @@ export async function rebuildProjections(db: ManifestDatabase, recipient: string
       await receiveGiftWrap(db, event, recipient, stored.firstSeenAt)
     }
   }
+  let operations = 0
+  if (options !== undefined) {
+    const coverage = await coverageForStream(db, 'operations')
+    const proven = exactQuestionProven(
+      coverage,
+      options.relays,
+      options.operationFilterDigest,
+      options.repository,
+    )
+    const refold = await refoldRepositoryTasks(
+      db,
+      options.repository,
+      options.operationFilterDigest,
+      proven,
+      options.authorizeOperation ?? unresolvedOperationAuthorization,
+    )
+    operations = refold.operations
+    refused += refold.refused
+  }
   await writeMeta(db, 'projectionVersion', PROJECTION_VERSION)
-  return { checkpoints, entities, refused }
+  return { checkpoints, entities, operations, refused }
 }
 
 /** True when the stored projections were written under different rules. */

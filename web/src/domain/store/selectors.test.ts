@@ -21,6 +21,11 @@ function projection(state: Partial<TaskStateV3> & { id: string }): TaskProjectio
       frontier: [],
       frontierDigest: 'f'.repeat(64),
     },
+    conflicts: [],
+    pendingOperations: [],
+    foldSource: 'checkpoint-only',
+    foldCompleteness: 'bounded_incomplete',
+    operationFilterDigest: null,
     sourceEventId: 'e'.repeat(64),
     sourceCreatedAt: 10,
     compatibilityRevision: 'c'.repeat(64),
@@ -62,6 +67,32 @@ describe('task summaries', () => {
     const summary = toSummary(projection({ id: 'task-2', aliases: ['team-a1b2c3d4'] }))
     expect(summary.aliasStanding).toBe('provisional')
     expect(summary.certifiedAlias).toBeNull()
+  })
+
+  it('reflects the fold verdict only while exact operation coverage remains usable', () => {
+    const full: TaskProjection = {
+      ...projection({ id: 'task-3' }),
+      foldSource: 'full-history',
+      foldCompleteness: 'pending_parents',
+      evidence: {
+        completeness: 'pending_parents',
+        reason: 'retained operations name missing parents',
+        frontier: [],
+        frontierDigest: 'f'.repeat(64),
+      },
+    }
+    const evidence = (coverage: 'complete' | 'stale' | 'bounded_incomplete') => ({
+      coverage,
+      reasons: coverage === 'bounded_incomplete' ? ['no-eose' as const] : [],
+      relays: ['wss://relay.a'],
+      relaysAnswering: ['wss://relay.a'],
+      filterDigests: ['d'.repeat(64)],
+      lastSuccessAt: 1,
+      highWaterCreatedAt: 1,
+    })
+    expect(toSummary(full, evidence('complete')).completeness).toBe('pending_parents')
+    expect(toSummary(full, evidence('stale')).completeness).toBe('stale')
+    expect(toSummary(full, evidence('bounded_incomplete')).completeness).toBe('bounded_incomplete')
   })
 })
 

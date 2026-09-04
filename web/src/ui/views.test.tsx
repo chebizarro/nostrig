@@ -37,6 +37,9 @@ function summary(overrides: Partial<TaskSummary> = {}): TaskSummary {
     updatedAt: null,
     completeness: 'bounded_incomplete',
     completenessReason: 'materialized from a signed checkpoint',
+    foldSource: 'checkpoint-only',
+    conflictCount: 0,
+    pendingOperationCount: 0,
     ...overrides,
   }
 }
@@ -119,12 +122,46 @@ describe('task detail', () => {
     compatibilityRevision: 'c'.repeat(64),
     sourceEventId: 'e'.repeat(64),
     sourceCreatedAt: 100,
+    conflicts: [],
+    pendingOperations: [],
   }
 
   it('shows the checkpoint it was read from and what that bounds', () => {
     render(<TaskDetailView task={detail} taskId="task-1" evidence={evidence()} onBack={vi.fn()} />)
-    expect(screen.getByTestId('task-evidence')).toHaveTextContent('not folded here')
+    expect(screen.getByTestId('task-evidence')).toHaveTextContent('latest signed checkpoint')
     expect(screen.getByTestId('task-detail')).toHaveTextContent('task-1')
+  })
+
+  it('surfaces retained conflict losers and pending operations', () => {
+    const winner = '1'.repeat(64)
+    const loser = '2'.repeat(64)
+    const pendingId = '3'.repeat(64)
+    const parent = '4'.repeat(64)
+    const rich: TaskDetail = {
+      ...detail,
+      foldSource: 'checkpoint-tail',
+      conflictCount: 1,
+      pendingOperationCount: 1,
+      conflicts: [{ field: 'description', winner_event_id: winner, loser_event_id: loser }],
+      pendingOperations: [{
+        context: {
+          event_id: pendingId,
+          signer: '5'.repeat(64),
+          created_at: 200,
+          operation: {
+            schema: 'manifest.operation.v1', domain: 'task', op: 'field/set',
+            repository: 'repo', task_id: 'task-1', policy: 'policy', policy_event_id: '6'.repeat(64),
+            parents: [parent], field: 'assignee', value: 'alice',
+          },
+        },
+        parents: [parent],
+        missing_parents: [parent],
+      }],
+    }
+    render(<TaskDetailView task={rich} taskId="task-1" evidence={evidence()} onBack={vi.fn()} />)
+    expect(screen.getByTestId('task-conflicts')).toHaveTextContent(loser)
+    expect(screen.getByTestId('task-pending-operations')).toHaveTextContent(parent)
+    expect(screen.getByTestId('task-evidence')).toHaveTextContent('operation-stream gap')
   })
 
   it('says a task was never observed rather than that it does not exist', () => {

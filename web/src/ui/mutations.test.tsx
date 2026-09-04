@@ -22,6 +22,9 @@ const task: TaskSummary = {
   updatedAt: null,
   completeness: 'bounded_incomplete',
   completenessReason: 'checkpoint',
+  foldSource: 'checkpoint-only',
+  conflictCount: 0,
+  pendingOperationCount: 0,
 }
 
 function entry(overrides: Partial<QueueEntrySummary> = {}): QueueEntrySummary {

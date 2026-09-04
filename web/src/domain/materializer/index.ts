@@ -7,6 +7,7 @@ export {
   createMaterializer,
   exportReplayBasis,
   frontier,
+  foldCheckpointOperations,
   materializedTask,
   observeMaterializer,
   pendingOperations,

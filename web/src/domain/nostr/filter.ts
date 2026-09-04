@@ -118,6 +118,15 @@ export function applyBounds(filter: Filter, bounds: QueryBounds): Filter {
   return next as Filter
 }
 
+export function isUnboundedFilterSet(set: FilterSet): boolean {
+  return set.filters.every(
+    (filter) =>
+      (filter.since === undefined || filter.since === 0) &&
+      filter.until === undefined &&
+      (filter.limit === undefined || filter.limit === 0),
+  )
+}
+
 /** The REQ payload a relay actually receives. Omitted fields are absent. */
 export function filterToWire(filter: Filter): Record<string, unknown> {
   const wire: Record<string, unknown> = {}

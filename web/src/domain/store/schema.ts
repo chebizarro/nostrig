@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { NostrEvent } from '../wire/nostr-event'
-import type { TaskStateV3 } from '../protocol/task-state'
+import type { FieldConflictRecord, TaskStateV3 } from '../protocol/task-state'
+import type { FoldSource, PendingOperation, Completeness as FoldCompleteness } from '../materializer'
 import type { CoverageRecord, TaskEvidence } from './evidence'
 import type { QueueEntry } from '../mutation/queue'
 import type { EntityType } from '../relay/entity-types'
@@ -26,7 +27,7 @@ export const DATABASE_VERSION = 2
  * database schema changing. A mismatch triggers a rebuild from `raw_events`
  * rather than a reinterpretation of rows written under older rules.
  */
-export const PROJECTION_VERSION = 1
+export const PROJECTION_VERSION = 2
 
 export interface StoredEvent {
   readonly id: string
@@ -47,7 +48,13 @@ export interface TaskProjection {
   readonly taskId: string
   readonly state: TaskStateV3
   readonly evidence: TaskEvidence
-  /** The checkpoint event this projection was decoded from. */
+  /** The certified fold's retained semantic diagnostics. */
+  readonly conflicts: readonly FieldConflictRecord[]
+  readonly pendingOperations: readonly PendingOperation[]
+  readonly foldSource: FoldSource
+  readonly foldCompleteness: FoldCompleteness
+  readonly operationFilterDigest: string | null
+  /** The checkpoint event this projection was seeded from. */
   readonly sourceEventId: string
   readonly sourceCreatedAt: number
   readonly compatibilityRevision: string

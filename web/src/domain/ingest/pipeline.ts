@@ -1,7 +1,8 @@
 import { RelayPool, type PoolEvent } from '../relay/pool'
 import type { RelaySocketFactory } from '../relay/socket'
-import type { FilterSet, RelayStream } from '../nostr/filter'
+import { isUnboundedFilterSet, type FilterSet, type RelayStream } from '../nostr/filter'
 import {
+  exactQuestionProven,
   newCoverageRecord,
   observeEose,
   observeEvent,
@@ -16,6 +17,8 @@ import {
   getCoverage,
   projectCheckpoint,
   projectEntity,
+  refoldRepositoryTasks,
+  validateMaterializedOperation,
   putCoverage,
   putRawEvent,
   receiveGiftWrap,
@@ -24,9 +27,11 @@ import type { ManifestDatabase } from '../store/schema'
 import {
   KIND_COLLABORATION_ENTITY,
   KIND_GIFT_WRAP,
+  KIND_OPERATION,
   KIND_TASK_CHECKPOINT,
 } from '../protocol/coordinates'
 import type { NostrEvent } from '../wire/nostr-event'
+import type { OperationAuthorizationResolver } from '../materializer'
 
 /**
  * Ingestion.
@@ -54,6 +59,8 @@ export interface IngestOptions {
   readonly eoseTimeoutMs?: number
   readonly setTimeoutFn?: (handler: () => void, ms: number) => unknown
   readonly clearTimeoutFn?: (handle: unknown) => void
+  /** Optional indexed-policy decision provider; absence remains authorization-unresolved. */
+  readonly authorizeOperation?: OperationAuthorizationResolver
 }
 
 export interface RoundResult {
@@ -180,6 +187,20 @@ export class IngestSession {
     }
     await this.drainCoverage()
 
+    if (set.stream === 'operations' && scope !== null) {
+      const records = await coverageForStream(this.options.db, 'operations')
+      const proven =
+        isUnboundedFilterSet(set) &&
+        exactQuestionProven(records, this.pool.relays, set.digest, scope)
+      await refoldRepositoryTasks(
+        this.options.db,
+        scope,
+        set.digest,
+        proven,
+        this.options.authorizeOperation,
+      )
+    }
+
     return {
       digest: set.digest,
       stream: set.stream,
@@ -302,7 +323,7 @@ export class IngestSession {
     // only ever moves forward, so a replay cannot rewind it.
     await this.updateCoverage(relay, round.set, round.scope, (record) => observeEvent(record, event, at))
 
-    const projection = await this.project(event, at)
+    const projection = await this.project(round, event, at)
     if (projection === 'refused') {
       round.refused += 1
       await this.updateCoverage(relay, round.set, round.scope, (record) =>
@@ -315,7 +336,12 @@ export class IngestSession {
     }
   }
 
-  private async project(event: NostrEvent, at: number): Promise<'applied' | 'skipped' | 'refused'> {
+  private async project(
+    round: PendingRound,
+    event: NostrEvent,
+    at: number,
+  ): Promise<'applied' | 'skipped' | 'refused'> {
+    if (round.set.stream === 'operations' && event.kind !== KIND_OPERATION) return 'refused'
     switch (event.kind) {
       case KIND_TASK_CHECKPOINT: {
         const outcome = await projectCheckpoint(this.options.db, event)
@@ -326,6 +352,10 @@ export class IngestSession {
         const outcome = await projectEntity(this.options.db, event)
         if (outcome.applied) return 'applied'
         return outcome.reason === 'superseded by a newer entity revision' ? 'skipped' : 'refused'
+      }
+      case KIND_OPERATION: {
+        if (round.set.stream !== 'operations' || round.scope === null) return 'skipped'
+        return validateMaterializedOperation(event, round.scope).operation === undefined ? 'refused' : 'applied'
       }
       case KIND_GIFT_WRAP: {
         const recipient = this.options.recipient ?? null
@@ -339,10 +369,9 @@ export class IngestSession {
         return 'refused'
       }
       default:
-        // An event this client did not ask to materialize is kept as a verified
-        // raw event and projected by nothing. It is not a refusal: the fold
-        // that consumes operations arrives later, and the bytes will be here.
-        return 'skipped'
+        // A wrong-kind answer to the exact operation question is a gap. On
+        // other streams, unknown signed events remain retained but unprojected.
+        return round.set.stream === 'operations' ? 'refused' : 'skipped'
     }
   }
 
@@ -367,6 +396,29 @@ export class IngestSession {
   /** Waits for every queued coverage update to land before reporting. */
   private async drainCoverage(): Promise<void> {
     await Promise.all([...this.coverageChains.values()])
+  }
+
+  /** Evidence for one exact cursor/coverage identity and the current relay fleet. */
+  async freshnessFor(
+    set: FilterSet,
+    scope: string | null,
+    online = true,
+  ): Promise<FreshnessEvidence> {
+    await this.drainCoverage()
+    const records = await coverageForStream(this.options.db, set.stream)
+    const byRelay = new Map(
+      records
+        .filter((record) => record.filterDigest === set.digest && record.scope === scope)
+        .map((record) => [record.relay, record]),
+    )
+    const exact = this.pool.relays.map(
+      (relay) => byRelay.get(relay) ?? newCoverageRecord(relay, set.digest, set.stream, scope),
+    )
+    return summarizeFreshness(exact, {
+      stalenessHorizonMs: this.options.stalenessHorizonMs ?? 5 * 60_000,
+      now: this.now(),
+      online,
+    })
   }
 
   /** The honest verdict for one stream, derived from what was actually recorded. */

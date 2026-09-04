@@ -42,7 +42,7 @@ export function TaskListView({
         <h2 id="tasks-heading">Tasks</h2>
         <QualifiedCount count={tasks.length} noun="task" coverage={evidence.coverage} />
       </header>
-      <EvidencePanel evidence={evidence} subject="task checkpoints" />
+      <EvidencePanel evidence={evidence} subject="task checkpoints and operations" />
       {tasks.length === 0 ? (
         <EmptyState
           evidence={evidence}
@@ -90,7 +90,7 @@ export function TaskDetailView({
         </button>
         <h2 id="task-heading">{task === null ? taskId : task.title}</h2>
       </header>
-      <EvidencePanel evidence={evidence} subject="task checkpoints" />
+      <EvidencePanel evidence={evidence} subject="task checkpoints and operations" />
       {task === null ? (
         <p data-testid="task-unobserved">
           No checkpoint for <code>{taskId}</code> has been observed. That is not the same as the task
@@ -129,8 +129,11 @@ export function TaskDetailView({
               <TaskCompletenessNote task={task} />
             </summary>
             <p>
-              This state was decoded from a signed checkpoint. Operations published after its frontier
-              are not folded here, so the state is complete as of that frontier and unknown beyond it.
+              {task.foldSource === 'full-history'
+                ? 'The complete retained operation history was reduced by the certified task fold.'
+                : task.foldSource === 'checkpoint-tail'
+                  ? 'The latest signed checkpoint was restored and retained operations beyond it were folded; an operation-stream gap keeps the result bounded.'
+                  : 'This state was restored from the latest signed checkpoint; operation history is not yet proven complete.'}
             </p>
             <dl>
               <dt>checkpoint event</dt>
@@ -147,7 +150,31 @@ export function TaskDetailView({
               <dd>
                 <code>{task.compatibilityRevision}</code>
               </dd>
+              <dt>conflicts</dt>
+              <dd>{task.conflictCount}</dd>
+              <dt>pending operations</dt>
+              <dd>{task.pendingOperationCount}</dd>
             </dl>
+            {task.conflicts.length !== 0 && (
+              <ul data-testid="task-conflicts">
+                {task.conflicts.map((conflict) => (
+                  <li key={`${conflict.field}:${conflict.loser_event_id}`}>
+                    <code>{conflict.field}</code>: winner <code>{conflict.winner_event_id}</code>, retained loser{' '}
+                    <code>{conflict.loser_event_id}</code>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {task.pendingOperations.length !== 0 && (
+              <ul data-testid="task-pending-operations">
+                {task.pendingOperations.map((pending) => (
+                  <li key={pending.context.event_id}>
+                    <code>{pending.context.event_id}</code> missing{' '}
+                    {pending.missing_parents.map((parent) => <code key={parent}>{parent}</code>)}
+                  </li>
+                ))}
+              </ul>
+            )}
           </details>
         </>
       )}
@@ -171,7 +198,7 @@ export function BoardView({
         <h2 id="board-heading">Board</h2>
         <CoverageBadge coverage={evidence.coverage} />
       </header>
-      <EvidencePanel evidence={evidence} subject="checkpoints and the workflow configuration" />
+      <EvidencePanel evidence={evidence} subject="task checkpoints, operations, and the workflow configuration" />
       {board === null ? (
         <EmptyState
           evidence={evidence}
@@ -247,7 +274,7 @@ export function ScopeListView({
         <h2 id="scope-heading">{heading}</h2>
         <QualifiedCount count={scopes.length} noun={noun} coverage={evidence.coverage} />
       </header>
-      <EvidencePanel evidence={evidence} subject={`${noun} entities and task checkpoints`} />
+      <EvidencePanel evidence={evidence} subject={`${noun} entities, task checkpoints, and operations`} />
       {scopes.length === 0 ? (
         <EmptyState
           evidence={evidence}

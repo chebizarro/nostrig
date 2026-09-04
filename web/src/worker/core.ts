@@ -3,10 +3,12 @@ import { IngestSession } from '../domain/ingest/pipeline'
 import { bootstrapRepository } from '../domain/ingest/discovery'
 import { openManifestDatabase, type ManifestDatabase } from '../domain/store/schema'
 import { projectionsAreStale, rebuildProjections } from '../domain/store/repository'
+import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
 import { resolveRelaySet } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
 import { webSocketFactory, type RelaySocketFactory } from '../domain/relay/socket'
 import type { FreshnessEvidence } from '../domain/store/evidence'
+import type { OperationAuthorizationResolver } from '../domain/materializer'
 import {
   buildBoard,
   buildCycles,
@@ -39,6 +41,7 @@ export interface WorkerCoreDependencies {
   readonly now?: () => number
   readonly eoseTimeoutMs?: number
   readonly online?: () => boolean
+  readonly authorizeOperation?: OperationAuthorizationResolver
 }
 
 interface Configured {
@@ -123,9 +126,17 @@ export class WorkerCore {
     // A projection written under different rules is not evidence about this
     // repository; it is a leftover. Rebuilding from the proven events is
     // cheaper than reasoning about what the old rows meant.
+    const operationSet = materializedOperationFilters(request.repository, {})
     const stale = await projectionsAreStale(db)
     if (stale) {
-      await rebuildProjections(db, request.recipient)
+      await rebuildProjections(db, request.recipient, {
+        repository: request.repository,
+        operationFilterDigest: operationSet.digest,
+        relays,
+        ...(this.deps.authorizeOperation === undefined
+          ? {}
+          : { authorizeOperation: this.deps.authorizeOperation }),
+      })
     }
     const session = new IngestSession({
       db,
@@ -134,6 +145,9 @@ export class WorkerCore {
       recipient: request.recipient,
       ...(this.deps.now === undefined ? {} : { now: this.deps.now }),
       ...(this.deps.eoseTimeoutMs === undefined ? {} : { eoseTimeoutMs: this.deps.eoseTimeoutMs }),
+      ...(this.deps.authorizeOperation === undefined
+        ? {}
+        : { authorizeOperation: this.deps.authorizeOperation }),
     })
     session.connect()
     this.configured = { repository: request.repository, relays, recipient: request.recipient, db, session }
@@ -155,10 +169,13 @@ export class WorkerCore {
       state.repository,
       state.recipient,
     )
+    const checkpointSet = checkpointFilters(state.repository, {})
+    const operationSet = materializedOperationFilters(state.repository, {})
     return {
       type: 'sync-result',
       requestId: request.requestId,
-      checkpoints: await state.session.freshness('checkpoints', this.online()),
+      checkpoints: await state.session.freshnessFor(checkpointSet, state.repository, this.online()),
+      operations: await state.session.freshnessFor(operationSet, state.repository, this.online()),
       entities: await state.session.freshness('entities', this.online()),
       privateNotifications:
         report.privateNotifications === null
@@ -174,7 +191,15 @@ export class WorkerCore {
     request: Extract<WorkerRequest, { type: 'rebuild' }>,
   ): Promise<WorkerResponse> {
     const state = this.require()
-    await rebuildProjections(state.db, state.recipient)
+    const operationSet = materializedOperationFilters(state.repository, {})
+    await rebuildProjections(state.db, state.recipient, {
+      repository: state.repository,
+      operationFilterDigest: operationSet.digest,
+      relays: state.relays,
+      ...(this.deps.authorizeOperation === undefined
+        ? {}
+        : { authorizeOperation: this.deps.authorizeOperation }),
+    })
     return {
       type: 'ready',
       requestId: request.requestId,
@@ -204,12 +229,20 @@ export class WorkerCore {
     params: Readonly<Record<string, string>> | undefined,
   ): Promise<{ payload: unknown; evidence: FreshnessEvidence }> {
     const online = this.online()
-    const checkpointEvidence = () => state.session.freshness('checkpoints', online)
+    const checkpointSet = checkpointFilters(state.repository, {})
+    const operationSet = materializedOperationFilters(state.repository, {})
+    const checkpointEvidence = () => state.session.freshnessFor(checkpointSet, state.repository, online)
+    const operationEvidence = () => state.session.freshnessFor(operationSet, state.repository, online)
     const entityEvidence = () => state.session.freshness('entities', online)
 
     switch (query) {
-      case 'tasks':
-        return { payload: await this.summaries(state), evidence: await checkpointEvidence() }
+      case 'tasks': {
+        const operations = await operationEvidence()
+        return {
+          payload: await this.summaries(state, operations),
+          evidence: weaker(await checkpointEvidence(), operations),
+        }
+      }
 
       case 'task': {
         const taskId = params?.['taskId'] ?? ''
@@ -218,36 +251,49 @@ export class WorkerCore {
           // A task this client has never observed is reported as unobserved,
           // not as absent. Those are different claims, and only one of them is
           // true.
-          return { payload: null, evidence: await checkpointEvidence() }
+          return {
+            payload: null,
+            evidence: weaker(await checkpointEvidence(), await operationEvidence()),
+          }
         }
-        return { payload: toDetail(projection), evidence: await checkpointEvidence() }
+        const operations = await operationEvidence()
+        return {
+          payload: toDetail(projection, operations),
+          evidence: weaker(await checkpointEvidence(), operations),
+        }
       }
 
       case 'board': {
-        const tasks = await this.summaries(state)
+        const operations = await operationEvidence()
+        const tasks = await this.summaries(state, operations)
         const entities = await state.db.getAll('projection_entities')
         const board = buildBoard(tasks, findRepositoryWorkflow(entities, state.repository))
         // The board depends on both streams: the tasks and the signed workflow
         // configuration that orders them. Its verdict must be the weaker of the
         // two, or a missing configuration would be invisible.
-        return { payload: board, evidence: weaker(await checkpointEvidence(), await entityEvidence()) }
+        return {
+          payload: board,
+          evidence: weaker(await checkpointEvidence(), operations, await entityEvidence()),
+        }
       }
 
       case 'projects': {
-        const tasks = await this.summaries(state)
+        const operations = await operationEvidence()
+        const tasks = await this.summaries(state, operations)
         const entities = await state.db.getAll('projection_entities')
         return {
           payload: buildProjects(entities, tasks),
-          evidence: weaker(await entityEvidence(), await checkpointEvidence()),
+          evidence: weaker(await entityEvidence(), await checkpointEvidence(), operations),
         }
       }
 
       case 'cycles': {
-        const tasks = await this.summaries(state)
+        const operations = await operationEvidence()
+        const tasks = await this.summaries(state, operations)
         const entities = await state.db.getAll('projection_entities')
         return {
           payload: buildCycles(entities, tasks),
-          evidence: weaker(await entityEvidence(), await checkpointEvidence()),
+          evidence: weaker(await entityEvidence(), await checkpointEvidence(), operations),
         }
       }
 
@@ -305,6 +351,7 @@ export class WorkerCore {
         return {
           payload: {
             checkpoints: await checkpointEvidence(),
+            operations: await operationEvidence(),
             entities: await entityEvidence(),
             privateNotifications: await state.session.freshness('private_notifications', online),
           },
@@ -313,9 +360,12 @@ export class WorkerCore {
     }
   }
 
-  private async summaries(state: Configured): Promise<TaskSummary[]> {
+  private async summaries(
+    state: Configured,
+    operations?: FreshnessEvidence,
+  ): Promise<TaskSummary[]> {
     const rows = await state.db.getAllFromIndex('projection_tasks', 'by-repository', state.repository)
-    return sortSummaries(rows.map(toSummary))
+    return sortSummaries(rows.map((row) => toSummary(row, operations)))
   }
 }
 
@@ -327,15 +377,17 @@ export class WorkerCore {
  * not complete, and reporting the better half would hide exactly the gap that
  * changes what the board means.
  */
-function weaker(left: FreshnessEvidence, right: FreshnessEvidence): FreshnessEvidence {
+function weaker(...evidence: readonly FreshnessEvidence[]): FreshnessEvidence {
+  if (evidence.length === 0) throw new Error('at least one evidence source is required')
   const rank = { complete: 2, stale: 1, bounded_incomplete: 0 } as const
-  const worst = rank[left.coverage] <= rank[right.coverage] ? left : right
-  const reasons = [...new Set([...left.reasons, ...right.reasons])].sort()
+  const worst = evidence.reduce((current, candidate) =>
+    rank[candidate.coverage] < rank[current.coverage] ? candidate : current,
+  )
   return {
     ...worst,
-    reasons,
-    relays: [...new Set([...left.relays, ...right.relays])].sort(),
-    relaysAnswering: [...new Set([...left.relaysAnswering, ...right.relaysAnswering])].sort(),
-    filterDigests: [...new Set([...left.filterDigests, ...right.filterDigests])].sort(),
+    reasons: [...new Set(evidence.flatMap((item) => item.reasons))].sort(),
+    relays: [...new Set(evidence.flatMap((item) => item.relays))].sort(),
+    relaysAnswering: [...new Set(evidence.flatMap((item) => item.relaysAnswering))].sort(),
+    filterDigests: [...new Set(evidence.flatMap((item) => item.filterDigests))].sort(),
   }
 }
