@@ -165,6 +165,10 @@ const (
 	OpTriageMerge   OperationName = "triage/merge"
 	OpTriageSnooze  OperationName = "triage/snooze"
 	OpTriageRoute   OperationName = "triage/route"
+	// OpTriageWithdraw is the requester-authored lifecycle action introduced by
+	// the second triage vocabulary revision. Unlike every other triage action,
+	// it is authorized only by exact authorship of the targeted intake.
+	OpTriageWithdraw OperationName = "triage/withdraw"
 	// OpTriageAdmissionSet is the moderation override, and it is deliberately
 	// not a synonym for accepting. Baseline admission is derived from signed
 	// policy so two honest evaluators agree on it, but a triager still needs to
@@ -205,6 +209,7 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpTriageMerge:           DomainTriage,
 	OpTriageSnooze:          DomainTriage,
 	OpTriageRoute:           DomainTriage,
+	OpTriageWithdraw:        DomainTriage,
 	OpTriageAdmissionSet:    DomainTriage,
 }
 

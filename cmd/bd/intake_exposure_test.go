@@ -29,7 +29,7 @@ func TestBDShimExposesNoIntakeSurface(t *testing.T) {
 	root, _ := newRootCmd()
 	forbidden := []string{
 		"intake", "intakes", "intake-request", "triage", "submission", "submit",
-		"accept", "decline", "quarantine", "sla", "requester", "route",
+		"accept", "decline", "withdraw", "quarantine", "sla", "requester", "route",
 	}
 	var walk func(prefix string, command *cobra.Command)
 	walk = func(prefix string, command *cobra.Command) {

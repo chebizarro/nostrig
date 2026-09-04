@@ -781,6 +781,9 @@ func TestIntakeSLADeadlinesAndBreachAreDerived(t *testing.T) {
 	if operationInList(IntakeSLAResponseOperations(), OpTriageAdmissionSet) {
 		t.Fatal("moderating the queue counts as answering the request")
 	}
+	if !operationInList(IntakeSLAResponseOperations(), OpTriageWithdraw) || !operationInList(IntakeSLAResolutionOperations(), OpTriageWithdraw) {
+		t.Fatal("requester withdrawal does not settle both SLA obligations")
+	}
 }
 
 // A requester does not choose their own service-level window. The rule cannot
@@ -911,6 +914,66 @@ func TestIntakeDecisionPinsTheExactRevision(t *testing.T) {
 	}
 }
 
+// Withdrawal is an additive wire revision rather than an extension of the
+// frozen V1 vocabulary. The new schema is valid for exactly one operation, and
+// only the submitter encoded in the intake coordinate may sign it.
+func TestIntakeWithdrawalIsVersionedAndAuthorBound(t *testing.T) {
+	f := newIntakeFixture(t)
+	withdrawal := f.decision(IntakeReasonRequesterWithdrawal)
+	withdrawal.Schema = SchemaIntakeDecisionV2
+
+	operation, err := BuildIntakeDecisionOperation(OpTriageWithdraw, withdrawal, f.policy, f.policyEvent, "", nil, 1_700_000_000)
+	if err != nil {
+		t.Fatalf("build withdrawal: %v", err)
+	}
+	decoded, err := DecodeIntakeDecision(operation, 1_700_000_000)
+	if err != nil || decoded.Schema != SchemaIntakeDecisionV2 {
+		t.Fatalf("decode withdrawal = %+v err=%v", decoded, err)
+	}
+	if _, err := ValidateOperationEvent(tpOperationEvent(t, operation, f.outsider, 1_700_000_000)); err != nil {
+		t.Fatalf("submitter-authored withdrawal was rejected: %v", err)
+	}
+	if _, err := ValidateOperationEvent(tpOperationEvent(t, operation, f.owner, 1_700_000_000)); err == nil {
+		t.Fatal("repository owner withdrew somebody else's intake")
+	}
+	if _, err := ValidateOperationEvent(tpOperationEvent(t, operation, f.writer, 1_700_000_000)); err == nil {
+		t.Fatal("triager withdrew somebody else's intake")
+	}
+
+	v1 := withdrawal
+	v1.Schema = SchemaIntakeDecisionV1
+	if _, err := DecodeIntakeDecision(f.operation(OpTriageWithdraw, v1), 1_700_000_000); err == nil {
+		t.Fatal("triage/withdraw was accepted under the frozen V1 schema")
+	}
+	v2Decline := f.decision(IntakeReasonOutOfScope)
+	v2Decline.Schema = SchemaIntakeDecisionV2
+	if _, err := DecodeIntakeDecision(f.operation(OpTriageDecline, v2Decline), 1_700_000_000); err == nil {
+		t.Fatal("a frozen V1 operation was accepted under the withdrawal schema")
+	}
+
+	for name, mutate := range map[string]func(*IntakeDecisionV1){
+		"foreign reason": func(d *IntakeDecisionV1) { d.Reason = IntakeReasonOutOfScope },
+		"narrative note": func(d *IntakeDecisionV1) { d.Note = "changed my mind" },
+		"linked task":    func(d *IntakeDecisionV1) { d.LinkedTask = "manifest-1" },
+	} {
+		candidate := withdrawal
+		mutate(&candidate)
+		if _, err := DecodeIntakeDecision(f.operation(OpTriageWithdraw, candidate), 1_700_000_000); err == nil {
+			t.Fatalf("withdrawal with %s was accepted", name)
+		}
+	}
+	withGrant := f.operation(OpTriageWithdraw, withdrawal)
+	withGrant.Grant = f.policyEvent
+	if _, err := DecodeIntakeDecision(withGrant, 1_700_000_000); err == nil {
+		t.Fatal("withdrawal carrying a grant was accepted")
+	}
+	withImport := f.operation(OpTriageWithdraw, withdrawal)
+	withImport.Import = &ImportMetadata{BatchID: "batch", Source: "legacy", SourceID: "withdrawal"}
+	if _, err := DecodeIntakeDecision(withImport, 1_700_000_000); err == nil {
+		t.Fatal("withdrawal carrying import metadata was accepted")
+	}
+}
+
 func TestIntakeDecisionActionFieldsAreExclusive(t *testing.T) {
 	f := newIntakeFixture(t)
 	valid := []struct {
@@ -951,6 +1014,11 @@ func TestIntakeDecisionActionFieldsAreExclusive(t *testing.T) {
 		{OpTriageAdmissionSet, func() IntakeDecisionV1 {
 			d := f.decision(IntakeReasonSpam)
 			d.Disposition = IntakeDispositionQuarantined
+			return d
+		}},
+		{OpTriageWithdraw, func() IntakeDecisionV1 {
+			d := f.decision(IntakeReasonRequesterWithdrawal)
+			d.Schema = SchemaIntakeDecisionV2
 			return d
 		}},
 	}
@@ -1197,7 +1265,7 @@ func TestTriageVocabularyIsClosedAndComplete(t *testing.T) {
 	operations := TriageOperations()
 	expected := []OperationName{
 		OpTriageAccept, OpTriageAdmissionSet, OpTriageDecline,
-		OpTriageMerge, OpTriageRoute, OpTriageSnooze,
+		OpTriageMerge, OpTriageRoute, OpTriageSnooze, OpTriageWithdraw,
 	}
 	if !reflect.DeepEqual(operations, expected) {
 		t.Fatalf("triage operations are %v", operations)
@@ -1238,7 +1306,7 @@ func TestTriageVocabularyIsClosedAndComplete(t *testing.T) {
 	if _, ok := IntakeDecisionState(OpTriageAdmissionSet); ok {
 		t.Fatal("moderating the queue establishes a triage state")
 	}
-	for _, state := range []IntakeStateV1{IntakeStateAccepted, IntakeStateDeclined, IntakeStateMerged} {
+	for _, state := range []IntakeStateV1{IntakeStateAccepted, IntakeStateDeclined, IntakeStateMerged, IntakeStateWithdrawn} {
 		if !state.Terminal() {
 			t.Fatalf("state %q is not terminal", state)
 		}
@@ -1258,6 +1326,12 @@ func TestTriageVocabularyIsClosedAndComplete(t *testing.T) {
 	}
 	if IntakeDecisionReasonV1("looks-wrong").Valid() {
 		t.Fatal("an unknown decision reason validated")
+	}
+	if IntakeDecisionReasonV1(IntakeReasonRequesterWithdrawal).Valid() || len(IntakeDecisionReasonOperations(IntakeReasonRequesterWithdrawal)) != 0 {
+		t.Fatal("the V2 withdrawal reason leaked into the frozen V1 vocabulary")
+	}
+	if IntakeStateWithdrawn.ValidV1() || stateInList(IntakeStatesV1(), IntakeStateWithdrawn) {
+		t.Fatal("the V2 withdrawn state leaked into the frozen V1 state vocabulary")
 	}
 	for _, sources := range [][]string{
 		vocabularyStrings(IntakeSources()), vocabularyStrings(IntakeModes()),
@@ -1279,6 +1353,15 @@ func TestTriageVocabularyIsClosedAndComplete(t *testing.T) {
 	if !ok || configNS != "intake-config" {
 		t.Fatalf("intake configuration namespace is %q", configNS)
 	}
+}
+
+func stateInList(values []IntakeState, target IntakeState) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func vocabularyStrings[T ~string](values []T) []string {

@@ -1,9 +1,9 @@
 # Manifest Task Collaboration Protocol
 
-`draft-manifest-task-collaboration-protocol-01`  
+`draft-manifest-task-collaboration-protocol-02`  
 Status: Draft for external review  
-Protocol version: `1`  
-Last updated: 2026-08-29
+Protocol version: `2`  
+Last updated: 2026-09-04
 
 ## Abstract
 
@@ -165,7 +165,7 @@ Domains are `task`, `comment`, `memory`, `gate`, `security`, `project-health`, `
 | `security` | `security/grant`, `security/revoke`, `security/delegate`, `security/key-rotate`, `security/key-distribute` |
 | `project-health` | `project-health/append` |
 | `notification` | `notification/deliver` |
-| `triage` | `triage/accept`, `triage/decline`, `triage/merge`, `triage/snooze`, `triage/route`, `triage/admission-set` |
+| `triage` | `triage/accept`, `triage/decline`, `triage/merge`, `triage/snooze`, `triage/route`, `triage/admission-set`, `triage/withdraw` |
 
 The operation family is the component before `/`. Unknown domains, operations, or domain/operation combinations MUST fail closed.
 
@@ -179,7 +179,7 @@ The operation family is the component before `/`. Unknown domains, operations, o
 - `dependency/remove` requires `edge_id` and removes only that edge.
 - `set/add` and `set/remove` naming `field=project_ids` additionally obey the project membership convention in section 5.2.2: the element ID, the single target, and (on add) the JSON string value are all the same stable project coordinate.
 - `project-health/append` carries the closed typed value defined in section 5.2.1 and is validated strictly rather than by the generic value rule below.
-- Every `triage/*` operation carries the closed typed value defined in section 4.9, is validated strictly rather than by the generic value rule below, requires exactly one intake-request target anchored in the operation's repository, and forbids every task-only selector and the workflow pin.
+- Every `triage/*` operation carries the operation-specific closed typed value defined in section 4.9, is validated strictly rather than by the generic value rule below, requires exactly one intake-request target anchored in the operation's repository, and forbids every task-only selector and the workflow pin.
 - Every other currently defined operation requires a typed JSON `value`. Policy narrows the allowed value schema, lifecycle transition, dependency type, role, and authority.
 
 Comment, memory, health, and checkpoint operations are append-oriented. A correction is another immutable operation; it does not mutate the earlier event.
@@ -325,9 +325,13 @@ Delivery is **at least once**. A recipient will sometimes see one key twice; it 
 
 ### 4.9 Typed triage decision values
 
-This section is frozen alongside §5.6.
+This section is frozen alongside §5.6. Revision 1 remains closed. Protocol revision 2 adds exactly one operation, `triage/withdraw`, under exactly one new payload schema; it does not extend or reinterpret the V1 payload.
 
 `triage/accept`, `triage/decline`, `triage/merge`, `triage/snooze`, `triage/route`, and `triage/admission-set` carry `manifest.intake-decision.v1`.
+
+`triage/withdraw` carries `manifest.intake-decision.v2`. A V1 operation under V2 and a withdrawal under V1 both MUST fail closed. Its payload uses the common `intake`, `intake_event_id`, `previous_frontier_digest`, and `reason` fields from the table below. `reason` MUST be the fixed code `requester-withdrawal`; `note` and every action-specific field MUST be absent. The operation MUST NOT carry `grant` or `import` metadata. Its outer signer MUST equal the submitter encoded in the targeted intake coordinate exactly: repository ownership, writer status, and triager grants do not substitute and cannot withdraw another requester's intake.
+
+This is the narrow second non-writer operation. It is published directly like submission rather than registered as a role-gated service method, but it remains bounded by the request's exact revision pin and observed causal frontier. A projection that cannot resolve the pinned policy or request evidence MUST retain the event as unresolved and retryable rather than dropping it or treating it as a permanent denial.
 
 **A triage transition is an operation, not a revision of the request, and the first reason is structural rather than a preference.** An intake request is authored by its requester, who may be an outside non-writer, so its replaceable coordinate is `30910:<requester>:intake:<repository>:<intake-id>` and replaceability is keyed on `(kind, author, d)`. A triager cannot publish a successor revision there at all; the alternative — letting a triager rewrite somebody else's signed statement — is what a signature exists to prevent. A *triager-authored* replaceable record keyed on the triager fares no better: two triagers deciding at once would each hold their own coordinate with no total order between them.
 
@@ -335,7 +339,7 @@ The second reason is audit. A decision is a fact about who decided what, when, a
 
 | Field | Type | Requirement |
 |---|---|---|
-| `schema` | string | MUST be `manifest.intake-decision.v1` |
+| `schema` | string | MUST match the operation: `manifest.intake-decision.v1` for the six V1 actions, `manifest.intake-decision.v2` for `triage/withdraw` |
 | `intake` | kind-30910 coordinate | REQUIRED; MUST equal the operation's single target |
 | `intake_event_id` | event ID | REQUIRED; the exact intake revision decided |
 | `reason` | enum | REQUIRED closed reason code; MUST be one this operation admits |
@@ -363,7 +367,7 @@ A `merge_target` is a discriminated union of `{"type":"intake","intake":...,"int
 
 `triage/admission-set` is the moderation override, and it is deliberately not a synonym for accepting. Baseline admission is derived from owner-signed policy (section 5.6.1), so two honest evaluators agree on it; a triager still needs to release a false-positive quarantine without creating a task, and to quarantine an allowlisted submission that turned out to be abuse. Folding either into `triage/accept` would make the audit trail say a team took on work when all it did was moderate a queue. It establishes no triage state.
 
-**Projected triage state.** The state vocabulary is `new`, `accepted`, `declined`, `merged`, `snoozed`, and `routed`. These are projected states, never authored ones: `manifest.intake-request.v1` has no field for a state, a decision names an action rather than a state, and `new` is the fold's identity element. `accepted`, `declined`, and `merged` are terminal; `snoozed` and `routed` defer a request and still owe an answer.
+**Projected triage state.** The state vocabulary is `new`, `accepted`, `declined`, `merged`, `snoozed`, `routed`, and `withdrawn`. These are projected states, never authored ones: `manifest.intake-request.v1` has no field for a state, a decision names an action rather than a state, and `new` is the fold's identity element. `accepted`, `declined`, `merged`, and `withdrawn` are terminal; `snoozed` and `routed` defer a request and still owe an answer. Withdrawal participates in the ordinary causal state fold: descendants dominate ancestors and genuinely concurrent heads use the existing `(created_at, event_id)` tie-break. It changes no admission disposition, so a quarantined request remains quarantined. If it supersedes an acceptance it clears the projected link but does not delete, close, or otherwise undo the task already created.
 
 ## 5. Collaboration entities: kind 30910
 
@@ -908,9 +912,9 @@ A cursor is the tuple `(occurred_at, source_event_id, rule_revision, channel, id
 
 ### 5.6 Intake requests and intake configuration
 
-This section is frozen. `manifest.intake-request.v1`, `manifest.intake-configuration.v1`, and `manifest.intake-decision.v1` are closed schemas: a field may not be added, removed, or given a second meaning without a new schema name. The `triage` operation vocabulary is likewise closed — including `triage/admission-set`, which is frozen here although this contract revision ships no command that builds one, because adding an operation later is a forward-incompatible change for every deployed reader rather than an additive one.
+This section is frozen by revision. `manifest.intake-request.v1`, `manifest.intake-configuration.v1`, and `manifest.intake-decision.v1` remain closed schemas: a field may not be added, removed, or given a second meaning without a new schema name. Protocol revision 2 deliberately adds `triage/withdraw` with `manifest.intake-decision.v2` and no other V2 action. The resulting `triage` vocabulary is closed again — including `triage/admission-set`, which ships no command that builds one — because an operation-name addition is forward-incompatible for every deployed reader rather than silently additive.
 
-An intake request is the submission surface, and it is **the only entity family a non-writer may author.** That is its purpose: a customer, an outside contributor, or an agent holding no grant must be able to state a request in signed form, or the only way into a repository's work queue runs through somebody who already has write access. Submission is bounded by the repository policy's intake settings rather than by the writer list, it fails closed when no owner has opted in, and a submission that fails the admission test is quarantined rather than dropped.
+An intake request is the submission surface, and it is **the only entity family a non-writer may author.** That is its purpose: a customer, an outside contributor, or an agent holding no grant must be able to state a request in signed form, or the only way into a repository's work queue runs through somebody who already has write access. The same requester may later author only the narrowly bounded `triage/withdraw` operation against that request. Submission is bounded by the repository policy's intake settings rather than by the writer list, it fails closed when no owner has opted in, and a submission that fails the admission test is quarantined rather than dropped.
 
 An `intake` entity uses the repository coordinate as generic `scope`, its intake ID as generic `id`, and `d=intake:<encoded-repository>:<intake-id>`. It is anchored at the repository rather than at a team or a project because triage is where a request is assigned to either of those: anchoring at a destination would require a requester to know the answer to the question they are asking. Its author is the submitter, so the coordinate names them — which is exactly why triage decisions are operations (section 4.9).
 
@@ -970,7 +974,7 @@ Deadlines are derived, not authored: `respond_by = submitted_at + respond_within
 
 **Breach MUST NOT be stored as projected state.** Whether a deadline has been missed depends on when the question is asked, so a projection that recorded it would be wrong a moment later and — worse — would not be reproducible: a generation built at one instant and a rebuild of the identical signed corpus at a later one would disagree for no reason but the clock. A conforming projection stores the deadlines and the events that answered them; breach is derived by the reader at the instant they read. A projection holding decisions that could still answer a deadline MUST NOT report that deadline breached: a pending decision may be the very answer that arrived in time.
 
-Satisfaction is measured against the revision whose clock is running. A decision that answered an earlier republication does not answer a deadline derived from a later one. A late answer is a breach that answering does not erase; an unanswered request that is not yet due is not a breach. Accepting, declining, merging, routing, and snoozing all answer the response window, because telling somebody "not now" within the window is what that window promises; only accepting, declining, and merging resolve. `triage/admission-set` does neither: moderating a queue is not answering the request.
+Satisfaction is measured against the revision whose clock is running. A decision that answered an earlier republication does not answer a deadline derived from a later one. A late answer is a breach that answering does not erase; an unanswered request that is not yet due is not a breach. Accepting, declining, merging, routing, snoozing, and requester withdrawal all answer the response window, because telling somebody "not now" within the window is what that window promises. Accepting, declining, merging, and withdrawal resolve; routing and snoozing defer. `triage/admission-set` does neither: moderating a queue is not answering the request.
 
 **These are protocol-time targets, and that is all they claim.** The signed instant is chosen by the submitter, who is by construction an outsider, so a request can be backdated or future-dated; a deadline derived from it is not evidence that a repository received or answered anything within a real-world service commitment. Contractual compliance would need a trusted receipt event from somebody the repository trusts, and this contract deliberately does not imply that it has one.
 

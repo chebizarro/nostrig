@@ -70,7 +70,7 @@ func (f Fold) Reason(eventID string) ReasonCode { return f.Reasons[eventID] }
 // stateOperations are the decisions that move a request through triage.
 var stateOperations = map[protocol.OperationName]struct{}{
 	protocol.OpTriageAccept: {}, protocol.OpTriageDecline: {}, protocol.OpTriageMerge: {},
-	protocol.OpTriageSnooze: {}, protocol.OpTriageRoute: {},
+	protocol.OpTriageSnooze: {}, protocol.OpTriageRoute: {}, protocol.OpTriageWithdraw: {},
 }
 
 // dispositionOperations are the decisions that move a request between admitted

@@ -66,6 +66,18 @@ func TestTriageCommandsMapToRegisteredMethods(t *testing.T) {
 	if _, ok := taskfabric.MethodNameForCLIOperation("triage-admission-set"); ok {
 		t.Fatal("triage/admission-set is registered with no command behind it")
 	}
+	if seen["withdraw"] {
+		t.Fatal("requester withdrawal was exposed as a role-gated triage command")
+	}
+	withdraw := findCommand(t, "intake", "withdraw")
+	if withdraw.Flags().Lookup("allow-incomplete") != nil {
+		t.Fatal("requester withdrawal can sign against incomplete evidence")
+	}
+	for _, operation := range []string{"triage-withdraw", "intake-withdraw"} {
+		if _, ok := taskfabric.MethodNameForCLIOperation(operation); ok {
+			t.Fatalf("%s unexpectedly maps to a coordinated registry method", operation)
+		}
+	}
 }
 
 // The read commands are service reads, not local index reads: what a caller may

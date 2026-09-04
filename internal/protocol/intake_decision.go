@@ -28,7 +28,12 @@ import (
 // the audit honest across a republished coordinate: a decision made about one
 // set of words can never be inherited by different words later published at the
 // same address.
-const SchemaIntakeDecisionV1 = "manifest.intake-decision.v1"
+const (
+	SchemaIntakeDecisionV1 = "manifest.intake-decision.v1"
+	// SchemaIntakeDecisionV2 is the deliberately versioned withdrawal payload.
+	// V1 remains byte-for-byte closed; V2 is accepted only for triage/withdraw.
+	SchemaIntakeDecisionV2 = "manifest.intake-decision.v2"
+)
 
 // Frozen decision bounds.
 const (
@@ -40,7 +45,7 @@ const (
 	MaxIntakeSnoozeHorizonSeconds = int64(365 * 24 * 60 * 60)
 )
 
-// IntakeStateV1 is the closed triage state vocabulary.
+// IntakeState is the version-neutral projected triage state vocabulary.
 //
 // These are projected states, never authored ones. Nothing a requester can sign
 // carries a state -- `manifest.intake-request.v1` has no field for it -- and
@@ -48,41 +53,69 @@ const (
 // the state is what folding those actions yields. That is what makes the
 // proposal/accepted distinction structural rather than a rule somebody has to
 // remember to enforce.
-type IntakeStateV1 string
+type IntakeState string
+
+// IntakeStateV1 is retained as a source-compatible alias. Consumers that need
+// the frozen revision-1 subset must use ValidV1 or IntakeStatesV1; Valid and
+// IntakeStates report the latest protocol revision.
+type IntakeStateV1 = IntakeState
 
 const (
 	// IntakeStateNew is the state of an admitted request no triager has
 	// decided. It is the fold's identity element, not a written value.
-	IntakeStateNew      IntakeStateV1 = "new"
-	IntakeStateAccepted IntakeStateV1 = "accepted"
-	IntakeStateDeclined IntakeStateV1 = "declined"
-	IntakeStateMerged   IntakeStateV1 = "merged"
-	IntakeStateSnoozed  IntakeStateV1 = "snoozed"
-	IntakeStateRouted   IntakeStateV1 = "routed"
+	IntakeStateNew       IntakeState = "new"
+	IntakeStateAccepted  IntakeState = "accepted"
+	IntakeStateDeclined  IntakeState = "declined"
+	IntakeStateMerged    IntakeState = "merged"
+	IntakeStateSnoozed   IntakeState = "snoozed"
+	IntakeStateRouted    IntakeState = "routed"
+	IntakeStateWithdrawn IntakeState = "withdrawn"
 )
 
-var intakeStates = map[IntakeStateV1]struct{}{
+var intakeStatesV1 = map[IntakeState]struct{}{
 	IntakeStateNew: {}, IntakeStateAccepted: {}, IntakeStateDeclined: {},
 	IntakeStateMerged: {}, IntakeStateSnoozed: {}, IntakeStateRouted: {},
 }
 
-func (s IntakeStateV1) Valid() bool {
+var intakeStates = map[IntakeState]struct{}{
+	IntakeStateNew: {}, IntakeStateAccepted: {}, IntakeStateDeclined: {},
+	IntakeStateMerged: {}, IntakeStateSnoozed: {}, IntakeStateRouted: {},
+	IntakeStateWithdrawn: {},
+}
+
+func (s IntakeState) Valid() bool {
 	_, ok := intakeStates[s]
+	return ok
+}
+
+// ValidV1 reports membership in the frozen revision-1 state vocabulary.
+func (s IntakeState) ValidV1() bool {
+	_, ok := intakeStatesV1[s]
 	return ok
 }
 
 // Terminal reports whether a state settles a request. Snoozed and routed are
 // not terminal: both defer a request to somebody or something else, and both
 // still owe an answer.
-func (s IntakeStateV1) Terminal() bool {
-	return s == IntakeStateAccepted || s == IntakeStateDeclined || s == IntakeStateMerged
+func (s IntakeState) Terminal() bool {
+	return s == IntakeStateAccepted || s == IntakeStateDeclined || s == IntakeStateMerged || s == IntakeStateWithdrawn
 }
 
 // IntakeStates returns the complete sorted state vocabulary so consumers and
 // documentation are checked against it rather than a hand-maintained copy.
-func IntakeStates() []IntakeStateV1 {
-	out := make([]IntakeStateV1, 0, len(intakeStates))
+func IntakeStates() []IntakeState {
+	out := make([]IntakeState, 0, len(intakeStates))
 	for state := range intakeStates {
+		out = append(out, state)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+// IntakeStatesV1 returns exactly the frozen revision-1 projected states.
+func IntakeStatesV1() []IntakeState {
+	out := make([]IntakeState, 0, len(intakeStatesV1))
+	for state := range intakeStatesV1 {
 		out = append(out, state)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
@@ -92,16 +125,17 @@ func IntakeStates() []IntakeStateV1 {
 // intakeDecisionStates is the frozen operation/state pairing. `admission-set`
 // is absent on purpose: moderating a queue does not decide the request, and
 // giving it a state would make a released false positive read as an answer.
-var intakeDecisionStates = map[OperationName]IntakeStateV1{
-	OpTriageAccept:  IntakeStateAccepted,
-	OpTriageDecline: IntakeStateDeclined,
-	OpTriageMerge:   IntakeStateMerged,
-	OpTriageSnooze:  IntakeStateSnoozed,
-	OpTriageRoute:   IntakeStateRouted,
+var intakeDecisionStates = map[OperationName]IntakeState{
+	OpTriageAccept:   IntakeStateAccepted,
+	OpTriageDecline:  IntakeStateDeclined,
+	OpTriageMerge:    IntakeStateMerged,
+	OpTriageSnooze:   IntakeStateSnoozed,
+	OpTriageRoute:    IntakeStateRouted,
+	OpTriageWithdraw: IntakeStateWithdrawn,
 }
 
 // IntakeDecisionState returns the state one triage operation establishes.
-func IntakeDecisionState(op OperationName) (IntakeStateV1, bool) {
+func IntakeDecisionState(op OperationName) (IntakeState, bool) {
 	state, ok := intakeDecisionStates[op]
 	return state, ok
 }
@@ -110,6 +144,16 @@ func IntakeDecisionState(op OperationName) (IntakeStateV1, bool) {
 // vocabulary is checked against it rather than against a copy of it.
 func TriageOperations() []OperationName {
 	return DomainOperations(DomainTriage)
+}
+
+// intakeDecisionSchemaForOperation keeps the V1/V2 wire boundary exact. The
+// new schema is not a general upgrade token: only withdrawal may use it, and
+// every operation frozen in V1 continues to require V1 bytes.
+func intakeDecisionSchemaForOperation(op OperationName) string {
+	if op == OpTriageWithdraw {
+		return SchemaIntakeDecisionV2
+	}
+	return SchemaIntakeDecisionV1
 }
 
 // IntakeDecisionReasonV1 is the closed vocabulary of why a decision was made.
@@ -131,6 +175,9 @@ const (
 	IntakeReasonSpam             IntakeDecisionReasonV1 = "spam"
 	IntakeReasonAbuse            IntakeDecisionReasonV1 = "abuse"
 	IntakeReasonFalsePositive    IntakeDecisionReasonV1 = "false-positive"
+	// IntakeReasonRequesterWithdrawal is V2's fixed value, deliberately not a
+	// member of IntakeDecisionReasonV1.Valid or IntakeDecisionReasons.
+	IntakeReasonRequesterWithdrawal = "requester-withdrawal"
 )
 
 // intakeDecisionReasonOperations is the frozen reason/operation table. A reason
@@ -237,7 +284,10 @@ type IntakeRouteTargetV1 struct {
 	Queue string                  `json:"queue,omitempty"`
 }
 
-// IntakeDecisionV1 is the typed value of a triage operation.
+// IntakeDecisionV1 is the shared Go representation of the V1 decisions and the
+// deliberately shape-compatible V2 withdrawal. The schema/operation matrix
+// below keeps their wire vocabularies disjoint; retaining this type avoids a
+// second stored projection representation for the fields both revisions share.
 //
 // Actor identity, operation identity, repository, policy and grant evidence,
 // signed instant, and causal parents all come from the outer event; nothing
@@ -275,6 +325,33 @@ type IntakeDecisionV1 struct {
 	PreviousFrontierDigest string              `json:"previous_frontier_digest"`
 }
 
+// IntakeWithdrawalV2 is the complete V2 wire payload. It repeats only the
+// common causal pins because V1 is closed and withdrawal has no triager reason,
+// note, or action-specific data. The index normalizes it into IntakeDecisionV1
+// after strict decoding so existing projection storage need not gain a second
+// representation.
+type IntakeWithdrawalV2 struct {
+	Schema                 string `json:"schema"`
+	Intake                 string `json:"intake"`
+	IntakeEventID          string `json:"intake_event_id"`
+	Reason                 string `json:"reason"`
+	PreviousFrontierDigest string `json:"previous_frontier_digest"`
+}
+
+func normalizedIntakeWithdrawalV2(wire IntakeWithdrawalV2) IntakeDecisionV1 {
+	return IntakeDecisionV1{
+		Schema: wire.Schema, Intake: wire.Intake, IntakeEventID: wire.IntakeEventID,
+		Reason: IntakeDecisionReasonV1(wire.Reason), PreviousFrontierDigest: wire.PreviousFrontierDigest,
+	}
+}
+
+func intakeWithdrawalV2FromDecision(decision IntakeDecisionV1) IntakeWithdrawalV2 {
+	return IntakeWithdrawalV2{
+		Schema: decision.Schema, Intake: decision.Intake, IntakeEventID: decision.IntakeEventID,
+		Reason: string(decision.Reason), PreviousFrontierDigest: decision.PreviousFrontierDigest,
+	}
+}
+
 // CanonicalIntakeDecisionPayload validates a triage envelope together with its
 // typed value and returns the canonical value bytes.
 func CanonicalIntakeDecisionPayload(operation *Operation, createdAt int64) (IntakeDecisionV1, json.RawMessage, error) {
@@ -288,6 +365,7 @@ func CanonicalIntakeDecisionPayload(operation *Operation, createdAt int64) (Inta
 	if !isDecision && operation.Op != OpTriageAdmissionSet {
 		return IntakeDecisionV1{}, nil, fmt.Errorf("operation %q is not a triage decision", operation.Op)
 	}
+	expectedSchema := intakeDecisionSchemaForOperation(operation.Op)
 	if createdAt <= 0 {
 		return IntakeDecisionV1{}, nil, fmt.Errorf("triage decisions require a positive created_at")
 	}
@@ -319,11 +397,17 @@ func CanonicalIntakeDecisionPayload(operation *Operation, createdAt int64) (Inta
 	}
 
 	var payload IntakeDecisionV1
-	if err := strictFormulaDecode(operation.Value, &payload); err != nil {
+	if operation.Op == OpTriageWithdraw {
+		var wire IntakeWithdrawalV2
+		if err := strictFormulaDecode(operation.Value, &wire); err != nil {
+			return IntakeDecisionV1{}, nil, fmt.Errorf("decode intake withdrawal payload: %w", err)
+		}
+		payload = normalizedIntakeWithdrawalV2(wire)
+	} else if err := strictFormulaDecode(operation.Value, &payload); err != nil {
 		return IntakeDecisionV1{}, nil, fmt.Errorf("decode intake decision payload: %w", err)
 	}
-	if payload.Schema != SchemaIntakeDecisionV1 {
-		return IntakeDecisionV1{}, nil, fmt.Errorf("intake decision schema must be %s", SchemaIntakeDecisionV1)
+	if payload.Schema != expectedSchema {
+		return IntakeDecisionV1{}, nil, fmt.Errorf("%s payload schema must be %s", operation.Op, expectedSchema)
 	}
 	if payload.Intake != target {
 		return IntakeDecisionV1{}, nil, fmt.Errorf("intake must equal the single operation target")
@@ -331,17 +415,22 @@ func CanonicalIntakeDecisionPayload(operation *Operation, createdAt int64) (Inta
 	if !lowerHexID(payload.IntakeEventID) {
 		return IntakeDecisionV1{}, nil, fmt.Errorf("intake_event_id must be a lowercase event ID")
 	}
-	if !payload.Reason.Valid() {
-		return IntakeDecisionV1{}, nil, fmt.Errorf("unknown intake decision reason %q", payload.Reason)
-	}
-	if !operationInList(IntakeDecisionReasonOperations(payload.Reason), operation.Op) {
-		return IntakeDecisionV1{}, nil, fmt.Errorf("reason %q does not accompany %s", payload.Reason, operation.Op)
+	if operation.Op != OpTriageWithdraw {
+		if !payload.Reason.Valid() {
+			return IntakeDecisionV1{}, nil, fmt.Errorf("unknown intake decision reason %q", payload.Reason)
+		}
+		if !operationInList(IntakeDecisionReasonOperations(payload.Reason), operation.Op) {
+			return IntakeDecisionV1{}, nil, fmt.Errorf("reason %q does not accompany %s", payload.Reason, operation.Op)
+		}
 	}
 	if payload.Note != "" && !intakeText(payload.Note, MaxIntakeDecisionNoteBytes) {
 		return IntakeDecisionV1{}, nil, fmt.Errorf("note must be canonical UTF-8 no longer than %d bytes", MaxIntakeDecisionNoteBytes)
 	}
 	if payload.PreviousFrontierDigest != FrontierDigest(operation.Parents) {
 		return IntakeDecisionV1{}, nil, fmt.Errorf("previous_frontier_digest does not match parents")
+	}
+	if operation.Op == OpTriageWithdraw && (operation.Grant != "" || operation.Import != nil) {
+		return IntakeDecisionV1{}, nil, fmt.Errorf("triage/withdraw forbids grant and import metadata")
 	}
 
 	// Every action-specific field is required by exactly one operation and
@@ -351,7 +440,12 @@ func CanonicalIntakeDecisionPayload(operation *Operation, createdAt int64) (Inta
 		return IntakeDecisionV1{}, nil, err
 	}
 
-	canonical, err := json.Marshal(payload)
+	var canonical json.RawMessage
+	if operation.Op == OpTriageWithdraw {
+		canonical, err = json.Marshal(intakeWithdrawalV2FromDecision(payload))
+	} else {
+		canonical, err = json.Marshal(payload)
+	}
 	if err != nil {
 		return IntakeDecisionV1{}, nil, fmt.Errorf("encode intake decision payload: %w", err)
 	}
@@ -367,9 +461,9 @@ func DecodeIntakeDecision(operation Operation, createdAt int64) (IntakeDecisionV
 }
 
 // BuildIntakeDecisionOperation assembles the unsigned kind-1900 operation for
-// one triage decision. The caller signs and submits it; nothing here publishes,
-// and nothing here decides whether the caller is a triager -- authorization is
-// resolved from signed grants, not from having called this function.
+// one triage decision. The caller signs and submits it; nothing here publishes.
+// Authorization is resolved separately: grants govern V1 triager actions while
+// V2 withdrawal requires the request's exact submitter.
 func BuildIntakeDecisionOperation(op OperationName, decision IntakeDecisionV1, policy, policyEventID, grantEventID string, parents []string, createdAt int64) (Operation, error) {
 	repository, err := IntakeCoordinateRepository(decision.Intake)
 	if err != nil {
@@ -393,11 +487,12 @@ func BuildIntakeDecisionOperation(op OperationName, decision IntakeDecisionV1, p
 	// untrue about its own parents, and silently overwriting it would hide a
 	// bug in the caller rather than surface one.
 	payload := decision
+	expectedSchema := intakeDecisionSchemaForOperation(op)
 	switch payload.Schema {
-	case "", SchemaIntakeDecisionV1:
-		payload.Schema = SchemaIntakeDecisionV1
+	case "", expectedSchema:
+		payload.Schema = expectedSchema
 	default:
-		return Operation{}, fmt.Errorf("intake decision schema must be %s", SchemaIntakeDecisionV1)
+		return Operation{}, fmt.Errorf("%s payload schema must be %s", op, expectedSchema)
 	}
 	frontier := FrontierDigest(parents)
 	switch payload.PreviousFrontierDigest {
@@ -417,7 +512,17 @@ func BuildIntakeDecisionOperation(op OperationName, decision IntakeDecisionV1, p
 		Parents:       append([]string(nil), parents...),
 		Grant:         grantEventID,
 	}
-	encoded, err := json.Marshal(payload)
+	var encoded json.RawMessage
+	if op == OpTriageWithdraw {
+		// Do not silently discard forbidden V1-only fields when converting the
+		// normalized caller representation into the minimal V2 wire shape.
+		if err := validateIntakeDecisionAction(&payload, op, repository, createdAt); err != nil {
+			return Operation{}, err
+		}
+		encoded, err = json.Marshal(intakeWithdrawalV2FromDecision(payload))
+	} else {
+		encoded, err = json.Marshal(payload)
+	}
 	if err != nil {
 		return Operation{}, fmt.Errorf("encode intake decision payload: %w", err)
 	}
@@ -463,6 +568,23 @@ func (r ResolvedIntakeRevisionV1) Validate() error {
 	}
 	if r.Request.Repository != repository || r.Request.IntakeID != intakeID {
 		return fmt.Errorf("resolved intake request does not match its coordinate")
+	}
+	return nil
+}
+
+// ValidateIntakeWithdrawalSigner proves the one exceptional triage authority:
+// the outer signer must be the submitter encoded in the targeted intake's
+// coordinate. Repository ownership and triager grants do not substitute.
+func ValidateIntakeWithdrawalSigner(decision IntakeDecisionV1, signer string) error {
+	if decision.Schema != SchemaIntakeDecisionV2 {
+		return fmt.Errorf("triage/withdraw payload schema must be %s", SchemaIntakeDecisionV2)
+	}
+	submitter, _, _, err := ParseIntakeRequestCoordinate(decision.Intake)
+	if err != nil {
+		return fmt.Errorf("withdrawal intake: %w", err)
+	}
+	if signer != submitter {
+		return fmt.Errorf("triage/withdraw signer must be the intake submitter")
 	}
 	return nil
 }
@@ -555,6 +677,13 @@ func validateIntakeDecisionAction(payload *IntakeDecisionV1, op OperationName, r
 	case OpTriageDecline:
 		// A decline carries nothing beyond its reason and note: it is the
 		// decision that adds no reference anywhere.
+	case OpTriageWithdraw:
+		if payload.Reason != IntakeReasonRequesterWithdrawal {
+			return fmt.Errorf("triage/withdraw requires reason %q", IntakeReasonRequesterWithdrawal)
+		}
+		if payload.Note != "" {
+			return fmt.Errorf("triage/withdraw forbids note")
+		}
 	case OpTriageMerge:
 		if payload.MergeTarget == nil {
 			return fmt.Errorf("triage/merge requires a merge_target")

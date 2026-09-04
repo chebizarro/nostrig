@@ -63,6 +63,13 @@ func BuildIntakeDecisionEvent(op protocol.OperationName, decision protocol.Intak
 	if err != nil {
 		return nil, fmt.Errorf("build intake decision operation: %w", err)
 	}
+	if op == protocol.OpTriageWithdraw {
+		submitter, _, _, err := protocol.ParseIntakeRequestCoordinate(decision.Intake)
+		if err != nil {
+			return nil, fmt.Errorf("build intake withdrawal author: %w", err)
+		}
+		return buildManifestOperationEventAs(operation, submitter, at)
+	}
 	return BuildManifestOperationEvent(operation, at)
 }
 

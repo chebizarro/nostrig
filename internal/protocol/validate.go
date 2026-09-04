@@ -442,9 +442,14 @@ func validateOperationShape(body *Operation, signerPubKey string, createdAt int6
 		// generic rule reserves the name by requiring some value, which would
 		// admit any JSON at all under a domain whose entire purpose is an audit
 		// trail a reader can check.
-		_, canonical, err := CanonicalIntakeDecisionPayload(body, createdAt)
+		payload, canonical, err := CanonicalIntakeDecisionPayload(body, createdAt)
 		if err != nil {
 			return invalid("%s value: %v", body.Op, err)
+		}
+		if body.Op == OpTriageWithdraw {
+			if err := ValidateIntakeWithdrawalSigner(payload, signerPubKey); err != nil {
+				return invalid("triage/withdraw authority: %v", err)
+			}
 		}
 		body.Value = canonical
 		return nil

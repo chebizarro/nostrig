@@ -106,9 +106,17 @@ func (s scenario) decision(eventID string, at int64, op protocol.OperationName, 
 		payload.SnoozeUntil = at + 3600
 	case protocol.OpTriageRoute:
 		payload.RouteTarget = &protocol.IntakeRouteTargetV1{Type: protocol.IntakeRouteToQueue, Queue: "platform"}
+	case protocol.OpTriageWithdraw:
+		payload.Schema = protocol.SchemaIntakeDecisionV2
+		reason = protocol.IntakeReasonRequesterWithdrawal
+		payload.Reason = reason
+	}
+	author := s.writer
+	if op == protocol.OpTriageWithdraw {
+		author = s.submitter
 	}
 	return Decision{
-		EventID: eventID, Author: s.writer, CreatedAt: at, Op: op,
+		EventID: eventID, Author: author, CreatedAt: at, Op: op,
 		Parents: append([]string(nil), parents...), Payload: payload,
 	}
 }
@@ -233,6 +241,21 @@ func TestStateAndDispositionFoldIndependently(t *testing.T) {
 	}
 	if fold.SnoozeUntil != 0 || fold.RouteTarget != nil || fold.LinkedTask != "" {
 		t.Fatalf("a superseded snooze left state behind: %+v", fold)
+	}
+
+	// Withdrawal changes only lifecycle state. It cannot release a quarantined
+	// request, and as a causal successor it clears the accepted task pointer
+	// without attempting to delete or undo the task that was already created.
+	withdraw := s.decision(key(0x53), 1_700_000_300, protocol.OpTriageWithdraw, protocol.IntakeReasonRequesterWithdrawal, quarantine.EventID)
+	fold = FoldIntake(s.input([]Decision{accept, quarantine, withdraw}, settings))
+	if fold.State != protocol.IntakeStateWithdrawn || fold.StateEventID != withdraw.EventID {
+		t.Fatalf("withdrawal state = %q event=%q", fold.State, fold.StateEventID)
+	}
+	if fold.Disposition != protocol.IntakeDispositionQuarantined {
+		t.Fatalf("withdrawal changed quarantine to %q", fold.Disposition)
+	}
+	if fold.LinkedTask != "" || fold.MergeTarget != nil || fold.SnoozeUntil != 0 || fold.RouteTarget != nil {
+		t.Fatalf("withdrawal retained another state's fields: %+v", fold)
 	}
 }
 
@@ -449,6 +472,30 @@ func TestSLAIsDerivedAndNamesItsAnswer(t *testing.T) {
 	// Snoozing answers but does not resolve.
 	if fold.SLA.ResolvedEventID != "" {
 		t.Fatalf("a snooze resolved the request: %+v", fold.SLA)
+	}
+
+	// Withdrawal satisfies both promises at its signed instant. Arriving before
+	// both deadlines clears both breaches; arriving late preserves both.
+	withdrawal := Decision{
+		EventID: key(0x84), Author: s.submitter, CreatedAt: 1_700_000_050,
+		Op: protocol.OpTriageWithdraw,
+		Payload: protocol.IntakeDecisionV1{
+			Schema: protocol.SchemaIntakeDecisionV2, Intake: coordinate, IntakeEventID: revision.EventID,
+			Reason: protocol.IntakeReasonRequesterWithdrawal, PreviousFrontierDigest: protocol.FrontierDigest(nil),
+		},
+	}
+	input.Decisions = []Decision{withdrawal}
+	fold = FoldIntake(input)
+	if fold.SLA.RespondedEventID != withdrawal.EventID || fold.SLA.ResolvedEventID != withdrawal.EventID ||
+		fold.SLA.RespondBreachedAt(1_700_002_000) || fold.SLA.ResolveBreachedAt(1_700_002_000) {
+		t.Fatalf("in-window withdrawal did not settle both deadlines: %+v", fold.SLA)
+	}
+	late := withdrawal
+	late.EventID, late.CreatedAt = key(0x85), 1_700_001_001
+	input.Decisions = []Decision{late}
+	fold = FoldIntake(input)
+	if !fold.SLA.RespondBreachedAt(1_700_002_000) || !fold.SLA.ResolveBreachedAt(1_700_002_000) {
+		t.Fatalf("late withdrawal erased a breach: %+v", fold.SLA)
 	}
 
 	// A pending decision leaves the SLA unsettled: reporting a breach over an

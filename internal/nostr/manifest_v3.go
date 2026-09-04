@@ -17,6 +17,13 @@ import (
 // event. Signing is deliberately owned by the caller so causal operation chains
 // can use each preceding signed event ID as a parent.
 func BuildManifestOperationEvent(operation protocol.Operation, at time.Time) (*gonostr.Event, error) {
+	return buildManifestOperationEventAs(operation, "", at)
+}
+
+// buildManifestOperationEventAs declares the outer author before structural
+// validation for the few operation families whose wire validity is itself
+// author-bound. Signing still belongs to the caller and must use the same key.
+func buildManifestOperationEventAs(operation protocol.Operation, author string, at time.Time) (*gonostr.Event, error) {
 	operation.Parents = sortedStrings(operation.Parents)
 	operation.ObservedAdds = sortedStrings(operation.ObservedAdds)
 	operation.Targets = sortedStrings(operation.Targets)
@@ -73,6 +80,13 @@ func BuildManifestOperationEvent(operation protocol.Operation, at time.Time) (*g
 		CreatedAt: gonostr.Timestamp(at.UTC().Unix()),
 		Tags:      tags,
 		Content:   string(content),
+	}
+	if author != "" {
+		pubkey, err := gonostr.PubKeyFromHex(author)
+		if err != nil {
+			return nil, fmt.Errorf("operation author: %w", err)
+		}
+		event.PubKey = pubkey
 	}
 	if _, err := protocol.ValidateOperationEvent(event); err != nil {
 		return nil, fmt.Errorf("validate manifest operation event: %w", err)

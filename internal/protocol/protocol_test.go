@@ -16,8 +16,8 @@ func TestGoldenEventVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 10 {
-		t.Fatalf("got %d golden vectors, want 10", len(paths))
+	if len(paths) != 12 {
+		t.Fatalf("got %d golden vectors, want 12", len(paths))
 	}
 	for _, path := range paths {
 		path := path

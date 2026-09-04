@@ -415,18 +415,20 @@ func IntakeSLABreached(deadline, satisfiedAt, evaluationInstant int64) bool {
 }
 
 // IntakeSLAResponseOperations lists the triage operations that answer a
-// request. Every decision is an answer, including declining and snoozing:
+// request. Every decision is an answer, including declining, snoozing, and a
+// requester withdrawing their own request:
 // telling somebody "not now" within the window is what the response window
 // promises. Moderating the queue is not, so admission-set is absent.
 func IntakeSLAResponseOperations() []OperationName {
-	return []OperationName{OpTriageAccept, OpTriageDecline, OpTriageMerge, OpTriageRoute, OpTriageSnooze}
+	return []OperationName{OpTriageAccept, OpTriageDecline, OpTriageMerge, OpTriageRoute, OpTriageSnooze, OpTriageWithdraw}
 }
 
 // IntakeSLAResolutionOperations lists the triage operations that settle a
-// request. Snoozing and routing defer it rather than settling it, so neither
+// request. Withdrawal settles the requester's obligation even though it is not
+// a triager decision. Snoozing and routing defer rather than settle, so neither
 // stops the resolution clock.
 func IntakeSLAResolutionOperations() []OperationName {
-	return []OperationName{OpTriageAccept, OpTriageDecline, OpTriageMerge}
+	return []OperationName{OpTriageAccept, OpTriageDecline, OpTriageMerge, OpTriageWithdraw}
 }
 
 func intakeSLAPolicyByID(policies []IntakeSLAPolicyV1, id string) (IntakeSLAPolicyV1, bool) {

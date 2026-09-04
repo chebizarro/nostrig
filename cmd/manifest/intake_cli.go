@@ -23,21 +23,22 @@ const (
 	intakeValidationSchema = "manifest.intake-validation.v1"
 )
 
-// newIntakeCmd is the submission surface, and it is deliberately not the triage
-// surface.
+// newIntakeCmd is the requester surface, and it is deliberately not the
+// role-gated triage surface.
 //
 // Submission goes straight to relays rather than through the coordination
 // service's signed-command registry, because an outside contributor is exactly
 // the caller who has no grant: routing a request through a registry that
 // requires one would make `anyone` and `proof-of-work` modes unusable and would
 // leave the only way into a repository's queue running through somebody who
-// already has write access. Triage decisions are the opposite case -- they are
-// authorized acts by triagers -- and they arrive with the registry in the
-// decision workstream.
+// already has write access. Withdrawal is the one other requester act: it is
+// valid only when signed by the author encoded in the request coordinate and
+// therefore follows the same direct-publication boundary. All decisions about
+// somebody else's request remain role-gated under `manifest triage`.
 func newIntakeCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "intake", Short: "Submit and validate signed intake requests: the one surface a non-writer may author"}
+	cmd := &cobra.Command{Use: "intake", Short: "Submit, withdraw, and inspect signed intake requests"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newIntakeValidateCmd(), newIntakeSubmitCmd(), newIntakeListCmd(), newIntakeShowCmd())
+	cmd.AddCommand(newIntakeValidateCmd(), newIntakeSubmitCmd(), newIntakeWithdrawCmd(), newIntakeListCmd(), newIntakeShowCmd())
 	return cmd
 }
 

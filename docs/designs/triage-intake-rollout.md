@@ -4,7 +4,7 @@ Phase 2 workstream for §10 "Triage and intake" of the Linear/Beads replacement 
 
 **Complete.** Four items: the contract and submission surface; the projections, discovery, authorization, and migration 0017; the triage decision commands and intake→task conversion; and the end-to-end acceptance suite with the contract freeze.
 
-`manifest.intake-request.v1`, `manifest.intake-configuration.v1`, and `manifest.intake-decision.v1` are frozen in [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md) §4.9 and §5.6, together with the closed `triage` operation vocabulary.
+`manifest.intake-request.v1`, `manifest.intake-configuration.v1`, and `manifest.intake-decision.v1` are frozen in [`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md) §4.9 and §5.6. The deliberate revision-2 addition `triage/withdraw` uses only `manifest.intake-decision.v2`; V1 remains closed.
 
 ## Item 1 — contract and submission surface
 
@@ -253,7 +253,7 @@ The workstream's acceptance criterion is one narrative, in `internal/taskfabric/
 
 ## Deferred, with reasons
 
-- **Requester withdrawal.** A requester withdrawing their own request is a real lifecycle event, and `declined` is not the same statement. It is not landed because expressing it would need either a requester-authored kind-1900 operation — which breaks the stated boundary that submission is the *one* family a non-writer may author — or a new triager operation that misattributes the act. Adding an operation later is forward-incompatible for deployed readers, so this needs a decision rather than a default. **Filed as `nostrig-wjd`.**
+- **Requester withdrawal.** Landed by `nostrig-wjd` as the deliberate revision-2 `triage/withdraw` operation carrying only `manifest.intake-decision.v2`. It is the narrow second non-writer act: exact request authorship substitutes for no other authority, the payload carries a fixed reason and no narrative or grant, and `manifest intake withdraw` publishes it directly only after reading complete indexed evidence and extending the observed frontier. The fold establishes terminal `withdrawn` state without changing admission disposition or undoing an already-created task.
 - **Template definition conformance.** Structural pin validation only. Validating form keys and values against a template's DEFINITIONS belongs to `nostrig-bhx`, is advisory here, and must be evaluated against the pinned revision or reported unresolved — never by falling back to the current template.
 - **SLA breach as a notification source family.** Landed by `nostrig-2ms` as a versioned timer source under evaluator V2. The timer has its own durable identity while the delivery continues to pin the real intake request event.
 - **Concurrent conversions.** The frontier check before a conversion is a preflight rather than a compare-and-swap, so two coordinators accepting the same frontier could each create a task. Preparation is serialized per intake coordinate, which closes it for one coordinator; the surviving case is detectable rather than silent, because the losing task back-links the intake while the intake names the winner. **Filed as `nostrig-pxu`.**
@@ -266,7 +266,7 @@ The workstream's acceptance criterion is one narrative, in `internal/taskfabric/
 All are fail-closed, and all mean readers upgrade before writers publish:
 
 1. Policy decoding is strict, so a policy carrying the additive `intake` object is **refused** by binaries predating this revision. Upgrade readers before publishing the first policy that opens intake.
-2. The operation vocabulary is closed, so `triage/*` operations are refused by binaries predating this revision. Upgrade readers before triage decisions enter a repository.
+2. The operation vocabulary is closed by revision. Binaries predating intake refuse the original `triage/*` operations; revision-1 readers refuse the revision-2 `triage/withdraw` name and `manifest.intake-decision.v2` payload. Upgrade every reader/indexer before enabling withdrawal writers. Rolling back across that boundary requires disabling withdrawal publication and rebuilding after returning to a V2-capable binary; an old reader cannot safely reinterpret retained withdrawal events.
 3. Migration 0017 takes the index to schema version 17. It is additive and disposable — six generation-scoped tables, no backfill, no existing table touched — but an older binary will not maintain the new projections, so a rollback means ignoring the intake state and rebuilding after returning to the newer binary.
 4. The read-side plan gains one repository-anchored round, so a daemon holds one more subscription and a sync performs one more scan per relay. Existing rounds' filter digests are unchanged, which is what preserves every landed cursor and coverage row.
 
@@ -282,5 +282,5 @@ Stated here so nobody has to infer it from an absence:
 - **Template definitions are not validated.** A form pins an exact template revision and an unpinned reference is refused, but conformance to that template's definitions belongs to `nostrig-bhx` and is advisory here.
 - **Nothing notifies anybody.** Neither a triager on arrival nor anyone on an SLA breach; that is `nostrig-c33`'s source-cut question.
 - **Queues do not carry the lifecycle.** They stay ordered containers of tasks.
-- **Requester withdrawal is not expressible.** Filed as `nostrig-wjd`.
+- **Requester withdrawal is a versioned native-only surface.** It is intentionally absent from the bd shim and the role-gated taskfabric method registry.
 - **Conversions are not atomic across coordinators.** Filed as `nostrig-pxu`; the refresh and crash edges are `nostrig-re1`.

@@ -1,0 +1,34 @@
+{
+  "kind": 1900,
+  "id": "eaedacd89832707f9199de0e0ec3157543feb11ad7e76d7d0c7e047cfa6eb7d4",
+  "pubkey": "421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc",
+  "created_at": 1700000000,
+  "tags": [
+    [
+      "s",
+      "manifest.operation.v1"
+    ],
+    [
+      "t",
+      "manifest:triage"
+    ],
+    [
+      "o",
+      "triage/withdraw"
+    ],
+    [
+      "a",
+      "30617:352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5:corpus"
+    ],
+    [
+      "a",
+      "30910:352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5:policy:30617%3A352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5%3Acorpus:current"
+    ],
+    [
+      "a",
+      "30910:421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc:intake:30617%3A352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5%3Acorpus:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    ]
+  ],
+  "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"triage\",\"op\":\"triage/withdraw\",\"repository\":\"30617:352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5:corpus\",\"targets\":[\"30910:421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc:intake:30617%3A352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5%3Acorpus:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"],\"policy\":\"30910:352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5:policy:30617%3A352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5%3Acorpus:current\",\"policy_event_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"value\":{\"intake\":\"30910:421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc:intake:30617%3A352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5%3Acorpus:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"intake_event_id\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"previous_frontier_digest\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"reason\":\"requester-withdrawal\",\"schema\":\"manifest.intake-decision.v2\"}}",
+  "sig": "bda82715faaf7ac31d8e530020630faf031f346cda72df9f5aa05c81613322addb3d91e1dabd308157d2c17466b6c53a7019d9acb0eb0b3ebe80edc6f3812a98"
+}

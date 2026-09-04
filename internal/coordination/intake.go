@@ -39,9 +39,9 @@ var triageDecisionMethods = map[protocol.OperationName]string{
 	protocol.OpTriageAdmissionSet: TriageAdmissionSetMethod,
 }
 
-// TriageMethodForOperation reports the registry method one triage decision acts
-// under. It is exported so the publication path and the index agree on the
-// mapping rather than each keeping a copy.
+// TriageMethodForOperation reports the role-gated registry method one triage
+// decision acts under. Requester withdrawal is deliberately absent: it is
+// authorized by exact authorship and publishes directly, like submission.
 func TriageMethodForOperation(op protocol.OperationName) (string, bool) {
 	method, ok := triageDecisionMethods[op]
 	return method, ok
@@ -119,10 +119,11 @@ func (a *IndexerAuthorizer) DecideIntakeConfiguration(ctx context.Context, event
 
 // DecideTriageDecision authorizes one triage operation.
 //
-// This is the opposite case from submission. Deciding somebody else's request
-// is an authorized act, so a signer without the triager authority the
-// repository grants is denied outright rather than quarantined: there is
-// nothing to moderate, the signer simply may not decide.
+// Withdrawal is the narrow exception to the triager boundary: the request's
+// own submitter may withdraw exactly their own coordinate with no grant. Every
+// other operation decides somebody's request and therefore requires triager
+// authority. An unresolved policy pin remains unresolved and retryable before
+// either rule is considered; it is never converted into a permanent denial.
 //
 // Repository ownership is honoured because an owner is an implicit writer
 // everywhere else in this protocol and refusing them here would leave a
@@ -138,16 +139,25 @@ func (a *IndexerAuthorizer) DecideTriageDecision(ctx context.Context, event inde
 	if err != nil {
 		return result, err
 	}
-	method, ok := TriageMethodForOperation(operation.Op)
-	if !ok {
-		return deniedResult(resolved, fmt.Sprintf("operation %q is not a triage decision", operation.Op)), nil
-	}
-	repository, err := protocol.IntakeCoordinateRepository(payload.Intake)
+	submitter, repository, _, err := protocol.ParseIntakeRequestCoordinate(payload.Intake)
 	if err != nil {
 		return deniedResult(resolved, "triage decision names an unparseable intake"), nil
 	}
 	if repository != operation.Repository {
 		return deniedResult(resolved, "triage decision subject is not anchored in the operation repository"), nil
+	}
+	if operation.Op == protocol.OpTriageWithdraw {
+		if event.PubKey != submitter {
+			return deniedResult(resolved, "triage/withdraw signer is not the intake submitter"), nil
+		}
+		if err := protocol.ValidateIntakeWithdrawalSigner(payload, event.PubKey); err != nil {
+			return deniedResult(resolved, err.Error()), nil
+		}
+		return allowedResult(resolved, materializer.CapabilityMutation), nil
+	}
+	method, ok := TriageMethodForOperation(operation.Op)
+	if !ok {
+		return deniedResult(resolved, fmt.Sprintf("operation %q is not a triage decision", operation.Op)), nil
 	}
 	if event.PubKey == resolved.RepositoryOwner {
 		return allowedResult(resolved, materializer.CapabilityMutation), nil
