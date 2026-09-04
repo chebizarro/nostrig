@@ -45,6 +45,8 @@ export interface MutationRequest {
   readonly params: Readonly<Record<string, JsonValue | undefined>>
   /** The task this addresses, for CAS and materialization proof. */
   readonly resourceId?: string | null
+  /** Refuse before signing if the locally observed task revision has moved. */
+  readonly expectedBaseEventId?: string
 }
 
 export type MutationDisposition =
@@ -129,6 +131,12 @@ export class MutationService {
         return {
           kind: 'refused',
           message: 'no observed checkpoint for this task, so there is no revision to build against',
+        }
+      }
+      if (request.expectedBaseEventId !== undefined && base !== request.expectedBaseEventId) {
+        return {
+          kind: 'refused',
+          message: 'the task moved after this conflict resolution was planned; refresh before signing',
         }
       }
       params['base_event_id'] = base

@@ -1,7 +1,8 @@
 import type { Coverage, FreshnessEvidence, TaskCompleteness } from '../domain/store/evidence'
 import type { AliasStanding } from '../domain/identity/display-alias'
 import type { FieldConflictRecord, TaskStateV3 } from '../domain/protocol/task-state'
-import type { FoldSource, PendingOperation } from '../domain/materializer'
+import type { Conflict, FoldSource, PendingOperation, StateInfo } from '../domain/materializer'
+import type { Operation } from '../domain/protocol/operation'
 
 /**
  * The window/Worker protocol.
@@ -47,6 +48,7 @@ export type QueryName =
   | 'queue'
   | 'tasks'
   | 'task'
+  | 'task-workspace'
   | 'board'
   | 'projects'
   | 'cycles'
@@ -155,6 +157,47 @@ export interface InboxEntry {
   readonly source: 'received' | 'derived'
   readonly createdAt: number
   readonly opened: boolean
+}
+
+export type TimelineOutcome = 'applied' | 'pending-parent' | 'rejected'
+
+export interface TaskTimelineEntry {
+  readonly eventId: string
+  readonly createdAt: number
+  readonly signer: string
+  readonly actorRoot: string
+  readonly operation: Operation
+  readonly outcome: TimelineOutcome
+  readonly parents: readonly string[]
+  readonly summary: string
+}
+
+export interface TaskRelationships {
+  readonly parentId: string | null
+  readonly projectIds: readonly string[]
+  readonly cycleId: string | null
+  readonly dependsOn: readonly string[]
+  readonly dependencies: readonly {
+    readonly edgeId: string
+    readonly source: string
+    readonly target: string
+    readonly type: string
+  }[]
+  readonly duplicateOf: string | null
+  readonly supersededBy: string | null
+}
+
+export interface TaskWorkspace {
+  readonly generationId: string
+  readonly task: TaskDetail
+  readonly checkpointEventId: string
+  readonly stateInfo: StateInfo
+  readonly frontier: readonly string[]
+  readonly conflicts: readonly Conflict[]
+  readonly timeline: readonly TaskTimelineEntry[]
+  readonly historyBeforeCheckpointAvailable: boolean
+  readonly relationships: TaskRelationships
+  readonly evidence: FreshnessEvidence
 }
 
 /**

@@ -12,7 +12,7 @@ import {
   buildOperationEvent,
   fakeRelayFleet,
 } from '../test/relay-fixtures'
-import type { BoardResult, ScopeSummary, TaskDetail } from './messages'
+import type { BoardResult, ScopeSummary, TaskDetail, TaskWorkspace } from './messages'
 import { allowSignedOperation } from '../domain/store/repository'
 import { applyEvent, createMaterializer, snapshot, type AuthorizationDecision } from '../domain/materializer'
 
@@ -167,6 +167,63 @@ describe('the worker boundary', () => {
     expect(task).toMatchObject({
       title: 'from operations', completeness: 'complete', foldSource: 'full-history',
     })
+    const workspaceResult = await worker.handle({
+      type: 'query', requestId: nextRequestId(), query: 'task-workspace', params: { taskId: 'task-ops' },
+    }) as QueryResultResponse
+    const workspace = workspaceResult.payload as TaskWorkspace
+    expect(workspace.checkpointEventId).toBe(checkpoint.id)
+    expect(workspace.historyBeforeCheckpointAvailable).toBe(true)
+    expect(workspace.timeline.map((entry) => entry.eventId)).toEqual([title.id, lifecycle.id])
+    expect(workspace.evidence.coverage).toBe('complete')
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+
+  it('returns rich certified conflict provenance in a task workspace', async () => {
+    const left = buildOperationEvent(coordinator, {
+      taskId: 'task-conflict', createdAt: 10, op: 'field/set', field: 'title', value: 'left',
+    })
+    const right = buildOperationEvent(reader, {
+      taskId: 'task-conflict', createdAt: 10, op: 'field/set', field: 'title', value: 'right',
+    })
+    const lifecycle = buildOperationEvent(coordinator, {
+      taskId: 'task-conflict', createdAt: 20, op: 'lifecycle/transition', parents: [left.id, right.id],
+      value: { status: 'open', status_category: 'unstarted' },
+    })
+    const decision: AuthorizationDecision = { outcome: 'allow', capabilities: ['mutation'] }
+    let folded = createMaterializer(
+      { repository: REPOSITORY, task_id: 'task-conflict' },
+      { protocol_version: '3', materializer_version: 'work-item-1' },
+    )
+    folded = applyEvent(folded, right, decision).state
+    folded = applyEvent(folded, left, decision).state
+    folded = applyEvent(folded, lifecycle, decision).state
+    const checkpoint = buildCheckpointFromSnapshot(coordinator, snapshot(folded), 100)
+    const worker = core({ eventsByStream: { checkpoints: [checkpoint], operations: [right, left, lifecycle] } })
+    await configure(worker)
+    await worker.handle({ type: 'sync', requestId: nextRequestId() })
+    const result = await worker.handle({
+      type: 'query', requestId: nextRequestId(), query: 'task-workspace', params: { taskId: 'task-conflict' },
+    }) as QueryResultResponse
+    const workspace = result.payload as TaskWorkspace
+    expect(workspace.conflicts).toHaveLength(1)
+    expect(workspace.conflicts[0]).toMatchObject({
+      kind: 'scalar', field: 'title', winner: { event_id: expect.any(String) }, loser: { event_id: expect.any(String) },
+    })
+    expect(new Set([workspace.conflicts[0]?.winner.event_id, workspace.conflicts[0]?.loser.event_id])).toEqual(new Set([left.id, right.id]))
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+
+  it('marks checkpoint-seeded workspace history as unavailable', async () => {
+    const checkpoint = buildCheckpointEvent(coordinator, { taskId: 'task-seed', createdAt: 100 })
+    const worker = core({ eventsByStream: { checkpoints: [checkpoint] } })
+    await configure(worker)
+    await worker.handle({ type: 'sync', requestId: nextRequestId() })
+    const result = await worker.handle({
+      type: 'query', requestId: nextRequestId(), query: 'task-workspace', params: { taskId: 'task-seed' },
+    }) as QueryResultResponse
+    const workspace = result.payload as TaskWorkspace
+    expect(workspace.historyBeforeCheckpointAvailable).toBe(false)
+    expect(workspace.task.foldSource).toBe('checkpoint-only')
     await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
   })
 
@@ -199,6 +256,11 @@ describe('the worker boundary', () => {
       query: 'tasks',
     })) as QueryResultResponse
     expect(tasks.coverage).toBe('stale')
+    const workspaceResult = await worker.handle({
+      type: 'query', requestId: nextRequestId(), query: 'task-workspace', params: { taskId: 'task-1' },
+    }) as QueryResultResponse
+    const workspace = workspaceResult.payload as TaskWorkspace
+    expect(workspace.evidence).toMatchObject({ coverage: 'stale', offline: true })
     await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
   })
 })

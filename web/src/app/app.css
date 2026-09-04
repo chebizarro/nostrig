@@ -197,3 +197,17 @@ code { font-size: 0.8em; }
 .queue-state { text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.04em; }
 .queue li[data-state='conflicted'] .queue-state, .queue li[data-state='rejected'] .queue-state { color: #d7b56d; }
 .queue li[data-state='materialized'] .queue-state { color: #7fd6a2; }
+
+.task-workspace [role='tablist'] { display: flex; gap: var(--space-2); margin-block: var(--space-4); }
+.task-workspace [role='tabpanel'] { border-top: 1px solid var(--color-border); padding-block: var(--space-4); }
+.task-timeline, .conflict-list { list-style: none; padding: 0; }
+.task-timeline > li, .conflict-list > li { border-inline-start: 0.25rem solid var(--color-border); margin-block: var(--space-3); padding: var(--space-2) var(--space-4); }
+.task-timeline li[data-outcome='pending-parent'] { border-color: var(--color-focus); }
+.task-timeline li[data-outcome='rejected'] { border-color: var(--color-danger); }
+.task-timeline dl, .conflict-list dl { display: grid; grid-template-columns: 9rem 1fr; gap: var(--space-1) var(--space-3); }
+.task-timeline dt, .conflict-list dt { color: var(--color-muted); }
+.task-timeline dd, .conflict-list dd { margin: 0; overflow-wrap: anywhere; }
+.timeline-boundary { border: 1px solid var(--color-focus); padding: var(--space-3); }
+.dialog-backdrop { align-items: center; background: rgb(0 0 0 / 75%); display: flex; inset: 0; justify-content: center; padding: var(--space-4); position: fixed; z-index: 20; }
+.conflict-dialog { background: var(--color-canvas); border: 1px solid var(--color-border); border-radius: var(--radius); max-height: 90vh; max-width: 38rem; overflow: auto; padding: var(--space-4); width: 100%; }
+.dialog-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }

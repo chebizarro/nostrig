@@ -14,18 +14,21 @@ import {
 } from './settings-client'
 import { registerApplicationShell } from './pwa'
 import { SettingsView } from '../ui/SettingsView'
-import { BoardView, InboxView, ScopeListView, TaskDetailView, TaskListView } from '../ui/views'
+import { BoardView, InboxView, ScopeListView, TaskListView } from '../ui/views'
+import { TaskWorkspaceView } from '../ui/task/task-workspace'
+import type { ResolutionAvailability, WorkspaceConflict } from '../ui/task/conflict-resolution-dialog'
 import { QualifiedView } from '../ui/components/qualified-view'
 import { CommentForm, CreateTaskForm, MutationOutcomeNotice, QueueView, TransitionControl } from '../ui/mutations'
 import { describeDisposition, openMutationSession, type MutationSession } from './mutations'
+import { planConflictResolution } from '../domain/mutation/conflict-planner'
 import type { FreshnessEvidence } from '../domain/store/evidence'
 import type {
   BoardResult,
   InboxEntry,
   QueueEntrySummary,
   ScopeSummary,
-  TaskDetail,
   TaskSummary,
+  TaskWorkspace,
 } from '../worker/messages'
 
 /**
@@ -48,7 +51,7 @@ export function App() {
   const [syncing, setSyncing] = useState(false)
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null)
   const [tasks, setTasks] = useState<QueryOutcome<TaskSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
-  const [detail, setDetail] = useState<QueryOutcome<TaskDetail>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [workspace, setWorkspace] = useState<QueryOutcome<TaskWorkspace>>({ payload: null, evidence: UNPROVEN, error: null })
   const [board, setBoard] = useState<QueryOutcome<BoardResult>>({ payload: null, evidence: UNPROVEN, error: null })
   const [projects, setProjects] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [cycles, setCycles] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
@@ -107,7 +110,10 @@ export function App() {
     setCycles(await runQuery<ScopeSummary[]>(client, 'cycles'))
     setInbox(await runQuery<InboxEntry[]>(client, 'inbox'))
     setQueue(await runQuery<QueueEntrySummary[]>(client, 'queue'))
-  }, [client, configured])
+    if (route?.name === 'task') {
+      setWorkspace(await runQuery<TaskWorkspace>(client, 'task-workspace', { taskId: route.taskId }))
+    }
+  }, [client, configured, route])
 
   useEffect(() => {
     void refresh()
@@ -165,13 +171,6 @@ export function App() {
     [mutations, refresh],
   )
 
-  useEffect(() => {
-    if (route?.name !== 'task' || !configured) {
-      return
-    }
-    void runQuery<TaskDetail>(client, 'task', { taskId: route.taskId }).then(setDetail)
-  }, [client, configured, route])
-
   const onSync = useCallback(async () => {
     setSyncing(true)
     await syncCore(client)
@@ -218,6 +217,39 @@ export function App() {
     setSigner(null)
     setSignerError(null)
   }, [signer])
+
+  const conflictAvailability = useCallback((conflict: WorkspaceConflict): ResolutionAvailability => {
+    const availability = (side: 'winner' | 'loser') => {
+      if (workspace.payload === null) return { automatic: false, reason: 'workspace unavailable' }
+      const plan = planConflictResolution(workspace.payload, conflict, {
+        side,
+        observedCheckpointEventId: workspace.payload.checkpointEventId,
+        online,
+      })
+      return plan.kind === 'task-update'
+        ? { automatic: true, reason: null }
+        : { automatic: false, reason: plan.reason }
+    }
+    return { winner: availability('winner'), loser: availability('loser') }
+  }, [online, workspace])
+
+  const resolveConflict = useCallback((conflict: WorkspaceConflict, side: 'winner' | 'loser') => {
+    if (workspace.payload === null) return
+    const plan = planConflictResolution(workspace.payload, conflict, {
+      side,
+      observedCheckpointEventId: workspace.payload.checkpointEventId,
+      online,
+    })
+    if (plan.kind === 'manual-only') {
+      setOutcome(`Manual resolution required: ${plan.reason}`)
+      return
+    }
+    void runMutation(async (session) => describeDisposition(await session.service.submit({
+      cliOperation: plan.cliOperation,
+      params: plan.params,
+      expectedBaseEventId: plan.params.base_event_id as string,
+    })))
+  }, [online, runMutation, workspace])
 
   return (
     <ProductShell
@@ -312,14 +344,16 @@ export function App() {
       case 'task':
         return (
           <>
-            <TaskDetailView
-              task={detail.payload}
+            <TaskWorkspaceView
+              workspace={workspace.payload}
               taskId={route.taskId}
-              evidence={evidenceOf(detail)}
+              evidence={evidenceOf(workspace)}
               onBack={() => navigate({ name: 'tasks' })}
+              availabilityFor={conflictAvailability}
+              onResolve={resolveConflict}
             />
             <MutationOutcomeNotice outcome={outcome} />
-            {detail.payload !== null && (
+            {workspace.payload !== null && (
               <>
                 <CommentForm
                   disabled={mutations === null || mutating}
@@ -335,7 +369,7 @@ export function App() {
                   }
                 />
                 <TransitionControl
-                  task={detail.payload}
+                  task={workspace.payload.task}
                   states={(board.payload?.columns ?? []).map((column) => ({
                     id: column.id,
                     name: column.name,

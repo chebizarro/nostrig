@@ -187,6 +187,17 @@ describe('compare-and-swap from the local checkpoint', () => {
     expect(entry?.baseEventId).toBe(checkpointId)
   })
 
+  it('refuses a conflict resolution when its observed checkpoint has moved, before signing', async () => {
+    await seedTask('task-1')
+    const outcome = await service().submit({
+      cliOperation: 'task-update',
+      params: { task_id: 'task-1', title: 'resolved' },
+      expectedBaseEventId: 'f'.repeat(64),
+    })
+    expect(outcome).toMatchObject({ kind: 'refused', message: expect.stringContaining('moved') })
+    expect(await listQueue(db)).toHaveLength(0)
+  })
+
   it('refuses when no checkpoint has been observed, rather than guessing', async () => {
     // A command with no base is not a compare-and-swap; the coordinator would
     // apply it to whatever is current, which is not what anybody looked at.

@@ -2,7 +2,8 @@ import { SEMANTIC_CORE_VERSION } from '../domain/version'
 import { IngestSession } from '../domain/ingest/pipeline'
 import { bootstrapRepository } from '../domain/ingest/discovery'
 import { openManifestDatabase, type ManifestDatabase } from '../domain/store/schema'
-import { projectionsAreStale, rebuildProjections } from '../domain/store/repository'
+import { projectionsAreStale, rebuildProjections, unresolvedOperationAuthorization } from '../domain/store/repository'
+import { assembleTaskWorkspace } from '../domain/store/task-workspace'
 import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
 import { resolveRelaySet } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
@@ -241,6 +242,22 @@ export class WorkerCore {
         return {
           payload: await this.summaries(state, operations),
           evidence: weaker(await checkpointEvidence(), operations),
+        }
+      }
+
+      case 'task-workspace': {
+        const taskId = params?.['taskId'] ?? ''
+        const operations = await operationEvidence()
+        const evidence = weaker(await checkpointEvidence(), operations)
+        return {
+          payload: await assembleTaskWorkspace(
+            state.db,
+            state.repository,
+            taskId,
+            evidence,
+            this.deps.authorizeOperation ?? unresolvedOperationAuthorization,
+          ),
+          evidence,
         }
       }
 
