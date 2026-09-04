@@ -2,11 +2,17 @@ package graphql
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	gonostr "fiatjaf.com/nostr"
 
 	"github.com/chebizarro/nostrig/internal/cycle"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -22,12 +28,71 @@ import (
 // the repository owner nor the author of the hidden records, because the
 // repository owner is a triager and would legitimately see everything -- which
 // would make a non-disclosure assertion prove nothing.
-const (
-	fixtureOwner    = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
-	fixtureReader   = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2"
-	fixtureStranger = "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc3"
-	fixtureAt       = 1_772_962_200
+//
+// They are real curve points rather than repeated hex: an authorization event
+// has to be signed by one of them, and a placeholder cannot sign.
+const fixtureAt = 1_772_962_200
+
+var (
+	fixtureOwnerKey    = fixtureSecretKey(11)
+	fixtureReaderKey   = fixtureSecretKey(12)
+	fixtureStrangerKey = fixtureSecretKey(13)
+	fixtureOwner       = strings.ToLower(fixtureOwnerKey.Public().Hex())
+	fixtureReader      = strings.ToLower(fixtureReaderKey.Public().Hex())
+	fixtureStranger    = strings.ToLower(fixtureStrangerKey.Public().Hex())
 )
+
+func fixtureSecretKey(seed byte) gonostr.SecretKey {
+	var key gonostr.SecretKey
+	key[31] = seed
+	return key
+}
+
+// fixtureBaseURL is the public origin every fixture authorization event is
+// signed for.
+const fixtureBaseURL = "https://api.manifest.example"
+
+// stubMethodAuthorizer answers the shared authorization seam with a scripted
+// decision, so this package can prove its own behaviour without a team-policy
+// projection behind it. The rules that decision is produced by are proven in
+// taskfabric, against the real resolver.
+type stubMethodAuthorizer struct {
+	// mu guards the recorded requests. Query root fields resolve in parallel,
+	// so a test double that recorded without one would report a race in the
+	// double rather than a defect in the product.
+	mu       sync.Mutex
+	decision taskfabric.MethodAuthorization
+	err      error
+	requests []taskfabric.MethodAuthorizationRequest
+}
+
+func (s *stubMethodAuthorizer) AuthorizeMethod(_ context.Context, request taskfabric.MethodAuthorizationRequest) (taskfabric.MethodAuthorization, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests = append(s.requests, request)
+	if s.err != nil {
+		return taskfabric.MethodAuthorization{}, s.err
+	}
+	if s.decision.RootPrincipal != "" {
+		return s.decision, nil
+	}
+	// The scripted chain certifies the presented key for the principal the
+	// request expects, which is what a delegated device key resolves to. A
+	// mismatch is not modelled here: the real resolver refuses it, and that
+	// refusal is proven in taskfabric against the real resolver.
+	root := strings.ToLower(strings.TrimSpace(request.ExpectedRootPrincipal))
+	if root == "" {
+		root = strings.ToLower(strings.TrimSpace(request.Signer))
+	}
+	decision := taskfabric.MethodAuthorization{
+		PresentedKey: request.Signer, RootPrincipal: root,
+		Role: taskfabric.RoleReadOnly, GrantID: strings.Repeat("9", 64),
+	}
+	if !strings.EqualFold(decision.PresentedKey, root) {
+		decision.DelegatedKey = decision.PresentedKey
+	}
+	return decision, nil
+}
 
 type fixture struct {
 	t          *testing.T
@@ -38,6 +103,10 @@ type fixture struct {
 	handler    *taskfabric.Handler
 	server     *Server
 	now        time.Time
+	authorizer *stubMethodAuthorizer
+	identity   RequestIdentity
+	replay     *ReplayCache
+	secrets    *SecretKeyring
 }
 
 // newFixture builds one SQLite-backed repository and the API server over it.
@@ -117,12 +186,26 @@ func newFixture(t *testing.T, withHidden bool) *fixture {
 		f.handler.CycleResolver = resolver
 	}
 
+	f.authorizer = &stubMethodAuthorizer{}
+	f.replay = NewReplayCache(MaxReplayCacheEntries)
+	secrets, err := NewSecretKeyring([]byte(strings.Repeat("k", 48)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.secrets = secrets
+	verifier, err := NewNIP98Verifier(NIP98Config{PublicBaseURL: fixtureBaseURL}, f.replay, func() time.Time { return f.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.identity = RequestIdentity{Mode: AuthModeNIP98, PresentedKey: fixtureReader, AuthenticatedAt: f.now}
+
 	server, err := NewServer(Dependencies{
-		Store: store,
-		Reads: taskfabric.ProjectedReadService{Handler: f.handler},
-		Authorizer: AuthorizerFunc(func(context.Context, AuthorizationRequest) (Authorization, error) {
-			return Authorization{PresentedKey: fixtureReader, RootPrincipal: fixtureReader}, nil
-		}),
+		Store:            store,
+		Reads:            taskfabric.ProjectedReadService{Handler: f.handler},
+		MethodAuthorizer: f.authorizer,
+		Authenticator: &Authenticator{
+			NIP98: verifier, Now: func() time.Time { return f.now },
+		},
 		Now: func() time.Time { return f.now },
 	}, Config{})
 	if err != nil {
@@ -130,6 +213,29 @@ func newFixture(t *testing.T, withHidden bool) *fixture {
 	}
 	f.server = server
 	return f
+}
+
+// signAuthEvent produces the NIP-98 authorization header for one request,
+// exactly as a third-party client would.
+func (f *fixture) signAuthEvent(t *testing.T, key gonostr.SecretKey, method, target string, body []byte) string {
+	t.Helper()
+	tags := gonostr.Tags{{"u", fixtureBaseURL + target}, {"method", strings.ToUpper(method)}}
+	if len(body) != 0 {
+		digest := sha256.Sum256(body)
+		tags = append(tags, gonostr.Tag{"payload", hex.EncodeToString(digest[:])})
+	}
+	event := gonostr.Event{
+		Kind: gonostr.Kind(KindHTTPAuth), CreatedAt: gonostr.Timestamp(f.now.Unix()),
+		Tags: tags, Content: "",
+	}
+	if err := event.Sign(key); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return AuthorizationScheme + " " + base64.StdEncoding.EncodeToString(encoded)
 }
 
 func (f *fixture) writeTasks() {
@@ -280,7 +386,7 @@ func (f *fixture) writeIntake(submitter, intakeID string, disposition protocol.I
 // exec runs one document through the server exactly as the HTTP handler does.
 func (f *fixture) exec(t *testing.T, document string, variables map[string]any) json.RawMessage {
 	t.Helper()
-	ctx := WithRequestState(context.Background(), f.server.deps.Authorizer, f.server.config.CostBudget, f.now)
+	ctx := WithRequestState(context.Background(), f.server.authorizerFor(f.identity), f.server.config.CostBudget, f.now)
 	response := f.server.Exec(ctx, Request{Query: document, Variables: variables})
 	body, err := json.Marshal(response)
 	if err != nil {
@@ -292,7 +398,7 @@ func (f *fixture) exec(t *testing.T, document string, variables map[string]any) 
 // execData runs one document and refuses any response carrying errors.
 func (f *fixture) execData(t *testing.T, document string, variables map[string]any) map[string]any {
 	t.Helper()
-	ctx := WithRequestState(context.Background(), f.server.deps.Authorizer, f.server.config.CostBudget, f.now)
+	ctx := WithRequestState(context.Background(), f.server.authorizerFor(f.identity), f.server.config.CostBudget, f.now)
 	response := f.server.Exec(ctx, Request{Query: document, Variables: variables})
 	if len(response.Errors) != 0 {
 		t.Fatalf("query failed: %v", response.Errors)
@@ -307,7 +413,7 @@ func (f *fixture) execData(t *testing.T, document string, variables map[string]a
 // execErrors runs one document and returns the stable codes it refused with.
 func (f *fixture) execErrors(t *testing.T, document string, variables map[string]any) []string {
 	t.Helper()
-	ctx := WithRequestState(context.Background(), f.server.deps.Authorizer, f.server.config.CostBudget, f.now)
+	ctx := WithRequestState(context.Background(), f.server.authorizerFor(f.identity), f.server.config.CostBudget, f.now)
 	response := f.server.Exec(ctx, Request{Query: document, Variables: variables})
 	codes := make([]string, 0, len(response.Errors))
 	for _, queryError := range response.Errors {
@@ -326,4 +432,11 @@ func savedViewEventID(id string) string {
 		return strings.Repeat("d", 64)
 	}
 	return strings.Repeat("e", 64)
+}
+
+// recordedRequests copies the recorded authorization questions for assertion.
+func (s *stubMethodAuthorizer) recordedRequests() []taskfabric.MethodAuthorizationRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]taskfabric.MethodAuthorizationRequest(nil), s.requests...)
 }

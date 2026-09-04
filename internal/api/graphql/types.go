@@ -697,3 +697,84 @@ func nonNilStrings[T ~string](input []T) []string {
 	}
 	return out
 }
+
+// MutationAuthorizationV1 is the authority one mutation was admitted under.
+//
+// Both identities travel: the root principal the grant chain resolved to, and
+// the delegated key that presented it when one did. An audit that could name
+// only one of them could not distinguish a principal acting for themselves from
+// a device key acting for them.
+type MutationAuthorizationV1 struct {
+	RootPrincipal  string
+	DelegatedKey   string
+	GrantID        string
+	Role           string
+	PolicyRevision string
+	Generation     string
+}
+
+// SigningInstructionsV1 tells a client exactly what to do with a prepared
+// command. It is returned rather than documented separately so a client cannot
+// be reading one contract while the service implements another.
+type SigningInstructionsV1 struct {
+	Scheme string
+	Kind   int32
+	Notes  []string
+}
+
+// PreparedMutationV1 is one unsigned command and the binding that makes its
+// later submission verifiable.
+type PreparedMutationV1 struct {
+	Method     string
+	Repository string
+	Recipient  string
+	// UnsignedEvent is the exact rumor to sign: no identifier, no public key,
+	// and no signature, because this service produces none of the three.
+	UnsignedEvent       JSON
+	UnsignedEventDigest string
+	PreparationToken    string
+	ExpiresAt           Long
+	SigningInstructions SigningInstructionsV1
+	Authorization       MutationAuthorizationV1
+}
+
+// RelayPublicationV1 is one relay's answer to one publication.
+type RelayPublicationV1 struct {
+	Relay string
+	OK    bool
+	Error string
+}
+
+// SubmittedMutationV1 is the outcome of forwarding a client-signed command.
+type SubmittedMutationV1 struct {
+	Method           string
+	Repository       string
+	PublishedEventID string
+	CorrelationID    string
+	Accepted         int32
+	// Partial reports that some relay refused. The event identifier is
+	// unchanged so a caller retries the same signed artifact rather than
+	// minting a second mutation somebody would have to triage.
+	Partial       bool
+	Relays        []RelayPublicationV1
+	Authorization MutationAuthorizationV1
+}
+
+// DelegatedMutationV1 is the outcome of a broker-signed command.
+type DelegatedMutationV1 struct {
+	Method           string
+	Repository       string
+	RequestEventID   string
+	PublishedEventID string
+	CorrelationID    string
+	Acknowledged     bool
+	// Ambiguous reports that a relay may hold the command even though no
+	// acknowledgement arrived. It is never collapsed into a failure.
+	Ambiguous       bool
+	SignerName      string
+	SignerPublicKey string
+	Result          JSON
+	Error           string
+	ErrorCode       int32
+	Authorization   MutationAuthorizationV1
+}

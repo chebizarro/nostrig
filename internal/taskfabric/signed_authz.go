@@ -2,9 +2,11 @@ package taskfabric
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -47,6 +49,10 @@ type effectiveAuthority struct {
 	policyRevision   string
 	generation       string
 	signedRoles      []protocol.GrantRole
+	// team is the team the resolved grant is scoped to, empty for a
+	// repository-wide one. It is retained so a caller asking a question about
+	// the repository as a whole can be refused a team-scoped grant's answer.
+	team string
 }
 
 // callerPolicy renders the authority as the shape the existing field and
@@ -103,6 +109,12 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 		Team:           request.team,
 		Project:        request.project,
 		WorkerIdentity: request.workerIdentity, ReviewerIdentity: request.reviewerIdentity,
+		// GrantReference pins the exact grant a derived credential was issued
+		// against. Existing callers leave it empty and keep their behaviour; a
+		// caller that supplies one requires the resolved chain to contain that
+		// grant, which is what stops a token from outliving, reviving, or
+		// re-scoping the grant it names.
+		GrantReference: request.grantReference,
 	})
 	if err != nil {
 		return effectiveAuthority{}, &unresolvedAuthorityError{reason: indexstore.ReasonProjectionUnavailable, detail: err.Error()}
@@ -123,6 +135,7 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 		workerIdentity: decision.WorkerIdentity, reviewerIdentity: decision.ReviewerIdentity,
 		grantID: decision.GrantID, policyRevision: decision.PolicyRevision, generation: decision.Generation,
 		signedRoles: decision.EffectiveRoles, chainDigest: chainEvidenceDigest(decision.ChainEventIDs),
+		team: decision.Team,
 	}
 	if authority.rootPrincipal != authority.caller {
 		// Possession of a device key is not authority. The resolver already
@@ -174,6 +187,12 @@ type signedIdentityAssertions struct {
 	// resolution already proved belong to this repository.
 	team    string
 	project string
+	// grantReference optionally pins the exact grant the request claims. It is
+	// empty for every signed command: a signed request proves its own key, and
+	// the chain the resolver finds for that key is the answer. It is set only
+	// by a derived credential, which names one grant and may never be answered
+	// by another.
+	grantReference string
 }
 
 func chainEvidenceDigest(chain []string) string {
@@ -340,4 +359,238 @@ func firstNonNilStore(stores ...indexstore.Store) indexstore.Store {
 		}
 	}
 	return nil
+}
+
+// MethodAuthorizationRequest is one authorization question about a caller that
+// did not arrive as a signed ContextVM command.
+//
+// It exists so an HTTP facade authorizes through exactly the resource, role,
+// scope, and overlay rules ContextVM dispatch uses. Reimplementing them beside
+// this package is how two authorization paths over one method surface come to
+// disagree, and the one that disagrees quietly is always the newer one.
+type MethodAuthorizationRequest struct {
+	// Signer is the key the transport verified. It is never a parameter the
+	// caller supplied: a claimed identity is not an identity.
+	Signer string
+	// ExpectedRootPrincipal, when set, requires the resolved chain to root in
+	// exactly this principal. A derived credential names the principal it was
+	// issued for, and a credential that resolved to somebody else is a
+	// credential that has been re-pointed.
+	ExpectedRootPrincipal string
+	Repository            string
+	Method                string
+	Params                map[string]any
+	// GrantReference pins the exact grant a derived credential was issued
+	// against.
+	GrantReference string
+	CommandAt      time.Time
+	// RequireRepositoryWide marks a question about the repository as a whole. A
+	// grant narrowed to one team or one project cannot answer it: the answer
+	// would contain rows from outside the grant's scope.
+	RequireRepositoryWide bool
+}
+
+// MethodAuthorization is the resolved authority for one method call, with the
+// evidence an audit needs to name both identities involved.
+type MethodAuthorization struct {
+	PresentedKey   string `json:"presented_key"`
+	RootPrincipal  string `json:"root_principal"`
+	DelegatedKey   string `json:"delegated_key,omitempty"`
+	GrantID        string `json:"grant_id,omitempty"`
+	ChainDigest    string `json:"chain_digest,omitempty"`
+	PolicyRevision string `json:"policy_revision,omitempty"`
+	Generation     string `json:"generation,omitempty"`
+	Roles          []Role `json:"roles"`
+	// Role is the single role the descriptor was satisfied by.
+	Role    Role   `json:"role"`
+	Team    string `json:"team,omitempty"`
+	Project string `json:"project,omitempty"`
+}
+
+// AuthorizeMethod resolves one caller's authority for one canonical method.
+//
+// It is the shared seam ContextVM dispatch and the HTTP facade both consume. It
+// deliberately requires signed-grant mode: the legacy static ACL is a local
+// file, and a local file is exactly the thing an HTTP identity must not be able
+// to outrun an on-Nostr revocation with.
+func (h *Handler) AuthorizeMethod(ctx context.Context, request MethodAuthorizationRequest) (MethodAuthorization, error) {
+	now := request.CommandAt.UTC()
+	if now.IsZero() {
+		return MethodAuthorization{}, &AuthorizationError{Reason: "command_time_required"}
+	}
+	method := strings.TrimSpace(request.Method)
+	caller := strings.ToLower(strings.TrimSpace(request.Signer))
+	params := request.Params
+	if params == nil {
+		params = map[string]any{}
+	}
+	fields := make([]string, 0, len(params))
+	for field := range params {
+		fields = append(fields, field)
+	}
+	sort.Strings(fields)
+
+	record := AuthzAuditRecord{
+		Time: now, Caller: caller, Method: method, Fields: fields, Decision: "deny",
+		Mode: h.authorizationMode(),
+	}
+	if h != nil {
+		record.Recipient = strings.TrimSpace(h.Recipient)
+	}
+	deny := func(reason string) (MethodAuthorization, error) {
+		record.Reason = reason
+		if h != nil && h.Audit != nil {
+			_ = h.Audit.Record(ctx, record)
+		}
+		return MethodAuthorization{}, &AuthorizationError{Reason: reason}
+	}
+	unresolved := func(reason string) (MethodAuthorization, error) {
+		record.Decision, record.Reason = "unresolved", reason
+		if h != nil && h.Audit != nil {
+			_ = h.Audit.Record(ctx, record)
+		}
+		return MethodAuthorization{}, &AuthorizationError{Reason: reason, Unresolved: true}
+	}
+
+	switch {
+	case h == nil:
+		return MethodAuthorization{}, &AuthorizationError{Reason: "acl_unconfigured"}
+	case h.Audit == nil:
+		return MethodAuthorization{}, &AuthorizationError{Reason: "audit_unconfigured"}
+	case caller == "":
+		return deny("caller_required")
+	case h.authorizationMode() != AuthorizationModeSignedGrants:
+		// Refusing is the whole protection. A deployment that answered HTTP
+		// callers from a static local ACL would be answering them from state no
+		// revocation on Nostr can reach.
+		return deny("signed_grants_required")
+	case !CanonicalMethodName(method):
+		// An alias is a second spelling of a capability, and a grant scope may
+		// only name canonical methods. Accepting one here would let a caller
+		// address a capability by a name no scope can deny.
+		return deny("method_denied")
+	}
+	descriptor, _ := methodDescriptor(method)
+
+	repo, issue, err := h.resolveMethodAuthorizationRepository(ctx, descriptor, params, strings.TrimSpace(request.Repository))
+	if err != nil {
+		return deny("repo_unresolved")
+	}
+	record.RepoAddr = repo
+	if requested := strings.TrimSpace(request.Repository); requested != "" && requested != repo {
+		// The repository under authorization is the one the request's own
+		// parameters resolve to. A caller cannot have one repository authorized
+		// while addressing another.
+		return deny("repo_mismatch")
+	}
+	if allowed := cleanStrings(h.RepoAddrs); len(allowed) > 0 && !contains(allowed, repo) {
+		return deny("repo_not_served")
+	}
+
+	assertions := signedIdentityAssertions{
+		workerIdentity:   stringParam(params, "worker_identity"),
+		reviewerIdentity: stringParam(params, "reviewer_identity"),
+		grantReference:   strings.TrimSpace(request.GrantReference),
+	}
+	assertions.team, assertions.project = projectResourceContext(method, params, repo)
+	if team, ok := savedViewResourceTeam(method, params, repo); ok {
+		assertions.team = team
+	}
+	authority, err := h.resolveSignedAuthority(ctx, caller, repo, method, now.Unix(), assertions)
+	if err != nil {
+		var pending *unresolvedAuthorityError
+		if errors.As(err, &pending) {
+			record.RootPrincipal = authority.rootPrincipal
+			return unresolved(pending.Error())
+		}
+		return deny("signed_grant_denied")
+	}
+	record.RootPrincipal, record.DelegatedKey = authority.rootPrincipal, authority.delegatedKey
+	record.GrantID, record.GrantChainDigest = authority.grantID, authority.chainDigest
+	record.ProjectionGeneration, record.PolicyRevision = authority.generation, authority.policyRevision
+	for _, role := range authority.signedRoles {
+		record.SignedRoles = append(record.SignedRoles, string(role))
+	}
+
+	if expected := strings.ToLower(strings.TrimSpace(request.ExpectedRootPrincipal)); expected != "" &&
+		expected != strings.ToLower(strings.TrimSpace(authority.rootPrincipal)) {
+		// The credential named one principal and the chain rooted in another.
+		// Nothing about that is recoverable: a derived credential that can be
+		// answered by a different principal is not a derived credential.
+		return deny("root_principal_mismatch")
+	}
+
+	policy := authority.callerPolicy()
+	if len(policy.Methods) > 0 && !contains(cleanStrings(policy.Methods), descriptor.Name) {
+		return deny("method_denied")
+	}
+	if !contains(cleanStrings(policy.Repositories), repo) && !contains(cleanStrings(policy.Repositories), "*") {
+		return deny("repo_denied")
+	}
+	// Local narrowing runs before the role is chosen so a ceiling on roles can
+	// remove the very role that would have satisfied the descriptor.
+	narrowed, overlayReason := narrowByOverlay(h.Overlay, authority, repo, method, fields)
+	if overlayReason != "" {
+		return deny(overlayReason)
+	}
+	authority = narrowed
+	policy = authority.callerPolicy()
+
+	if request.RequireRepositoryWide {
+		if strings.TrimSpace(authority.team) != "" {
+			return deny("team_scope_requires_repository_authority")
+		}
+		if len(cleanStrings(authority.projects)) != 0 {
+			return deny("project_scope_requires_repository_authority")
+		}
+	}
+
+	role, ok := allowedRole(policy.Roles, method)
+	if !ok {
+		return deny("method_denied")
+	}
+	record.Role = role
+	if reason := authorizeFields(role, policy, method, params, issue, caller); reason != "" {
+		return deny(reason)
+	}
+	if descriptor.Resource == ResourceMemory {
+		if reason := h.authorizeMemory(ctx, method, params, caller, policy, &record); reason != "" {
+			return deny(reason)
+		}
+	}
+	if reason := h.authorizeClosePolicy(ctx, method, params, caller, policy, role, issue); reason != "" {
+		return deny(reason)
+	}
+
+	record.Decision, record.Reason = "allow", "authorized"
+	if err := h.Audit.Record(ctx, record); err != nil {
+		return MethodAuthorization{}, &AuthorizationError{Reason: "audit_failed"}
+	}
+	return MethodAuthorization{
+		PresentedKey: caller, RootPrincipal: authority.rootPrincipal, DelegatedKey: authority.delegatedKey,
+		GrantID: authority.grantID, ChainDigest: authority.chainDigest,
+		PolicyRevision: authority.policyRevision, Generation: authority.generation,
+		Roles: append([]Role(nil), policy.Roles...), Role: role,
+		Team: authority.team, Project: assertions.project,
+	}, nil
+}
+
+// resolveMethodAuthorizationRepository binds the repository one method call is
+// authorized against.
+//
+// Mutations go through the same resolution ContextVM dispatch uses, which is
+// what makes the repository an authorization fact rather than a caller
+// assertion. A non-mutating task read is the one exception: it names its
+// repository directly and is answered from that repository's own projection, so
+// a task belonging to another repository is simply absent there. Binding it
+// through the coordinator's mutable task ledger instead would make every read
+// require a ledger that a read-only deployment deliberately does not have.
+func (h *Handler) resolveMethodAuthorizationRepository(ctx context.Context, descriptor MethodDescriptor, params map[string]any, requested string) (string, *beadIssue, error) {
+	if descriptor.Mutation == MutationNone && descriptor.Resource == ResourceTask {
+		if requested == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		return requested, nil, nil
+	}
+	return h.resolveAuthorizationRepo(ctx, descriptor.Name, params)
 }

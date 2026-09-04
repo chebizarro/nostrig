@@ -89,12 +89,25 @@ func TestSchemaDocumentPublishesTheV1Contract(t *testing.T) {
 			t.Errorf("the published schema does not declare %q", required)
 		}
 	}
-	// Mutations and subscriptions land in later revisions of this API. A schema
-	// that declared them before the resolvers existed would advertise a
-	// capability the service does not have.
-	for _, absent := range []string{"type Mutation {", "type Subscription {"} {
-		if strings.Contains(source, absent) {
-			t.Errorf("the v1 schema must not declare %q yet", absent)
+	for _, required := range []string{
+		"type Mutation {", "prepareMutation(", "submitSignedMutation(", "executeDelegatedMutation(",
+	} {
+		if !strings.Contains(source, required) {
+			t.Errorf("the published schema does not declare %q", required)
+		}
+	}
+	// Subscriptions land in a later revision. A schema that declared one before
+	// its resolver existed would advertise a capability the service does not
+	// have.
+	if strings.Contains(source, "type Subscription {") {
+		t.Error("the v1 schema must not declare a Subscription root yet")
+	}
+	// Nothing in the publishable surface may accept or return a signing key,
+	// and nothing may offer to sign on a caller's behalf outside the explicitly
+	// delegated flow.
+	for _, forbidden := range []string{"privateKey", "secretKey", "nsec"} {
+		if strings.Contains(source, forbidden) {
+			t.Errorf("the schema names %q; this API holds no signing key", forbidden)
 		}
 	}
 }

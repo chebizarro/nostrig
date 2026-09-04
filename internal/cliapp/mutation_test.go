@@ -3,10 +3,14 @@ package cliapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	gonostr "fiatjaf.com/nostr"
+
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 )
 
@@ -249,5 +253,76 @@ func TestRelaysWithEnvPrefersExplicitRelays(t *testing.T) {
 func TestMergeStringsDeduplicates(t *testing.T) {
 	if got := MergeStrings([]string{"a", "b"}, []string{"b", "c", " "}); strings.Join(got, ",") != "a,b,c" {
 		t.Fatalf("merged = %v", got)
+	}
+}
+
+// countingSignerResolver proves whether the transport reached for an identity
+// of its own. A service that brokers signing has already decided which identity
+// may act; resolving a second one would discard that decision and sign with
+// whatever the process environment happens to hold.
+type countingSignerResolver struct{ calls int }
+
+func (r *countingSignerResolver) Resolve(context.Context, SignerOptions, bool) (nip34.Signer, bool, error) {
+	r.calls++
+	return nil, false, Usage("signer_required", errors.New("the transport resolved its own signer"))
+}
+
+// fixedSigner is a caller-selected signing identity.
+type fixedSigner struct{ key gonostr.SecretKey }
+
+func (s fixedSigner) SignEvent(_ context.Context, event *gonostr.Event) error {
+	return event.Sign(s.key)
+}
+
+// ExecuteMutationWithResolvedSigner performs the shared transport for an
+// identity the caller has already selected and proven, and never resolves
+// another.
+func TestExecuteMutationWithResolvedSignerNeverResolvesASecondIdentity(t *testing.T) {
+	resolver := &countingSignerResolver{}
+	runtime := NewRuntime(Dependencies{SignerResolver: resolver})
+	var key gonostr.SecretKey
+	key[31] = 71
+	event, err := BuildMutationCommand(OpTaskClose, strings.Repeat("a", 63)+"1",
+		map[string]any{"task_id": "t1"}, time.Unix(0, 0).UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A dry run returns the exact request shape without contacting anything.
+	result, err := runtime.ExecuteMutationWithResolvedSigner(context.Background(), MutationRequest{
+		CLIOperation: OpTaskClose, DryRun: true,
+	}, event, fixedSigner{key: key})
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if result.Event != event {
+		t.Fatal("the dry run did not return the event it was given")
+	}
+	if resolver.calls != 0 {
+		t.Fatal("the transport resolved a signer of its own")
+	}
+
+	// Every precondition is enforced before any identity is consulted.
+	for name, testCase := range map[string]struct {
+		request MutationRequest
+		event   *gonostr.Event
+		signer  nip34.Signer
+	}{
+		"no event":   {MutationRequest{CLIOperation: OpTaskClose, Timeout: time.Second}, nil, fixedSigner{key: key}},
+		"no signer":  {MutationRequest{CLIOperation: OpTaskClose, Timeout: time.Second}, event, nil},
+		"no timeout": {MutationRequest{CLIOperation: OpTaskClose}, event, fixedSigner{key: key}},
+		"no relay": {MutationRequest{
+			CLIOperation: OpTaskClose, Timeout: time.Second, Relays: []string{},
+		}, event, fixedSigner{key: key}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := runtime.ExecuteMutationWithResolvedSigner(
+				context.Background(), testCase.request, testCase.event, testCase.signer); err == nil {
+				t.Fatal("a precondition was not enforced")
+			}
+			if resolver.calls != 0 {
+				t.Fatal("the transport resolved a signer of its own")
+			}
+		})
 	}
 }

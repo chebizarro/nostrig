@@ -40,7 +40,7 @@ func TestQueryRefusesWhenTheGenerationMovesUnderIt(t *testing.T) {
 	f := newFixture(t, false)
 	swapping := &swapReads{fixture: f, inner: f.server.deps.Reads, generation: "generation-c"}
 	server, err := NewServer(Dependencies{
-		Store: f.store, Reads: swapping, Authorizer: f.server.deps.Authorizer, Now: f.server.deps.Now,
+		Store: f.store, Reads: swapping, MethodAuthorizer: f.authorizer, Now: f.server.deps.Now,
 	}, Config{})
 	if err != nil {
 		t.Fatal(err)

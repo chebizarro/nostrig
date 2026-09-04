@@ -145,6 +145,48 @@ func (r *Runtime) ExecuteSignedMutation(ctx context.Context, request MutationReq
 	return r.publishMutation(bounded, request, event, contextSigner, relays, result)
 }
 
+// ExecuteMutationWithResolvedSigner runs the identical transport for a signer
+// the caller has already selected and proven.
+//
+// It exists because a service that brokers signing must decide which identity
+// may act before it acts: the broker checks that the signer's own key resolves,
+// through an exact grant, to the authenticated principal, and then this entry
+// point performs the same wrap, waiter-before-publish, acknowledgement, and
+// ambiguity accounting every other mutation does. Letting it resolve a second
+// signer from the environment would discard that decision and sign with
+// whatever identity the process happens to hold, which is precisely the global
+// service key this design refuses to have.
+func (r *Runtime) ExecuteMutationWithResolvedSigner(ctx context.Context, request MutationRequest, event *gonostr.Event, signer nip34.Signer) (MutationResult, error) {
+	result := MutationResult{
+		Operation: request.CLIOperation, DryRun: request.DryRun,
+		SubmittedEvidenceIDs: CleanStrings(request.EvidenceIDs), EvidenceIDs: []string{},
+	}
+	if event == nil {
+		return result, Usage("request_event_required", fmt.Errorf("a built request event is required"))
+	}
+	if signer == nil {
+		return result, Usage("signer_required", fmt.Errorf("a resolved signer is required"))
+	}
+	if request.DryRun {
+		result.Event = event
+		return result, nil
+	}
+	if request.Timeout <= 0 {
+		return result, Usage("timeout_invalid", fmt.Errorf("a positive response timeout is required"))
+	}
+	relays := RelaysWithEnv(request.Relays)
+	if len(relays) == 0 {
+		return result, Usage("relay_required", fmt.Errorf("at least one relay is required"))
+	}
+	contextSigner, err := ContextVMSigner(signer)
+	if err != nil {
+		return result, err
+	}
+	bounded, cancel := context.WithTimeout(ctx, request.Timeout)
+	defer cancel()
+	return r.publishMutation(bounded, request, event, contextSigner, relays, result)
+}
+
 func (r *Runtime) publishMutation(ctx context.Context, request MutationRequest, event *gonostr.Event,
 	contextSigner casnostr.Signer, relays []string, result MutationResult) (MutationResult, error) {
 

@@ -511,6 +511,96 @@ type Query {
   intakes(repository: String!, state: String = "", disposition: String = "", submitter: String = "", linkedTask: String = "", limit: Int = 100, allowIncomplete: Boolean = false): IntakePageV1!
 }
 
+# MutationAuthorizationV1 is the authority one mutation was admitted under.
+# Both identities travel: the root principal the grant chain resolved to, and
+# the delegated key that presented it when one did.
+type MutationAuthorizationV1 {
+  rootPrincipal: String!
+  delegatedKey: String!
+  grantId: String!
+  role: String!
+  policyRevision: String!
+  generation: String!
+}
+
+type SigningInstructionsV1 {
+  scheme: String!
+  kind: Int!
+  notes: [String!]!
+}
+
+type PreparedMutationV1 {
+  method: String!
+  repository: String!
+  # recipient is the coordinator this command is addressed to. It is
+  # configuration, never a caller argument: choosing the recipient would be
+  # choosing which coordinator authorizes the mutation.
+  recipient: String!
+  # unsignedEvent is the exact rumor to sign. It carries no id, no pubkey, and
+  # no signature, because this service produces none of the three.
+  unsignedEvent: JSON!
+  unsignedEventDigest: String!
+  preparationToken: String!
+  expiresAt: Long!
+  signingInstructions: SigningInstructionsV1!
+  authorization: MutationAuthorizationV1!
+}
+
+type RelayPublicationV1 {
+  relay: String!
+  ok: Boolean!
+  error: String!
+}
+
+type SubmittedMutationV1 {
+  method: String!
+  repository: String!
+  publishedEventId: String!
+  correlationId: String!
+  accepted: Int!
+  # partial reports that some relay refused. The event id is unchanged so a
+  # caller retries the same signed artifact rather than minting a second
+  # mutation somebody would have to triage.
+  partial: Boolean!
+  relays: [RelayPublicationV1!]!
+  authorization: MutationAuthorizationV1!
+}
+
+type DelegatedMutationV1 {
+  method: String!
+  repository: String!
+  requestEventId: String!
+  publishedEventId: String!
+  correlationId: String!
+  acknowledged: Boolean!
+  # ambiguous reports that a relay may hold the command even though no
+  # acknowledgement arrived. It is never collapsed into a failure.
+  ambiguous: Boolean!
+  signerName: String!
+  signerPublicKey: String!
+  result: JSON!
+  error: String!
+  errorCode: Int!
+  authorization: MutationAuthorizationV1!
+}
+
+# The publishable surface.
+#
+# Nothing here lets this service author a mutation. prepareMutation returns an
+# unsigned command and nothing else; submitSignedMutation forwards bytes the
+# caller signed, unchanged and un-re-signed; executeDelegatedMutation signs only
+# with a remote signer that the authenticated principal has demonstrably
+# delegated to, proven through the same grant chain every other request uses.
+#
+# A mutation operation may contain exactly one root field, so a partially
+# applied multi-mutation document cannot exist.
+type Mutation {
+  prepareMutation(repository: String!, method: String!, params: JSON!): PreparedMutationV1!
+  submitSignedMutation(repository: String!, preparationToken: String!, signedEvent: JSON!): SubmittedMutationV1!
+  executeDelegatedMutation(repository: String!, method: String!, params: JSON!, signer: String!, timeoutSeconds: Int = 30): DelegatedMutationV1!
+}
+
 schema {
   query: Query
+  mutation: Mutation
 }

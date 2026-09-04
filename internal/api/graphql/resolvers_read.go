@@ -38,6 +38,9 @@ func (r *queryResolver) read(ctx context.Context, call readCall) (any, IndexSnap
 	if err != nil {
 		return nil, IndexSnapshotV1{}, err
 	}
+	if state.probing(call.Method, false) {
+		return nil, IndexSnapshotV1{}, errProbeOnly
+	}
 	repository := strings.TrimSpace(call.Repository)
 	if repository == "" {
 		return nil, IndexSnapshotV1{}, badInput("repository is required")
@@ -45,15 +48,15 @@ func (r *queryResolver) read(ctx context.Context, call readCall) (any, IndexSnap
 	if err := state.cost.charge(call.Cost); err != nil {
 		return nil, IndexSnapshotV1{}, err
 	}
-	authorizer := r.deps.Authorizer
-	if authorizer == nil {
-		authorizer = DenyAllAuthorizer{}
-	}
 	// Authorization happens per root field, against the method that field
 	// actually calls, and before any deployment dependency is consulted:
 	// otherwise an unauthenticated caller could learn which services a
 	// deployment has attached by reading which fields report them missing.
-	authorization, err := authorizer.Authorize(ctx, AuthorizationRequest{
+	//
+	// The authorizer comes from the request rather than from the server,
+	// because it is bound to the identity this request authenticated as. A
+	// deployment-wide authorizer would answer every caller with one authority.
+	authorization, err := state.authorizer.Authorize(ctx, AuthorizationRequest{
 		Method: call.Method, Repository: repository, Params: call.Params,
 		RequireRepositoryWide: call.RequireRepositoryWide,
 	})
@@ -109,6 +112,9 @@ func (r *queryResolver) MutationCatalog(ctx context.Context) (MutationCatalogV1,
 	if err != nil {
 		return MutationCatalogV1{}, err
 	}
+	if state.probing("mutationCatalog", false) {
+		return MutationCatalogV1{}, errProbeOnly
+	}
 	if err := state.cost.charge(costCatalog); err != nil {
 		return MutationCatalogV1{}, err
 	}
@@ -119,6 +125,9 @@ func (r *queryResolver) ReadCatalog(ctx context.Context) (ReadCatalogV1, error) 
 	state, err := requestFrom(ctx)
 	if err != nil {
 		return ReadCatalogV1{}, err
+	}
+	if state.probing("readCatalog", false) {
+		return ReadCatalogV1{}, errProbeOnly
 	}
 	if err := state.cost.charge(costCatalog); err != nil {
 		return ReadCatalogV1{}, err

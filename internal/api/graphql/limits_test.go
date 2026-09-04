@@ -36,7 +36,7 @@ func TestPageBoundsRefuseRatherThanClamp(t *testing.T) {
 func TestQueryCostBudgetRefusesTheWholeResponse(t *testing.T) {
 	f := newFixture(t, false)
 	server, err := NewServer(Dependencies{
-		Store: f.store, Reads: f.server.deps.Reads, Authorizer: f.server.deps.Authorizer,
+		Store: f.store, Reads: f.server.deps.Reads, MethodAuthorizer: f.authorizer,
 		Now: f.server.deps.Now,
 	}, Config{CostBudget: 25})
 	if err != nil {
@@ -111,6 +111,9 @@ func TestHTTPTransportBounds(t *testing.T) {
 	f := newFixture(t, false)
 	handler := f.server.Handler()
 
+	// Every transport bound below is enforced before authentication, because a
+	// malformed or oversized request must be refused without this service
+	// having to verify a signature over it first.
 	get := httptest.NewRequest(http.MethodGet, "/graphql", nil)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, get)
@@ -145,12 +148,24 @@ func TestHTTPTransportBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// A well-formed request with no credential is refused: there is no
+	// anonymous read path.
+	anonymous := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(string(body)))
+	anonymous.Header.Set("Content-Type", "application/json")
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, anonymous)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("an unauthenticated request returned %d, want 401", recorder.Code)
+	}
+
 	ok := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(string(body)))
 	ok.Header.Set("Content-Type", "application/json")
+	ok.Header.Set("Authorization", f.signAuthEvent(t, fixtureReaderKey, http.MethodPost, "/graphql", body))
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, ok)
 	if recorder.Code != http.StatusOK || strings.Contains(recorder.Body.String(), `"errors"`) {
-		t.Fatalf("a well-formed request failed: %d %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("a well-formed authenticated request failed: %d %s", recorder.Code, recorder.Body.String())
 	}
 }
 
