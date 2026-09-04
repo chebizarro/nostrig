@@ -193,10 +193,30 @@ func VerifyRolloverPlan(derived RolloverPlan, successor, closing protocol.CycleV
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(canonicalClosing, expected) {
+	// The submitter's evidence_generation is normalized away on both sides for
+	// the same reason VerifyCloseFacts does not compare it: it names the
+	// caller's own local projection, a verifier's is always different, and
+	// nothing about the transition depends on either name. Leaving it in the
+	// whole-payload comparison would have re-imposed the coupling that
+	// VerifyCloseFacts just stopped imposing, one line later and harder to see.
+	if !reflect.DeepEqual(withoutEvidenceGeneration(canonicalClosing), withoutEvidenceGeneration(expected)) {
 		return fmt.Errorf("rollover closing revision is not the terminal revision this workspace derives")
 	}
 	return nil
+}
+
+// withoutEvidenceGeneration returns a copy whose close snapshot carries no
+// generation name. It copies rather than clearing in place because the close
+// snapshot is reached through a pointer, and a verifier must not edit the
+// caller's payload as a side effect of checking it.
+func withoutEvidenceGeneration(payload protocol.CycleV1) protocol.CycleV1 {
+	if payload.CloseSnapshot == nil {
+		return payload
+	}
+	snapshot := *payload.CloseSnapshot
+	snapshot.EvidenceGeneration = ""
+	payload.CloseSnapshot = &snapshot
+	return payload
 }
 
 // rolloverSuccessor derives the successor cycle a rollover creates. Its

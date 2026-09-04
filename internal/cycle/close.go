@@ -137,11 +137,18 @@ func PlanClose(ctx context.Context, source TaskSnapshotSource, current protocol.
 // facts and every aggregate derived from them, so a snapshot whose totals were
 // adjusted after the fact cannot present itself as the same reading. The closed
 // instant is excluded from the comparison: it is the author's, not the index's.
+//
+// The submitter's evidence_generation is excluded too, and for a stronger
+// reason than convenience. A coordinator maintains its own index and rebuilds
+// it on its own schedule, so its generation identifier never equals the
+// caller's -- not occasionally, but never, because the identifier ends in the
+// nanosecond the rebuild started. Requiring equality here meant every
+// caller-signed close was refused by every coordinator that did not happen to
+// share the caller's workspace. What must agree is the evidence: the frontier
+// the numbers were read at, and the facts digest over the numbers themselves.
+// Those are content, and two workspaces holding the same signed events derive
+// them identically.
 func VerifyCloseFacts(derived, submitted protocol.CycleCloseSnapshotV1) error {
-	if submitted.EvidenceGeneration != derived.EvidenceGeneration {
-		return fmt.Errorf("close snapshot was derived from generation %s, not %s",
-			submitted.EvidenceGeneration, derived.EvidenceGeneration)
-	}
 	if submitted.EvidenceFrontierDigest != derived.EvidenceFrontierDigest {
 		return fmt.Errorf("close snapshot pins a different evidence frontier than this workspace observes")
 	}

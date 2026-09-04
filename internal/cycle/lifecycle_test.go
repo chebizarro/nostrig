@@ -476,7 +476,6 @@ func TestCloseVerificationCoversEveryDerivedField(t *testing.T) {
 		"dropped exclusion": func(s *protocol.CycleCloseSnapshotV1) { s.Exclusions = nil },
 		"trimmed frontier":  func(s *protocol.CycleCloseSnapshotV1) { s.EvidenceFrontier = nil },
 		"edited fact":       func(s *protocol.CycleCloseSnapshotV1) { s.TaskFacts[0].Completed = !s.TaskFacts[0].Completed },
-		"other generation":  func(s *protocol.CycleCloseSnapshotV1) { s.EvidenceGeneration = "gen-2" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Deep-copy the parts a mutation reaches so cases stay independent.
@@ -489,6 +488,96 @@ func TestCloseVerificationCoversEveryDerivedField(t *testing.T) {
 				t.Fatalf("%s verified against the derived evidence", name)
 			}
 		})
+	}
+}
+
+// A close derived in another workspace verifies here.
+//
+// This is the companion to the tamper table above, and it is the case that
+// matters in production: a coordinator maintains its own index, rebuilds it on
+// its own schedule, and therefore never shares the caller's generation name.
+// The rule pinned here is that the generation is provenance rather than
+// evidence -- a differing one changes nothing, while every derived fact stays
+// covered by the tamper table.
+//
+// It replaces an "other generation" tamper case that required the opposite.
+// That case passed only because the fixture let one workspace play both roles;
+// the rule it encoded meant no real coordinator could ever accept a
+// caller-signed close.
+func TestCloseVerificationIgnoresTheSubmittersGenerationName(t *testing.T) {
+	payload, _ := lifecycleFixture(t)
+	members := []MemberTask{
+		member("t-done", protocol.StatusCompleted, points(3)),
+		member("t-doing", protocol.StatusStarted, points(5)),
+	}
+	closedAt := time.Date(2026, 1, 19, 0, 0, 0, 0, time.UTC)
+	derive := func(generation string) protocol.CycleCloseSnapshotV1 {
+		t.Helper()
+		snapshots := &stubSnapshots{generation: generation, members: map[string][]MemberTask{
+			payload.CycleCoordinate: members,
+		}}
+		plan, err := PlanClose(context.Background(), snapshots, payload, strings.Repeat("1", 64), closedAt, closedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *plan.Revision.CloseSnapshot
+	}
+
+	// Two workspaces, the same signed evidence, different local projections --
+	// which is what two independent rebuilds always produce.
+	caller := derive("rebuild-aaaaaaaaaaaa-1700000000000000000")
+	coordinator := derive("rebuild-bbbbbbbbbbbb-1799999999999999999")
+
+	if caller.EvidenceGeneration == coordinator.EvidenceGeneration {
+		t.Fatal("the fixture gave both workspaces one generation; the test would prove nothing")
+	}
+	if caller.FactsDigest != coordinator.FactsDigest {
+		t.Fatalf("two workspaces derived different facts digests from the same evidence:\n caller %s\n coordinator %s",
+			caller.FactsDigest, coordinator.FactsDigest)
+	}
+	if err := VerifyCloseFacts(coordinator, caller); err != nil {
+		t.Fatalf("a coordinator refused a close derived in the caller's workspace: %v", err)
+	}
+	if err := VerifyCloseFacts(caller, coordinator); err != nil {
+		t.Fatalf("verification is not symmetric: %v", err)
+	}
+}
+
+// The same rule holds for a whole rollover, which is where it could most easily
+// have been reintroduced: the closing revision is compared as an entire
+// canonical payload, and the generation lives inside that payload.
+func TestRolloverVerificationIgnoresTheSubmittersGenerationName(t *testing.T) {
+	payload, owner := lifecycleFixture(t)
+	members := map[string][]MemberTask{
+		payload.CycleCoordinate: {member("t-carry", protocol.StatusStarted, points(5))},
+	}
+	closedAt := time.Date(2026, 1, 19, 0, 0, 0, 0, time.UTC)
+	request := RolloverRequest{SuccessorID: "c-2026-02", SuccessorAuthor: owner, ClosedAt: closedAt, At: closedAt}
+	plan := func(generation string) RolloverPlan {
+		t.Helper()
+		out, err := PlanRollover(context.Background(),
+			&stubSnapshots{generation: generation, members: members},
+			payload, strings.Repeat("1", 64), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	callerPlan := plan("rebuild-aaaaaaaaaaaa-1700000000000000000")
+	coordinatorPlan := plan("rebuild-bbbbbbbbbbbb-1799999999999999999")
+	closing, err := FinalizeRolloverClosing(callerPlan, strings.Repeat("2", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closing.CloseSnapshot.EvidenceGeneration == coordinatorPlan.Closing.CloseSnapshot.EvidenceGeneration {
+		t.Fatal("the fixture gave both workspaces one generation; the test would prove nothing")
+	}
+	if callerPlan.ManifestDigest != coordinatorPlan.ManifestDigest {
+		t.Fatal("two workspaces derived different rollover manifests from the same evidence")
+	}
+	if err := VerifyRolloverPlan(coordinatorPlan, callerPlan.Successor, closing); err != nil {
+		t.Fatalf("a coordinator refused a rollover prepared in the caller's workspace: %v", err)
 	}
 }
 

@@ -220,18 +220,35 @@ func CloseSnapshot(snapshot Snapshot, closedAt int64) (protocol.CycleCloseSnapsh
 // facts, all three aggregates, the exclusion tallies, and the evidence frontier.
 //
 // Everything the index derives is inside it so that a snapshot with any edited
-// number cannot present itself as the same reading. Only closed_at, the
-// author's own statement of when they closed, and the digest field itself are
-// outside -- one because it is not derived, the other because it is the digest.
+// number cannot present itself as the same reading. Three things are outside:
+// closed_at, because it is the author's own statement rather than a derived
+// fact; the digest field itself; and evidence_generation.
+//
+// That last exclusion is the point of this function, so it is worth stating
+// plainly rather than leaving to be discovered. A generation identifier is
+// workspace-local -- `rebuild-<corpus digest>-<nanoseconds>` -- so two
+// workspaces holding the identical signed corpus name their projections
+// differently, and always will. A digest that covered it would therefore be a
+// digest no two workspaces could ever agree on, which is exactly what
+// §5.3.3 of the protocol forbids when it requires that "any reader replaying
+// the same events recomputes the same figures" and defines facts_digest as
+// covering "the canonical facts and all three aggregates". The generation was
+// never in that definition.
+//
+// What pins the reading is content, not provenance: the evidence frontier and
+// its digest, plus each fact's own final frontier digest, all of which are
+// event IDs every workspace derives identically from the same events. The
+// snapshot still carries evidence_generation, because knowing which local
+// projection produced a reading is useful; it is simply not evidence anybody
+// else can check, and so it is not evidence anybody else is asked to check.
 func factsDigest(snapshot protocol.CycleCloseSnapshotV1) (string, error) {
 	payload := struct {
-		Generation string                           `json:"generation"`
 		Facts      []protocol.CycleTaskFactV1       `json:"facts"`
 		Aggregates []protocol.CycleScopeAggregateV1 `json:"aggregates"`
 		Exclusions []protocol.CycleExclusionCountV1 `json:"exclusions"`
 		Frontier   []string                         `json:"frontier"`
 	}{
-		Generation: snapshot.EvidenceGeneration, Facts: snapshot.TaskFacts,
+		Facts:      snapshot.TaskFacts,
 		Aggregates: []protocol.CycleScopeAggregateV1{snapshot.InitialScope, snapshot.FinalScope, snapshot.CompletedScope},
 		Exclusions: snapshot.Exclusions, Frontier: snapshot.EvidenceFrontier,
 	}

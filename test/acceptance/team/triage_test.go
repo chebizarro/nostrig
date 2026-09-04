@@ -118,6 +118,16 @@ func TestEveryTriageDecisionFoldsToItsOwnObservableOutcome(t *testing.T) {
 
 		record := f.triage(coordinate)
 		test.assert(t, record)
+		// Admission has to have actually resolved, against a named policy
+		// revision. Without this the rebuild-equality check at the end would be
+		// comparing one empty disposition to another and reporting agreement.
+		if record.Disposition != protocol.IntakeDispositionAdmitted {
+			t.Fatalf("%s: disposition = %q, want an admitted request", test.name, record.Disposition)
+		}
+		if record.AppliedPolicyEventID != f.policyEvent {
+			t.Fatalf("%s: admission derived against policy %q, want %q",
+				test.name, record.AppliedPolicyEventID, f.policyEvent)
+		}
 		if record.DispositionEventID == "" && record.StateEventID == "" {
 			t.Fatalf("%s left no attributable evidence: %+v", test.name, record)
 		}

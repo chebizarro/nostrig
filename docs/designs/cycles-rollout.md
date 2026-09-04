@@ -30,6 +30,32 @@ second meaning without a new schema name.
 | Auto-assignment on entering `started` | Landed |
 | bd shim exposure | **None.** Beads has no cycle vocabulary; see [`bd-compatibility-contract.md`](bd-compatibility-contract.md) |
 
+## Verification is workspace-independent
+
+`close_snapshot.evidence_generation` is provenance, not evidence. It is carried
+so a reader can say which local projection produced a velocity record; it is
+excluded from `facts_digest` and no verifier compares it.
+
+This was corrected after the Phase 2 team acceptance walk (`nostrig-jfn`) found
+the implementation had put the generation inside the digest and compared it
+directly, in both `VerifyCloseFacts` and the whole-payload comparison in
+`VerifyRolloverPlan`. Because a generation identifier ends in the nanosecond its
+rebuild started, a coordinator's name never equals a caller's, so every
+caller-signed `cycle/close` and `cycle/rollover` was refused by every
+coordinator that did not share the caller's workspace. The landed tests did not
+catch it because one workspace played both the caller and the verifier.
+
+The digest is unchanged in shape and the schema is unchanged in fields, so no
+new schema name is required: the normative definition in
+[`../protocol/manifest-task-collaboration-protocol.md`](../protocol/manifest-task-collaboration-protocol.md)
+§5.3.3 never included the generation, and this is the implementation being
+brought into conformance with it. The digest *value* for a given set of facts
+does change. Any close snapshot signed before the correction carries a digest
+computed over the old pre-image and will not re-verify; because no such
+snapshot could ever have been accepted by a coordinator, the affected
+population is limited to closes published by a workspace that was also its own
+verifier.
+
 ## Wire compatibility
 
 The contract is additive. Before this work `EntityCycle` was reserved

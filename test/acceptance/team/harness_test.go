@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,6 +115,45 @@ func (a acceptanceAuthorizer) DecideIntakeConfiguration(context.Context, indexer
 func (a acceptanceAuthorizer) DecideTriageDecision(context.Context, indexer.AuthorizedEvent, protocol.Operation, protocol.IntakeDecisionV1) (indexer.AuthorizationResult, error) {
 	return a.decide()
 }
+
+// ResolveIntakePolicy supplies the exact repository policy revision intake
+// admission is derived against.
+//
+// It is here because an authorizer that did not implement it left admission
+// permanently unresolved: the triage walk still folded its five decisions, but
+// every request's disposition stayed empty, so a rebuild-equality check over
+// dispositions was comparing nothing to nothing. That is the same
+// stubbed-context blindness that hid the member-scan and facts-digest defects,
+// and it is not worth reproducing in the suite that exists to catch it.
+//
+// The policy admits anyone, which is a deliberate choice rather than a
+// shortcut: who may submit is proven in internal/taskfabric's intake story,
+// and what this walk is about is that a decision taken about an admitted
+// request is observable and re-derivable.
+func (a acceptanceAuthorizer) ResolveIntakePolicy(_ context.Context, repository string) (protocol.AppliedRepositoryPolicyV1, error) {
+	// The coordinate is derived from the repository rather than captured from
+	// the fixture, so the resolver stays a pure function of what it is asked
+	// about and cannot answer about one repository with another's policy.
+	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+	if err != nil {
+		return protocol.AppliedRepositoryPolicyV1{}, err
+	}
+	owner := repository[strings.Index(repository, ":")+1:]
+	owner = owner[:strings.Index(owner, ":")]
+	return protocol.AppliedRepositoryPolicyV1{
+		Repository: repository, Policy: "30910:" + owner + ":" + policyD,
+		PolicyEventID: acceptancePolicyEventID,
+		Settings: protocol.RepositoryPolicy{
+			Schema: protocol.SchemaRepositoryPolicyV1, Writers: []string{}, CheckpointPublishers: []string{},
+			Coordination: protocol.RepositoryCoordinationPolicy{
+				Mode: protocol.CoordinationEventual, Authorities: []string{},
+				DefaultLeaseSeconds: 60, MaxLeaseSeconds: 600,
+			},
+			Intake: &protocol.RepositoryIntakeSettingsV1{Mode: protocol.IntakeModeAnyone},
+		},
+	}, nil
+}
+
 func (a acceptanceAuthorizer) DecideMemoryOperation(context.Context, indexer.AuthorizedEvent, protocol.MemoryAppendPayload) (indexer.AuthorizationResult, error) {
 	return a.decide()
 }
@@ -380,6 +420,11 @@ func (f *teamFixture) resolvePermissions(store indexstore.Store, signer string, 
 	}
 	return status, allowed, stranger
 }
+
+// acceptancePolicyEventID is the single policy revision this walk derives
+// admission against. It matches the fixture's own policy pin, so a decision the
+// authorizer resolves and a payload the fixture signs name the same revision.
+var acceptancePolicyEventID = repeatHex(0xc7)
 
 func repeatHex(b byte) string {
 	raw := make([]byte, 32)
