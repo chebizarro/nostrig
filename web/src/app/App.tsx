@@ -17,6 +17,8 @@ import { SettingsView } from '../ui/SettingsView'
 import { InboxView, ScopeListView, TaskListView } from '../ui/views'
 import { Board } from '../ui/board/board'
 import { TaskWorkspaceView } from '../ui/task/task-workspace'
+import { RoadmapView } from '../ui/roadmap/roadmap'
+import type { RoadmapResult } from '../domain/entities/roadmap-types'
 import type { ResolutionAvailability, WorkspaceConflict } from '../ui/task/conflict-resolution-dialog'
 import { QualifiedView } from '../ui/components/qualified-view'
 import { CommentForm, CreateTaskForm, MutationOutcomeNotice, QueueView, TransitionControl } from '../ui/mutations'
@@ -56,6 +58,7 @@ export function App() {
   const [tasks, setTasks] = useState<QueryOutcome<TaskSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [workspace, setWorkspace] = useState<QueryOutcome<TaskWorkspace>>({ payload: null, evidence: UNPROVEN, error: null })
   const [board, setBoard] = useState<QueryOutcome<BoardModel>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [roadmap, setRoadmap] = useState<QueryOutcome<RoadmapResult>>({ payload: null, evidence: UNPROVEN, error: null })
   const [pendingMoves, setPendingMoves] = useState<Readonly<Record<string, string>>>({})
   const [projects, setProjects] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [cycles, setCycles] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
@@ -114,6 +117,7 @@ export function App() {
       route?.name === 'board' && route.view !== undefined ? 'saved-view-board' : 'workflow-board',
       route?.name === 'board' && route.view !== undefined ? { viewId: route.view } : undefined,
     ))
+    setRoadmap(await runQuery<RoadmapResult>(client, 'roadmap'))
     setProjects(await runQuery<ScopeSummary[]>(client, 'projects'))
     setCycles(await runQuery<ScopeSummary[]>(client, 'cycles'))
     setInbox(await runQuery<InboxEntry[]>(client, 'inbox'))
@@ -368,8 +372,8 @@ export function App() {
         />
       )
     }
-    if (route.name === 'roadmap' || route.name === 'triage' || route.name === 'admin' || (route.name === 'settings' && route.section !== undefined) || route.name === 'project' || route.name === 'cycle') {
-      const label = route.name === 'project' ? `Project ${route.projectId}` : route.name === 'cycle' ? `Cycle ${route.cycleId}` : route.name[0]?.toUpperCase() + route.name.slice(1)
+    if (route.name === 'triage' || route.name === 'admin' || (route.name === 'settings' && route.section !== undefined)) {
+      const label = route.name[0]?.toUpperCase() + route.name.slice(1)
       return (
         <section aria-labelledby="placeholder-heading" data-testid="route-placeholder">
           <h2 id="placeholder-heading" data-route-heading>{label}</h2>
@@ -467,6 +471,12 @@ export function App() {
             onPlanMove={moveTask}
           />
         )
+      case 'roadmap':
+        return <RoadmapView result={roadmap.payload} evidence={evidenceOf(roadmap)} />
+      case 'project':
+        return <RoadmapView result={roadmap.payload} evidence={evidenceOf(roadmap)} scope={{ kind: 'project', id: route.projectId }} />
+      case 'cycle':
+        return <RoadmapView result={roadmap.payload} evidence={evidenceOf(roadmap)} scope={{ kind: 'cycle', id: route.cycleId }} />
       case 'projects':
         return (
           <ScopeListView
@@ -474,6 +484,7 @@ export function App() {
             noun="project"
             scopes={projects.payload ?? []}
             evidence={evidenceOf(projects)}
+            onOpen={(projectId) => navigate({ name: 'project', projectId })}
           />
         )
       case 'cycles':
@@ -483,6 +494,7 @@ export function App() {
             noun="cycle"
             scopes={cycles.payload ?? []}
             evidence={evidenceOf(cycles)}
+            onOpen={(cycleId) => navigate({ name: 'cycle', cycleId })}
           />
         )
       case 'inbox':

@@ -13,6 +13,7 @@ import {
   fakeRelayFleet,
 } from '../test/relay-fixtures'
 import type { BoardModel, BoardResult, ScopeSummary, TaskDetail, TaskWorkspace } from './messages'
+import type { RoadmapResult } from '../domain/entities/roadmap-types'
 import { allowSignedOperation } from '../domain/store/repository'
 import { applyEvent, createMaterializer, snapshot, type AuthorizationDecision } from '../domain/materializer'
 
@@ -366,6 +367,18 @@ describe('the read selectors, end to end', () => {
     expect(model.sourceRevision).toHaveLength(64)
     expect(model.columns.map((column) => column.id)).toEqual(['todo', 'doing', '__unresolved__'])
     expect(model.columns.every((column) => column.count.qualification === 'qualified')).toBe(true)
+    await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
+  })
+
+  it('answers the certified roadmap from one Worker-qualified projection generation', async () => {
+    const worker = await synced()
+    const response = (await worker.handle({ type: 'query', requestId: nextRequestId(), query: 'roadmap' })) as QueryResultResponse
+    const roadmap = response.payload as RoadmapResult
+    expect(roadmap.rows.map((row) => row.id)).toEqual(['roadmap', 'c-2026-01'])
+    expect(roadmap.rows.find((row) => row.id === 'roadmap')?.task_ids).toEqual(['task-1'])
+    expect(roadmap.rows.find((row) => row.id === 'c-2026-01')).toMatchObject({ time_zone: 'America/Vancouver', start_at: 1788246000 })
+    expect(roadmap.complete).toBe(false)
+    expect(roadmap.incomplete_reasons).toEqual(expect.arrayContaining(['nil-estimate', 'project-dates-missing']))
     await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
   })
 

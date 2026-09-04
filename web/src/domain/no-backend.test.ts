@@ -59,7 +59,7 @@ function isTestFile(path: string): boolean {
 // evaluator resolves civil time. Purity is the property that makes a derived
 // occurrence key a shared identity, so "the DST logic never reads the ambient
 // clock or zone" is enforced here rather than asserted in a comment.
-const semanticRoots = ['protocol', 'taskmodel', 'materializer', 'savedview', 'tasktemplate']
+const semanticRoots = ['protocol', 'taskmodel', 'materializer', 'savedview', 'tasktemplate', 'entities']
   .map((name) => join(sourceRoot, 'domain', name))
   .filter((path) => {
     try {

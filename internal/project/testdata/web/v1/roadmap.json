@@ -1,0 +1,464 @@
+{
+  "schema": "manifest.web-roadmap.v1",
+  "vectors": [
+    {
+      "name": "nested-cycles-and-unscheduled",
+      "about": "nested projects, cycles, same-date ordering, unscheduled work, deleted and archived tasks, and nil estimates",
+      "input": {
+        "repository": "repo",
+        "generation": "generation-1",
+        "time_zone": "America/Los_Angeles",
+        "projects": [
+          {
+            "coordinate": "project:child",
+            "name": "Child",
+            "scope": "repo",
+            "parent": "project:root",
+            "rank": 20,
+            "status": "in-progress",
+            "start_at": 1767225600,
+            "target_at": 1769904000,
+            "completeness": "complete"
+          },
+          {
+            "coordinate": "project:later",
+            "name": "Same rank",
+            "scope": "repo",
+            "rank": 20,
+            "status": "backlog",
+            "start_at": 1767225600,
+            "target_at": 1770508800,
+            "completeness": "complete"
+          },
+          {
+            "coordinate": "project:root",
+            "name": "Root",
+            "scope": "repo",
+            "rank": 10,
+            "status": "in-progress",
+            "start_at": 1766620800,
+            "target_at": 1772150400,
+            "completeness": "complete"
+          }
+        ],
+        "cycles": [
+          {
+            "coordinate": "cycle:b",
+            "name": "Cycle B",
+            "time_zone": "America/Los_Angeles",
+            "start_at": 1767225600,
+            "end_at": 1768435200,
+            "completeness": "complete"
+          },
+          {
+            "coordinate": "cycle:a",
+            "name": "Cycle A",
+            "time_zone": "America/Los_Angeles",
+            "start_at": 1767225600,
+            "end_at": 1768435200,
+            "completeness": "complete"
+          }
+        ],
+        "tasks": [
+          {
+            "task_id": "active",
+            "project_ids": [
+              "project:root"
+            ],
+            "cycle_id": "cycle:a",
+            "status_category": "started",
+            "estimate_points": 5,
+            "completeness": "complete"
+          },
+          {
+            "task_id": "child-done",
+            "project_ids": [
+              "project:child"
+            ],
+            "cycle_id": "cycle:b",
+            "status_category": "completed",
+            "estimate_points": 3,
+            "completeness": "complete"
+          },
+          {
+            "task_id": "deleted",
+            "project_ids": [
+              "project:root"
+            ],
+            "status_category": "started",
+            "estimate_points": 8,
+            "deleted": true,
+            "completeness": "complete"
+          },
+          {
+            "task_id": "archived",
+            "project_ids": [
+              "project:root"
+            ],
+            "status_category": "completed",
+            "estimate_points": 2,
+            "archived": true,
+            "completeness": "complete"
+          },
+          {
+            "task_id": "nil-estimate",
+            "project_ids": [
+              "project:later"
+            ],
+            "status_category": "unstarted",
+            "completeness": "complete"
+          },
+          {
+            "task_id": "unscheduled",
+            "status_category": "backlog",
+            "estimate_points": 1,
+            "completeness": "complete"
+          }
+        ],
+        "coverage_complete": true
+      },
+      "result": {
+        "rows": [
+          {
+            "kind": "project",
+            "id": "project:root",
+            "name": "Root",
+            "start_at": 1766620800,
+            "end_at": 1772150400,
+            "time_zone": "America/Los_Angeles",
+            "task_ids": [
+              "active",
+              "archived",
+              "child-done",
+              "deleted"
+            ],
+            "complete": true
+          },
+          {
+            "kind": "project",
+            "id": "project:child",
+            "name": "Child",
+            "parent_id": "project:root",
+            "start_at": 1767225600,
+            "end_at": 1769904000,
+            "time_zone": "America/Los_Angeles",
+            "task_ids": [
+              "child-done"
+            ],
+            "complete": true
+          },
+          {
+            "kind": "project",
+            "id": "project:later",
+            "name": "Same rank",
+            "start_at": 1767225600,
+            "end_at": 1770508800,
+            "time_zone": "America/Los_Angeles",
+            "task_ids": [
+              "nil-estimate"
+            ],
+            "complete": false,
+            "incomplete_reasons": [
+              "nil-estimate"
+            ]
+          },
+          {
+            "kind": "cycle",
+            "id": "cycle:a",
+            "name": "Cycle A",
+            "start_at": 1767225600,
+            "end_at": 1768435200,
+            "time_zone": "America/Los_Angeles",
+            "task_ids": [
+              "active"
+            ],
+            "complete": true
+          },
+          {
+            "kind": "cycle",
+            "id": "cycle:b",
+            "name": "Cycle B",
+            "start_at": 1767225600,
+            "end_at": 1768435200,
+            "time_zone": "America/Los_Angeles",
+            "task_ids": [
+              "child-done"
+            ],
+            "complete": true
+          }
+        ],
+        "rollups": [
+          {
+            "kind": "project",
+            "id": "project:root",
+            "tasks": {
+              "total_count": 4,
+              "triage_count": 0,
+              "backlog_count": 0,
+              "unstarted_count": 0,
+              "started_count": 2,
+              "completed_count": 2,
+              "canceled_count": 0,
+              "deleted_count": 1,
+              "archived_count": 1,
+              "actionable_denominator": 2,
+              "completed_numerator": 1,
+              "progress_ppm": 500000
+            },
+            "estimate_points": 8,
+            "complete": true
+          },
+          {
+            "kind": "project",
+            "id": "project:child",
+            "tasks": {
+              "total_count": 1,
+              "triage_count": 0,
+              "backlog_count": 0,
+              "unstarted_count": 0,
+              "started_count": 0,
+              "completed_count": 1,
+              "canceled_count": 0,
+              "deleted_count": 0,
+              "archived_count": 0,
+              "actionable_denominator": 1,
+              "completed_numerator": 1,
+              "progress_ppm": 1000000
+            },
+            "estimate_points": 3,
+            "complete": true
+          },
+          {
+            "kind": "project",
+            "id": "project:later",
+            "tasks": {
+              "total_count": 1,
+              "triage_count": 0,
+              "backlog_count": 0,
+              "unstarted_count": 1,
+              "started_count": 0,
+              "completed_count": 0,
+              "canceled_count": 0,
+              "deleted_count": 0,
+              "archived_count": 0,
+              "actionable_denominator": 1,
+              "completed_numerator": 0,
+              "progress_ppm": 0
+            },
+            "complete": false,
+            "incomplete_reasons": [
+              "nil-estimate"
+            ]
+          },
+          {
+            "kind": "cycle",
+            "id": "cycle:a",
+            "tasks": {
+              "total_count": 1,
+              "triage_count": 0,
+              "backlog_count": 0,
+              "unstarted_count": 0,
+              "started_count": 1,
+              "completed_count": 0,
+              "canceled_count": 0,
+              "deleted_count": 0,
+              "archived_count": 0,
+              "actionable_denominator": 1,
+              "completed_numerator": 0,
+              "progress_ppm": 0
+            },
+            "estimate_points": 5,
+            "complete": true
+          },
+          {
+            "kind": "cycle",
+            "id": "cycle:b",
+            "tasks": {
+              "total_count": 1,
+              "triage_count": 0,
+              "backlog_count": 0,
+              "unstarted_count": 0,
+              "started_count": 0,
+              "completed_count": 1,
+              "canceled_count": 0,
+              "deleted_count": 0,
+              "archived_count": 0,
+              "actionable_denominator": 1,
+              "completed_numerator": 1,
+              "progress_ppm": 1000000
+            },
+            "estimate_points": 3,
+            "complete": true
+          }
+        ],
+        "unscheduled_task_ids": [
+          "unscheduled"
+        ],
+        "complete": false,
+        "incomplete_reasons": [
+          "nil-estimate"
+        ]
+      }
+    },
+    {
+      "name": "incomplete-and-missing-facts",
+      "about": "missing projects, cycles, task projections, stale coverage, and incomplete task evidence stay unknown",
+      "input": {
+        "repository": "repo",
+        "generation": "generation-2",
+        "time_zone": "UTC",
+        "projects": [
+          {
+            "coordinate": "project:root",
+            "name": "Incomplete root",
+            "scope": "repo",
+            "rank": 1,
+            "status": "planned",
+            "completeness": "bounded_incomplete",
+            "reason": "incomplete_project_evidence"
+          }
+        ],
+        "cycles": [
+          {
+            "coordinate": "cycle:known",
+            "name": "Undated",
+            "time_zone": "UTC",
+            "completeness": "bounded_incomplete",
+            "reason": "incomplete_project_evidence"
+          }
+        ],
+        "tasks": [
+          {
+            "task_id": "partial",
+            "project_ids": [
+              "project:root",
+              "project:missing"
+            ],
+            "cycle_id": "cycle:missing",
+            "status_category": "unstarted",
+            "completeness": "bounded_incomplete"
+          }
+        ],
+        "expected_task_ids": [
+          "partial",
+          "not-observed"
+        ],
+        "coverage_complete": false
+      },
+      "result": {
+        "rows": [
+          {
+            "kind": "project",
+            "id": "project:root",
+            "name": "Incomplete root",
+            "time_zone": "UTC",
+            "task_ids": [
+              "partial"
+            ],
+            "complete": false,
+            "incomplete_reasons": [
+              "incomplete_project_evidence",
+              "nil-estimate",
+              "project-dates-missing"
+            ]
+          },
+          {
+            "kind": "cycle",
+            "id": "cycle:known",
+            "name": "Undated",
+            "time_zone": "UTC",
+            "task_ids": [],
+            "complete": false,
+            "incomplete_reasons": [
+              "cycle-dates-missing",
+              "incomplete_project_evidence"
+            ]
+          }
+        ],
+        "rollups": [
+          {
+            "kind": "project",
+            "id": "project:root",
+            "tasks": {
+              "total_count": 1,
+              "triage_count": 0,
+              "backlog_count": 0,
+              "unstarted_count": 1,
+              "started_count": 0,
+              "completed_count": 0,
+              "canceled_count": 0,
+              "deleted_count": 0,
+              "archived_count": 0,
+              "actionable_denominator": 1,
+              "completed_numerator": 0,
+              "progress_ppm": 0
+            },
+            "complete": false,
+            "incomplete_reasons": [
+              "incomplete_project_evidence",
+              "nil-estimate",
+              "project-dates-missing"
+            ]
+          },
+          {
+            "kind": "cycle",
+            "id": "cycle:known",
+            "tasks": {
+              "total_count": 0,
+              "triage_count": 0,
+              "backlog_count": 0,
+              "unstarted_count": 0,
+              "started_count": 0,
+              "completed_count": 0,
+              "canceled_count": 0,
+              "deleted_count": 0,
+              "archived_count": 0,
+              "actionable_denominator": 0,
+              "completed_numerator": 0,
+              "progress_ppm": 0
+            },
+            "estimate_points": 0,
+            "complete": false,
+            "incomplete_reasons": [
+              "cycle-dates-missing",
+              "incomplete_project_evidence"
+            ]
+          }
+        ],
+        "unscheduled_task_ids": [],
+        "complete": false,
+        "incomplete_reasons": [
+          "cycle-dates-missing",
+          "incomplete-facts",
+          "incomplete-task",
+          "incomplete_project_evidence",
+          "missing-cycle",
+          "missing-project",
+          "missing-task-projection",
+          "nil-estimate",
+          "project-dates-missing",
+          "project_absent"
+        ]
+      }
+    },
+    {
+      "name": "proven-empty",
+      "about": "complete empty facts are a proven empty roadmap rather than unknown zero work",
+      "input": {
+        "repository": "repo",
+        "generation": "generation-3",
+        "time_zone": "UTC",
+        "projects": [],
+        "cycles": [],
+        "tasks": [],
+        "coverage_complete": true
+      },
+      "result": {
+        "rows": [],
+        "rollups": [],
+        "unscheduled_task_ids": [],
+        "complete": true
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import { openManifestDatabase, type ManifestDatabase } from '../domain/store/sch
 import { projectionsAreStale, rebuildProjections, unresolvedOperationAuthorization } from '../domain/store/repository'
 import { assembleTaskWorkspace } from '../domain/store/task-workspace'
 import { assembleSavedViewBoard, assembleWorkflowBoard } from '../domain/store/boards'
+import { assembleRoadmap } from '../domain/store/roadmap'
 import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
 import { resolveRelaySet } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
@@ -317,6 +318,12 @@ export class WorkerCore {
           payload: board,
           evidence: weaker(await checkpointEvidence(), operations, await entityEvidence()),
         }
+      }
+
+      case 'roadmap': {
+        const operations = await operationEvidence()
+        const evidence = weaker(await entityEvidence(), await checkpointEvidence(), operations)
+        return { payload: await assembleRoadmap(state.db, state.repository, evidence), evidence }
       }
 
       case 'projects': {

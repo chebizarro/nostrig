@@ -94,6 +94,46 @@ a, summary { align-items: center; display: inline-flex; }
   .app-status { margin-left: 0; }
 }
 
+.roadmap-chart, .table-scroll {
+  overflow-x: auto;
+}
+
+.roadmap-chart {
+  min-width: 40rem;
+  border: 1px solid var(--color-border);
+  padding: var(--space-3);
+}
+
+.roadmap-chart-row {
+  display: grid;
+  grid-template-columns: 10rem minmax(24rem, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+  margin-block: var(--space-2);
+}
+
+.roadmap-chart-bar {
+  display: block;
+  min-height: var(--target-size);
+  padding: var(--space-2);
+  color: var(--color-text);
+  background: var(--color-complete);
+}
+
+.roadmap-chart-bar-cycle { color: var(--color-canvas); background: var(--color-text); }
+
+.table-scroll table {
+  width: 100%;
+  min-width: 62rem;
+  border-collapse: collapse;
+}
+
+.table-scroll th, .table-scroll td {
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  text-align: left;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

@@ -271,11 +271,13 @@ export function ScopeListView({
   noun,
   scopes,
   evidence,
+  onOpen,
 }: {
   heading: string
   noun: string
   scopes: readonly ScopeSummary[]
   evidence: FreshnessEvidence
+  onOpen?: (id: string) => void
 }) {
   return (
     <section aria-labelledby="scope-heading">
@@ -294,7 +296,9 @@ export function ScopeListView({
         <ul class="scope-list" data-testid="scope-list">
           {scopes.map((scope) => (
             <li key={scope.coordinate} data-testid="scope-row">
-              <strong>{scope.name ?? scope.entityId}</strong>
+                {onOpen === undefined
+                  ? <strong>{scope.name ?? scope.entityId}</strong>
+                  : <button type="button" onClick={() => onOpen(scope.entityId)}>{scope.name ?? scope.entityId}</button>}
               {!scope.payloadComplete && (
                 <span class="notice" data-testid="scope-partial">
                   {' '}

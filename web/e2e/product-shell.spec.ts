@@ -50,7 +50,8 @@ for (const viewport of [
     await page.goto('/')
     await expectAxeClean(page)
     await page.getByRole('link', { name: 'Roadmap' }).click()
-    await expect(page.getByTestId('route-placeholder')).toContainText('No relay query was issued')
+    await expect(page.getByRole('heading', { name: 'Roadmap' })).toBeFocused()
+    await expect(page.getByTestId('unconfigured')).toContainText('No repository is configured')
     await expectAxeClean(page)
   })
 }

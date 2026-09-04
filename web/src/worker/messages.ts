@@ -52,6 +52,7 @@ export type QueryName =
   | 'board'
   | 'workflow-board'
   | 'saved-view-board'
+  | 'roadmap'
   | 'projects'
   | 'cycles'
   | 'entities'
