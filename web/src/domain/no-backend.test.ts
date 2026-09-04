@@ -55,7 +55,7 @@ function isTestFile(path: string): boolean {
   return /\.test\.tsx?$/.test(path) || path.includes(`${sep}test${sep}`)
 }
 
-const semanticRoots = ['protocol', 'taskmodel', 'materializer']
+const semanticRoots = ['protocol', 'taskmodel', 'materializer', 'savedview']
   .map((name) => join(sourceRoot, 'domain', name))
   .filter((path) => {
     try {
