@@ -623,6 +623,17 @@ type ReplayQuery struct {
 	OrganizationCoordinate string     `json:"organization_coordinate,omitempty"`
 	AfterInputSequence     uint64     `json:"after_input_sequence,omitempty"`
 	ThroughInputSequence   uint64     `json:"through_input_sequence,omitempty"`
+	// OperationSelectors narrows a repository-wide replay to the operation
+	// names a caller can act on.
+	//
+	// It exists because some questions are about one kind of operation across
+	// every task rather than about one task: "which tasks ever named this
+	// cycle" is answered by the membership operations themselves, and the
+	// alternative -- replaying every task in the repository to find out -- would
+	// make an answer about a handful of tasks cost the whole corpus. The filter
+	// is on the selector the index already records, so it narrows rows without
+	// interpreting any.
+	OperationSelectors []string `json:"operation_selectors,omitempty"`
 }
 
 // CanonicalJSON returns deterministic JSON with recursively sorted object keys.

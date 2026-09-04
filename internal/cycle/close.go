@@ -90,6 +90,16 @@ type ClosePlan struct {
 	// into an entity, and signed by the caller.
 	Revision protocol.CycleV1
 	Snapshot Snapshot
+	// StartScope is the start-instant companion reading, present when the
+	// evidence source can replay membership at a past instant.
+	//
+	// It is beside the revision and not inside it. §5.3.3 fixes every aggregate
+	// a close signs at one cutoff, so folding a start-instant measurement into
+	// close_snapshot would change what manifest.cycle.v1 means for readers who
+	// were promised the cutoff reading. The extension travels under its own
+	// schema, and a workspace that ignores it still gets exactly the close it
+	// got before.
+	StartScope *protocol.CycleStartScopeV1
 }
 
 // PlanClose derives the terminal revision of one cycle from authoritative
@@ -127,7 +137,23 @@ func PlanClose(ctx context.Context, source TaskSnapshotSource, current protocol.
 	if err != nil {
 		return ClosePlan{}, err
 	}
-	return ClosePlan{Revision: canonical, Snapshot: snapshot}, nil
+	plan := ClosePlan{Revision: canonical, Snapshot: snapshot}
+	// A source that can replay membership answers the start-instant question
+	// too. A source that cannot closes the cycle exactly as it always did:
+	// the start scope is an additional reading, never a precondition for
+	// signing the close.
+	if replay, ok := source.(StartScopeSource); ok {
+		start, err := ReadStartScope(ctx, replay, current, snapshot.Members)
+		if err != nil {
+			return ClosePlan{}, err
+		}
+		record, err := StartScopeRecord(start, currentEventID, snapshot.Members)
+		if err != nil {
+			return ClosePlan{}, err
+		}
+		plan.StartScope = &record
+	}
+	return plan, nil
 }
 
 // VerifyCloseFacts proves a submitted close revision states the same facts this

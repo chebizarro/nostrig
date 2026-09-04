@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -479,6 +480,14 @@ func (r *readTx) ListReplayInputs(ctx context.Context, query indexstore.ReplayQu
 	if query.OrganizationCoordinate != "" {
 		statement += ` AND v.organization_coordinate=?`
 		args = append(args, query.OrganizationCoordinate)
+	}
+	if len(query.OperationSelectors) != 0 {
+		placeholders := make([]string, 0, len(query.OperationSelectors))
+		for _, selector := range query.OperationSelectors {
+			placeholders = append(placeholders, "?")
+			args = append(args, selector)
+		}
+		statement += ` AND v.operation_selector IN (` + strings.Join(placeholders, ",") + `)`
 	}
 	if query.AfterInputSequence != 0 {
 		statement += ` AND v.input_sequence>?`

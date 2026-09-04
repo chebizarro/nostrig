@@ -220,16 +220,53 @@ committing a signature to it, and `manifest cycle create cycle.json --dry-run
   silently did nothing because evidence had not settled would leave the task
   outside its cycle with nothing downstream to notice.
 
-## Known limitation
+## Known limitation, and the extension that answers it
 
 **Close aggregates are measured at the close cutoff, not at the cycle's start.**
-Membership is the task's own mutable scalar and this contract revision defines
-no way to replay a task's membership at a past instant, so `initial_scope` is
-every member the cycle held when it closed rather than every member it held on
-day one. A task moved out mid-cycle is therefore absent from the record. The
-figures are still reproducible — every fact pins the frontier it was read at —
-and per-task "was this a member at the start" evidence is the named extension
-point, requiring per-task replay under a new schema name.
+Membership is the task's own mutable scalar, so `initial_scope` in a signed
+`manifest.cycle.v1` close snapshot is every member the cycle held when it closed
+rather than every member it held on day one. A task moved out mid-cycle is
+absent from that record. The figures are still reproducible — every fact pins
+the frontier it was read at — and that measurement is frozen: §5.3.3 promises
+readers one cutoff, so nothing in a close snapshot changed.
+
+**`manifest.cycle-start-scope.v1` is the extension point §5.3.3 named, and it
+has landed.** It is a schema of its own, travelling beside a close rather than
+inside it, so a workspace that ignores it gets exactly the close it always got.
+
+- **The candidate set comes from the cycle's own operations.** The protocol
+  requires every membership operation — including a departure — to name its
+  cycle in `targets`, and that requirement exists for precisely this: without it
+  a task that left would be invisible to the cycle it left. The index answers
+  "which tasks ever named this cycle" by the operation selector it already
+  records, so the cost is proportional to a cycle's membership churn rather than
+  to the repository's whole corpus.
+- **The answer comes from replay, not from the operations.** An operation naming
+  the cycle proves a task touched it, not that it was a member on day one: a
+  later write may have moved it and a concurrent one may have lost. Each
+  candidate is re-derived from its own retained operations through the same
+  materializer the live projection uses, applying only what was signed at or
+  before the start instant. One rule decides both readings, so a start-instant
+  figure and a close-cutoff figure can differ by *when* they were measured and
+  never by *how*.
+- **The start instant is midnight in the cycle's own zone.** A cycle boundary is
+  a working day, not a moment, so a replay stops where the cycle actually began.
+- **Start-instant state, not today's state.** A task re-estimated after the
+  cycle began contributes the points it carried on day one. That is what makes
+  the reading stable: re-running it after further mutation returns the same
+  digest.
+- **`departed_scope` is the number the narrowing hid.** It is the work committed
+  at the start and moved out before the close — the denominator shrinkage a
+  cutoff reading cannot show.
+- **Partial evidence refuses.** A candidate whose replay cannot produce a state
+  at the start instant aborts the reading, exactly as unsettled evidence aborts
+  a close.
+
+Not yet wired: publication. `PlanClose` derives the record beside the close plan
+when the evidence source can replay, and `VerifyStartScopeFacts` proves a
+submitted one against locally derived evidence, but no command signs or ships it
+yet, and §5.3.3 of the protocol document still describes the extension as
+unlanded. Both are follow-ups.
 
 ## Deferred to other beads
 
