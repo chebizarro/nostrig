@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/notification"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -161,6 +163,9 @@ func source(eventID string, createdAt int64, sequence uint64) indexstore.Notific
 // producing no notifications; a family the worker derives but never records
 // would be a rule that silently never fires. This holds the two ends together.
 func TestNotificationSourceFamiliesAreDeclaredOnce(t *testing.T) {
+	if worker, feed := notificationSourceFamilies(), indexer.NotificationSourceTypes(); !reflect.DeepEqual(worker, feed) {
+		t.Fatalf("worker source families %v disagree with indexer feed %v", worker, feed)
+	}
 	declared := map[protocol.NotificationSourceTypeV1]bool{}
 	for _, sourceType := range notificationSourceFamilies() {
 		if !sourceType.Valid() {
@@ -171,14 +176,12 @@ func TestNotificationSourceFamiliesAreDeclaredOnce(t *testing.T) {
 	if len(declared) == 0 {
 		t.Fatal("the worker declares no source families, so it derives nothing")
 	}
-	// The families the worker does not derive are a stated boundary, not an
-	// accident: every one of them needs before/after facts this workstream does
-	// not reconstruct, and recording them would look like coverage.
-	for _, undeclared := range []protocol.NotificationSourceTypeV1{
+	for _, required := range []protocol.NotificationSourceTypeV1{
+		protocol.NotificationSourceTask, protocol.NotificationSourceComment,
 		protocol.NotificationSourceProjectHealth, protocol.NotificationSourceSecurity,
 	} {
-		if declared[undeclared] {
-			t.Fatalf("source family %q is declared but has no fact builder", undeclared)
+		if !declared[required] {
+			t.Fatalf("source family %q has no declared fact builder", required)
 		}
 	}
 }

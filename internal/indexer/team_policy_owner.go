@@ -179,7 +179,7 @@ func (i *Indexer) processSecurityOperation(ctx context.Context, source SourceEnv
 		return IngestResult{}, err
 	}
 	disposition, status, reason := securityDisposition(projection, event.EventID)
-	digest, err := i.writeTeamSecurity(ctx, source, event, evidence, generation, team, projection, disposition)
+	digest, err := i.writeTeamSecurity(ctx, source, event, operation, evidence, generation, team, projection, disposition)
 	if err != nil {
 		return IngestResult{}, err
 	}
@@ -360,7 +360,7 @@ func (i *Indexer) foldTeamSecurity(ctx context.Context, repository, team string,
 
 // writeTeamSecurity commits one fold: the verified input, its disposition, every
 // changed grant, and the team's security row, in a single transaction.
-func (i *Indexer) writeTeamSecurity(ctx context.Context, source SourceEnvelope, event indexstore.ValidEventRecord, evidence indexstore.AuthorizationEvidence, generation, team string, projection teampolicy.Projection, disposition indexstore.EventDisposition) (string, error) {
+func (i *Indexer) writeTeamSecurity(ctx context.Context, source SourceEnvelope, event indexstore.ValidEventRecord, operation protocol.Operation, evidence indexstore.AuthorizationEvidence, generation, team string, projection teampolicy.Projection, disposition indexstore.EventDisposition) (string, error) {
 	var existing []indexstore.RoleGrantRecord
 	var currentSecurity indexstore.TeamSecurityRecord
 	var securityFound bool
@@ -384,6 +384,11 @@ func (i *Indexer) writeTeamSecurity(ctx context.Context, source SourceEnvelope, 
 	err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
 		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
 			return err
+		}
+		if disposition == indexstore.DispositionApplied {
+			if err := recordNotificationSource(ctx, tx, generation, event, operation); err != nil {
+				return err
+			}
 		}
 		for _, candidate := range grants {
 			prior, found := previous[candidate.Key]

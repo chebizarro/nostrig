@@ -57,6 +57,26 @@ func (allowEverythingAuthorizer) DecideNotificationPreferences(context.Context, 
 	return allow(), nil
 }
 
+func (allowEverythingAuthorizer) DecideProject(context.Context, indexer.AuthorizedEvent, protocol.ProjectV1) (indexer.AuthorizationResult, error) {
+	return allow(), nil
+}
+
+func (allowEverythingAuthorizer) DecideProjectHealth(context.Context, indexer.AuthorizedEvent, protocol.Operation, protocol.ProjectHealthAppendV1) (indexer.AuthorizationResult, error) {
+	return allow(), nil
+}
+
+func (allowEverythingAuthorizer) DecideSecurityOperation(context.Context, indexer.AuthorizedEvent, protocol.Operation, protocol.SecurityOperationPayload) (indexer.AuthorizationResult, error) {
+	return allow(), nil
+}
+
+func (allowEverythingAuthorizer) DecideSavedView(context.Context, indexer.AuthorizedEvent, protocol.SavedViewV1) (indexer.AuthorizationResult, error) {
+	return allow(), nil
+}
+
+func (allowEverythingAuthorizer) DecideViewUserIntent(context.Context, indexer.AuthorizedEvent, protocol.ViewUserIntentV1) (indexer.AuthorizationResult, error) {
+	return allow(), nil
+}
+
 // everyoneReadsAuthority admits every principal. The removed-member rule is
 // tested against a narrower authority below.
 type everyoneReadsAuthority struct{ revision string }
@@ -141,6 +161,30 @@ func (f acceptanceFixture) taskOperation(t *testing.T, at time.Time, taskID, fie
 	return event
 }
 
+func (f acceptanceFixture) lifecycleOperation(t *testing.T, at time.Time, taskID, status string,
+	category protocol.StatusCategory, parents ...string,
+) *gonostr.Event {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"status": status, "status_category": category})
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation := protocol.Operation{
+		Schema: protocol.SchemaOperationV1, Domain: protocol.DomainTask, Op: protocol.OpLifecycleTransition,
+		Repository: f.repository, TaskID: taskID, Policy: f.policy, PolicyEventID: f.policyEvent,
+		Value: raw, Parents: append([]string(nil), parents...),
+	}
+	sort.Strings(operation.Parents)
+	event, err := nostrig.BuildManifestOperationEvent(operation, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := event.Sign(f.actorKey); err != nil {
+		t.Fatal(err)
+	}
+	return event
+}
+
 func newAcceptanceIndexer(t *testing.T, path string) (*indexer.Indexer, indexstore.Store) {
 	t.Helper()
 	ctx := context.Background()
@@ -198,7 +242,8 @@ func TestNotificationEndToEnd(t *testing.T) {
 		t.Fatalf("assign = %+v", result)
 	}
 
-	// The assignment is a notification source; the title change is not.
+	// Both task changes are notification sources because either could move a
+	// subscribed view. Only the assignment fires the task-assigned rule.
 	feed := notificationworker.IndexSourceFeed{Store: store}
 	generation, ok, err := feed.ActiveGeneration(ctx, f.repository)
 	if err != nil || !ok {
@@ -208,8 +253,17 @@ func TestNotificationEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sources) != 1 || sources[0].EventID != assign.ID.Hex() {
+	if len(sources) != 2 {
 		t.Fatalf("source feed = %+v", sources)
+	}
+	var assignmentSource indexstore.NotificationSourceRecord
+	for _, candidate := range sources {
+		if candidate.EventID == assign.ID.Hex() {
+			assignmentSource = candidate
+		}
+	}
+	if assignmentSource.EventID == "" {
+		t.Fatalf("assignment source missing from %+v", sources)
 	}
 
 	policy := notification.PolicyPin{Coordinate: f.policy, EventID: f.policyEvent}
@@ -305,7 +359,7 @@ func TestNotificationEndToEnd(t *testing.T) {
 		Authority: notificationworker.OwnPrincipalReadAuthority{Principal: f.recipientID},
 	}
 	input, err := clientFacts.BuildEvaluationInput(ctx, notificationworker.FactRequest{
-		Repository: f.repository, Generation: generation, Source: sources[0],
+		Repository: f.repository, Generation: generation, Source: assignmentSource,
 		Policy: policy, EvaluatedAt: runAt.Add(time.Hour).Unix(),
 	})
 	if err != nil {
@@ -558,4 +612,303 @@ func TestDeliveryPrivacyBoundaries(t *testing.T) {
 	if result.Reason != indexstore.ReasonInvalidSignature && result.Reason != indexstore.ReasonNotificationDeliveryNotPrivate {
 		t.Fatalf("public ingest refused for an unexpected reason: %+v", result)
 	}
+}
+
+func notificationSourceForEvent(t *testing.T, store indexstore.Store, repository, eventID string) (string, indexstore.NotificationSourceRecord) {
+	t.Helper()
+	feed := notificationworker.IndexSourceFeed{Store: store}
+	generation, ok, err := feed.ActiveGeneration(context.Background(), repository)
+	if err != nil || !ok {
+		t.Fatalf("active generation ok=%v err=%v", ok, err)
+	}
+	sources, err := feed.ScanSemantic(context.Background(), repository, generation, indexstore.NotificationSourceCursor{}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range sources {
+		if source.EventID == eventID {
+			return generation, source
+		}
+	}
+	t.Fatalf("notification source %s missing from %+v", eventID, sources)
+	return "", indexstore.NotificationSourceRecord{}
+}
+
+func evaluateSource(t *testing.T, f acceptanceFixture, store indexstore.Store, generation string,
+	source indexstore.NotificationSourceRecord,
+) notification.EvaluationResult {
+	t.Helper()
+	facts := notificationworker.IndexFactRepository{
+		Store: store, Roots: notificationworker.SelfRootResolver{},
+		Authority: everyoneReadsAuthority{revision: strings.Repeat("1", 64)},
+	}
+	input, err := facts.BuildEvaluationInput(context.Background(), notificationworker.FactRequest{
+		Repository: f.repository, Generation: generation, Source: source,
+		Policy:      notification.PolicyPin{Coordinate: f.policy, EventID: f.policyEvent},
+		EvaluatedAt: source.CreatedAt + 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := notification.Evaluate(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+// Project-health sources resolve the exact project revision named by the
+// append and reach only principals whose signed preferences follow it.
+func TestProjectHealthFactBuilderUsesThePinnedRevision(t *testing.T) {
+	f := newAcceptanceFixture(t)
+	index, store := newAcceptanceIndexer(t, filepath.Join(t.TempDir(), "health.db"))
+	project, err := protocol.ProjectCoordinate(protocol.EntityProject, f.actorKey.Public().Hex(), f.repository, "roadmap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectPayload := protocol.ProjectV1{
+		Schema: protocol.SchemaProjectV1, Variant: protocol.ProjectVariantProject, ID: "roadmap",
+		ProjectCoordinate: project, Repository: f.repository, Policy: f.policy, PolicyEventID: f.policyEvent,
+		Name: "Roadmap", Owner: f.actorKey.Public().Hex(), Status: protocol.ProjectStatusInProgress,
+		Health: protocol.ProjectHealthOnTrack, Priority: 2,
+		RollupPolicy: protocol.ProjectRollupPolicy{IncludeTasks: true, Subprojects: protocol.ProjectSubprojectRollupDirect},
+	}
+	projectEvent, err := nostrig.BuildProjectEntityEvent(projectPayload, f.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := projectEvent.Sign(f.actorKey); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, index, projectEvent)
+
+	preferences := protocol.NotificationPreferencesV1{
+		Schema: protocol.SchemaNotificationPreferencesV1, Repository: f.repository, Owner: f.recipientID,
+		Action: protocol.NotificationPreferenceActionSet, Policy: f.policy, PolicyEventID: f.policyEvent, Enabled: true,
+		Routes: []protocol.NotificationRouteV1{{Channel: protocol.NotificationChannelInbox, Enabled: true,
+			Schedule: protocol.NotificationScheduleV1{Mode: protocol.NotificationScheduleImmediate}}},
+		ProjectFollows: []string{project},
+	}
+	preferenceEvent, err := nostrig.BuildNotificationPreferencesEntityEvent(preferences, f.at.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := preferenceEvent.Sign(f.recipient); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, index, preferenceEvent)
+
+	when := f.at.Add(2 * time.Second)
+	value, _ := json.Marshal(protocol.ProjectHealthAppendV1{
+		Schema: protocol.SchemaProjectHealthAppendV1, Project: project, ProjectEventID: projectEvent.ID.Hex(),
+		Health: protocol.ProjectHealthAtRisk, Narrative: "slipped", RecordedAt: when.Unix(),
+		PreviousFrontierDigest: protocol.FrontierDigest(nil),
+	})
+	healthEvent, err := nostrig.BuildManifestOperationEvent(protocol.Operation{
+		Schema: protocol.SchemaOperationV1, Domain: protocol.DomainProjectHealth, Op: protocol.OpProjectHealthAppend,
+		Repository: f.repository, Policy: f.policy, PolicyEventID: f.policyEvent,
+		Targets: []string{project}, Value: value,
+	}, when)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := healthEvent.Sign(f.actorKey); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, index, healthEvent)
+	generation, source := notificationSourceForEvent(t, store, f.repository, healthEvent.ID.Hex())
+	result := evaluateSource(t, f, store, generation, source)
+	if len(result.Candidates) != 1 || result.Candidates[0].Rule != protocol.NotificationRuleProjectHealthUpdate ||
+		result.Candidates[0].Subject != project {
+		t.Fatalf("project-health candidates = %+v", result.Candidates)
+	}
+}
+
+// Grant and revoke sources are reduced on both sides of their exact cut. The
+// beneficiary comes from the reduced grant lineage, including for a revoke
+// whose payload carries only the grant id.
+func TestGrantFactBuilderCoversGrantAndRevoke(t *testing.T) {
+	f := newAcceptanceFixture(t)
+	index, store := newAcceptanceIndexer(t, filepath.Join(t.TempDir(), "grant.db"))
+	organization, err := protocol.EntityCoordinate(protocol.EntityOrganization, f.actorKey.Public().Hex(), f.repository, "cascadia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := protocol.EntityCoordinate(protocol.EntityTeam, f.actorKey.Public().Hex(), organization, "fleet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantEvent, err := nostrig.BuildSecurityOperationEvent(nostrig.SecurityOperationRequest{
+		Policy: f.policy, PolicyEventID: f.policyEvent, Team: team,
+		Payload: protocol.SecurityGrantOperationV1{
+			Schema: protocol.SchemaSecurityGrantV1, Team: team, Principal: f.recipientID,
+			Roles: []protocol.GrantRole{protocol.GrantRoleTeamMember}, RepositoryScopes: []string{f.repository},
+		},
+	}, f.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := grantEvent.Sign(f.actorKey); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, index, grantEvent)
+	generation, source := notificationSourceForEvent(t, store, f.repository, grantEvent.ID.Hex())
+	result := evaluateSource(t, f, store, generation, source)
+	if len(result.Candidates) != 1 || result.Candidates[0].Rule != protocol.NotificationRuleGrantChanged ||
+		result.Candidates[0].Recipient != f.recipientID || result.Candidates[0].Subject != grantEvent.ID.Hex() {
+		t.Fatalf("grant candidates = %+v", result.Candidates)
+	}
+
+	revokeEvent, err := nostrig.BuildSecurityOperationEvent(nostrig.SecurityOperationRequest{
+		Policy: f.policy, PolicyEventID: f.policyEvent, Team: team, Parents: []string{grantEvent.ID.Hex()},
+		Payload: protocol.SecurityRevokeOperationV1{
+			Schema: protocol.SchemaSecurityRevokeV1, Team: team, GrantID: grantEvent.ID.Hex(), Reason: "removed",
+		},
+	}, f.at.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := revokeEvent.Sign(f.actorKey); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, index, revokeEvent)
+	generation, source = notificationSourceForEvent(t, store, f.repository, revokeEvent.ID.Hex())
+	result = evaluateSource(t, f, store, generation, source)
+	if len(result.Candidates) != 1 || result.Candidates[0].Recipient != f.recipientID ||
+		result.Candidates[0].Subject != grantEvent.ID.Hex() {
+		t.Fatalf("revoke candidates = %+v", result.Candidates)
+	}
+
+	secondRevoke, err := nostrig.BuildSecurityOperationEvent(nostrig.SecurityOperationRequest{
+		Policy: f.policy, PolicyEventID: f.policyEvent, Team: team,
+		Parents: []string{grantEvent.ID.Hex(), revokeEvent.ID.Hex()},
+		Payload: protocol.SecurityRevokeOperationV1{
+			Schema: protocol.SchemaSecurityRevokeV1, Team: team, GrantID: grantEvent.ID.Hex(), Reason: "still removed",
+		},
+	}, f.at.Add(2*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := secondRevoke.Sign(f.actorKey); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, index, secondRevoke)
+	generation, source = notificationSourceForEvent(t, store, f.repository, secondRevoke.ID.Hex())
+	result = evaluateSource(t, f, store, generation, source)
+	if len(result.Candidates) != 0 {
+		t.Fatalf("idempotent revoke produced candidates = %+v", result.Candidates)
+	}
+}
+
+// Both view rules are built from the frozen saved-view membership delta over
+// task projections immediately before and after each task source.
+func TestViewFactBuilderProducesEnteredAndLeftAtTheSourceCut(t *testing.T) {
+	f := newAcceptanceFixture(t)
+	index, store := newAcceptanceIndexer(t, filepath.Join(t.TempDir(), "view.db"))
+	coordinate, err := protocol.SavedViewCoordinate(f.recipientID, protocol.ViewScopePersonal, f.repository, "todo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := protocol.ViewExpressionV1{Kind: protocol.ViewNodePredicate, Predicate: &protocol.ViewPredicateV1{
+		Field: protocol.ViewFieldAssignee, Operator: protocol.ViewOperatorIn, Values: []string{f.recipientID},
+	}}
+	view := protocol.SavedViewV1{
+		Schema: protocol.SchemaSavedViewV1, Repository: f.repository, Scope: protocol.ViewScopePersonal,
+		ScopeToken: f.repository, ID: "todo", Visibility: protocol.ViewVisibilityPersonal,
+		ViewCoordinate: coordinate, Action: protocol.SavedViewActionCreate, Owner: f.recipientID,
+		Policy: f.policy, PolicyEventID: f.policyEvent, Name: "Todo", TimeZone: "America/Vancouver", Filter: &filter,
+		Display: &protocol.ViewDisplayV1{Layout: protocol.ViewLayoutList, Density: protocol.ViewDensityComfortable,
+			Columns: []protocol.ViewColumn{protocol.ViewColumnTitle, protocol.ViewColumnStatus}},
+	}
+	viewEvent, err := nostrig.BuildSavedViewEntityEvent(view, f.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := viewEvent.Sign(f.recipient); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, index, viewEvent)
+	intentID, _ := protocol.ViewUserIntentID(coordinate)
+	intent := protocol.ViewUserIntentV1{
+		Schema: protocol.SchemaViewUserIntentV1, Repository: f.repository, Owner: f.recipientID,
+		ViewCoordinate: coordinate, IntentID: intentID, Action: protocol.ViewIntentSubscribe,
+		Policy: f.policy, PolicyEventID: f.policyEvent,
+		Subscription: &protocol.ViewSubscriptionV1{Enabled: true,
+			Target:      protocol.ViewSubscriptionTargetV1{Type: protocol.ViewTargetPrincipal, Principal: f.recipientID},
+			ViewEventID: viewEvent.ID.Hex()},
+	}
+	intentEvent, err := nostrig.BuildViewUserIntentEntityEvent(intent, f.at.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := intentEvent.Sign(f.recipient); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, index, intentEvent)
+
+	seed := f.taskOperation(t, f.at.Add(2*time.Second), "task-view", "title", "Watch me")
+	ingest(t, index, seed)
+	lifecycle := f.lifecycleOperation(t, f.at.Add(3*time.Second), "task-view", "open", protocol.StatusUnstarted, seed.ID.Hex())
+	if result := ingest(t, index, lifecycle); result.Status != indexer.IngestApplied {
+		t.Fatalf("lifecycle = %+v", result)
+	}
+	entered := f.taskOperation(t, f.at.Add(4*time.Second), "task-view", "assignee", f.recipientID, lifecycle.ID.Hex())
+	if result := ingest(t, index, entered); result.Status != indexer.IngestApplied {
+		t.Fatalf("entered = %+v", result)
+	}
+	left := f.taskOperation(t, f.at.Add(5*time.Second), "task-view", "assignee", f.actorKey.Public().Hex(), entered.ID.Hex())
+	ingest(t, index, left)
+
+	generation, seedSource := notificationSourceForEvent(t, store, f.repository, seed.ID.Hex())
+	seedResult := evaluateSource(t, f, store, generation, seedSource)
+	if _, ok := candidateForRule(seedResult, protocol.NotificationRuleViewTaskEntered); ok {
+		t.Fatalf("an unqueryable early task entered a view: %+v", seedResult.Candidates)
+	}
+	_, enteredSource := notificationSourceForEvent(t, store, f.repository, entered.ID.Hex())
+	enteredResult := evaluateSource(t, f, store, generation, enteredSource)
+	enteredCandidate, enteredOK := candidateForRule(enteredResult, protocol.NotificationRuleViewTaskEntered)
+	if !enteredOK {
+		t.Fatalf("entered candidates = %+v", enteredResult.Candidates)
+	}
+	_, leftSource := notificationSourceForEvent(t, store, f.repository, left.ID.Hex())
+	leftResult := evaluateSource(t, f, store, generation, leftSource)
+	leftCandidate, leftOK := candidateForRule(leftResult, protocol.NotificationRuleViewTaskLeft)
+	if !leftOK {
+		t.Fatalf("left candidates = %+v", leftResult.Candidates)
+	}
+	if enteredCandidate.IdempotencyKey == leftCandidate.IdempotencyKey {
+		t.Fatal("entered and left coalesced despite distinct frozen rule pins")
+	}
+	again := evaluateSource(t, f, store, generation, enteredSource)
+	againCandidate, ok := candidateForRule(again, protocol.NotificationRuleViewTaskEntered)
+	if !ok || againCandidate.IdempotencyKey != enteredCandidate.IdempotencyKey {
+		t.Fatal("re-derived view transition changed its idempotency key")
+	}
+	delivery, err := enteredCandidate.Delivery("view-cut-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if _, err := index.RecordDerivedNotification(context.Background(), delivery, f.at.Add(time.Minute).Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := index.Inbox(context.Background(), indexer.InboxRequest{
+		Repository: f.repository, Owner: f.recipientID, EvaluatedAt: f.at.Add(time.Minute).Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Entries) != 1 || page.Entries[0].Item.Key.IdempotencyKey != enteredCandidate.IdempotencyKey {
+		t.Fatalf("repeated view derivation produced distinct inbox items: %+v", page.Entries)
+	}
+}
+
+func candidateForRule(result notification.EvaluationResult, rule protocol.NotificationRuleV1) (notification.Candidate, bool) {
+	for _, candidate := range result.Candidates {
+		if candidate.Rule == rule {
+			return candidate, true
+		}
+	}
+	return notification.Candidate{}, false
 }

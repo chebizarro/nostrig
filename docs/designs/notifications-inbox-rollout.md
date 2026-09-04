@@ -116,7 +116,7 @@ What makes running it twice safe is the idempotency key. Recipient + source even
 | NIP-59 wrap and receive boundary | `internal/nostr/notification_delivery.go` |
 | Worker source feed on the applied path | `internal/indexer/notification_source.go` |
 | Worker operational tables | `internal/indexstore/sqlite/migrations/0016_notification_worker.sql` |
-| Fact builder, read authority, assignee fold | `internal/notificationworker/facts.go` |
+| Fact builder, read authority, exact source-cut folds | `internal/notificationworker/facts.go` |
 | Replay algorithm and two-watermark cursor | `internal/notificationworker/worker.go` |
 | Sign, wrap, publish, receive | `internal/notificationworker/submit.go` |
 | Adapter contract and reference adapter | `internal/notificationworker/adapter.go` |
@@ -138,11 +138,13 @@ What makes running it twice safe is the idempotency key. Recipient + source even
 
 ## Stated derivation boundary
 
-The worker derives from **task assignee changes and comment creation**. It does not yet derive `project-health-updated`, `grant-changed`, `view-task-entered`, or `view-task-left`.
+The worker derives all six frozen rules. Every applied task operation and comment append is a source because either can move a subscribed view; applied project-health appends and security grant/revoke operations supply the other two source families. `TestNotificationSourceFamiliesAreDeclaredOnce` holds the indexer's four declared families and the worker's fact builders together.
 
-This is a boundary, not an omission, and it is enforced rather than described: `TestNotificationSourceFamiliesAreDeclaredOnce` fails if the source feed records a family no fact builder handles, and `internal/indexer.NotificationSourceTypes` and the worker's own declaration are held together by it. Recording sources nothing derives from would look like coverage while producing no notifications.
+The worker does not implement a second task, grant, intent, or saved-view semantics. It reconstructs the strict-before and inclusive-after states at the source event's `(created_at,event_id)` cut with the task materializer and team-policy reducer, folds retained view-intent revisions at that same cut, resolves the exact saved-view revision the subscription pinned, and hands both standard fact snapshots to `savedview.EvaluateMembershipDelta`. Project-health facts likewise resolve the exact retained project revision named by the append. A late-arriving older event lowers the worker's dirty watermark, so retry deliberately re-evaluates old cuts from the enlarged retained history rather than freezing an arrival-order accident.
 
-What the remaining four need is the same thing: exact before/after facts at a source cut. The assignee rule gets them from a field-scoped fold over the task's audit trail — narrow enough not to be a second implementation of task semantics. Project health, grants, and both view rules need whole-entity or whole-view state at two cuts, which means re-materializing at a point in history. That machinery is worth its own bead rather than a rushed corner of this one; until it exists, those rules are inert in the worker and fully available to any client that can build the facts itself, because the evaluator that decides them is pure and already landed.
+An active subscription whose pinned view or either cut cannot be reconstructed blocks the source and leaves it pending. Treating missing evidence as an empty delta would permanently lose a notification while claiming the source was settled.
+
+**SLA-breach notifications remain deferred by the frozen contract.** A breach is absence plus elapsed time, not an authoritative signed source event. The four-field idempotency key frames an exact `source_event_id`, and `NotificationSourcePinV1` says that ID and instant identify the authoritative event; hashing `intake_id + deadline` into a hex-shaped value would satisfy syntax while falsifying that provenance. The worker also scans retained event sources and has no durable deadline scheduler. Landing SLA alerts therefore requires a new evaluator/contract revision that defines a timer source and subject, its deterministic occurrence identity, and its durable due-time feed. It is not a fact-builder extension to the frozen v1 rules.
 
 ## Operating a worker
 
@@ -176,7 +178,7 @@ This runs the same pure evaluator the worker runs, over the signed facts the wor
 
 ## Deferred to separate beads
 
-- **Fact builders for the remaining four rules** — project health, grant changes, and both view-membership rules. They need before/after entity and view state at a source cut, which means re-materializing at a point in history. The rules themselves are landed, frozen, and golden-vector certified; only the worker's ability to feed them is missing.
+- **SLA-breach notifications** — require a versioned timer-source contract and durable scheduler; a synthesized event-shaped ID would violate v1 source provenance.
 - Notification and inbox web UI.
 - Production Slack, email, and push adapters, and the webhook adapter's operator-side endpoint resolution, allowlisting, SSRF checks, and HMAC signing. Only the `DeliveryAdapter` contract and a redacted reference adapter land here; an adapter that resolves an external endpoint is a security surface, and this workstream ships the contract rather than the surface.
 - Triage routing (`nostrig-n75`).

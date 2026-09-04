@@ -37,8 +37,8 @@ func TestNotificationRetriesNeverDuplicateAnInboxEntry(t *testing.T) {
 	ctx := context.Background()
 	f := newTeamFixture(t)
 
-	// A task exists and is then assigned to member A. The assignment is the
-	// notification source; the title is not.
+	// A task exists and is then assigned to member A. Every task operation is a
+	// view-transition source, but this duplicate proof follows the assignment.
 	seed := f.taskFieldOperation("task-1", "title", "Ship the relay", f.at)
 	// Status is lifecycle state rather than a scalar field, and a task without
 	// one cannot checkpoint — so a task created by a title alone is a task the
@@ -55,8 +55,15 @@ func TestNotificationRetriesNeverDuplicateAnInboxEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sources) != 1 || sources[0].EventID != assign.ID.Hex() {
-		t.Fatalf("source feed = %+v", sources)
+	var assignmentSource indexstore.NotificationSourceRecord
+	for _, source := range sources {
+		if source.EventID == assign.ID.Hex() {
+			assignmentSource = source
+			break
+		}
+	}
+	if assignmentSource.EventID == "" {
+		t.Fatalf("assignment source absent from feed: %+v", sources)
 	}
 
 	policy := notification.PolicyPin{Coordinate: f.policy, EventID: f.policyEvent}
@@ -133,7 +140,7 @@ func TestNotificationRetriesNeverDuplicateAnInboxEntry(t *testing.T) {
 		Authority: notificationworker.OwnPrincipalReadAuthority{Principal: f.memberA},
 	}
 	input, err := clientFacts.BuildEvaluationInput(ctx, notificationworker.FactRequest{
-		Repository: f.repository, Generation: generation, Source: sources[0],
+		Repository: f.repository, Generation: generation, Source: assignmentSource,
 		Policy: policy, EvaluatedAt: runAt.Add(time.Hour).Unix(),
 	})
 	if err != nil {

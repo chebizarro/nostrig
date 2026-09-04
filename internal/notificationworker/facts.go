@@ -21,9 +21,14 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 
+	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/notification"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/savedview"
+	"github.com/chebizarro/nostrig/internal/teampolicy"
+	"github.com/chebizarro/nostrig/internal/viewquery"
 )
 
 // ReadAuthority answers whether one principal may read one source, at the
@@ -80,6 +85,9 @@ type FactRequest struct {
 type IndexFactRepository struct {
 	Store     indexstore.Store
 	Authority ReadAuthority
+	// Materializer is used for exact before/after task cuts. When omitted, the
+	// versions carried by each current task projection are used.
+	Materializer materializer.Config
 	// Roots resolves a raw signing key to its root principal. A person acting
 	// from a delegated device is still themselves, and self-suppression
 	// compares roots; without this a phone would notify its owner.
@@ -131,77 +139,319 @@ func (r IndexFactRepository) BuildEvaluationInput(ctx context.Context, request F
 		},
 	}
 
-	var audit []indexstore.TaskAuditInput
 	var preferences []indexstore.NotificationPreferencesRecord
-	var raw indexstore.ValidEventRecord
-	var rawFound bool
 	if err := r.Store.View(ctx, func(tx indexstore.ReadTx) error {
-		var e error
-		audit, e = tx.ListTaskAuditInputs(ctx, indexstore.TaskKey{
-			Repository: request.Repository, TaskID: source.TaskID,
-		}, request.Generation)
-		if e != nil {
-			return e
-		}
-		preferences, e = tx.ListNotificationPreferences(ctx, request.Generation, indexstore.NotificationPreferencesQuery{
+		var err error
+		preferences, err = tx.ListNotificationPreferences(ctx, request.Generation, indexstore.NotificationPreferencesQuery{
 			Repository: request.Repository,
 		})
-		if e != nil {
-			return e
+		if err != nil {
+			return err
 		}
-		raw, rawFound, e = tx.ValidEvent(ctx, source.EventID)
-		return e
+		raw, found, err := tx.ValidEvent(ctx, source.EventID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("source event %s is not retained", source.EventID)
+		}
+		operation, err := decodeStoredOperation(raw)
+		if err != nil {
+			return err
+		}
+
+		// The source was authorized when it was applied: the index only records a
+		// source on the applied path, and applying required an effective allow.
+		input.Source.Authorized = true
+		switch source.SourceType {
+		case protocol.NotificationSourceTask:
+			input.Source.Task = &notification.TaskTransition{TaskID: source.TaskID, Complete: true}
+			if operation.Field == "assignee" && (operation.Op == protocol.OpFieldSet || operation.Op == protocol.OpFieldClear) {
+				audit, err := tx.ListTaskAuditInputs(ctx, indexstore.TaskKey{
+					Repository: request.Repository, TaskID: source.TaskID,
+				}, request.Generation)
+				if err != nil {
+					return err
+				}
+				before, after, complete := foldAssigneeAtCut(audit, source.Cursor())
+				beforeRoot, err := resolvePrincipal(ctx, roots, request.Repository, before)
+				if err != nil {
+					return err
+				}
+				afterRoot, err := resolvePrincipal(ctx, roots, request.Repository, after)
+				if err != nil {
+					return err
+				}
+				input.Source.Task.Complete = complete
+				input.Source.Task.AssigneeBefore = beforeRoot
+				input.Source.Task.AssigneeAfter = afterRoot
+				if !complete {
+					input.Source.Task.Reason = "task-audit-incomplete"
+				}
+			}
+			input.Facts.ViewTransitions, err = r.viewTransitionsAtCut(ctx, tx, request, source)
+			return err
+		case protocol.NotificationSourceComment:
+			payload, _, err := protocol.CanonicalCommentAppendPayload(operation)
+			if err != nil {
+				return err
+			}
+			input.Source.Comment = &notification.CommentFact{
+				TaskID: source.TaskID, Action: payload.Action, Mode: payload.Mode,
+			}
+			input.Facts.ViewTransitions, err = r.viewTransitionsAtCut(ctx, tx, request, source)
+			return err
+		case protocol.NotificationSourceProjectHealth:
+			payload, _, err := protocol.CanonicalProjectHealthAppend(operation, source.CreatedAt)
+			if err != nil {
+				return err
+			}
+			if payload.Project != source.Subject {
+				return fmt.Errorf("project-health source subject %s disagrees with payload %s", source.Subject, payload.Project)
+			}
+			revision, found, err := tx.ProjectRevision(ctx, request.Repository, request.Generation, payload.ProjectEventID)
+			if err != nil {
+				return err
+			}
+			if !found || revision.EventID != payload.ProjectEventID || revision.Coordinate != payload.Project {
+				return fmt.Errorf("project-health source %s cannot resolve exact project revision %s", source.EventID, payload.ProjectEventID)
+			}
+			updates, err := tx.ListProjectHealthUpdates(ctx, request.Generation, indexstore.ProjectHealthQuery{
+				Repository: request.Repository, Project: payload.Project,
+			})
+			if err != nil {
+				return err
+			}
+			applied := false
+			for _, update := range updates {
+				if update.EventID == source.EventID && update.ProjectEventID == payload.ProjectEventID && update.Disposition == indexstore.DispositionApplied {
+					applied = true
+					break
+				}
+			}
+			if !applied {
+				return fmt.Errorf("project-health source %s is not an applied retained update", source.EventID)
+			}
+			input.Source.ProjectHealth = &notification.ProjectHealthFact{
+				Project: payload.Project, ProjectEventID: payload.ProjectEventID,
+			}
+		case protocol.NotificationSourceSecurity:
+			grant, err := grantTransitionAtCut(ctx, tx, request, source)
+			if err != nil {
+				return err
+			}
+			input.Source.Grant = &grant
+		default:
+			return fmt.Errorf("source type %q is not derived by this worker", source.SourceType)
+		}
+		return nil
 	}); err != nil {
 		return notification.EvaluationInput{}, err
 	}
-	if !rawFound {
-		return notification.EvaluationInput{}, fmt.Errorf("source event %s is not retained", source.EventID)
-	}
 
-	operation, err := decodeStoredOperation(raw)
+	recipients, err := r.recipientFacts(ctx, request, preferences, input.Source, input.Facts.ViewTransitions)
 	if err != nil {
 		return notification.EvaluationInput{}, err
 	}
-	// The source was authorized when it was applied: the index only records a
-	// source on the applied path, and applying required an effective allow.
-	input.Source.Authorized = true
-
-	switch source.SourceType {
-	case protocol.NotificationSourceTask:
-		before, after, complete := foldAssigneeAtCut(audit, source.Cursor())
-		beforeRoot, err := resolvePrincipal(ctx, roots, request.Repository, before)
-		if err != nil {
-			return notification.EvaluationInput{}, err
-		}
-		afterRoot, err := resolvePrincipal(ctx, roots, request.Repository, after)
-		if err != nil {
-			return notification.EvaluationInput{}, err
-		}
-		input.Source.Task = &notification.TaskTransition{
-			TaskID: source.TaskID, Complete: complete,
-			AssigneeBefore: beforeRoot, AssigneeAfter: afterRoot,
-		}
-		if !complete {
-			input.Source.Task.Reason = "task-audit-incomplete"
-		}
-	case protocol.NotificationSourceComment:
-		payload, _, err := protocol.CanonicalCommentAppendPayload(operation)
-		if err != nil {
-			return notification.EvaluationInput{}, err
-		}
-		input.Source.Comment = &notification.CommentFact{
-			TaskID: source.TaskID, Action: payload.Action, Mode: payload.Mode,
-		}
-	default:
-		return notification.EvaluationInput{}, fmt.Errorf("source type %q is not derived by this worker", source.SourceType)
-	}
-
-	recipients, err := r.recipientFacts(ctx, request, preferences, input.Source)
-	if err != nil {
-		return notification.EvaluationInput{}, err
-	}
-	input.Facts = notification.Facts{Complete: true, Recipients: recipients}
+	input.Facts.Complete = true
+	input.Facts.Recipients = recipients
 	return notification.CanonicalEvaluationInput(input)
+}
+
+func (r IndexFactRepository) viewTransitionsAtCut(ctx context.Context, tx indexstore.ReadTx, request FactRequest,
+	source indexstore.NotificationSourceRecord,
+) ([]notification.ViewTransitionFact, error) {
+	revisions, err := tx.ListViewUserIntentRevisions(ctx, request.Generation, indexstore.ViewUserIntentQuery{
+		Repository: request.Repository,
+	})
+	if err != nil {
+		return nil, err
+	}
+	intents, err := indexer.ViewUserIntentsAtNotificationCut(revisions, source.Cursor())
+	if err != nil {
+		return nil, err
+	}
+	active := intents[:0]
+	for _, intent := range intents {
+		if intent.Subscribed() {
+			active = append(active, intent)
+		}
+	}
+	if len(active) == 0 {
+		return nil, nil
+	}
+
+	replay, err := tx.ListReplayInputs(ctx, indexstore.ReplayQuery{Repository: request.Repository})
+	if err != nil {
+		return nil, err
+	}
+	current, err := scanNotificationTasks(ctx, tx, request.Repository, request.Generation)
+	if err != nil {
+		return nil, err
+	}
+	currentByKey := make(map[indexstore.TaskKey]indexstore.TaskRecord, len(current))
+	for _, record := range current {
+		currentByKey[record.Key] = record
+	}
+
+	keys := map[indexstore.TaskKey]struct{}{}
+	for _, input := range replay {
+		if input.Event.Kind != protocol.KindOperation || input.Event.TaskID == "" {
+			continue
+		}
+		position := indexstore.NotificationSourceCursor{CreatedAt: input.Event.CreatedAt, EventID: input.Event.EventID}
+		if source.Cursor().Before(position) {
+			continue
+		}
+		keys[indexstore.TaskKey{Repository: request.Repository, TaskID: input.Event.TaskID}] = struct{}{}
+	}
+	ordered := make([]indexstore.TaskKey, 0, len(keys))
+	for key := range keys {
+		ordered = append(ordered, key)
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].TaskID < ordered[j].TaskID })
+
+	beforeRecords := make([]indexstore.TaskRecord, 0, len(ordered))
+	afterRecords := make([]indexstore.TaskRecord, 0, len(ordered))
+	for _, key := range ordered {
+		config := r.Materializer
+		if record, ok := currentByKey[key]; ok {
+			if config.ProtocolVersion == "" {
+				config.ProtocolVersion = record.ProtocolVersion
+			}
+			if config.MaterializerVersion == "" {
+				config.MaterializerVersion = record.MaterializerVersion
+			}
+		}
+		if config.ProtocolVersion == "" {
+			config.ProtocolVersion = "v3"
+		}
+		if config.MaterializerVersion == "" {
+			config.MaterializerVersion = "notification-source-cut-v1"
+		}
+		before, found, err := indexer.TaskProjectionAtNotificationCut(key, request.Generation, config, replay, source.Cursor(), false)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			beforeRecords = append(beforeRecords, before)
+		}
+		after, found, err := indexer.TaskProjectionAtNotificationCut(key, request.Generation, config, replay, source.Cursor(), true)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			afterRecords = append(afterRecords, after)
+		}
+	}
+
+	beforeFacts, err := viewquery.FactSnapshotFromRecords(ctx, tx, request.Generation, request.Repository, beforeRecords)
+	if err != nil {
+		return nil, err
+	}
+	afterFacts, err := viewquery.FactSnapshotFromRecords(ctx, tx, request.Generation, request.Repository, afterRecords)
+	if err != nil {
+		return nil, err
+	}
+	beforeFacts.GenerationID = request.Generation + ":notification-before:" + source.EventID
+	afterFacts.GenerationID = request.Generation + ":notification-after:" + source.EventID
+
+	out := make([]notification.ViewTransitionFact, 0, len(active))
+	for _, intent := range active {
+		subscription := intent.Intent.Subscription
+		view, found, err := tx.SavedViewRevision(ctx, request.Repository, request.Generation, subscription.ViewEventID)
+		if err != nil {
+			return nil, err
+		}
+		if !found || view.EventID != subscription.ViewEventID || view.Coordinate != intent.Intent.ViewCoordinate || view.Deleted() {
+			return nil, fmt.Errorf("view intent %s cannot resolve pinned view revision %s", intent.EventID, subscription.ViewEventID)
+		}
+		delta, err := savedview.EvaluateMembershipDelta(savedview.EvaluationInput{
+			View: view.View, ViewEventID: view.EventID, Facts: beforeFacts, EvaluatedAt: source.CreatedAt,
+		}, savedview.EvaluationInput{
+			View: view.View, ViewEventID: view.EventID, Facts: afterFacts, EvaluatedAt: source.CreatedAt,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("view intent %s membership delta: %w", intent.EventID, err)
+		}
+		out = append(out, notification.ViewTransitionFact{
+			Owner: intent.Key.Owner, IntentEventID: intent.EventID,
+			ViewCoordinate: view.Coordinate, ViewEventID: view.EventID,
+			TargetType: subscription.Target.Type, ChannelRef: subscription.Target.ChannelRef,
+			Delta: delta,
+		})
+	}
+	return out, nil
+}
+
+func scanNotificationTasks(ctx context.Context, tx indexstore.ReadTx, repository, generation string) ([]indexstore.TaskRecord, error) {
+	const pageSize = 500
+	var records []indexstore.TaskRecord
+	cursor := ""
+	for {
+		page, err := tx.QueryTasks(ctx, generation, indexstore.TaskQuery{
+			Repository: repository, IncludeDeleted: true, Sort: indexstore.TaskSortTaskID,
+			Direction: indexstore.SortAscending, Limit: pageSize, Cursor: cursor,
+		})
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, page.Tasks...)
+		if page.NextCursor == "" {
+			return records, nil
+		}
+		cursor = page.NextCursor
+	}
+}
+
+func grantTransitionAtCut(ctx context.Context, tx indexstore.ReadTx, request FactRequest,
+	source indexstore.NotificationSourceRecord,
+) (notification.GrantTransition, error) {
+	if source.Subject == "" || source.Team == "" {
+		return notification.GrantTransition{}, fmt.Errorf("security source requires a grant subject and team")
+	}
+	replay, err := tx.ListReplayInputs(ctx, indexstore.ReplayQuery{
+		Repository: request.Repository, TeamCoordinate: source.Team,
+	})
+	if err != nil {
+		return notification.GrantTransition{}, err
+	}
+	before, err := indexer.TeamSecurityAtNotificationCut(source.Team, replay, source.Cursor(), false)
+	if err != nil {
+		return notification.GrantTransition{}, err
+	}
+	after, err := indexer.TeamSecurityAtNotificationCut(source.Team, replay, source.Cursor(), true)
+	if err != nil {
+		return notification.GrantTransition{}, err
+	}
+	beforeGrant, beforeFound := grantByID(before, source.Subject)
+	afterGrant, afterFound := grantByID(after, source.Subject)
+	if !beforeFound && !afterFound {
+		return notification.GrantTransition{}, fmt.Errorf("security source %s cannot resolve grant %s", source.EventID, source.Subject)
+	}
+	principal := ""
+	if afterFound {
+		principal = afterGrant.Principal
+	}
+	if beforeFound {
+		if principal != "" && principal != beforeGrant.Principal {
+			return notification.GrantTransition{}, fmt.Errorf("grant %s changes principal across source cut", source.Subject)
+		}
+		principal = beforeGrant.Principal
+	}
+	return notification.GrantTransition{
+		GrantID: source.Subject, Team: source.Team, Principal: principal,
+		Changed: !beforeFound || !afterFound || beforeGrant.State != afterGrant.State, Complete: true,
+	}, nil
+}
+
+func grantByID(projection teampolicy.Projection, grantID string) (teampolicy.Grant, bool) {
+	for _, grant := range projection.Grants {
+		if grant.GrantID == grantID {
+			return grant, true
+		}
+	}
+	return teampolicy.Grant{}, false
 }
 
 // recipientFacts describes every principal a rule could name.
@@ -210,7 +460,9 @@ func (r IndexFactRepository) BuildEvaluationInput(ctx context.Context, request F
 // source itself names -- a new assignee has to be describable even if they have
 // never published anything, or assigning work to a new contributor would notify
 // nobody.
-func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactRequest, preferences []indexstore.NotificationPreferencesRecord, source notification.SourceEvent) ([]notification.RecipientFacts, error) {
+func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactRequest, preferences []indexstore.NotificationPreferencesRecord,
+	source notification.SourceEvent, transitions []notification.ViewTransitionFact,
+) ([]notification.RecipientFacts, error) {
 	principals := map[string]*indexstore.NotificationPreferencesRecord{}
 	for index := range preferences {
 		record := preferences[index]
@@ -219,6 +471,16 @@ func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactReq
 	if source.Task != nil && source.Task.AssigneeAfter != "" {
 		if _, known := principals[source.Task.AssigneeAfter]; !known {
 			principals[source.Task.AssigneeAfter] = nil
+		}
+	}
+	if source.Grant != nil && source.Grant.Principal != "" {
+		if _, known := principals[source.Grant.Principal]; !known {
+			principals[source.Grant.Principal] = nil
+		}
+	}
+	for _, transition := range transitions {
+		if _, known := principals[transition.Owner]; !known {
+			principals[transition.Owner] = nil
 		}
 	}
 
@@ -377,5 +639,6 @@ func (a OwnPrincipalReadAuthority) ResolveRecipientRead(_ context.Context, reque
 func notificationSourceFamilies() []protocol.NotificationSourceTypeV1 {
 	return []protocol.NotificationSourceTypeV1{
 		protocol.NotificationSourceTask, protocol.NotificationSourceComment,
+		protocol.NotificationSourceProjectHealth, protocol.NotificationSourceSecurity,
 	}
 }

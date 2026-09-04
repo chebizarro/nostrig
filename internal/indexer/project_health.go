@@ -81,8 +81,14 @@ func (i *Indexer) processProjectHealth(ctx context.Context, source SourceEnvelop
 		if err := i.persistVerifiedInput(ctx, tx, source, event, evidence, generation, disposition); err != nil {
 			return err
 		}
-		return writeProjectHealthFold(ctx, tx, event.Repository, generation, payload.Project,
-			replaceHealthRecord(retained, candidate), candidate, fold, current, found)
+		if err := writeProjectHealthFold(ctx, tx, event.Repository, generation, payload.Project,
+			replaceHealthRecord(retained, candidate), candidate, fold, current, found); err != nil {
+			return err
+		}
+		if disposition == indexstore.DispositionApplied {
+			return recordNotificationSource(ctx, tx, generation, event, operation)
+		}
+		return nil
 	})
 	if err != nil {
 		return IngestResult{}, err

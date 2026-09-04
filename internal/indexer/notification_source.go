@@ -11,19 +11,12 @@ import (
 // NotificationSourceTypes is the closed set of source families the worker
 // derives from today.
 //
-// It is narrower than the rule vocabulary, and that is a stated boundary rather
-// than an oversight. A rule can only be derived if the exact before/after facts
-// it needs can be reconstructed at a source cut, and two of the six -- project
-// health follows and grant changes -- plus both view-membership rules need
-// re-materialization machinery this workstream does not land. Recording sources
-// nothing derives from would be worse than not recording them: it would look
-// like coverage.
-//
 // TestNotificationSourceFeedRecordsExactlyWhatTheWorkerDerives holds the two
 // ends of that boundary together.
 func NotificationSourceTypes() []protocol.NotificationSourceTypeV1 {
 	return []protocol.NotificationSourceTypeV1{
 		protocol.NotificationSourceTask, protocol.NotificationSourceComment,
+		protocol.NotificationSourceProjectHealth, protocol.NotificationSourceSecurity,
 	}
 }
 
@@ -40,26 +33,38 @@ func notificationSourceFor(event indexstore.ValidEventRecord, operation protocol
 	}
 	switch operation.Domain {
 	case protocol.DomainTask:
-		// Only the operations that can move an assignee are sources. A comment
-		// count or an execution attempt changes nothing anybody asked to hear
-		// about, and recording it would make every run scan work it must then
-		// discard.
-		if operation.Field != "assignee" {
-			return indexstore.NotificationSourceRecord{}, false
-		}
-		if operation.Op != protocol.OpFieldSet && operation.Op != protocol.OpFieldClear {
-			return indexstore.NotificationSourceRecord{}, false
-		}
+		// Every applied task operation can move a frozen saved-view predicate,
+		// ordering key, or graph edge. The fact builder computes the delta; this
+		// feed must not guess which filters subscribers happen to use.
 		record.SourceType, record.TaskID = protocol.NotificationSourceTask, operation.TaskID
 	case protocol.DomainComment:
 		if operation.Op != protocol.OpCommentAppend {
 			return indexstore.NotificationSourceRecord{}, false
 		}
 		record.SourceType, record.TaskID = protocol.NotificationSourceComment, operation.TaskID
+	case protocol.DomainProjectHealth:
+		payload, _, err := protocol.CanonicalProjectHealthAppend(&operation, event.CreatedAt)
+		if err != nil {
+			return indexstore.NotificationSourceRecord{}, false
+		}
+		record.SourceType, record.Subject = protocol.NotificationSourceProjectHealth, payload.Project
+	case protocol.DomainSecurity:
+		payload, err := protocol.DecodeSecurityOperation(operation, event.CreatedAt)
+		if err != nil {
+			return indexstore.NotificationSourceRecord{}, false
+		}
+		switch typed := payload.(type) {
+		case protocol.SecurityGrantOperationV1:
+			record.SourceType, record.Subject, record.Team = protocol.NotificationSourceSecurity, event.EventID, typed.Team
+		case protocol.SecurityRevokeOperationV1:
+			record.SourceType, record.Subject, record.Team = protocol.NotificationSourceSecurity, typed.GrantID, typed.Team
+		default:
+			return indexstore.NotificationSourceRecord{}, false
+		}
 	default:
 		return indexstore.NotificationSourceRecord{}, false
 	}
-	if record.TaskID == "" {
+	if record.TaskID == "" && record.Subject == "" {
 		return indexstore.NotificationSourceRecord{}, false
 	}
 	// The generation is supplied by the caller, so the record is canonicalized

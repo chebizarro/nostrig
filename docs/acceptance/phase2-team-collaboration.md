@@ -439,7 +439,7 @@ in a bead, and the two that limit a criterion are named in §1.
 | `nostrig-3u1` | 2 | Port the saved-view evaluator to TypeScript |
 | `nostrig-nu8` | 2 | Port notification derivation to TypeScript |
 | `nostrig-k6d` | 2 | Port task-template and recurrence evaluation to TypeScript |
-| `nostrig-c33` | 2 | Notification derivation: source-cut facts for project-health/grant/view rules, and SLA-breach notifications |
+| `nostrig-c33` | 2 | Notification source-cut facts for project-health/grant/view rules landed; SLA breach remains a versioned timer-source/scheduler follow-up because v1 pins a real source event |
 | `nostrig-mui` | 3 | Cycle close aggregates measure at the close cutoff, not cycle start |
 | `nostrig-pxu` | 3 | Concurrent intake conversions across coordinators: frontier preflight is not a CAS |
 | `nostrig-re1` | 3 | Intake epoch/crash edges |

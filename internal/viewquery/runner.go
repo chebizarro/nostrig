@@ -143,7 +143,7 @@ func (r Runner) Run(ctx context.Context, request RunRequest) (RunResult, error) 
 		}
 		result.TaskCount = len(records)
 
-		facts, e := factsFromRecords(ctx, tx, generation, repository, records)
+		facts, e := FactSnapshotFromRecords(ctx, tx, generation, repository, records)
 		if e != nil {
 			return e
 		}
@@ -267,7 +267,7 @@ func (r Runner) snapshot(ctx context.Context, tx indexstore.ReadTx, repository, 
 	if err != nil {
 		return savedview.FactSnapshot{}, err
 	}
-	return factsFromRecords(ctx, tx, resolved, repository, records)
+	return FactSnapshotFromRecords(ctx, tx, resolved, repository, records)
 }
 
 // resolveGeneration returns the generation a read answers from: the pinned one
@@ -372,7 +372,7 @@ func scanTasks(ctx context.Context, tx indexstore.ReadTx, generation string, que
 	}
 }
 
-// factsFromRecords assembles the pure fact snapshot the reference evaluator
+// FactSnapshotFromRecords assembles the pure fact snapshot the reference evaluator
 // consumes, from one transaction and one generation.
 //
 // Everything here is materialized state: the task's own canonical checkpoint,
@@ -380,7 +380,7 @@ func scanTasks(ctx context.Context, tx indexstore.ReadTx, generation string, que
 // itself records, and the entity catalogs. Nothing is a second copy of a fact
 // the task does not carry, which is what lets a client that holds the same
 // checkpoints reproduce this snapshot without the index.
-func factsFromRecords(ctx context.Context, tx indexstore.ReadTx, generation, repository string, records []indexstore.TaskRecord) (savedview.FactSnapshot, error) {
+func FactSnapshotFromRecords(ctx context.Context, tx indexstore.ReadTx, generation, repository string, records []indexstore.TaskRecord) (savedview.FactSnapshot, error) {
 	snapshot := savedview.FactSnapshot{Repository: repository, GenerationID: generation}
 	edges := make([]savedview.GraphEdgeFact, 0, len(records))
 	graphComplete := true
