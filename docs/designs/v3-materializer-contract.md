@@ -152,7 +152,11 @@ existing history reduces unchanged, and no existing rule is weakened.
   source, no evidence, and no checked instant; an answer names the source and is
   stamped. Answering requires the gate capability, as approving a review
   requires the review capability; requiring does not. `gate/respond` remains the
-  molecule gate domain and is untouched.
+  molecule gate domain with `GateResponseV1` as its only wire shape. The task
+  fold adapts its decision, signer, detail, and event time into the same current
+  `quality_gate` register, establishes `required:true`, and retains the complete
+  canonical response in the gate stream; it is not an alias for
+  `quality/respond`.
 - **Reference artifacts.** An artifact is either content-addressed — a URL and
   the SHA-256 of what it serves, unchanged and still mandatory together — or a
   reference that names something this protocol does not host and carries neither

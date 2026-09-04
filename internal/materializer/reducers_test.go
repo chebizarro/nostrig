@@ -82,8 +82,47 @@ func TestReviewAndGateReducersRequireCapabilities(t *testing.T) {
 	}
 
 	gate := payloadEvent(t, "gate", 30, protocol.DomainGate, protocol.OpGateRespond,
-		protocol.GateResponseV1{Schema: protocol.SchemaGateResponseV1, RunID: "run-1", GateID: "gate-1", Decision: protocol.GateDecisionApproved}, approve.ID.Hex())
+		protocol.GateResponseV1{
+			Schema: protocol.SchemaGateResponseV1, RunID: "run-1", GateID: "gate-1",
+			Decision: protocol.GateDecisionApproved, Detail: "all gates green",
+			ExpectedProofRevision: strings.Repeat("c", 64),
+		}, approve.ID.Hex())
 	requireCode(t, m.Apply(gate, allowMutation()), CodeAuthorityMissing)
+
+	// Exercise the reducer after authority rather than stopping at the guard.
+	// GateResponseV1 is the only wire shape: the task register is its current
+	// summary, while the gate stream retains the run/gate/proof identity.
+	m = newTestMaterializer(t)
+	requireStatus(t, m.Apply(gate, allowCapabilities(CapabilityGate, CapabilityMutation)), StatusPendingParent)
+	requireStatus(t, m.Apply(request, allowMutation()), StatusApplied)
+	requireStatus(t, m.Apply(approve, allowCapabilities(CapabilityMutation, CapabilityReview)), StatusApplied)
+	snapshot, _ = snapshotForReducerTest(m)
+	quality := snapshot.Task.QualityGate
+	if quality == nil || !quality.Required || quality.State != "approved" || quality.Source != gate.PubKey.Hex() ||
+		quality.Reason != "all gates green" || quality.CheckedAt == nil || *quality.CheckedAt != 30 || len(quality.Evidence) != 0 {
+		t.Fatalf("canonical gate response projection = %#v", quality)
+	}
+	validated, err := protocol.ValidateOperationEvent(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := m.AppendEntries(StreamGate)
+	if len(entries) != 1 || string(entries[0].Value) != string(validated.Value) {
+		t.Fatalf("gate stream = %#v, want canonical value %s", entries, validated.Value)
+	}
+
+	rejected := payloadEvent(t, "gate-rejected", 31, protocol.DomainGate, protocol.OpGateRespond,
+		protocol.GateResponseV1{
+			Schema: protocol.SchemaGateResponseV1, RunID: "run-1", GateID: "gate-1",
+			Decision: protocol.GateDecisionRejected,
+		}, gate.ID.Hex())
+	requireStatus(t, m.Apply(rejected, allowCapabilities(CapabilityGate, CapabilityMutation)), StatusApplied)
+	snapshot, _ = snapshotForReducerTest(m)
+	quality = snapshot.Task.QualityGate
+	if quality == nil || quality.State != "rejected" || quality.Source != rejected.PubKey.Hex() ||
+		quality.Reason != "" || quality.CheckedAt == nil || *quality.CheckedAt != 31 {
+		t.Fatalf("rejected canonical gate response projection = %#v", quality)
+	}
 }
 
 func TestExecutionReducersRequireCausalStartAndDeriveTimes(t *testing.T) {

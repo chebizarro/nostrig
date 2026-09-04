@@ -339,13 +339,9 @@ func vectorLifecycleCoordinationGates(t *testing.T, base vectorBase) materialize
 	closed := payloadEvent(t, "vec-life-close", 90, protocol.DomainTask, protocol.OpLifecycleTransition,
 		LifecycleTransitionPayload{Status: "closed", StatusCategory: protocol.StatusCompleted, CloseReason: "delivered"},
 		release.ID.Hex())
-	// The molecule gate domain is frozen here as it currently behaves, not as
-	// it reads: protocol validation rewrites a gate/respond value into the
-	// canonical GateResponseV1 form, and the reducer then decodes a different
-	// GateRespondPayload shape, so no gate/respond operation can reach task
-	// state at all. The corpus certifies equivalence with Go, so the browser
-	// must reproduce this refusal rather than invent a second answer; the
-	// underlying disagreement is filed separately as a Go-side defect.
+	// The molecule gate domain keeps its canonical GateResponseV1 wire shape.
+	// The task fold records a lossy current quality-gate summary from it while
+	// the gate stream retains the complete run/gate/proof response.
 	gate := payloadEvent(t, "vec-life-gate", 95, protocol.DomainGate, protocol.OpGateRespond,
 		protocol.GateResponseV1{
 			Schema: protocol.SchemaGateResponseV1, RunID: "run-1", GateID: "gate-1",
@@ -366,10 +362,10 @@ func vectorLifecycleCoordinationGates(t *testing.T, base vectorBase) materialize
 		vectorStepOf(qualityRespond, gateAuthority, "gate authority answers the quality gate"),
 		vectorStepOf(release, allowMutation(), "the lease is released"),
 		vectorStepOf(closed, allowMutation(), "the close depends causally on all of it"),
-		vectorStepOf(gate, gateAuthority, "molecule gate/respond is refused today: its canonical wire payload and its reducer disagree"),
+		vectorStepOf(gate, gateAuthority, "a canonical molecule gate response updates the task quality-gate summary"),
 	}
 	vector := base("lifecycle-coordination-gates",
-		"The coordination surface a board renders: lifecycle transitions, a causally linked claim lease, review requirements and their decision, a quality gate answered by gate authority, and the close that depends on all of them.",
+		"The coordination surface a board renders: lifecycle transitions, a causally linked claim lease, review requirements and their decision, task and molecule gate responses, and the close that depends on them.",
 		steps)
 	vector.Permutations = reverseAndRotations(len(steps))
 	return vector

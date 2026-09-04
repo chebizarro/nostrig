@@ -150,14 +150,6 @@ type PurgeMarkerPayload struct {
 	Reason string `json:"reason"`
 }
 
-// GateRespondPayload records an authority-approved quality-gate result.
-type GateRespondPayload struct {
-	State    string                  `json:"state"`
-	Source   string                  `json:"source"`
-	Reason   string                  `json:"reason,omitempty"`
-	Evidence []protocol.TaskArtifact `json:"evidence,omitempty"`
-}
-
 func decodePayload(raw json.RawMessage, destination any) error {
 	if len(raw) == 0 {
 		return fmt.Errorf("payload is required")

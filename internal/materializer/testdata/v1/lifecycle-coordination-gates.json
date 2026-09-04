@@ -1,6 +1,6 @@
 {
   "name": "lifecycle-coordination-gates",
-  "about": "The coordination surface a board renders: lifecycle transitions, a causally linked claim lease, review requirements and their decision, a quality gate answered by gate authority, and the close that depends on all of them.",
+  "about": "The coordination surface a board renders: lifecycle transitions, a causally linked claim lease, review requirements and their decision, task and molecule gate responses, and the close that depends on them.",
   "coordinate": {
     "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
     "task_id": "task-1"
@@ -510,7 +510,7 @@
       }
     },
     {
-      "about": "molecule gate/respond is refused today: its canonical wire payload and its reducer disagree",
+      "about": "a canonical molecule gate response updates the task quality-gate summary",
       "event": {
         "kind": 1900,
         "id": "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20",
@@ -548,16 +548,11 @@
         ]
       },
       "result": {
-        "status": "rejected",
+        "status": "applied",
         "event_id": "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20",
         "frontier": [
-          "74ff30a2002f58473c545933231210c986aa7c49587b446182d34aba1d5540c4"
-        ],
-        "rejection": {
-          "code": "invalid_value",
-          "message": "gate/respond payload: gate response requires state, source, and valid evidence: json: unknown field \"schema\"",
-          "retryable": false
-        }
+          "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20"
+        ]
       }
     }
   ],
@@ -788,10 +783,10 @@
       },
       "quality_gate": {
         "required": true,
-        "state": "passed",
-        "source": "ci",
+        "state": "approved",
+        "source": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
         "reason": "all gates green",
-        "checked_at": 75
+        "checked_at": 95
       },
       "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
     },
@@ -803,10 +798,10 @@
       "protocol_version": "3",
       "materializer_version": "work-item-1",
       "frontier": [
-        "74ff30a2002f58473c545933231210c986aa7c49587b446182d34aba1d5540c4"
+        "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20"
       ],
-      "frontier_digest": "cb7b588acac1592166ec9af1a6279841febfb14b4f3103a06ba903e5b48fb8cc",
-      "compatibility_revision": "1d7f47bc37a3303ecd41da332bd158c90e09697b6e1f284f2186ca7267e57bef",
+      "frontier_digest": "2b809a54a1559557c791f10535ffe21be76a9a19223525178f560769babddbca",
+      "compatibility_revision": "ebfbab59381423a9c06adc8a99a1e421176cb03c5b0062a10c63b22d138e327e",
       "task": {
         "id": "task-1",
         "title": "coordinated",
@@ -827,10 +822,10 @@
         },
         "quality_gate": {
           "required": true,
-          "state": "passed",
-          "source": "ci",
+          "state": "approved",
+          "source": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
           "reason": "all gates green",
-          "checked_at": 75
+          "checked_at": 95
         },
         "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
       }
@@ -842,10 +837,10 @@
         "task_id": "task-1"
       },
       "checkpoint_frontier": [
-        "74ff30a2002f58473c545933231210c986aa7c49587b446182d34aba1d5540c4"
+        "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20"
       ],
-      "checkpoint_digest": "cb7b588acac1592166ec9af1a6279841febfb14b4f3103a06ba903e5b48fb8cc",
-      "compatibility_revision": "1d7f47bc37a3303ecd41da332bd158c90e09697b6e1f284f2186ca7267e57bef",
+      "checkpoint_digest": "2b809a54a1559557c791f10535ffe21be76a9a19223525178f560769babddbca",
+      "compatibility_revision": "ebfbab59381423a9c06adc8a99a1e421176cb03c5b0062a10c63b22d138e327e",
       "nodes": [
         {
           "context": {
@@ -1116,20 +1111,37 @@
             }
           },
           "fingerprint": "1dede17fe5c1ce5daeced63a67878bb4882ade999a3c3856b08e4d53337ed97b"
-        }
-      ],
-      "rejected": [
+        },
         {
-          "event_id": "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20",
-          "fingerprint": "c9990b112dfb3acf79dd3775e0883d1e0c7fb7294708d2ae1d9c57d6fcb30752",
-          "rejection": {
-            "code": "invalid_value",
-            "message": "gate/respond payload: gate response requires state, source, and valid evidence: json: unknown field \"schema\"",
-            "retryable": false
-          }
+          "context": {
+            "event_id": "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 95,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "gate",
+              "op": "gate/respond",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "74ff30a2002f58473c545933231210c986aa7c49587b446182d34aba1d5540c4"
+              ],
+              "value": {
+                "schema": "manifest.gate-response.v1",
+                "run_id": "run-1",
+                "gate_id": "gate-1",
+                "decision": "approved",
+                "detail": "all gates green",
+                "expected_proof_revision": ""
+              }
+            }
+          },
+          "fingerprint": "c9990b112dfb3acf79dd3775e0883d1e0c7fb7294708d2ae1d9c57d6fcb30752"
         }
       ],
-      "digest": "25708615250934ea69ffbd977f0bb9d5b530f77df6808d1aa11295b131ecb0ac"
+      "digest": "65614c49ba8fc49a2bbcab1332355be78548038af86b0ff9a582f0ff510e7b1c"
     },
     "conflicts": [],
     "streams": [
@@ -1346,21 +1358,43 @@
         "kind": "delete"
       },
       {
-        "kind": "gate"
+        "kind": "gate",
+        "entries": [
+          {
+            "stream": "gate",
+            "version": {
+              "event_id": "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 95,
+              "operation": "gate/respond"
+            },
+            "parents": [
+              "74ff30a2002f58473c545933231210c986aa7c49587b446182d34aba1d5540c4"
+            ],
+            "value": {
+              "schema": "manifest.gate-response.v1",
+              "run_id": "run-1",
+              "gate_id": "gate-1",
+              "decision": "approved",
+              "detail": "all gates green",
+              "expected_proof_revision": ""
+            }
+          }
+        ]
       }
     ],
     "comments": [],
     "comment_histories": [],
     "pending": [],
     "frontier": [
-      "74ff30a2002f58473c545933231210c986aa7c49587b446182d34aba1d5540c4"
+      "a829eb36480241ff8864110e280cf931caf13748df4281ad0f8721fdb2040a20"
     ],
     "state_info": {
       "completeness": "complete",
-      "applied_count": 11,
+      "applied_count": 12,
       "pending_count": 0,
-      "rejected_count": 1
+      "rejected_count": 0
     },
-    "v2_compatibility_revision": "1d7f47bc37a3303ecd41da332bd158c90e09697b6e1f284f2186ca7267e57bef"
+    "v2_compatibility_revision": "ebfbab59381423a9c06adc8a99a1e421176cb03c5b0062a10c63b22d138e327e"
   }
 }

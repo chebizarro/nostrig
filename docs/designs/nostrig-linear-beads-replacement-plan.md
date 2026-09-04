@@ -984,8 +984,8 @@ generation.
 
 Phase 3 inherits the two deferrals that limit a criterion — content-encryption
 consumers, and projected-export completeness — together with the four TypeScript
-evaluator ports (`nostrig-7ul`, `3u1`, `nu8`, `k6d`), `nostrig-z47`,
-`nostrig-c33`, and the open P3 beads. The full list, with statuses and
+evaluator ports (`nostrig-7ul`, `3u1`, `nu8`, `k6d`), `nostrig-c33`, and the
+open P3 beads. The full list, with statuses and
 citations, is in
 [`../acceptance/phase2-team-collaboration.md`](../acceptance/phase2-team-collaboration.md).
 

@@ -467,15 +467,14 @@ func (m *TaskMaterializer) reduceDelete(node *operationNode, state *reducerState
 }
 
 func reduceGate(node *operationNode, state *reducerState) *Rejection {
-	var payload GateRespondPayload
-	canonical, err := canonicalPayload(node.context.Operation.Value, &payload)
-	if err != nil || strings.TrimSpace(payload.State) == "" || strings.TrimSpace(payload.Source) == "" || validateArtifacts(payload.Evidence) != nil {
-		return rejectionForPayload(node, err, "gate response requires state, source, and valid evidence")
+	response, canonical, err := protocol.CanonicalGateResponseV1(node.context.Operation.Value)
+	if err != nil {
+		return rejectionForPayload(node, err, "invalid canonical gate response")
 	}
 	checkedAt := node.context.CreatedAt
 	gate := protocol.TaskQualityGate{
-		Required: true, State: payload.State, Source: payload.Source, Reason: payload.Reason,
-		CheckedAt: &checkedAt, Evidence: cloneArtifacts(payload.Evidence),
+		Required: true, State: string(response.Decision), Source: node.context.Signer,
+		Reason: response.Detail, CheckedAt: &checkedAt,
 	}
 	gateJSON, _ := json.Marshal(gate)
 	addRegisterVersion(state.registers, "quality_gate", node, gateJSON, false)

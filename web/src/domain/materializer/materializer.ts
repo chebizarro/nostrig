@@ -1,4 +1,5 @@
 import { canonicalCommentAppendPayload, type CommentAppendPayload } from '../protocol/comments'
+import { canonicalGateResponseV1 } from '../protocol/gate'
 import { MATERIALIZED_OPERATIONS, encodeOperation, type Operation } from '../protocol/operation'
 import {
   encodeArtifact,
@@ -1000,23 +1001,20 @@ function reduceQuality(data: StateData, node: Node): Rejection | undefined {
 }
 
 function reduceGate(data: StateData, node: Node): Rejection | undefined {
-  const decoded = payloadObject(node.context.operation, ['state', 'source', 'reason', 'evidence'], 'gate response requires state, source, and valid evidence')
-  if (decoded.error !== undefined) return decoded.error
-  const source = decoded.source as JsonObject
-  const state = stringField(source, 'state')
-  const gateSource = stringField(source, 'source')
-  const evidence = canonicalArtifacts(source['evidence'])
-  if (state.trim() === '' || gateSource.trim() === '' || (source['evidence'] !== undefined && evidence === undefined)) {
-    return rejection('invalid_value', 'gate/respond payload: gate response requires state, source, and valid evidence')
+  let canonical: ReturnType<typeof canonicalGateResponseV1>
+  try {
+    canonical = canonicalGateResponseV1(node.context.operation.value)
+  } catch (error) {
+    return rejection('invalid_value', `gate/respond payload: invalid canonical gate response: ${error instanceof Error ? error.message : String(error)}`)
   }
+  const response = canonical.response
   const gate: TaskQualityGate = {
-    required: true, state, source: gateSource,
-    ...(optionalString(source['reason']) === undefined ? {} : { reason: stringField(source, 'reason') }),
+    required: true, state: response.decision, source: node.context.signer,
+    ...(response.detail === undefined ? {} : { reason: response.detail }),
     checked_at: node.context.created_at,
-    ...((evidence?.length ?? 0) === 0 ? {} : { evidence }),
   }
   addRegisterVersion(data.registers, 'quality_gate', node, encodeGoJson(gate as unknown as JsonValue), false)
-  addStream(data, 'gate', node, encodeGoJson({ state, source: gateSource, reason: optionalString(source['reason']), evidence: evidence?.map(encodeArtifact) }))
+  addStream(data, 'gate', node, encodeGoJson(canonical.value))
   return undefined
 }
 

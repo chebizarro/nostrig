@@ -439,7 +439,6 @@ in a bead, and the two that limit a criterion are named in §1.
 | `nostrig-3u1` | 2 | Port the saved-view evaluator to TypeScript |
 | `nostrig-nu8` | 2 | Port notification derivation to TypeScript |
 | `nostrig-k6d` | 2 | Port task-template and recurrence evaluation to TypeScript |
-| `nostrig-z47` | 2 | `gate/respond` can never materialize: wire payload and reducer disagree |
 | `nostrig-c33` | 2 | Notification derivation: source-cut facts for project-health/grant/view rules, and SLA-breach notifications |
 | `nostrig-mui` | 3 | Cycle close aggregates measure at the close cutoff, not cycle start |
 | `nostrig-pxu` | 3 | Concurrent intake conversions across coordinators: frontier preflight is not a CAS |
@@ -453,6 +452,10 @@ in a bead, and the two that limit a criterion are named in §1.
 The four evaluator ports (`7ul`, `3u1`, `nu8`, `k6d`) are the web client's
 upgrade path from checkpoint-first reading to operation folding, recorded in
 [`../designs/web-semantic-certification.md`](../designs/web-semantic-certification.md).
+
+`nostrig-z47`, originally carried by this ledger, is resolved: the canonical
+`GateResponseV1` wire value now materializes into the task quality-gate summary
+in Go and TypeScript, with the complete response retained in the gate stream.
 
 **External and human-gated, unchanged by this phase.**
 

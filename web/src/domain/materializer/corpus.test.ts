@@ -198,6 +198,33 @@ function changedOperationEvent(
 }
 
 describe('item-2 source-parity regressions beyond the frozen vectors', () => {
+  it('materializes the canonical molecule gate response after authority validation', () => {
+    const candidate = fixture('lifecycle-coordination-gates')
+    let state = applySteps({ ...candidate, steps: candidate.steps.slice(0, -1) })
+    const gateStep = candidate.steps.at(-1) as FixtureStep
+    const gateEvent = event(gateStep)
+    const applied = applyEvent(state, gateEvent, gateStep.authorization)
+    expect(applied.result.status).toBe('applied')
+    state = applied.state
+
+    const observation = observeMaterializer(state)
+    expect(observation.state['quality_gate']).toEqual({
+      required: true,
+      state: 'approved',
+      source: gateEvent.pubkey,
+      reason: 'all gates green',
+      checked_at: gateEvent.created_at,
+    })
+    expect(observation.streams.find((stream) => stream.kind === 'gate')?.entries?.[0]?.value).toEqual({
+      schema: 'manifest.gate-response.v1',
+      run_id: 'run-1',
+      gate_id: 'gate-1',
+      decision: 'approved',
+      detail: 'all gates green',
+      expected_proof_revision: '',
+    })
+  })
+
   it('keeps note-mode comments in the comment stream without inflating comment_count', () => {
     const candidate = fixture('arrival-permutations')
     let state = applySteps({ ...candidate, steps: candidate.steps.slice(0, 4) })

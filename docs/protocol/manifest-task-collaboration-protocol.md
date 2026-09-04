@@ -752,6 +752,8 @@ A task artifact takes one of two forms. A **content-addressed** artifact carries
 
 `gate/respond` retains the existing kind-1900 gate domain. Its typed value is `manifest.gate-response.v1` with run ID, gate ID, `approved` or `rejected`, bounded optional detail, and an expected proof revision. The operation task ID names the source task and its sorted `parents` are the asserted canonical gate frontier; task field, set, dependency, and checkpoint selectors are forbidden. The caller signs this operation, the command signer must match, and the service journals/publishes the exact unchanged event. Later responses must causally extend the indexed frontier; ordinary progress never creates a run snapshot.
 
+When a task materializer observes that gate-domain event, it records a current `quality_gate` summary: `decision` becomes `state`, the authenticated event signer becomes `source`, `detail` becomes `reason`, and the event time becomes `checked_at`; the response establishes `required:true` and carries no task evidence. This is a projection, not a second wire shape. The canonical gate append stream remains authoritative for run ID, gate ID, and expected proof revision, while the dedicated gate projection owns frontier/proof applicability.
+
 ### 5.4 Saved views and per-user view intent
 
 This section is frozen. `manifest.saved-view.v1` and `manifest.view-user-intent.v1` are closed schemas: a field may not be added, removed, or given a second meaning without a new schema name.

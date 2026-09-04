@@ -60,15 +60,16 @@ Both reproduce Go's string escaping, including the default HTML escaping of
 event fingerprints, frontier digests, replay-basis digests, and the V2
 compatibility revision are hashes taken over those exact bytes.
 
-## Known Go-side defect frozen in the corpus
+## Gate-response contract repair
 
-`gate/respond` cannot currently materialize: `protocol.ValidateOperationEvent`
-canonicalizes the value into `GateResponseV1`, while `materializer.reduceGate`
-decodes a different `GateRespondPayload`. Every valid gate response is therefore
-rejected with `invalid_value`. The corpus freezes the current refusal
-(`lifecycle-coordination-gates.json`, final step) because it certifies
-equivalence with Go rather than correctness; the disagreement is filed as
-`nostrig-z47` and fixing it requires regenerating the corpus.
+`nostrig-z47` resolved the mismatch the original corpus exposed.
+`GateResponseV1` is the sole `gate/respond` wire shape, matching the protocol,
+molecule mutation preparer, and dedicated gate indexer. The task materializer
+now projects its decision, authenticated signer, optional detail, and event time
+into the current `quality_gate` summary and retains the complete canonical value
+in the gate stream. The regenerated `lifecycle-coordination-gates.json` final
+step is therefore an acceptance rather than the deliberately frozen refusal,
+and the TypeScript fold reproduces the new Go result byte-for-byte.
 
 ## What is certified today, and what is not
 
@@ -85,7 +86,8 @@ this whole workstream.
 - The task materializer fold: every per-arrival result and observation across
   all 12 Go vectors, all 285 frozen arrival permutations, canonical snapshots,
   replay-basis export, exact-basis restore, checkpoint-only bounded restore, and
-  the V2 compatibility revision.
+  the V2 compatibility revision. This includes the accepted canonical
+  `gate/respond` projection and its lossless gate-stream value.
 - Replay-basis SHA-256 integrity and the checkpoint frontier digest.
 - `protocol.TaskStateV3` decode/encode — every materialized state and checkpoint
   task in the corpus decodes closed and re-encodes to identical bytes.
@@ -493,9 +495,6 @@ pass is worse than no live tier at all.
   from checkpoints and reported as `bounded_incomplete`; until notification
   derivation lands, the inbox shows received deliveries only. Both are stated in
   the UI rather than implied.
-- `gate/respond` cannot materialize at all (`nostrig-z47`, found by this corpus).
-  The vectors freeze the current refusal, because they certify equivalence with
-  Go rather than correctness.
 - The coordinator's own handler semantics are the Go acceptance suite's, not this
   client's.
 
