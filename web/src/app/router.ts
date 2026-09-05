@@ -1,4 +1,5 @@
 import { coordinateParts, parseDValue } from '../domain/protocol/coordinates'
+import { ADMIN_SECTIONS, SETTINGS_SECTIONS, type AdminSection, type SettingsSection } from './route-sections'
 
 /** A closed set of product locations. Routes never imply that data exists. */
 export type ProductRoute =
@@ -10,8 +11,8 @@ export type ProductRoute =
   | { readonly name: 'cycle'; readonly cycleId: string }
   | { readonly name: 'inbox' }
   | { readonly name: 'triage'; readonly intakeId?: string }
-  | { readonly name: 'admin'; readonly section?: string }
-  | { readonly name: 'settings'; readonly section?: string }
+  | { readonly name: 'admin'; readonly section?: AdminSection }
+  | { readonly name: 'settings'; readonly section?: SettingsSection }
   // Phase 2 index and delivery surfaces remain first-class, reachable routes.
   | { readonly name: 'projects' }
   | { readonly name: 'cycles' }
@@ -84,8 +85,8 @@ export function matchRoute(pathname: string): ProductRoute | null {
     case 'projects': return { name: 'project', projectId: identifier }
     case 'cycles': return { name: 'cycle', cycleId: identifier }
     case 'triage': return isIntakeCoordinate(identifier) ? { name: 'triage', intakeId: identifier } : null
-    case 'admin': return { name: 'admin', section: identifier }
-    case 'settings': return { name: 'settings', section: identifier }
+    case 'admin': return ADMIN_SECTIONS.includes(identifier as AdminSection) ? { name: 'admin', section: identifier as AdminSection } : null
+    case 'settings': return SETTINGS_SECTIONS.includes(identifier as SettingsSection) ? { name: 'settings', section: identifier as SettingsSection } : null
     default: return null
   }
 }

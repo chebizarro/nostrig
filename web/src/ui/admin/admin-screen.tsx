@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import type { AdminSnapshot } from '../../domain/entities/admin-types'
 import type { AdminAction } from '../../domain/mutation/admin-planner'
-import type { FreshnessEvidence } from '../../domain/store/evidence'
+import type { FreshnessEvidence } from '../../app/view-models'
 import { ADMIN_SECTIONS, type AdminSection } from '../../app/routes'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'
 import { EvidencePanel } from '../Evidence'

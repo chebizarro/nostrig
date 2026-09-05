@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import type { TriageQueueModel } from '../../domain/entities/intake-types'
-import type { FreshnessEvidence } from '../../domain/store/evidence'
+import type { FreshnessEvidence } from '../../app/view-models'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'
 import { EvidencePanel } from '../Evidence'
 

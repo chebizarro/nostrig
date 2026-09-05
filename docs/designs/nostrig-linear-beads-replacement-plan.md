@@ -985,9 +985,9 @@ contract change, because the normative digest definition never included the
 generation.
 
 Phase 3 inherits the two deferrals that limit a criterion — content-encryption
-consumers, and projected-export completeness — together with the four TypeScript
-evaluator ports (`nostrig-7ul`, `3u1`, `nu8`, `k6d`), `nostrig-c33`, and the
-open P3 beads. The full list, with statuses and
+consumers and projected-export completeness — together with `nostrig-c33` and
+the remaining open P3 beads. The four TypeScript evaluator ports and the complete
+web product are closed; see [`complete-web-product-rollout.md`](complete-web-product-rollout.md). The full list, with statuses and
 citations, is in
 [`../acceptance/phase2-team-collaboration.md`](../acceptance/phase2-team-collaboration.md).
 
@@ -995,7 +995,7 @@ citations, is in
 
 | Workstream | Size | Key deliverables | Dependencies |
 |---|---:|---|---|
-| Complete web product | XL | Task detail, boards, timelines, roadmaps, triage, admin, conflicts, accessibility | Phase 2 web/API |
+| **Complete web product — complete** | XL | Accessible relay-direct shell, task workspace/conflicts, workflow + saved-view boards, certified roadmap and triage, signed administration, local settings, offline evidence, complete-product acceptance ([rollout](complete-web-product-rollout.md), [web certification](web-semantic-certification.md)) | Phase 2 web + signed relay projections |
 | Realtime collaboration | L | Presence hints, resilient subscriptions, optimistic UI | Web/indexer |
 | Development automation | XL | Branch names, PR magic words, CI transitions, parent automation | Forge adapters |
 | Integrations platform | XL | Adapter SDK, webhooks, GitHub/GitLab/Gitea/Slack/support tools | API/security |

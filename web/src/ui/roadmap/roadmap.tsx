@@ -1,5 +1,5 @@
 import type { RoadmapResult } from '../../domain/entities/roadmap-types';
-import type { FreshnessEvidence } from '../../domain/store/evidence';
+import type { FreshnessEvidence } from '../../app/view-models';
 import { QualifiedView, qualifiedEmptyState, type QualifiedViewState } from '../components/qualified-view';
 import { EvidencePanel } from '../Evidence';
 import { RoadmapChart } from './roadmap-chart';

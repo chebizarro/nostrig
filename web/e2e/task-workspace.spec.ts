@@ -5,7 +5,7 @@ const checkpoint = 'c'.repeat(64)
 const repository = `30617:${pubkey}:workspace-e2e`
 
 const evidence = {
-  coverage: 'complete', reasons: [], relays: ['ws://relay.invalid'], relaysAnswering: ['ws://relay.invalid'],
+  coverage: 'complete', reasons: [], relays: ['wss://relay.invalid'], relaysAnswering: ['wss://relay.invalid'],
   filterDigests: ['f'.repeat(64)], lastSuccessAt: 1, highWaterCreatedAt: 1,
 }
 
@@ -30,7 +30,7 @@ const workspace = {
 
 test('signs a conflict resolution but retains projected state until local materialization', async ({ page }) => {
   await page.addInitScript(({ settings, qualifiedWorkspace, signerPubkey }) => {
-    localStorage.setItem('manifest.web.settings.v1', JSON.stringify(settings))
+    localStorage.setItem('manifest.web.settings.v2', JSON.stringify(settings))
     ;(window as unknown as { __signCount: number }).__signCount = 0
 
     class QualifiedWorker {
@@ -87,12 +87,12 @@ test('signs a conflict resolution but retains projected state until local materi
       },
     }
   }, {
-    settings: { repository, relays: ['ws://relay.invalid'], coordinator: pubkey, allowInsecureRelays: true },
+    settings: { repository, relays: ['wss://relay.invalid'], coordinator: pubkey, signerMode: 'nip07', staleAfterSeconds: 300, theme: 'system', reducedMotion: false, nip46BunkerUrl: null },
     qualifiedWorkspace: workspace,
     signerPubkey: pubkey,
   })
 
-  await page.goto('/settings')
+  await page.goto('/settings/identity')
   await page.getByTestId('connect-nip07').click()
   await expect(page.getByTestId('disconnect-signer')).toBeVisible()
   await page.waitForFunction(async () => (await indexedDB.databases()).some(

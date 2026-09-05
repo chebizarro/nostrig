@@ -84,7 +84,7 @@ describe('the semantic fold substrate is pure and deterministic', () => {
 })
 
 describe('the web foundation has no backend, API, CLI, or daemon dependency', () => {
-  const files = sourceFiles(sourceRoot).filter((path) => !path.endsWith('no-backend.test.ts'))
+  const files = sourceFiles(sourceRoot).filter((path) => !path.endsWith('no-server-dependency.test.ts'))
 
   it('finds application source to check', () => {
     expect(files.length).toBeGreaterThan(5)
@@ -97,7 +97,8 @@ describe('the web foundation has no backend, API, CLI, or daemon dependency', ()
         continue
       }
       const match = rule.pattern.exec(text)
-      expect(match === null || match[0] === undefined ? null : `${match[0]}: ${rule.why}`).toBeNull()
+      const relayPolicyException = rule.why.includes('loopback') && (isTestFile(path) || path.endsWith(`${sep}relay${sep}relays.ts`))
+      expect(relayPolicyException || match === null || match[0] === undefined ? null : `${match[0]}: ${rule.why}`).toBeNull()
     }
   })
 
@@ -116,6 +117,17 @@ describe('the web foundation has no backend, API, CLI, or daemon dependency', ()
     for (const path of preactModules) {
       expect(implementationImport.exec(readFileSync(path, 'utf8')), path).toBeNull()
       implementationImport.lastIndex = 0
+    }
+  })
+
+  it('keeps service-worker runtime caching empty', () => {
+    const config = readFileSync(join(webRoot, 'vite.config.ts'), 'utf8')
+    expect(config).toMatch(/runtimeCaching:\s*\[\]/)
+  })
+
+  it('forbids production loopback origins in configuration modules', () => {
+    for (const name of ['vite.config.ts']) {
+      expect(/https?:\/\/(?:localhost|127\.0\.0\.1)/.exec(readFileSync(join(webRoot, name), 'utf8')), name).toBeNull()
     }
   })
 

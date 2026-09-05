@@ -9,7 +9,10 @@ import type { WorkerRequest } from './messages'
  * thread and to keep the signer out of the context that persists state.
  */
 const scope = self as unknown as DedicatedWorkerGlobalScope
-const core = new WorkerCore({ online: () => scope.navigator.onLine })
+const core = new WorkerCore({
+  online: () => scope.navigator.onLine,
+  relayEnvironment: import.meta.env.PROD ? 'production' : 'development-test',
+})
 
 scope.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
   void core.handle(event.data).then((response) => {

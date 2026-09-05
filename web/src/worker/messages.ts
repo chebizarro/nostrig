@@ -30,7 +30,7 @@ export interface ConfigureRequest {
   readonly relays: readonly string[]
   /** The caller's own public key, when a signer has been connected. */
   readonly recipient: string | null
-  readonly allowInsecureRelays?: boolean
+  readonly stalenessHorizonMs?: number
 }
 
 export interface SyncRequest {
@@ -69,6 +69,26 @@ export interface QueryRequest {
   readonly params?: Readonly<Record<string, string>>
 }
 
+export type StorageResetMode = 'projections' | 'observed-evidence' | 'all-local-data'
+
+export interface StorageDiagnostics {
+  readonly rawEvents: number
+  readonly coverage: number
+  readonly taskProjections: number
+  readonly entityProjections: number
+  readonly inbox: number
+  readonly queue: number
+  readonly databaseVersion: number
+  readonly projectionVersion: number
+}
+
+export interface StorageRequest {
+  readonly type: 'storage'
+  readonly requestId: RequestId
+  readonly action: 'diagnostics' | 'export' | 'reset'
+  readonly resetMode?: StorageResetMode
+}
+
 export interface ShutdownRequest {
   readonly type: 'shutdown'
   readonly requestId: RequestId
@@ -79,7 +99,18 @@ export type WorkerRequest =
   | SyncRequest
   | RebuildRequest
   | QueryRequest
+  | StorageRequest
   | ShutdownRequest
+
+export interface StorageResponse {
+  readonly type: 'storage-result'
+  readonly requestId: RequestId
+  readonly action: 'diagnostics' | 'export' | 'reset'
+  readonly diagnostics: StorageDiagnostics
+  /** Redacted diagnostic snapshot; never contains signed queue bytes or sealed payloads. */
+  readonly exported?: unknown
+  readonly resetMode?: StorageResetMode
+}
 
 export interface ReadyResponse {
   readonly type: 'ready'
@@ -308,6 +339,7 @@ export type WorkerResponse =
   | ReadyResponse
   | QueryResultResponse
   | SyncResultResponse
+  | StorageResponse
   | DomainErrorResponse
 
 let counter = 0

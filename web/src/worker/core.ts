@@ -1,7 +1,13 @@
 import { SEMANTIC_CORE_VERSION } from '../domain/version'
 import { IngestSession } from '../domain/ingest/pipeline'
 import { bootstrapRepository } from '../domain/ingest/discovery'
-import { openManifestDatabase, type ManifestDatabase } from '../domain/store/schema'
+import {
+  DATABASE_VERSION,
+  DISPOSABLE_STORES,
+  PROJECTION_VERSION,
+  openManifestDatabase,
+  type ManifestDatabase,
+} from '../domain/store/schema'
 import { projectionsAreStale, rebuildProjections, unresolvedOperationAuthorization } from '../domain/store/repository'
 import { assembleTaskWorkspace } from '../domain/store/task-workspace'
 import { assembleSavedViewBoard, assembleWorkflowBoard } from '../domain/store/boards'
@@ -9,7 +15,7 @@ import { assembleRoadmap } from '../domain/store/roadmap'
 import { assembleTriageQueue } from '../domain/store/intake'
 import { assembleAdminSnapshot } from '../domain/store/admin'
 import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
-import { resolveRelaySet } from '../domain/relay/relays'
+import { resolveRelaySet, type RelayEnvironment } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
 import { webSocketFactory, type RelaySocketFactory } from '../domain/relay/socket'
 import type { FreshnessEvidence } from '../domain/store/evidence'
@@ -47,6 +53,7 @@ export interface WorkerCoreDependencies {
   readonly eoseTimeoutMs?: number
   readonly online?: () => boolean
   readonly authorizeOperation?: OperationAuthorizationResolver
+  readonly relayEnvironment?: RelayEnvironment
 }
 
 interface Configured {
@@ -60,6 +67,7 @@ interface Configured {
 export class WorkerCore {
   private readonly deps: WorkerCoreDependencies
   private configured: Configured | null = null
+  private configureGeneration = 0
 
   constructor(deps: WorkerCoreDependencies = {}) {
     this.deps = deps
@@ -92,6 +100,8 @@ export class WorkerCore {
         return this.rebuild(request)
       case 'query':
         return this.query(request)
+      case 'storage':
+        return this.storage(request)
       case 'shutdown': {
         this.configured?.session.close()
         this.configured?.db.close()
@@ -118,16 +128,19 @@ export class WorkerCore {
   private async configure(
     request: Extract<WorkerRequest, { type: 'configure' }>,
   ): Promise<WorkerResponse> {
+    const generation = ++this.configureGeneration
     assertRepositoryCoordinate(request.repository)
     const relays = resolveRelaySet(request.relays, {
-      ...(request.allowInsecureRelays === undefined
-        ? {}
-        : { allowInsecure: request.allowInsecureRelays }),
+      environment: this.deps.relayEnvironment ?? 'development-test',
     })
     this.configured?.session.close()
     this.configured?.db.close()
 
     const db = await openManifestDatabase(this.deps.databaseName)
+    if (generation !== this.configureGeneration) {
+      db.close()
+      return { type: 'domain-error', requestId: request.requestId, code: 'superseded', message: 'configuration was superseded' }
+    }
     // A projection written under different rules is not evidence about this
     // repository; it is a leftover. Rebuilding from the proven events is
     // cheaper than reasoning about what the old rows meant.
@@ -143,12 +156,17 @@ export class WorkerCore {
           : { authorizeOperation: this.deps.authorizeOperation }),
       })
     }
+    if (generation !== this.configureGeneration) {
+      db.close()
+      return { type: 'domain-error', requestId: request.requestId, code: 'superseded', message: 'configuration was superseded' }
+    }
     const session = new IngestSession({
       db,
       relays,
       socketFactory: this.deps.socketFactory ?? webSocketFactory,
       recipient: request.recipient,
       ...(this.deps.now === undefined ? {} : { now: this.deps.now }),
+      stalenessHorizonMs: request.stalenessHorizonMs ?? 5 * 60_000,
       ...(this.deps.eoseTimeoutMs === undefined ? {} : { eoseTimeoutMs: this.deps.eoseTimeoutMs }),
       ...(this.deps.authorizeOperation === undefined
         ? {}
@@ -164,6 +182,65 @@ export class WorkerCore {
       relays,
       rebuilt: stale,
     }
+  }
+
+  private async storage(request: Extract<WorkerRequest, { type: 'storage' }>): Promise<WorkerResponse> {
+    const state = this.require()
+    const diagnostics = async () => ({
+      rawEvents: await state.db.count('raw_events'),
+      coverage: await state.db.count('coverage'),
+      taskProjections: await state.db.count('projection_tasks'),
+      entityProjections: await state.db.count('projection_entities'),
+      inbox: await state.db.count('inbox'),
+      queue: await state.db.count('mutation_queue'),
+      databaseVersion: DATABASE_VERSION,
+      projectionVersion: PROJECTION_VERSION,
+    })
+    if (request.action === 'reset') {
+      const mode = request.resetMode
+      if (mode === undefined) throw new Error('a storage reset mode is required')
+      if (mode === 'projections') {
+        const tx = state.db.transaction([...DISPOSABLE_STORES], 'readwrite')
+        await Promise.all(DISPOSABLE_STORES.map((store) => tx.objectStore(store).clear()))
+        await tx.done
+        const operationSet = materializedOperationFilters(state.repository, {})
+        await rebuildProjections(state.db, state.recipient, {
+          repository: state.repository,
+          operationFilterDigest: operationSet.digest,
+          relays: state.relays,
+          ...(this.deps.authorizeOperation === undefined ? {} : { authorizeOperation: this.deps.authorizeOperation }),
+        })
+      } else {
+        const stores = mode === 'all-local-data'
+          ? Array.from(state.db.objectStoreNames)
+          : ['raw_events', 'coverage', 'projection_tasks', 'projection_entities', 'inbox', 'meta']
+        const tx = state.db.transaction(stores as never, 'readwrite')
+        await Promise.all(stores.map((store) => tx.objectStore(store as never).clear()))
+        await tx.done
+      }
+      const after = await diagnostics()
+      if (mode === 'all-local-data') {
+        state.session.close()
+        state.db.close()
+        this.configured = null
+      }
+      return { type: 'storage-result', requestId: request.requestId, action: request.action, resetMode: mode, diagnostics: after }
+    }
+    if (request.action === 'export') {
+      const [rawEvents, coverage, taskProjections, entityProjections, inbox, queue] = await Promise.all([
+        state.db.getAll('raw_events'), state.db.getAll('coverage'), state.db.getAll('projection_tasks'),
+        state.db.getAll('projection_entities'), state.db.getAll('inbox'), state.db.getAll('mutation_queue'),
+      ])
+      const exported = {
+        rawEvidence: { rawEvents, coverage },
+        disposableProjections: { taskProjections, entityProjections },
+        privateDeliveryMetadata: inbox.map(({ sealed: _sealed, ...metadata }) => metadata),
+        durableQueue: queue.map((row) => ({ queueId: row.queueId, cliOperation: row.cliOperation, method: row.method, resourceId: row.resourceId, state: row.state, attempts: row.attempts, ambiguous: row.ambiguous, error: row.error, supersededBy: row.supersededBy, rebasedFrom: row.rebasedFrom, createdAt: row.createdAt })),
+        redactions: ['sealed delivery bytes', 'signed mutation bytes', 'signer and connect-secret material'],
+      }
+      return { type: 'storage-result', requestId: request.requestId, action: request.action, diagnostics: await diagnostics(), exported }
+    }
+    return { type: 'storage-result', requestId: request.requestId, action: request.action, diagnostics: await diagnostics() }
   }
 
   private async sync(request: Extract<WorkerRequest, { type: 'sync' }>): Promise<WorkerResponse> {

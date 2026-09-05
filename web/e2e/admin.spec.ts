@@ -5,7 +5,7 @@ const repository = `30617:${owner}:admin-e2e`
 const policy = `30910:${owner}:policy:${encodeURIComponent(repository)}:current`
 const organization = `30910:${owner}:org:${encodeURIComponent(repository)}:org`
 const team = `30910:${owner}:team:${encodeURIComponent(organization)}:team`
-const evidence = { coverage: 'complete', reasons: [], relays: ['ws://relay.invalid'], relaysAnswering: ['ws://relay.invalid'], filterDigests: ['f'.repeat(64)], lastSuccessAt: 1, highWaterCreatedAt: 1 }
+const evidence = { coverage: 'complete', reasons: [], relays: ['wss://relay.invalid'], relaysAnswering: ['wss://relay.invalid'], filterDigests: ['f'.repeat(64)], lastSuccessAt: 1, highWaterCreatedAt: 1 }
 const template = { schema: 'manifest.template.v1', repository, template_id: 'bug', variant: 'issue', policy, policy_event_id: eventId, name: 'Observed template', issue: { title_pattern: 'Bug' } }
 const snapshot = {
   generationId: eventId, repository,
@@ -21,7 +21,7 @@ const snapshot = {
 for (const action of ['grant', 'revoke', 'workflow', 'template'] as const) {
 test(`signs a typed ${action} action while retaining the observed snapshot until materialization`, async ({ page }) => {
   await page.addInitScript(({ settings, qualifiedSnapshot, signerPubkey, qualifiedEvidence }) => {
-    localStorage.setItem('manifest.web.settings.v1', JSON.stringify(settings)); (window as any).__signCount = 0
+    localStorage.setItem('manifest.web.settings.v2', JSON.stringify(settings)); (window as any).__signCount = 0
     class WorkerMock {
       listeners: Array<(event: MessageEvent) => void> = []
       addEventListener(_type: string, listener: (event: MessageEvent) => void) { this.listeners.push(listener) }
@@ -43,9 +43,9 @@ test(`signs a typed ${action} action while retaining the observed snapshot until
     }
     ;(window as any).WebSocket = SocketMock
     ;(window as any).nostr = { async getPublicKey() { return signerPubkey }, async signEvent(event: any) { (window as any).__signCount += 1; return { ...event, pubkey: signerPubkey, id: '1'.repeat(64), sig: '2'.repeat(128) } }, nip44: { async encrypt(_: string, value: string) { return value }, async decrypt(_: string, value: string) { return value } } }
-  }, { settings: { repository, relays: ['ws://relay.invalid'], coordinator: owner, allowInsecureRelays: true }, qualifiedSnapshot: snapshot, signerPubkey: owner, qualifiedEvidence: evidence })
+  }, { settings: { repository, relays: ['wss://relay.invalid'], coordinator: owner, signerMode: 'nip07', staleAfterSeconds: 300, theme: 'system', reducedMotion: false, nip46BunkerUrl: null }, qualifiedSnapshot: snapshot, signerPubkey: owner, qualifiedEvidence: evidence })
 
-  await page.goto('/settings'); await page.getByTestId('connect-nip07').click()
+  await page.goto('/settings/identity'); await page.getByTestId('connect-nip07').click()
   const section = action === 'workflow' ? 'workflows' : action === 'template' ? 'templates' : 'grants'
   await page.evaluate((target) => { history.pushState(null, '', `/admin/${target}`); dispatchEvent(new PopStateEvent('popstate')) }, section)
   if (action === 'grant') {

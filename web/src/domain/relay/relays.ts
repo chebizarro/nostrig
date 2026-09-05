@@ -1,60 +1,53 @@
 import { WireError } from '../wire/types'
 
-/**
- * The relay set.
- *
- * The fleet default is policy, not preference: these are the relays the
- * operator has committed to, and a client that quietly added others would be
- * reading a different repository than the rest of the fleet. It is
- * user-configurable because a relay-only peer that cannot change relays is a
- * peer with a single point of failure, and deduplicated because the same relay
- * reached twice is one relay's worth of evidence, not two.
- */
+/** The ordered relay defaults used by every new client configuration. */
 export const CANONICAL_FLEET_RELAYS: readonly string[] = [
   'wss://relay.sharegap.net',
   'wss://nos.lol',
 ]
 
+export type RelayEnvironment = 'production' | 'development-test'
+
 export interface RelayPolicy {
-  /** Permit an insecure `ws://` relay. Only ever for a local development relay. */
-  readonly allowInsecure?: boolean
+  readonly environment?: RelayEnvironment
 }
 
-/**
- * Normalizes one relay URL to its comparison form.
- *
- * Trailing-slash and case differences are the ordinary way the same relay ends
- * up counted twice, and two coverage rows for one relay would let a single
- * source look like corroboration.
- */
+function isLoopback(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'localhost' || host === '::1') return true
+  const match = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host)
+  return match !== null && Number(match[1]) === 127 && match.slice(1).every((part) => Number(part) <= 255)
+}
+
+/** Normalize a relay URL without weakening the production transport policy. */
 export function normalizeRelayUrl(input: string, policy: RelayPolicy = {}): string {
   const trimmed = input.trim()
-  if (trimmed.length === 0) {
-    throw new WireError('relay', 'relay URL is required')
-  }
+  if (trimmed.length === 0) throw new WireError('relay', 'relay URL is required')
   let url: URL
   try {
     url = new URL(trimmed)
   } catch {
     throw new WireError('relay', `${JSON.stringify(trimmed)} is not a URL`)
   }
-  if (url.protocol !== 'wss:' && url.protocol !== 'ws:') {
-    // An HTTP origin is not a relay. Refusing it here is what keeps "no
-    // backend" a property of the code rather than a deployment convention.
-    throw new WireError('relay', `relay ${JSON.stringify(trimmed)} must use wss:// or ws://`)
+  if (url.username !== '' || url.password !== '') {
+    throw new WireError('relay', 'relay URLs must not contain credentials')
   }
-  if (url.protocol === 'ws:' && policy.allowInsecure !== true) {
+  if (url.protocol !== 'wss:' && url.protocol !== 'ws:') {
     throw new WireError('relay', `relay ${JSON.stringify(trimmed)} must use wss://`)
+  }
+  if (
+    url.protocol === 'ws:' &&
+    (policy.environment !== 'development-test' || !isLoopback(url.hostname))
+  ) {
+    throw new WireError('relay', `relay ${JSON.stringify(trimmed)} must use wss://; ws:// is test/dev loopback only`)
   }
   url.hash = ''
   url.hostname = url.hostname.toLowerCase()
-  if (url.pathname === '/') {
-    url.pathname = ''
-  }
+  if (url.pathname === '/') url.pathname = ''
   return url.toString().replace(/\/$/, '')
 }
 
-/** The ordered, deduplicated relay set a session will actually connect to. */
+/** Preserve operator order while deduplicating normalized relay identities. */
 export function resolveRelaySet(
   configured: readonly string[] | undefined,
   policy: RelayPolicy = {},
@@ -64,14 +57,11 @@ export function resolveRelaySet(
   const resolved: string[] = []
   for (const candidate of source) {
     const normalized = normalizeRelayUrl(candidate, policy)
-    if (seen.has(normalized)) {
-      continue
+    if (!seen.has(normalized)) {
+      seen.add(normalized)
+      resolved.push(normalized)
     }
-    seen.add(normalized)
-    resolved.push(normalized)
   }
-  if (resolved.length === 0) {
-    throw new WireError('relay', 'at least one relay is required')
-  }
+  if (resolved.length === 0) throw new WireError('relay', 'at least one relay is required')
   return resolved
 }

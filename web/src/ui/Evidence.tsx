@@ -1,4 +1,4 @@
-import type { Coverage, FreshnessEvidence, GapReason } from '../domain/store/evidence'
+import type { Coverage, FreshnessEvidence, GapReason } from '../app/view-models'
 import { QualifiedView, qualifiedEmptyState } from './components/qualified-view'
 
 /**

@@ -1,20 +1,36 @@
 import { registerSW } from 'virtual:pwa-register'
 
-/**
- * Service-worker registration.
- *
- * The worker caches the versioned application shell and nothing else. It is
- * emphatically not a data cache: a cached relay answer would let the UI claim
- * knowledge it never observed, and relay completeness is evidence this app
- * records rather than a side effect of an HTTP cache.
- *
- * Updates are offered, never applied silently. Reloading underneath somebody
- * mid-read would swap the code that produced what they are looking at.
- */
-export function registerApplicationShell(onUpdateAvailable: () => void): () => void {
+export type ApplicationShellLifecycle = 'installing' | 'ready' | 'update-available' | 'error'
+export interface ApplicationShellState {
+  readonly lifecycle: ApplicationShellLifecycle
+  readonly offline: boolean
+  readonly error: string | null
+}
+
+/** Static-shell lifecycle only. Relay evidence is never stored in Cache Storage. */
+export function registerApplicationShell(onState: (state: ApplicationShellState) => void): {
+  readonly applyUpdate: () => void
+  readonly dispose: () => void
+} {
+  let lifecycle: ApplicationShellLifecycle = 'installing'
+  let error: string | null = null
+  const report = () => onState({ lifecycle, offline: !navigator.onLine, error })
+  const connectivity = () => report()
+  window.addEventListener('online', connectivity)
+  window.addEventListener('offline', connectivity)
+  report()
   const update = registerSW({
     immediate: true,
-    onNeedRefresh: onUpdateAvailable,
+    onRegistered() { lifecycle = 'ready'; report() },
+    onOfflineReady() { lifecycle = 'ready'; report() },
+    onNeedRefresh() { lifecycle = 'update-available'; report() },
+    onRegisterError(value) { lifecycle = 'error'; error = String(value); report() },
   })
-  return () => void update(true)
+  return {
+    applyUpdate: () => void update(true),
+    dispose: () => {
+      window.removeEventListener('online', connectivity)
+      window.removeEventListener('offline', connectivity)
+    },
+  }
 }

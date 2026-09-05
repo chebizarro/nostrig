@@ -6,51 +6,73 @@ import {
   type WorkerResponse,
 } from '../worker/messages'
 
-/**
- * The window side of the Worker boundary.
- *
- * Its one real job is request-id discipline. A relay-backed UI reconfigures and
- * re-queries constantly, and replies arrive out of order; without matching each
- * reply to the request still outstanding, a slow answer to a superseded
- * question would be rendered as current evidence. That failure is invisible in
- * a demo and permanent in production, so it is handled at the seam rather than
- * in each view.
- */
 export interface WorkerPort {
   postMessage(request: WorkerRequest): void
   addEventListener(type: 'message', handler: (event: MessageEvent<WorkerResponse>) => void): void
   terminate?(): void
 }
 
+interface PendingRequest {
+  readonly resolve: (response: WorkerResponse) => void
+  readonly reject: (error: Error) => void
+  readonly signal?: AbortSignal
+  readonly onAbort?: () => void
+}
+
+function abortError(): Error {
+  return new DOMException('The operation was aborted', 'AbortError')
+}
+
+/** Request-id and cancellation discipline for the window/Worker boundary. */
 export class SemanticCoreClient {
   private readonly port: WorkerPort
-  private readonly pending = new Map<RequestId, (response: WorkerResponse) => void>()
+  private readonly pending = new Map<RequestId, PendingRequest>()
 
   constructor(port: WorkerPort) {
     this.port = port
     this.port.addEventListener('message', (event) => {
       const response = event.data
-      for (const [requestId, resolve] of this.pending) {
-        if (isCurrentReply(response, requestId)) {
-          this.pending.delete(requestId)
-          resolve(response)
-          return
+      for (const [requestId, pending] of this.pending) {
+        if (!isCurrentReply(response, requestId)) continue
+        this.pending.delete(requestId)
+        if (pending.signal !== undefined && pending.onAbort !== undefined) {
+          pending.signal.removeEventListener('abort', pending.onAbort)
         }
+        pending.resolve(response)
+        return
       }
-      // A reply nobody is waiting for answers a question already superseded.
-      // Dropping it is the point: rendering it would present stale evidence.
     })
   }
 
-  request(build: (requestId: RequestId) => WorkerRequest): Promise<WorkerResponse> {
+  request(
+    build: (requestId: RequestId) => WorkerRequest,
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<WorkerResponse> {
     const requestId = nextRequestId()
-    return new Promise<WorkerResponse>((resolve) => {
-      this.pending.set(requestId, resolve)
+    if (options.signal?.aborted === true) return Promise.reject(abortError())
+    return new Promise<WorkerResponse>((resolve, reject) => {
+      const onAbort = () => {
+        this.pending.delete(requestId)
+        reject(abortError())
+      }
+      const pending: PendingRequest = {
+        resolve,
+        reject,
+        ...(options.signal === undefined ? {} : { signal: options.signal, onAbort }),
+      }
+      this.pending.set(requestId, pending)
+      options.signal?.addEventListener('abort', onAbort, { once: true })
       this.port.postMessage(build(requestId))
     })
   }
 
   close(): void {
+    for (const pending of this.pending.values()) {
+      if (pending.signal !== undefined && pending.onAbort !== undefined) {
+        pending.signal.removeEventListener('abort', pending.onAbort)
+      }
+      pending.reject(abortError())
+    }
     this.pending.clear()
     this.port.terminate?.()
   }

@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { matchRoute, routeHref, type ProductRoute } from './router'
 import { ProductShell } from '../ui/shell/ProductShell'
 import { createSemanticCoreWorker, type SemanticCoreClient } from './worker-client'
-import { UNPROVEN, configureCore, runQuery, syncCore, type QueryOutcome } from './session'
-import { connectNip07, type Signer } from './identity-client'
+import { UNPROVEN, configureCore, reconfigureSession, runQuery, syncCore, type QueryOutcome } from './session'
+import { connectNip07, connectNip46FromWindow, type Signer } from './identity-client'
 import {
   EMPTY_SETTINGS,
+  clearSettings,
   loadSettings,
-  parseSettings,
-  saveSettings,
   type Settings,
   type SettingsDraft,
 } from './settings-client'
-import { registerApplicationShell } from './pwa'
+import { registerApplicationShell, type ApplicationShellState } from './pwa'
+import { applyAppearance } from './appearance'
+import { exportLocalDiagnostics, getStorageDiagnostics, resetLocalStorageData, type StorageDiagnostics, type StorageResetMode } from './storage-client'
 import { SettingsView } from '../ui/SettingsView'
 import { InboxView, ScopeListView, TaskListView } from '../ui/views'
 import { Board } from '../ui/board/board'
@@ -32,7 +33,7 @@ import { describeDisposition, openMutationSession, type MutationSession } from '
 import { planConflictResolution } from '../domain/mutation/conflict-planner'
 import { planBoardMove } from '../domain/mutation/board-move-planner'
 import { planTriageAction, signTriagePlan, withSignedTriageEvent, type TriageChoice } from '../domain/mutation/triage-planner'
-import type { FreshnessEvidence } from '../domain/store/evidence'
+import type { FreshnessEvidence } from './view-models'
 import type {
   BoardModel,
   BoardTask,
@@ -61,7 +62,10 @@ export function App() {
   const [signer, setSigner] = useState<Signer | null>(null)
   const [signerError, setSignerError] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
+  const [shellState, setShellState] = useState<ApplicationShellState>({ lifecycle: 'installing', offline: !navigator.onLine, error: null })
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null)
+  const [storageDiagnostics, setStorageDiagnostics] = useState<StorageDiagnostics | null>(null)
+  const [settingsStatus, setSettingsStatus] = useState<string | null>(null)
   const [tasks, setTasks] = useState<QueryOutcome<TaskSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [workspace, setWorkspace] = useState<QueryOutcome<TaskWorkspace>>({ payload: null, evidence: UNPROVEN, error: null })
   const [board, setBoard] = useState<QueryOutcome<BoardModel>>({ payload: null, evidence: UNPROVEN, error: null })
@@ -78,6 +82,7 @@ export function App() {
   const [outcome, setOutcome] = useState<string | null>(null)
   const [mutating, setMutating] = useState(false)
   const [online, setOnline] = useState(() => navigator.onLine)
+  const reconfigureController = useRef<AbortController | null>(null)
 
   const client: SemanticCoreClient = useMemo(() => createSemanticCoreWorker(), [])
   useEffect(() => () => client.close(), [client])
@@ -88,8 +93,12 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    const apply = registerApplicationShell(() => setApplyUpdate(() => apply))
+    const registration = registerApplicationShell(setShellState)
+    setApplyUpdate(() => registration.applyUpdate)
+    return registration.dispose
   }, [])
+
+  useEffect(() => applyAppearance(settings), [settings])
 
   useEffect(() => {
     const onPopState = () => setRoute(matchRoute(window.location.pathname))
@@ -205,19 +214,41 @@ export function App() {
     setSyncing(false)
   }, [client, refresh])
 
-  const onSave = useCallback(
-    (draft: SettingsDraft) => {
-      try {
-        const next = parseSettings(draft)
-        saveSettings(window.localStorage, next)
-        setSettings(next)
-        setSettingsError(null)
-      } catch (error) {
-        setSettingsError((error as Error).message)
+  const onSave = useCallback((draft: SettingsDraft) => {
+    reconfigureController.current?.abort()
+    const controller = new AbortController()
+    reconfigureController.current = controller
+    void reconfigureSession({ client, draft, storage: window.localStorage, recipient: signer?.pubkey ?? null, signal: controller.signal, environment: import.meta.env.PROD ? 'production' : 'development-test' })
+      .then((next) => { setSettings(next); setConfigured(true); setSettingsError(null); setSettingsStatus('Local settings saved and session reconfigured.') })
+      .catch((error) => { if ((error as Error).name !== 'AbortError') setSettingsError((error as Error).message) })
+  }, [client, signer])
+
+  useEffect(() => {
+    if (!configured) { setStorageDiagnostics(null); return }
+    void getStorageDiagnostics(client).then(setStorageDiagnostics).catch(() => setStorageDiagnostics(null))
+  }, [client, configured, queue])
+
+  const onExportStorage = useCallback(() => {
+    void exportLocalDiagnostics(client, settings)
+      .then(() => setSettingsStatus('Redacted local diagnostics exported.'))
+      .catch((error) => setSettingsError((error as Error).message))
+  }, [client, settings])
+
+  const onResetStorage = useCallback((mode: StorageResetMode) => {
+    void resetLocalStorageData(client, mode).then(async (diagnostics) => {
+      setStorageDiagnostics(diagnostics)
+      setSettingsStatus('Local storage reset completed.')
+      if (mode === 'all-local-data') {
+        clearSettings(window.localStorage)
+        await signer?.disconnect()
+        setSigner(null)
+        setSettings(EMPTY_SETTINGS)
+        setConfigured(false)
+      } else {
+        await refresh()
       }
-    },
-    [],
-  )
+    }).catch((error) => setSettingsError((error as Error).message))
+  }, [client, refresh, signer])
 
   const onConnectNip07 = useCallback(async () => {
     try {
@@ -228,15 +259,14 @@ export function App() {
     }
   }, [])
 
-  const onConnectNip46 = useCallback((uri: string) => {
-    // A remote signer needs a live NIP-46 transport, which arrives with the
-    // caller-signed command path. Refusing clearly beats a button that appears
-    // to work and quietly does nothing.
-    setSignerError(
-      uri.trim().length === 0
-        ? 'paste a bunker:// URI from your remote signer'
-        : 'remote signing connects with the caller-signed command transport; it is not wired in the read foundation yet',
-    )
+  const onConnectNip46 = useCallback(async (uri: string) => {
+    try {
+      if (uri.trim() === '') throw new Error('paste a bunker:// URI from your remote signer')
+      setSigner(await connectNip46FromWindow(window as never, uri))
+      setSignerError(null)
+    } catch (error) {
+      setSignerError((error as Error).message)
+    }
   }, [])
 
   const onDisconnect = useCallback(async () => {
@@ -394,7 +424,7 @@ export function App() {
         </>
       )}
     >
-      {applyUpdate !== null && (
+      {applyUpdate !== null && shellState.lifecycle === 'update-available' && (
         <p class="notice" role="status" data-testid="update-available">
           A new version of the application shell is available.{' '}
           <button type="button" onClick={applyUpdate}>reload</button>
@@ -416,27 +446,28 @@ export function App() {
     if (route === null) {
       return <section aria-labelledby="unknown-heading"><h2 id="unknown-heading" data-route-heading>Unknown address</h2><p>This address does not name a view.</p></section>
     }
-    if (route.name === 'settings' && route.section === undefined) {
+    if (route.name === 'settings') {
       return (
         <SettingsView
           settings={settings}
           signer={signer}
           error={settingsError}
           signerError={signerError}
+          section={route.section}
+          evidence={tasks.evidence}
+          diagnostics={storageDiagnostics}
+          queue={queue.payload ?? []}
+          shellState={shellState}
+          status={settingsStatus}
+          onNavigate={(section) => navigate({ name: 'settings', section })}
           onSave={onSave}
           onConnectNip07={() => void onConnectNip07()}
-          onConnectNip46={onConnectNip46}
+          onConnectNip46={(uri) => void onConnectNip46(uri)}
           onDisconnect={() => void onDisconnect()}
+          onExport={onExportStorage}
+          onReset={onResetStorage}
+          onApplyUpdate={() => applyUpdate?.()}
         />
-      )
-    }
-    if (route.name === 'settings' && route.section !== undefined) {
-      const label = route.name[0]?.toUpperCase() + route.name.slice(1)
-      return (
-        <section aria-labelledby="placeholder-heading" data-testid="route-placeholder">
-          <h2 id="placeholder-heading" data-route-heading>{label}</h2>
-          <p>This product surface is not implemented yet. No relay query was issued for it.</p>
-        </section>
       )
     }
     if (settings.repository.length === 0) {
@@ -622,7 +653,7 @@ export function App() {
 
 function loadInitialSettings(): { settings: Settings; storageError: string | null } {
   try {
-    return { settings: loadSettings(window.localStorage) ?? EMPTY_SETTINGS, storageError: null }
+    return { settings: loadSettings(window.localStorage, import.meta.env.PROD ? 'production' : 'development-test') ?? EMPTY_SETTINGS, storageError: null }
   } catch (error) {
     return {
       settings: EMPTY_SETTINGS,

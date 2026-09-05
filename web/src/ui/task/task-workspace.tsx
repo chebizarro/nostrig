@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import type { FreshnessEvidence } from '../../domain/store/evidence'
+import type { FreshnessEvidence } from '../../app/view-models'
 import type { TaskWorkspace } from '../../worker/messages'
 import { EvidencePanel } from '../Evidence'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'

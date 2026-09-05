@@ -15,10 +15,16 @@ const routes: readonly ProductRoute[] = [
   { name: 'triage' },
   { name: 'triage', intakeId: `30910:${'a'.repeat(64)}:intake:${encodeURIComponent(`30617:${'b'.repeat(64)}:manifest`)}:${'c'.repeat(64)}` },
   { name: 'admin' },
-  { name: 'admin', section: 'relays' },
+  { name: 'admin', section: 'hierarchy' },
   { name: 'outbox' },
   { name: 'settings' },
   { name: 'settings', section: 'identity' },
+  { name: 'settings', section: 'connection' },
+  { name: 'settings', section: 'evidence' },
+  { name: 'settings', section: 'appearance' },
+  { name: 'settings', section: 'storage' },
+  { name: 'settings', section: 'service-worker' },
+  { name: 'settings', section: 'queue' },
 ]
 
 describe('product router', () => {
@@ -47,6 +53,8 @@ describe('product router', () => {
       '/roadmap/extra',
       '/triage/extra',
     '/admin/a/b',
+    '/admin/unknown',
+    '/settings/unknown',
   ])('rejects malformed or unknown path %s before it can name a query', (path) => {
     expect(matchRoute(path)).toBeNull()
   })

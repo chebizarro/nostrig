@@ -143,6 +143,27 @@ a, summary { align-items: center; display: inline-flex; }
   }
 }
 
+:root[data-reduced-motion='reduce'] *,
+:root[data-reduced-motion='reduce'] *::before,
+:root[data-reduced-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: #ffffff;
+  --color-surface: #f3f6f8;
+  --color-text: #17202a;
+  --color-muted: #4b5865;
+  --color-border: #687684;
+  --color-link: #005ea8;
+  --color-focus: #9b5c00;
+  --color-danger: #8f1d1d;
+}
+
 .view-header {
   display: flex;
   gap: 0.75rem;

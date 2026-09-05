@@ -1,4 +1,6 @@
 import type { ProductRoute } from './router'
+export { ADMIN_SECTIONS, SETTINGS_SECTIONS } from './route-sections'
+export type { AdminSection, SettingsSection } from './route-sections'
 
 export type IdentityLevel = 'anonymous' | 'optional' | 'required'
 
@@ -12,9 +14,6 @@ export interface RouteMetadata {
   readonly requiredIdentity: IdentityLevel
   readonly breadcrumbs: readonly Breadcrumb[]
 }
-
-export const ADMIN_SECTIONS = ['hierarchy', 'grants', 'workflows', 'templates'] as const
-export type AdminSection = typeof ADMIN_SECTIONS[number]
 
 const root = (label: string, route: ProductRoute): Breadcrumb => ({ label, route })
 

@@ -1,0 +1,22 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+function files(path: string): string[] {
+  return readdirSync(path).flatMap((name) => {
+    const entry = join(path, name)
+    return statSync(entry).isDirectory() ? files(entry) : [entry]
+  })
+}
+
+describe('complete product presentation boundaries', () => {
+  const preact = files(sourceRoot).filter((path) => path.endsWith('.tsx') && !path.endsWith('.test.tsx'))
+  it('finds every production Preact module', () => expect(preact.length).toBeGreaterThan(20))
+  it.each(preact)('%s cannot import relay, IndexedDB, protocol-fold, or signer implementations', (path) => {
+    const source = readFileSync(path, 'utf8')
+    expect(/from\s+['"][^'"]*\/domain\/(?:relay|store|materializer|protocol|auth\/signer)(?:\/|['"])/.exec(source), path).toBeNull()
+    expect(/\b(?:indexedDB|IDBDatabase|WebSocket|new\s+Worker|window\.nostr)\b/.exec(source), path).toBeNull()
+  })
+})

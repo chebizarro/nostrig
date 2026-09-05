@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import type { FreshnessEvidence } from '../../domain/store/evidence'
+import type { FreshnessEvidence } from '../../app/view-models'
 
 interface QualifiedBase {
   readonly evidence: FreshnessEvidence

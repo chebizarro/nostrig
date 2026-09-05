@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { BoardModel, BoardTask } from '../../worker/messages'
-import type { FreshnessEvidence } from '../../domain/store/evidence'
+import type { FreshnessEvidence } from '../../app/view-models'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'
 import { EvidencePanel } from '../Evidence'
 import { BoardColumnView } from './board-column'

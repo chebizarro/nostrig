@@ -33,8 +33,8 @@ describe('the relay set', () => {
 
   it('refuses plaintext ws:// unless a caller explicitly allows it', () => {
     expect(() => normalizeRelayUrl('ws://relay.example.com')).toThrow(/must use wss/)
-    expect(normalizeRelayUrl('ws://relay.example.com', { allowInsecure: true })).toBe(
-      'ws://relay.example.com',
+    expect(normalizeRelayUrl('ws://localhost:7777', { environment: 'development-test' })).toBe(
+      'ws://localhost:7777',
     )
   })
 

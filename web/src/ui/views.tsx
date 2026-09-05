@@ -1,7 +1,7 @@
 import { CoverageBadge, EmptyState, EvidencePanel, QualifiedCount } from './Evidence'
 import { TaskIdentityLabel } from './TaskIdentityLabel'
 import { QualifiedView, qualifiedEmptyState } from './components/qualified-view'
-import type { FreshnessEvidence } from '../domain/store/evidence'
+import type { FreshnessEvidence } from '../app/view-models'
 import type {
   BoardResult,
   InboxEntry,

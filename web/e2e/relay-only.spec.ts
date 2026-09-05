@@ -51,7 +51,7 @@ test('boots and renders with no backend, API, or daemon reachable', async ({ pag
 })
 
 test('configures a repository and still reports honestly with no relay answering', async ({ page }) => {
-  await page.goto('/settings')
+  await page.goto('/settings/connection')
   await page.getByTestId('repository-input').fill(REPOSITORY)
   await page.getByTestId('relays-input').fill('wss://relay.unreachable.example')
   await page.getByTestId('save-settings').click()
@@ -85,7 +85,7 @@ test('configures a repository and still reports honestly with no relay answering
 })
 
 test('survives a reload offline and keeps its configuration', async ({ page }) => {
-  await page.goto('/settings')
+  await page.goto('/settings/connection')
   await page.getByTestId('repository-input').fill(REPOSITORY)
   await page.getByTestId('save-settings').click()
   await expect(page.getByTestId('repository-status')).toHaveText(REPOSITORY)
