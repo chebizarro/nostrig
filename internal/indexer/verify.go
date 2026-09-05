@@ -194,6 +194,12 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+		case protocol.EntityRoutingRules:
+			payload, decodeErr := protocol.DecodeRoutingRules(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = payload.Repository
 		case protocol.EntitySavedView:
 			payload, decodeErr := protocol.DecodeSavedView(*body)
 			if decodeErr != nil {
@@ -361,6 +367,9 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntitySLAPolicy:
 			payload, _ := protocol.DecodeSLAPolicy(*body)
 			return i.processSLAPolicy(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityRoutingRules:
+			payload, _ := protocol.DecodeRoutingRules(*body)
+			return i.processRoutingRules(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityCycle:
 			payload, _ := protocol.DecodeCycle(*body)
 			return i.processCycle(ctx, source, record, *body, payload, attempt)

@@ -196,6 +196,9 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	if body.Type == EntitySLAPolicy && body.ID != SLAPolicyEntityID {
 		return nil, invalid("sla policy entity id must be %s", SLAPolicyEntityID)
 	}
+	if body.Type == EntityRoutingRules && body.ID != RoutingRulesEntityID {
+		return nil, invalid("routing rules entity id must be %s", RoutingRulesEntityID)
+	}
 	if len(body.Data) > MaxEntityDataBytes || !isJSONObject(body.Data) {
 		return nil, invalid("entity data must be a JSON object no larger than %d bytes", MaxEntityDataBytes)
 	}
@@ -262,6 +265,11 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		// answer, not a structural one.
 		if _, err := DecodeSLAPolicy(body); err != nil {
 			return nil, invalid("sla policy data: %v", err)
+		}
+	case EntityRoutingRules:
+		// Same rule as sla-policy: signer authority is the authorizers' question.
+		if _, err := DecodeRoutingRules(body); err != nil {
+			return nil, invalid("routing rules data: %v", err)
 		}
 	case EntityCycle:
 		if _, err := DecodeCycle(body); err != nil {

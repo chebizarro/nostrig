@@ -183,6 +183,10 @@ func (r *Runtime) validateAction(action PlannedAction) error {
 			if err := validateParentSuggestionAction(action); err != nil {
 				return err
 			}
+		case action.Method == "triage/route" && action.Routing != nil:
+			if err := validateRoutingAction(action); err != nil {
+				return err
+			}
 		default:
 			return errors.New("expected operation ID or exact result evidence is required before signing this action")
 		}

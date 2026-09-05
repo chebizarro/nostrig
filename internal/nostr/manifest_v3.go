@@ -242,6 +242,17 @@ func BuildSLAPolicyEntityEvent(payload protocol.SLAPolicyV1, at time.Time) (*gon
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildRoutingRulesEntityEvent constructs the unsigned ordered routing table
+// under the existing kind 30910. Owner or granted admin signs it, so like the
+// sla policy no author is pre-declared.
+func BuildRoutingRulesEntityEvent(payload protocol.RoutingRulesV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildRoutingRulesEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build routing rules entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildCycleEntityEvent constructs an unsigned typed kind-30910 cycle entity.
 // The caller signs it, so a cycle's schedule, targets, and close facts are
 // always the statement of an identified author rather than of the service.

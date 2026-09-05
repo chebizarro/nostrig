@@ -377,6 +377,9 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildSLAPolicyProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
+	if err := i.rebuildRoutingRulesProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
 	if err := i.rebuildProjectProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}

@@ -725,6 +725,25 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			return "", nil, err
 		}
 		return requestedRepo, nil, nil
+	case ResourceRoutingRules:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationRoutingRules {
+			event, err := decodeSignedEventParam(p, "routing_rules_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid routing rules entity")
+			}
+			entity, err := protocol.ValidateCollaborationEntityEvent(event)
+			if err != nil || entity.Type != protocol.EntityRoutingRules {
+				return "", nil, fmt.Errorf("invalid routing rules entity")
+			}
+			payload, err := protocol.DecodeRoutingRules(*entity)
+			if err != nil || payload.Repository != requestedRepo {
+				return "", nil, fmt.Errorf("routing rules repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceSLAPolicy:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

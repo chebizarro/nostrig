@@ -42,6 +42,7 @@ const (
 	ResourceConversation        ResourceExpectation = "conversation"
 	ResourceConversationOrigins ResourceExpectation = "conversation-origins"
 	ResourceSLAPolicy           ResourceExpectation = "sla-policy"
+	ResourceRoutingRules        ResourceExpectation = "routing-rules"
 
 	// ResourceCycle covers the timebox cycle family. A cycle is scoped to a team
 	// or to a teamless repository, exactly as a workflow configuration is, so the
@@ -143,6 +144,7 @@ const (
 	MutationConversation        MutationKind = "conversation"
 	MutationConversationOrigins MutationKind = "conversation-origins"
 	MutationSLAPolicy           MutationKind = "sla-policy"
+	MutationRoutingRules        MutationKind = "routing-rules"
 	// MutationCycle is the caller-signed cycle publication. Its CAS basis is the
 	// projected current revision and, for anything past the first cycle of a
 	// scope, the projected sequence chain; neither exists offline, so it is never
@@ -227,6 +229,8 @@ const (
 	handleConversationQuery
 	handleSLAPolicyPublish
 	handleSLAPolicyQuery
+	handleRoutingRulesPublish
+	handleRoutingRulesQuery
 	handleProjectQuery
 	handleCyclePublish
 	handleSavedViewPublish
@@ -780,6 +784,18 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "sla/policy-get", CLIOperation: "sla-policy-get", Handler: handleSLAPolicyQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceSLAPolicy, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "routing/rules-set", CLIOperation: "routing-rules-set", Handler: handleRoutingRulesPublish, Mutation: MutationRoutingRules, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoutingRules, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "routing_rules_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "routing/rules-get", CLIOperation: "routing-rules-get", Handler: handleRoutingRulesQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoutingRules, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},

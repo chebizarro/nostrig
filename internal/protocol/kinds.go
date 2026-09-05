@@ -275,6 +275,10 @@ const (
 	// SLA target table keyed by customer tier. Like conversation-origins it is
 	// one replaceable "current" lineage per repository.
 	EntitySLAPolicy EntityType = "sla-policy"
+	// EntityRoutingRules is the repository-wide ordered routing table mapping
+	// (customer, tier, intake source) to a triage queue and its owning team or
+	// triager principal. One replaceable "current" lineage per repository.
+	EntityRoutingRules EntityType = "routing-rules"
 	EntityInitiative          EntityType = "initiative"
 	EntityCycle               EntityType = "cycle"
 	EntitySavedView           EntityType = "saved-view"
@@ -314,7 +318,7 @@ const (
 )
 
 var entityNamespaces = map[EntityType]string{
-	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityInitiative: "initiative",
+	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityInitiative: "initiative",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
 	EntityOrganization: "org",
 	EntityTeam:         "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",

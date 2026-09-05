@@ -64,7 +64,36 @@ func (s *manifestAutomationSubmitter) Prepare(ctx context.Context, action develo
 	if err != nil {
 		return developmentautomation.PreparedArtifact{}, err
 	}
-	event, err := cliapp.BuildMutationCommand(action.CLIOperation, s.config.Coordinator, action.Params, time.Now().UTC())
+	params := action.Params
+	if action.CLIOperation == "triage-route" && action.Routing != nil {
+		// The planner pins exact evidence; the signed decision event is built
+		// here because this is the runtime's only signing seam. The route stays
+		// an ordinary caller-signed triage/route operation carrying the
+		// automation grant, never a privileged mutation.
+		routing := action.Routing
+		policyD, err := protocol.EntityDValue(protocol.EntityPolicy, action.Repository, "current")
+		if err != nil {
+			return developmentautomation.PreparedArtifact{}, err
+		}
+		owner, err := protocol.RepositoryCoordinateOwner(action.Repository)
+		if err != nil {
+			return developmentautomation.PreparedArtifact{}, err
+		}
+		decision := protocol.IntakeDecisionV1{
+			Intake: routing.Intake, IntakeEventID: routing.IntakeEventID,
+			Reason:      protocol.IntakeDecisionReasonV1(routing.Reason),
+			RouteTarget: &protocol.IntakeRouteTargetV1{Type: protocol.IntakeRouteToQueue, Queue: routing.Queue},
+		}
+		decisionEvent, err := nip34.BuildIntakeDecisionEvent(protocol.OpTriageRoute, decision, "30910:"+owner+":"+policyD, action.PolicyEventID, action.GrantReference, routing.Parents, time.Now().UTC())
+		if err != nil {
+			return developmentautomation.PreparedArtifact{}, err
+		}
+		if err := signTeamPolicyEvent(ctx, signer, decisionEvent); err != nil {
+			return developmentautomation.PreparedArtifact{}, err
+		}
+		params = map[string]any{"repo_addr": action.Repository, "decision_event": decisionEvent, "expected_frontier_digest": routing.FrontierDigest}
+	}
+	event, err := cliapp.BuildMutationCommand(action.CLIOperation, s.config.Coordinator, params, time.Now().UTC())
 	if err != nil {
 		return developmentautomation.PreparedArtifact{}, err
 	}
@@ -452,6 +481,9 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.NIP34Source{Name: source.Name, Binding: binding, Relays: config.Relays, Client: nip34.NewClient()}})
 		}
 	}
+	if config.Routing.Enabled {
+		sources = append(sources, routingIntakeSource(config))
+	}
 	if len(sources) == 0 {
 		return nil, 0, errors.New("automation config has no Gitea, GitHub, GitLab, or NIP-34 observation sources")
 	}
@@ -475,6 +507,9 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 	}
 	if config.ParentSuggestions.Enabled {
 		watcher.MaterializedPlanners = append(watcher.MaterializedPlanners, &developmentautomation.ParentPlanner{Config: config.ParentSuggestions, ScopeRevision: scopeRevision, Snapshot: snapshots.loadParent})
+	}
+	if config.Routing.Enabled {
+		watcher.Planners = append(watcher.Planners, &developmentautomation.RoutingPlanner{Config: config.Routing, Snapshot: snapshots.loadRouting})
 	}
 	if len(watcher.Planners) != 0 || len(watcher.MaterializedPlanners) != 0 {
 		watcher.Runtime = &developmentautomation.Runtime{Config: config, Store: store, Snapshots: snapshots, Submitter: &manifestAutomationSubmitter{config: config, options: signing, timeout: timeout}}

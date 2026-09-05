@@ -104,6 +104,29 @@ func TestOperationlessEntityFamiliesEnterTheStagedOutbox(t *testing.T) {
 		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
 	})
 
+	t.Run("routing rules", func(t *testing.T) {
+		var key gonostr.SecretKey
+		key[31] = 26
+		author := key.Public().Hex()
+		repository := "30617:" + author + ":manifest"
+		policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := protocol.RoutingRulesV1{Schema: protocol.SchemaRoutingRuleV1, Repository: repository, Policy: "30910:" + author + ":" + policyD, PolicyEventID: strings.Repeat("a", 64), Rules: []protocol.RoutingRuleV1{{ID: "catch-all", Route: protocol.RoutingRouteV1{Queue: "triage", Reason: protocol.IntakeReasonOwnedElsewhere, OwnerType: protocol.RoutingOwnerPrincipal, Principal: strings.Repeat("b", 64)}}}}
+		event, err := manifestnostr.BuildRoutingRulesEntityEvent(payload, time.Unix(1700000000, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := event.Sign(key); err != nil {
+			t.Fatal(err)
+		}
+		bundle := &MutationBundle{BundleID: "routing-rules-staged", Repository: repository, ResourceKind: ResourceKindRoutingRules, ResourceID: repository, EntityEvent: event}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
+	})
+
 	t.Run("saved view", func(t *testing.T) {
 		f := newSavedViewFixture(t)
 		payload := f.view(t, f.owner, protocol.ViewScopePersonal, "assigned", "")

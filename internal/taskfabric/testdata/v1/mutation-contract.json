@@ -1044,6 +1044,29 @@
       ]
     },
     {
+      "cli_operation": "routing-rules-get",
+      "method": "routing/rules-get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "routing-rules-set",
+      "method": "routing/rules-set",
+      "mutation": "routing-rules",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "routing_rules_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
       "cli_operation": "sla-policy-get",
       "method": "sla/policy-get",
       "revision": "none",

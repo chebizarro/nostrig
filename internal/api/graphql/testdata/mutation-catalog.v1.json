@@ -1034,6 +1034,27 @@
       ]
     },
     {
+      "Method": "routing/rules-set",
+      "Mutation": "routing-rules",
+      "Resource": "routing-rules",
+      "Revision": "none",
+      "CLIOperation": "routing-rules-set",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "routing_rules_event"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
       "Method": "sla/policy-set",
       "Mutation": "sla-policy",
       "Resource": "sla-policy",

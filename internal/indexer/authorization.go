@@ -137,6 +137,15 @@ func (i *Indexer) decideSLAPolicy(ctx context.Context, event AuthorizedEvent, pa
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideRoutingRules(ctx context.Context, event AuthorizedEvent, payload protocol.RoutingRulesV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(RoutingRulesAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("routing rules authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideRoutingRules(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideCustomer(ctx context.Context, event AuthorizedEvent, payload protocol.CustomerV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(CustomerAuthorizer)
 	if !ok {
@@ -484,6 +493,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored sla policy %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processSLAPolicy(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityRoutingRules:
+			payload, err := protocol.DecodeRoutingRules(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored routing rules %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processRoutingRules(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityCycle:
 			payload, err := protocol.DecodeCycle(*body)
 			if err != nil {

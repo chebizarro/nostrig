@@ -277,6 +277,44 @@ func (s manifestAutomationSnapshot) loadParent(ctx context.Context, trigger deve
 	return out, nil
 }
 
+// loadRouting reads one complete routing question through the shared
+// developmentautomation loader, so the watcher, the CLI dry-run, and the
+// acceptance journey can never disagree about what a rule would do.
+func (s manifestAutomationSnapshot) loadRouting(ctx context.Context, observation developmentautomation.Observation) (developmentautomation.RoutingPlanningSnapshot, error) {
+	var payload developmentautomation.RoutingObservationPayload
+	if err := json.Unmarshal(observation.Payload, &payload); err != nil {
+		return developmentautomation.RoutingPlanningSnapshot{}, err
+	}
+	base, err := s.load(ctx)
+	if err != nil {
+		return developmentautomation.RoutingPlanningSnapshot{}, err
+	}
+	store, err := indexsqlite.OpenReadOnly(ctx, s.config.LocalIndexPath, indexsqlite.Options{})
+	if err != nil {
+		return developmentautomation.RoutingPlanningSnapshot{}, err
+	}
+	defer store.Close()
+	snapshot, err := developmentautomation.LoadRoutingSnapshot(ctx, store, s.config.ManifestRepository, payload.Intake, base.Evidence)
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.ConfiguredCoordinator = s.config.Coordinator
+	snapshot.ConfiguredPrincipal = s.config.AutomationPrincipal
+	snapshot.ConfiguredGrantReference = s.config.GrantReference
+	return snapshot, nil
+}
+
+// routingIntakeSource observes routing-eligible admitted requests from the
+// local projection index.
+func routingIntakeSource(config developmentautomation.AutomationConfig) developmentautomation.BoundObservationSource {
+	return developmentautomation.BoundObservationSource{Name: "routing-intake", Source: &developmentautomation.RoutingIntakeSource{
+		Repository: config.ManifestRepository,
+		Open: func(ctx context.Context) (indexstore.Store, error) {
+			return indexsqlite.OpenReadOnly(ctx, config.LocalIndexPath, indexsqlite.Options{})
+		},
+	}}
+}
+
 func (s manifestAutomationSnapshot) Evidence(ctx context.Context, action developmentautomation.PlannedAction) (developmentautomation.RepositoryEvidence, error) {
 	snapshot, err := s.load(ctx)
 	if err != nil {
@@ -344,6 +382,22 @@ func (s manifestAutomationSnapshot) OperationMatches(ctx context.Context, action
 		operation, err := protocol.ValidateOperationEvent(&event)
 		if err != nil {
 			return err
+		}
+		if action.Method == "triage/route" && action.Routing != nil {
+			if operation.Domain != protocol.DomainTriage || operation.Op != protocol.OpTriageRoute ||
+				operation.Repository != action.Repository || operation.PolicyEventID != action.PolicyEventID ||
+				operation.Grant != action.GrantReference {
+				return nil
+			}
+			decision, err := protocol.DecodeIntakeDecision(*operation, int64(event.CreatedAt))
+			if err != nil {
+				return err
+			}
+			routing := action.Routing
+			matched = decision.Intake == routing.Intake && decision.IntakeEventID == routing.IntakeEventID &&
+				decision.RouteTarget != nil && decision.RouteTarget.Type == protocol.IntakeRouteToQueue &&
+				decision.RouteTarget.Queue == routing.Queue && string(decision.Reason) == routing.Reason
+			return nil
 		}
 		taskID := strings.TrimSpace(fmt.Sprint(action.Params["task_id"]))
 		if action.Method == "task/note-add" {

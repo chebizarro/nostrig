@@ -21,6 +21,7 @@ type IndexedReadServices struct {
 	Customers         IndexstoreCustomerStateRepository
 	Conversations     IndexstoreConversationStateRepository
 	SLAPolicies       IndexstoreSLAPolicyStateRepository
+	RoutingRules      IndexstoreRoutingRulesStateRepository
 	Cycles            IndexstoreCycleStateRepository
 	SavedViews        IndexstoreSavedViewStateRepository
 	ViewIntents       IndexstoreViewUserIntentStateRepository
@@ -45,6 +46,7 @@ func AttachIndexedReadServices(handler *Handler, store indexstore.Store) Indexed
 		Customers:         IndexstoreCustomerStateRepository{Store: store},
 		Conversations:     IndexstoreConversationStateRepository{Store: store},
 		SLAPolicies:       IndexstoreSLAPolicyStateRepository{Store: store},
+		RoutingRules:      IndexstoreRoutingRulesStateRepository{Store: store},
 		Cycles:            IndexstoreCycleStateRepository{Store: store},
 		SavedViews:        IndexstoreSavedViewStateRepository{Store: store},
 		ViewIntents:       IndexstoreViewUserIntentStateRepository{Store: store},
@@ -62,6 +64,7 @@ func AttachIndexedReadServices(handler *Handler, store indexstore.Store) Indexed
 	handler.Customers = services.Customers
 	handler.Conversations = services.Conversations
 	handler.SLAPolicies = services.SLAPolicies
+	handler.RoutingRules = services.RoutingRules
 	handler.ProjectGraph = project.IndexStoreSnapshotSource{Store: store}
 	handler.Cycles = services.Cycles
 	handler.SavedViews = services.SavedViews

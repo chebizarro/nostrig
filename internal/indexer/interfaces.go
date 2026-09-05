@@ -154,6 +154,12 @@ type SLAPolicyAuthorizer interface {
 	DecideSLAPolicy(context.Context, AuthorizedEvent, protocol.SLAPolicyV1) (AuthorizationResult, error)
 }
 
+// RoutingRulesAuthorizer independently authorizes the repository's ordered
+// routing table during live ingest and replay. Owner or granted admin.
+type RoutingRulesAuthorizer interface {
+	DecideRoutingRules(context.Context, AuthorizedEvent, protocol.RoutingRulesV1) (AuthorizationResult, error)
+}
+
 // CycleAuthorizer is the fail-closed extension for caller-signed cycle
 // entities. Like every other typed entity authorizer it is optional and
 // separate, so an Indexer configured with an authorizer that predates cycles

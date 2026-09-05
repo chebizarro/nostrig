@@ -270,6 +270,11 @@ func (w *Watcher) runDigestPlanners(ctx context.Context, now time.Time) error {
 				}
 				action := *decision.Action
 				claim := action.Repository + "\x00" + fmt.Sprint(action.Params["task_id"]) + "\x00" + action.TaskCheckpoint
+				if action.Routing != nil {
+					// Routing actions are per-intake, not per-task-checkpoint; two
+					// different requests routed in one pass are not a collision.
+					claim = action.Repository + "\x00routing\x00" + action.Routing.Intake
+				}
 				if previous, ok := claims[claim]; ok {
 					if transitionSemantics(previous) != transitionSemantics(action) {
 						return errors.New("concurrent automation planners proposed different transitions from one task checkpoint")
@@ -395,7 +400,7 @@ func transitionSemantics(action PlannedAction) string {
 
 func retryableSuppression(code SuppressionCode) bool {
 	switch code {
-	case SuppressionTaskUnresolved, SuppressionWorkflowIncomplete, SuppressionTransitionForbidden, SuppressionGrantIneligible, SuppressionAssociation, SuppressionAssociationCollision, SuppressionTargetInvalid, SuppressionNoTransition:
+	case SuppressionTaskUnresolved, SuppressionWorkflowIncomplete, SuppressionTransitionForbidden, SuppressionGrantIneligible, SuppressionAssociation, SuppressionAssociationCollision, SuppressionTargetInvalid, SuppressionNoTransition, SuppressionRoutingIncomplete:
 		return true
 	default:
 		return false

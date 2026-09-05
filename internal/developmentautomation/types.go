@@ -61,6 +61,7 @@ type PlannedAction struct {
 	ExpectedLifecycle   *ExpectedLifecycleResult  `json:"expected_lifecycle,omitempty"`
 	CI                  *CIActionEvidence         `json:"ci,omitempty"`
 	ParentSuggestion    *ParentSuggestionEvidence `json:"parent_suggestion,omitempty"`
+	Routing             *RoutingActionEvidence    `json:"routing,omitempty"`
 }
 
 type ExpectedLifecycleResult struct {
