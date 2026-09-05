@@ -68,6 +68,39 @@ func ParseMagicWords(markdown string, references []TaskReference) []MagicWordDir
 	return directives
 }
 
+type rawMagicWordDirective struct {
+	Verb      MagicVerb
+	Reference string
+}
+
+func parseMagicWordReferences(markdown string) []rawMagicWordDirective {
+	out := []rawMagicWordDirective{}
+	var fence byte
+	var fenceLength int
+	for _, raw := range strings.Split(markdown, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		if marker, length, ok := markdownFence(line); ok {
+			if fence == 0 {
+				fence, fenceLength = marker, length
+			} else if marker == fence && length >= fenceLength && fenceCloser(line, marker, length) {
+				fence, fenceLength = 0, 0
+			}
+			continue
+		}
+		if fence != 0 || markdownQuote(line) || strings.ContainsRune(line, '`') {
+			continue
+		}
+		verb, references, ok := parseDirectiveLine(trimMarkdownLine(line))
+		if !ok {
+			continue
+		}
+		for _, reference := range references {
+			out = append(out, rawMagicWordDirective{Verb: verb, Reference: reference})
+		}
+	}
+	return out
+}
+
 func parseDirectiveLine(line string) (MagicVerb, []string, bool) {
 	if line == "" {
 		return "", nil, false

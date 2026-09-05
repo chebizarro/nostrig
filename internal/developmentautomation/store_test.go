@@ -3,6 +3,7 @@ package developmentautomation
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +13,28 @@ import (
 
 func testAction(key, external string) PlannedAction {
 	return PlannedAction{ActionKey: key, Source: SourceReference{Binding: "source", ExternalID: external, Revision: "1", Digest: "digest"}, CLIOperation: "task-close", Method: "task/close", Repository: "repo", ExpectedOperationID: "operation", GrantReference: "grant"}
+}
+
+func TestObservationPlanningReconsidersChangedRuleRevision(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenSQLite(ctx, filepath.Join(t.TempDir(), "automation.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	observation := Observation{LogicalKey: "commit:one", Reference: SourceReference{Binding: "source", ExternalID: "one", Revision: "r1"}, Payload: json.RawMessage(`{"commit_sha":"one"}`)}
+	if err := store.CommitObservationBatch(ctx, map[string]string{"source": "c1"}, []Observation{observation}, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkObservationPlannedForRule(ctx, observation.LogicalKey, "rule-a"); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := store.PendingObservationsForRule(ctx, "rule-a"); err != nil || len(pending) != 0 {
+		t.Fatalf("same rule pending=%d err=%v", len(pending), err)
+	}
+	if pending, err := store.PendingObservationsForRule(ctx, "rule-b"); err != nil || len(pending) != 1 {
+		t.Fatalf("changed rule pending=%d err=%v", len(pending), err)
+	}
 }
 
 func TestSQLiteMigrationReopenAndExactBytes(t *testing.T) {
@@ -64,9 +87,12 @@ func TestSQLiteDuplicateKeyAndTransactionAbort(t *testing.T) {
 	if _, _, err := store.PutObserved(ctx, changed, now); !errors.Is(err, ErrDuplicateKey) {
 		t.Fatalf("changed duplicate err=%v", err)
 	}
-	second := testAction("action-2", "same-origin")
+	if _, err := store.db.ExecContext(ctx, `CREATE TRIGGER reject_test_origin BEFORE INSERT ON origin_links WHEN NEW.action_key='action-2' BEGIN SELECT RAISE(ABORT, 'test abort'); END`); err != nil {
+		t.Fatal(err)
+	}
+	second := testAction("action-2", "other-origin")
 	if _, _, err := store.PutObserved(ctx, second, now); err == nil {
-		t.Fatal("duplicate origin unexpectedly committed")
+		t.Fatal("forced origin failure unexpectedly committed")
 	}
 	if _, err := store.GetAction(ctx, second.ActionKey); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("aborted action exists: %v", err)
@@ -166,5 +192,25 @@ func TestSQLiteRefusesNewerAndCorruptFilesWithoutReplacing(t *testing.T) {
 	}
 	if !bytes.Equal(after, original) {
 		t.Fatal("corrupt file was replaced")
+	}
+}
+
+func TestSQLiteAllowsMultipleActionsForOneSourceRevision(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenSQLite(ctx, filepath.Join(t.TempDir(), "automation.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	source := SourceReference{Binding: "forge", ExternalID: "merge:9", Revision: "revision-1", Digest: "revision-1"}
+	for _, key := range []string{"task-a", "task-b"} {
+		action := PlannedAction{ActionKey: key, Source: source, CLIOperation: "task-close", Method: "task/close", Repository: "repo", GrantReference: "grant"}
+		if _, _, err := store.PutObserved(ctx, action, time.Unix(1, 0)); err != nil {
+			t.Fatalf("put %s: %v", key, err)
+		}
+	}
+	actions, err := store.ListActions(ctx)
+	if err != nil || len(actions) != 2 {
+		t.Fatalf("actions=%d err=%v", len(actions), err)
 	}
 }

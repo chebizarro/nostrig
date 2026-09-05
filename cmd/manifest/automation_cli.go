@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -85,7 +86,7 @@ func (s *manifestAutomationSubmitter) Submit(ctx context.Context, artifact devel
 		s.runtime = cliapp.NewRuntime(cliapp.Dependencies{})
 	}
 	result, err := s.runtime.ExecutePreparedMutation(ctx, request, prepared, signer)
-	submission := developmentautomation.Submission{Ambiguous: result.Ambiguous, Acknowledged: result.Acknowledged, AckEventID: result.ResponseEventID}
+	submission := developmentautomation.Submission{Ambiguous: result.Ambiguous, Acknowledged: result.Acknowledged, AckEventID: result.ResponseEventID, OperationIDs: automationResultOperationIDs(result.Result)}
 	if err == nil || result.Ambiguous || result.Acknowledged {
 		submission.Accepted = 1
 	}
@@ -95,6 +96,41 @@ func (s *manifestAutomationSubmitter) Submit(ctx context.Context, artifact devel
 		submission.Rejected = cliapp.Classify(err) == cliapp.ErrorRejected
 	}
 	return submission, err
+}
+
+func automationResultOperationIDs(raw json.RawMessage) []string {
+	var result struct {
+		OperationID  string   `json:"operation_id"`
+		OperationIDs []string `json:"operation_ids"`
+	}
+	if json.Unmarshal(raw, &result) != nil {
+		return nil
+	}
+	values := append([]string{result.OperationID}, result.OperationIDs...)
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if !automationLowerHex(value, 64) || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func automationLowerHex(value string, size int) bool {
+	if len(value) != size || strings.ToLower(value) != value {
+		return false
+	}
+	for i := range value {
+		if (value[i] < '0' || value[i] > '9') && (value[i] < 'a' || value[i] > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func newAutomationCmd() *cobra.Command {
@@ -326,7 +362,7 @@ func newAutomationParseDirectivesCmd() *cobra.Command {
 	return cmd
 }
 
-func automationWatcher(ctx context.Context, config developmentautomation.AutomationConfig) (*developmentautomation.Watcher, time.Duration, error) {
+func automationWatcher(ctx context.Context, config developmentautomation.AutomationConfig, signing signingOptions, timeout time.Duration) (*developmentautomation.Watcher, time.Duration, error) {
 	repositories := map[string]developmentautomation.RepositoryBinding{}
 	var minimum time.Duration
 	for _, binding := range config.RepositoryBindings {
@@ -371,12 +407,24 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 	if err != nil {
 		return nil, 0, err
 	}
-	return &developmentautomation.Watcher{Sources: sources, Store: store}, minimum, nil
+	watcher := &developmentautomation.Watcher{Sources: sources, Store: store}
+	if config.MagicWords.Enabled {
+		snapshots := manifestAutomationSnapshot{config: config}
+		plannerConfig := config.MagicWords
+		plannerConfig.ScopeRevision = strings.Join([]string{config.ManifestRepository, config.Coordinator, config.AutomationPrincipal, config.GrantReference}, "\x00")
+		watcher.DecisionPlanner = &developmentautomation.MagicWordPlanner{Config: plannerConfig, Snapshot: func(ctx context.Context, _ developmentautomation.Observation) (developmentautomation.MagicWordSnapshot, error) {
+			return snapshots.load(ctx)
+		}}
+		watcher.Runtime = &developmentautomation.Runtime{Config: config, Store: store, Snapshots: snapshots, Submitter: &manifestAutomationSubmitter{config: config, options: signing, timeout: timeout}}
+	}
+	return watcher, minimum, nil
 }
 
 func newAutomationRunCmd() *cobra.Command {
 	var configPath string
 	var once bool
+	var signing signingOptions
+	var timeout time.Duration
 	cmd := &cobra.Command{Use: "run", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if !once {
 			return errors.New("automation run currently requires --once")
@@ -385,26 +433,34 @@ func newAutomationRunCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		watcher, _, err := automationWatcher(cmd.Context(), config)
+		watcher, _, err := automationWatcher(cmd.Context(), config, signing, timeout)
 		if err != nil {
 			return err
 		}
 		defer watcher.Store.Close()
-		return watcher.RunOnce(cmd.Context())
+		if err := watcher.RunOnce(cmd.Context()); err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"directive_decisions": watcher.Decisions})
 	}}
 	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
 	cmd.Flags().BoolVar(&once, "once", false, "Poll every configured source once")
+	cmd.Flags().DurationVar(&timeout, "response-timeout", 30*time.Second, "Maximum time to wait for a correlated response")
+	addSigningFlags(cmd, &signing)
+	_ = cmd.Flags().MarkHidden("dry-run")
 	return cmd
 }
 
 func newAutomationDaemonCmd() *cobra.Command {
 	var configPath string
+	var signing signingOptions
+	var timeout time.Duration
 	cmd := &cobra.Command{Use: "daemon", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		config, err := loadAutomationConfig(configPath)
 		if err != nil {
 			return err
 		}
-		watcher, interval, err := automationWatcher(cmd.Context(), config)
+		watcher, interval, err := automationWatcher(cmd.Context(), config, signing, timeout)
 		if err != nil {
 			return err
 		}
@@ -412,6 +468,9 @@ func newAutomationDaemonCmd() *cobra.Command {
 		return watcher.Run(cmd.Context(), interval)
 	}}
 	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
+	cmd.Flags().DurationVar(&timeout, "response-timeout", 30*time.Second, "Maximum time to wait for a correlated response")
+	addSigningFlags(cmd, &signing)
+	_ = cmd.Flags().MarkHidden("dry-run")
 	return cmd
 }
 
@@ -429,68 +488,14 @@ func newAutomationRetryCmd() *cobra.Command {
 			return err
 		}
 		defer store.Close()
-		record, err := store.GetAction(cmd.Context(), args[0])
-		if err != nil {
-			return err
-		}
-		if record.Artifact == nil {
-			return errors.New("automation action has no signed artifact to retry")
-		}
-		materialized, err := automationOperationMaterialized(cmd.Context(), config.LocalIndexPath, record.Action.Repository, record.Action.ExpectedOperationID)
-		if err != nil {
-			return err
-		}
-		if materialized {
-			updated, err := store.MarkMaterialized(cmd.Context(), record.Action.ActionKey, record.Action.ExpectedOperationID, time.Now().UTC())
-			if err != nil {
-				return err
-			}
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(updated)
-		}
-		signer, _, err := signerFromOptions(cmd.Context(), signing, true)
-		if err != nil {
-			return err
-		}
-		pubkey, err := cliapp.PublicKeyFromSigner(cmd.Context(), signer)
-		if err != nil {
-			return err
-		}
-		if strings.ToLower(strings.TrimSpace(pubkey)) != config.AutomationPrincipal {
-			return errors.New("resolved signer is not the configured automation principal")
-		}
-		prepared, err := cliapp.RestorePreparedMutation(record.Artifact.InnerEventJSON, record.Artifact.GiftWrapEventJSON, record.Artifact.RequestEventID, record.Artifact.PublishedEventID, record.Artifact.Recipient, record.Artifact.CorrelationID)
-		if err != nil {
-			return err
-		}
-		request := cliapp.MutationRequest{CLIOperation: record.Action.CLIOperation, Recipient: config.Coordinator, Relays: config.Relays, Timeout: timeout}
-		result, submitErr := cliapp.NewRuntime(cliapp.Dependencies{}).ExecutePreparedMutation(cmd.Context(), request, prepared, signer)
-		submission := developmentautomation.Submission{Ambiguous: result.Ambiguous, Acknowledged: result.Acknowledged, AckEventID: result.ResponseEventID}
-		if submitErr == nil || result.Ambiguous || result.Acknowledged {
-			submission.Accepted = 1
-		}
-		if submitErr != nil {
-			submission.SafeError = &developmentautomation.SafeError{Code: string(cliapp.Classify(submitErr)), Message: "prepared relay transport failed"}
-			submission.Conflict = cliapp.Classify(submitErr) == cliapp.ErrorConflict
-			submission.Rejected = cliapp.Classify(submitErr) == cliapp.ErrorRejected
-		}
-		updated, journalErr := store.RecordSubmission(cmd.Context(), record.Action.ActionKey, submission, time.Now().UTC())
-		if journalErr != nil {
-			return journalErr
-		}
-		materialized, materializeErr := automationOperationMaterialized(cmd.Context(), config.LocalIndexPath, record.Action.Repository, record.Action.ExpectedOperationID)
-		if materializeErr != nil && submitErr == nil {
-			submitErr = materializeErr
-		}
-		if materialized {
-			updated, journalErr = store.MarkMaterialized(cmd.Context(), record.Action.ActionKey, record.Action.ExpectedOperationID, time.Now().UTC())
-			if journalErr != nil {
-				return journalErr
-			}
-		}
+		snapshots := manifestAutomationSnapshot{config: config}
+		submitter := &manifestAutomationSubmitter{config: config, options: signing, timeout: timeout, runtime: cliapp.NewRuntime(cliapp.Dependencies{})}
+		runtime := &developmentautomation.Runtime{Config: config, Store: store, Snapshots: snapshots, Submitter: submitter}
+		updated, retryErr := runtime.Retry(cmd.Context(), args[0])
 		if err := json.NewEncoder(cmd.OutOrStdout()).Encode(updated); err != nil {
 			return err
 		}
-		return submitErr
+		return retryErr
 	}}
 	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
 	cmd.Flags().DurationVar(&timeout, "response-timeout", 30*time.Second, "Maximum time to wait for a correlated response")

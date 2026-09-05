@@ -25,9 +25,11 @@ source_bindings:
     source: "nip34"
     reference: "primary"
 rules:
-  - name: "record-completed-check"
+  - name: "merge-magic-words"
     source_binding: "forge-primary"
-    cli_operation: "task-comment-add"
-    method: "task/comment-add"
-    config:
-      result: "completed"
+    cli_operation: "task-close"
+    method: "task/close"
+magic_words:
+  enabled: true
+  magic_word_target_state:
+    "30910:b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac:workflow": "done"

@@ -11,13 +11,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
-const journalSchemaVersion = 2
+const journalSchemaVersion = 5
 
 //go:embed migrations/*.sql
 var journalMigrations embed.FS
@@ -232,6 +233,29 @@ func (s *SQLiteStore) RecordSigned(ctx context.Context, key string, artifact Pre
 }
 
 func (s *SQLiteStore) RecordSubmission(ctx context.Context, key string, submission Submission, at time.Time) (ActionRecord, error) {
+	operationIDs := canonicalOperationIDs(submission.OperationIDs)
+	var operationIDsJSON []byte
+	if len(operationIDs) != 0 {
+		operationIDsJSON, _ = json.Marshal(operationIDs)
+		var existing []byte
+		if err := s.db.QueryRowContext(ctx, `SELECT ack_operation_ids FROM automation_actions WHERE action_key=?`, key).Scan(&existing); errors.Is(err, sql.ErrNoRows) {
+			return ActionRecord{}, ErrNotFound
+		} else if err != nil {
+			return ActionRecord{}, err
+		} else if existing != nil && string(existing) != string(operationIDsJSON) {
+			return ActionRecord{}, fmt.Errorf("%w: ACK changed operation ID set", ErrIntegrity)
+		}
+	}
+	if submission.ResultingOperationID != "" {
+		var existing sql.NullString
+		if err := s.db.QueryRowContext(ctx, `SELECT resulting_operation_id FROM automation_actions WHERE action_key=?`, key).Scan(&existing); errors.Is(err, sql.ErrNoRows) {
+			return ActionRecord{}, ErrNotFound
+		} else if err != nil {
+			return ActionRecord{}, err
+		} else if existing.Valid && existing.String != "" && existing.String != submission.ResultingOperationID {
+			return ActionRecord{}, fmt.Errorf("%w: ACK changed resulting operation ID", ErrIntegrity)
+		}
+	}
 	state := ActionBlocked
 	switch {
 	case submission.Rejected:
@@ -245,7 +269,7 @@ func (s *SQLiteStore) RecordSubmission(ctx context.Context, key string, submissi
 	if submission.SafeError != nil {
 		safe, _ = json.Marshal(submission.SafeError)
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE automation_actions SET state=CASE WHEN state IN ('materialized','rejected','suppressed') THEN state ELSE ? END,ack_event_id=CASE WHEN ?<>'' THEN ? ELSE ack_event_id END,safe_error=CASE WHEN state='materialized' THEN safe_error ELSE ? END,updated_at=? WHERE action_key=?`, state, submission.AckEventID, submission.AckEventID, nullableBytes(safe), at.UTC().Format(time.RFC3339Nano), key)
+	result, err := s.db.ExecContext(ctx, `UPDATE automation_actions SET state=CASE WHEN state IN ('materialized','rejected','suppressed') THEN state ELSE ? END,ack_event_id=CASE WHEN ?<>'' THEN ? ELSE ack_event_id END,resulting_operation_id=CASE WHEN ?<>'' THEN ? ELSE resulting_operation_id END,ack_operation_ids=CASE WHEN ? IS NOT NULL THEN ? ELSE ack_operation_ids END,safe_error=CASE WHEN state='materialized' THEN safe_error ELSE ? END,updated_at=? WHERE action_key=?`, state, submission.AckEventID, submission.AckEventID, submission.ResultingOperationID, submission.ResultingOperationID, nullableBytes(operationIDsJSON), nullableBytes(operationIDsJSON), nullableBytes(safe), at.UTC().Format(time.RFC3339Nano), key)
 	if err != nil {
 		return ActionRecord{}, err
 	}
@@ -268,10 +292,25 @@ func (s *SQLiteStore) MarkMaterialized(ctx context.Context, key, eventID string,
 	if err := json.Unmarshal(raw, &action); err != nil {
 		return ActionRecord{}, fmt.Errorf("%w: decode action: %v", ErrIntegrity, err)
 	}
-	if eventID != action.ExpectedOperationID {
+	var resulting sql.NullString
+	var ackOperationIDs []byte
+	if err := s.db.QueryRowContext(ctx, "SELECT resulting_operation_id,ack_operation_ids FROM automation_actions WHERE action_key=?", key).Scan(&resulting, &ackOperationIDs); err != nil {
+		return ActionRecord{}, err
+	}
+	expected := strings.TrimSpace(action.ExpectedOperationID)
+	if expected == "" {
+		expected = strings.TrimSpace(resulting.String)
+	}
+	if expected == "" {
+		var candidates []string
+		if json.Unmarshal(ackOperationIDs, &candidates) == nil && contains(candidates, eventID) {
+			expected = eventID
+		}
+	}
+	if expected == "" || eventID != expected || action.ExpectedOperationID != "" && resulting.String != "" && action.ExpectedOperationID != resulting.String {
 		return ActionRecord{}, fmt.Errorf("%w: materialized ID is not the exact expected operation", ErrIntegrity)
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE automation_actions SET state=?,materialized_event_id=?,safe_error=NULL,updated_at=? WHERE action_key=?`, ActionMaterialized, eventID, at.UTC().Format(time.RFC3339Nano), key)
+	_, err := s.db.ExecContext(ctx, `UPDATE automation_actions SET state=?,resulting_operation_id=?,materialized_event_id=?,safe_error=NULL,updated_at=? WHERE action_key=?`, ActionMaterialized, eventID, eventID, at.UTC().Format(time.RFC3339Nano), key)
 	if err != nil {
 		return ActionRecord{}, err
 	}
@@ -279,12 +318,12 @@ func (s *SQLiteStore) MarkMaterialized(ctx context.Context, key, eventID string,
 }
 
 func (s *SQLiteStore) GetAction(ctx context.Context, key string) (ActionRecord, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT state,action_json,inner_event_json,gift_wrap_event_json,request_event_id,published_event_id,recipient,correlation_id,ack_event_id,materialized_event_id,safe_error,created_at,updated_at FROM automation_actions WHERE action_key=?`, key)
+	row := s.db.QueryRowContext(ctx, `SELECT state,action_json,inner_event_json,gift_wrap_event_json,request_event_id,published_event_id,recipient,correlation_id,ack_event_id,ack_operation_ids,resulting_operation_id,materialized_event_id,safe_error,created_at,updated_at FROM automation_actions WHERE action_key=?`, key)
 	return scanAction(row)
 }
 
 func (s *SQLiteStore) ListActions(ctx context.Context) ([]ActionRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT state,action_json,inner_event_json,gift_wrap_event_json,request_event_id,published_event_id,recipient,correlation_id,ack_event_id,materialized_event_id,safe_error,created_at,updated_at FROM automation_actions ORDER BY created_at,action_key`)
+	rows, err := s.db.QueryContext(ctx, `SELECT state,action_json,inner_event_json,gift_wrap_event_json,request_event_id,published_event_id,recipient,correlation_id,ack_event_id,ack_operation_ids,resulting_operation_id,materialized_event_id,safe_error,created_at,updated_at FROM automation_actions ORDER BY created_at,action_key`)
 	if err != nil {
 		return nil, err
 	}
@@ -305,10 +344,10 @@ type scanner interface{ Scan(...any) error }
 func scanAction(row scanner) (ActionRecord, error) {
 	var record ActionRecord
 	var state string
-	var action, inner, wrap, safe []byte
-	var requestID, publishedID, recipient, correlation, ackID, materializedID sql.NullString
+	var action, inner, wrap, ackOperationIDs, safe []byte
+	var requestID, publishedID, recipient, correlation, ackID, resultingID, materializedID sql.NullString
 	var created, updated string
-	if err := row.Scan(&state, &action, &inner, &wrap, &requestID, &publishedID, &recipient, &correlation, &ackID, &materializedID, &safe, &created, &updated); errors.Is(err, sql.ErrNoRows) {
+	if err := row.Scan(&state, &action, &inner, &wrap, &requestID, &publishedID, &recipient, &correlation, &ackID, &ackOperationIDs, &resultingID, &materializedID, &safe, &created, &updated); errors.Is(err, sql.ErrNoRows) {
 		return ActionRecord{}, ErrNotFound
 	} else if err != nil {
 		return ActionRecord{}, err
@@ -323,7 +362,10 @@ func scanAction(row scanner) (ActionRecord, error) {
 	if inner != nil {
 		record.Artifact = &PreparedArtifact{CLIOperation: record.Action.CLIOperation, InnerEventJSON: append([]byte(nil), inner...), GiftWrapEventJSON: append([]byte(nil), wrap...), RequestEventID: requestID.String, PublishedEventID: publishedID.String, Recipient: recipient.String, CorrelationID: correlation.String}
 	}
-	record.AckEventID, record.MaterializedEventID = ackID.String, materializedID.String
+	record.AckEventID, record.ResultingOperationID, record.MaterializedEventID = ackID.String, resultingID.String, materializedID.String
+	if ackOperationIDs != nil && json.Unmarshal(ackOperationIDs, &record.ACKOperationIDs) != nil {
+		return ActionRecord{}, fmt.Errorf("%w: decode ACK operation IDs", ErrIntegrity)
+	}
 	if safe != nil {
 		var value SafeError
 		if err := json.Unmarshal(safe, &value); err != nil {
@@ -348,6 +390,24 @@ func nullableBytes(value []byte) any {
 		return nil
 	}
 	return value
+}
+
+func canonicalOperationIDs(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, duplicate := seen[value]; duplicate {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (s *SQLiteStore) SourceCursor(ctx context.Context, binding string) (string, error) {
@@ -391,7 +451,7 @@ func (s *SQLiteStore) CommitObservationBatch(ctx context.Context, cursors map[st
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO logical_observations(logical_key,revision,observation_json,planned,created_at,updated_at) VALUES(?,?,?,0,?,?) ON CONFLICT(logical_key) DO UPDATE SET revision=excluded.revision,observation_json=excluded.observation_json,updated_at=excluded.updated_at`, string(merged.LogicalKey), merged.Reference.Revision, raw, stamp, stamp)
+		_, err = tx.ExecContext(ctx, `INSERT INTO logical_observations(logical_key,revision,observation_json,planned,created_at,updated_at) VALUES(?,?,?,0,?,?) ON CONFLICT(logical_key) DO UPDATE SET planned=CASE WHEN logical_observations.revision=excluded.revision THEN logical_observations.planned ELSE 0 END,planned_rule_revision=CASE WHEN logical_observations.revision=excluded.revision THEN logical_observations.planned_rule_revision ELSE NULL END,revision=excluded.revision,observation_json=excluded.observation_json,updated_at=excluded.updated_at`, string(merged.LogicalKey), merged.Reference.Revision, raw, stamp, stamp)
 		if err != nil {
 			return err
 		}
@@ -441,7 +501,32 @@ func (s *SQLiteStore) PendingObservations(ctx context.Context) ([]Observation, e
 	return out, rows.Err()
 }
 func (s *SQLiteStore) MarkObservationPlanned(ctx context.Context, key LogicalKey) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE logical_observations SET planned=1 WHERE logical_key=?`, string(key))
+	return s.MarkObservationPlannedForRule(ctx, key, "")
+}
+
+func (s *SQLiteStore) PendingObservationsForRule(ctx context.Context, revision string) ([]Observation, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT observation_json FROM logical_observations WHERE planned=0 OR planned_rule_revision IS NULL OR planned_rule_revision<>? ORDER BY created_at,logical_key`, revision)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Observation
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var value Observation
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, fmt.Errorf("%w: decode observation: %v", ErrIntegrity, err)
+		}
+		out = append(out, value)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) MarkObservationPlannedForRule(ctx context.Context, key LogicalKey, revision string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE logical_observations SET planned=1,planned_rule_revision=? WHERE logical_key=?`, revision, string(key))
 	if err != nil {
 		return err
 	}

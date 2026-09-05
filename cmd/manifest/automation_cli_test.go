@@ -16,6 +16,19 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
+func TestAutomationACKResultUsesOperationIDsNotCompatibilityEventID(t *testing.T) {
+	operation := strings.Repeat("a", 64)
+	compatibility := strings.Repeat("b", 64)
+	raw := json.RawMessage(`{"event_id":"` + compatibility + `","operation_id":"` + operation + `","operation_ids":["` + operation + `"]}`)
+	got := automationResultOperationIDs(raw)
+	if len(got) != 1 || got[0] != operation {
+		t.Fatalf("operation IDs=%v", got)
+	}
+	if got := automationResultOperationIDs(json.RawMessage(`{"event_id":"` + compatibility + `"}`)); len(got) != 0 {
+		t.Fatalf("compatibility event ID became an operation candidate: %v", got)
+	}
+}
+
 func TestAutomationCLIRegistersOnlyRequestedCommands(t *testing.T) {
 	root := newRootCmd()
 	automation, _, err := root.Find([]string{"automation"})

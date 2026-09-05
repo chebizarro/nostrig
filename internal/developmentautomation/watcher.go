@@ -13,12 +13,24 @@ type BoundObservationSource struct {
 }
 type ObservationEvidenceFunc func(context.Context, Observation) (RepositoryEvidence, error)
 
+type DecisionPlanner interface {
+	PlanDecisions(context.Context, Observation) ([]ActionDecision, error)
+}
+
+type RevisionedDecisionPlanner interface {
+	DecisionPlanner
+	RuleRevision() string
+}
+
 type Watcher struct {
-	Sources  []BoundObservationSource
-	Store    *SQLiteStore
-	Planner  Planner
-	Evidence ObservationEvidenceFunc
-	Now      func() time.Time
+	Sources         []BoundObservationSource
+	Store           *SQLiteStore
+	Planner         Planner
+	DecisionPlanner DecisionPlanner
+	Evidence        ObservationEvidenceFunc
+	Runtime         *Runtime
+	Decisions       []ActionDecision
+	Now             func() time.Time
 }
 
 func (w *Watcher) RunOnce(ctx context.Context) error {
@@ -66,35 +78,101 @@ func (w *Watcher) RunOnce(ctx context.Context) error {
 	if err := w.Store.CommitObservationBatch(ctx, cursors, observations, now()); err != nil {
 		return err
 	}
-	if w.Planner == nil {
-		return nil
-	}
-	if w.Evidence == nil {
-		return errors.New("automation watcher evidence provider is required")
-	}
-	pending, err := w.Store.PendingObservations(ctx)
-	if err != nil {
-		return err
-	}
-	for _, observation := range pending {
-		evidence, err := w.Evidence(ctx, observation)
-		if err != nil {
-			return err
-		}
-		actions, err := w.Planner.Plan(ctx, observation, evidence)
+	if w.Runtime != nil {
+		actions, err := w.Store.ListActions(ctx)
 		if err != nil {
 			return err
 		}
 		for _, action := range actions {
-			if _, _, err := w.Store.PutObserved(ctx, action, now()); err != nil {
+			if action.Artifact == nil || action.State == ActionMaterialized || action.State == ActionRejected || action.State == ActionSuppressed {
+				continue
+			}
+			if _, err := w.Runtime.Retry(ctx, action.Action.ActionKey); err != nil {
 				return err
 			}
 		}
-		if err := w.Store.MarkObservationPlanned(ctx, observation.LogicalKey); err != nil {
+	}
+	if w.Planner == nil && w.DecisionPlanner == nil {
+		return nil
+	}
+	if w.Planner != nil && w.Evidence == nil {
+		return errors.New("automation watcher evidence provider is required")
+	}
+	ruleRevision := ""
+	pending, err := w.Store.PendingObservations(ctx)
+	if planner, ok := w.DecisionPlanner.(RevisionedDecisionPlanner); ok {
+		ruleRevision = planner.RuleRevision()
+		pending, err = w.Store.PendingObservationsForRule(ctx, ruleRevision)
+	}
+	if err != nil {
+		return err
+	}
+	w.Decisions = nil
+	for _, observation := range pending {
+		var actions []PlannedAction
+		retryIncomplete := false
+		if w.DecisionPlanner != nil {
+			decisions, err := w.DecisionPlanner.PlanDecisions(ctx, observation)
+			if err != nil {
+				return err
+			}
+			w.Decisions = append(w.Decisions, decisions...)
+			for _, decision := range decisions {
+				if decision.Action != nil {
+					actions = append(actions, *decision.Action)
+				}
+				if decision.Action == nil && retryableSuppression(decision.Suppression) {
+					retryIncomplete = true
+				}
+			}
+		} else {
+			evidence, err := w.Evidence(ctx, observation)
+			if err != nil {
+				return err
+			}
+			actions, err = w.Planner.Plan(ctx, observation, evidence)
+			if err != nil {
+				return err
+			}
+		}
+		for _, action := range actions {
+			if w.Runtime != nil {
+				existing, err := w.Store.GetAction(ctx, action.ActionKey)
+				if err == nil && existing.Artifact != nil {
+					continue
+				}
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					return err
+				}
+				if _, err := w.Runtime.Execute(ctx, action); err != nil {
+					return err
+				}
+			} else if _, _, err := w.Store.PutObserved(ctx, action, now()); err != nil {
+				return err
+			}
+		}
+		if retryIncomplete {
+			continue
+		}
+		if ruleRevision != "" {
+			err = w.Store.MarkObservationPlannedForRule(ctx, observation.LogicalKey, ruleRevision)
+		} else {
+			err = w.Store.MarkObservationPlanned(ctx, observation.LogicalKey)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func retryableSuppression(code SuppressionCode) bool {
+	switch code {
+	case SuppressionTaskUnresolved, SuppressionWorkflowIncomplete, SuppressionTransitionForbidden, SuppressionGrantIneligible:
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *Watcher) Run(ctx context.Context, interval time.Duration) error {

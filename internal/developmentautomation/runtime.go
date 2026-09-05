@@ -57,7 +57,7 @@ func (r *Runtime) Execute(ctx context.Context, action PlannedAction) (ActionReco
 	}
 	artifact, err := r.Submitter.Prepare(ctx, action)
 	if err != nil {
-		updated, storeErr := r.Store.RecordSubmission(ctx, action.ActionKey, Submission{Rejected: true, SafeError: &SafeError{Code: "signing_failed", Message: "online signer refused mutation preparation"}}, r.now())
+		updated, storeErr := r.Store.RecordSubmission(ctx, action.ActionKey, Submission{SafeError: &SafeError{Code: "signing_failed", Message: "online signer refused mutation preparation"}}, r.now())
 		if storeErr != nil {
 			return record, storeErr
 		}
@@ -96,12 +96,12 @@ func (r *Runtime) Retry(ctx context.Context, actionKey string) (ActionRecord, er
 }
 
 func (r *Runtime) submitAndReconcile(ctx context.Context, record ActionRecord) (ActionRecord, error) {
-	observed, err := r.Snapshots.OperationObserved(ctx, record.Action.Repository, record.Action.ExpectedOperationID)
+	matched, observed, err := r.matchingResult(ctx, record)
 	if err != nil {
 		return record, err
 	}
 	if observed {
-		return r.Store.MarkMaterialized(ctx, record.Action.ActionKey, record.Action.ExpectedOperationID, r.now())
+		return r.Store.MarkMaterialized(ctx, record.Action.ActionKey, matched, r.now())
 	}
 	submission, submitErr := r.Submitter.Submit(ctx, cloneArtifact(*record.Artifact))
 	updated, storeErr := r.Store.RecordSubmission(ctx, record.Action.ActionKey, submission, r.now())
@@ -111,27 +111,64 @@ func (r *Runtime) submitAndReconcile(ctx context.Context, record ActionRecord) (
 	if submitErr != nil {
 		return updated, submitErr
 	}
-	observed, err = r.Snapshots.OperationObserved(ctx, record.Action.Repository, record.Action.ExpectedOperationID)
+	matched, observed, err = r.matchingResult(ctx, updated)
 	if err != nil {
 		return updated, err
 	}
 	if !observed {
 		return updated, nil
 	}
-	return r.Store.MarkMaterialized(ctx, record.Action.ActionKey, record.Action.ExpectedOperationID, r.now())
+	return r.Store.MarkMaterialized(ctx, record.Action.ActionKey, matched, r.now())
+}
+
+func resultOperationIDs(record ActionRecord) []string {
+	values := make([]string, 0, 2+len(record.ACKOperationIDs))
+	values = append(values, record.Action.ExpectedOperationID, record.ResultingOperationID)
+	values = append(values, record.ACKOperationIDs...)
+	return canonicalOperationIDs(values)
+}
+
+func (r *Runtime) matchingResult(ctx context.Context, record ActionRecord) (string, bool, error) {
+	for _, eventID := range resultOperationIDs(record) {
+		matched, err := r.operationMatches(ctx, record.Action, eventID)
+		if err != nil {
+			return "", false, err
+		}
+		if matched {
+			return eventID, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (r *Runtime) operationMatches(ctx context.Context, action PlannedAction, eventID string) (bool, error) {
+	if eventID == "" {
+		return false, nil
+	}
+	exact, ok := r.Snapshots.(ExactResultSnapshotRepository)
+	if !ok {
+		return false, errors.New("snapshot repository cannot verify exact resulting operations")
+	}
+	return exact.OperationMatches(ctx, action, eventID)
 }
 
 func (r *Runtime) ready() error {
 	if r.Store == nil || r.Snapshots == nil || r.Submitter == nil {
 		return errors.New("automation runtime dependencies are incomplete")
 	}
+	if _, ok := r.Snapshots.(ExactResultSnapshotRepository); !ok {
+		return errors.New("automation runtime requires exact result verification")
+	}
 	return r.Config.Validate()
 }
 
 func (r *Runtime) validateAction(action PlannedAction) error {
 	action.ActionKey = strings.TrimSpace(action.ActionKey)
-	if action.ActionKey == "" || strings.TrimSpace(action.Repository) == "" || strings.TrimSpace(action.ExpectedOperationID) == "" {
-		return errors.New("action key, repository, and expected operation ID are required")
+	if action.ActionKey == "" || strings.TrimSpace(action.Repository) == "" {
+		return errors.New("action key and repository are required")
+	}
+	if strings.TrimSpace(action.ExpectedOperationID) == "" && action.Method != "task/close" {
+		return errors.New("expected operation ID is required before signing this action")
 	}
 	if action.Repository != r.Config.ManifestRepository {
 		return errors.New("action repository does not match configured manifest repository")
@@ -229,6 +266,9 @@ func (r *Runtime) verifyBeforeSign(ctx context.Context, action PlannedAction) er
 	}
 	if action.Workflow != evidence.Workflow || action.WorkflowEventID != evidence.WorkflowEventID {
 		return errors.New("workflow pin is not current")
+	}
+	if action.Workflow != "" && !evidence.WorkflowRequired {
+		return errors.New("repository policy has not activated required workflow enforcement")
 	}
 	return nil
 }

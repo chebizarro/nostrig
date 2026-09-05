@@ -21,6 +21,19 @@ func (s *watcherSource) Observe(context.Context, string) ([]Observation, string,
 
 type countingPlanner struct{ calls int }
 
+type eventualDecisionPlanner struct{ calls int }
+
+func (p *eventualDecisionPlanner) RuleRevision() string { return "rule-v1" }
+func (p *eventualDecisionPlanner) PlanDecisions(_ context.Context, observation Observation) ([]ActionDecision, error) {
+	p.calls++
+	if p.calls == 1 {
+		return []ActionDecision{{Reference: "task-1", Suppression: SuppressionWorkflowIncomplete}}, nil
+	}
+	action := testAction("eventual-action", observation.Reference.ExternalID)
+	action.Source = observation.Reference
+	return []ActionDecision{{Reference: "task-1", CanonicalTaskID: "task-1", Action: &action}}, nil
+}
+
 func (p *countingPlanner) Plan(context.Context, Observation, RepositoryEvidence) ([]PlannedAction, error) {
 	p.calls++
 	return nil, nil
@@ -34,6 +47,55 @@ func landingObservation(t *testing.T, source, binding, sha string, at time.Time,
 		t.Fatal(err)
 	}
 	return Observation{LogicalKey: LogicalCommitKey(binding, sha), Reference: SourceReference{Binding: binding, ExternalID: string(LogicalCommitKey(binding, sha)), Revision: revision, Digest: revision}, Origins: []ObservationOrigin{{Source: source, ExternalID: source + "-1", Revision: "r1"}}, ObservedAt: at, Payload: payload}
+}
+
+func TestWatcherRetriesObservationAfterIncompleteProjection(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenSQLite(ctx, filepath.Join(t.TempDir(), "automation.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	at := time.Unix(50, 0).UTC()
+	observation := landingObservation(t, "forge", "primary", "abcdef", at, nil, nil)
+	source := &watcherSource{observations: []Observation{observation}, next: "one"}
+	planner := &eventualDecisionPlanner{}
+	watcher := Watcher{Sources: []BoundObservationSource{{Name: "forge", Source: source}}, Store: store, DecisionPlanner: planner, Now: func() time.Time { return at }}
+	if err := watcher.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if planner.calls != 1 {
+		t.Fatalf("initial planner calls=%d", planner.calls)
+	}
+	source.observations = nil
+	if err := watcher.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if planner.calls != 2 {
+		t.Fatalf("incomplete projection was not reconsidered: calls=%d", planner.calls)
+	}
+	if _, err := store.GetAction(ctx, "eventual-action"); err != nil {
+		t.Fatalf("eventual action missing: %v", err)
+	}
+}
+
+func TestWatcherReconcilesDelayedMaterializationAfterRestart(t *testing.T) {
+	runtime, store, snapshots, submitter, action := runtimeFixture(t)
+	defer store.Close()
+	snapshots.observed = []bool{false, false}
+	record, err := runtime.Execute(context.Background(), action)
+	if err != nil || record.State != ActionPublished || len(submitter.submitted) != 1 {
+		t.Fatalf("initial publish record=%+v submissions=%d err=%v", record, len(submitter.submitted), err)
+	}
+	snapshots.observed = []bool{true}
+	watcher := Watcher{Store: store, Runtime: runtime}
+	if err := watcher.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	record, err = store.GetAction(context.Background(), action.ActionKey)
+	if err != nil || record.State != ActionMaterialized || len(submitter.submitted) != 1 {
+		t.Fatalf("delayed reconciliation record=%+v submissions=%d err=%v", record, len(submitter.submitted), err)
+	}
 }
 
 func TestWatcherAtomicTraversalCoalescesOriginsAndPlansOnceAcrossRestart(t *testing.T) {
@@ -89,6 +151,14 @@ func TestWatcherAtomicTraversalCoalescesOriginsAndPlansOnceAcrossRestart(t *test
 	}
 	if planner.calls != 1 {
 		t.Fatalf("restart invoked planner again: %d", planner.calls)
+	}
+	updatedAt := at.Add(time.Second)
+	forge.observations = []Observation{landingObservation(t, "gitea", "primary", sha, updatedAt, &ForgePullRequest{Number: 7, Title: "rewritten", UpdatedAt: updatedAt}, nil)}
+	if err := watcher.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if planner.calls != 2 {
+		t.Fatalf("new source revision did not replan: %d", planner.calls)
 	}
 	var raw []byte
 	if err := store.db.QueryRowContext(ctx, `SELECT observation_json FROM logical_observations`).Scan(&raw); err != nil {

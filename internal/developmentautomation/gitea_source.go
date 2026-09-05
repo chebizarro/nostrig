@@ -22,19 +22,26 @@ type GiteaReader interface {
 }
 
 type LandingObservation struct {
-	RepositoryBinding string              `json:"repository_binding"`
-	CommitSHA         string              `json:"commit_sha"`
-	DefaultBranch     string              `json:"default_branch"`
-	PullRequest       *ForgePullRequest   `json:"pull_request,omitempty"`
-	Statuses          []ForgeCommitStatus `json:"statuses,omitempty"`
-	NIP34             *NIP34Landing       `json:"nip34,omitempty"`
+	RepositoryBinding   string              `json:"repository_binding"`
+	Repository          string              `json:"repository"`
+	Provider            string              `json:"provider"`
+	CommitSHA           string              `json:"commit_sha"`
+	DefaultBranch       string              `json:"default_branch"`
+	DefaultBranchLanded bool                `json:"default_branch_landed"`
+	CommitMessage       string              `json:"commit_message,omitempty"`
+	PullRequest         *ForgePullRequest   `json:"pull_request,omitempty"`
+	Statuses            []ForgeCommitStatus `json:"statuses,omitempty"`
+	NIP34               *NIP34Landing       `json:"nip34,omitempty"`
 }
 type ForgePullRequest struct {
-	Number    int64     `json:"number"`
-	Title     string    `json:"title"`
-	URL       string    `json:"url"`
-	MergedAt  time.Time `json:"merged_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Number     int64     `json:"number"`
+	Title      string    `json:"title"`
+	Body       string    `json:"body,omitempty"`
+	BaseBranch string    `json:"base_branch,omitempty"`
+	Merged     bool      `json:"merged"`
+	URL        string    `json:"url"`
+	MergedAt   time.Time `json:"merged_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 type ForgeCommitStatus struct {
 	ID          int64     `json:"id"`
@@ -49,6 +56,9 @@ type NIP34Landing struct {
 	StatusEventID string    `json:"status_event_id,omitempty"`
 	StateEventID  string    `json:"state_event_id,omitempty"`
 	ObservedAt    time.Time `json:"observed_at,omitempty"`
+	Body          string    `json:"body,omitempty"`
+	Merged        bool      `json:"merged"`
+	PullRequest   bool      `json:"pull_request"`
 }
 
 type giteaCursor struct {
@@ -115,10 +125,10 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 			}
 			landing := landings[sha]
 			if landing == nil {
-				landing = &LandingObservation{RepositoryBinding: s.Binding.Name, CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
+				landing = &LandingObservation{RepositoryBinding: s.Binding.Name, Repository: s.Binding.NIP34Coordinate, Provider: "gitea", CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
 				landings[sha] = landing
 			}
-			candidate := ForgePullRequest{Number: pr.Number, Title: pr.Title, URL: pr.HTMLURL, UpdatedAt: pr.UpdatedAt}
+			candidate := ForgePullRequest{Number: pr.Number, Title: pr.Title, Body: pr.Body, BaseBranch: pr.Base.Ref, Merged: pr.Merged, URL: pr.HTMLURL, UpdatedAt: pr.UpdatedAt}
 			if pr.MergedAt != nil {
 				candidate.MergedAt = pr.MergedAt.UTC()
 			}
@@ -158,8 +168,10 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 				return nil, cursor, err
 			}
 			if landings[sha] == nil {
-				landings[sha] = &LandingObservation{RepositoryBinding: s.Binding.Name, CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
+				landings[sha] = &LandingObservation{RepositoryBinding: s.Binding.Name, Repository: s.Binding.NIP34Coordinate, Provider: "gitea", CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
 			}
+			landings[sha].DefaultBranchLanded = true
+			landings[sha].CommitMessage = commit.Commit.Message
 			at := commit.CreatedAt
 			if at.IsZero() {
 				at = commit.Commit.Committer.Date

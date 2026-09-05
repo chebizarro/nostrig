@@ -79,8 +79,23 @@ func mergeObservations(left, right Observation) (Observation, error) {
 	if err := json.Unmarshal(right.Payload, &b); err != nil {
 		return Observation{}, err
 	}
-	if a.RepositoryBinding != b.RepositoryBinding || a.CommitSHA != b.CommitSHA {
+	if a.RepositoryBinding != b.RepositoryBinding || a.CommitSHA != b.CommitSHA || a.Repository != "" && b.Repository != "" && a.Repository != b.Repository {
 		return Observation{}, errors.New("logical observation payload identity mismatch")
+	}
+	if a.Repository == "" {
+		a.Repository = b.Repository
+	}
+	if a.Provider == "" || b.Provider == "gitea" {
+		a.Provider = b.Provider
+	}
+	if a.DefaultBranch == "" {
+		a.DefaultBranch = b.DefaultBranch
+	} else if b.DefaultBranch != "" && a.DefaultBranch != b.DefaultBranch {
+		return Observation{}, errors.New("logical observation default branch mismatch")
+	}
+	a.DefaultBranchLanded = a.DefaultBranchLanded || b.DefaultBranchLanded
+	if a.CommitMessage == "" {
+		a.CommitMessage = b.CommitMessage
 	}
 	if b.PullRequest != nil && (a.PullRequest == nil || b.PullRequest.UpdatedAt.After(a.PullRequest.UpdatedAt)) {
 		a.PullRequest = b.PullRequest
@@ -120,6 +135,11 @@ func mergeObservations(left, right Observation) (Observation, error) {
 		if b.NIP34.StateEventID != "" && (fresh || a.NIP34.StateEventID == "") {
 			a.NIP34.StateEventID = b.NIP34.StateEventID
 		}
+		if b.NIP34.Body != "" && (fresh || a.NIP34.Body == "") {
+			a.NIP34.Body = b.NIP34.Body
+		}
+		a.NIP34.PullRequest = a.NIP34.PullRequest || b.NIP34.PullRequest
+		a.NIP34.Merged = a.NIP34.Merged || b.NIP34.Merged
 		if fresh && !b.NIP34.ObservedAt.IsZero() {
 			a.NIP34.ObservedAt = b.NIP34.ObservedAt
 		}

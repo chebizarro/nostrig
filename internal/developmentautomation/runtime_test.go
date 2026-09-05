@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -21,6 +22,12 @@ func (s *snapshotStub) Evidence(context.Context, PlannedAction) (RepositoryEvide
 	return s.evidence, nil
 }
 func (s *snapshotStub) OperationObserved(context.Context, string, string) (bool, error) {
+	return s.nextMatch()
+}
+func (s *snapshotStub) OperationMatches(context.Context, PlannedAction, string) (bool, error) {
+	return s.nextMatch()
+}
+func (s *snapshotStub) nextMatch() (bool, error) {
 	s.calls++
 	if len(s.observed) == 0 {
 		return false, nil
@@ -36,6 +43,7 @@ type submitterStub struct {
 	identity   PrincipalIdentity
 	artifact   PreparedArtifact
 	submission Submission
+	prepareErr error
 	submitErr  error
 	prepared   int
 	submitted  [][]byte
@@ -46,7 +54,7 @@ func (s *submitterStub) ResolvePrincipal(context.Context) (PrincipalIdentity, er
 }
 func (s *submitterStub) Prepare(context.Context, PlannedAction) (PreparedArtifact, error) {
 	s.prepared++
-	return cloneArtifact(s.artifact), nil
+	return cloneArtifact(s.artifact), s.prepareErr
 }
 func (s *submitterStub) Submit(_ context.Context, a PreparedArtifact) (Submission, error) {
 	s.submitted = append(s.submitted, append([]byte(nil), a.GiftWrapEventJSON...))
@@ -57,7 +65,7 @@ func runtimeFixture(t *testing.T) (*Runtime, *SQLiteStore, *snapshotStub, *submi
 	t.Helper()
 	config := AutomationConfig{ManifestRepository: "repo", Relays: []string{"wss://relay.example"}, Coordinator: testPrincipal, LocalIndexPath: "index.sqlite", OperationalDBPath: "automation.sqlite", AutomationPrincipal: testPrincipal, GrantReference: "grant", SourceBindings: []SourceBinding{{Name: "source", Source: "ci", Reference: "repo"}}, Rules: []RuleConfig{{Name: "rule", SourceBinding: "source", CLIOperation: "task-close", Method: "task/close"}}}
 	action := PlannedAction{ActionKey: "action", Source: SourceReference{Binding: "source", ExternalID: "external", Revision: "1", Digest: "digest"}, CLIOperation: "task-close", Method: "task/close", Repository: "repo", ExpectedOperationID: "operation", GrantReference: "grant", TaskCheckpoint: "checkpoint", Workflow: "workflow", WorkflowEventID: "workflow-event"}
-	evidence := RepositoryEvidence{Complete: true, Repository: "repo", Coordinator: testPrincipal, GrantReference: "grant", GrantState: "ACTIVE", GrantPrincipal: testPrincipal, GrantMethods: []string{"task/close"}, GrantRepositories: []string{"repo"}, TaskCheckpoint: "checkpoint", Workflow: "workflow", WorkflowEventID: "workflow-event", Generation: "generation"}
+	evidence := RepositoryEvidence{Complete: true, WorkflowRequired: true, Repository: "repo", Coordinator: testPrincipal, GrantReference: "grant", GrantState: "ACTIVE", GrantPrincipal: testPrincipal, GrantMethods: []string{"task/close"}, GrantRepositories: []string{"repo"}, TaskCheckpoint: "checkpoint", Workflow: "workflow", WorkflowEventID: "workflow-event", Generation: "generation"}
 	store, err := OpenSQLite(context.Background(), filepath.Join(t.TempDir(), "automation.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -92,6 +100,22 @@ func TestRuntimeMaterializesOnlyExactObservedOperation(t *testing.T) {
 	}
 	if record.State != ActionMaterialized || record.MaterializedEventID != action.ExpectedOperationID {
 		t.Fatalf("record=%+v", record)
+	}
+}
+
+func TestRuntimeRecoversAfterSignerPreparationRefusal(t *testing.T) {
+	runtime, store, snapshots, submitter, action := runtimeFixture(t)
+	defer store.Close()
+	submitter.prepareErr = errors.New("signer unavailable")
+	record, err := runtime.Execute(context.Background(), action)
+	if err == nil || record.State != ActionBlocked || record.Artifact != nil {
+		t.Fatalf("signer refusal record=%+v err=%v", record, err)
+	}
+	submitter.prepareErr = nil
+	snapshots.observed = []bool{false, false}
+	record, err = runtime.Execute(context.Background(), action)
+	if err != nil || record.State != ActionPublished || record.Artifact == nil {
+		t.Fatalf("recovered execution record=%+v err=%v", record, err)
 	}
 }
 
@@ -150,5 +174,37 @@ func TestRuntimeAmbiguousRestartRetriesExactStoredBytes(t *testing.T) {
 	}
 	if record.State != ActionPublished {
 		t.Fatalf("state=%s", record.State)
+	}
+}
+
+func TestRuntimeLearnsExactResultFromACKButWaitsForLocalMaterialization(t *testing.T) {
+	runtime, store, snapshots, submitter, action := runtimeFixture(t)
+	action.ExpectedOperationID = ""
+	resultID := strings.Repeat("d", 64)
+	submitter.submission.OperationIDs = []string{resultID}
+	snapshots.observed = []bool{false, false}
+	record, err := runtime.Execute(context.Background(), action)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != ActionPublished || len(record.ACKOperationIDs) != 1 || record.ACKOperationIDs[0] != resultID || record.ResultingOperationID != "" || record.MaterializedEventID != "" {
+		t.Fatalf("ACK became authoritative: %+v", record)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenSQLite(context.Background(), store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	runtime.Store = reopened
+	snapshots.observed = []bool{true}
+	record, err = runtime.Retry(context.Background(), action.ActionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != ActionMaterialized || record.MaterializedEventID != resultID || len(submitter.submitted) != 1 {
+		t.Fatalf("delayed exact materialization failed: %+v submissions=%d", record, len(submitter.submitted))
 	}
 }

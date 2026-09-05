@@ -84,14 +84,16 @@ type SafeError struct {
 
 // ActionRecord is the restart-safe durable view of one planned action.
 type ActionRecord struct {
-	Action              PlannedAction     `json:"action"`
-	State               ActionState       `json:"state"`
-	Artifact            *PreparedArtifact `json:"artifact,omitempty"`
-	AckEventID          string            `json:"ack_event_id,omitempty"`
-	MaterializedEventID string            `json:"materialized_event_id,omitempty"`
-	SafeError           *SafeError        `json:"safe_error,omitempty"`
-	CreatedAt           time.Time         `json:"created_at"`
-	UpdatedAt           time.Time         `json:"updated_at"`
+	Action               PlannedAction     `json:"action"`
+	State                ActionState       `json:"state"`
+	Artifact             *PreparedArtifact `json:"artifact,omitempty"`
+	AckEventID           string            `json:"ack_event_id,omitempty"`
+	ACKOperationIDs      []string          `json:"ack_operation_ids,omitempty"`
+	ResultingOperationID string            `json:"resulting_operation_id,omitempty"`
+	MaterializedEventID  string            `json:"materialized_event_id,omitempty"`
+	SafeError            *SafeError        `json:"safe_error,omitempty"`
+	CreatedAt            time.Time         `json:"created_at"`
+	UpdatedAt            time.Time         `json:"updated_at"`
 }
 
 // RepositoryEvidence is a complete, single-snapshot proof used before signing.
@@ -105,6 +107,10 @@ type RepositoryEvidence struct {
 	GrantPrincipal    string
 	GrantMethods      []string
 	GrantRepositories []string
+	GrantRoles        []string
+	WorkerIdentity    string
+	ReviewerIdentity  string
+	WorkflowRequired  bool
 	TaskCheckpoint    string
 	Workflow          string
 	WorkflowEventID   string
@@ -121,13 +127,15 @@ type PrincipalIdentity struct {
 
 // Submission records transport metadata. Acknowledged is metadata only.
 type Submission struct {
-	Accepted     int
-	Ambiguous    bool
-	Acknowledged bool
-	AckEventID   string
-	Conflict     bool
-	Rejected     bool
-	SafeError    *SafeError
+	Accepted             int
+	Ambiguous            bool
+	Acknowledged         bool
+	AckEventID           string
+	ResultingOperationID string
+	OperationIDs         []string
+	Conflict             bool
+	Rejected             bool
+	SafeError            *SafeError
 }
 
 var (
@@ -163,6 +171,12 @@ type ActionStore interface {
 type SnapshotRepository interface {
 	Evidence(context.Context, PlannedAction) (RepositoryEvidence, error)
 	OperationObserved(context.Context, string, string) (bool, error)
+}
+
+// ExactResultSnapshotRepository additionally proves that the locally-applied
+// result is the precise operation planned, including its CAS and authority pins.
+type ExactResultSnapshotRepository interface {
+	OperationMatches(context.Context, PlannedAction, string) (bool, error)
 }
 
 // CommandSubmitter is the only signing/publication seam. cmd/manifest wires it

@@ -147,7 +147,7 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 			if err := validateLogicalCommit(s.Binding.Name, stateCommit); err != nil {
 				return nil, cursor, err
 			}
-			landings[stateCommit] = &LandingObservation{RepositoryBinding: s.Binding.Name, CommitSHA: stateCommit, DefaultBranch: s.Binding.DefaultBranch, NIP34: &NIP34Landing{StateEventID: latestState.EventID}}
+			landings[stateCommit] = &LandingObservation{RepositoryBinding: s.Binding.Name, Repository: s.Binding.NIP34Coordinate, Provider: "nip34", CommitSHA: stateCommit, DefaultBranch: s.Binding.DefaultBranch, DefaultBranchLanded: true, NIP34: &NIP34Landing{StateEventID: latestState.EventID}}
 			times[stateCommit] = latestState.CreatedAt
 			origins[stateCommit] = append(origins[stateCommit], ObservationOrigin{Source: s.Name, ExternalID: latestState.EventID, Revision: latestState.EventID})
 		}
@@ -175,12 +175,13 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 		}
 		landing := landings[sha]
 		if landing == nil {
-			landing = &LandingObservation{RepositoryBinding: s.Binding.Name, CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
+			landing = &LandingObservation{RepositoryBinding: s.Binding.Name, Repository: s.Binding.NIP34Coordinate, Provider: "nip34", CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
 			landings[sha] = landing
 		}
 		if landing.NIP34 == nil {
 			landing.NIP34 = &NIP34Landing{}
 		}
+		landing.DefaultBranchLanded = landing.DefaultBranchLanded || sha == stateCommit || root.Kind == nip34.KindPullRequest && status != nil && status.Kind == nip34.KindStatusApplied
 		candidateAt, candidateID := root.CreatedAt, root.EventID
 		statusID := ""
 		if status != nil {
@@ -195,6 +196,9 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 		}
 		if landing.NIP34.RootEventID == "" || newerOrigin(candidateAt.Unix(), candidateID, landing.NIP34.ObservedAt.Unix(), currentID) {
 			landing.NIP34.RootEventID, landing.NIP34.StatusEventID, landing.NIP34.ObservedAt = rootID, statusID, candidateAt
+			landing.NIP34.Body = root.Content
+			landing.NIP34.PullRequest = root.Kind == nip34.KindPullRequest
+			landing.NIP34.Merged = landing.NIP34.PullRequest && status != nil && status.Kind == nip34.KindStatusApplied
 		}
 		if candidateAt.After(times[sha]) {
 			times[sha] = candidateAt
