@@ -282,6 +282,11 @@ const (
 	EntityInitiative          EntityType = "initiative"
 	EntityCycle               EntityType = "cycle"
 	EntitySavedView           EntityType = "saved-view"
+	// EntityDashboard is a named, ordered widget composition following the
+	// saved-view scope/lineage model: per-dashboard replaceable lineage under a
+	// namespaced `d` value, never a repository singleton. It stores questions;
+	// answers derive at render.
+	EntityDashboard EntityType = "dashboard"
 	// EntityViewUserIntent is one principal's own state about one saved view:
 	// whether they favorited it and whether they subscribed to it. It is a
 	// separate owner-authored entity rather than a field of the view because a
@@ -320,6 +325,7 @@ const (
 var entityNamespaces = map[EntityType]string{
 	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityInitiative: "initiative",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
+	EntityDashboard: "dashboard",
 	EntityOrganization: "org",
 	EntityTeam:         "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",
 	EntityIntake: "intake", EntityIntakeConfiguration: "intake-config",

@@ -395,6 +395,9 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildSavedViewProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
+	if err := i.rebuildDashboardProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
 	if err := i.rebuildViewUserIntentProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}

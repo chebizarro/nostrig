@@ -173,6 +173,15 @@ func (i *Indexer) decideSavedView(ctx context.Context, event AuthorizedEvent, pa
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideDashboard(ctx context.Context, event AuthorizedEvent, payload protocol.DashboardV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(DashboardAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("dashboard authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideDashboard(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideViewUserIntent(ctx context.Context, event AuthorizedEvent, payload protocol.ViewUserIntentV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(ViewUserIntentAuthorizer)
 	if !ok {
@@ -511,6 +520,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored saved view %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processSavedView(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityDashboard:
+			payload, err := protocol.DecodeDashboard(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored dashboard %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processDashboard(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityViewUserIntent:
 			payload, err := protocol.DecodeViewUserIntent(*body)
 			if err != nil {

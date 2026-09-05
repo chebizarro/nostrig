@@ -573,6 +573,11 @@ func (h *Handler) resolveAuthority(ctx context.Context, ev *gonostr.Event, calle
 			// exists to prevent.
 			assertions.team = team
 		}
+		if team, ok := dashboardResourceTeam(method, p, repo); ok {
+			// A team dashboard resolves against its own team's grants for the
+			// same reason.
+			assertions.team = team
+		}
 		authority, err := h.resolveSignedAuthority(ctx, caller, repo, method, commandAt, assertions)
 		if err != nil {
 			var pending *unresolvedAuthorityError
@@ -908,6 +913,32 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			// wire, and a grant naming only view/create would authorize defining
 			// what a whole team looks at.
 			if err := requireSavedViewMethodScope(descriptor.Name, payload); err != nil {
+				return "", nil, err
+			}
+		}
+		return requestedRepo, nil, nil
+	case ResourceDashboard:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationDashboard {
+			// The repository under authorization is the one the signed entity
+			// itself names, so a caller cannot have one repository authorized
+			// while publishing a dashboard into another.
+			event, err := decodeSignedEventParam(p, "dashboard_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid dashboard entity")
+			}
+			_, payload, err := validateDashboardEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid dashboard entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("dashboard repository mismatch")
+			}
+			// The command and the signed action must agree, so the three method
+			// scopes are not interchangeable at the wire.
+			if err := requireDashboardMethodScope(descriptor.Name, payload); err != nil {
 				return "", nil, err
 			}
 		}

@@ -70,6 +70,12 @@ func (a seriesAuthorizer) DecideProject(context.Context, indexer.AuthorizedEvent
 func (a seriesAuthorizer) DecideProjectHealth(context.Context, indexer.AuthorizedEvent, protocol.Operation, protocol.ProjectHealthAppendV1) (indexer.AuthorizationResult, error) {
 	return seriesAllow()
 }
+func (a seriesAuthorizer) DecideSavedView(context.Context, indexer.AuthorizedEvent, protocol.SavedViewV1) (indexer.AuthorizationResult, error) {
+	return seriesAllow()
+}
+func (a seriesAuthorizer) DecideDashboard(context.Context, indexer.AuthorizedEvent, protocol.DashboardV1) (indexer.AuthorizationResult, error) {
+	return seriesAllow()
+}
 
 // seriesCorpus is a deliberately small history of two teams and two projects:
 // tasks that complete cleanly, a task that regresses (completed → reopened →

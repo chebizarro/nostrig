@@ -279,6 +279,10 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		if _, err := DecodeSavedView(body); err != nil {
 			return nil, invalid("saved view data: %v", err)
 		}
+	case EntityDashboard:
+		if _, err := DecodeDashboard(body); err != nil {
+			return nil, invalid("dashboard data: %v", err)
+		}
 	case EntityViewUserIntent:
 		if _, err := DecodeViewUserIntent(body); err != nil {
 			return nil, invalid("view user intent data: %v", err)

@@ -354,6 +354,74 @@
       ]
     },
     {
+      "Method": "dashboard/create",
+      "Mutation": "dashboard",
+      "Resource": "dashboard",
+      "Revision": "none",
+      "CLIOperation": "dashboard-create",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "dashboard_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "dashboard/delete",
+      "Mutation": "dashboard",
+      "Resource": "dashboard",
+      "Revision": "none",
+      "CLIOperation": "dashboard-delete",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "dashboard_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
+      "Method": "dashboard/update",
+      "Mutation": "dashboard",
+      "Resource": "dashboard",
+      "Revision": "none",
+      "CLIOperation": "dashboard-update",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "dashboard_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ]
+    },
+    {
       "Method": "epic/close-eligible",
       "Mutation": "task",
       "Resource": "task",

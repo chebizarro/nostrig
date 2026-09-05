@@ -55,6 +55,11 @@ const (
 	// signed identity, so the registry treats it as one resource and the scope
 	// check happens against the entity rather than against a second name.
 	ResourceSavedView ResourceExpectation = "saved-view"
+	// ResourceDashboard covers the dashboard family, which follows the
+	// saved-view scope model: the scope lives inside the signed identity, so
+	// the registry treats it as one resource and the scope check happens
+	// against the entity.
+	ResourceDashboard ResourceExpectation = "dashboard"
 	// ResourceViewIntent is one principal's own favorite or subscription about a
 	// view. It is a separate resource because it answers to different authority:
 	// the owner's, and nobody else's.
@@ -162,6 +167,10 @@ const (
 	// Its CAS basis is the projected current intent, so it is never
 	// offline-queueable either.
 	MutationViewIntent MutationKind = "view-intent"
+	// MutationDashboard is the caller-signed dashboard publication. Its CAS
+	// basis is the projected current revision, which only exists at submission
+	// time, so it is never offline-queueable.
+	MutationDashboard MutationKind = "dashboard"
 	// MutationProjectHealth is the caller-signed project-health publication.
 	// Its CAS basis is the projected health frontier, which only exists at
 	// submission time, so it is never offline-queueable.
@@ -235,6 +244,8 @@ const (
 	handleCyclePublish
 	handleSavedViewPublish
 	handleSavedViewQuery
+	handleDashboardPublish
+	handleDashboardQuery
 	handleViewIntentPublish
 	handleCycleQuery
 	handleCycleMembership
@@ -1074,6 +1085,41 @@ var methodRegistry = []MethodDescriptor{
 			Required: []string{"repo_addr", "view", "from_generation", "to_generation"},
 			Optional: []string{"event_id", "from_at", "to_at"},
 		},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	// The dashboard family follows the saved-view registration shape: three
+	// mutations that publish one caller-signed entity each, and two reads.
+	// Creating your own personal dashboard is ordinary work; the authority
+	// that decides a shared one is the signed entity's own scope rule, checked
+	// by the indexer authorizer — the service role ceiling is never sufficient.
+	{
+		Name: "dashboard/create", CLIOperation: "dashboard-create", Handler: handleDashboardPublish, Mutation: MutationDashboard, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceDashboard, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "dashboard_event"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "dashboard/update", CLIOperation: "dashboard-update", Handler: handleDashboardPublish, Mutation: MutationDashboard, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceDashboard, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "dashboard_event", "expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "dashboard/delete", CLIOperation: "dashboard-delete", Handler: handleDashboardPublish, Mutation: MutationDashboard, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceDashboard, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "dashboard_event", "expected_event_id"}},
+		AllowedRoles: savedViewAuthorRoles(),
+	},
+	{
+		Name: "dashboard/get", CLIOperation: "dashboard-get", Handler: handleDashboardQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceDashboard, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "dashboard"}, Optional: []string{"event_id", "include_deleted", "allow_incomplete"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "dashboard/list", CLIOperation: "dashboard-list", Handler: handleDashboardQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceDashboard, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"scope", "team", "owner", "include_deleted", "limit", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},
 	// One principal's intent about a view. The four actions are separate methods

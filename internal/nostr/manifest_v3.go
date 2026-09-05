@@ -276,6 +276,17 @@ func BuildSavedViewEntityEvent(payload protocol.SavedViewV1, at time.Time) (*gon
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildDashboardEntityEvent constructs an unsigned typed kind-30910 dashboard
+// entity. The caller signs it, so a dashboard's questions are always the
+// statement of an identified author rather than of the service.
+func BuildDashboardEntityEvent(payload protocol.DashboardV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildDashboardEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build dashboard entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildViewUserIntentEntityEvent constructs an unsigned typed kind-30910
 // per-user view intent. It is signed by its owner, so a favorite is one
 // principal's own statement rather than a row somebody wrote for them.

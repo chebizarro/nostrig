@@ -426,6 +426,12 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	if result.ViewUserIntents, err = r.ListViewUserIntents(ctx, generationID, indexstore.ViewUserIntentQuery{Repository: repository}); err != nil {
 		return indexstore.RepositoryProjectionSnapshot{}, err
 	}
+	// Dashboards join for the same reason saved views did, tombstones included:
+	// a rebuild that lost a deletion would resurrect a dashboard every reader
+	// had been told was spent, and would compare equal while doing it.
+	if result.Dashboards, err = r.ListDashboards(ctx, generationID, indexstore.DashboardQuery{Repository: repository, IncludeDeleted: true}); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
 	return result, nil
 }
 

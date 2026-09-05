@@ -176,6 +176,22 @@ func DeriveVelocityTrend(ctx context.Context, store indexstore.Store, request Ve
 	if store == nil {
 		return VelocityTrend{}, fmt.Errorf("velocity evidence is unavailable")
 	}
+	var trend VelocityTrend
+	err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		trend, e = deriveVelocityTrendInTx(ctx, tx, request)
+		return e
+	})
+	if err != nil {
+		return VelocityTrend{}, err
+	}
+	return trend, nil
+}
+
+// deriveVelocityTrendInTx derives one trend from a single already-open
+// transaction snapshot, so a dashboard render can answer many questions at
+// one shared evidence frontier.
+func deriveVelocityTrendInTx(ctx context.Context, tx indexstore.ReadTx, request VelocityRequest) (VelocityTrend, error) {
 	if request.Repository == "" || request.Cycle == "" {
 		return VelocityTrend{}, fmt.Errorf("a velocity trend requires a repository and a cycle coordinate on the chain")
 	}
@@ -188,7 +204,7 @@ func DeriveVelocityTrend(ctx context.Context, store indexstore.Store, request Ve
 	var reasons []string
 	var frontier []string
 
-	err = store.View(ctx, func(tx indexstore.ReadTx) error {
+	run := func() error {
 		generation, ok, err := tx.ActiveGeneration(ctx, request.Repository)
 		if err != nil {
 			return err
@@ -295,8 +311,8 @@ func DeriveVelocityTrend(ctx context.Context, store indexstore.Store, request Ve
 			trend.Points = append(trend.Points, point)
 		}
 		return nil
-	})
-	if err != nil {
+	}
+	if err := run(); err != nil {
 		return VelocityTrend{}, err
 	}
 	trend.CompletenessReasons = sortedUnique(reasons)

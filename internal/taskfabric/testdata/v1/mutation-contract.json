@@ -336,6 +336,73 @@
       ]
     },
     {
+      "cli_operation": "dashboard-create",
+      "method": "dashboard/create",
+      "mutation": "dashboard",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "dashboard_event"
+      ]
+    },
+    {
+      "cli_operation": "dashboard-delete",
+      "method": "dashboard/delete",
+      "mutation": "dashboard",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "dashboard_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "dashboard-get",
+      "method": "dashboard/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "dashboard"
+      ],
+      "optional": [
+        "event_id",
+        "include_deleted",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "dashboard-list",
+      "method": "dashboard/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ],
+      "optional": [
+        "scope",
+        "team",
+        "owner",
+        "include_deleted",
+        "limit",
+        "allow_incomplete"
+      ]
+    },
+    {
+      "cli_operation": "dashboard-update",
+      "method": "dashboard/update",
+      "mutation": "dashboard",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "dashboard_event",
+        "expected_event_id"
+      ]
+    },
+    {
       "cli_operation": "epic-close-eligible",
       "method": "epic/close-eligible",
       "mutation": "task",

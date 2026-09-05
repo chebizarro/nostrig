@@ -72,6 +72,22 @@ func Derive(ctx context.Context, store indexstore.Store, request Request) (Serie
 	if store == nil {
 		return SeriesFacts{}, fmt.Errorf("analytics evidence is unavailable")
 	}
+	var series SeriesFacts
+	err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		series, e = deriveSeriesInTx(ctx, tx, request)
+		return e
+	})
+	if err != nil {
+		return SeriesFacts{}, err
+	}
+	return series, nil
+}
+
+// deriveSeriesInTx derives one series from a single already-open transaction
+// snapshot, so a dashboard render can answer many questions at one shared
+// evidence frontier.
+func deriveSeriesInTx(ctx context.Context, tx indexstore.ReadTx, request Request) (SeriesFacts, error) {
 	if request.Repository == "" || request.WindowFrom <= 0 || request.WindowTo <= request.WindowFrom {
 		return SeriesFacts{}, fmt.Errorf("an analytics series requires a repository and a from..to window")
 	}
@@ -99,7 +115,7 @@ func Derive(ctx context.Context, store indexstore.Store, request Request) (Serie
 	var samples []sample
 	var frontier []string
 
-	err = store.View(ctx, func(tx indexstore.ReadTx) error {
+	run := func() error {
 		var ok bool
 		var err error
 		generation, ok, err = tx.ActiveGeneration(ctx, request.Repository)
@@ -172,8 +188,8 @@ func Derive(ctx context.Context, store indexstore.Store, request Request) (Serie
 			samples = append(samples, measureSamples(request, grid, fact, timeline, attribution)...)
 		}
 		return nil
-	})
-	if err != nil {
+	}
+	if err := run(); err != nil {
 		return SeriesFacts{}, err
 	}
 	return buildSeries(request.Repository, request.Measure, request.Dimension,

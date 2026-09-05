@@ -178,6 +178,15 @@ type SavedViewAuthorizer interface {
 	DecideSavedView(context.Context, AuthorizedEvent, protocol.SavedViewV1) (AuthorizationResult, error)
 }
 
+// DashboardAuthorizer is the fail-closed extension for caller-signed dashboard
+// entities. Optional and separate like every typed entity authorizer, so an
+// Indexer configured with an authorizer that predates dashboards keeps
+// compiling and leaves dashboard entities unresolved instead of admitting
+// them.
+type DashboardAuthorizer interface {
+	DecideDashboard(context.Context, AuthorizedEvent, protocol.DashboardV1) (AuthorizationResult, error)
+}
+
 // ViewUserIntentAuthorizer is the fail-closed extension for owner-signed
 // favorite and subscription intent. It is separate from SavedViewAuthorizer
 // because the two answer different questions: one asks who may define what a

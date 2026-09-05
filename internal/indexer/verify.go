@@ -216,6 +216,21 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+		case protocol.EntityDashboard:
+			payload, decodeErr := protocol.DecodeDashboard(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			// A dashboard is anchored at its own scope token, exactly as a saved
+			// view is: a team dashboard's evidence belongs to that team while the
+			// repository stays the generation boundary.
+			repository = payload.Repository
+			teamCoordinate = payload.Team
+			if payload.Team != "" {
+				if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
+					organizationCoordinate = organization
+				}
+			}
 		case protocol.EntityViewUserIntent:
 			payload, decodeErr := protocol.DecodeViewUserIntent(*body)
 			if decodeErr != nil {
@@ -376,6 +391,9 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntitySavedView:
 			payload, _ := protocol.DecodeSavedView(*body)
 			return i.processSavedView(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityDashboard:
+			payload, _ := protocol.DecodeDashboard(*body)
+			return i.processDashboard(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityViewUserIntent:
 			payload, _ := protocol.DecodeViewUserIntent(*body)
 			return i.processViewUserIntent(ctx, source, record, *body, payload, attempt)

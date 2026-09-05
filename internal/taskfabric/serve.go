@@ -128,6 +128,11 @@ type Handler struct {
 	// SavedViewDeltas derives entering/leaving evidence between two
 	// generations. It produces evidence and delivers nothing.
 	SavedViewDeltas SavedViewDeltaService
+	// DashboardMutations prepares caller-signed dashboard entities, and
+	// Dashboards reads the projected dashboard a read and the publication CAS
+	// are both taken against.
+	DashboardMutations DashboardPreparingLedger
+	Dashboards         DashboardStateRepository
 	// NotificationStateMutations prepares owner-signed preference and inbox
 	// revisions.
 	NotificationStateMutations NotificationStatePreparingLedger
@@ -352,6 +357,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
 	case handleSavedViewPublish:
 		return nil, fmt.Errorf("saved view publication requires durable dual-write execution")
+	case handleDashboardPublish:
+		return nil, fmt.Errorf("dashboard publication requires durable dual-write execution")
+	case handleDashboardQuery:
+		return h.dispatchDashboardQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleViewIntentPublish:
 		return nil, fmt.Errorf("view intent publication requires durable dual-write execution")
 	case handleIntakeQuery:

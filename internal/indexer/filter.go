@@ -165,6 +165,10 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 		// them from colliding with the repository-wide ones. A team view is
 		// reachable through the discovered-team round below.
 		protocol.EntitySavedView,
+		// A dashboard follows the saved-view anchoring rule exactly: personal and
+		// repository dashboards are repository-anchored, team dashboards are
+		// fetched through the discovered-team round below.
+		protocol.EntityDashboard,
 		// A per-user intent is always repository-anchored, even when the view it
 		// names is a team view: the intent belongs to a principal, not to a team,
 		// and a reader that could see its own favorites only after discovering a
@@ -270,6 +274,8 @@ func TeamAnchoredEntities() []protocol.EntityType {
 		// nothing at all, which is the failure this per-anchor plan exists to
 		// prevent.
 		protocol.EntitySavedView,
+		// A team dashboard is fetched at its team anchor for the same reason.
+		protocol.EntityDashboard,
 	}
 }
 

@@ -78,6 +78,10 @@ const (
 	// says what one person wants about it.
 	ResourceKindSavedView      MutationResourceKind = "saved-view"
 	ResourceKindViewUserIntent MutationResourceKind = "view-user-intent"
+	// ResourceKindDashboard is a caller-signed dashboard entity: signed
+	// questions whose answers derive at render, following the saved-view
+	// publication shape.
+	ResourceKindDashboard MutationResourceKind = "dashboard"
 
 	// ResourceKindNotificationPreferences is one principal's own statement about
 	// what they want to be told, and ResourceKindInboxState what they have done

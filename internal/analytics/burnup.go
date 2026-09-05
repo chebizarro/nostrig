@@ -155,6 +155,22 @@ func DeriveBurnup(ctx context.Context, store indexstore.Store, request BurnupReq
 	if store == nil {
 		return BurnupFacts{}, fmt.Errorf("burnup evidence is unavailable")
 	}
+	var facts BurnupFacts
+	err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		facts, e = deriveBurnupInTx(ctx, tx, request)
+		return e
+	})
+	if err != nil {
+		return BurnupFacts{}, err
+	}
+	return facts, nil
+}
+
+// deriveBurnupInTx derives one burnup from a single already-open transaction
+// snapshot, so a dashboard render can answer many questions at one shared
+// evidence frontier.
+func deriveBurnupInTx(ctx context.Context, tx indexstore.ReadTx, request BurnupRequest) (BurnupFacts, error) {
 	if request.Repository == "" || request.Cycle == "" {
 		return BurnupFacts{}, fmt.Errorf("a burnup requires a repository and a cycle coordinate")
 	}
@@ -175,7 +191,7 @@ func DeriveBurnup(ctx context.Context, store indexstore.Store, request BurnupReq
 	var reasons []string
 	var frontier []string
 
-	err := store.View(ctx, func(tx indexstore.ReadTx) error {
+	run := func() error {
 		generation, ok, err := tx.ActiveGeneration(ctx, request.Repository)
 		if err != nil {
 			return err
@@ -313,8 +329,8 @@ func DeriveBurnup(ctx context.Context, store indexstore.Store, request BurnupReq
 		facts.Buckets = buckets
 		frontier = append(frontier, record.EventID)
 		return nil
-	})
-	if err != nil {
+	}
+	if err := run(); err != nil {
 		return BurnupFacts{}, err
 	}
 	sort.Slice(facts.TaskFacts, func(a, b int) bool { return facts.TaskFacts[a].TaskID < facts.TaskFacts[b].TaskID })

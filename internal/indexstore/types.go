@@ -192,6 +192,11 @@ const (
 	// two roots. Both are retained: a caller holding the losing coordinate must
 	// be told its view is not canonical, not that it does not exist.
 	ReasonViewIdentityConflict ReasonCode = "view_identity_conflict"
+	// ReasonDashboardSuccessionInvalid and ReasonDashboardIdentityConflict are
+	// the dashboard family's equivalents of the saved-view codes above, under
+	// their own names so an operator is told which family a refusal is about.
+	ReasonDashboardSuccessionInvalid ReasonCode = "dashboard_succession_invalid"
+	ReasonDashboardIdentityConflict  ReasonCode = "dashboard_identity_conflict"
 	// ReasonViewDeleted reports an answer refused because the view it names is a
 	// signed tombstone. Deletion is terminal, so this is a decided no.
 	ReasonViewDeleted ReasonCode = "view_deleted"
@@ -534,6 +539,11 @@ type RepositoryProjectionSnapshot struct {
 	// to compare equal to the generation it replaces.
 	SavedViews      []SavedViewRecord      `json:"saved_views"`
 	ViewUserIntents []ViewUserIntentRecord `json:"view_user_intents"`
+	// Dashboards joins for the same reason saved views did: a dashboard decides
+	// what a whole workspace renders, so a rebuild that re-derived a different
+	// current revision — or dropped a tombstone — must not be able to compare
+	// equal to the generation it replaces.
+	Dashboards []DashboardRecord `json:"dashboards"`
 }
 
 // CheckpointCandidate preserves every authorized, structurally valid checkpoint.

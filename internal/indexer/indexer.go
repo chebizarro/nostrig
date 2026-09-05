@@ -50,6 +50,9 @@ type Indexer struct {
 	// a cycle, nothing about one view's revisions decides another's, so there is
 	// no wider unit the fold has to hold.
 	savedViews sync.Map // map[indexstore.SavedViewKey]*savedViewOwner
+	// dashboards is keyed by the dashboard identity, like savedViews: nothing
+	// about one dashboard's revisions decides another's.
+	dashboards sync.Map // map[indexstore.DashboardKey]*dashboardOwner
 	// viewIntents is keyed by (repository, owner, intent): every principal's
 	// intent about one view is its own replaceable identity.
 	viewIntents sync.Map // map[indexstore.ViewUserIntentKey]*viewUserIntentOwner
@@ -218,6 +221,11 @@ func (i *Indexer) savedViewOwner(key indexstore.SavedViewKey) *savedViewOwner {
 	return value.(*savedViewOwner)
 }
 
+func (i *Indexer) dashboardOwner(key indexstore.DashboardKey) *dashboardOwner {
+	value, _ := i.dashboards.LoadOrStore(key, &dashboardOwner{})
+	return value.(*dashboardOwner)
+}
+
 func (i *Indexer) viewUserIntentOwner(key indexstore.ViewUserIntentKey) *viewUserIntentOwner {
 	value, _ := i.viewIntents.LoadOrStore(key, &viewUserIntentOwner{})
 	return value.(*viewUserIntentOwner)
@@ -280,6 +288,36 @@ func (i *Indexer) ListSavedViews(ctx context.Context, query indexstore.SavedView
 			return e
 		}
 		records, e = tx.ListSavedViews(ctx, generation, query)
+		return e
+	})
+	return records, err
+}
+
+// Dashboard reads the current projection of one dashboard from the active
+// generation.
+func (i *Indexer) Dashboard(ctx context.Context, key indexstore.DashboardKey) (indexstore.DashboardRecord, bool, error) {
+	var record indexstore.DashboardRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.Dashboard(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// ListDashboards reads projected dashboards from the active generation.
+func (i *Indexer) ListDashboards(ctx context.Context, query indexstore.DashboardQuery) ([]indexstore.DashboardRecord, error) {
+	var records []indexstore.DashboardRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListDashboards(ctx, generation, query)
 		return e
 	})
 	return records, err

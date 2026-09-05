@@ -171,6 +171,22 @@ func DeriveProjectTrend(ctx context.Context, store indexstore.Store, request Pro
 	if store == nil {
 		return ProjectTrend{}, fmt.Errorf("project trend evidence is unavailable")
 	}
+	var trend ProjectTrend
+	err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		trend, e = deriveProjectTrendInTx(ctx, tx, request)
+		return e
+	})
+	if err != nil {
+		return ProjectTrend{}, err
+	}
+	return trend, nil
+}
+
+// deriveProjectTrendInTx derives one trend from a single already-open
+// transaction snapshot, so a dashboard render can answer many questions at
+// one shared evidence frontier.
+func deriveProjectTrendInTx(ctx context.Context, tx indexstore.ReadTx, request ProjectTrendRequest) (ProjectTrend, error) {
 	if request.Repository == "" || request.Root == "" {
 		return ProjectTrend{}, fmt.Errorf("a project trend requires a repository and a root project or initiative")
 	}
@@ -189,7 +205,7 @@ func DeriveProjectTrend(ctx context.Context, store indexstore.Store, request Pro
 	var reasons []string
 	var frontier []string
 
-	err := store.View(ctx, func(tx indexstore.ReadTx) error {
+	run := func() error {
 		generation, ok, err := tx.ActiveGeneration(ctx, request.Repository)
 		if err != nil {
 			return err
@@ -400,8 +416,8 @@ func DeriveProjectTrend(ctx context.Context, store indexstore.Store, request Pro
 		}
 		frontier = append(frontier, root.EventID)
 		return nil
-	})
-	if err != nil {
+	}
+	if err := run(); err != nil {
 		return ProjectTrend{}, err
 	}
 	trend.CompletenessReasons = sortedUnique(reasons)

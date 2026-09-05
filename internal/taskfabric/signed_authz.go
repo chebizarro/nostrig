@@ -496,6 +496,9 @@ func (h *Handler) AuthorizeMethod(ctx context.Context, request MethodAuthorizati
 	if team, ok := savedViewResourceTeam(method, params, repo); ok {
 		assertions.team = team
 	}
+	if team, ok := dashboardResourceTeam(method, params, repo); ok {
+		assertions.team = team
+	}
 	authority, err := h.resolveSignedAuthority(ctx, caller, repo, method, now.Unix(), assertions)
 	if err != nil {
 		var pending *unresolvedAuthorityError
