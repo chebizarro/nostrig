@@ -384,7 +384,7 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "task/close", CLIOperation: "task-close", Handler: handleTaskClose, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "close_reason", "acceptance_evidence_ids"}},
+		Parameters:         ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "close_reason", "acceptance_evidence_ids", "workflow_state_id"}},
 		AllowedRoles:       append(append(allWriteRoles(), RoleWorker), RoleReviewer),
 		FieldAuthorization: []FieldAuthorization{{Role: RoleWorker, RequireAssignee: true}},
 	},

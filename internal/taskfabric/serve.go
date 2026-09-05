@@ -14,6 +14,7 @@ import (
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	memorysvc "github.com/chebizarro/nostrig/internal/memory"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/project"
@@ -721,7 +722,13 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 				issue.CloseReason = get("close_reason")
 			}
 			issue.Evidence = appendUniqueArtifacts(issue.Evidence, artifactReferences(paramList(p, "acceptance_evidence_ids"), "acceptance")...)
-			return TaskMutationResult{Issue: issue}, nil
+			var delta *TaskProtocolDelta
+			if state := strings.TrimSpace(get("workflow_state_id")); state != "" {
+				delta = &TaskProtocolDelta{Lifecycle: &TaskLifecycleMutation{
+					Action: materializer.LifecycleActionTransition, WorkflowStateID: state, Reason: strings.TrimSpace(get("close_reason")),
+				}}
+			}
+			return TaskMutationResult{Issue: issue, ProtocolDelta: delta}, nil
 		})
 		if err != nil {
 			return nil, err

@@ -33,8 +33,12 @@ type PageInfo struct {
 }
 
 type PullRequest struct {
-	Number         int64      `json:"number"`
-	Title          string     `json:"title"`
+	Number int64  `json:"number"`
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	Base   struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 	State          string     `json:"state"`
 	Merged         bool       `json:"merged"`
 	MergedAt       *time.Time `json:"merged_at"`
@@ -117,6 +121,8 @@ func (c *Client) ListMergedPullRequests(ctx context.Context, key RepositoryKey, 
 		filtered := items[:0]
 		for _, item := range items {
 			item.Title = c.redact(item.Title)
+			item.Body = c.redact(item.Body)
+			item.Base.Ref = c.redact(item.Base.Ref)
 			item.State = c.redact(item.State)
 			item.MergeCommitSHA = c.redact(item.MergeCommitSHA)
 			item.HTMLURL = c.redact(item.HTMLURL)

@@ -1001,7 +1001,8 @@
       "optional": [
         "repo_addr",
         "close_reason",
-        "acceptance_evidence_ids"
+        "acceptance_evidence_ids",
+        "workflow_state_id"
       ]
     },
     {
