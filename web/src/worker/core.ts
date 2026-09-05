@@ -15,10 +15,17 @@ import { assembleRoadmap } from '../domain/store/roadmap'
 import { assembleTriageQueue } from '../domain/store/intake'
 import { assembleAdminSnapshot } from '../domain/store/admin'
 import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
+import { newFilterSet } from '../domain/nostr/filter'
+import { KIND_PRESENCE } from '../domain/protocol/coordinates'
+import { verifyEventIdentity } from '../domain/nostr/verify'
+import { PresenceRegistry } from '../domain/relay/presence-registry'
+import { derivePresenceRecipients, type PresenceVisibilityEvidence } from '../domain/identity/presence-authority'
+import { presenceDisplayDecision, unsignedPresence, validatePresenceEvent } from '../domain/protocol/presence'
 import { resolveRelaySet, type RelayEnvironment } from '../domain/relay/relays'
 import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
 import { webSocketFactory, type RelaySocketFactory } from '../domain/relay/socket'
 import type { FreshnessEvidence } from '../domain/store/evidence'
+import type { NostrEvent } from '../domain/wire/nostr-event'
 import type { OperationAuthorizationResolver } from '../domain/materializer'
 import {
   buildBoard,
@@ -62,6 +69,9 @@ interface Configured {
   readonly recipient: string | null
   readonly db: ManifestDatabase
   readonly session: IngestSession
+  readonly presence: PresenceRegistry
+  presenceSubscription: string | null
+  stopPresenceObserver: (() => void) | null
 }
 
 export class WorkerCore {
@@ -102,9 +112,16 @@ export class WorkerCore {
         return this.query(request)
       case 'storage':
         return this.storage(request)
+      case 'prepare-presence':
+        return this.preparePresence(request)
+      case 'publish-presence':
+        return this.publishPresence(request)
+      case 'presence-snapshot':
+        return this.presenceSnapshot(request)
+      case 'clear-presence':
+        return this.clearPresence(request)
       case 'shutdown': {
-        this.configured?.session.close()
-        this.configured?.db.close()
+        this.closeConfigured()
         this.configured = null
         return {
           type: 'ready',
@@ -116,6 +133,16 @@ export class WorkerCore {
         }
       }
     }
+  }
+
+  private closeConfigured(): void {
+    const state = this.configured
+    if (state === null) return
+    if (state.presenceSubscription !== null) state.session.relayPool.unsubscribe(state.presenceSubscription)
+    state.stopPresenceObserver?.()
+    state.presence.close()
+    state.session.close()
+    state.db.close()
   }
 
   private require(): Configured {
@@ -133,8 +160,7 @@ export class WorkerCore {
     const relays = resolveRelaySet(request.relays, {
       environment: this.deps.relayEnvironment ?? 'development-test',
     })
-    this.configured?.session.close()
-    this.configured?.db.close()
+    this.closeConfigured()
 
     const db = await openManifestDatabase(this.deps.databaseName)
     if (generation !== this.configureGeneration) {
@@ -172,8 +198,26 @@ export class WorkerCore {
         ? {}
         : { authorizeOperation: this.deps.authorizeOperation }),
     })
+    const presence = new PresenceRegistry({ ...(this.deps.now === undefined ? {} : { now: this.deps.now }) })
+    const state: Configured = {
+      repository: request.repository, relays, recipient: request.recipient, db, session, presence,
+      presenceSubscription: null, stopPresenceObserver: null,
+    }
+    this.configured = state
     session.connect()
-    this.configured = { repository: request.repository, relays, recipient: request.recipient, db, session }
+    if (request.recipient !== null) {
+      const set = newFilterSet('presence', [{
+        kinds: [KIND_PRESENCE],
+        tags: { a: [request.repository], p: [request.recipient], t: ['manifest:presence'] },
+        since: Math.floor((this.deps.now ?? Date.now)() / 1000) - 120,
+      }])
+      state.stopPresenceObserver = session.observe((poolEvent) => {
+        if (poolEvent.type === 'event' && poolEvent.digest === set.digest && poolEvent.event.kind === KIND_PRESENCE) {
+          void this.acceptPresence(state, poolEvent.event)
+        }
+      })
+      state.presenceSubscription = session.relayPool.subscribe(set)
+    }
     return {
       type: 'ready',
       requestId: request.requestId,
@@ -182,6 +226,110 @@ export class WorkerCore {
       relays,
       rebuilt: stale,
     }
+  }
+
+  private async presenceAuthority(state: Configured, target: string | undefined): Promise<{
+    readonly recipients: readonly string[]
+    readonly evidenceEventIds: readonly string[]
+    readonly visibleTaskIds: readonly string[]
+  }> {
+    const entityEvidence = await state.session.freshness('entities', this.online())
+    const visibleTaskIds: string[] = []
+    let taskTeam = ''
+    if (target !== undefined && target !== '') {
+      const task = await state.db.get('projection_tasks', [state.repository, target])
+      if (task === undefined) throw new Error('presence target is not a visible canonical task')
+      visibleTaskIds.push(task.taskId)
+      taskTeam = task.state.team_id ?? ''
+    }
+    const entities = await state.db.getAll('projection_entities')
+    const owner = state.repository.split(':')[1] ?? ''
+    const policy = entities.find((row) => row.type === 'policy' && row.scope === state.repository && row.author.toLowerCase() === owner)
+    const principals: Array<PresenceVisibilityEvidence['principals'][number]> = []
+    if (policy !== undefined) principals.push({ rootPubkey: owner, readable: true, evidenceEventIds: [policy.sourceEventId] })
+    const now = Math.floor((this.deps.now ?? Date.now)() / 1000)
+    for (const row of entities) {
+      if (row.type !== 'role-grant-snapshot') continue
+      try {
+        const data = JSON.parse(row.data) as Record<string, unknown>
+        const repositories = Array.isArray(data['repository_scopes']) ? data['repository_scopes'] : []
+        const expiry = data['expires_at']
+        if (data['schema'] !== 'manifest.role-grant-snapshot.v1' || data['state'] !== 'active' || !repositories.includes(state.repository) || (typeof expiry === 'number' && expiry <= now)) continue
+        if (taskTeam !== '' && data['team'] !== taskTeam) continue
+        const principal = data['principal']
+        if (typeof principal !== 'string') continue
+        principals.push({ rootPubkey: principal, readable: true, evidenceEventIds: [row.sourceEventId] })
+      } catch { /* malformed projections are not visibility evidence */ }
+    }
+    const derived = derivePresenceRecipients({ complete: entityEvidence.coverage === 'complete' && policy !== undefined, principals })
+    if (derived.kind === 'refused') throw new Error(`presence authority refused: ${derived.reason}`)
+    return { recipients: derived.recipients, evidenceEventIds: derived.evidenceEventIds, visibleTaskIds }
+  }
+
+  private async acceptPresence(state: Configured, event: NostrEvent): Promise<void> {
+    if (state !== this.configured || !verifyEventIdentity(event).ok) return
+    try {
+      const body = validatePresenceEvent(event)
+      const authority = await this.presenceAuthority(state, body.target)
+      if (state !== this.configured) return
+      state.presence.ingest(event, {
+        receiptAt: Math.floor((this.deps.now ?? Date.now)() / 1000),
+        configuredRepository: state.repository,
+        readableRoots: authority.recipients,
+        visibleTaskIds: authority.visibleTaskIds,
+        rootForSigner: (signer) => authority.recipients.includes(signer) ? signer : null,
+      })
+    } catch { /* unverified, malformed, stale, invisible, or incomplete presence is ignored */ }
+  }
+
+  private async preparePresence(request: Extract<WorkerRequest, { type: 'prepare-presence' }>): Promise<WorkerResponse> {
+    const state = this.require()
+    if (state.recipient === null) throw new Error('connect a signer before sharing presence')
+    const target = request.target
+    const authority = await this.presenceAuthority(state, target)
+    if (!authority.recipients.includes(state.recipient)) throw new Error('the signing root is not currently readable')
+    const createdAt = Math.floor((this.deps.now ?? Date.now)() / 1000)
+    const ttl = request.operation === 'viewing' ? 75 : request.operation === 'typing' ? 15 : 30
+    const event = unsignedPresence({
+      schema: 'manifest.presence.v1',
+      op: request.operation, scope: state.repository,
+      ...(target === undefined || target === '' ? {} : { target }),
+      recipients: authority.recipients,
+      ...(request.frontier === undefined || request.frontier.length === 0 ? {} : { frontier: request.frontier }),
+      expires_at: createdAt + ttl,
+    }, createdAt)
+    return { type: 'presence-prepared', requestId: request.requestId, unsignedEvent: event, authorityEventIds: authority.evidenceEventIds }
+  }
+
+  private async publishPresence(request: Extract<WorkerRequest, { type: 'publish-presence' }>): Promise<WorkerResponse> {
+    const state = this.require()
+    if (state.recipient === null || request.event.pubkey !== state.recipient) throw new Error('signed presence is for another account')
+    const verified = verifyEventIdentity(request.event)
+    if (!verified.ok) throw new Error(`signed presence failed verification: ${verified.failure}`)
+    const body = validatePresenceEvent(request.event)
+    const authority = await this.presenceAuthority(state, body.target)
+    if (!sameSet(body.recipients ?? [], authority.recipients) || !sameSet(request.authorityEventIds, authority.evidenceEventIds)) {
+      throw new Error('presence authority changed before publication')
+    }
+    const decision = presenceDisplayDecision(request.event, {
+      receiptAt: Math.floor((this.deps.now ?? Date.now)() / 1000), configuredRepository: state.repository,
+      readableRoots: authority.recipients, visibleTaskIds: authority.visibleTaskIds,
+      rootForSigner: (signer) => authority.recipients.includes(signer) ? signer : null,
+    })
+    if (body.op !== 'frontier' && !decision.display) throw new Error(`signed presence is not publishable: ${decision.reason}`)
+    const relaysAsked = state.session.relayPool.publishToAll(request.event)
+    return { type: 'presence-published', requestId: request.requestId, eventId: request.event.id, relaysAsked }
+  }
+
+  private async presenceSnapshot(request: Extract<WorkerRequest, { type: 'presence-snapshot' }>): Promise<WorkerResponse> {
+    const state = this.require()
+    const evidence = await state.session.freshness('entities', this.online())
+    return { type: 'presence-snapshot', requestId: request.requestId, snapshot: state.presence.snapshot(state.repository, request.taskId, evidence.coverage !== 'complete') }
+  }
+
+  private clearPresence(request: Extract<WorkerRequest, { type: 'clear-presence' }>): WorkerResponse {
+    this.require().presence.clear()
+    return { type: 'presence-cleared', requestId: request.requestId }
   }
 
   private async storage(request: Extract<WorkerRequest, { type: 'storage' }>): Promise<WorkerResponse> {
@@ -220,8 +368,7 @@ export class WorkerCore {
       }
       const after = await diagnostics()
       if (mode === 'all-local-data') {
-        state.session.close()
-        state.db.close()
+        this.closeConfigured()
         this.configured = null
       }
       return { type: 'storage-result', requestId: request.requestId, action: request.action, resetMode: mode, diagnostics: after }
@@ -530,6 +677,10 @@ export class WorkerCore {
  * not complete, and reporting the better half would hide exactly the gap that
  * changes what the board means.
  */
+function sameSet(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && new Set(left).size === left.length && new Set(right).size === right.length && left.every((value) => right.includes(value))
+}
+
 function weaker(...evidence: readonly FreshnessEvidence[]): FreshnessEvidence {
   if (evidence.length === 0) throw new Error('at least one evidence source is required')
   const rank = { complete: 2, stale: 1, bounded_incomplete: 0 } as const

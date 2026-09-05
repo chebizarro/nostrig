@@ -3,6 +3,9 @@ import type { AliasStanding } from '../domain/identity/display-alias'
 import type { FieldConflictRecord, TaskStateV3 } from '../domain/protocol/task-state'
 import type { Conflict, FoldSource, PendingOperation, StateInfo } from '../domain/materializer'
 import type { Operation } from '../domain/protocol/operation'
+import type { UnsignedEvent } from '../domain/auth/signer'
+import type { NostrEvent } from '../domain/wire/nostr-event'
+import type { PresenceOperation } from '../domain/protocol/presence'
 
 /**
  * The window/Worker protocol.
@@ -89,6 +92,32 @@ export interface StorageRequest {
   readonly resetMode?: StorageResetMode
 }
 
+export interface PreparePresenceRequest {
+  readonly type: 'prepare-presence'
+  readonly requestId: RequestId
+  readonly operation: PresenceOperation
+  readonly target?: string
+  readonly frontier?: readonly string[]
+}
+
+export interface PublishPresenceRequest {
+  readonly type: 'publish-presence'
+  readonly requestId: RequestId
+  readonly event: NostrEvent
+  readonly authorityEventIds: readonly string[]
+}
+
+export interface PresenceSnapshotRequest {
+  readonly type: 'presence-snapshot'
+  readonly requestId: RequestId
+  readonly taskId: string
+}
+
+export interface ClearPresenceRequest {
+  readonly type: 'clear-presence'
+  readonly requestId: RequestId
+}
+
 export interface ShutdownRequest {
   readonly type: 'shutdown'
   readonly requestId: RequestId
@@ -100,6 +129,10 @@ export type WorkerRequest =
   | RebuildRequest
   | QueryRequest
   | StorageRequest
+  | PreparePresenceRequest
+  | PublishPresenceRequest
+  | PresenceSnapshotRequest
+  | ClearPresenceRequest
   | ShutdownRequest
 
 export interface StorageResponse {
@@ -110,6 +143,47 @@ export interface StorageResponse {
   /** Redacted diagnostic snapshot; never contains signed queue bytes or sealed payloads. */
   readonly exported?: unknown
   readonly resetMode?: StorageResetMode
+}
+
+export interface TaskPresencePerson {
+  readonly rootPubkey: string
+  readonly operation: 'viewing' | 'typing'
+  readonly createdAt: number
+  readonly expiresAt: number
+  readonly eventId: string
+}
+
+/** Worker-qualified, session-only presence result for one visible task. */
+export interface TaskPresenceSnapshot {
+  readonly taskId: string
+  readonly people: readonly TaskPresencePerson[]
+  readonly observedAt: number
+  readonly staleHint: boolean
+}
+
+export interface PresencePreparedResponse {
+  readonly type: 'presence-prepared'
+  readonly requestId: RequestId
+  readonly unsignedEvent: UnsignedEvent
+  readonly authorityEventIds: readonly string[]
+}
+
+export interface PresencePublishedResponse {
+  readonly type: 'presence-published'
+  readonly requestId: RequestId
+  readonly eventId: string
+  readonly relaysAsked: readonly string[]
+}
+
+export interface PresenceSnapshotResponse {
+  readonly type: 'presence-snapshot'
+  readonly requestId: RequestId
+  readonly snapshot: TaskPresenceSnapshot
+}
+
+export interface PresenceClearedResponse {
+  readonly type: 'presence-cleared'
+  readonly requestId: RequestId
 }
 
 export interface ReadyResponse {
@@ -340,6 +414,10 @@ export type WorkerResponse =
   | QueryResultResponse
   | SyncResultResponse
   | StorageResponse
+  | PresencePreparedResponse
+  | PresencePublishedResponse
+  | PresenceSnapshotResponse
+  | PresenceClearedResponse
   | DomainErrorResponse
 
 let counter = 0

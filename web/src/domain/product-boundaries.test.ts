@@ -19,4 +19,9 @@ describe('complete product presentation boundaries', () => {
     expect(/from\s+['"][^'"]*\/domain\/(?:relay|store|materializer|protocol|auth\/signer)(?:\/|['"])/.exec(source), path).toBeNull()
     expect(/\b(?:indexedDB|IDBDatabase|WebSocket|new\s+Worker|window\.nostr)\b/.exec(source), path).toBeNull()
   })
+  it('task presence consumes only the Worker-qualified snapshot', () => {
+    const source = readFileSync(join(sourceRoot, 'ui/task/task-presence.tsx'), 'utf8')
+    expect(source).toMatch(/from ['"]\.\.\/\.\.\/worker\/messages['"]/)
+    expect(source).not.toMatch(/domain\/(?:relay|protocol|store|materializer)/)
+  })
 })

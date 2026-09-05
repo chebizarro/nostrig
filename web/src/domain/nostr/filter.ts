@@ -30,13 +30,14 @@ export interface Filter {
   readonly search?: string
 }
 
-export type RelayStream = 'operations' | 'checkpoints' | 'entities' | 'private_notifications'
+export type RelayStream = 'operations' | 'checkpoints' | 'entities' | 'private_notifications' | 'presence'
 
 const RELAY_STREAMS: readonly RelayStream[] = [
   'operations',
   'checkpoints',
   'entities',
   'private_notifications',
+  'presence',
 ]
 
 export interface FilterSet {

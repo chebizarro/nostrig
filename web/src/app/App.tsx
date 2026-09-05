@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { matchRoute, routeHref, type ProductRoute } from './router'
 import { ProductShell } from '../ui/shell/ProductShell'
 import { createSemanticCoreWorker, type SemanticCoreClient } from './worker-client'
+import { PresenceClient } from './presence-client'
+import { TaskPresence } from '../ui/task/task-presence'
+import type { TaskPresenceSnapshot } from '../worker/messages'
 import { UNPROVEN, configureCore, reconfigureSession, runQuery, syncCore, type QueryOutcome } from './session'
 import { connectNip07, connectNip46FromWindow, type Signer } from './identity-client'
 import {
@@ -82,6 +85,11 @@ export function App() {
   const [outcome, setOutcome] = useState<string | null>(null)
   const [mutating, setMutating] = useState(false)
   const [online, setOnline] = useState(() => navigator.onLine)
+  const [presenceSharing, setPresenceSharing] = useState(false)
+  const [presenceSnapshot, setPresenceSnapshot] = useState<TaskPresenceSnapshot | null>(null)
+  const [presenceStatus, setPresenceStatus] = useState<string | null>(null)
+  const presenceClient = useRef<PresenceClient | null>(null)
+  const typingIdleTimer = useRef<number | null>(null)
   const reconfigureController = useRef<AbortController | null>(null)
 
   const client: SemanticCoreClient = useMemo(() => createSemanticCoreWorker(), [])
@@ -154,6 +162,59 @@ export function App() {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    presenceClient.current?.close()
+    presenceClient.current = null
+    setPresenceSharing(false)
+    setPresenceSnapshot(null)
+    if (signer === null || settings.repository === '') return
+    const presence = new PresenceClient(client, signer, settings.repository, {
+      visibility: document,
+      onSharingDisabled: (reason) => { setPresenceSharing(false); setPresenceStatus(reason) },
+    })
+    presenceClient.current = presence
+    return () => { presence.close(); if (presenceClient.current === presence) presenceClient.current = null }
+  }, [client, signer, settings.repository])
+
+  useEffect(() => {
+    const taskId = route?.name === 'task' ? route.taskId : null
+    presenceClient.current?.viewTask(taskId)
+    setPresenceSnapshot(null)
+    if (taskId === null || presenceClient.current === null) return
+    let cancelled = false
+    const update = () => { void presenceClient.current?.snapshot(taskId).then((snapshot) => { if (!cancelled && snapshot !== null) setPresenceSnapshot(snapshot) }).catch(() => undefined) }
+    update()
+    const timer = window.setInterval(update, 5_000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [route, signer, settings.repository])
+
+  useEffect(() => {
+    if (route?.name !== 'task') return
+    const onInput = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) || target.type === 'checkbox') return
+      presenceClient.current?.typingStarted()
+      if (typingIdleTimer.current !== null) window.clearTimeout(typingIdleTimer.current)
+      typingIdleTimer.current = window.setTimeout(() => { typingIdleTimer.current = null; presenceClient.current?.typingStopped() }, 5_000)
+    }
+    const onFocusOut = () => presenceClient.current?.typingStopped()
+    document.addEventListener('input', onInput)
+    document.addEventListener('focusout', onFocusOut)
+    return () => {
+      document.removeEventListener('input', onInput)
+      document.removeEventListener('focusout', onFocusOut)
+      if (typingIdleTimer.current !== null) window.clearTimeout(typingIdleTimer.current)
+      typingIdleTimer.current = null
+      presenceClient.current?.typingStopped()
+    }
+  }, [route])
+
+  const onPresenceSharingChange = useCallback((enabled: boolean) => {
+    presenceClient.current?.setSharing(enabled)
+    setPresenceSharing(presenceClient.current?.sharing === true)
+    setPresenceStatus(null)
+  }, [])
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
@@ -513,6 +574,13 @@ export function App() {
               availabilityFor={conflictAvailability}
               onResolve={resolveConflict}
             />
+            <TaskPresence
+              snapshot={presenceSnapshot}
+              sharing={presenceSharing}
+              sharingAvailable={signer !== null && configured}
+              onSharingChange={onPresenceSharingChange}
+            />
+            {presenceStatus !== null && <p role="status">{presenceStatus}</p>}
             <MutationOutcomeNotice outcome={outcome} />
             {workspace.payload !== null && (
               <>

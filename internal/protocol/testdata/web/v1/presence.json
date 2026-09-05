@@ -1,0 +1,920 @@
+{
+  "schema": "manifest.web-presence-corpus.v1",
+  "vectors": [
+    {
+      "name": "viewing-displays",
+      "about": "Fresh viewing presence for a visible task is displayable.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000099,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          [
+            "p",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"expires_at\":1700000174}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"expires_at\":1700000174}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": true,
+      "display_reason": "display"
+    },
+    {
+      "name": "typing-displays",
+      "about": "Typing takes part in the same canonical contract with a shorter lifetime.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "typing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"typing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000115}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"typing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000115}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": true,
+      "display_reason": "display"
+    },
+    {
+      "name": "frontier-valid-not-displayed",
+      "about": "A frontier hint is valid transport but never UI presence.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "frontier"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"frontier\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"frontier\":[\"1111111111111111111111111111111111111111111111111111111111111111\"],\"expires_at\":1700000130}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"frontier\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"frontier\":[\"1111111111111111111111111111111111111111111111111111111111111111\"],\"expires_at\":1700000130}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "frontier-not-displayable"
+    },
+    {
+      "name": "empty-frontier-refused",
+      "about": "Frontier hints require at least one event id.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "frontier"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"frontier\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: frontier presence requires a non-empty frontier",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "malformed"
+    },
+    {
+      "name": "viewing-target-required",
+      "about": "Viewing requires a target.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: viewing and typing presence require a target",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "malformed"
+    },
+    {
+      "name": "typing-target-required",
+      "about": "Typing requires a target.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "typing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"typing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000115}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: viewing and typing presence require a target",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "malformed"
+    },
+    {
+      "name": "recipient-malformed",
+      "about": "Recipients are lowercase public keys.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "not-a-key"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"not-a-key\"],\"expires_at\":1700000130}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: recipient must be a pubkey",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "malformed"
+    },
+    {
+      "name": "recipient-duplicate",
+      "about": "Recipients are a set, never duplicate roots.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: recipients must be unique and at most 32",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "malformed"
+    },
+    {
+      "name": "expiry-positive",
+      "about": "The canonical validator refuses a non-positive expiry.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":0}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: expires_at must be positive",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "malformed"
+    },
+    {
+      "name": "tag-equivalence",
+      "about": "Recipient tag order may differ while preserving exact set equivalence.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"expires_at\":1700000130}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"expires_at\":1700000130}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": true,
+      "display_reason": "display"
+    },
+    {
+      "name": "tag-recipient-mismatch",
+      "about": "Relay-indexed recipient tags must exactly equal content.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"expires_at\":1700000130}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: tag \"p\" values do not agree with content",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "malformed"
+    },
+    {
+      "name": "future-valid-not-displayed",
+      "about": "Canonical validity does not make an event over thirty seconds in the future displayable.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000131,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000160}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000160}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "created-at-future"
+    },
+    {
+      "name": "old-valid-not-displayed",
+      "about": "Canonical validity does not make an event over two minutes old displayable.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1699999979,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000099}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000099}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "created-at-past"
+    },
+    {
+      "name": "expired-valid-not-displayed",
+      "about": "An expired event remains canonically valid but is never displayed.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000090,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000099}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000099}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "expired"
+    },
+    {
+      "name": "expiry-before-creation-valid-not-displayed",
+      "about": "Display policy requires expiry strictly after creation.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000110,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000105}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000105}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "expiry-not-after-created-at"
+    },
+    {
+      "name": "long-expiry-valid-not-displayed",
+      "about": "Canonical validity does not make an overlong presence lease displayable.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000221}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000221}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "expiry-too-long"
+    },
+    {
+      "name": "wrong-scope-valid-not-displayed",
+      "about": "Valid presence for another repository is not displayed.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:other"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:other\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:other\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "repository-mismatch"
+    },
+    {
+      "name": "unreadable-root-valid-not-displayed",
+      "about": "A signer not resolved to a currently readable root is hidden.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "signer-not-readable"
+    },
+    {
+      "name": "invisible-target-valid-not-displayed",
+      "about": "Presence for a task outside the qualified visible set is hidden.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-hidden\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-hidden\",\"recipients\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"expires_at\":1700000130}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "target-not-visible"
+    },
+    {
+      "name": "recipient-root-required-for-display",
+      "about": "Canonical validity permits transport recipients, but display requires the active root exactly once.",
+      "event": {
+        "kind": 20900,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000100,
+        "tags": [
+          [
+            "s",
+            "manifest.presence.v1"
+          ],
+          [
+            "t",
+            "manifest:presence"
+          ],
+          [
+            "o",
+            "viewing"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ],
+          [
+            "p",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"expires_at\":1700000130}"
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.presence.v1\",\"op\":\"viewing\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"target\":\"task-1\",\"recipients\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"expires_at\":1700000130}",
+      "receipt_at": 1700000100,
+      "configured_repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+      "readable_roots": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "visible_tasks": [
+        "task-1"
+      ],
+      "display": false,
+      "display_reason": "active-root-not-recipient"
+    }
+  ]
+}
