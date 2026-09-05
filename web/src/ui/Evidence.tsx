@@ -31,6 +31,7 @@ const GAP_MEANING: Readonly<Record<GapReason, string>> = {
   'never-observed': 'no relay has answered this query yet',
   'no-eose': 'a relay never said it had reached the end of its store',
   'relay-error': 'a relay reported an error',
+  'relay-disconnected': 'a relay disconnected; this answer stays partial until its replacement subscription reaches end of stored events',
   'relay-closed-subscription': 'a relay closed the subscription before answering',
   'relay-unreachable': 'a relay could not be reached',
   'rejected-events': 'a relay sent something this client refused, so the rest of its answer is unproven',

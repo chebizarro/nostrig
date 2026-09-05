@@ -17,6 +17,7 @@ export type GapReason =
   | 'never-observed'
   | 'no-eose'
   | 'relay-error'
+  | 'relay-disconnected'
   | 'relay-closed-subscription'
   | 'relay-unreachable'
   | 'rejected-events'
@@ -124,7 +125,17 @@ export function observeEose(record: CoverageRecord, at: number): CoverageRecord 
     ...record,
     eoseAt: at,
     lastSuccessAt: at,
-    openGaps: withoutGap(withoutGap(record.openGaps, 'no-eose'), 'never-observed'),
+    openGaps: withoutGap(withoutGap(withoutGap(record.openGaps, 'no-eose'), 'never-observed'), 'relay-disconnected'),
+  }
+}
+
+/** Records a transport gap without erasing the cursor or earlier EOSE fact. */
+export function observeDisconnect(record: CoverageRecord, at: number, detail: string): CoverageRecord {
+  return {
+    ...record,
+    lastErrorAt: at,
+    lastError: detail,
+    openGaps: withGap(record.openGaps, 'relay-disconnected'),
   }
 }
 

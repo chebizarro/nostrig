@@ -2,13 +2,14 @@ import {
   isCurrentReply,
   nextRequestId,
   type RequestId,
+  type WorkerMessage,
   type WorkerRequest,
   type WorkerResponse,
 } from '../worker/messages'
 
 export interface WorkerPort {
   postMessage(request: WorkerRequest): void
-  addEventListener(type: 'message', handler: (event: MessageEvent<WorkerResponse>) => void): void
+  addEventListener(type: 'message', handler: (event: MessageEvent<WorkerMessage>) => void): void
   terminate?(): void
 }
 
@@ -27,11 +28,13 @@ function abortError(): Error {
 export class SemanticCoreClient {
   private readonly port: WorkerPort
   private readonly pending = new Map<RequestId, PendingRequest>()
+  private readonly observers = new Set<(message: WorkerMessage) => void>()
 
   constructor(port: WorkerPort) {
     this.port = port
     this.port.addEventListener('message', (event) => {
       const response = event.data
+      for (const observer of this.observers) observer(response)
       for (const [requestId, pending] of this.pending) {
         if (!isCurrentReply(response, requestId)) continue
         this.pending.delete(requestId)
@@ -42,6 +45,11 @@ export class SemanticCoreClient {
         return
       }
     })
+  }
+
+  observe(observer: (message: WorkerMessage) => void): () => void {
+    this.observers.add(observer)
+    return () => this.observers.delete(observer)
   }
 
   request(
@@ -74,6 +82,7 @@ export class SemanticCoreClient {
       pending.reject(abortError())
     }
     this.pending.clear()
+    this.observers.clear()
     this.port.terminate?.()
   }
 }

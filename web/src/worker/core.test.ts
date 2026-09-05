@@ -247,21 +247,24 @@ describe('the worker boundary', () => {
 
   it('presents a cached answer as stale when it knows it is offline', async () => {
     const checkpoint = buildCheckpointEvent(coordinator, { taskId: 'task-1', createdAt: 100 })
-    const worker = core({ eventsByStream: { checkpoints: [checkpoint] } }, false)
-    await configure(worker)
-    await worker.handle({ type: 'sync', requestId: nextRequestId() })
+    index += 1
+    const databaseName = `manifest-worker-${index}`
+    const fleet = fakeRelayFleet([{ url: 'wss://relay.a', script: { eventsByStream: { checkpoints: [checkpoint] } } }])
+    const onlineWorker = new WorkerCore({ socketFactory: fleet.factory, databaseName, eoseTimeoutMs: 50, online: () => true, authorizeOperation: allowSignedOperation })
+    await configure(onlineWorker)
+    await onlineWorker.handle({ type: 'sync', requestId: nextRequestId() })
+    await onlineWorker.handle({ type: 'shutdown', requestId: nextRequestId() })
 
-    const tasks = (await worker.handle({
-      type: 'query',
-      requestId: nextRequestId(),
-      query: 'tasks',
-    })) as QueryResultResponse
+    const worker = new WorkerCore({ socketFactory: fleet.factory, databaseName, eoseTimeoutMs: 50, online: () => false, authorizeOperation: allowSignedOperation })
+    await configure(worker)
+    const tasks = (await worker.handle({ type: 'query', requestId: nextRequestId(), query: 'tasks' })) as QueryResultResponse
     expect(tasks.coverage).toBe('stale')
     const workspaceResult = await worker.handle({
       type: 'query', requestId: nextRequestId(), query: 'task-workspace', params: { taskId: 'task-1' },
     }) as QueryResultResponse
     const workspace = workspaceResult.payload as TaskWorkspace
     expect(workspace.evidence).toMatchObject({ coverage: 'stale', offline: true })
+    expect(fleet.relays.get('wss://relay.a')?.connections).toBe(1)
     await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
   })
 })

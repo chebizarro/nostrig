@@ -43,9 +43,10 @@ export async function configureCore(
   settings: LocalClientSettings,
   recipient: string | null,
   signal?: AbortSignal,
+  socketOwner = true,
 ): Promise<string | null> {
   const response = await client.request((requestId) => ({
-    type: 'configure', requestId, repository: settings.repository, relays: settings.relays, recipient,
+    type: 'configure', requestId, repository: settings.repository, relays: settings.relays, recipient, socketOwner,
     stalenessHorizonMs: settings.staleAfterSeconds * 1000,
   }), { signal })
   return response.type === 'domain-error' ? response.message : null
@@ -59,9 +60,10 @@ export async function reconfigureSession(options: {
   readonly recipient: string | null
   readonly signal?: AbortSignal
   readonly environment?: RelayEnvironment
+  readonly socketOwner?: boolean
 }): Promise<LocalClientSettings> {
   const settings = validateClientSettings(options.draft, options.environment)
-  const failure = await configureCore(options.client, settings, options.recipient, options.signal)
+  const failure = await configureCore(options.client, settings, options.recipient, options.signal, options.socketOwner ?? true)
   if (failure !== null) throw new Error(failure)
   options.signal?.throwIfAborted()
   saveSettings(options.storage, settings)

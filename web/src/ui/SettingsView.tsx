@@ -8,7 +8,7 @@ import {
 } from '../app/settings-client'
 import { SETTINGS_SECTIONS, type SettingsSection } from '../app/route-sections'
 import type { ApplicationShellState } from '../app/pwa'
-import type { FreshnessEvidence, QueueEntrySummary, StorageDiagnostics, StorageResetMode } from '../app/view-models'
+import type { FreshnessEvidence, QueueEntrySummary, RelayHealthView, StorageDiagnostics, StorageResetMode } from '../app/view-models'
 import { EvidencePanel } from './Evidence'
 
 const LABELS: Record<SettingsSection, string> = {
@@ -17,7 +17,7 @@ const LABELS: Record<SettingsSection, string> = {
 }
 
 export function SettingsView({ settings, section = 'identity', signer, error, signerError, evidence,
-  diagnostics, queue, shellState, status, onNavigate, onSave, onConnectNip07, onConnectNip46,
+  diagnostics, queue, relayHealth, shellState, status, onNavigate, onSave, onConnectNip07, onConnectNip46,
   onDisconnect, onExport, onReset, onApplyUpdate }: {
   settings: Settings
   section?: SettingsSection
@@ -27,6 +27,7 @@ export function SettingsView({ settings, section = 'identity', signer, error, si
   evidence: FreshnessEvidence
   diagnostics: StorageDiagnostics | null
   queue: readonly QueueEntrySummary[]
+  relayHealth: readonly RelayHealthView[]
   shellState: ApplicationShellState
   status: string | null
   onNavigate: (section: SettingsSection) => void
@@ -84,6 +85,17 @@ export function SettingsView({ settings, section = 'identity', signer, error, si
       {active === 'evidence' && <section aria-labelledby="evidence-settings-heading"><h3 id="evidence-settings-heading">Sync evidence</h3>
         <label>Consider evidence stale after seconds <input type="number" min="30" max="86400" value={draft.staleAfterSeconds} onInput={(event) => setDraft({ ...draft, staleAfterSeconds: (event.target as HTMLInputElement).value })} /></label>
         <button type="button" onClick={save}>Save evidence threshold</button><EvidencePanel evidence={evidence} subject="repository synchronization" />
+        <section aria-labelledby="relay-health-heading"><h4 id="relay-health-heading">Relay socket health</h4>
+          <p>Connected describes only the socket. Repository completeness, staleness, and gaps are reported by sync evidence above.</p>
+          {relayHealth.length === 0 ? <p>No relay socket health is available.</p> : <ul class="relay-health-list">
+            {relayHealth.map((relay) => <li key={relay.relay}><details><summary><code>{relay.relay}</code>: {relay.phase === 'subscribed' ? 'connected' : relay.phase}</summary>
+              <dl><dt>Reconnect attempt</dt><dd>{relay.attempt}</dd><dt>Next attempt</dt><dd>{relay.nextAttemptAt === null ? 'not scheduled' : new Date(relay.nextAttemptAt).toISOString()}</dd>
+                <dt>Last message</dt><dd>{relay.lastMessageAt === null ? 'none' : new Date(relay.lastMessageAt).toISOString()}</dd><dt>Last EOSE</dt><dd>{relay.lastEOSEAt === null ? 'none' : new Date(relay.lastEOSEAt).toISOString()}</dd>
+                <dt>Active filter digests</dt><dd>{relay.activeFilterDigests.length === 0 ? 'none' : relay.activeFilterDigests.join(', ')}</dd><dt>Settled filter digests</dt><dd>{relay.settledFilterDigests.length === 0 ? 'none' : relay.settledFilterDigests.join(', ')}</dd>
+                <dt>Open gap codes</dt><dd>{relay.openGapCodes.length === 0 ? 'none' : relay.openGapCodes.join(', ')}</dd><dt>Last error code</dt><dd>{relay.lastErrorCode ?? 'none'}</dd></dl>
+            </details></li>)}
+          </ul>}
+        </section>
       </section>}
 
       {active === 'appearance' && <fieldset><legend>Appearance</legend>

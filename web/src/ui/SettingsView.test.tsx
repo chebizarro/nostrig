@@ -10,6 +10,7 @@ const evidence = { coverage: 'stale' as const, offline: true, reasons: ['relay-u
 const base = (section: SettingsSection, overrides = {}) => ({
   settings: EMPTY_SETTINGS, section, signer: null, error: null, signerError: null, evidence,
   diagnostics: { rawEvents: 2, coverage: 1, taskProjections: 3, entityProjections: 4, inbox: 0, queue: 1, databaseVersion: 2, projectionVersion: 2 },
+  relayHealth: [{ relay: 'wss://relay', phase: 'subscribed' as const, attempt: 0, nextAttemptAt: null, lastMessageAt: 1, lastEOSEAt: 1, activeFilterDigests: ['f'], settledFilterDigests: ['f'], openGapCodes: [], lastErrorCode: null }],
   queue: [{ queueId: 'q', cliOperation: 'task.update', method: 'task/update', resourceId: 't', state: 'signed', attempts: 0, ambiguous: false, error: null, supersededBy: null, rebasedFrom: null, createdAt: 1 }],
   shellState: { lifecycle: 'ready' as const, offline: true, error: null }, status: null,
   onNavigate: vi.fn(), onSave: vi.fn(), onConnectNip07: vi.fn(), onConnectNip46: vi.fn(), onDisconnect: vi.fn(), onExport: vi.fn(), onReset: vi.fn(), onApplyUpdate: vi.fn(), ...overrides,
@@ -27,6 +28,15 @@ describe('complete accessible settings', () => {
     expect(input.value).toBe('')
     rerender(<SettingsView {...base('connection')} />)
     expect(screen.getByTestId('save-settings')).toBeTruthy()
+  })
+  it('keeps socket connection wording separate from repository completeness', () => {
+    render(<SettingsView {...base('evidence')} />)
+    expect(screen.getByText(/Connected describes only the socket/)).toBeTruthy()
+    const summary = screen.getAllByText(/wss:\/\/relay/).at(-1) as HTMLElement
+    expect(summary.closest('summary')?.tabIndex).toBe(0)
+    fireEvent.click(summary)
+    expect(screen.getByText('Active filter digests').nextElementSibling?.textContent).toBe('f')
+    expect(screen.getByTestId('evidence-panel').getAttribute('data-coverage')).toBe('stale')
   })
   it('uses distinct confirmed reset scopes', () => {
     const props = base('storage'); render(<SettingsView {...props} />)

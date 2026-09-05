@@ -19,6 +19,12 @@ describe('complete product presentation boundaries', () => {
     expect(/from\s+['"][^'"]*\/domain\/(?:relay|store|materializer|protocol|auth\/signer)(?:\/|['"])/.exec(source), path).toBeNull()
     expect(/\b(?:indexedDB|IDBDatabase|WebSocket|new\s+Worker|window\.nostr)\b/.exec(source), path).toBeNull()
   })
+  it('relay health presentation consumes only a presentation-safe view model', () => {
+    const source = readFileSync(join(sourceRoot, 'ui/SettingsView.tsx'), 'utf8')
+    expect(source).toMatch(/RelayHealthView/)
+    expect(source).toMatch(/from ['"]\.\.\/app\/view-models['"]/)
+    expect(source).not.toMatch(/domain\/relay/)
+  })
   it('task presence consumes only the Worker-qualified snapshot', () => {
     const source = readFileSync(join(sourceRoot, 'ui/task/task-presence.tsx'), 'utf8')
     expect(source).toMatch(/from ['"]\.\.\/\.\.\/worker\/messages['"]/)

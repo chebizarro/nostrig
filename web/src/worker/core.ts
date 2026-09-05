@@ -43,6 +43,7 @@ import type {
   TaskSummary,
   WorkerRequest,
   WorkerResponse,
+  RelayHealthPush,
 } from './messages'
 
 /**
@@ -61,15 +62,21 @@ export interface WorkerCoreDependencies {
   readonly online?: () => boolean
   readonly authorizeOperation?: OperationAuthorizationResolver
   readonly relayEnvironment?: RelayEnvironment
+  readonly random?: () => number
+  readonly setTimeoutFn?: (handler: () => void, ms: number) => unknown
+  readonly clearTimeoutFn?: (handle: unknown) => void
+  readonly onPush?: (push: RelayHealthPush) => void
 }
 
 interface Configured {
   readonly repository: string
   readonly relays: readonly string[]
   readonly recipient: string | null
+  readonly socketOwner: boolean
   readonly db: ManifestDatabase
   readonly session: IngestSession
   readonly presence: PresenceRegistry
+  readonly controller: AbortController
   presenceSubscription: string | null
   stopPresenceObserver: (() => void) | null
 }
@@ -120,6 +127,11 @@ export class WorkerCore {
         return this.presenceSnapshot(request)
       case 'clear-presence':
         return this.clearPresence(request)
+      case 'network-status': {
+        const state = this.require()
+        state.session.setOnline(state.socketOwner && request.online)
+        return { type: 'network-status-result', requestId: request.requestId, online: request.online }
+      }
       case 'shutdown': {
         this.closeConfigured()
         this.configured = null
@@ -135,12 +147,25 @@ export class WorkerCore {
     }
   }
 
+  private async publishRelayHealth(generation: number, session: IngestSession): Promise<void> {
+    if (generation !== this.configureGeneration || this.configured?.session !== session) return
+    try {
+      const health = await session.relayHealth()
+      if (generation !== this.configureGeneration || this.configured?.session !== session) return
+      this.deps.onPush?.({ type: 'relay-health', health })
+    } catch {
+      // Reconfiguration can close IndexedDB while an obsolete health render is queued.
+    }
+  }
+
   private closeConfigured(): void {
     const state = this.configured
     if (state === null) return
+    this.configured = null
     if (state.presenceSubscription !== null) state.session.relayPool.unsubscribe(state.presenceSubscription)
     state.stopPresenceObserver?.()
     state.presence.close()
+    state.controller.abort()
     state.session.close()
     state.db.close()
   }
@@ -186,7 +211,9 @@ export class WorkerCore {
       db.close()
       return { type: 'domain-error', requestId: request.requestId, code: 'superseded', message: 'configuration was superseded' }
     }
-    const session = new IngestSession({
+    const controller = new AbortController()
+    let session: IngestSession
+    session = new IngestSession({
       db,
       relays,
       socketFactory: this.deps.socketFactory ?? webSocketFactory,
@@ -194,13 +221,18 @@ export class WorkerCore {
       ...(this.deps.now === undefined ? {} : { now: this.deps.now }),
       stalenessHorizonMs: request.stalenessHorizonMs ?? 5 * 60_000,
       ...(this.deps.eoseTimeoutMs === undefined ? {} : { eoseTimeoutMs: this.deps.eoseTimeoutMs }),
+      ...(this.deps.random === undefined ? {} : { random: this.deps.random }),
+      ...(this.deps.setTimeoutFn === undefined ? {} : { setTimeoutFn: this.deps.setTimeoutFn }),
+      ...(this.deps.clearTimeoutFn === undefined ? {} : { clearTimeoutFn: this.deps.clearTimeoutFn }),
+      online: request.socketOwner !== false && this.online(), signal: controller.signal,
+      onRelayHealth: () => { void this.publishRelayHealth(generation, session) },
       ...(this.deps.authorizeOperation === undefined
         ? {}
         : { authorizeOperation: this.deps.authorizeOperation }),
     })
     const presence = new PresenceRegistry({ ...(this.deps.now === undefined ? {} : { now: this.deps.now }) })
     const state: Configured = {
-      repository: request.repository, relays, recipient: request.recipient, db, session, presence,
+      repository: request.repository, relays, recipient: request.recipient, socketOwner: request.socketOwner !== false, db, session, presence, controller,
       presenceSubscription: null, stopPresenceObserver: null,
     }
     this.configured = state
@@ -216,7 +248,7 @@ export class WorkerCore {
           void this.acceptPresence(state, poolEvent.event)
         }
       })
-      state.presenceSubscription = session.relayPool.subscribe(set)
+      state.presenceSubscription = session.relayPool.subscribe(set, { volatile: true })
     }
     return {
       type: 'ready',

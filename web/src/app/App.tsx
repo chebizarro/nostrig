@@ -3,6 +3,7 @@ import { matchRoute, routeHref, type ProductRoute } from './router'
 import { ProductShell } from '../ui/shell/ProductShell'
 import { createSemanticCoreWorker, type SemanticCoreClient } from './worker-client'
 import { PresenceClient } from './presence-client'
+import { TabCoordinator } from './tab-coordinator'
 import { TaskPresence } from '../ui/task/task-presence'
 import type { TaskPresenceSnapshot } from '../worker/messages'
 import { UNPROVEN, configureCore, reconfigureSession, runQuery, syncCore, type QueryOutcome } from './session'
@@ -42,6 +43,7 @@ import type {
   BoardTask,
   InboxEntry,
   QueueEntrySummary,
+  RelayHealthView,
   ScopeSummary,
   TaskSummary,
   TaskWorkspace,
@@ -88,12 +90,29 @@ export function App() {
   const [presenceSharing, setPresenceSharing] = useState(false)
   const [presenceSnapshot, setPresenceSnapshot] = useState<TaskPresenceSnapshot | null>(null)
   const [presenceStatus, setPresenceStatus] = useState<string | null>(null)
+  const [relayHealth, setRelayHealth] = useState<readonly RelayHealthView[]>([])
+  const [syncLeader, setSyncLeader] = useState(false)
   const presenceClient = useRef<PresenceClient | null>(null)
   const typingIdleTimer = useRef<number | null>(null)
   const reconfigureController = useRef<AbortController | null>(null)
 
   const client: SemanticCoreClient = useMemo(() => createSemanticCoreWorker(), [])
+  const tabCoordinator = useMemo(() => new TabCoordinator({ scope: settings.repository || 'unconfigured' }), [settings.repository])
   useEffect(() => () => client.close(), [client])
+  useEffect(() => {
+    tabCoordinator.start({
+      onLeadership: setSyncLeader,
+      onHealth: setRelayHealth,
+      onPresence: setPresenceSnapshot,
+    })
+    return () => tabCoordinator.dispose()
+  }, [tabCoordinator])
+  useEffect(() => client.observe((message) => {
+    if (message.type === 'relay-health') {
+      setRelayHealth(message.health)
+      tabCoordinator.broadcastHealth(message.health)
+    }
+  }), [client, tabCoordinator])
 
   const navigate = useCallback((target: ProductRoute) => {
     window.history.pushState(null, '', routeHref(target))
@@ -116,12 +135,12 @@ export function App() {
 
   const apply = useCallback(
     async (next: Settings, recipient: string | null) => {
-      const failure = await configureCore(client, next, recipient)
+      const failure = await configureCore(client, next, recipient, undefined, syncLeader)
       setSettingsError(failure)
       setConfigured(failure === null)
       return failure === null
     },
-    [client],
+    [client, syncLeader],
   )
 
   // Reconfiguring on a stored setting is what makes an offline reload work: the
@@ -168,14 +187,14 @@ export function App() {
     presenceClient.current = null
     setPresenceSharing(false)
     setPresenceSnapshot(null)
-    if (signer === null || settings.repository === '') return
+    if (!syncLeader || signer === null || settings.repository === '') return
     const presence = new PresenceClient(client, signer, settings.repository, {
       visibility: document,
       onSharingDisabled: (reason) => { setPresenceSharing(false); setPresenceStatus(reason) },
     })
     presenceClient.current = presence
     return () => { presence.close(); if (presenceClient.current === presence) presenceClient.current = null }
-  }, [client, signer, settings.repository])
+  }, [client, settings.repository, signer, syncLeader, tabCoordinator])
 
   useEffect(() => {
     const taskId = route?.name === 'task' ? route.taskId : null
@@ -183,11 +202,15 @@ export function App() {
     setPresenceSnapshot(null)
     if (taskId === null || presenceClient.current === null) return
     let cancelled = false
-    const update = () => { void presenceClient.current?.snapshot(taskId).then((snapshot) => { if (!cancelled && snapshot !== null) setPresenceSnapshot(snapshot) }).catch(() => undefined) }
+    const update = () => { void presenceClient.current?.snapshot(taskId).then((snapshot) => {
+      if (cancelled || snapshot === null) return
+      setPresenceSnapshot(snapshot)
+      tabCoordinator.broadcastPresence(snapshot)
+    }).catch(() => undefined) }
     update()
     const timer = window.setInterval(update, 5_000)
     return () => { cancelled = true; window.clearInterval(timer) }
-  }, [route, signer, settings.repository])
+  }, [route, signer, settings.repository, syncLeader, tabCoordinator])
 
   useEffect(() => {
     if (route?.name !== 'task') return
@@ -225,6 +248,11 @@ export function App() {
       window.removeEventListener('offline', update)
     }
   }, [])
+
+  useEffect(() => {
+    if (!configured) return
+    void client.request((requestId) => ({ type: 'network-status', requestId, online })).catch(() => undefined)
+  }, [client, configured, online])
 
   // The mutation transport opens only once there is an identity to sign with
   // and a repository to address. Anything less and there is no command to build.
@@ -269,20 +297,21 @@ export function App() {
   )
 
   const onSync = useCallback(async () => {
+    if (!syncLeader) return
     setSyncing(true)
     await syncCore(client)
     await refresh()
     setSyncing(false)
-  }, [client, refresh])
+  }, [client, refresh, syncLeader])
 
   const onSave = useCallback((draft: SettingsDraft) => {
     reconfigureController.current?.abort()
     const controller = new AbortController()
     reconfigureController.current = controller
-    void reconfigureSession({ client, draft, storage: window.localStorage, recipient: signer?.pubkey ?? null, signal: controller.signal, environment: import.meta.env.PROD ? 'production' : 'development-test' })
+    void reconfigureSession({ client, draft, storage: window.localStorage, recipient: signer?.pubkey ?? null, signal: controller.signal, environment: import.meta.env.PROD ? 'production' : 'development-test', socketOwner: syncLeader })
       .then((next) => { setSettings(next); setConfigured(true); setSettingsError(null); setSettingsStatus('Local settings saved and session reconfigured.') })
       .catch((error) => { if ((error as Error).name !== 'AbortError') setSettingsError((error as Error).message) })
-  }, [client, signer])
+    }, [client, signer, syncLeader])
 
   useEffect(() => {
     if (!configured) { setStorageDiagnostics(null); return }
@@ -479,7 +508,7 @@ export function App() {
           <span data-testid="repository-status">
             {settings.repository.length === 0 ? 'no repository configured' : settings.repository}
           </span>
-          <button type="button" onClick={onSync} disabled={!configured || syncing} data-testid="sync">
+          <button type="button" onClick={onSync} disabled={!configured || !syncLeader || syncing} data-testid="sync">
             {syncing ? 'syncing…' : 'sync'}
           </button>
         </>
@@ -517,8 +546,9 @@ export function App() {
           section={route.section}
           evidence={tasks.evidence}
           diagnostics={storageDiagnostics}
-          queue={queue.payload ?? []}
-          shellState={shellState}
+            queue={queue.payload ?? []}
+            relayHealth={relayHealth}
+            shellState={shellState}
           status={settingsStatus}
           onNavigate={(section) => navigate({ name: 'settings', section })}
           onSave={onSave}

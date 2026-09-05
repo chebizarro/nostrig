@@ -12,6 +12,7 @@ const scope = self as unknown as DedicatedWorkerGlobalScope
 const core = new WorkerCore({
   online: () => scope.navigator.onLine,
   relayEnvironment: import.meta.env.PROD ? 'production' : 'development-test',
+  onPush: (push) => scope.postMessage(push),
 })
 
 scope.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {

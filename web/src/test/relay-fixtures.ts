@@ -229,6 +229,8 @@ export interface FakeRelay {
   readonly requests: string[][]
   /** Bring a previously unreachable relay back up. */
   recover(): void
+  /** Drop the currently active socket as though the relay vanished. */
+  disconnect(reason?: string): void
 }
 
 /**
@@ -253,6 +255,7 @@ export function fakeRelayFleet(specs: readonly { url: string; script: RelayScrip
       recover() {
         this.script = { ...this.script, unreachable: false }
       },
+      disconnect() { /* replaced when a socket is opened */ },
     })
   }
 
@@ -263,6 +266,11 @@ export function fakeRelayFleet(specs: readonly { url: string; script: RelayScrip
     }
     relay.connections += 1
     let closed = false
+    relay.disconnect = (reason = 'relay dropped the connection') => {
+      if (closed) return
+      closed = true
+      handlers.onClose(reason)
+    }
     const socket: RelaySocket = {
       url,
       send(payload: string) {

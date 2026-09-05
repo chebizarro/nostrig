@@ -3,16 +3,21 @@ import { parseStrictJson } from '../wire/canonical-json'
 import { filterToWire, type FilterSet } from '../nostr/filter'
 import type { RelaySocket, RelaySocketFactory } from './socket'
 
-/**
- * The relay pool.
- *
- * Its whole job is to keep "what a relay said" and "what is true" apart. Each
- * relay is an independent, individually unreliable witness: it may vanish
- * mid-stream, replay events, deliver them out of order, or never signal that it
- * has finished. So every observation is reported with the relay that made it and
- * the subscription it answered, and the pool itself decides nothing about
- * completeness -- it only reports what happened, including the silences.
- */
+/** Socket lifecycle only. Completeness remains a FreshnessEvidence decision. */
+export type RelayPhase = 'idle' | 'connecting' | 'subscribed' | 'backing-off' | 'offline' | 'stopped'
+
+export interface RelayHealth {
+  readonly relay: string
+  readonly phase: RelayPhase
+  readonly attempt: number
+  readonly nextAttemptAt: number | null
+  readonly lastMessageAt: number | null
+  readonly lastEOSEAt: number | null
+  readonly activeFilterDigests: readonly string[]
+  readonly settledFilterDigests: readonly string[]
+  readonly openGapCodes: readonly string[]
+  readonly lastErrorCode: string | null
+}
 
 export type PoolEvent =
   | { readonly type: 'event'; readonly relay: string; readonly digest: string; readonly event: NostrEvent }
@@ -21,42 +26,58 @@ export type PoolEvent =
   | { readonly type: 'relay-open'; readonly relay: string }
   | { readonly type: 'relay-down'; readonly relay: string; readonly reason: string }
   | { readonly type: 'malformed'; readonly relay: string; readonly reason: string }
-  | {
-      readonly type: 'ok'
-      readonly relay: string
-      readonly eventId: string
-      readonly accepted: boolean
-      readonly reason: string
-    }
+  | { readonly type: 'ok'; readonly relay: string; readonly eventId: string; readonly accepted: boolean; readonly reason: string }
 
 export interface RelayPoolOptions {
   readonly relays: readonly string[]
   readonly socketFactory: RelaySocketFactory
   readonly onEvent: (event: PoolEvent) => void
-  /** Backoff schedule in milliseconds; the last entry repeats. */
-  readonly backoffMs?: readonly number[]
+  readonly onHealth?: (health: readonly RelayHealth[]) => void
   readonly setTimeoutFn?: (handler: () => void, ms: number) => unknown
   readonly clearTimeoutFn?: (handle: unknown) => void
+  readonly now?: () => number
+  readonly random?: () => number
+  readonly online?: boolean
+  readonly signal?: AbortSignal
+}
+
+export interface RelaySubscriptionOptions {
+  /** Volatile subscriptions never own a cursor, evidence row, or reconnect settlement. */
+  readonly volatile?: boolean
+  /** Build the wire request for this relay without changing the logical digest. */
+  readonly wireSetForRelay?: (relay: string, logical: FilterSet) => FilterSet
 }
 
 interface Subscription {
   readonly id: string
   readonly digest: string
   readonly set: FilterSet
+  readonly volatile: boolean
+  readonly wireSetForRelay?: (relay: string, logical: FilterSet) => FilterSet
 }
 
 interface Connection {
   readonly url: string
   socket: RelaySocket | null
-  open: boolean
+  phase: RelayPhase
   attempts: number
   retryHandle: unknown
-  closedByUs: boolean
-  /** Subscription id -> subscription, as live on this connection. */
+  nextAttemptAt: number | null
+  generation: number
+  lastMessageAt: number | null
+  lastEOSEAt: number | null
+  lastErrorCode: string | null
+  disconnectedGap: boolean
   readonly live: Map<string, Subscription>
+  readonly settledDurable: Set<string>
 }
 
-const DEFAULT_BACKOFF: readonly number[] = [500, 1_000, 2_000, 5_000, 15_000]
+const BASE_BACKOFF_MS = 1_000
+const MAX_BACKOFF_MS = 60_000
+
+function sortedUnique(values: readonly string[]): string[] {
+  return [...new Set(values)].sort()
+}
 
 export class RelayPool {
   private readonly options: RelayPoolOptions
@@ -64,20 +85,20 @@ export class RelayPool {
   private readonly subscriptions = new Map<string, Subscription>()
   private counter = 0
   private stopped = false
+  private online: boolean
 
   constructor(options: RelayPoolOptions) {
     this.options = options
+    this.online = options.online ?? true
     for (const url of options.relays) {
       this.connections.set(url, {
-        url,
-        socket: null,
-        open: false,
-        attempts: 0,
-        retryHandle: null,
-        closedByUs: false,
-        live: new Map(),
+        url, socket: null, phase: this.online ? 'idle' : 'offline', attempts: 0,
+        retryHandle: null, nextAttemptAt: null, generation: 0,
+        lastMessageAt: null, lastEOSEAt: null, lastErrorCode: null, disconnectedGap: false,
+        live: new Map(), settledDurable: new Set(),
       })
     }
+    options.signal?.addEventListener('abort', () => this.close(), { once: true })
   }
 
   get relays(): string[] {
@@ -85,43 +106,31 @@ export class RelayPool {
   }
 
   connect(): void {
-    for (const connection of this.connections.values()) {
-      this.openConnection(connection)
-    }
+    for (const connection of this.connections.values()) this.openConnection(connection)
+    this.emitHealth()
   }
 
-  /**
-   * Subscribes every relay to one filter set.
-   *
-   * The subscription id embeds the filter digest, so a reconnect re-asks
-   * exactly the same question. A relay that answers a differently-shaped
-   * question would produce evidence filed against a cursor it does not belong
-   * to, and the gap would never close.
-   */
-  subscribe(set: FilterSet): string {
+  subscribe(set: FilterSet, options: RelaySubscriptionOptions = {}): string {
     this.counter += 1
     const id = `${set.stream}-${set.digest.slice(0, 12)}-${this.counter}`
-    const subscription: Subscription = { id, digest: set.digest, set }
+    const subscription: Subscription = {
+      id, digest: set.digest, set, volatile: options.volatile === true,
+      ...(options.wireSetForRelay === undefined ? {} : { wireSetForRelay: options.wireSetForRelay }),
+    }
     this.subscriptions.set(id, subscription)
     for (const connection of this.connections.values()) {
+      if (!subscription.volatile) connection.settledDurable.delete(id)
       this.sendRequest(connection, subscription)
     }
+    this.emitHealth()
     return id
   }
 
-  /**
-   * Publishes to every connected relay.
-   *
-   * It returns which relays were even *asked*. Whether they accepted is an
-   * `ok` event, because a relay that took the event and then said no is a
-   * different fact from one that never heard the question, and a caller that
-   * conflated them would report an accepted command as a failure.
-   */
   publishToAll(event: NostrEvent): string[] {
     const asked: string[] = []
     const frame = JSON.stringify(['EVENT', event])
     for (const connection of this.connections.values()) {
-      if (connection.open && connection.socket !== null) {
+      if (connection.phase === 'subscribed' && connection.socket !== null) {
         connection.socket.send(frame)
         asked.push(connection.url)
       }
@@ -131,110 +140,190 @@ export class RelayPool {
 
   unsubscribe(id: string): void {
     const subscription = this.subscriptions.get(id)
-    if (subscription === undefined) {
-      return
-    }
+    if (subscription === undefined) return
     this.subscriptions.delete(id)
     for (const connection of this.connections.values()) {
-      if (connection.live.delete(id) && connection.open && connection.socket !== null) {
-        connection.socket.send(JSON.stringify(['CLOSE', id]))
-      }
+      connection.settledDurable.delete(id)
+      if (connection.live.delete(id) && connection.socket !== null) connection.socket.send(JSON.stringify(['CLOSE', id]))
+      this.resetAttemptsIfSettled(connection)
     }
+    this.emitHealth()
+  }
+
+  setOnline(online: boolean): void {
+    if (this.stopped || this.online === online) return
+    this.online = online
+    if (!online) {
+      for (const connection of this.connections.values()) {
+        this.cancelRetry(connection)
+        const wasActive = connection.socket !== null || connection.phase === 'connecting' || connection.phase === 'subscribed'
+        connection.generation += 1
+        connection.socket?.close()
+        connection.socket = null
+        connection.live.clear()
+        connection.settledDurable.clear()
+        connection.phase = 'offline'
+        connection.nextAttemptAt = null
+        connection.lastErrorCode = 'relay-disconnected'
+        connection.disconnectedGap = this.hasDurableSubscriptions()
+        if (wasActive) this.options.onEvent({ type: 'relay-down', relay: connection.url, reason: 'browser offline' })
+      }
+      this.emitHealth()
+      return
+    }
+    for (const connection of this.connections.values()) {
+      connection.phase = 'idle'
+      connection.nextAttemptAt = null
+      this.openConnection(connection)
+    }
+    this.emitHealth()
   }
 
   close(): void {
+    if (this.stopped) return
     this.stopped = true
     for (const connection of this.connections.values()) {
-      connection.closedByUs = true
-      if (connection.retryHandle !== null) {
-        this.clearTimeout(connection.retryHandle)
-        connection.retryHandle = null
-      }
+      this.cancelRetry(connection)
+      connection.generation += 1
       connection.socket?.close()
       connection.socket = null
-      connection.open = false
       connection.live.clear()
+      connection.settledDurable.clear()
+      connection.phase = 'stopped'
+      connection.nextAttemptAt = null
     }
+    this.emitHealth()
   }
 
-  private setTimeout(handler: () => void, ms: number): unknown {
-    return (this.options.setTimeoutFn ?? globalThis.setTimeout)(handler, ms)
+  healthSnapshot(): RelayHealth[] {
+    const durable = [...this.subscriptions.values()].filter((subscription) => !subscription.volatile)
+    return [...this.connections.values()].map((connection) => ({
+      relay: connection.url,
+      phase: connection.phase,
+      attempt: connection.attempts,
+      nextAttemptAt: connection.nextAttemptAt,
+      lastMessageAt: connection.lastMessageAt,
+      lastEOSEAt: connection.lastEOSEAt,
+      activeFilterDigests: sortedUnique(durable.map((subscription) => subscription.digest)),
+      settledFilterDigests: sortedUnique(durable.filter((subscription) => connection.settledDurable.has(subscription.id)).map((subscription) => subscription.digest)),
+      openGapCodes: connection.disconnectedGap ? ['relay-disconnected'] : [],
+      lastErrorCode: connection.lastErrorCode,
+    })).sort((left, right) => left.relay.localeCompare(right.relay))
   }
 
-  private clearTimeout(handle: unknown): void {
-    ;(this.options.clearTimeoutFn ?? globalThis.clearTimeout)(handle as never)
+  private now(): number { return (this.options.now ?? Date.now)() }
+  private random(): number {
+    const value = (this.options.random ?? Math.random)()
+    return Math.min(Math.max(value, 0), 0.999999999999)
+  }
+  private setTimeout(handler: () => void, ms: number): unknown { return (this.options.setTimeoutFn ?? globalThis.setTimeout)(handler, ms) }
+  private clearTimeout(handle: unknown): void { ;(this.options.clearTimeoutFn ?? globalThis.clearTimeout)(handle as never) }
+  private emitHealth(): void { this.options.onHealth?.(this.healthSnapshot()) }
+
+  private cancelRetry(connection: Connection): void {
+    if (connection.retryHandle !== null) this.clearTimeout(connection.retryHandle)
+    connection.retryHandle = null
+    connection.nextAttemptAt = null
   }
 
   private openConnection(connection: Connection): void {
-    if (this.stopped || connection.socket !== null) {
-      return
-    }
-    connection.closedByUs = false
-    connection.socket = this.options.socketFactory(connection.url, {
+    if (this.stopped || !this.online || connection.socket !== null || connection.phase === 'connecting') return
+    this.cancelRetry(connection)
+    connection.phase = 'connecting'
+    const generation = ++connection.generation
+    this.emitHealth()
+    const socket = this.options.socketFactory(connection.url, {
       onOpen: () => {
-        connection.open = true
-        connection.attempts = 0
+        if (!this.current(connection, generation)) return
+        connection.phase = 'subscribed'
+        connection.live.clear()
+        connection.settledDurable.clear()
         this.options.onEvent({ type: 'relay-open', relay: connection.url })
-        // Every subscription is re-asked on reconnect. A relay that dropped mid
-        // stream owes the same answer it owed before, and only the cursor
-        // recorded against the digest decides where to resume from.
-        for (const subscription of this.subscriptions.values()) {
-          this.sendRequest(connection, subscription)
-        }
+        for (const subscription of this.subscriptions.values()) this.sendRequest(connection, subscription)
+        this.resetAttemptsIfSettled(connection)
+        this.emitHealth()
       },
-      onMessage: (payload) => this.handleMessage(connection, payload),
-      onClose: (reason) => this.handleDown(connection, reason),
-      onError: (reason) => this.handleDown(connection, reason),
+      onMessage: (payload) => {
+        if (!this.current(connection, generation)) return
+        this.handleMessage(connection, payload)
+      },
+      onClose: (reason) => {
+        if (!this.current(connection, generation)) return
+        this.handleDown(connection, reason)
+      },
+      onError: (reason) => {
+        if (!this.current(connection, generation)) return
+        this.handleDown(connection, reason)
+      },
     })
+    connection.socket = socket
+  }
+
+  private current(connection: Connection, generation: number): boolean {
+    return !this.stopped && connection.generation === generation
   }
 
   private handleDown(connection: Connection, reason: string): void {
-    if (connection.socket === null && !connection.open) {
-      return
-    }
+    connection.generation += 1
+    connection.socket?.close()
     connection.socket = null
-    connection.open = false
     connection.live.clear()
-    if (this.stopped || connection.closedByUs) {
+    connection.settledDurable.clear()
+    connection.lastErrorCode = 'relay-disconnected'
+    connection.disconnectedGap = this.hasDurableSubscriptions()
+    this.options.onEvent({ type: 'relay-down', relay: connection.url, reason })
+    if (!this.online) {
+      connection.phase = 'offline'
+      this.emitHealth()
       return
     }
-    this.options.onEvent({ type: 'relay-down', relay: connection.url, reason })
-    const schedule = this.options.backoffMs ?? DEFAULT_BACKOFF
-    const delay = schedule[Math.min(connection.attempts, schedule.length - 1)] ?? 15_000
+    const bound = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * (2 ** Math.min(connection.attempts, 16)))
+    const delay = Math.floor(this.random() * bound)
     connection.attempts += 1
+    connection.phase = 'backing-off'
+    this.cancelRetry(connection)
+    connection.nextAttemptAt = this.now() + delay
     connection.retryHandle = this.setTimeout(() => {
       connection.retryHandle = null
+      connection.nextAttemptAt = null
       this.openConnection(connection)
     }, delay)
+    this.emitHealth()
   }
 
   private sendRequest(connection: Connection, subscription: Subscription): void {
-    if (!connection.open || connection.socket === null) {
-      return
-    }
+    if (connection.phase !== 'subscribed' || connection.socket === null) return
     connection.live.set(subscription.id, subscription)
-    const payload = JSON.stringify([
-      'REQ',
-      subscription.id,
-      ...subscription.set.filters.map((filter) => filterToWire(filter)),
-    ])
-    connection.socket.send(payload)
+    const wireSet = subscription.wireSetForRelay?.(connection.url, subscription.set) ?? subscription.set
+    connection.socket.send(JSON.stringify(['REQ', subscription.id, ...wireSet.filters.map((filter) => filterToWire(filter))]))
+  }
+
+  private hasDurableSubscriptions(): boolean {
+    return [...this.subscriptions.values()].some((subscription) => !subscription.volatile)
+  }
+
+  private resetAttemptsIfSettled(connection: Connection): void {
+    const durable = [...this.subscriptions.values()].filter((subscription) => !subscription.volatile)
+    if (durable.every((subscription) => connection.settledDurable.has(subscription.id))) {
+      connection.attempts = 0
+      connection.nextAttemptAt = null
+      connection.disconnectedGap = false
+    }
   }
 
   private handleMessage(connection: Connection, payload: string): void {
+    connection.lastMessageAt = this.now()
     let message: unknown
-    try {
-      message = parseStrictJson(payload)
-    } catch (error) {
-      this.options.onEvent({
-        type: 'malformed',
-        relay: connection.url,
-        reason: `unparseable relay message: ${(error as Error).message}`,
-      })
+    try { message = parseStrictJson(payload) } catch (error) {
+      connection.lastErrorCode = 'malformed-relay-message'
+      this.options.onEvent({ type: 'malformed', relay: connection.url, reason: `unparseable relay message: ${(error as Error).message}` })
+      this.emitHealth()
       return
     }
     if (!Array.isArray(message) || message.length === 0 || typeof message[0] !== 'string') {
+      connection.lastErrorCode = 'malformed-relay-message'
       this.options.onEvent({ type: 'malformed', relay: connection.url, reason: 'relay message is not a frame' })
+      this.emitHealth()
       return
     }
     const [verb, subscriptionId] = message as [string, unknown]
@@ -242,77 +331,48 @@ export class RelayPool {
       case 'EVENT': {
         const subscription = this.lookup(connection, subscriptionId)
         if (subscription === undefined) {
-          // An event for a subscription this client does not hold is not
-          // evidence for anything: there is no cursor to file it against.
-          this.options.onEvent({
-            type: 'malformed',
-            relay: connection.url,
-            reason: 'EVENT for an unknown subscription',
-          })
-          return
+          this.options.onEvent({ type: 'malformed', relay: connection.url, reason: 'EVENT for an unknown subscription' })
+          break
         }
         try {
-          const event = decodeNostrEvent(message[2])
-          this.options.onEvent({ type: 'event', relay: connection.url, digest: subscription.digest, event })
+          this.options.onEvent({ type: 'event', relay: connection.url, digest: subscription.digest, event: decodeNostrEvent(message[2]) })
         } catch (error) {
-          this.options.onEvent({
-            type: 'malformed',
-            relay: connection.url,
-            reason: `EVENT payload: ${(error as Error).message}`,
-          })
+          this.options.onEvent({ type: 'malformed', relay: connection.url, reason: `EVENT payload: ${(error as Error).message}` })
         }
-        return
+        break
       }
       case 'EOSE': {
         const subscription = this.lookup(connection, subscriptionId)
         if (subscription !== undefined) {
+          connection.lastEOSEAt = this.now()
+          if (!subscription.volatile) connection.settledDurable.add(subscription.id)
           this.options.onEvent({ type: 'eose', relay: connection.url, digest: subscription.digest })
+          this.resetAttemptsIfSettled(connection)
         }
-        return
+        break
       }
       case 'CLOSED': {
         const subscription = this.lookup(connection, subscriptionId)
         if (subscription !== undefined) {
           connection.live.delete(subscription.id)
-          this.options.onEvent({
-            type: 'closed',
-            relay: connection.url,
-            digest: subscription.digest,
-            reason: typeof message[2] === 'string' ? message[2] : 'closed',
-          })
+          connection.lastErrorCode = 'relay-closed-subscription'
+          this.options.onEvent({ type: 'closed', relay: connection.url, digest: subscription.digest, reason: typeof message[2] === 'string' ? message[2] : 'closed' })
         }
-        return
+        break
       }
-      case 'OK': {
-        // A relay's verdict on something this client published. It is reported
-        // rather than acted on here: whether a partial acceptance is good
-        // enough is a decision for the caller who knows what was published.
-        const eventId = typeof message[1] === 'string' ? message[1] : ''
-        this.options.onEvent({
-          type: 'ok',
-          relay: connection.url,
-          eventId,
-          accepted: message[2] === true,
-          reason: typeof message[3] === 'string' ? message[3] : '',
-        })
-        return
-      }
+      case 'OK':
+        this.options.onEvent({ type: 'ok', relay: connection.url, eventId: typeof message[1] === 'string' ? message[1] : '', accepted: message[2] === true, reason: typeof message[3] === 'string' ? message[3] : '' })
+        break
       case 'NOTICE':
       case 'AUTH':
-        return
+        break
       default:
-        this.options.onEvent({
-          type: 'malformed',
-          relay: connection.url,
-          reason: `unknown relay verb ${JSON.stringify(verb)}`,
-        })
+        this.options.onEvent({ type: 'malformed', relay: connection.url, reason: `unknown relay verb ${JSON.stringify(verb)}` })
     }
+    this.emitHealth()
   }
 
   private lookup(connection: Connection, subscriptionId: unknown): Subscription | undefined {
-    if (typeof subscriptionId !== 'string') {
-      return undefined
-    }
-    return connection.live.get(subscriptionId) ?? this.subscriptions.get(subscriptionId)
+    return typeof subscriptionId === 'string' ? connection.live.get(subscriptionId) : undefined
   }
 }

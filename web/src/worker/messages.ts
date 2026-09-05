@@ -34,6 +34,8 @@ export interface ConfigureRequest {
   /** The caller's own public key, when a signer has been connected. */
   readonly recipient: string | null
   readonly stalenessHorizonMs?: number
+  /** False for cross-tab followers: they may read the shared cache but never own relay sockets. */
+  readonly socketOwner?: boolean
 }
 
 export interface SyncRequest {
@@ -118,6 +120,12 @@ export interface ClearPresenceRequest {
   readonly requestId: RequestId
 }
 
+export interface NetworkStatusRequest {
+  readonly type: 'network-status'
+  readonly requestId: RequestId
+  readonly online: boolean
+}
+
 export interface ShutdownRequest {
   readonly type: 'shutdown'
   readonly requestId: RequestId
@@ -133,6 +141,7 @@ export type WorkerRequest =
   | PublishPresenceRequest
   | PresenceSnapshotRequest
   | ClearPresenceRequest
+  | NetworkStatusRequest
   | ShutdownRequest
 
 export interface StorageResponse {
@@ -184,6 +193,33 @@ export interface PresenceSnapshotResponse {
 export interface PresenceClearedResponse {
   readonly type: 'presence-cleared'
   readonly requestId: RequestId
+}
+
+export type RelayHealthPhase = 'idle' | 'connecting' | 'subscribed' | 'backing-off' | 'offline' | 'stopped'
+
+/** Presentation-safe socket facts. These never replace FreshnessEvidence. */
+export interface RelayHealthView {
+  readonly relay: string
+  readonly phase: RelayHealthPhase
+  readonly attempt: number
+  readonly nextAttemptAt: number | null
+  readonly lastMessageAt: number | null
+  readonly lastEOSEAt: number | null
+  readonly activeFilterDigests: readonly string[]
+  readonly settledFilterDigests: readonly string[]
+  readonly openGapCodes: readonly string[]
+  readonly lastErrorCode: string | null
+}
+
+export interface RelayHealthPush {
+  readonly type: 'relay-health'
+  readonly health: readonly RelayHealthView[]
+}
+
+export interface NetworkStatusResponse {
+  readonly type: 'network-status-result'
+  readonly requestId: RequestId
+  readonly online: boolean
 }
 
 export interface ReadyResponse {
@@ -418,6 +454,7 @@ export type WorkerResponse =
   | PresencePublishedResponse
   | PresenceSnapshotResponse
   | PresenceClearedResponse
+  | NetworkStatusResponse
   | DomainErrorResponse
 
 let counter = 0
@@ -428,6 +465,8 @@ export function nextRequestId(): RequestId {
 }
 
 /** True when a reply answers the request the caller is still waiting on. */
-export function isCurrentReply(response: WorkerResponse, awaiting: RequestId): boolean {
-  return response.requestId === awaiting
+export type WorkerMessage = WorkerResponse | RelayHealthPush
+
+export function isCurrentReply(response: WorkerMessage, awaiting: RequestId): response is WorkerResponse {
+  return 'requestId' in response && response.requestId === awaiting
 }

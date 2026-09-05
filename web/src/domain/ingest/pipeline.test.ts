@@ -225,7 +225,7 @@ describe('completeness is evidence, never a guess', () => {
 
     expect(result.relaysSilent).toEqual([RELAY_B])
     expect(freshness.coverage).toBe('bounded_incomplete')
-    expect(freshness.reasons).toContain('relay-unreachable')
+    expect(freshness.reasons).toContain('relay-disconnected')
   })
 
   it('records a relay that closes a subscription mid-answer', async () => {

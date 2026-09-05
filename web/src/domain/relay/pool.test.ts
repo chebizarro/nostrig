@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { RelayPool } from './pool'
 import { checkpointFilters } from './filter-plan'
+import { newFilterSet } from '../nostr/filter'
+import type { RelaySocketHandlers } from './socket'
 import { REPOSITORY, TestSigner, buildCheckpointEvent, fakeRelayFleet } from '../../test/relay-fixtures'
 
 const signer = new TestSigner(3)
@@ -23,7 +25,7 @@ describe('relay pool', () => {
       relays: ['wss://relay.a'],
       socketFactory: factory,
       onEvent: () => undefined,
-      backoffMs: [1],
+      random: () => 0,
       setTimeoutFn: (handler) => {
         timers.push(handler)
         return timers.length
@@ -49,6 +51,106 @@ describe('relay pool', () => {
     // provably the same one the recorded cursor belongs to.
     expect(relay?.requests).toHaveLength(1)
     expect(relay?.requests[0]?.[0]).toContain(set.digest.slice(0, 12))
+  })
+
+  it('uses deterministic full jitter with exponential bounds capped at sixty seconds', async () => {
+    const delays: number[] = []
+    const timers: (() => void)[] = []
+    const factory = vi.fn((url: string, handlers) => {
+      queueMicrotask(() => handlers.onError('down'))
+      return { url, send: () => undefined, close: () => undefined }
+    })
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'], socketFactory: factory as never, onEvent: () => undefined,
+      random: () => 0.5,
+      setTimeoutFn: (handler, delay) => { timers.push(handler); delays.push(delay); return handler },
+      clearTimeoutFn: () => undefined,
+    })
+    pool.subscribe(checkpointFilters(REPOSITORY, {}))
+    pool.connect()
+    for (let index = 0; index < 8; index += 1) { await flush(); timers.shift()?.() }
+    await flush()
+    expect(delays.slice(0, 8)).toEqual([500, 1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000])
+    expect(delays.every((delay) => delay >= 0 && delay < 60_000)).toBe(true)
+    pool.close()
+  })
+
+  it('pauses its one retry offline and resumes immediately online', async () => {
+    const { factory, relays } = fakeRelayFleet([{ url: 'wss://relay.a', script: { unreachable: true } }])
+    const timers = new Map<unknown, () => void>()
+    let id = 0
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'], socketFactory: factory, onEvent: () => undefined, random: () => 0.5,
+      setTimeoutFn: (handler) => { id += 1; timers.set(id, handler); return id },
+      clearTimeoutFn: (handle) => { timers.delete(handle) },
+    })
+    pool.connect()
+    await flush()
+    expect(timers.size).toBe(1)
+    pool.setOnline(false)
+    expect(timers.size).toBe(0)
+    expect(pool.healthSnapshot()[0]?.phase).toBe('offline')
+    relays.get('wss://relay.a')?.recover()
+    pool.setOnline(true)
+    await flush()
+    expect(relays.get('wss://relay.a')?.connections).toBe(2)
+    expect(pool.healthSnapshot()[0]?.phase).toBe('subscribed')
+    pool.close()
+  })
+
+  it('resets attempts only after every durable subscription reaches EOSE, excluding presence', async () => {
+    let handlers: RelaySocketHandlers | undefined
+    const sent: string[] = []
+    const timers: (() => void)[] = []
+    const factory = ((url: string, next: RelaySocketHandlers) => {
+      handlers = next
+      queueMicrotask(() => next.onOpen())
+      return { url, send: (payload: string) => sent.push(payload), close: () => undefined }
+    }) as never
+    const pool = new RelayPool({ relays: ['wss://relay.a'], socketFactory: factory, onEvent: () => undefined, random: () => 0, setTimeoutFn: (handler) => { timers.push(handler); return handler } })
+    const first = checkpointFilters(REPOSITORY, {})
+    const second = checkpointFilters(`${REPOSITORY}-other`, {})
+    const firstId = pool.subscribe(first)
+    const secondId = pool.subscribe(second)
+    const presence = newFilterSet('presence', [{ kinds: [20900], since: 123 }])
+    pool.subscribe(presence, { volatile: true })
+    pool.connect()
+    await flush()
+    handlers!.onClose('drop')
+    timers.shift()?.()
+    await flush()
+    const ids = sent.map((payload) => JSON.parse(payload) as unknown[]).filter((frame) => frame[0] === 'REQ').slice(-3).map((frame) => frame[1] as string)
+    const volatileId = ids.find((id) => id !== firstId && id !== secondId)!
+    expect(pool.healthSnapshot()[0]?.activeFilterDigests).not.toContain(presence.digest)
+    const presenceRequest = sent.map((payload) => JSON.parse(payload) as unknown[]).find((frame) => frame[1] === volatileId)!
+    expect((presenceRequest[2] as { since?: number }).since).toBe(123)
+    handlers!.onMessage(JSON.stringify(['EOSE', volatileId]))
+    handlers!.onMessage(JSON.stringify(['EOSE', firstId]))
+    expect(pool.healthSnapshot()[0]?.attempt).toBe(1)
+    handlers!.onMessage(JSON.stringify(['EOSE', secondId]))
+    expect(pool.healthSnapshot()[0]?.attempt).toBe(0)
+    pool.close()
+  })
+
+  it('aborts timers and ignores callbacks from the stopped generation', async () => {
+    const controller = new AbortController()
+    const timers = new Map<unknown, () => void>()
+    let next = 0
+    const { factory, relays } = fakeRelayFleet([{ url: 'wss://relay.a', script: { unreachable: true } }])
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'], socketFactory: factory, onEvent: () => undefined, signal: controller.signal,
+      setTimeoutFn: (handler) => { next += 1; timers.set(next, handler); return next },
+      clearTimeoutFn: (handle) => { timers.delete(handle) },
+    })
+    pool.connect()
+    await flush()
+    const stale = [...timers.values()][0]!
+    controller.abort()
+    expect(pool.healthSnapshot()[0]?.phase).toBe('stopped')
+    expect(timers.size).toBe(0)
+    stale()
+    await flush()
+    expect(relays.get('wss://relay.a')?.connections).toBe(1)
   })
 
   it('reports a relay message it cannot parse instead of acting on it', async () => {
