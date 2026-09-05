@@ -36,7 +36,7 @@ func TestCustomerCommandsMapToExactRegistryMethods(t *testing.T) {
 			t.Fatalf("%s resolves to %s want %s", operation, method, want)
 		}
 	}
-	for _, command := range []string{"list", "get"} {
+	for _, command := range []string{"list", "get", "report"} {
 		if findSubcommand(customer, command) == nil {
 			t.Fatalf("customer %s is missing", command)
 		}

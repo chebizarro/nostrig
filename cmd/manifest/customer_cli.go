@@ -36,7 +36,7 @@ func addCustomerSourceFlags(cmd *cobra.Command, o *customerSourceOptions) {
 func newCustomerCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "customer", Short: "Publish and read signed customer directory entities"}
 	cmd.PersistentFlags().Bool("json", false, "Emit stable machine-readable JSON")
-	cmd.AddCommand(newCustomerValidateCmd(), newCustomerPublishCmd("create", protocol.CustomerActionCreate, false), newCustomerPublishCmd("update", protocol.CustomerActionUpdate, true), newCustomerArchiveCmd(), newCustomerGetCmd(), newCustomerListCmd(), newCustomerLinkCmd("link", protocol.CustomerActionLinkRequest), newCustomerLinkCmd("unlink", protocol.CustomerActionUnlinkRequest))
+	cmd.AddCommand(newCustomerValidateCmd(), newCustomerPublishCmd("create", protocol.CustomerActionCreate, false), newCustomerPublishCmd("update", protocol.CustomerActionUpdate, true), newCustomerArchiveCmd(), newCustomerGetCmd(), newCustomerListCmd(), newCustomerLinkCmd("link", protocol.CustomerActionLinkRequest), newCustomerLinkCmd("unlink", protocol.CustomerActionUnlinkRequest), newCustomerReportCmd())
 	return cmd
 }
 
