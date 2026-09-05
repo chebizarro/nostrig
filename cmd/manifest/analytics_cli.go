@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/chebizarro/nostrig/internal/analytics"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 // newAnalyticsCmd groups the analytics derivations. A series is a derivation
@@ -14,7 +15,94 @@ import (
 // same corpus at the same frontier reproduces the same bytes.
 func newAnalyticsCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "analytics", Short: "Derive analytics series from retained canonical history"}
-	cmd.AddCommand(newAnalyticsSeriesCmd(), newAnalyticsVelocityCmd(), newAnalyticsBurnupCmd())
+	cmd.AddCommand(newAnalyticsSeriesCmd(), newAnalyticsVelocityCmd(), newAnalyticsBurnupCmd(),
+		newAnalyticsProjectCmd("project"), newAnalyticsProjectCmd("initiative"))
+	return cmd
+}
+
+// newAnalyticsProjectCmd derives the roadmap trend of one project or
+// initiative at sampled instants, plus its discrete signed health history.
+// There is deliberately no forecast here: projection forward rests on stated
+// assumptions signed history cannot supply, and belongs to a future schema
+// that states them (see analytics.SchemaProjectTrendV1).
+func newAnalyticsProjectCmd(role string) *cobra.Command {
+	opts := defaultTeamPolicyIndexOptions()
+	var root, bucket, window string
+	cmd := &cobra.Command{Use: role + " --" + role + " <id-or-coordinate> [--bucket day|week]", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		if strings.TrimSpace(root) == "" {
+			return exitError(exitUsage, fmt.Errorf("--%s names the %s to derive", role, role))
+		}
+		request := analytics.ProjectTrendRequest{Root: strings.TrimSpace(root), Bucket: analytics.BucketV1(bucket)}
+		if bucket == "" {
+			request.Bucket = analytics.BucketWindow
+		}
+		if !request.Bucket.Valid() {
+			return exitError(exitUsage, fmt.Errorf("--bucket is day or week, or omitted for one whole-window bucket"))
+		}
+		if strings.TrimSpace(window) != "" {
+			from, to, err := analytics.ParseWindow(window)
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+			request.WindowFrom, request.WindowTo = from, to
+		}
+		store, repo, _, err := openCustomerIndex(cmd, &opts)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		request.Repository = repo
+		trend, err := analytics.DeriveProjectTrend(cmd.Context(), store, request)
+		if err != nil {
+			return err
+		}
+		if role == "initiative" && trend.Variant != protocol.ProjectVariantInitiative {
+			return exitError(exitUsage, fmt.Errorf("%s is a %s, not an initiative", trend.Root, trend.Variant))
+		}
+		if agentJSON(cmd) {
+			return writeJSON(cmd.OutOrStdout(), trend)
+		}
+		out := cmd.OutOrStdout()
+		if _, err := fmt.Fprintf(out, "root\t%s\t%s\nwindow\t%d..%d\nbucket\t%s\ncompleteness\t%s\n",
+			trend.Root, trend.Variant, trend.WindowFrom, trend.WindowTo, trend.Bucket, trend.Completeness); err != nil {
+			return err
+		}
+		for _, reason := range trend.CompletenessReasons {
+			if _, err := fmt.Fprintf(out, "reason\t%s\n", reason); err != nil {
+				return err
+			}
+		}
+		for _, sample := range trend.Samples {
+			state := "complete"
+			if !sample.Present {
+				state = "absent"
+			} else if !sample.Complete {
+				state = "declared-incomplete"
+			}
+			if _, err := fmt.Fprintf(out, "sample\t%d..%d\t%s\ttasks=%d done=%d ppm=%d\tsubprojects=%d done=%d ppm=%d\n",
+				sample.From, sample.To, state,
+				sample.Tasks.TotalCount, sample.Tasks.CompletedCount, sample.Tasks.ProgressPPM,
+				sample.Subprojects.TotalCount, sample.Subprojects.CompletedCount, sample.Subprojects.ProgressPPM); err != nil {
+				return err
+			}
+			for _, gap := range sample.Gaps {
+				if _, err := fmt.Fprintf(out, "sample-gap\t%d\t%s\n", sample.To, gap); err != nil {
+					return err
+				}
+			}
+		}
+		for _, point := range trend.HealthPoints {
+			if _, err := fmt.Fprintf(out, "health\t%d\t%s\t%s\t%s\n", point.At, point.Health, point.EventID, point.Narrative); err != nil {
+				return err
+			}
+		}
+		_, err = fmt.Fprintf(out, "frontier\t%s\nfacts\t%s\n", trend.EvidenceFrontierDigest, trend.FactsDigest)
+		return err
+	}}
+	cmd.Flags().StringVar(&root, role, "", "The "+role+" coordinate, or an ID unique in the repository")
+	cmd.Flags().StringVar(&bucket, "bucket", "", "Bucket width: day or week; omitted means one whole-window bucket")
+	cmd.Flags().StringVar(&window, "window", "", "Optional window as <from>..<to>; omitted derives it from signed history")
+	addTeamPolicyIndexFlags(cmd, &opts)
 	return cmd
 }
 
