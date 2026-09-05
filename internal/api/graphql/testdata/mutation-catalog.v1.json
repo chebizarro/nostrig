@@ -965,7 +965,8 @@
       "OptionalParams": [
         "acceptance_evidence_ids",
         "close_reason",
-        "repo_addr"
+        "repo_addr",
+        "workflow_state_id"
       ],
       "AllowedRoles": [
         "admin",
