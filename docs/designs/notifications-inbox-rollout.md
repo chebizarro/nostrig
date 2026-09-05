@@ -119,7 +119,7 @@ What makes running it twice safe is the idempotency key. Recipient + source even
 | Fact builder, read authority, exact source-cut folds | `internal/notificationworker/facts.go` |
 | Replay algorithm and two-watermark cursor | `internal/notificationworker/worker.go` |
 | Sign, wrap, publish, receive | `internal/notificationworker/submit.go` |
-| Adapter contract, reference adapter, and secure webhook egress | `internal/notificationworker/{adapter,webhook}.go` |
+| Adapter contract, reference adapter, secure webhook egress, and Slack rendering | `internal/notificationworker/{adapter,webhook,slack}.go` |
 | Registered `notification/deliver` | `internal/taskfabric/notification_delivery_mutation.go` |
 | Local derivation and merge | `internal/indexer/notification_resolve.go` |
 | `manifest notify run\|daemon`, `manifest inbox derive` | `cmd/manifest/notify_cli.go` |
@@ -154,7 +154,9 @@ Each attempt resolves DNS again and rejects the whole result if it is empty or c
 
 The external body is still only the redacted `AdapterMessage`; `target_ref`, endpoint, repository coordinate, full recipient/source keys, and secret are absent. Requests carry `X-Manifest-Webhook-Idempotency-Key`, `X-Manifest-Webhook-Timestamp`, and `X-Manifest-Webhook-Signature`. The signature is lowercase HMAC-SHA256 rendered as `v1=<hex>` over the exact bytes `manifest-notification-webhook-v1\n<unix-seconds>\n<body>`. Receivers should check it with constant-time comparison, enforce their chosen timestamp-skew window, and deduplicate by idempotency key because delivery remains at least once.
 
-Any 2xx response succeeds. HTTP 408, 425, 429, 5xx, DNS failure, timeout, and ordinary connection failure reuse the existing bounded retry/backoff stream. Redirects, other 4xx responses, invalid TLS, forbidden addresses, malformed messages, and missing target mappings go directly to the existing dead-letter state. Neither outcome changes the already-durable canonical notification.
+Any 2xx response succeeds. HTTP 408, 425, 429, 5xx, DNS failure, timeout, and ordinary connection failure reuse the existing bounded retry/backoff stream. Redirects, TLS verification failures, non-retryable 3xx/4xx, malformed configuration, and policy-rejected addresses dead-letter immediately. Response bodies and unsafe network/TLS detail never reach errors or the DLQ.
+
+Slack incoming-webhook delivery (`nostrig-pkr`) reuses this transport unchanged. Signed `slack` routes still contain only an opaque `target_ref`; the incoming-webhook URL remains in the local target mapping. Slack's Block Kit-style body renders exactly the same `AdapterMessage` facts and adds no title or source content. OAuth, bots, and socket delivery remain deferred.
 
 ## Operating a worker
 
@@ -190,7 +192,7 @@ This runs the same pure evaluator the worker runs, over the signed facts the wor
 
 - **SLA-breach notifications** — landed by `nostrig-2ms` as evaluator V2 plus a durable worker-owned timer sidecar; the timer identity never substitutes for the retained intake event ID.
 - Notification and inbox web UI.
-- Production Slack, email, and push adapters. The secure webhook adapter landed in `nostrig-i0z`; operator configuration-file/secret-manager wiring, administration UI, and dead-letter replay commands remain integration-host work.
+- Production email and push adapters. Slack incoming-webhook delivery landed in `nostrig-pkr` over the secure webhook adapter from `nostrig-i0z`; OAuth/bot flows and public application packaging remain separate integration work.
 - Triage routing (`nostrig-n75`).
 - Digest batching and daily/weekly schedule execution. The vocabulary is frozen and validated; nothing executes it, and a batched route reports a stable `schedule-not-supported` omission rather than delivering immediately.
 - Team-epoch encryption of notification content, which waits on a general encrypted-content contract.

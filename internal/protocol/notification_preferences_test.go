@@ -189,22 +189,26 @@ func TestNotificationPreferencesCanonicalizeTheirCollections(t *testing.T) {
 // target is an opaque reference and can never be a URL or a credential.
 func TestNotificationRouteTargetsCannotCarrySecrets(t *testing.T) {
 	f := newSavedViewFixture(t)
-	for _, target := range []string{
-		"https://hooks.example.com/t/abc",
-		"user@example.com",
-		"ops primary",
-		"Ops/Primary",
-		strings.Repeat("a", MaxNotificationTargetRefBytes+1),
-		"",
-	} {
-		payload := f.preferences()
-		payload.Routes = []NotificationRouteV1{{
-			Channel: NotificationChannelWebhook, TargetRef: target, Enabled: true,
-			Schedule: NotificationScheduleV1{Mode: NotificationScheduleImmediate},
-		}}
-		if _, err := CanonicalNotificationPreferencesV1(payload); err == nil {
-			t.Fatalf("route target %q was accepted", target)
-		}
+	for _, channel := range []NotificationChannelV1{NotificationChannelWebhook, NotificationChannelSlack} {
+		t.Run(string(channel), func(t *testing.T) {
+			for _, target := range []string{
+				"https://hooks.example.com/t/abc",
+				"user@example.com",
+				"ops primary",
+				"Ops/Primary",
+				strings.Repeat("a", MaxNotificationTargetRefBytes+1),
+				"",
+			} {
+				payload := f.preferences()
+				payload.Routes = []NotificationRouteV1{{
+					Channel: channel, TargetRef: target, Enabled: true,
+					Schedule: NotificationScheduleV1{Mode: NotificationScheduleImmediate},
+				}}
+				if _, err := CanonicalNotificationPreferencesV1(payload); err == nil {
+					t.Fatalf("route target %q was accepted", target)
+				}
+			}
+		})
 	}
 }
 

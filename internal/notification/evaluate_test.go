@@ -216,6 +216,20 @@ func TestTwoRoutesOnOneChannelDoNotShareAnIdempotencyKey(t *testing.T) {
 // A subscription aimed at a Slack channel is a valid intent this workstream
 // cannot resolve. It is reported as an omission rather than dropped, so nothing
 // looks like it simply did not happen.
+func TestSlackPreferenceRouteProducesCandidate(t *testing.T) {
+	f := newFixture(t)
+	input := f.input(f.recipient(t, f.bob, func(payload *protocol.NotificationPreferencesV1) {
+		payload.Routes = []protocol.NotificationRouteV1{{
+			Channel: protocol.NotificationChannelSlack, TargetRef: "ops/alerts", Enabled: true,
+			Schedule: protocol.NotificationScheduleV1{Mode: protocol.NotificationScheduleImmediate},
+		}}
+	}))
+	result := mustEvaluate(t, input)
+	if len(result.Candidates) != 1 || result.Candidates[0].Channel != protocol.NotificationChannelSlack || result.Candidates[0].TargetRef != "ops/alerts" {
+		t.Fatalf("candidates=%#v", result.Candidates)
+	}
+}
+
 func TestSlackChannelSubscriptionIsAnOmission(t *testing.T) {
 	f := newFixture(t)
 	delta := f.membershipDelta(t,

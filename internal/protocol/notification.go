@@ -159,12 +159,13 @@ const (
 	// and no credential of it, is ever in signed state.
 	NotificationChannelPush    NotificationChannelV1 = "push"
 	NotificationChannelEmail   NotificationChannelV1 = "email"
+	NotificationChannelSlack   NotificationChannelV1 = "slack"
 	NotificationChannelWebhook NotificationChannelV1 = "webhook"
 )
 
 var notificationChannels = map[NotificationChannelV1]struct{}{
 	NotificationChannelInbox: {}, NotificationChannelPush: {},
-	NotificationChannelEmail: {}, NotificationChannelWebhook: {},
+	NotificationChannelEmail: {}, NotificationChannelSlack: {}, NotificationChannelWebhook: {},
 }
 
 func (c NotificationChannelV1) Valid() bool {

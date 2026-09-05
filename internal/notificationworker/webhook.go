@@ -97,6 +97,8 @@ type WebhookAdapter struct {
 	targets map[string]compiledWebhookTarget
 	timeout time.Duration
 	deps    webhookDependencies
+	channel protocol.NotificationChannelV1
+	render  func(AdapterMessage) ([]byte, error)
 }
 
 // NewWebhookAdapter constructs the production webhook adapter. It deliberately
@@ -111,8 +113,17 @@ func NewWebhookAdapter(config WebhookAdapterConfig) (*WebhookAdapter, error) {
 }
 
 func newWebhookAdapter(config WebhookAdapterConfig, deps webhookDependencies) (*WebhookAdapter, error) {
+	return newWebhookAdapterForChannel(config, deps, protocol.NotificationChannelWebhook, func(message AdapterMessage) ([]byte, error) {
+		return json.Marshal(message)
+	})
+}
+
+func newWebhookAdapterForChannel(config WebhookAdapterConfig, deps webhookDependencies, channel protocol.NotificationChannelV1, render func(AdapterMessage) ([]byte, error)) (*WebhookAdapter, error) {
 	if deps.resolver == nil || deps.dialer == nil || deps.now == nil {
 		return nil, fmt.Errorf("webhook adapter dependencies are incomplete")
+	}
+	if !channel.Valid() || channel == protocol.NotificationChannelInbox || render == nil {
+		return nil, fmt.Errorf("webhook adapter channel is invalid")
 	}
 	timeout := config.RequestTimeout
 	if timeout == 0 {
@@ -162,11 +173,14 @@ func newWebhookAdapter(config WebhookAdapterConfig, deps webhookDependencies) (*
 			endpoint: endpoint, host: host, port: port, secret: append([]byte(nil), target.Secret...),
 		}
 	}
-	return &WebhookAdapter{targets: targets, timeout: timeout, deps: deps}, nil
+	return &WebhookAdapter{targets: targets, timeout: timeout, deps: deps, channel: channel, render: render}, nil
 }
 
 func (a *WebhookAdapter) Channel() protocol.NotificationChannelV1 {
-	return protocol.NotificationChannelWebhook
+	if a == nil {
+		return ""
+	}
+	return a.channel
 }
 
 // Deliver signs and posts one redacted message. targetRef is used only for the
@@ -179,7 +193,7 @@ func (a *WebhookAdapter) Deliver(ctx context.Context, targetRef string, message 
 	if !ok {
 		return Permanent(errors.New("webhook target is not configured"))
 	}
-	if message.Channel != protocol.NotificationChannelWebhook || !validWebhookMessage(message) {
+	if message.Channel != a.channel || !validWebhookMessage(message) {
 		return Permanent(errors.New("webhook message is invalid"))
 	}
 
@@ -192,7 +206,7 @@ func (a *WebhookAdapter) Deliver(ctx context.Context, targetRef string, message 
 		}
 		return errors.New("webhook endpoint resolution failed")
 	}
-	body, err := json.Marshal(message)
+	body, err := a.render(message)
 	if err != nil {
 		return Permanent(errors.New("webhook message encoding failed"))
 	}

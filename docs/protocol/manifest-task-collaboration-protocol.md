@@ -286,7 +286,7 @@ A notification is **derived**, never authored. A delivery is the conclusion of a
 | `repository`, `recipient`, `worker_identity` | the anchor repository, the recipient's root principal, and the worker accountable for publishing |
 | `source_type`, `source_event_id`, `source_created_at` | the exact authoritative event and its signed instant |
 | `rule`, `rule_revision` | the closed rule and the digest of the pins it was decided under |
-| `channel`, `target_ref` | `inbox` (no target) or `push`/`email`/`webhook` with an opaque target |
+| `channel`, `target_ref` | `inbox` (no target) or `push`/`email`/`slack`/`webhook` with an opaque target |
 | `subject_type`, `subject`, `team` | what the notification is about, which is not what caused it |
 | `idempotency_key` | recipient + source event + rule revision + channel |
 | `derivation_evidence` | `manifest.notification-derivation.v1`: source pin, rule pins, evaluation instant, completeness |

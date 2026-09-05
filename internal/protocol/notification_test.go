@@ -290,19 +290,19 @@ func TestNotificationVocabulariesAreClosedAndSorted(t *testing.T) {
 	for _, channel := range NotificationChannels() {
 		channels = append(channels, string(channel))
 	}
-	if !sort.StringsAreSorted(channels) || len(channels) != 4 {
+	if !sort.StringsAreSorted(channels) || len(channels) != 5 {
 		t.Fatalf("channels = %v", channels)
 	}
 	if NotificationChannelInbox.RequiresTargetRef() {
 		t.Fatal("the inbox channel addresses the recipient and needs no target")
 	}
-	for _, channel := range []NotificationChannelV1{NotificationChannelPush, NotificationChannelEmail, NotificationChannelWebhook} {
+	for _, channel := range []NotificationChannelV1{NotificationChannelPush, NotificationChannelEmail, NotificationChannelSlack, NotificationChannelWebhook} {
 		if !channel.RequiresTargetRef() {
 			t.Fatalf("channel %q addresses an adapter and must name a target", channel)
 		}
 	}
 
-	for _, unknown := range []string{"", "slack", "SMS"} {
+	for _, unknown := range []string{"", "sms", "SMS"} {
 		if NotificationChannelV1(unknown).Valid() || NotificationSourceTypeV1(unknown).Valid() ||
 			NotificationSubjectTypeV1(unknown).Valid() {
 			t.Fatalf("unknown vocabulary value %q was accepted", unknown)

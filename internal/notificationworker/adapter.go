@@ -20,7 +20,8 @@ import (
 // identifiers and a rule name; it carries no title, no comment body, no project
 // narrative, and no target reference. A push service that received the task
 // title would be a copy of the repository's private content living in somebody
-// else's logs, and the recipient never agreed to that.
+// else's logs, and the recipient never agreed to that. The Slack adapter keeps
+// this same deliberately narrow fact set.
 //
 // Adapters also cannot affect canonical delivery. A job is staged only after
 // the gift wrap is durable, retried on its own bounded budget, and dead-lettered
@@ -82,10 +83,9 @@ func Permanent(err error) error { return &PermanentAdapterError{Err: err} }
 //
 // It exists to prove the interface is usable and the redaction is real, not to
 // deliver anything to anybody: it writes the same redacted record an operator
-// would want in a log. Production push, email, and Slack adapters are Phase 3
-// integrations and are deliberately not registered here -- an adapter that
-// resolves an external endpoint is a security surface, and this workstream
-// ships the contract rather than the surface.
+// would want in a log. Production push and email adapters remain deferred.
+// Slack delivery is implemented separately over the hardened webhook transport;
+// it is still registered only when an operator explicitly configures it.
 type StdoutAdapter struct {
 	Writer  io.Writer
 	channel protocol.NotificationChannelV1
