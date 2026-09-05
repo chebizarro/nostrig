@@ -1,4 +1,4 @@
-export const ADMIN_SECTIONS = ['hierarchy', 'grants', 'workflows', 'templates'] as const
+export const ADMIN_SECTIONS = ['hierarchy', 'grants', 'workflows', 'templates', 'customer-ops'] as const
 export type AdminSection = typeof ADMIN_SECTIONS[number]
 
 export const SETTINGS_SECTIONS = [

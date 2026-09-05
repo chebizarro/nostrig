@@ -55,3 +55,15 @@ for (const viewport of [
     await expectAxeClean(page)
   })
 }
+
+test('the customer directory route is reachable, qualified, and discloses nothing without a grant', async ({ page }) => {
+  await page.goto('/customers')
+  await expect(page.getByRole('heading', { name: 'Customers' })).toBeVisible()
+  // No identity is connected: the screen shows a qualified state and never a
+  // row count. The directory is grants-gated with visibility before counts.
+  await expect(page.locator('body')).not.toContainText(/\d+ customers?/)
+  await expectAxeClean(page)
+  await page.goto('/customers/acme')
+  await expect(page.getByRole('heading', { name: 'Customers' })).toBeVisible()
+  await expectAxeClean(page)
+})

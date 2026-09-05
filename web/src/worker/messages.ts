@@ -61,6 +61,7 @@ export type QueryName =
   | 'roadmap'
   | 'triage'
   | 'intake-detail'
+  | 'customers'
   | 'admin-snapshot'
   | 'projects'
   | 'cycles'

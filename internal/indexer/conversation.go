@@ -187,114 +187,45 @@ func (i *Indexer) refoldConversationTarget(ctx context.Context, generation strin
 			events = append(events, conversationFoldEvent{id: input.Event.EventID, createdAt: input.Event.CreatedAt, op: *op, payload: payload})
 		}
 	}
-	sort.Slice(events, func(a, b int) bool {
-		if events[a].createdAt != events[b].createdAt {
-			return events[a].createdAt < events[b].createdAt
-		}
-		return events[a].id < events[b].id
-	})
-	byID := map[string]conversationFoldEvent{}
-	for _, event := range events {
-		byID[event.id] = event
+	// The fold itself is the shared pure function both languages certify; this
+	// side only supplies the evidence verdicts its projections resolve.
+	foldInput := protocol.ConversationFoldInputV1{
+		TargetKind: key.Kind, Target: key.Target, TargetFound: targetFound,
+		Evidence: map[string]protocol.ConversationEvidenceVerdict{},
 	}
-	eligible := map[string]bool{}
-	ancestors := map[string]map[string]struct{}{}
-	live := map[string]map[string]protocol.ConversationReferenceV1{}
-	applied, pending, rejected := []string{}, []string{}, []string{}
 	for _, event := range events {
-		missing := !targetFound
-		ancestry := map[string]struct{}{}
-		for _, parent := range event.op.Parents {
-			if _, ok := byID[parent]; !ok || !eligible[parent] {
-				missing = true
-				continue
-			}
-			ancestry[parent] = struct{}{}
-			for ancestor := range ancestors[parent] {
-				ancestry[ancestor] = struct{}{}
-			}
-		}
-		if missing {
-			pending = append(pending, event.id)
+		foldInput.Events = append(foldInput.Events, protocol.ConversationFoldEventV1{
+			EventID: event.id, CreatedAt: event.createdAt, Op: event.op.Op,
+			Parents: append([]string(nil), event.op.Parents...), Payload: event.payload,
+		})
+		if event.op.Op != protocol.OpConversationLink {
 			continue
 		}
-		if event.op.Op == protocol.OpConversationLink {
-			evidence, err := i.conversationLinkEvidence(ctx, generation, key, event)
-			if err != nil {
-				return indexstore.ConversationProjectionRecord{}, err
-			}
-			if evidence == conversationEvidenceMissing {
-				pending = append(pending, event.id)
-				continue
-			}
-			if evidence == conversationEvidenceDenied {
-				rejected = append(rejected, event.id)
-				continue
-			}
-			if _, ok := live[event.payload.ReferenceID]; !ok && len(live) >= protocol.MaxConversationReferences {
-				rejected = append(rejected, event.id)
-				continue
-			}
-			if live[event.payload.ReferenceID] == nil {
-				live[event.payload.ReferenceID] = map[string]protocol.ConversationReferenceV1{}
-			}
-			live[event.payload.ReferenceID][event.id] = *event.payload.Reference
-		} else {
-			removed := false
-			for dot := range live[event.payload.ReferenceID] {
-				if _, ok := ancestry[dot]; ok {
-					delete(live[event.payload.ReferenceID], dot)
-					removed = true
-				}
-			}
-			if !removed {
-				rejected = append(rejected, event.id)
-				continue
-			}
-			if len(live[event.payload.ReferenceID]) == 0 {
-				delete(live, event.payload.ReferenceID)
-			}
+		evidence, err := i.conversationLinkEvidence(ctx, generation, key, event)
+		if err != nil {
+			return indexstore.ConversationProjectionRecord{}, err
 		}
-		eligible[event.id] = true
-		ancestors[event.id] = ancestry
-		applied = append(applied, event.id)
-	}
-	frontierSet := map[string]struct{}{}
-	for _, id := range applied {
-		frontierSet[id] = struct{}{}
-	}
-	for _, event := range events {
-		if eligible[event.id] {
-			for _, parent := range event.op.Parents {
-				delete(frontierSet, parent)
-			}
+		switch evidence {
+		case conversationEvidenceReady:
+			foldInput.Evidence[event.id] = protocol.ConversationEvidenceReady
+		case conversationEvidenceDenied:
+			foldInput.Evidence[event.id] = protocol.ConversationEvidenceDenied
+		default:
+			foldInput.Evidence[event.id] = protocol.ConversationEvidenceMissing
 		}
 	}
-	frontier := make([]string, 0, len(frontierSet))
-	for id := range frontierSet {
-		frontier = append(frontier, id)
+	fold := protocol.FoldConversationHistory(foldInput)
+	references := make([]indexstore.ConversationReferenceState, 0, len(fold.References))
+	for _, reference := range fold.References {
+		references = append(references, indexstore.ConversationReferenceState{ReferenceID: reference.ReferenceID, Reference: reference.Reference})
 	}
-	sort.Strings(frontier)
-	references := make([]indexstore.ConversationReferenceState, 0, len(live))
-	for id, dots := range live {
-		ids := make([]string, 0, len(dots))
-		for dot := range dots {
-			ids = append(ids, dot)
-		}
-		sort.Strings(ids)
-		references = append(references, indexstore.ConversationReferenceState{ReferenceID: id, Reference: dots[ids[len(ids)-1]]})
-	}
-	sort.Slice(references, func(a, b int) bool { return references[a].ReferenceID < references[b].ReferenceID })
-	sort.Strings(applied)
-	sort.Strings(pending)
-	sort.Strings(rejected)
 	completeness := indexstore.CompletenessComplete
 	reason := indexstore.ReasonCode("")
-	if len(pending) > 0 {
+	if !fold.Complete {
 		completeness = indexstore.CompletenessPendingParents
 		reason = indexstore.ReasonProjectionUnavailable
 	}
-	projection, err := indexstore.CanonicalConversationProjectionRecord(indexstore.ConversationProjectionRecord{Key: key, ProjectionGeneration: generation, References: references, AppliedEventIDs: applied, PendingEventIDs: pending, RejectedEventIDs: rejected, Frontier: frontier, FrontierDigest: protocol.FrontierDigest(frontier), Completeness: completeness, Reason: reason})
+	projection, err := indexstore.CanonicalConversationProjectionRecord(indexstore.ConversationProjectionRecord{Key: key, ProjectionGeneration: generation, References: references, AppliedEventIDs: fold.Applied, PendingEventIDs: fold.Pending, RejectedEventIDs: fold.Rejected, Frontier: fold.Frontier, FrontierDigest: fold.FrontierDigest, Completeness: completeness, Reason: reason})
 	if err != nil {
 		return projection, err
 	}

@@ -1,7 +1,8 @@
 import type {
-  AdminAuthority, AdminCollection, AdminRole, AdminSnapshot, GrantAdminRow,
+  AdminAuthority, AdminCollection, AdminRole, AdminSnapshot, CustomerOpsAdmin, CustomerOpsConfigRow, GrantAdminRow,
   OrganizationAdminRow, TeamAdminRow, TemplateAdminRow, WorkflowAdminRow,
 } from '../entities/admin-types'
+import { validateConversationOriginsData, validateRoutingRulesData, validateSLAPolicyData } from '../entities/customer-entities'
 import {
   assertPolicyCoordinate, assertRepositoryCoordinate, coordinateParts, parseOrganizationCoordinate,
   parseTeamCoordinate, parseWorkflowConfigurationCoordinate, teamAnchorRepository,
@@ -133,7 +134,7 @@ export function buildAdminSnapshot(
 ): AdminSnapshot {
   const policy = repositoryPolicy(entities, repository)
   const emptyAuthority: AdminAuthority = {
-    level: 'none', canGrant: false, canRevoke: false, canPublishWorkflow: false, canPublishTemplate: false,
+    level: 'none', canGrant: false, canRevoke: false, canPublishWorkflow: false, canPublishTemplate: false, canConfigureCustomerOps: false,
     grantId: null, policy: policy?.coordinate ?? null, policyEventId: policy?.row.sourceEventId ?? null,
     coordinator: policy?.coordinator ?? null, evidenceEventIds: policy === null ? [] : [policy.row.sourceEventId],
     complete: evidence.coverage === 'complete' && policy !== null,
@@ -151,11 +152,12 @@ export function buildAdminSnapshot(
     canRevoke: owner || grantFor('grant/revoke', ['admin', 'operator', 'organization-admin']),
     canPublishWorkflow: owner || grantFor('workflow/publish', ['admin', 'operator', 'organization-admin', 'maintainer', 'team-lead']),
     canPublishTemplate: owner || grantFor('template/publish', ['admin', 'operator', 'organization-admin', 'maintainer', 'team-lead']),
+    canConfigureCustomerOps: owner || ['routing/rules-set', 'sla/policy-set', 'conversation/origins-set'].some((method) => grantFor(method, ['admin', 'operator', 'organization-admin'])),
     grantId: owner ? null : active[0]?.grantId ?? null, policy: policy.coordinate, policyEventId: policy.row.sourceEventId,
     coordinator: policy.coordinator, evidenceEventIds: unique([policy.row.sourceEventId, ...active.map((row) => row.sourceEventId)]),
     complete: evidence.coverage === 'complete', reason: null,
   }
-  if (!authority.canGrant && !authority.canRevoke && !authority.canPublishWorkflow && !authority.canPublishTemplate) {
+  if (!authority.canGrant && !authority.canRevoke && !authority.canPublishWorkflow && !authority.canPublishTemplate && !authority.canConfigureCustomerOps) {
     return hidden(repository, entities, evidence, { ...authority, level: 'none', reason: 'identity has no administrative grant' })
   }
   const canAuthor = (row: EntityProjection, method: string) => row.author.toLowerCase() === policy.owner || grants.some((candidate) => candidate.state === 'active' && candidate.principal === row.author.toLowerCase() && (candidate.expiresAt === null || candidate.expiresAt > at) && methodAllowed(candidate, method) && hasRole(candidate, ['admin', 'operator', 'organization-admin', 'maintainer', 'team-lead']) && (row.scope === repository || candidate.team === row.scope))
@@ -166,17 +168,35 @@ export function buildAdminSnapshot(
   const workflows = authority.canPublishWorkflow ? entities.filter((row) => row.type === 'workflow-configuration' && canAuthor(row, 'workflow/publish')).map((row) => workflow(row, repository, policy.coordinate, policy.row.sourceEventId)).filter((row): row is WorkflowAdminRow => row !== null).sort((a, b) => a.coordinate.localeCompare(b.coordinate)) : []
   const templates = authority.canPublishTemplate ? entities.filter((row) => row.type === 'template' && canAuthor(row, 'template/publish')).map((row) => template(row, repository, policy.coordinate, policy.row.sourceEventId)).filter((row): row is TemplateAdminRow => row !== null).sort((a, b) => a.coordinate.localeCompare(b.coordinate)) : []
   const visibleGrants = authority.canGrant || authority.canRevoke ? grants.filter((row) => owner || visibleTeamCoordinates.has(row.team)).sort((a, b) => a.coordinate.localeCompare(b.coordinate)) : []
-  return snapshot(repository, entities, evidence, authority, organizations, teams, visibleGrants, workflows, templates)
+  const customerOps = authority.canConfigureCustomerOps ? customerOpsRows(entities, repository) : { routingRules: null, slaPolicy: null, conversationOrigins: null }
+  return snapshot(repository, entities, evidence, authority, organizations, teams, visibleGrants, workflows, templates, customerOps)
+}
+
+function customerOpsRows(entities: readonly EntityProjection[], repository: string): CustomerOpsAdmin {
+  const config = (type: string, validate: (data: string, scope: string) => unknown): CustomerOpsConfigRow | null => {
+    const row = entities.find((entity) => entity.type === type && entity.scope === repository && entity.entityId === 'current')
+    if (row === undefined) return null
+    try {
+      validate(row.data, row.scope)
+      const data = object(row.data)
+      return data === null ? null : { sourceEventId: row.sourceEventId, data }
+    } catch { return null }
+  }
+  return {
+    routingRules: config('routing-rules', validateRoutingRulesData),
+    slaPolicy: config('sla-policy', validateSLAPolicyData),
+    conversationOrigins: config('conversation-origins', validateConversationOriginsData),
+  }
 }
 
 function hidden(repository: string, entities: readonly EntityProjection[], evidence: FreshnessEvidence, authority: AdminAuthority): AdminSnapshot {
-  return snapshot(repository, entities, evidence, authority, [], [], [], [], [])
+  return snapshot(repository, entities, evidence, authority, [], [], [], [], [], { routingRules: null, slaPolicy: null, conversationOrigins: null })
 }
-function snapshot(repository: string, entities: readonly EntityProjection[], evidence: FreshnessEvidence, authority: AdminAuthority, organizations: readonly OrganizationAdminRow[], teams: readonly TeamAdminRow[], grants: readonly GrantAdminRow[], workflows: readonly WorkflowAdminRow[], templates: readonly TemplateAdminRow[]): AdminSnapshot {
+function snapshot(repository: string, entities: readonly EntityProjection[], evidence: FreshnessEvidence, authority: AdminAuthority, organizations: readonly OrganizationAdminRow[], teams: readonly TeamAdminRow[], grants: readonly GrantAdminRow[], workflows: readonly WorkflowAdminRow[], templates: readonly TemplateAdminRow[], customerOps: CustomerOpsAdmin): AdminSnapshot {
   return {
     generationId: unique(entities.map((row) => row.sourceEventId)).join('|'), repository,
     organizations: collection(organizations), teams: collection(teams), grants: collection(grants),
-    workflows: collection(workflows), templates: collection(templates), viewer: authority, evidence,
+    workflows: collection(workflows), templates: collection(templates), customerOps, viewer: authority, evidence,
   }
 }
 

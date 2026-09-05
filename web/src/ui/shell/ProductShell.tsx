@@ -12,6 +12,7 @@ const navigation: readonly { readonly label: string; readonly route: ProductRout
   { label: 'Cycles', route: { name: 'cycles' } },
   { label: 'Inbox', route: { name: 'inbox' } },
   { label: 'Triage', route: { name: 'triage' } },
+  { label: 'Customers', route: { name: 'customers' } },
   { label: 'Admin', route: { name: 'admin' } },
   { label: 'Outbox', route: { name: 'outbox' } },
   { label: 'Settings', route: { name: 'settings' } },

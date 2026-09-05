@@ -98,6 +98,21 @@ export const MUTATIONS: readonly MutationDescriptor[] = [
     cliOperation: 'template-publish', method: 'template/publish', revision: 'none', offlineQueue: 'never',
     required: ['repo_addr', 'template_event'], optional: ['expected_event_id'],
   },
+  // The customer-requests configuration surface: the ordered routing table,
+  // the per-tier SLA table, and the conversation origin allowlist. All three
+  // are singleton owner-or-admin entities published under CAS.
+  {
+    cliOperation: 'routing-rules-set', method: 'routing/rules-set', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'routing_rules_event'], optional: ['expected_event_id'],
+  },
+  {
+    cliOperation: 'sla-policy-set', method: 'sla/policy-set', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'sla_policy_event'], optional: ['expected_event_id'],
+  },
+  {
+    cliOperation: 'conversation-origins-set', method: 'conversation/origins-set', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'origins_event'], optional: ['expected_event_id'],
+  },
 ]
 
 const BY_OPERATION = new Map(MUTATIONS.map((descriptor) => [descriptor.cliOperation, descriptor]))

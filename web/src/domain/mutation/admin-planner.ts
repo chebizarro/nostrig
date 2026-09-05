@@ -2,6 +2,7 @@ import type { Signer, UnsignedEvent } from '../auth/signer'
 import type { AdminRole, AdminSnapshot, GrantAdminRow, TemplateAdminRow, WorkflowAdminRow } from '../entities/admin-types'
 import { buildDValue, isLowerHex, isTeamPolicyIdentifier, teamAnchorRepository } from '../protocol/coordinates'
 import { canonicalTemplate, decodeWorkflowConfiguration, type TemplateV1 } from '../tasktemplate'
+import { validateConversationOriginsData, validateRoutingRulesData, validateSLAPolicyData } from '../entities/customer-entities'
 import { encodeGoJson } from '../wire/canonical-json'
 import type { NostrEvent } from '../wire/nostr-event'
 import type { JsonValue } from '../wire/types'
@@ -19,6 +20,9 @@ export type AdminAction =
   | { readonly type: 'revoke'; readonly grant: GrantAdminRow; readonly reason?: string }
   | { readonly type: 'publish-workflow'; readonly workflow: WorkflowAdminRow; readonly stateNames: Readonly<Record<string, string>> }
   | { readonly type: 'publish-template'; readonly template: TemplateAdminRow; readonly name: string; readonly description?: string }
+  | { readonly type: 'set-routing-rules'; readonly data: Readonly<Record<string, unknown>>; readonly expectedEventId: string | null }
+  | { readonly type: 'set-sla-policy'; readonly data: Readonly<Record<string, unknown>>; readonly expectedEventId: string | null }
+  | { readonly type: 'set-conversation-origins'; readonly data: Readonly<Record<string, unknown>>; readonly expectedEventId: string | null }
 
 export interface AdminPlanningContext {
   readonly online: boolean
@@ -31,10 +35,10 @@ export type AdminPlan =
   | { readonly kind: 'refused'; readonly reason: string }
   | {
       readonly kind: 'mutation'
-      readonly cliOperation: 'grant-issue' | 'grant-revoke' | 'workflow-publish' | 'template-publish'
+      readonly cliOperation: 'grant-issue' | 'grant-revoke' | 'workflow-publish' | 'template-publish' | 'routing-rules-set' | 'sla-policy-set' | 'conversation-origins-set'
       readonly unsignedEvent: UnsignedEvent
       readonly params: Readonly<Record<string, JsonValue>>
-      readonly eventParameter: 'security_event' | 'workflow_event' | 'template_event'
+      readonly eventParameter: 'security_event' | 'workflow_event' | 'template_event' | 'routing_rules_event' | 'sla_policy_event' | 'origins_event'
       readonly expectedEventId: string | null
     }
 
@@ -51,6 +55,7 @@ function allowed(snapshot: AdminSnapshot, action: AdminAction['type']): boolean 
   if (action === 'grant') return snapshot.viewer.canGrant
   if (action === 'revoke') return snapshot.viewer.canRevoke
   if (action === 'publish-workflow') return snapshot.viewer.canPublishWorkflow
+  if (action === 'set-routing-rules' || action === 'set-sla-policy' || action === 'set-conversation-origins') return snapshot.viewer.canConfigureCustomerOps
   return snapshot.viewer.canPublishTemplate
 }
 
@@ -104,6 +109,26 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
       return { kind: 'mutation', cliOperation, unsignedEvent, eventParameter: 'security_event', expectedEventId: null, params: { repo_addr: snapshot.repository, team, security_event: null } }
     }
 
+    if (action.type === 'set-routing-rules' || action.type === 'set-sla-policy' || action.type === 'set-conversation-origins') {
+      const encoded = encodeGoJson(action.data as never)
+      const current = action.type === 'set-routing-rules' ? snapshot.customerOps.routingRules : action.type === 'set-sla-policy' ? snapshot.customerOps.slaPolicy : snapshot.customerOps.conversationOrigins
+      if ((current?.sourceEventId ?? null) !== action.expectedEventId) return refuse('the configuration moved; refresh before publishing')
+      // The same certified validators the ingest side runs decide here whether
+      // this table is publishable at all, with the coordinator's exact words.
+      if (action.type === 'set-routing-rules') {
+        validateRoutingRulesData(encoded, snapshot.repository)
+        return entityPlan(snapshot, 'routing-rules-set', 'routing_rules_event', 'routing-rules', 'routing-rules', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
+      }
+      if (action.type === 'set-sla-policy') {
+        validateSLAPolicyData(encoded, snapshot.repository)
+        return entityPlan(snapshot, 'sla-policy-set', 'sla_policy_event', 'sla-policy', 'sla-policy', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
+      }
+      validateConversationOriginsData(encoded, snapshot.repository)
+      const owner = snapshot.repository.split(':')[1] ?? ''
+      if (context.signerPubkey !== owner) return refuse('the origin allowlist is repository-owner signed')
+      return entityPlan(snapshot, 'conversation-origins-set', 'origins_event', 'conversation-origins', 'conversation-origins', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
+    }
+
     if (action.type === 'publish-workflow') {
       const row = action.workflow
       if (!snapshot.workflows.rows.some((candidate) => candidate.coordinate === row.coordinate && candidate.sourceEventId === row.sourceEventId)) return refuse('the workflow revision is not in this snapshot')
@@ -134,9 +159,10 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
 
 function entityPlan(
   snapshot: AdminSnapshot,
-  cliOperation: 'workflow-publish' | 'template-publish',
-  eventParameter: 'workflow_event' | 'template_event',
-  entityType: 'workflow-configuration' | 'template', namespace: 'workflow' | 'template',
+  cliOperation: 'workflow-publish' | 'template-publish' | 'routing-rules-set' | 'sla-policy-set' | 'conversation-origins-set',
+  eventParameter: 'workflow_event' | 'template_event' | 'routing_rules_event' | 'sla_policy_event' | 'origins_event',
+  entityType: 'workflow-configuration' | 'template' | 'routing-rules' | 'sla-policy' | 'conversation-origins',
+  namespace: 'workflow' | 'template' | 'routing-rules' | 'sla-policy' | 'conversation-origins',
   scope: string, id: string, expectedEventId: string, data: Readonly<Record<string, unknown>>, createdAt: number,
 ): AdminPlan {
   descriptorFor(cliOperation)
@@ -147,8 +173,11 @@ function entityPlan(
     content: encodeGoJson(content as never),
   }
   return {
-    kind: 'mutation', cliOperation, unsignedEvent, eventParameter, expectedEventId,
-    params: { repo_addr: snapshot.repository, [eventParameter]: null, expected_event_id: expectedEventId },
+    kind: 'mutation', cliOperation, unsignedEvent, eventParameter, expectedEventId: expectedEventId === '' ? null : expectedEventId,
+    params: {
+      repo_addr: snapshot.repository, [eventParameter]: null,
+      ...(expectedEventId === '' ? {} : { expected_event_id: expectedEventId }),
+    },
   }
 }
 

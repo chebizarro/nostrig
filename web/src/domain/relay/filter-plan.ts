@@ -54,6 +54,10 @@ export function repositoryAnchoredEntities(): EntityType[] {
     'cycle',
     'saved-view',
     'view-user-intent',
+    'customer',
+    'conversation-origins',
+    'sla-policy',
+    'routing-rules',
   ]
 }
 

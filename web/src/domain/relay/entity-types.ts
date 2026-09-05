@@ -25,6 +25,10 @@ export type EntityType =
   | 'workflow-configuration'
   | 'notification-preferences'
   | 'inbox-state'
+  | 'customer'
+  | 'conversation-origins'
+  | 'sla-policy'
+  | 'routing-rules'
 
 export const ENTITY_NAMESPACES: Readonly<Record<EntityType, string>> = {
   policy: 'policy',
@@ -45,6 +49,10 @@ export const ENTITY_NAMESPACES: Readonly<Record<EntityType, string>> = {
   'workflow-configuration': 'workflow',
   'notification-preferences': 'notification-prefs',
   'inbox-state': 'inbox',
+  customer: 'customer',
+  'conversation-origins': 'conversation-origins',
+  'sla-policy': 'sla-policy',
+  'routing-rules': 'routing-rules',
 }
 
 export function isEntityType(value: string): value is EntityType {

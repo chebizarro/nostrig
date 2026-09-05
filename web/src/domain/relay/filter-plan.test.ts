@@ -31,7 +31,9 @@ const GO_DIGESTS = {
   checkpointsBounded: 'ad4d0243b3d4f7d16a6351fb55731ab442fa050a5aad371016ef38cda597ad0e',
   giftwrap: '2b56c3280fbbf14f842e0eaed3fdfe9ac4dd3db24d322f2bfa7563b08a77b252',
   entityPlan: [
-    '727cc99076a1cc0fa8df97270f3f79d83cc9866be59210f75083f8dfaa88cfba',
+    // Regenerated with the customer-requests families (customer,
+    // conversation-origins, sla-policy, routing-rules) added on both sides.
+    '3915caa7e918ae7ba5a01521a8cf8eb49aa54eb5ac1300f75aedce6514af2ff4',
     'a47e8dd6057e76ae7cbe1caf181ced1bf099aff86a7f76bdfc27a01cdfe020d9',
     '93f4a444940478a482eb1453fe0de4f8f880ad02d8544b1284b7a639c350b224',
     '4e1baf463b629e9569e463adbe9d0789fb3efa4a436a84c82c7fc7c338a5abe0',

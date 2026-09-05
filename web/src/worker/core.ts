@@ -12,7 +12,8 @@ import { projectionsAreStale, rebuildProjections, unresolvedOperationAuthorizati
 import { assembleTaskWorkspace } from '../domain/store/task-workspace'
 import { assembleSavedViewBoard, assembleWorkflowBoard } from '../domain/store/boards'
 import { assembleRoadmap } from '../domain/store/roadmap'
-import { assembleTriageQueue } from '../domain/store/intake'
+import { assembleTriageCorpus, assembleTriageQueue } from '../domain/store/intake'
+import { assembleCustomerDirectory } from '../domain/store/customers'
 import { assembleAdminSnapshot } from '../domain/store/admin'
 import { checkpointFilters, materializedOperationFilters } from '../domain/relay/filter-plan'
 import { newFilterSet } from '../domain/nostr/filter'
@@ -601,6 +602,17 @@ export class WorkerCore {
           return { payload: queue.rows.find((row) => row.coordinate === coordinate) ?? null, evidence }
         }
         return { payload: queue, evidence }
+      }
+
+      case 'customers': {
+        const evidence = await entityEvidence()
+        const corpus = await assembleTriageCorpus(state.db, state.repository, state.recipient, evidence)
+        const directory = await assembleCustomerDirectory(
+          state.db, state.repository, state.recipient, evidence,
+          Math.floor((this.deps.now ?? Date.now)() / 1000),
+          corpus.queue, corpus.decisions,
+        )
+        return { payload: directory, evidence }
       }
 
       case 'roadmap': {

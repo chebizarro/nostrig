@@ -11,6 +11,7 @@ export type ProductRoute =
   | { readonly name: 'cycle'; readonly cycleId: string }
   | { readonly name: 'inbox' }
   | { readonly name: 'triage'; readonly intakeId?: string }
+  | { readonly name: 'customers'; readonly customerId?: string }
   | { readonly name: 'admin'; readonly section?: AdminSection }
   | { readonly name: 'settings'; readonly section?: SettingsSection }
   // Phase 2 index and delivery surfaces remain first-class, reachable routes.
@@ -31,6 +32,7 @@ const staticRoutes: ReadonlyMap<string, ProductRoute> = new Map([
   ['/cycles', { name: 'cycles' }],
   ['/inbox', { name: 'inbox' }],
   ['/triage', { name: 'triage' }],
+  ['/customers', { name: 'customers' }],
   ['/admin', { name: 'admin' }],
   ['/outbox', { name: 'outbox' }],
   ['/settings', { name: 'settings' }],
@@ -85,6 +87,7 @@ export function matchRoute(pathname: string): ProductRoute | null {
     case 'projects': return { name: 'project', projectId: identifier }
     case 'cycles': return { name: 'cycle', cycleId: identifier }
     case 'triage': return isIntakeCoordinate(identifier) ? { name: 'triage', intakeId: identifier } : null
+    case 'customers': return /^[a-z0-9][a-z0-9-]*$/.test(identifier) ? { name: 'customers', customerId: identifier } : null
     case 'admin': return ADMIN_SECTIONS.includes(identifier as AdminSection) ? { name: 'admin', section: identifier as AdminSection } : null
     case 'settings': return SETTINGS_SECTIONS.includes(identifier as SettingsSection) ? { name: 'settings', section: identifier as SettingsSection } : null
     default: return null
@@ -112,6 +115,8 @@ export function routeHref(route: ProductRoute): string {
       if (route.intakeId === undefined) return '/triage'
       if (!isIntakeCoordinate(route.intakeId)) throw new TypeError('route identifier is malformed')
       return `/triage/${encodedIdentifier(route.intakeId)}`
+    case 'customers':
+      return route.customerId === undefined ? '/customers' : `/customers/${encodedIdentifier(route.customerId)}`
     case 'admin': return route.section === undefined ? '/admin' : `/admin/${encodedIdentifier(route.section)}`
     case 'outbox': return '/outbox'
     case 'settings': return route.section === undefined ? '/settings' : `/settings/${encodedIdentifier(route.section)}`

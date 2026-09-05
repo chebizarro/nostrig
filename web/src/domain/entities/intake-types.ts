@@ -12,7 +12,9 @@ export interface IntakeFoldInput { coordinate: string; revisions: IntakeRevision
 export interface IntakeCompleteness { request_observed: boolean; admission_resolved: boolean; configuration_resolved: boolean; decisions_settled: boolean; template_deferred: boolean }
 export interface IntakeFold { coordinate: string; has_request: boolean; current_event_id?: string; submitter?: string; submitted_at?: number; retained_revisions?: string[]; baseline: { disposition: IntakeDisposition; mode: string; reasons?: string[]; policy_event_id: string; submitter_is_writer: boolean }; baseline_resolved: boolean; state: string; state_event_id?: string; disposition?: IntakeDisposition; disposition_event_id?: string; linked_task?: string; merge_target?: IntakeDecisionPayload['merge_target']; snooze_until?: number; route_target?: IntakeDecisionPayload['route_target']; applied?: string[]; pending?: string[]; rejected?: string[]; applied_frontier?: string[]; observed_frontier?: string[]; history?: string[]; sla: { applies: boolean; settled: boolean; [key: string]: unknown }; completeness: IntakeCompleteness }
 export interface IntakeFoldResult { fold: IntakeFold; dispositions: Record<string, 'applied' | 'pending' | 'rejected'>; reasons: Record<string, string> }
-export interface IntakeQueueItem { coordinate: string; title: string; submitter: string; currentRevision: string; fold: IntakeFoldResult; canWithdraw?: boolean }
+export interface IntakeSlaBadgeInfo { customer: string; tier: string; clocks: { respondBy: number; resolveBy: number; response: string; resolution: string } }
+export interface ConversationAnchor { reference_id: string; reference: { kind: string; label: string; url: string } }
+export interface IntakeQueueItem { coordinate: string; title: string; submitter: string; currentRevision: string; fold: IntakeFoldResult; canWithdraw?: boolean; sla?: IntakeSlaBadgeInfo; conversation?: ConversationAnchor[] }
 export interface TriageQueueModel { rows: IntakeQueueItem[]; count: number; complete: boolean; incompleteReasons: string[]; canTriage: boolean }
 
 /** Applies visibility before returning either rows or their count. Relay content remains public. */

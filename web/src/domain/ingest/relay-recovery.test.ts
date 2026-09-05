@@ -12,6 +12,17 @@ async function settle(times = 20): Promise<void> {
   await new Promise((resolve) => globalThis.setTimeout(resolve, 10))
 }
 
+/**
+ * Waits for an asynchronous condition rather than a fixed number of turns:
+ * under a loaded parallel test run, a fixed settle count is a race.
+ */
+async function settleUntil(condition: () => Promise<boolean>, attempts = 200): Promise<void> {
+  for (let index = 0; index < attempts; index += 1) {
+    if (await condition()) return
+    await settle(5)
+  }
+}
+
 describe('digest-continuous relay recovery', () => {
   it('replays an equal-timestamp handoff inclusively, folds once, and closes only at replacement EOSE', async () => {
     const signer = new TestSigner(51)
@@ -56,7 +67,10 @@ describe('digest-continuous relay recovery', () => {
     now = 3_000
     expect(timers.size).toBe(1)
     ;[...timers.values()][0]!()
-    await settle(40)
+    await settleUntil(async () => {
+      const candidate = await getCoverage(db, relay.url, set.digest)
+      return candidate?.openGaps.length === 0 && candidate.highWaterEventId === missed.id
+    })
     const recovered = await getCoverage(db, relay.url, set.digest)
     expect(recovered).toMatchObject({ filterDigest: set.digest, highWaterCreatedAt: 100, highWaterEventId: missed.id, openGaps: [] })
     expect(recovered!.eoseAt).toBe(3_000)
@@ -101,6 +115,9 @@ describe('digest-continuous relay recovery', () => {
     expect(JSON.parse(request[1]!)[0].since).toBe(200)
     expect(await db.count('raw_events')).toBe(2)
     expect((await getCoverage(db, 'wss://relay.a', set.digest))?.filterDigest).toBe(set.digest)
+    // Let any in-flight EOSE completion finish before the database closes:
+    // closing under it raises an InvalidStateError from another test's report.
+    await settle()
     session.close()
     db.close()
   })

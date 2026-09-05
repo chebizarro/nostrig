@@ -20,6 +20,26 @@ export function IntakeDetail({ item, evidence, canTriage, onBack, onAction, inte
     <p class="notice">This content is public on its relays. The console applies role visibility before rows and counts.</p>
     {intents.filter((intent) => intent.kind === 'triage-action' && intent.intakeId === item.coordinate).map((intent) => <PendingIntentReceipt key={intent.id} intent={intent} />)}
     <dl class="summary-grid"><div><dt>Admission</dt><dd>{fold.baseline_resolved ? fold.disposition || fold.baseline.disposition : 'unknown — policy evidence incomplete'}</dd></div><div><dt>Submitter</dt><dd><code>{item.submitter}</code></dd></div><div><dt>Revision</dt><dd><code>{item.currentRevision}</code></dd></div></dl>
+    {item.sla !== undefined && <section aria-labelledby="intake-sla-heading">
+      <h3 id="intake-sla-heading">Customer SLA</h3>
+      <dl class="summary-grid">
+        <div><dt>Customer</dt><dd>{item.sla.customer} <span class="badge" aria-label={`Tier ${item.sla.tier}`}>{item.sla.tier}</span></dd></div>
+        <div><dt>Response clock</dt><dd>{item.sla.clocks.response}{item.sla.clocks.respondBy > 0 ? ` — deadline ${new Date(item.sla.clocks.respondBy * 1000).toISOString()}` : ''}</dd></div>
+        <div><dt>Resolution clock</dt><dd>{item.sla.clocks.resolution}{item.sla.clocks.resolveBy > 0 ? ` — deadline ${new Date(item.sla.clocks.resolveBy * 1000).toISOString()}` : ''}</dd></div>
+      </dl>
+      <p class="notice">Clock states are computed from the certified intake fold and the signed SLA policy at this render cut. Breach alerts themselves are derived by the notification worker, not this browser.</p>
+    </section>}
+    {item.conversation !== undefined && item.conversation.length > 0 && <section aria-labelledby="intake-conversations-heading">
+      <h3 id="intake-conversations-heading">Conversations</h3>
+      <ul aria-label="External conversation references">
+        {item.conversation.map((anchor) => <li key={anchor.reference_id}>
+          <span aria-hidden="true">{anchor.reference.kind === 'email' ? '✉' : anchor.reference.kind === 'slack' ? '#' : '🔗'}</span>{' '}
+          <a href={anchor.reference.url} target="_blank" rel="noopener noreferrer">{anchor.reference.label}</a>{' '}
+          <code>{anchor.reference.url}</code>
+        </li>)}
+      </ul>
+      <p class="notice">References only: this client never fetches these URLs; they open externally.</p>
+    </section>}
     {!fold.completeness.decisions_settled && <p class="notice" role="status">Decision history is incomplete; actions are unavailable until evidence settles.</p>}
     {actionNames.length > 0 && <div class="dialog-actions" aria-label="Triage actions">{actionNames.map((name) => <button type="button" onClick={() => setAction(name)}>{name}</button>)}</div>}
     <section aria-labelledby="intake-history-heading"><h3 id="intake-history-heading">Decision history</h3>{(fold.history ?? []).length === 0 ? <p>No decision has been proven.</p> : <ol>{(fold.history ?? []).map((eventId) => <li><code>{eventId}</code> — {item.fold.dispositions[eventId]}{item.fold.reasons[eventId] ? `: ${item.fold.reasons[eventId]}` : ''}</li>)}</ol>}</section>

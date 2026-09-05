@@ -79,6 +79,7 @@ export interface AdminAuthority {
   readonly canRevoke: boolean
   readonly canPublishWorkflow: boolean
   readonly canPublishTemplate: boolean
+  readonly canConfigureCustomerOps: boolean
   readonly grantId: string | null
   readonly policy: string | null
   readonly policyEventId: string | null
@@ -86,6 +87,13 @@ export interface AdminAuthority {
   readonly evidenceEventIds: readonly string[]
   readonly complete: boolean
   readonly reason: string | null
+}
+
+export interface CustomerOpsConfigRow { readonly sourceEventId: string; readonly data: Record<string, unknown> }
+export interface CustomerOpsAdmin {
+  readonly routingRules: CustomerOpsConfigRow | null
+  readonly slaPolicy: CustomerOpsConfigRow | null
+  readonly conversationOrigins: CustomerOpsConfigRow | null
 }
 
 export interface AdminSnapshot {
@@ -96,6 +104,7 @@ export interface AdminSnapshot {
   readonly grants: AdminCollection<GrantAdminRow>
   readonly workflows: AdminCollection<WorkflowAdminRow>
   readonly templates: AdminCollection<TemplateAdminRow>
+  readonly customerOps: CustomerOpsAdmin
   readonly viewer: AdminAuthority
   readonly evidence: FreshnessEvidence
 }

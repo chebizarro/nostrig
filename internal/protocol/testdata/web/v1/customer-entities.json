@@ -1,0 +1,371 @@
+{
+  "schema": "manifest.web-customer-entities.v1",
+  "vectors": [
+    {
+      "name": "customer-create",
+      "about": "a canonical customer directory root revision",
+      "event": {
+        "kind": 30910,
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "customer:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:acme"
+          ],
+          [
+            "t",
+            "manifest:customer"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"acme\",\"data\":{\"schema\":\"manifest.customer.v1\",\"id\":\"acme\",\"customer_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:customer:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:acme\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"action\":\"create\",\"name\":\"Acme\",\"tier\":\"strategic\"}}"
+      },
+      "accepted": true,
+      "type": "customer",
+      "canonical": "{\"schema\":\"manifest.customer.v1\",\"id\":\"acme\",\"customer_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:customer:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:acme\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"action\":\"create\",\"name\":\"Acme\",\"tier\":\"strategic\"}"
+    },
+    {
+      "name": "customer-link-request",
+      "about": "a link revision owning an intake request link",
+      "event": {
+        "kind": 30910,
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "customer:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:acme"
+          ],
+          [
+            "t",
+            "manifest:customer"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"acme\",\"data\":{\"schema\":\"manifest.customer.v1\",\"id\":\"acme\",\"customer_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:customer:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:acme\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"previous_event_id\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"action\":\"link-request\",\"name\":\"Acme\",\"tier\":\"strategic\",\"request_links\":[{\"kind\":\"intake\",\"ref\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111\"}]}}"
+      },
+      "accepted": true,
+      "type": "customer",
+      "canonical": "{\"schema\":\"manifest.customer.v1\",\"id\":\"acme\",\"customer_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:customer:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:acme\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"previous_event_id\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"action\":\"link-request\",\"name\":\"Acme\",\"tier\":\"strategic\",\"request_links\":[{\"kind\":\"intake\",\"ref\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111\"}]}"
+    },
+    {
+      "name": "conversation-origins",
+      "about": "the owner-signed canonical HTTPS origin allowlist",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "conversation-origins:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current"
+          ],
+          [
+            "t",
+            "manifest:conversation-origins"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"conversation-origins\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"current\",\"data\":{\"schema\":\"manifest.conversation-origins.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"origins\":[\"https://mail.example.com\",\"https://support.slack.com\"]}}"
+      },
+      "accepted": true,
+      "type": "conversation-origins",
+      "canonical": "{\"schema\":\"manifest.conversation-origins.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"origins\":[\"https://mail.example.com\",\"https://support.slack.com\"]}"
+    },
+    {
+      "name": "sla-policy",
+      "about": "the per-tier calendar-seconds SLA table",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "sla-policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current"
+          ],
+          [
+            "t",
+            "manifest:sla-policy"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"sla-policy\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"current\",\"data\":{\"schema\":\"manifest.sla-policy.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"tiers\":[{\"tier\":\"standard\",\"response_seconds\":3600,\"resolution_seconds\":86400},{\"tier\":\"strategic\",\"response_seconds\":600,\"resolution_seconds\":7200}]}}"
+      },
+      "accepted": true,
+      "type": "sla-policy",
+      "canonical": "{\"schema\":\"manifest.sla-policy.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"tiers\":[{\"tier\":\"standard\",\"response_seconds\":3600,\"resolution_seconds\":86400},{\"tier\":\"strategic\",\"response_seconds\":600,\"resolution_seconds\":7200}]}"
+    },
+    {
+      "name": "routing-rules",
+      "about": "an ordered routing table with team and principal owners and a disabled rule",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "routing-rules:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current"
+          ],
+          [
+            "t",
+            "manifest:routing-rules"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"routing-rules\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"current\",\"data\":{\"schema\":\"manifest.routing-rule.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"rules\":[{\"id\":\"strategic-platform\",\"match\":{\"tier\":\"strategic\"},\"route\":{\"queue\":\"platform\",\"reason\":\"owned-elsewhere\",\"owner_type\":\"team\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:platform\"}},{\"id\":\"acme-direct\",\"disabled\":true,\"match\":{\"customer\":\"acme\",\"source\":\"self-service\"},\"route\":{\"queue\":\"acme-desk\",\"reason\":\"capacity\",\"owner_type\":\"principal\",\"principal\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}},{\"id\":\"catch-all\",\"match\":{},\"route\":{\"queue\":\"triage\",\"reason\":\"owned-elsewhere\",\"owner_type\":\"principal\",\"principal\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}]}}"
+      },
+      "accepted": true,
+      "type": "routing-rules",
+      "canonical": "{\"schema\":\"manifest.routing-rule.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"rules\":[{\"id\":\"strategic-platform\",\"match\":{\"tier\":\"strategic\"},\"route\":{\"queue\":\"platform\",\"reason\":\"owned-elsewhere\",\"owner_type\":\"team\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:platform\"}},{\"id\":\"acme-direct\",\"disabled\":true,\"match\":{\"customer\":\"acme\",\"source\":\"self-service\"},\"route\":{\"queue\":\"acme-desk\",\"reason\":\"capacity\",\"owner_type\":\"principal\",\"principal\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}},{\"id\":\"catch-all\",\"match\":{},\"route\":{\"queue\":\"triage\",\"reason\":\"owned-elsewhere\",\"owner_type\":\"principal\",\"principal\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}]}"
+    },
+    {
+      "name": "customer-tier-refused",
+      "about": "a tier that is not a canonical identifier",
+      "event": {
+        "kind": 30910,
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "customer:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:acme"
+          ],
+          [
+            "t",
+            "manifest:customer"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"action\":\"create\",\"customer_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:customer:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:acme\",\"id\":\"acme\",\"name\":\"Acme\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.customer.v1\",\"tier\":\"Not Canonical\"},\"id\":\"acme\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"customer\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: customer data: tier must be a canonical lowercase identifier no longer than 64 bytes"
+    },
+    {
+      "name": "origins-http-refused",
+      "about": "a non-HTTPS origin entry",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "conversation-origins:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current"
+          ],
+          [
+            "t",
+            "manifest:conversation-origins"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"origins\":[\"http://mail.example.com\"],\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.conversation-origins.v1\"},\"id\":\"current\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"conversation-origins\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: conversation origins data: conversation origin is invalid"
+    },
+    {
+      "name": "origins-signer-refused",
+      "about": "origins signed by a key that is not the repository owner",
+      "event": {
+        "kind": 30910,
+        "pubkey": "acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "conversation-origins:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current"
+          ],
+          [
+            "t",
+            "manifest:conversation-origins"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"conversation-origins\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"current\",\"data\":{\"schema\":\"manifest.conversation-origins.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"origins\":[\"https://mail.example.com\",\"https://support.slack.com\"]}}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: conversation origins data: conversation origins signer is not repository owner"
+    },
+    {
+      "name": "sla-target-refused",
+      "about": "a resolution window shorter than its response window",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "sla-policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current"
+          ],
+          [
+            "t",
+            "manifest:sla-policy"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.sla-policy.v1\",\"tiers\":[{\"resolution_seconds\":1,\"response_seconds\":3600,\"tier\":\"standard\"},{\"resolution_seconds\":7200,\"response_seconds\":600,\"tier\":\"strategic\"}]},\"id\":\"current\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"sla-policy\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: sla policy data: sla tier standard resolution_seconds must be between response_seconds and 315360000"
+    },
+    {
+      "name": "routing-duplicate-id-refused",
+      "about": "two rules sharing one id",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "routing-rules:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current"
+          ],
+          [
+            "t",
+            "manifest:routing-rules"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"rules\":[{\"id\":\"strategic-platform\",\"match\":{\"tier\":\"strategic\"},\"route\":{\"owner_type\":\"team\",\"queue\":\"platform\",\"reason\":\"owned-elsewhere\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:platform\"}},{\"disabled\":true,\"id\":\"acme-direct\",\"match\":{\"customer\":\"acme\",\"source\":\"self-service\"},\"route\":{\"owner_type\":\"principal\",\"principal\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"queue\":\"acme-desk\",\"reason\":\"capacity\"}},{\"id\":\"strategic-platform\",\"match\":{},\"route\":{\"owner_type\":\"principal\",\"principal\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"queue\":\"triage\",\"reason\":\"owned-elsewhere\"}}],\"schema\":\"manifest.routing-rule.v1\"},\"id\":\"current\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"routing-rules\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: routing rules data: routing rules repeat id strategic-platform"
+    },
+    {
+      "name": "routing-two-owners-refused",
+      "about": "a team route that also names a principal",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "routing-rules:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current"
+          ],
+          [
+            "t",
+            "manifest:routing-rules"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"rules\":[{\"id\":\"strategic-platform\",\"match\":{\"tier\":\"strategic\"},\"route\":{\"owner_type\":\"team\",\"principal\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"queue\":\"platform\",\"reason\":\"owned-elsewhere\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:platform\"}},{\"disabled\":true,\"id\":\"acme-direct\",\"match\":{\"customer\":\"acme\",\"source\":\"self-service\"},\"route\":{\"owner_type\":\"principal\",\"principal\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"queue\":\"acme-desk\",\"reason\":\"capacity\"}},{\"id\":\"catch-all\",\"match\":{},\"route\":{\"owner_type\":\"principal\",\"principal\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"queue\":\"triage\",\"reason\":\"owned-elsewhere\"}}],\"schema\":\"manifest.routing-rule.v1\"},\"id\":\"current\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"routing-rules\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: routing rules data: routing rule strategic-platform team route must not name a principal"
+    }
+  ],
+  "customer_sla_rules": [
+    {
+      "rule": "customer-sla-response-breached",
+      "evaluator_revision": "manifest.notification-rules.v3",
+      "subject_type": "intake",
+      "source_types": [
+        "customer-sla-timer"
+      ]
+    },
+    {
+      "rule": "customer-sla-resolution-breached",
+      "evaluator_revision": "manifest.notification-rules.v3",
+      "subject_type": "intake",
+      "source_types": [
+        "customer-sla-timer"
+      ]
+    },
+    {
+      "rule": "customer-sla-response-approaching",
+      "evaluator_revision": "manifest.notification-rules.v3",
+      "subject_type": "intake",
+      "source_types": [
+        "customer-sla-timer"
+      ]
+    },
+    {
+      "rule": "customer-sla-resolution-approaching",
+      "evaluator_revision": "manifest.notification-rules.v3",
+      "subject_type": "intake",
+      "source_types": [
+        "customer-sla-timer"
+      ]
+    }
+  ]
+}

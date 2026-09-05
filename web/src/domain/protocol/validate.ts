@@ -28,6 +28,10 @@ import {
   type Operation,
 } from './operation'
 import { ENTITY_NAMESPACES, isEntityType, entityTopic, type EntityType } from '../relay/entity-types'
+import {
+  assertConversationOriginsSigner, validateConversationOriginsData, validateCustomerData,
+  validateRoutingRulesData, validateSLAPolicyData,
+} from '../entities/customer-entities'
 
 /**
  * Structural validation of the two replaceable kinds this client reads.
@@ -449,6 +453,15 @@ export function validateCollaborationEntityEvent(event: NostrEvent): Collaborati
   if (type === 'intake-configuration' && id !== 'current') {
     invalid('intake configuration entity id must be current')
   }
+  if (type === 'conversation-origins' && id !== 'current') {
+    invalid('conversation origins entity id must be current')
+  }
+  if (type === 'sla-policy' && id !== 'current') {
+    invalid('sla policy entity id must be current')
+  }
+  if (type === 'routing-rules' && id !== 'current') {
+    invalid('routing rules entity id must be current')
+  }
   const rawData = body['data']
   if (rawData === undefined || rawData === null || typeof rawData !== 'object' || Array.isArray(rawData)) {
     invalid(`entity data must be a JSON object no larger than ${MAX_ENTITY_DATA_BYTES} bytes`)
@@ -462,6 +475,31 @@ export function validateCollaborationEntityEvent(event: NostrEvent): Collaborati
   requireSingleTag(event, 'd', buildDValue(ENTITY_NAMESPACES[type], scope, id))
   requireManifestTopic(event, entityTopic(type))
   requireTagSet(event, 'a', [scope])
+
+  // The customer-requests families carry typed validation certified against
+  // the Go corpus: the browser must refuse exactly what the coordinator
+  // refuses, with the same words.
+  try {
+    switch (type) {
+      case 'customer':
+        validateCustomerData(data, scope, id)
+        break
+      case 'conversation-origins': {
+        const origins = validateConversationOriginsData(data, scope)
+        assertConversationOriginsSigner(origins.value.repository, event.pubkey)
+        break
+      }
+      case 'sla-policy':
+        validateSLAPolicyData(data, scope)
+        break
+      case 'routing-rules':
+        validateRoutingRulesData(data, scope)
+        break
+    }
+  } catch (error) {
+    const family = type === 'customer' ? 'customer' : type === 'conversation-origins' ? 'conversation origins' : type === 'sla-policy' ? 'sla policy' : 'routing rules'
+    invalid(`${family} data: ${(error as Error).message}`)
+  }
 
   return { schema, type, scope, id, data }
 }

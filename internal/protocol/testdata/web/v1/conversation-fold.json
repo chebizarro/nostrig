@@ -1,0 +1,275 @@
+{
+  "schema": "manifest.web-conversation-fold.v1",
+  "vectors": [
+    {
+      "name": "observed-remove-set",
+      "about": "link, unlink of its ancestry, a concurrent surviving re-link, and a second reference",
+      "input": {
+        "target_kind": "intake",
+        "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+        "target_found": true,
+        "events": [
+          {
+            "event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "created_at": 100,
+            "op": "conversation/link",
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "92e613565bdaeabb6ff5ac1396a89c77fc4d5aa9b33e5af5a2013312a202601b",
+              "reference": {
+                "kind": "slack",
+                "label": "Support thread",
+                "url": "https://support.slack.com/archives/C42/p7"
+              },
+              "previous_frontier_digest": ""
+            }
+          },
+          {
+            "event_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "created_at": 200,
+            "op": "conversation/unlink",
+            "parents": [
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "92e613565bdaeabb6ff5ac1396a89c77fc4d5aa9b33e5af5a2013312a202601b",
+              "previous_frontier_digest": ""
+            }
+          },
+          {
+            "event_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "created_at": 150,
+            "op": "conversation/link",
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "92e613565bdaeabb6ff5ac1396a89c77fc4d5aa9b33e5af5a2013312a202601b",
+              "reference": {
+                "kind": "slack",
+                "label": "Support thread reopened",
+                "url": "https://support.slack.com/archives/C42/p7"
+              },
+              "previous_frontier_digest": ""
+            }
+          },
+          {
+            "event_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "created_at": 300,
+            "op": "conversation/link",
+            "parents": [
+              "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            ],
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "bca440cf2fd18d6466d80472f0236f56ead071d9409fe324e25c1e0c23b743fc",
+              "reference": {
+                "kind": "slack",
+                "label": "Customer email",
+                "url": "https://mail.example.com/messages/9"
+              },
+              "previous_frontier_digest": ""
+            }
+          }
+        ],
+        "evidence": {
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "ready",
+          "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd": "ready",
+          "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": "ready"
+        }
+      },
+      "result": {
+        "references": [
+          {
+            "reference_id": "92e613565bdaeabb6ff5ac1396a89c77fc4d5aa9b33e5af5a2013312a202601b",
+            "reference": {
+              "kind": "slack",
+              "label": "Support thread reopened",
+              "url": "https://support.slack.com/archives/C42/p7"
+            }
+          },
+          {
+            "reference_id": "bca440cf2fd18d6466d80472f0236f56ead071d9409fe324e25c1e0c23b743fc",
+            "reference": {
+              "kind": "slack",
+              "label": "Customer email",
+              "url": "https://mail.example.com/messages/9"
+            }
+          }
+        ],
+        "applied": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        ],
+        "frontier": [
+          "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        ],
+        "frontier_digest": "ebd4296e1b838fa9dcc7974ee43c737faf445a3351e2634ed1129d9d59723406",
+        "complete": true
+      }
+    },
+    {
+      "name": "evidence-verdicts",
+      "about": "a denied origin rejects; missing evidence pends and marks the fold incomplete",
+      "input": {
+        "target_kind": "intake",
+        "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+        "target_found": true,
+        "events": [
+          {
+            "event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "created_at": 100,
+            "op": "conversation/link",
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "92e613565bdaeabb6ff5ac1396a89c77fc4d5aa9b33e5af5a2013312a202601b",
+              "reference": {
+                "kind": "slack",
+                "label": "Support thread",
+                "url": "https://support.slack.com/archives/C42/p7"
+              },
+              "previous_frontier_digest": ""
+            }
+          },
+          {
+            "event_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "created_at": 200,
+            "op": "conversation/link",
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "bca440cf2fd18d6466d80472f0236f56ead071d9409fe324e25c1e0c23b743fc",
+              "reference": {
+                "kind": "slack",
+                "label": "Customer email",
+                "url": "https://mail.example.com/messages/9"
+              },
+              "previous_frontier_digest": ""
+            }
+          }
+        ],
+        "evidence": {
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "denied",
+          "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd": "missing"
+        }
+      },
+      "result": {
+        "pending": [
+          "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        ],
+        "rejected": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "frontier_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "complete": false
+      }
+    },
+    {
+      "name": "unlink-without-ancestry-and-missing-parent",
+      "about": "an unlink that removes nothing rejects; a link with an unknown parent pends",
+      "input": {
+        "target_kind": "intake",
+        "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+        "target_found": true,
+        "events": [
+          {
+            "event_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "created_at": 100,
+            "op": "conversation/unlink",
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "92e613565bdaeabb6ff5ac1396a89c77fc4d5aa9b33e5af5a2013312a202601b",
+              "previous_frontier_digest": ""
+            }
+          },
+          {
+            "event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "created_at": 200,
+            "op": "conversation/link",
+            "parents": [
+              "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            ],
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "92e613565bdaeabb6ff5ac1396a89c77fc4d5aa9b33e5af5a2013312a202601b",
+              "reference": {
+                "kind": "slack",
+                "label": "Support thread",
+                "url": "https://support.slack.com/archives/C42/p7"
+              },
+              "previous_frontier_digest": ""
+            }
+          }
+        ],
+        "evidence": {
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "ready"
+        }
+      },
+      "result": {
+        "pending": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "rejected": [
+          "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "frontier_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "complete": false
+      }
+    },
+    {
+      "name": "target-absent",
+      "about": "every operation pends until the target itself is observed",
+      "input": {
+        "target_kind": "intake",
+        "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+        "target_found": false,
+        "events": [
+          {
+            "event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "created_at": 100,
+            "op": "conversation/link",
+            "payload": {
+              "schema": "manifest.conversation-mutation.v1",
+              "target_kind": "intake",
+              "target": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:intake:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:1111111111111111111111111111111111111111111111111111111111111111",
+              "reference_id": "92e613565bdaeabb6ff5ac1396a89c77fc4d5aa9b33e5af5a2013312a202601b",
+              "reference": {
+                "kind": "slack",
+                "label": "Support thread",
+                "url": "https://support.slack.com/archives/C42/p7"
+              },
+              "previous_frontier_digest": ""
+            }
+          }
+        ],
+        "evidence": {
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "ready"
+        }
+      },
+      "result": {
+        "pending": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "frontier_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "complete": false
+      }
+    }
+  ]
+}

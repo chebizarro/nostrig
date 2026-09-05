@@ -8,12 +8,13 @@ import { ADMIN_SECTIONS, type AdminSection } from '../../app/routes'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'
 import { EvidencePanel } from '../Evidence'
 import { AdminConfirmationDialog } from './confirmation-dialog'
+import { CustomerOpsPanel } from './customer-ops-panel'
 import { GrantPanel } from './grant-panel'
 import { HierarchyPanel } from './hierarchy-panel'
 import { TemplateEditor } from './template-editor'
 import { WorkflowEditor } from './workflow-editor'
 
-const LABELS: Readonly<Record<AdminSection, string>> = { hierarchy: 'Organization and teams', grants: 'Grants', workflows: 'Workflows', templates: 'Templates' }
+const LABELS: Readonly<Record<AdminSection, string>> = { hierarchy: 'Organization and teams', grants: 'Grants', workflows: 'Workflows', templates: 'Templates', 'customer-ops': 'Customer operations' }
 const sectionOf = (value: string | undefined): AdminSection => ADMIN_SECTIONS.includes(value as AdminSection) ? value as AdminSection : 'hierarchy'
 
 export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onAction, intents = [] }: {
@@ -47,6 +48,7 @@ export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onA
       {active === 'grants' && <GrantPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} />}
       {active === 'workflows' && <section aria-labelledby="workflows-heading"><h3 id="workflows-heading">Workflow configuration</h3><p><strong>{snapshot.workflows.count}</strong> visible workflows</p>{snapshot.workflows.rows.map((row) => <WorkflowEditor key={row.coordinate} workflow={row} disabled={busy} onConfirm={confirm} />)}</section>}
       {active === 'templates' && <section aria-labelledby="templates-heading"><h3 id="templates-heading">Task templates</h3><p><strong>{snapshot.templates.count}</strong> visible templates</p>{snapshot.templates.rows.map((row) => <TemplateEditor key={row.coordinate} row={row} disabled={busy} onConfirm={confirm} />)}</section>}
+      {active === 'customer-ops' && (snapshot.viewer.canConfigureCustomerOps ? <CustomerOpsPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} /> : <p>Customer operations configuration requires an administrative grant admitting the routing, SLA, or origins registry methods.</p>)}
     </div>
     {pending !== null && <AdminConfirmationDialog label={pending.label} onClose={() => setPending(null)} onConfirm={() => { const action = pending.action; setPending(null); onAction(action) }} />}
   </section>

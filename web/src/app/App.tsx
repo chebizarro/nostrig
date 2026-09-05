@@ -25,6 +25,8 @@ import { TaskWorkspaceView } from '../ui/task/task-workspace'
 import { RoadmapView } from '../ui/roadmap/roadmap'
 import { TriageQueue } from '../ui/triage/triage-queue'
 import { IntakeDetail } from '../ui/triage/intake-detail'
+import { CustomersScreen } from '../ui/customers/customers-screen'
+import type { CustomerDirectoryModel } from '../domain/entities/customer-directory-types'
 import { AdminScreen } from '../ui/admin/admin-screen'
 import type { RoadmapResult } from '../domain/entities/roadmap-types'
 import type { IntakeQueueItem, TriageQueueModel } from '../domain/entities/intake-types'
@@ -77,6 +79,7 @@ export function App() {
   const [board, setBoard] = useState<QueryOutcome<BoardModel>>({ payload: null, evidence: UNPROVEN, error: null })
   const [roadmap, setRoadmap] = useState<QueryOutcome<RoadmapResult>>({ payload: null, evidence: UNPROVEN, error: null })
   const [triage, setTriage] = useState<QueryOutcome<TriageQueueModel>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [customers, setCustomers] = useState<QueryOutcome<CustomerDirectoryModel>>({ payload: null, evidence: UNPROVEN, error: null })
   const [intake, setIntake] = useState<QueryOutcome<IntakeQueueItem>>({ payload: null, evidence: UNPROVEN, error: null })
   const [admin, setAdmin] = useState<QueryOutcome<AdminSnapshot>>({ payload: null, evidence: UNPROVEN, error: null })
   const [intentReceipts, setIntentReceipts] = useState<readonly PendingIntentReceipt[]>([])
@@ -167,6 +170,7 @@ export function App() {
     ))
     setRoadmap(await runQuery<RoadmapResult>(client, 'roadmap'))
     setTriage(await runQuery<TriageQueueModel>(client, 'triage'))
+    if (route?.name === 'customers') setCustomers(await runQuery<CustomerDirectoryModel>(client, 'customers'))
     if (route?.name === 'admin') setAdmin(await runQuery<AdminSnapshot>(client, 'admin-snapshot'))
     if (route?.name === 'triage' && route.intakeId !== undefined) {
       setIntake(await runQuery<IntakeQueueItem>(client, 'intake-detail', { intakeId: route.intakeId }))
@@ -681,6 +685,14 @@ export function App() {
             : <IntakeDetail item={intake.payload} evidence={evidenceOf(intake)} canTriage={triage.payload?.canTriage === true} intents={intentOverlays} onBack={() => navigate({ name: 'triage' })} onAction={actOnIntake} />}
           <MutationOutcomeNotice outcome={outcome} />
         </>
+      case 'customers':
+        return <CustomersScreen
+          model={customers.payload}
+          evidence={evidenceOf(customers)}
+          customerId={route.customerId}
+          onOpenCustomer={(customerId) => navigate(customerId === undefined ? { name: 'customers' } : { name: 'customers', customerId })}
+          onOpenIntake={(intakeId) => navigate({ name: 'triage', intakeId })}
+        />
       case 'project':
         return <RoadmapView result={roadmap.payload} evidence={evidenceOf(roadmap)} scope={{ kind: 'project', id: route.projectId }} />
       case 'cycle':
