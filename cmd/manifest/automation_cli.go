@@ -100,13 +100,14 @@ func (s *manifestAutomationSubmitter) Submit(ctx context.Context, artifact devel
 
 func automationResultOperationIDs(raw json.RawMessage) []string {
 	var result struct {
-		OperationID  string   `json:"operation_id"`
-		OperationIDs []string `json:"operation_ids"`
+		OperationID       string   `json:"operation_id"`
+		OperationIDs      []string `json:"operation_ids"`
+		CommentRevisionID string   `json:"comment_revision_id"`
 	}
 	if json.Unmarshal(raw, &result) != nil {
 		return nil
 	}
-	values := append([]string{result.OperationID}, result.OperationIDs...)
+	values := append([]string{result.OperationID, result.CommentRevisionID}, result.OperationIDs...)
 	seen := map[string]bool{}
 	out := make([]string, 0, len(values))
 	for _, value := range values {
@@ -421,7 +422,10 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 	if len(config.CIRules) != 0 {
 		watcher.Planners = append(watcher.Planners, &developmentautomation.CIPlanner{Rules: config.CIRules, ScopeRevision: scopeRevision, Snapshot: snapshot})
 	}
-	if len(watcher.Planners) != 0 {
+	if config.ParentSuggestions.Enabled {
+		watcher.MaterializedPlanners = append(watcher.MaterializedPlanners, &developmentautomation.ParentPlanner{Config: config.ParentSuggestions, ScopeRevision: scopeRevision, Snapshot: snapshots.loadParent})
+	}
+	if len(watcher.Planners) != 0 || len(watcher.MaterializedPlanners) != 0 {
 		watcher.Runtime = &developmentautomation.Runtime{Config: config, Store: store, Snapshots: snapshots, Submitter: &manifestAutomationSubmitter{config: config, options: signing, timeout: timeout}}
 	}
 	return watcher, minimum, nil

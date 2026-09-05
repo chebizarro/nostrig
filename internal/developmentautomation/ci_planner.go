@@ -296,7 +296,7 @@ func taskEvidenceForMethod(snapshot MagicWordSnapshot, task TaskPlanningRecord, 
 }
 
 func grantEligibleForMethod(snapshot MagicWordSnapshot, task TaskPlanningRecord, evidence RepositoryEvidence, method string) bool {
-	if !evidence.Complete || !evidence.WorkflowRequired || evidence.Repository != snapshot.Repository || !strings.EqualFold(evidence.GrantState, "ACTIVE") || !contains(evidence.GrantMethods, method) || !contains(evidence.GrantRepositories, snapshot.Repository) || evidence.GrantReference != snapshot.ConfiguredGrantReference || strings.ToLower(evidence.GrantPrincipal) != strings.ToLower(snapshot.ConfiguredPrincipal) || strings.ToLower(evidence.Coordinator) != strings.ToLower(snapshot.ConfiguredCoordinator) {
+	if !evidence.Complete || (method == "task/update" || method == "task/close") && !evidence.WorkflowRequired || evidence.Repository != snapshot.Repository || !strings.EqualFold(evidence.GrantState, "ACTIVE") || !contains(evidence.GrantMethods, method) || !contains(evidence.GrantRepositories, snapshot.Repository) || evidence.GrantReference != snapshot.ConfiguredGrantReference || strings.ToLower(evidence.GrantPrincipal) != strings.ToLower(snapshot.ConfiguredPrincipal) || strings.ToLower(evidence.Coordinator) != strings.ToLower(snapshot.ConfiguredCoordinator) {
 		return false
 	}
 	for _, descriptor := range taskfabric.MethodDescriptors() {

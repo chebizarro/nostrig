@@ -37,6 +37,32 @@ func TestObservationPlanningReconsidersChangedRuleRevision(t *testing.T) {
 	}
 }
 
+func TestMaterializedPlannerCheckpointSurvivesRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "automation.sqlite")
+	store, err := OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := testAction("trigger", "origin")
+	if _, _, err := store.PutObserved(ctx, action, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordMaterializedPlannerCheckpoint(ctx, action.ActionKey, "parent", "v1", "digest", "operation", time.Unix(2, 0)); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	store, err = OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	matched, err := store.MaterializedPlannerCheckpointMatches(ctx, action.ActionKey, "parent", "v1", "digest", "operation")
+	if err != nil || !matched {
+		t.Fatalf("matched=%v err=%v", matched, err)
+	}
+}
+
 func TestSQLiteMigrationReopenAndExactBytes(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "automation.sqlite")

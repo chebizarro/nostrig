@@ -87,6 +87,13 @@ func (r *Runtime) Retry(ctx context.Context, actionKey string) (ActionRecord, er
 	if record.Artifact == nil {
 		return record, errors.New("automation action has no signed artifact to retry")
 	}
+	matched, observed, err := r.matchingResult(ctx, record)
+	if err != nil {
+		return record, err
+	}
+	if observed {
+		return r.Store.MarkMaterialized(ctx, record.Action.ActionKey, matched, r.now())
+	}
 	if err := r.verifyBeforeSign(ctx, record.Action); err != nil {
 		updated, storeErr := r.Store.RecordSubmission(ctx, actionKey, Submission{Conflict: errors.Is(err, errPlanningConflict), SafeError: &SafeError{Code: "retry_verification_failed", Message: "current local evidence no longer authorizes publication"}}, r.now())
 		if storeErr != nil {
@@ -170,8 +177,14 @@ func (r *Runtime) validateAction(action PlannedAction) error {
 		return errors.New("action key and repository are required")
 	}
 	if strings.TrimSpace(action.ExpectedOperationID) == "" && action.Method != "task/close" {
-		if action.Method != "task/update" || action.ExpectedLifecycle == nil || strings.TrimSpace(action.ExpectedLifecycle.WorkflowStateID) == "" {
-			return errors.New("expected operation ID or exact lifecycle result is required before signing this action")
+		switch {
+		case action.Method == "task/update" && action.ExpectedLifecycle != nil && strings.TrimSpace(action.ExpectedLifecycle.WorkflowStateID) != "":
+		case action.Method == "task/note-add" && action.ParentSuggestion != nil:
+			if err := validateParentSuggestionAction(action); err != nil {
+				return err
+			}
+		default:
+			return errors.New("expected operation ID or exact result evidence is required before signing this action")
 		}
 	}
 	if action.Repository != r.Config.ManifestRepository {

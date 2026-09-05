@@ -22,19 +22,26 @@ const magicWordRuleVersion = "magic-words-v1"
 type SuppressionCode string
 
 const (
-	SuppressionNotMerged            SuppressionCode = "not-merged"
-	SuppressionNotDefaultBranch     SuppressionCode = "not-default-branch"
-	SuppressionTaskUnresolved       SuppressionCode = "task-unresolved"
-	SuppressionTaskTerminal         SuppressionCode = "task-terminal"
-	SuppressionWorkflowIncomplete   SuppressionCode = "workflow-incomplete"
-	SuppressionTransitionForbidden  SuppressionCode = "transition-forbidden"
-	SuppressionGrantIneligible      SuppressionCode = "grant-ineligible"
-	SuppressionCIIncomplete         SuppressionCode = "ci-incomplete"
-	SuppressionCICollision          SuppressionCode = "ci-collision"
-	SuppressionAssociation          SuppressionCode = "association-unresolved"
-	SuppressionAssociationCollision SuppressionCode = "association-collision"
-	SuppressionTargetInvalid        SuppressionCode = "target-invalid"
-	SuppressionNoTransition         SuppressionCode = "no-transition"
+	SuppressionNotMerged                 SuppressionCode = "not-merged"
+	SuppressionNotDefaultBranch          SuppressionCode = "not-default-branch"
+	SuppressionTaskUnresolved            SuppressionCode = "task-unresolved"
+	SuppressionTaskTerminal              SuppressionCode = "task-terminal"
+	SuppressionWorkflowIncomplete        SuppressionCode = "workflow-incomplete"
+	SuppressionTransitionForbidden       SuppressionCode = "transition-forbidden"
+	SuppressionGrantIneligible           SuppressionCode = "grant-ineligible"
+	SuppressionCIIncomplete              SuppressionCode = "ci-incomplete"
+	SuppressionCICollision               SuppressionCode = "ci-collision"
+	SuppressionAssociation               SuppressionCode = "association-unresolved"
+	SuppressionAssociationCollision      SuppressionCode = "association-collision"
+	SuppressionTargetInvalid             SuppressionCode = "target-invalid"
+	SuppressionNoTransition              SuppressionCode = "no-transition"
+	SuppressionParentUnassociated        SuppressionCode = "parent-unassociated"
+	SuppressionParentUnresolved          SuppressionCode = "parent-unresolved"
+	SuppressionParentTerminal            SuppressionCode = "parent-terminal"
+	SuppressionParentHierarchyIncomplete SuppressionCode = "parent-hierarchy-incomplete"
+	SuppressionParentNoChildren          SuppressionCode = "parent-no-children"
+	SuppressionParentChildrenOpen        SuppressionCode = "parent-children-open"
+	SuppressionParentAlreadySuggested    SuppressionCode = "parent-already-suggested"
 )
 
 // ActionDecision contains exactly one planned action or one stable suppression.
@@ -76,15 +83,17 @@ func (c *MagicWordsConfig) validate() error {
 // MagicWordSnapshot is one complete local projection generation. Tasks,
 // workflows, and grant evidence must all have been read in the same transaction.
 type MagicWordSnapshot struct {
-	Complete                 bool                     `json:"complete"`
-	Generation               string                   `json:"generation"`
-	Repository               string                   `json:"repository"`
-	Tasks                    []TaskPlanningRecord     `json:"tasks"`
-	Workflows                []WorkflowPlanningRecord `json:"workflows"`
-	Evidence                 RepositoryEvidence       `json:"evidence"`
-	ConfiguredCoordinator    string                   `json:"configured_coordinator,omitempty"`
-	ConfiguredPrincipal      string                   `json:"configured_principal,omitempty"`
-	ConfiguredGrantReference string                   `json:"configured_grant_reference,omitempty"`
+	Complete                 bool                                `json:"complete"`
+	Generation               string                              `json:"generation"`
+	Repository               string                              `json:"repository"`
+	Tasks                    []TaskPlanningRecord                `json:"tasks"`
+	Workflows                []WorkflowPlanningRecord            `json:"workflows"`
+	Evidence                 RepositoryEvidence                  `json:"evidence"`
+	ConfiguredCoordinator    string                              `json:"configured_coordinator,omitempty"`
+	ConfiguredPrincipal      string                              `json:"configured_principal,omitempty"`
+	ConfiguredGrantReference string                              `json:"configured_grant_reference,omitempty"`
+	NotesByTask              map[string][]MaterializedParentNote `json:"notes_by_task,omitempty"`
+	HierarchyByParent        map[string]ParentHierarchyEvidence  `json:"hierarchy_by_parent,omitempty"`
 }
 
 // MagicWordPlanner adapts the pure planner to the watcher. Snapshot must read

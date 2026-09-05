@@ -27,6 +27,9 @@ func TestAutomationACKResultUsesOperationIDsNotCompatibilityEventID(t *testing.T
 	if got := automationResultOperationIDs(json.RawMessage(`{"event_id":"` + compatibility + `"}`)); len(got) != 0 {
 		t.Fatalf("compatibility event ID became an operation candidate: %v", got)
 	}
+	if got := automationResultOperationIDs(json.RawMessage(`{"comment_revision_id":"` + compatibility + `"}`)); len(got) != 1 || got[0] != compatibility {
+		t.Fatalf("comment revision ID was not an operation candidate: %v", got)
+	}
 }
 
 func TestAutomationCLIRegistersOnlyRequestedCommands(t *testing.T) {

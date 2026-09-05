@@ -18,7 +18,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const journalSchemaVersion = 6
+const journalSchemaVersion = 7
 
 //go:embed migrations/*.sql
 var journalMigrations embed.FS
@@ -574,6 +574,23 @@ func (s *SQLiteStore) RecordPlannerCheckpoint(ctx context.Context, key LogicalKe
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *SQLiteStore) MaterializedPlannerCheckpointMatches(ctx context.Context, actionKey, plannerID, ruleRevision, inputDigest, materializedEventID string) (bool, error) {
+	var rule, digest, eventID string
+	err := s.db.QueryRowContext(ctx, `SELECT rule_revision,input_digest,materialized_event_id FROM materialized_planner_checkpoints WHERE action_key=? AND planner_id=?`, actionKey, plannerID).Scan(&rule, &digest, &eventID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && rule == ruleRevision && digest == inputDigest && eventID == materializedEventID, err
+}
+
+func (s *SQLiteStore) RecordMaterializedPlannerCheckpoint(ctx context.Context, actionKey, plannerID, ruleRevision, inputDigest, materializedEventID string, at time.Time) error {
+	if actionKey == "" || plannerID == "" || ruleRevision == "" || inputDigest == "" || materializedEventID == "" {
+		return errors.New("materialized planner checkpoint fields are required")
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO materialized_planner_checkpoints(action_key,planner_id,rule_revision,input_digest,materialized_event_id,planned_at) VALUES(?,?,?,?,?,?) ON CONFLICT(action_key,planner_id) DO UPDATE SET rule_revision=excluded.rule_revision,input_digest=excluded.input_digest,materialized_event_id=excluded.materialized_event_id,planned_at=excluded.planned_at`, actionKey, plannerID, ruleRevision, inputDigest, materializedEventID, at.UTC().Format(time.RFC3339Nano))
+	return err
 }
 
 func (s *SQLiteStore) ObservationCount(ctx context.Context) (int, error) {

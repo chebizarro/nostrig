@@ -47,6 +47,18 @@ func (p *fixedDigestPlanner) PlanDecisions(context.Context, Observation) ([]Acti
 	return []ActionDecision{{CanonicalTaskID: "task-1", Action: &p.action}}, nil
 }
 
+type countingMaterializedPlanner struct{ calls int }
+
+func (p *countingMaterializedPlanner) PlannerID() string    { return "parent" }
+func (p *countingMaterializedPlanner) RuleRevision() string { return "v1" }
+func (p *countingMaterializedPlanner) TriggerDigest(record ActionRecord) (string, bool, error) {
+	return record.MaterializedEventID, record.State == ActionMaterialized, nil
+}
+func (p *countingMaterializedPlanner) PlanMaterialized(context.Context, ActionRecord) ([]ActionDecision, error) {
+	p.calls++
+	return []ActionDecision{{Suppression: SuppressionParentChildrenOpen}}, nil
+}
+
 type eventualDecisionPlanner struct{ calls int }
 
 func (p *eventualDecisionPlanner) RuleRevision() string { return "rule-v1" }
@@ -73,6 +85,41 @@ func landingObservation(t *testing.T, source, binding, sha string, at time.Time,
 		t.Fatal(err)
 	}
 	return Observation{LogicalKey: LogicalCommitKey(binding, sha), Reference: SourceReference{Binding: binding, ExternalID: string(LogicalCommitKey(binding, sha)), Revision: revision, Digest: revision}, Origins: []ObservationOrigin{{Source: source, ExternalID: source + "-1", Revision: "r1"}}, ObservedAt: at, Payload: payload}
+}
+
+func TestWatcherRunsMaterializedPlannerOnceAcrossRestartAndIgnoresACK(t *testing.T) {
+	runtime, store, snapshots, _, action := runtimeFixture(t)
+	defer store.Close()
+	snapshots.observed = []bool{true}
+	record, err := runtime.Execute(context.Background(), action)
+	if err != nil || record.State != ActionMaterialized {
+		t.Fatalf("record=%+v err=%v", record, err)
+	}
+	planner := &countingMaterializedPlanner{}
+	watcher := Watcher{Store: store, Runtime: runtime, MaterializedPlanners: []MaterializedDecisionPlanner{planner}}
+	if err := watcher.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := watcher.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if planner.calls != 1 {
+		t.Fatalf("planner calls=%d", planner.calls)
+	}
+
+	published := testAction("published", "source")
+	if _, _, err := store.PutObserved(context.Background(), published, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordSubmission(context.Background(), published.ActionKey, Submission{Acknowledged: true, OperationIDs: []string{"candidate"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := watcher.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if planner.calls != 1 {
+		t.Fatal("ACK-only action triggered parent planning")
+	}
 }
 
 func TestWatcherCoalescesEquivalentMagicAndCITransitions(t *testing.T) {

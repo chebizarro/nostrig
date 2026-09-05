@@ -89,3 +89,9 @@ Repair uses a canonical task event-ID precondition before publishing updated
 task state. Gitea updates PATCH only `state` and use `If-Match` when an ETag
 is available. Partial repairs are safe to rerun: semantic comparison converges
 without repeating logical writes.
+
+## One-way automation rules
+
+Forge and NIP-34 inputs flow one way into normalized logical observations. They never mirror, rewrite, or delete source state, and origin revisions are audit evidence rather than authority to reverse an already journaled action. A rewritten PR or superseded commit is a new revision/evidence cut; it does not erase earlier actions.
+
+Parent suggestions are triggered only by exact child lifecycle operations already applied in the local projection. A NIP-34 root, status, forge ACK, or coordinator ACK cannot directly trigger parent work. The resulting suggestion is an existing immutable task note published through the same signed relay path; no new NIP-34 kind or status is introduced.

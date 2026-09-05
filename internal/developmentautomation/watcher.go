@@ -29,16 +29,24 @@ type DigestDecisionPlanner interface {
 	ObservationDigest(Observation) (string, bool, error)
 }
 
+type MaterializedDecisionPlanner interface {
+	PlannerID() string
+	RuleRevision() string
+	TriggerDigest(ActionRecord) (string, bool, error)
+	PlanMaterialized(context.Context, ActionRecord) ([]ActionDecision, error)
+}
+
 type Watcher struct {
-	Sources         []BoundObservationSource
-	Store           *SQLiteStore
-	Planner         Planner
-	DecisionPlanner DecisionPlanner
-	Planners        []DigestDecisionPlanner
-	Evidence        ObservationEvidenceFunc
-	Runtime         *Runtime
-	Decisions       []ActionDecision
-	Now             func() time.Time
+	Sources              []BoundObservationSource
+	Store                *SQLiteStore
+	Planner              Planner
+	DecisionPlanner      DecisionPlanner
+	Planners             []DigestDecisionPlanner
+	MaterializedPlanners []MaterializedDecisionPlanner
+	Evidence             ObservationEvidenceFunc
+	Runtime              *Runtime
+	Decisions            []ActionDecision
+	Now                  func() time.Time
 }
 
 func (w *Watcher) RunOnce(ctx context.Context) error {
@@ -101,10 +109,12 @@ func (w *Watcher) RunOnce(ctx context.Context) error {
 		}
 	}
 	if len(w.Planners) != 0 {
-		return w.runDigestPlanners(ctx, now())
+		if err := w.runDigestPlanners(ctx, now()); err != nil {
+			return err
+		}
 	}
 	if w.Planner == nil && w.DecisionPlanner == nil {
-		return nil
+		return w.runMaterializedPlanners(ctx, now())
 	}
 	if w.Planner != nil && w.Evidence == nil {
 		return errors.New("automation watcher evidence provider is required")
@@ -174,7 +184,7 @@ func (w *Watcher) RunOnce(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return w.runMaterializedPlanners(ctx, now())
 }
 
 func (w *Watcher) runDigestPlanners(ctx context.Context, now time.Time) error {
@@ -265,6 +275,85 @@ func (w *Watcher) runDigestPlanners(ctx context.Context, now time.Time) error {
 		}
 		if err := w.Store.RecordPlannerCheckpoint(ctx, item.observation.LogicalKey, item.planner.PlannerID(), item.planner.RuleRevision(), item.digest, now); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+func (w *Watcher) runMaterializedPlanners(ctx context.Context, now time.Time) error {
+	if len(w.MaterializedPlanners) == 0 {
+		return nil
+	}
+	if w.Runtime == nil {
+		return errors.New("materialized automation planners require the runtime")
+	}
+	planners := append([]MaterializedDecisionPlanner(nil), w.MaterializedPlanners...)
+	sort.Slice(planners, func(i, j int) bool { return planners[i].PlannerID() < planners[j].PlannerID() })
+	for i := 1; i < len(planners); i++ {
+		if planners[i-1].PlannerID() == planners[i].PlannerID() {
+			return errors.New("duplicate materialized automation planner ID")
+		}
+	}
+	actions, err := w.Store.ListActions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, trigger := range actions {
+		if trigger.State != ActionMaterialized {
+			continue
+		}
+		matchedID, exact, err := w.Runtime.matchingResult(ctx, trigger)
+		if err != nil {
+			return err
+		}
+		if !exact || matchedID != trigger.MaterializedEventID {
+			continue
+		}
+		for _, planner := range planners {
+			digest, relevant, err := planner.TriggerDigest(trigger)
+			if err != nil {
+				return err
+			}
+			if !relevant {
+				continue
+			}
+			matched, err := w.Store.MaterializedPlannerCheckpointMatches(ctx, trigger.Action.ActionKey, planner.PlannerID(), planner.RuleRevision(), digest, trigger.MaterializedEventID)
+			if err != nil {
+				return err
+			}
+			if matched {
+				continue
+			}
+			decisions, err := planner.PlanMaterialized(ctx, trigger)
+			if err != nil {
+				return err
+			}
+			w.Decisions = append(w.Decisions, decisions...)
+			retry := false
+			for _, decision := range decisions {
+				if decision.Action == nil {
+					if retryableSuppression(decision.Suppression) || decision.Suppression == SuppressionParentUnresolved || decision.Suppression == SuppressionParentHierarchyIncomplete {
+						retry = true
+					}
+					continue
+				}
+				existing, err := w.Store.GetAction(ctx, decision.Action.ActionKey)
+				if err == nil && existing.Artifact != nil {
+					continue
+				}
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					return err
+				}
+				if _, err := w.Runtime.Execute(ctx, *decision.Action); err != nil {
+					return err
+				}
+			}
+			if retry {
+				continue
+			}
+			if err := w.Store.RecordMaterializedPlannerCheckpoint(ctx, trigger.Action.ActionKey, planner.PlannerID(), planner.RuleRevision(), digest, trigger.MaterializedEventID, now); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

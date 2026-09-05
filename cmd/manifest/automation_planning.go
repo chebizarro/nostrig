@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
 	"github.com/chebizarro/nostrig/internal/developmentautomation"
+	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -22,6 +25,10 @@ type manifestAutomationSnapshot struct {
 }
 
 func (s manifestAutomationSnapshot) load(ctx context.Context) (developmentautomation.MagicWordSnapshot, error) {
+	return s.loadSnapshot(ctx, false)
+}
+
+func (s manifestAutomationSnapshot) loadSnapshot(ctx context.Context, includeParents bool) (developmentautomation.MagicWordSnapshot, error) {
 	store, err := indexsqlite.OpenReadOnly(ctx, s.config.LocalIndexPath, indexsqlite.Options{})
 	if err != nil {
 		return developmentautomation.MagicWordSnapshot{}, err
@@ -32,7 +39,7 @@ func (s manifestAutomationSnapshot) load(ctx context.Context) (developmentautoma
 	if err != nil {
 		return developmentautomation.MagicWordSnapshot{}, err
 	}
-	result := developmentautomation.MagicWordSnapshot{Repository: s.config.ManifestRepository, ConfiguredCoordinator: s.config.Coordinator, ConfiguredPrincipal: s.config.AutomationPrincipal, ConfiguredGrantReference: s.config.GrantReference}
+	result := developmentautomation.MagicWordSnapshot{Repository: s.config.ManifestRepository, ConfiguredCoordinator: s.config.Coordinator, ConfiguredPrincipal: s.config.AutomationPrincipal, ConfiguredGrantReference: s.config.GrantReference, NotesByTask: map[string][]developmentautomation.MaterializedParentNote{}, HierarchyByParent: map[string]developmentautomation.ParentHierarchyEvidence{}}
 	err = store.View(ctx, func(tx indexstore.ReadTx) error {
 		generation, found, err := tx.ActiveGeneration(ctx, s.config.ManifestRepository)
 		if err != nil || !found {
@@ -70,13 +77,63 @@ func (s manifestAutomationSnapshot) load(ctx context.Context) (developmentautoma
 				}
 				result.Tasks = append(result.Tasks, developmentautomation.TaskPlanningRecord{
 					Reference: developmentautomation.TaskReference{CanonicalTaskID: checkpoint.Task.ID, CertifiedAlias: alias, GenericAliases: generic},
-					State:     checkpoint.Task, Checkpoint: strings.TrimSpace(checkpoint.CompatibilityRevision), Complete: record.MaterializerCompleteness == indexstore.CompletenessComplete,
+					State:     checkpoint.Task, Checkpoint: strings.TrimSpace(checkpoint.CompatibilityRevision), Complete: record.MaterializerCompleteness == indexstore.CompletenessComplete && !record.MissingSeedProvenance,
 				})
 			}
 			if page.NextCursor == "" {
 				break
 			}
 			cursor = page.NextCursor
+		}
+		if includeParents {
+			parentIDs := map[string]bool{}
+			for _, task := range result.Tasks {
+				parent := strings.TrimSpace(task.State.ParentID)
+				if parent == "" {
+					parent = strings.TrimSpace(task.State.Epic)
+				}
+				if parent != "" {
+					parentIDs[parent] = true
+				}
+			}
+			for parentID := range parentIDs {
+				page, err := tx.Hierarchy(ctx, generation, indexstore.HierarchyQuery{Repository: s.config.ManifestRepository, RootTaskID: parentID, IncludeDeleted: true, Limit: indexstore.MaxHierarchyNodes, AllowIncomplete: true})
+				if err != nil {
+					return err
+				}
+				if page.NextCursor != "" {
+					return errors.New("automation parent hierarchy exceeds the bounded complete page")
+				}
+				root, nodes, err := indexer.ValidateHierarchyPage(ctx, tx, generation, page)
+				if err != nil {
+					return err
+				}
+				ids := make([]string, 0, len(nodes))
+				for _, node := range nodes {
+					if node.Depth == 1 {
+						ids = append(ids, node.Key.TaskID)
+					}
+				}
+				sort.Strings(ids)
+				rootRecord, found, err := tx.Task(ctx, root.Key, generation)
+				if err != nil || !found {
+					if err == nil {
+						err = errors.New("automation parent task projection is unavailable")
+					}
+					return err
+				}
+				canonicalParent, comments, err := indexer.ValidateTaskComments(ctx, tx, root.Key, generation, rootRecord)
+				if err != nil {
+					return err
+				}
+				complete := page.Proof.Completeness == indexstore.CompletenessComplete && !page.Proof.MissingSeedProvenance && page.Proof.TaskCount == uint64(len(ids)+1) && canonicalParent.MaterializerCompleteness == indexstore.CompletenessComplete && !canonicalParent.MissingSeedProvenance
+				result.HierarchyByParent[parentID] = developmentautomation.ParentHierarchyEvidence{Complete: complete, PendingParents: int(page.Proof.PendingCount), ChildIDs: ids}
+				for _, note := range comments {
+					if note.Current.Mode == protocol.CommentModeNote && !note.Current.Deleted {
+						result.NotesByTask[parentID] = append(result.NotesByTask[parentID], developmentautomation.MaterializedParentNote{OperationID: note.Current.CurrentRevisionID, Body: note.Current.Body})
+					}
+				}
+			}
 		}
 		workflows, err := tx.ListWorkflowConfigurations(ctx, generation, indexstore.WorkflowConfigurationQuery{Repository: s.config.ManifestRepository})
 		if err != nil {
@@ -158,7 +215,7 @@ func (s manifestAutomationSnapshot) load(ctx context.Context) (developmentautoma
 				return evidence, nil
 			}
 			task.EvidenceByMethod = map[string]developmentautomation.RepositoryEvidence{}
-			for _, method := range []string{"task/close", "task/update"} {
+			for _, method := range []string{"task/close", "task/update", "task/note-add", "task/get"} {
 				evidence, err := resolveEvidence(method)
 				if err != nil {
 					return err
@@ -170,6 +227,54 @@ func (s manifestAutomationSnapshot) load(ctx context.Context) (developmentautoma
 		return nil
 	})
 	return result, err
+}
+
+func (s manifestAutomationSnapshot) loadParent(ctx context.Context, trigger developmentautomation.ActionRecord) (developmentautomation.ParentPlanningSnapshot, error) {
+	base, err := s.loadSnapshot(ctx, true)
+	if err != nil {
+		return developmentautomation.ParentPlanningSnapshot{}, err
+	}
+	out := developmentautomation.ParentPlanningSnapshot{Complete: base.Complete, Generation: base.Generation, Repository: base.Repository, ConfiguredCoordinator: base.ConfiguredCoordinator, ConfiguredPrincipal: base.ConfiguredPrincipal, ConfiguredGrantReference: base.ConfiguredGrantReference}
+	childID := strings.TrimSpace(fmt.Sprint(trigger.Action.Params["task_id"]))
+	for _, task := range base.Tasks {
+		if task.State.ID == childID {
+			out.TriggeredChild, out.TriggeredChildFound, out.TriggeredChildReadable = task, true, true
+			break
+		}
+	}
+	if !out.TriggeredChildFound {
+		return out, nil
+	}
+	parentID := strings.TrimSpace(out.TriggeredChild.State.ParentID)
+	if parentID == "" {
+		parentID = strings.TrimSpace(out.TriggeredChild.State.Epic)
+	}
+	for _, task := range base.Tasks {
+		if task.State.ID == parentID {
+			out.Parent, out.ParentFound, out.ParentReadable = task, true, true
+			break
+		}
+	}
+	hierarchy, ok := base.HierarchyByParent[parentID]
+	if !ok {
+		return out, nil
+	}
+	out.ChildrenComplete, out.PendingParents = hierarchy.Complete, hierarchy.PendingParents
+	byID := map[string]developmentautomation.TaskPlanningRecord{}
+	for _, task := range base.Tasks {
+		byID[task.State.ID] = task
+	}
+	out.ChildrenReadable = true
+	for _, id := range hierarchy.ChildIDs {
+		task, found := byID[id]
+		if !found {
+			out.ChildrenReadable = false
+			continue
+		}
+		out.Children = append(out.Children, task)
+	}
+	out.Notes = append([]developmentautomation.MaterializedParentNote(nil), base.NotesByTask[parentID]...)
+	return out, nil
 }
 
 func (s manifestAutomationSnapshot) Evidence(ctx context.Context, action developmentautomation.PlannedAction) (developmentautomation.RepositoryEvidence, error) {
@@ -241,6 +346,28 @@ func (s manifestAutomationSnapshot) OperationMatches(ctx context.Context, action
 			return err
 		}
 		taskID := strings.TrimSpace(fmt.Sprint(action.Params["task_id"]))
+		if action.Method == "task/note-add" {
+			if operation.Domain != protocol.DomainComment || operation.Op != protocol.OpCommentAppend || operation.Repository != action.Repository || operation.TaskID != taskID || operation.BaseCheckpoint != action.TaskCheckpoint || operation.PolicyEventID != action.PolicyEventID || operation.Grant != action.GrantReference || operation.Import != nil {
+				return nil
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(operation.Value, &fields); err != nil {
+				return err
+			}
+			if len(fields) != 4 || fields["action"] == nil || fields["mode"] == nil || fields["body"] == nil || fields["format"] == nil {
+				return nil
+			}
+			payload, canonical, err := protocol.CanonicalCommentAppendPayload(operation)
+			if err != nil {
+				return err
+			}
+			expected, err := json.Marshal(protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeNote, Body: fmt.Sprint(action.Params["body"]), Format: protocol.CommentFormatPlain})
+			if err != nil {
+				return err
+			}
+			matched = bytes.Equal(canonical, expected) && payload.Action == protocol.CommentActionCreate && payload.Mode == protocol.CommentModeNote && payload.Format == protocol.CommentFormatPlain
+			return nil
+		}
 		if operation.Domain != protocol.DomainTask || operation.Op != protocol.OpLifecycleTransition || operation.Repository != action.Repository || operation.TaskID != taskID || operation.BaseCheckpoint != action.TaskCheckpoint ||
 			operation.Workflow != action.Workflow || operation.WorkflowEventID != action.WorkflowEventID || operation.PolicyEventID != action.PolicyEventID || operation.Grant != action.GrantReference {
 			return nil

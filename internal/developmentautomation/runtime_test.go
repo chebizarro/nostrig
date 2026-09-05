@@ -199,6 +199,32 @@ func TestRuntimeAmbiguousRestartRetriesExactStoredBytes(t *testing.T) {
 	}
 }
 
+func TestRuntimeReconcilesMaterializedResultBeforeStaleRetryEvidence(t *testing.T) {
+	runtime, store, snapshots, submitter, action := runtimeFixture(t)
+	defer store.Close()
+	action.ExpectedOperationID = ""
+	resultID := strings.Repeat("d", 64)
+	submitter.submission.OperationIDs = []string{resultID}
+	snapshots.observed = []bool{false, false}
+	record, err := runtime.Execute(context.Background(), action)
+	if err != nil || record.State != ActionPublished {
+		t.Fatalf("record=%+v err=%v", record, err)
+	}
+
+	// Materializing the command may advance the task checkpoint before a
+	// restarted automation process observes the result. Exact local evidence
+	// must win before stale pre-publication evidence is evaluated.
+	snapshots.evidence.TaskCheckpoint = "checkpoint-after-materialization"
+	snapshots.observed = []bool{true}
+	record, err = runtime.Retry(context.Background(), action.ActionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != ActionMaterialized || record.MaterializedEventID != resultID || len(submitter.submitted) != 1 {
+		t.Fatalf("record=%+v submissions=%d", record, len(submitter.submitted))
+	}
+}
+
 func TestRuntimeLearnsExactResultFromACKButWaitsForLocalMaterialization(t *testing.T) {
 	runtime, store, snapshots, submitter, action := runtimeFixture(t)
 	action.ExpectedOperationID = ""

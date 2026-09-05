@@ -30,6 +30,12 @@ func projectComments(key indexstore.TaskKey, engine *materializer.TaskMaterializ
 	return comments, revisions, nil
 }
 
+// ValidateTaskComments verifies that comment child rows exactly match the canonical task projection.
+// Callers that need several projections from one generation may use this inside an existing ReadTx.
+func ValidateTaskComments(ctx context.Context, tx indexstore.ReadTx, key indexstore.TaskKey, generation string, task indexstore.TaskRecord) (indexstore.TaskRecord, []indexstore.CommentProjection, error) {
+	return validatedTaskComments(ctx, tx, key, generation, task)
+}
+
 func validatedTaskComments(ctx context.Context, tx indexstore.ReadTx, key indexstore.TaskKey, generation string, task indexstore.TaskRecord) (indexstore.TaskRecord, []indexstore.CommentProjection, error) {
 	canonical, err := canonicalReadTask(task)
 	if err != nil {

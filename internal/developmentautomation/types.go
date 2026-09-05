@@ -51,20 +51,21 @@ type Observation struct {
 // PlannedAction contains only an existing taskfabric operation and its exact
 // local-evidence pins. ActionKey is the durable idempotency key.
 type PlannedAction struct {
-	ActionKey           string                   `json:"action_key"`
-	Source              SourceReference          `json:"source"`
-	CLIOperation        string                   `json:"cli_operation"`
-	Method              string                   `json:"method"`
-	Repository          string                   `json:"repository"`
-	Params              map[string]any           `json:"params"`
-	ExpectedOperationID string                   `json:"expected_operation_id"`
-	TaskCheckpoint      string                   `json:"task_checkpoint,omitempty"`
-	Workflow            string                   `json:"workflow,omitempty"`
-	WorkflowEventID     string                   `json:"workflow_event_id,omitempty"`
-	PolicyEventID       string                   `json:"policy_event_id,omitempty"`
-	GrantReference      string                   `json:"grant_reference"`
-	ExpectedLifecycle   *ExpectedLifecycleResult `json:"expected_lifecycle,omitempty"`
-	CI                  *CIActionEvidence        `json:"ci,omitempty"`
+	ActionKey           string                    `json:"action_key"`
+	Source              SourceReference           `json:"source"`
+	CLIOperation        string                    `json:"cli_operation"`
+	Method              string                    `json:"method"`
+	Repository          string                    `json:"repository"`
+	Params              map[string]any            `json:"params"`
+	ExpectedOperationID string                    `json:"expected_operation_id"`
+	TaskCheckpoint      string                    `json:"task_checkpoint,omitempty"`
+	Workflow            string                    `json:"workflow,omitempty"`
+	WorkflowEventID     string                    `json:"workflow_event_id,omitempty"`
+	PolicyEventID       string                    `json:"policy_event_id,omitempty"`
+	GrantReference      string                    `json:"grant_reference"`
+	ExpectedLifecycle   *ExpectedLifecycleResult  `json:"expected_lifecycle,omitempty"`
+	CI                  *CIActionEvidence         `json:"ci,omitempty"`
+	ParentSuggestion    *ParentSuggestionEvidence `json:"parent_suggestion,omitempty"`
 }
 
 type ExpectedLifecycleResult struct {

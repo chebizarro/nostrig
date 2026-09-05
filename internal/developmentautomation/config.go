@@ -20,18 +20,19 @@ import (
 // AutomationConfig contains locations and public authority references only.
 // Signer secrets and forge credentials are deliberately not representable.
 type AutomationConfig struct {
-	ManifestRepository  string              `json:"manifest_repository" yaml:"manifest_repository"`
-	Relays              []string            `json:"relays" yaml:"relays"`
-	Coordinator         string              `json:"coordinator" yaml:"coordinator"`
-	LocalIndexPath      string              `json:"local_index_path" yaml:"local_index_path"`
-	OperationalDBPath   string              `json:"operational_db_path" yaml:"operational_db_path"`
-	AutomationPrincipal string              `json:"automation_principal" yaml:"automation_principal"`
-	GrantReference      string              `json:"grant_reference" yaml:"grant_reference"`
-	SourceBindings      []SourceBinding     `json:"source_bindings" yaml:"source_bindings"`
-	RepositoryBindings  []RepositoryBinding `json:"repository_bindings,omitempty" yaml:"repository_bindings,omitempty"`
-	Rules               []RuleConfig        `json:"rules" yaml:"rules"`
-	MagicWords          MagicWordsConfig    `json:"magic_words" yaml:"magic_words"`
-	CIRules             []CITransitionRule  `json:"ci_rules,omitempty" yaml:"ci_rules,omitempty"`
+	ManifestRepository  string                  `json:"manifest_repository" yaml:"manifest_repository"`
+	Relays              []string                `json:"relays" yaml:"relays"`
+	Coordinator         string                  `json:"coordinator" yaml:"coordinator"`
+	LocalIndexPath      string                  `json:"local_index_path" yaml:"local_index_path"`
+	OperationalDBPath   string                  `json:"operational_db_path" yaml:"operational_db_path"`
+	AutomationPrincipal string                  `json:"automation_principal" yaml:"automation_principal"`
+	GrantReference      string                  `json:"grant_reference" yaml:"grant_reference"`
+	SourceBindings      []SourceBinding         `json:"source_bindings" yaml:"source_bindings"`
+	RepositoryBindings  []RepositoryBinding     `json:"repository_bindings,omitempty" yaml:"repository_bindings,omitempty"`
+	Rules               []RuleConfig            `json:"rules" yaml:"rules"`
+	MagicWords          MagicWordsConfig        `json:"magic_words" yaml:"magic_words"`
+	CIRules             []CITransitionRule      `json:"ci_rules,omitempty" yaml:"ci_rules,omitempty"`
+	ParentSuggestions   ParentSuggestionsConfig `json:"parent_suggestions" yaml:"parent_suggestions"`
 }
 
 type SourceBinding struct {
@@ -220,7 +221,7 @@ func (c *AutomationConfig) Validate() error {
 			return fmt.Errorf("rule %q config must not contain credential field %q", rule.Name, key)
 		}
 	}
-	if len(c.SourceBindings) == 0 || len(c.Rules) == 0 && !c.MagicWords.Enabled && len(c.CIRules) == 0 {
+	if len(c.SourceBindings) == 0 || len(c.Rules) == 0 && !c.MagicWords.Enabled && len(c.CIRules) == 0 && !c.ParentSuggestions.Enabled {
 		return errors.New("at least one source binding and automation rule are required")
 	}
 	if err := c.MagicWords.validate(); err != nil {

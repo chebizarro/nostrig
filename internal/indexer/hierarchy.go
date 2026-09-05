@@ -298,6 +298,12 @@ func readFullHierarchy(ctx context.Context, tx indexstore.ReadTx, generation str
 	return root, append([]TaskHierarchyNode(nil), nodes...), proof, nil
 }
 
+// ValidateHierarchyPage verifies canonical task records, parent links, paths, and aliases
+// for one hierarchy page inside the caller's generation transaction.
+func ValidateHierarchyPage(ctx context.Context, tx indexstore.ReadTx, generation string, page indexstore.HierarchyPage) (TaskHierarchyNode, []TaskHierarchyNode, error) {
+	return validateHierarchyPage(ctx, tx, generation, page)
+}
+
 func validateHierarchyPage(ctx context.Context, tx indexstore.ReadTx, generation string, page indexstore.HierarchyPage) (TaskHierarchyNode, []TaskHierarchyNode, error) {
 	root, err := hierarchyNodeFromRecord(page.Root, "", 0, []string{page.Root.Key.TaskID}, "")
 	if err != nil {

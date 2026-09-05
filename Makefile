@@ -44,7 +44,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract fuzz-smoke acceptance-contract acceptance-team acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet race api-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -96,6 +96,11 @@ acceptance-contract:
 # than an optional extra, which is the whole point of a phase gate.
 acceptance-team:
 	$(GO_CMD) test -mod=readonly -count=1 ./test/acceptance/team
+
+# Hermetic relay-only development automation journey; no hosted CI service or
+# forge credentials are required.
+acceptance-development-automation:
+	$(GO_CMD) test -mod=readonly -count=1 ./test/acceptance/developmentautomation
 
 # The same walk against disposable Docker relays. It is deliberately outside
 # check and test-full, exactly like compat-live: it fails rather than skips, and
@@ -227,7 +232,7 @@ test-binaries: build
 bd-name-review-gate:
 	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
 
-check: test vet race api-contract acceptance-team
+check: test vet race api-contract acceptance-team acceptance-development-automation
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 
