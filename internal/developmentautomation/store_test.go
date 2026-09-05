@@ -145,7 +145,7 @@ func TestSQLiteRefusesNewerAndCorruptFilesWithoutReplacing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, "PRAGMA user_version=2"); err != nil {
+	if _, err := store.db.ExecContext(ctx, "PRAGMA user_version=999"); err != nil {
 		t.Fatal(err)
 	}
 	store.Close()

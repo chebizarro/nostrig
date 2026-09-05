@@ -13,6 +13,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/developmentautomation"
+	"github.com/chebizarro/nostrig/internal/gitea"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -98,7 +99,7 @@ func (s *manifestAutomationSubmitter) Submit(ctx context.Context, artifact devel
 
 func newAutomationCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "automation", Short: "Inspect and recover relay-only development automation"}
-	cmd.AddCommand(newAutomationValidateConfigCmd(), newAutomationStatusCmd(), newAutomationRetryCmd(), newAutomationBranchCmd(), newAutomationParseDirectivesCmd())
+	cmd.AddCommand(newAutomationValidateConfigCmd(), newAutomationStatusCmd(), newAutomationRetryCmd(), newAutomationBranchCmd(), newAutomationParseDirectivesCmd(), newAutomationRunCmd(), newAutomationDaemonCmd())
 	return cmd
 }
 
@@ -320,6 +321,95 @@ func newAutomationParseDirectivesCmd() *cobra.Command {
 			return err
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(developmentautomation.ParseMagicWords(string(body), references))
+	}}
+	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
+	return cmd
+}
+
+func automationWatcher(ctx context.Context, config developmentautomation.AutomationConfig) (*developmentautomation.Watcher, time.Duration, error) {
+	repositories := map[string]developmentautomation.RepositoryBinding{}
+	var minimum time.Duration
+	for _, binding := range config.RepositoryBindings {
+		repositories[binding.Name] = binding
+		interval, err := binding.PollInterval()
+		if err != nil {
+			return nil, 0, err
+		}
+		if minimum == 0 || interval < minimum {
+			minimum = interval
+		}
+	}
+	var sources []developmentautomation.BoundObservationSource
+	for _, source := range config.SourceBindings {
+		binding, ok := repositories[source.Reference]
+		if !ok {
+			continue
+		}
+		switch source.Source {
+		case "gitea":
+			token := ""
+			if binding.TokenFile != "" {
+				var err error
+				token, err = gitea.ReadTokenFile(binding.TokenFile)
+				if err != nil {
+					return nil, 0, err
+				}
+			}
+			client, err := gitea.NewClient(binding.ForgeOrigin, token, nil)
+			if err != nil {
+				return nil, 0, err
+			}
+			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.GiteaSource{Name: source.Name, Binding: binding, Client: client}})
+		case "nip34":
+			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.NIP34Source{Name: source.Name, Binding: binding, Relays: config.Relays, Client: nip34.NewClient()}})
+		}
+	}
+	if len(sources) == 0 {
+		return nil, 0, errors.New("automation config has no Gitea or NIP-34 observation sources")
+	}
+	store, err := developmentautomation.OpenSQLite(ctx, config.OperationalDBPath)
+	if err != nil {
+		return nil, 0, err
+	}
+	return &developmentautomation.Watcher{Sources: sources, Store: store}, minimum, nil
+}
+
+func newAutomationRunCmd() *cobra.Command {
+	var configPath string
+	var once bool
+	cmd := &cobra.Command{Use: "run", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if !once {
+			return errors.New("automation run currently requires --once")
+		}
+		config, err := loadAutomationConfig(configPath)
+		if err != nil {
+			return err
+		}
+		watcher, _, err := automationWatcher(cmd.Context(), config)
+		if err != nil {
+			return err
+		}
+		defer watcher.Store.Close()
+		return watcher.RunOnce(cmd.Context())
+	}}
+	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
+	cmd.Flags().BoolVar(&once, "once", false, "Poll every configured source once")
+	return cmd
+}
+
+func newAutomationDaemonCmd() *cobra.Command {
+	var configPath string
+	cmd := &cobra.Command{Use: "daemon", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		config, err := loadAutomationConfig(configPath)
+		if err != nil {
+			return err
+		}
+		watcher, interval, err := automationWatcher(cmd.Context(), config)
+		if err != nil {
+			return err
+		}
+		defer watcher.Store.Close()
+		return watcher.Run(cmd.Context(), interval)
 	}}
 	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
 	return cmd

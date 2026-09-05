@@ -416,6 +416,32 @@ func (c *Client) Subscribe(ctx context.Context, relays []string, filter gonostr.
 	return ch, nil
 }
 
+// SubscribeEach delivers validated-by-caller subscription events through a
+// callback and stops on callback failure or context cancellation.
+func (c *Client) SubscribeEach(ctx context.Context, relays []string, filter gonostr.Filter, callback func(*gonostr.Event) error) error {
+	if callback == nil {
+		return fmt.Errorf("subscription callback is required")
+	}
+	events, err := c.Subscribe(ctx, relays, filter)
+	if err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case relayEvent, ok := <-events:
+			if !ok {
+				return nil
+			}
+			event := relayEvent.Event
+			if err := callback(&event); err != nil {
+				return err
+			}
+		}
+	}
+}
+
 // FetchMany queries relays for events matching multiple filters.
 //
 // It deduplicates events by ID across relays and filters.

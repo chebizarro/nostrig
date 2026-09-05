@@ -8,8 +8,11 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/reconcile"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"gopkg.in/yaml.v3"
 )
@@ -17,21 +20,38 @@ import (
 // AutomationConfig contains locations and public authority references only.
 // Signer secrets and forge credentials are deliberately not representable.
 type AutomationConfig struct {
-	ManifestRepository  string          `json:"manifest_repository" yaml:"manifest_repository"`
-	Relays              []string        `json:"relays" yaml:"relays"`
-	Coordinator         string          `json:"coordinator" yaml:"coordinator"`
-	LocalIndexPath      string          `json:"local_index_path" yaml:"local_index_path"`
-	OperationalDBPath   string          `json:"operational_db_path" yaml:"operational_db_path"`
-	AutomationPrincipal string          `json:"automation_principal" yaml:"automation_principal"`
-	GrantReference      string          `json:"grant_reference" yaml:"grant_reference"`
-	SourceBindings      []SourceBinding `json:"source_bindings" yaml:"source_bindings"`
-	Rules               []RuleConfig    `json:"rules" yaml:"rules"`
+	ManifestRepository  string              `json:"manifest_repository" yaml:"manifest_repository"`
+	Relays              []string            `json:"relays" yaml:"relays"`
+	Coordinator         string              `json:"coordinator" yaml:"coordinator"`
+	LocalIndexPath      string              `json:"local_index_path" yaml:"local_index_path"`
+	OperationalDBPath   string              `json:"operational_db_path" yaml:"operational_db_path"`
+	AutomationPrincipal string              `json:"automation_principal" yaml:"automation_principal"`
+	GrantReference      string              `json:"grant_reference" yaml:"grant_reference"`
+	SourceBindings      []SourceBinding     `json:"source_bindings" yaml:"source_bindings"`
+	RepositoryBindings  []RepositoryBinding `json:"repository_bindings,omitempty" yaml:"repository_bindings,omitempty"`
+	Rules               []RuleConfig        `json:"rules" yaml:"rules"`
 }
 
 type SourceBinding struct {
 	Name      string `json:"name" yaml:"name"`
 	Source    string `json:"source" yaml:"source"`
 	Reference string `json:"reference" yaml:"reference"`
+}
+
+type RepositoryBinding struct {
+	Name            string   `json:"name" yaml:"name"`
+	ForgeOrigin     string   `json:"forge_origin" yaml:"forge_origin"`
+	ForgeOwner      string   `json:"forge_owner" yaml:"forge_owner"`
+	ForgeRepository string   `json:"forge_repository" yaml:"forge_repository"`
+	NIP34Coordinate string   `json:"nip34_coordinate" yaml:"nip34_coordinate"`
+	CloneURLs       []string `json:"clone_urls" yaml:"clone_urls"`
+	TokenFile       string   `json:"token_file,omitempty" yaml:"token_file,omitempty"`
+	DefaultBranch   string   `json:"default_branch" yaml:"default_branch"`
+	PollingInterval string   `json:"polling_interval" yaml:"polling_interval"`
+}
+
+func (b RepositoryBinding) PollInterval() (time.Duration, error) {
+	return time.ParseDuration(b.PollingInterval)
 }
 
 type RuleConfig struct {
@@ -105,6 +125,52 @@ func (c *AutomationConfig) Validate() error {
 		seenRelays[relay] = struct{}{}
 		c.Relays[i] = relay
 	}
+	repositories := map[string]struct{}{}
+	for i := range c.RepositoryBindings {
+		binding := &c.RepositoryBindings[i]
+		binding.Name = strings.TrimSpace(binding.Name)
+		binding.ForgeOrigin = strings.TrimSpace(binding.ForgeOrigin)
+		binding.ForgeOwner = strings.TrimSpace(binding.ForgeOwner)
+		binding.ForgeRepository = strings.TrimSpace(binding.ForgeRepository)
+		binding.NIP34Coordinate = strings.TrimSpace(binding.NIP34Coordinate)
+		binding.TokenFile = strings.TrimSpace(binding.TokenFile)
+		binding.DefaultBranch = strings.TrimSpace(binding.DefaultBranch)
+		binding.PollingInterval = strings.TrimSpace(binding.PollingInterval)
+		if binding.Name == "" || binding.ForgeOrigin == "" || binding.ForgeOwner == "" || binding.ForgeRepository == "" || binding.NIP34Coordinate == "" || binding.DefaultBranch == "" || binding.PollingInterval == "" {
+			return errors.New("repository binding name, forge identity, NIP-34 coordinate, default branch, and polling interval are required")
+		}
+		if _, duplicate := repositories[binding.Name]; duplicate {
+			return fmt.Errorf("duplicate repository binding %q", binding.Name)
+		}
+		link, err := reconcile.CanonicalRepositoryLink(binding.ForgeOrigin, binding.ForgeOwner, binding.ForgeRepository)
+		if err != nil {
+			return fmt.Errorf("repository binding %q: %w", binding.Name, err)
+		}
+		binding.ForgeOrigin, binding.ForgeOwner, binding.ForgeRepository = link.BaseURL, link.Owner, link.Repo
+		if _, err := nip34.ParseRepositoryAddress(binding.NIP34Coordinate); err != nil {
+			return fmt.Errorf("repository binding %q: %w", binding.Name, err)
+		}
+		interval, err := binding.PollInterval()
+		if err != nil || interval <= 0 {
+			return fmt.Errorf("repository binding %q has invalid polling_interval", binding.Name)
+		}
+		seenClones := map[string]struct{}{}
+		for j, clone := range binding.CloneURLs {
+			clone = strings.TrimSpace(clone)
+			if clone == "" {
+				return fmt.Errorf("repository binding %q has empty clone URL", binding.Name)
+			}
+			if _, ok := seenClones[clone]; ok {
+				return fmt.Errorf("repository binding %q has duplicate clone URL", binding.Name)
+			}
+			seenClones[clone] = struct{}{}
+			binding.CloneURLs[j] = clone
+		}
+		if len(binding.CloneURLs) == 0 {
+			return fmt.Errorf("repository binding %q requires clone_urls", binding.Name)
+		}
+		repositories[binding.Name] = struct{}{}
+	}
 	bindings := map[string]struct{}{}
 	for i := range c.SourceBindings {
 		binding := &c.SourceBindings[i]
@@ -114,6 +180,11 @@ func (c *AutomationConfig) Validate() error {
 		}
 		if _, duplicate := bindings[binding.Name]; duplicate {
 			return fmt.Errorf("duplicate source binding %q", binding.Name)
+		}
+		if binding.Source == "gitea" || binding.Source == "nip34" {
+			if _, ok := repositories[binding.Reference]; !ok {
+				return fmt.Errorf("source binding %q references unknown repository binding %q", binding.Name, binding.Reference)
+			}
 		}
 		bindings[binding.Name] = struct{}{}
 	}

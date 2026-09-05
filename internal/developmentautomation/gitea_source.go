@@ -1,0 +1,273 @@
+package developmentautomation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/chebizarro/nostrig/internal/gitea"
+)
+
+const defaultForgeMaxPages = 20
+
+type GiteaReader interface {
+	ListMergedPullRequests(context.Context, gitea.RepositoryKey, gitea.PageOptions) (gitea.PullRequestPage, error)
+	ListDefaultBranchCommits(context.Context, gitea.RepositoryKey, string, gitea.PageOptions) (gitea.CommitPage, error)
+	ListCommitStatuses(context.Context, gitea.RepositoryKey, string, gitea.PageOptions) (gitea.CommitStatusPage, error)
+}
+
+type LandingObservation struct {
+	RepositoryBinding string              `json:"repository_binding"`
+	CommitSHA         string              `json:"commit_sha"`
+	DefaultBranch     string              `json:"default_branch"`
+	PullRequest       *ForgePullRequest   `json:"pull_request,omitempty"`
+	Statuses          []ForgeCommitStatus `json:"statuses,omitempty"`
+	NIP34             *NIP34Landing       `json:"nip34,omitempty"`
+}
+type ForgePullRequest struct {
+	Number    int64     `json:"number"`
+	Title     string    `json:"title"`
+	URL       string    `json:"url"`
+	MergedAt  time.Time `json:"merged_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+type ForgeCommitStatus struct {
+	ID          int64     `json:"id"`
+	State       string    `json:"state"`
+	Context     string    `json:"context"`
+	Description string    `json:"description"`
+	TargetURL   string    `json:"target_url"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+type NIP34Landing struct {
+	RootEventID   string    `json:"root_event_id,omitempty"`
+	StatusEventID string    `json:"status_event_id,omitempty"`
+	StateEventID  string    `json:"state_event_id,omitempty"`
+	ObservedAt    time.Time `json:"observed_at,omitempty"`
+}
+
+type giteaCursor struct {
+	ETags map[string]string `json:"etags,omitempty"`
+}
+
+type GiteaSource struct {
+	Name     string
+	Binding  RepositoryBinding
+	Client   GiteaReader
+	MaxPages int
+}
+
+var _ ObservationSource = (*GiteaSource)(nil)
+
+func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation, string, error) {
+	if s == nil || s.Client == nil {
+		return nil, cursor, errors.New("Gitea observation source is not initialized")
+	}
+	if strings.TrimSpace(s.Name) == "" || strings.TrimSpace(s.Binding.Name) == "" {
+		return nil, cursor, errors.New("Gitea source binding is required")
+	}
+	state := giteaCursor{ETags: map[string]string{}}
+	if strings.TrimSpace(cursor) != "" {
+		if err := json.Unmarshal([]byte(cursor), &state); err != nil {
+			return nil, cursor, errors.New("invalid Gitea source cursor")
+		}
+		if state.ETags == nil {
+			state.ETags = map[string]string{}
+		}
+	}
+	next := giteaCursor{ETags: map[string]string{}}
+	for k, v := range state.ETags {
+		next.ETags[k] = v
+	}
+	maxPages := s.MaxPages
+	if maxPages <= 0 {
+		maxPages = defaultForgeMaxPages
+	}
+	key := gitea.RepositoryKey{Owner: s.Binding.ForgeOwner, Repo: s.Binding.ForgeRepository}
+	landings := map[string]*LandingObservation{}
+	observed := map[string]time.Time{}
+	origins := map[string][]ObservationOrigin{}
+
+	for page, count := 1, 0; page > 0; count++ {
+		if count >= maxPages {
+			return nil, cursor, errors.New("Gitea merged pull request pagination limit exceeded")
+		}
+		tag := "pulls:" + strconv.Itoa(page)
+		result, err := s.Client.ListMergedPullRequests(ctx, key, gitea.PageOptions{Page: page, Limit: gitea.MaximumPageLimit, ETag: state.ETags[tag]})
+		if err != nil {
+			return nil, cursor, err
+		}
+		if result.ETag != "" {
+			next.ETags[tag] = result.ETag
+		}
+		if result.NotModified {
+			break
+		}
+		for _, pr := range result.PullRequests {
+			sha := strings.ToLower(strings.TrimSpace(pr.MergeCommitSHA))
+			if err := validateLogicalCommit(s.Binding.Name, sha); err != nil {
+				return nil, cursor, fmt.Errorf("invalid Gitea merged PR %d: %w", pr.Number, err)
+			}
+			landing := landings[sha]
+			if landing == nil {
+				landing = &LandingObservation{RepositoryBinding: s.Binding.Name, CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
+				landings[sha] = landing
+			}
+			candidate := ForgePullRequest{Number: pr.Number, Title: pr.Title, URL: pr.HTMLURL, UpdatedAt: pr.UpdatedAt}
+			if pr.MergedAt != nil {
+				candidate.MergedAt = pr.MergedAt.UTC()
+			}
+			if landing.PullRequest == nil || candidate.UpdatedAt.After(landing.PullRequest.UpdatedAt) {
+				landing.PullRequest = &candidate
+			}
+			if pr.UpdatedAt.After(observed[sha]) {
+				observed[sha] = pr.UpdatedAt.UTC()
+			}
+			originRevision, _, err := observationRevision(pr)
+			if err != nil {
+				return nil, cursor, err
+			}
+			origins[sha] = append(origins[sha], ObservationOrigin{Source: s.Name, ExternalID: string(LogicalMergeKey(s.Binding.Name, pr.Number, sha)), Revision: originRevision})
+		}
+		page = result.NextPage
+	}
+
+	for page, count := 1, 0; page > 0; count++ {
+		if count >= maxPages {
+			return nil, cursor, errors.New("Gitea commit pagination limit exceeded")
+		}
+		tag := "commits:" + strconv.Itoa(page)
+		result, err := s.Client.ListDefaultBranchCommits(ctx, key, s.Binding.DefaultBranch, gitea.PageOptions{Page: page, Limit: gitea.MaximumPageLimit, ETag: state.ETags[tag]})
+		if err != nil {
+			return nil, cursor, err
+		}
+		if result.ETag != "" {
+			next.ETags[tag] = result.ETag
+		}
+		if result.NotModified {
+			break
+		}
+		for _, commit := range result.Commits {
+			sha := strings.ToLower(strings.TrimSpace(commit.SHA))
+			if err := validateLogicalCommit(s.Binding.Name, sha); err != nil {
+				return nil, cursor, err
+			}
+			if landings[sha] == nil {
+				landings[sha] = &LandingObservation{RepositoryBinding: s.Binding.Name, CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
+			}
+			at := commit.CreatedAt
+			if at.IsZero() {
+				at = commit.Commit.Committer.Date
+			}
+			if at.IsZero() {
+				at = commit.Commit.Author.Date
+			}
+			if at.After(observed[sha]) {
+				observed[sha] = at.UTC()
+			}
+			originRevision, _, err := observationRevision(commit)
+			if err != nil {
+				return nil, cursor, err
+			}
+			origins[sha] = append(origins[sha], ObservationOrigin{Source: s.Name, ExternalID: "commit:" + sha, Revision: originRevision})
+		}
+		page = result.NextPage
+	}
+
+	for sha, landing := range landings {
+		statusMap := map[string]ForgeCommitStatus{}
+		for page, count := 1, 0; page > 0; count++ {
+			if count >= maxPages {
+				return nil, cursor, errors.New("Gitea status pagination limit exceeded")
+			}
+			tag := "statuses:" + sha + ":" + strconv.Itoa(page)
+			result, err := s.Client.ListCommitStatuses(ctx, key, sha, gitea.PageOptions{Page: page, Limit: gitea.MaximumPageLimit, ETag: state.ETags[tag]})
+			if err != nil {
+				return nil, cursor, err
+			}
+			if result.ETag != "" {
+				next.ETags[tag] = result.ETag
+			}
+			if result.NotModified {
+				break
+			}
+			for _, status := range result.Statuses {
+				candidate := ForgeCommitStatus{ID: status.ID, State: status.State, Context: status.Context, Description: status.Description, TargetURL: status.TargetURL, UpdatedAt: status.UpdatedAt.UTC()}
+				statusKey := status.Context + "\x00" + strconv.FormatInt(status.ID, 10)
+				if old, ok := statusMap[statusKey]; !ok || candidate.UpdatedAt.After(old.UpdatedAt) {
+					statusMap[statusKey] = candidate
+				}
+				originRevision, _, err := observationRevision(status)
+				if err != nil {
+					return nil, cursor, err
+				}
+				origins[sha] = append(origins[sha], ObservationOrigin{Source: s.Name, ExternalID: "status:" + sha + ":" + strconv.FormatInt(status.ID, 10), Revision: originRevision})
+				if status.UpdatedAt.After(observed[sha]) {
+					observed[sha] = status.UpdatedAt.UTC()
+				}
+			}
+			page = result.NextPage
+		}
+		statuses := make([]ForgeCommitStatus, 0, len(statusMap))
+		for _, status := range statusMap {
+			statuses = append(statuses, status)
+		}
+		sort.Slice(statuses, func(i, j int) bool {
+			if statuses[i].Context != statuses[j].Context {
+				return statuses[i].Context < statuses[j].Context
+			}
+			return statuses[i].ID < statuses[j].ID
+		})
+		landing.Statuses = statuses
+	}
+
+	shas := make([]string, 0, len(landings))
+	for sha := range landings {
+		shas = append(shas, sha)
+	}
+	sort.Strings(shas)
+	out := make([]Observation, 0, len(shas))
+	for _, sha := range shas {
+		revision, payload, err := observationRevision(landings[sha])
+		if err != nil {
+			return nil, cursor, err
+		}
+		at := observed[sha]
+		if at.IsZero() {
+			at = time.Unix(0, 0).UTC()
+		}
+		out = append(out, Observation{LogicalKey: LogicalCommitKey(s.Binding.Name, sha), Reference: SourceReference{Binding: s.Binding.Name, ExternalID: string(LogicalCommitKey(s.Binding.Name, sha)), Revision: revision, Digest: revision}, Origins: dedupeOrigins(origins[sha]), ObservedAt: at, Payload: payload})
+	}
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return nil, cursor, err
+	}
+	return out, string(raw), nil
+}
+
+func dedupeOrigins(values []ObservationOrigin) []ObservationOrigin {
+	seen := map[string]bool{}
+	out := values[:0]
+	for _, v := range values {
+		k := v.Source + "\x00" + v.ExternalID + "\x00" + v.Revision
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Source != out[j].Source {
+			return out[i].Source < out[j].Source
+		}
+		if out[i].ExternalID != out[j].ExternalID {
+			return out[i].ExternalID < out[j].ExternalID
+		}
+		return out[i].Revision < out[j].Revision
+	})
+	return out
+}

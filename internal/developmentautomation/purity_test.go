@@ -15,7 +15,7 @@ func TestDevelopmentAutomationHasNoPrivilegedImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forbidden := []string{"/api/", "/graphql", "/daemon", "/localdaemon", "/gitea", "/manifestapi", "/coordination"}
+	forbidden := []string{"/api/", "/graphql", "/daemon", "/localdaemon", "/manifestapi", "/coordination"}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
 			continue

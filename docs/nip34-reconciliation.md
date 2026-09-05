@@ -51,6 +51,29 @@ external update. Reconciler-authored NIP-34 status events carry `origin=nostrig`
 and `task-revision` audit tags. Echo suppression is semantic: matching state
 is never rewritten even if origin tags are absent.
 
+## Development automation observation boundary
+
+Development automation treats a commit landing on the configured default branch
+as the provider-independent identity. `LogicalCommitKey(repository-binding,
+merge-or-landing-SHA)` is therefore shared by the read-only Gitea/Forgejo poller
+and signed NIP-34 relay observations. A Gitea pull-request number is forge-local
+metadata: `LogicalMergeKey(repository-binding, PR-number, merge-SHA)` is retained
+as an origin link that enriches, but never replaces, the shared commit record.
+Equivalent observations coalesce in either arrival order and do not invoke a
+planner twice. Rewritten or deleted forge pull requests add source revisions;
+they do not delete earlier automation actions.
+
+A `RepositoryBinding` explicitly binds the Gitea owner/repository and configured
+forge origin to one kind-30617 coordinate and its announced clone URLs. A
+mismatch is a configuration failure, not a second repository identity. The
+poller performs only conditional GET requests to that configured forge origin;
+the NIP-34 source accepts only signature-valid existing repository, state,
+patch, pull-request, and status kinds from the configured relays.
+
+GitHub and GitLab adapters are deliberately deferred to later
+integrations-platform beads. They will implement the same `ObservationSource`
+interface. GRASP is not used as a dependency.
+
 ## Field authority
 
 | Fields | Authority | Repair direction |

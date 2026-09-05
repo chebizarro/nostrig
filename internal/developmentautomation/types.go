@@ -41,9 +41,11 @@ type SourceReference struct {
 
 // Observation is a transport-neutral fact supplied by a source adapter.
 type Observation struct {
-	Reference  SourceReference `json:"reference"`
-	ObservedAt time.Time       `json:"observed_at"`
-	Payload    json.RawMessage `json:"payload"`
+	LogicalKey LogicalKey          `json:"logical_key"`
+	Reference  SourceReference     `json:"reference"`
+	Origins    []ObservationOrigin `json:"origins,omitempty"`
+	ObservedAt time.Time           `json:"observed_at"`
+	Payload    json.RawMessage     `json:"payload"`
 }
 
 // PlannedAction contains only an existing taskfabric operation and its exact

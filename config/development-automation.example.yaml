@@ -1,4 +1,4 @@
-manifest_repository: "30617:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef:repository"
+manifest_repository: "30617:b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac:repository"
 relays:
   - "wss://relay.example.com"
 coordinator: "123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0"
@@ -6,13 +6,27 @@ local_index_path: ".manifest/index.sqlite"
 operational_db_path: ".manifest/development-automation.sqlite"
 automation_principal: "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac"
 grant_reference: "grant-event-id"
+repository_bindings:
+  - name: "primary"
+    forge_origin: "https://code.example.com"
+    forge_owner: "example"
+    forge_repository: "repository"
+    nip34_coordinate: "30617:b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac:repository"
+    clone_urls:
+      - "https://code.example.com/example/repository.git"
+    token_file: ".manifest/gitea-token" # chmod 0600; secret contents are never serialized
+    default_branch: "main"
+    polling_interval: "30s"
 source_bindings:
-  - name: "ci-observations"
-    source: "external-ci"
-    reference: "repository-binding"
+  - name: "forge-primary"
+    source: "gitea"
+    reference: "primary"
+  - name: "relay-primary"
+    source: "nip34"
+    reference: "primary"
 rules:
   - name: "record-completed-check"
-    source_binding: "ci-observations"
+    source_binding: "forge-primary"
     cli_operation: "task-comment-add"
     method: "task/comment-add"
     config:

@@ -310,7 +310,25 @@ func statusName(kind int) string {
 }
 
 func revision(value any) string {
+	return OriginRevision(value)
+}
+
+// OriginRevision is the canonical source-revision digest shared by reconciliation
+// and read-only development-automation adapters.
+func OriginRevision(value any) string {
 	return taskmodel.StableRevision(value)
+}
+
+// CompareOriginRevision applies the existing causal source order: timestamp,
+// then immutable source ID as the deterministic tie-break.
+func CompareOriginRevision(leftCreated int64, leftID string, rightCreated int64, rightID string) int {
+	if leftCreated < rightCreated {
+		return -1
+	}
+	if leftCreated > rightCreated {
+		return 1
+	}
+	return strings.Compare(leftID, rightID)
 }
 
 // SyncMetadata returns the recorded per-side source and last-synchronized
@@ -326,6 +344,17 @@ func SyncMetadata(issue *pb.Issue) map[string]string {
 		}
 	}
 	return out
+}
+
+// CanonicalRepositoryLink reuses the stable Gitea link vocabulary without
+// creating a second URL normalizer.
+func CanonicalRepositoryLink(baseURL, owner, repo string) (taskmodel.GiteaLink, error) {
+	metadata := map[string]string{}
+	if err := taskmodel.SetGiteaLink(metadata, taskmodel.GiteaLink{BaseURL: baseURL, Owner: owner, Repo: repo, IssueNumber: 1}); err != nil {
+		return taskmodel.GiteaLink{}, err
+	}
+	link, _, err := taskmodel.ParseGiteaLink(metadata)
+	return link, err
 }
 
 func LinkIssue(issue *pb.Issue, baseURL, owner, repo string, number int64) error {

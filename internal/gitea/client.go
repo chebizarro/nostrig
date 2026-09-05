@@ -51,7 +51,7 @@ type Client struct {
 func NewClient(baseURL, token string, client *http.Client) (*Client, error) {
 	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(baseURL), "/"))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		return nil, fmt.Errorf("invalid Gitea base URL %q", baseURL)
+		return nil, fmt.Errorf("invalid Gitea base URL")
 	}
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, fmt.Errorf("Gitea base URL must not contain credentials, query, or fragment")

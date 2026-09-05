@@ -26,12 +26,12 @@ func TestAutomationCLIRegistersOnlyRequestedCommands(t *testing.T) {
 	for _, child := range automation.Commands() {
 		got[child.Name()] = true
 	}
-	for _, name := range []string{"validate-config", "status", "retry", "branch", "parse-directives"} {
+	for _, name := range []string{"validate-config", "status", "retry", "branch", "parse-directives", "run", "daemon"} {
 		if !got[name] {
 			t.Fatalf("missing automation %s", name)
 		}
 	}
-	for _, name := range []string{"run", "poll", "plan", "watch", "serve"} {
+	for _, name := range []string{"poll", "plan", "watch", "serve"} {
 		if got[name] {
 			t.Fatalf("unrequested automation %s registered", name)
 		}

@@ -17,7 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const journalSchemaVersion = 1
+const journalSchemaVersion = 2
 
 //go:embed migrations/*.sql
 var journalMigrations embed.FS
@@ -348,6 +348,112 @@ func nullableBytes(value []byte) any {
 		return nil
 	}
 	return value
+}
+
+func (s *SQLiteStore) SourceCursor(ctx context.Context, binding string) (string, error) {
+	var cursor string
+	err := s.db.QueryRowContext(ctx, `SELECT cursor FROM source_cursors WHERE source_binding=?`, binding).Scan(&cursor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return cursor, err
+}
+
+// CommitObservationBatch atomically folds a complete multi-source traversal and
+// advances every cursor. Callers must not invoke it after a partial traversal.
+func (s *SQLiteStore) CommitObservationBatch(ctx context.Context, cursors map[string]string, observations []Observation, at time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stamp := at.UTC().Format(time.RFC3339Nano)
+	for _, incoming := range observations {
+		if incoming.LogicalKey == "" {
+			return errors.New("observation logical key is required")
+		}
+		merged := incoming
+		var existingRaw []byte
+		err := tx.QueryRowContext(ctx, `SELECT observation_json FROM logical_observations WHERE logical_key=?`, string(incoming.LogicalKey)).Scan(&existingRaw)
+		if err == nil {
+			var existing Observation
+			if err := json.Unmarshal(existingRaw, &existing); err != nil {
+				return fmt.Errorf("%w: decode observation: %v", ErrIntegrity, err)
+			}
+			merged, err = mergeObservations(existing, incoming)
+			if err != nil {
+				return err
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		raw, err := json.Marshal(merged)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO logical_observations(logical_key,revision,observation_json,planned,created_at,updated_at) VALUES(?,?,?,0,?,?) ON CONFLICT(logical_key) DO UPDATE SET revision=excluded.revision,observation_json=excluded.observation_json,updated_at=excluded.updated_at`, string(merged.LogicalKey), merged.Reference.Revision, raw, stamp, stamp)
+		if err != nil {
+			return err
+		}
+		for _, origin := range merged.Origins {
+			if origin.Source == "" || origin.ExternalID == "" || origin.Revision == "" {
+				continue
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO source_origin_links(source_binding,external_id,revision,logical_key,created_at) VALUES(?,?,?,?,?) ON CONFLICT(source_binding,external_id,revision) DO NOTHING`, origin.Source, origin.ExternalID, origin.Revision, string(merged.LogicalKey), stamp)
+			if err != nil {
+				return err
+			}
+			var linked string
+			if err := tx.QueryRowContext(ctx, `SELECT logical_key FROM source_origin_links WHERE source_binding=? AND external_id=? AND revision=?`, origin.Source, origin.ExternalID, origin.Revision).Scan(&linked); err != nil {
+				return err
+			}
+			if linked != string(merged.LogicalKey) {
+				return fmt.Errorf("%w: origin revision already links a different logical record", ErrDuplicateKey)
+			}
+		}
+	}
+	for binding, cursor := range cursors {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO source_cursors(source_binding,cursor,updated_at) VALUES(?,?,?) ON CONFLICT(source_binding) DO UPDATE SET cursor=excluded.cursor,updated_at=excluded.updated_at`, binding, cursor, stamp); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) PendingObservations(ctx context.Context) ([]Observation, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT observation_json FROM logical_observations WHERE planned=0 ORDER BY created_at,logical_key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Observation
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var value Observation
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, fmt.Errorf("%w: decode observation: %v", ErrIntegrity, err)
+		}
+		out = append(out, value)
+	}
+	return out, rows.Err()
+}
+func (s *SQLiteStore) MarkObservationPlanned(ctx context.Context, key LogicalKey) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE logical_observations SET planned=1 WHERE logical_key=?`, string(key))
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+func (s *SQLiteStore) ObservationCount(ctx context.Context) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM logical_observations`).Scan(&count)
+	return count, err
 }
 
 func (s *SQLiteStore) SetSourceCursor(ctx context.Context, binding, cursor string, at time.Time) error {
