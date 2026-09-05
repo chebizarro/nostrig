@@ -2,7 +2,6 @@ package developmentautomation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	"github.com/chebizarro/nostrig/internal/integrationsdk"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
 
@@ -24,7 +24,28 @@ type NIP34Source struct {
 	Client  NIP34Fetcher
 }
 
-var _ ObservationSource = (*NIP34Source)(nil)
+var _ integrationsdk.ObservationSource = (*NIP34Source)(nil)
+
+func (s *NIP34Source) cursorGeneration() string {
+	if s == nil {
+		return integrationsdk.CursorGeneration("nip34")
+	}
+	origins := append([]string(nil), s.Relays...)
+	clones := append([]string(nil), s.Binding.CloneURLs...)
+	sort.Strings(origins)
+	sort.Strings(clones)
+	return integrationsdk.CursorGeneration("nip34", s.Name, s.Binding.Name, s.Binding.NIP34Coordinate, s.Binding.DefaultBranch, strings.Join(clones, "\x00"), strings.Join(origins, "\x00"))
+}
+
+// Poll implements the integrationsdk ObservationSource contract. Observe is
+// retained below as the compatibility surface used by existing callers.
+func (s *NIP34Source) Poll(ctx context.Context, cursor integrationsdk.Cursor) (integrationsdk.ObservationBatch, error) {
+	observations, next, err := s.Observe(ctx, string(cursor))
+	if err != nil {
+		return integrationsdk.ObservationBatch{Cursor: cursor}, err
+	}
+	return integrationsdk.ObservationBatch{Observations: observations, Cursor: integrationsdk.Cursor(next), Unchanged: next == string(cursor)}, nil
+}
 
 const NIP34CIContext = "nip34/root-status"
 
@@ -39,7 +60,10 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 	}
 	var max nip34Cursor
 	if strings.TrimSpace(cursor) != "" {
-		if err := json.Unmarshal([]byte(cursor), &max); err != nil {
+		if err := integrationsdk.DecodeCursor(integrationsdk.Cursor(cursor), s.cursorGeneration(), &max); err != nil {
+			if errors.Is(err, integrationsdk.ErrStaleGeneration) {
+				return nil, cursor, err
+			}
 			return nil, cursor, errors.New("invalid NIP-34 source cursor")
 		}
 	}
@@ -240,11 +264,11 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 		}
 		out = append(out, Observation{LogicalKey: LogicalCommitKey(s.Binding.Name, sha), Reference: SourceReference{Binding: s.Binding.Name, ExternalID: string(LogicalCommitKey(s.Binding.Name, sha)), Revision: revision, Digest: revision}, Origins: dedupeOrigins(origins[sha]), ObservedAt: times[sha].UTC(), Payload: payload})
 	}
-	nextRaw, err := json.Marshal(max)
+	nextCursor, err := integrationsdk.EncodeCursor(s.cursorGeneration(), max)
 	if err != nil {
 		return nil, cursor, err
 	}
-	return out, string(nextRaw), nil
+	return out, string(nextCursor), nil
 }
 
 func nip34CIState(kind int) (CIState, bool) {

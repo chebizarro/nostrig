@@ -2,7 +2,6 @@ package developmentautomation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/gitea"
+	"github.com/chebizarro/nostrig/internal/integrationsdk"
 )
 
 const defaultForgeMaxPages = 20
@@ -78,7 +78,24 @@ type GiteaSource struct {
 	MaxPages int
 }
 
-var _ ObservationSource = (*GiteaSource)(nil)
+var _ integrationsdk.ObservationSource = (*GiteaSource)(nil)
+
+func (s *GiteaSource) cursorGeneration() string {
+	if s == nil {
+		return integrationsdk.CursorGeneration("gitea")
+	}
+	return integrationsdk.CursorGeneration("gitea", s.Name, s.Binding.Name, s.Binding.ForgeOrigin, s.Binding.ForgeOwner, s.Binding.ForgeRepository, s.Binding.NIP34Coordinate, s.Binding.DefaultBranch)
+}
+
+// Poll implements the integrationsdk ObservationSource contract. Observe is
+// retained below as the compatibility surface used by existing callers.
+func (s *GiteaSource) Poll(ctx context.Context, cursor integrationsdk.Cursor) (integrationsdk.ObservationBatch, error) {
+	observations, next, err := s.Observe(ctx, string(cursor))
+	if err != nil {
+		return integrationsdk.ObservationBatch{Cursor: cursor}, err
+	}
+	return integrationsdk.ObservationBatch{Observations: observations, Cursor: integrationsdk.Cursor(next), Unchanged: next == string(cursor)}, nil
+}
 
 func forgeStatusTieKey(status ForgeCommitStatus) string {
 	return framedDigest(status.State, status.Context, status.Description, status.TargetURL, status.UpdatedAt.UTC().Format(time.RFC3339Nano))
@@ -93,7 +110,10 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 	}
 	state := giteaCursor{ETags: map[string]string{}}
 	if strings.TrimSpace(cursor) != "" {
-		if err := json.Unmarshal([]byte(cursor), &state); err != nil {
+		if err := integrationsdk.DecodeCursor(integrationsdk.Cursor(cursor), s.cursorGeneration(), &state); err != nil {
+			if errors.Is(err, integrationsdk.ErrStaleGeneration) {
+				return nil, cursor, err
+			}
 			return nil, cursor, errors.New("invalid Gitea source cursor")
 		}
 		if state.ETags == nil {
@@ -261,7 +281,13 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 			return statuses[i].ID < statuses[j].ID
 		})
 		landing.Statuses = statuses
-		landing.CI = append(landing.CI, ciByCommit[sha]...)
+		ciByKey := make(map[string]CIObservation, len(ciByCommit[sha]))
+		for _, observation := range ciByCommit[sha] {
+			ciByKey[ciObservationCanonicalKey(observation)] = observation
+		}
+		for _, observation := range ciByKey {
+			landing.CI = append(landing.CI, observation)
+		}
 	}
 
 	shas := make([]string, 0, len(landings))
@@ -283,11 +309,11 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 		}
 		out = append(out, Observation{LogicalKey: LogicalCommitKey(s.Binding.Name, sha), Reference: SourceReference{Binding: s.Binding.Name, ExternalID: string(LogicalCommitKey(s.Binding.Name, sha)), Revision: revision, Digest: revision}, Origins: dedupeOrigins(origins[sha]), ObservedAt: at, Payload: payload})
 	}
-	raw, err := json.Marshal(next)
+	nextCursor, err := integrationsdk.EncodeCursor(s.cursorGeneration(), next)
 	if err != nil {
 		return nil, cursor, err
 	}
-	return out, string(raw), nil
+	return out, string(nextCursor), nil
 }
 
 func dedupeOrigins(values []ObservationOrigin) []ObservationOrigin {

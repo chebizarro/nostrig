@@ -5,9 +5,10 @@ package developmentautomation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/chebizarro/nostrig/internal/integrationsdk"
 )
 
 // ActionState is the closed automation journal state vocabulary.
@@ -31,22 +32,13 @@ var validActionStates = map[ActionState]struct{}{
 
 func (s ActionState) Valid() bool { _, ok := validActionStates[s]; return ok }
 
-// SourceReference identifies one exact immutable source observation.
-type SourceReference struct {
-	Binding    string `json:"binding" yaml:"binding"`
-	ExternalID string `json:"external_id" yaml:"external_id"`
-	Revision   string `json:"revision" yaml:"revision"`
-	Digest     string `json:"digest" yaml:"digest"`
-}
-
-// Observation is a transport-neutral fact supplied by a source adapter.
-type Observation struct {
-	LogicalKey LogicalKey          `json:"logical_key"`
-	Reference  SourceReference     `json:"reference"`
-	Origins    []ObservationOrigin `json:"origins,omitempty"`
-	ObservedAt time.Time           `json:"observed_at"`
-	Payload    json.RawMessage     `json:"payload"`
-}
+// SDK aliases preserve the developmentautomation API while making the adapter
+// contract authoritative in integrationsdk.
+type SourceReference = integrationsdk.SourceReference
+type Observation = integrationsdk.Observation
+type ObservationSource = integrationsdk.ObservationSource
+type ObservationBatch = integrationsdk.ObservationBatch
+type ObservationCursor = integrationsdk.Cursor
 
 // PlannedAction contains only an existing taskfabric operation and its exact
 // local-evidence pins. ActionKey is the durable idempotency key.
@@ -162,12 +154,6 @@ var (
 	ErrTooNew       = errors.New("automation journal schema is newer than this binary")
 	ErrDuplicateKey = errors.New("automation action key already stores different input")
 )
-
-// ObservationSource supplies normalized observations; it never receives a
-// privileged coordinator or projection mutation handle.
-type ObservationSource interface {
-	Observe(context.Context, string) ([]Observation, string, error)
-}
 
 // Planner converts complete local observations into existing operations.
 type Planner interface {

@@ -67,12 +67,12 @@ func (w *Watcher) RunOnce(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		observations, next, err := bound.Source.Observe(ctx, cursor)
+		batch, err := bound.Source.Poll(ctx, ObservationCursor(cursor))
 		if err != nil {
 			return err
 		}
-		cursors[bound.Name] = next
-		for _, observation := range observations {
+		cursors[bound.Name] = string(batch.Cursor)
+		for _, observation := range batch.Observations {
 			if current, ok := combined[observation.LogicalKey]; ok {
 				observation, err = mergeObservations(current, observation)
 				if err != nil {

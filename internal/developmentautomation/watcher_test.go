@@ -15,8 +15,8 @@ type watcherSource struct {
 	err          error
 }
 
-func (s *watcherSource) Observe(context.Context, string) ([]Observation, string, error) {
-	return s.observations, s.next, s.err
+func (s *watcherSource) Poll(context.Context, ObservationCursor) (ObservationBatch, error) {
+	return ObservationBatch{Observations: s.observations, Cursor: ObservationCursor(s.next)}, s.err
 }
 
 type countingPlanner struct{ calls int }

@@ -10,16 +10,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chebizarro/nostrig/internal/integrationsdk"
 	"github.com/chebizarro/nostrig/internal/reconcile"
 )
 
-type LogicalKey string
-
-type ObservationOrigin struct {
-	Source     string `json:"source"`
-	ExternalID string `json:"external_id"`
-	Revision   string `json:"revision"`
-}
+type LogicalKey = integrationsdk.LogicalKey
+type ObservationOrigin = integrationsdk.ObservationOrigin
 
 func LogicalCommitKey(binding, commitSHA string) LogicalKey {
 	return logicalKey("commit", strings.TrimSpace(binding), strings.ToLower(strings.TrimSpace(commitSHA)))
