@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -485,7 +487,7 @@ func newAutomationRunCmd() *cobra.Command {
 }
 
 func newAutomationDaemonCmd() *cobra.Command {
-	var configPath string
+	var configPath, listen string
 	var signing signingOptions
 	var timeout time.Duration
 	cmd := &cobra.Command{Use: "daemon", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -498,9 +500,55 @@ func newAutomationDaemonCmd() *cobra.Command {
 			return err
 		}
 		defer watcher.Store.Close()
-		return watcher.Run(cmd.Context(), interval)
+		if strings.TrimSpace(listen) == "" {
+			listen = config.Webhooks.Listen
+		}
+		if strings.TrimSpace(listen) == "" && len(config.Webhooks.Bindings) == 0 {
+			return watcher.Run(cmd.Context(), interval)
+		}
+		if strings.TrimSpace(listen) == "" {
+			listen = "127.0.0.1:8081"
+		}
+		if len(config.Webhooks.Bindings) == 0 {
+			return errors.New("webhook listen requires configured webhook bindings")
+		}
+		if err := developmentautomation.ValidateWebhookListen(listen, config.Webhooks.AllowExternal); err != nil {
+			return err
+		}
+		runContext, cancelRun := context.WithCancel(cmd.Context())
+		defer cancelRun()
+		receiver, err := developmentautomation.NewWebhookReceiver(runContext, config.Webhooks, config.SourceBindings, func(message string) {
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), message)
+		})
+		if err != nil {
+			return err
+		}
+		listener, err := net.Listen("tcp", listen)
+		if err != nil {
+			return err
+		}
+		server := &http.Server{Handler: receiver, ReadHeaderTimeout: 5 * time.Second}
+		defer func() {
+			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = server.Shutdown(shutdown)
+		}()
+		serverErrors := make(chan error, 1)
+		go func() { serverErrors <- server.Serve(listener) }()
+		watcherErrors := make(chan error, 1)
+		go func() { watcherErrors <- watcher.RunWithWebhookWake(runContext, interval, receiver) }()
+		select {
+		case err := <-watcherErrors:
+			return err
+		case err := <-serverErrors:
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		}
 	}}
 	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
+	cmd.Flags().StringVar(&listen, "listen", "", "Webhook listen address (defaults to config or 127.0.0.1:8081)")
 	cmd.Flags().DurationVar(&timeout, "response-timeout", 30*time.Second, "Maximum time to wait for a correlated response")
 	addSigningFlags(cmd, &signing)
 	_ = cmd.Flags().MarkHidden("dry-run")

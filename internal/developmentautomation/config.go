@@ -33,6 +33,28 @@ type AutomationConfig struct {
 	MagicWords          MagicWordsConfig        `json:"magic_words" yaml:"magic_words"`
 	CIRules             []CITransitionRule      `json:"ci_rules,omitempty" yaml:"ci_rules,omitempty"`
 	ParentSuggestions   ParentSuggestionsConfig `json:"parent_suggestions" yaml:"parent_suggestions"`
+	Webhooks            WebhookConfig           `json:"webhooks,omitempty" yaml:"webhooks,omitempty"`
+}
+
+type WebhookConfig struct {
+	Listen        string           `json:"listen,omitempty" yaml:"listen,omitempty"`
+	AllowExternal bool             `json:"allow_external,omitempty" yaml:"allow_external,omitempty"`
+	MinInterval   string           `json:"min_interval,omitempty" yaml:"min_interval,omitempty"`
+	MaxBodyBytes  int64            `json:"max_body_bytes,omitempty" yaml:"max_body_bytes,omitempty"`
+	Bindings      []WebhookBinding `json:"bindings,omitempty" yaml:"bindings,omitempty"`
+}
+
+type WebhookBinding struct {
+	Provider          string `json:"provider" yaml:"provider"`
+	RepositoryBinding string `json:"repository_binding" yaml:"repository_binding"`
+	SecretFile        string `json:"secret_file" yaml:"secret_file"`
+}
+
+func (c WebhookConfig) CoalesceInterval() (time.Duration, error) {
+	if strings.TrimSpace(c.MinInterval) == "" {
+		return time.Second, nil
+	}
+	return time.ParseDuration(c.MinInterval)
 }
 
 type SourceBinding struct {
@@ -201,6 +223,53 @@ func (c *AutomationConfig) Validate() error {
 			}
 		}
 		bindings[binding.Name] = struct{}{}
+	}
+	c.Webhooks.Listen = strings.TrimSpace(c.Webhooks.Listen)
+	c.Webhooks.MinInterval = strings.TrimSpace(c.Webhooks.MinInterval)
+	if c.Webhooks.Listen != "" {
+		if err := ValidateWebhookListen(c.Webhooks.Listen, c.Webhooks.AllowExternal); err != nil {
+			return err
+		}
+		if len(c.Webhooks.Bindings) == 0 {
+			return errors.New("webhook listen requires configured webhook bindings")
+		}
+	}
+	if len(c.Webhooks.Bindings) != 0 {
+		interval, err := c.Webhooks.CoalesceInterval()
+		if err != nil || interval <= 0 {
+			return errors.New("webhook min_interval must be positive")
+		}
+		if c.Webhooks.MaxBodyBytes < 0 || c.Webhooks.MaxBodyBytes > MaximumWebhookBodyLimit {
+			return errors.New("webhook max_body_bytes is invalid")
+		}
+		seenWebhooks := map[string]struct{}{}
+		for i := range c.Webhooks.Bindings {
+			webhook := &c.Webhooks.Bindings[i]
+			webhook.Provider = strings.ToLower(strings.TrimSpace(webhook.Provider))
+			webhook.RepositoryBinding = strings.TrimSpace(webhook.RepositoryBinding)
+			webhook.SecretFile = strings.TrimSpace(webhook.SecretFile)
+			if webhook.Provider != "gitea" && webhook.Provider != "github" && webhook.Provider != "gitlab" {
+				return fmt.Errorf("unsupported webhook provider %q", webhook.Provider)
+			}
+			if webhook.RepositoryBinding == "" || webhook.SecretFile == "" {
+				return errors.New("webhook repository_binding and secret_file are required")
+			}
+			key := webhook.Provider + "\x00" + webhook.RepositoryBinding
+			if _, duplicate := seenWebhooks[key]; duplicate {
+				return errors.New("duplicate webhook provider and repository binding")
+			}
+			seenWebhooks[key] = struct{}{}
+			matched := false
+			for _, source := range c.SourceBindings {
+				if source.Source == webhook.Provider && source.Reference == webhook.RepositoryBinding {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return fmt.Errorf("webhook %s/%s has no configured observation source", webhook.Provider, webhook.RepositoryBinding)
+			}
+		}
 	}
 	seenRules := map[string]struct{}{}
 	descriptors := taskfabric.MethodDescriptors()

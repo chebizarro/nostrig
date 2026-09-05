@@ -38,6 +38,14 @@ Cursors are generated with `integrationsdk.EncodeCursor` and decoded with `Decod
 7. **No-change handling:** preserve conditional-read state and cursor across a complete 304 traversal.
 8. **Echo suppression:** item 5 will define writer origin-marker recognition and suppression. Until then sources preserve origin metadata but must not infer Manifest authority from it.
 
+## Webhook polling accelerator
+
+Inbound webhooks are optional wake signals only. A verified delivery selects a configured provider and repository binding, then wakes that source's ordinary authenticated `ObservationSource.Poll` call with its cursor from the operational store. The payload is never decoded into an observation, cursor, revision, planner input, journal entry, or Manifest state. Duplicate deliveries are harmless because triggers are rate-limited and coalesced per provider/repository while a poll is pending.
+
+The receiver accepts JSON `POST` requests at `/webhooks/{provider}/{repository-binding}` for configured Gitea, GitHub, and GitLab push, PR/MR, and status/CI event headers. Gitea and GitHub use constant-time HMAC-SHA256 verification; GitLab uses constant-time token comparison. Secrets come only from regular owner-only files. Bodies are strictly bounded and syntactically validated, and rejection logs contain only fixed rate-limited reason classes.
+
+The daemon listens on the configured `webhooks.listen` address or `--listen`; when bindings exist and neither is set it defaults to `127.0.0.1:8081`. Non-loopback binds are refused unless `webhooks.allow_external` is explicitly true. The process does not terminate TLS; deployments should put the loopback listener behind a trusted TLS reverse proxy that preserves the provider signature headers and raw body.
+
 ## Running conformance
 
 Adapter tests construct their real source and a deterministic fixture server through `conformance.Factory`, then run:

@@ -37,6 +37,18 @@ source_bindings:
   - name: "relay-primary"
     source: "nip34"
     reference: "primary"
+webhooks:
+  listen: "127.0.0.1:8081" # terminate TLS at a trusted reverse proxy
+  allow_external: false # must be explicitly true for any non-loopback bind
+  min_interval: "1s"
+  max_body_bytes: 1048576
+  bindings:
+    - provider: "github"
+      repository_binding: "primary"
+      secret_file: ".manifest/github-webhook-secret" # chmod 0600
+    - provider: "gitlab"
+      repository_binding: "gitlab-primary"
+      secret_file: ".manifest/gitlab-webhook-secret" # chmod 0600
 rules:
   - name: "merge-magic-words"
     source_binding: "forge-primary"

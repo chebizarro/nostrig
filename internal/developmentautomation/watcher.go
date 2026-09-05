@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -50,6 +51,19 @@ type Watcher struct {
 }
 
 func (w *Watcher) RunOnce(ctx context.Context) error {
+	return w.run(ctx, "")
+}
+
+// RunSource performs the same authenticated Poll/cursor/commit/planner path as
+// RunOnce, restricted to one configured source binding.
+func (w *Watcher) RunSource(ctx context.Context, sourceName string) error {
+	if strings.TrimSpace(sourceName) == "" {
+		return errors.New("automation watcher source name is required")
+	}
+	return w.run(ctx, sourceName)
+}
+
+func (w *Watcher) run(ctx context.Context, sourceName string) error {
 	if w == nil || w.Store == nil {
 		return errors.New("automation watcher store is required")
 	}
@@ -59,7 +73,12 @@ func (w *Watcher) RunOnce(ctx context.Context) error {
 	}
 	cursors := map[string]string{}
 	combined := map[LogicalKey]Observation{}
+	matchedSource := false
 	for _, bound := range w.Sources {
+		if sourceName != "" && bound.Name != sourceName {
+			continue
+		}
+		matchedSource = true
 		if bound.Name == "" || bound.Source == nil {
 			return errors.New("automation watcher source binding is invalid")
 		}
@@ -81,6 +100,9 @@ func (w *Watcher) RunOnce(ctx context.Context) error {
 			}
 			combined[observation.LogicalKey] = observation
 		}
+	}
+	if sourceName != "" && !matchedSource {
+		return errors.New("automation watcher source binding is not configured")
 	}
 	keys := make([]string, 0, len(combined))
 	for key := range combined {
@@ -369,6 +391,36 @@ func retryableSuppression(code SuppressionCode) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+func (w *Watcher) RunWithWebhookWake(ctx context.Context, interval time.Duration, receiver *WebhookReceiver) error {
+	if receiver == nil {
+		return w.Run(ctx, interval)
+	}
+	if interval <= 0 {
+		return errors.New("automation polling interval must be positive")
+	}
+	if err := w.RunOnce(ctx); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if err := w.RunOnce(ctx); err != nil {
+				return err
+			}
+		case trigger := <-receiver.Wake():
+			if err := w.RunSource(ctx, trigger.SourceName); err != nil {
+				receiver.Complete(trigger)
+				return err
+			}
+			receiver.Complete(trigger)
+		}
 	}
 }
 

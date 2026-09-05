@@ -1,6 +1,7 @@
 package developmentautomation
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -60,6 +61,49 @@ func TestConfigAcceptsGitLabSourceAndRequiresTokenFile(t *testing.T) {
 	withoutToken := strings.Replace(config, "    token_file: /owner-only/gitlab-token\n", "", 1)
 	if _, err := DecodeConfig([]byte(withoutToken)); err == nil || !strings.Contains(err.Error(), "token_file") {
 		t.Fatalf("missing GitLab token file err=%v", err)
+	}
+}
+
+func TestConfigValidatesWebhookBindingsAndExposure(t *testing.T) {
+	config := validConfigYAML() + "repository_bindings:\n" +
+		"  - name: github-repo\n" +
+		"    forge_origin: https://api.github.com\n" +
+		"    forge_owner: example\n" +
+		"    forge_repository: repository\n" +
+		"    nip34_coordinate: \"30617:" + testPrincipal + ":repository\"\n" +
+		"    clone_urls: [\"https://github.com/example/repository.git\"]\n" +
+		"    token_file: /owner-only/github-token\n" +
+		"    default_branch: main\n" +
+		"    polling_interval: 30s\n" +
+		"webhooks:\n" +
+		"  listen: 127.0.0.1:8081\n" +
+		"  min_interval: 1s\n" +
+		"  max_body_bytes: 1024\n" +
+		"  bindings:\n" +
+		"    - {provider: github, repository_binding: github-repo, secret_file: /owner-only/webhook-secret}\n"
+	config = strings.Replace(config, "{name: source, source: ci, reference: repo}", "{name: source, source: github, reference: github-repo}", 1)
+	decoded, err := DecodeConfig([]byte(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), webhookTestSecret) {
+		t.Fatal("webhook secret serialized")
+	}
+	external := strings.Replace(config, "127.0.0.1:8081", "0.0.0.0:8081", 1)
+	if _, err := DecodeConfig([]byte(external)); err == nil || !strings.Contains(err.Error(), "allow_external") {
+		t.Fatalf("external bind err=%v", err)
+	}
+	explicit := strings.Replace(external, "  listen: 0.0.0.0:8081\n", "  listen: 0.0.0.0:8081\n  allow_external: true\n", 1)
+	if _, err := DecodeConfig([]byte(explicit)); err != nil {
+		t.Fatal(err)
+	}
+	unconfigured := strings.Replace(config, "provider: github", "provider: gitlab", 1)
+	if _, err := DecodeConfig([]byte(unconfigured)); err == nil || !strings.Contains(err.Error(), "no configured observation source") {
+		t.Fatalf("unconfigured webhook err=%v", err)
 	}
 }
 
