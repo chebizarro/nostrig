@@ -32,10 +32,22 @@ type match struct {
 	muteView    string
 
 	view viewPins
+	sla  slaPins
 	// unsupportedTarget marks a subscription aimed somewhere this workstream
 	// cannot deliver. It is carried rather than dropped so the omission is
 	// reported instead of the notification silently not existing.
 	unsupportedTarget bool
+}
+
+// slaPins is the customer-tier evidence the V3 rules commit into their rule
+// revision: policy revision, customer revision, tier, and threshold. Any of
+// them changing mid-clock changes the revision, the idempotency key, and
+// therefore starts an honestly separate alert stream.
+type slaPins struct {
+	policyEventID   string
+	customerEventID string
+	tier            string
+	threshold       protocol.NotificationTimerThresholdV1
 }
 
 // deriveMatches applies the closed rule vocabulary to one canonical input.
@@ -148,6 +160,38 @@ func deriveMatches(input EvaluationInput) ([]match, []string) {
 			rule: rule, recipient: owner,
 			subjectType: protocol.NotificationSubjectIntake,
 			subject:     timer.Source.Intake,
+		})
+
+	case protocol.NotificationSourceCustomerSLATimer:
+		timer := source.CustomerTimer
+		if !timer.Settled {
+			incomplete = append(incomplete, ReasonSLAUnsettled)
+			break
+		}
+		fire := timer.BreachedAt(input.EvaluatedAt) || timer.ApproachingAt(input.EvaluatedAt)
+		if !fire {
+			break
+		}
+		owner, err := protocol.RepositoryCoordinateOwner(input.Repository)
+		if err != nil {
+			incomplete = append(incomplete, ReasonSourceFactsIncomplete)
+			break
+		}
+		rule, ok := protocol.CustomerSLATimerRule(timer.Source.Deadline, timer.Source.Threshold)
+		if !ok {
+			incomplete = append(incomplete, ReasonSourceFactsIncomplete)
+			break
+		}
+		matches = append(matches, match{
+			rule: rule, recipient: owner,
+			subjectType: protocol.NotificationSubjectIntake,
+			subject:     timer.Source.Intake,
+			sla: slaPins{
+				policyEventID:   timer.Source.SLAPolicyEventID,
+				customerEventID: timer.Source.CustomerEventID,
+				tier:            timer.Source.Tier,
+				threshold:       timer.Source.Threshold,
+			},
 		})
 	}
 

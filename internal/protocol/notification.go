@@ -41,6 +41,11 @@ const (
 	// Keeping them in a distinct evaluator revision is the additive extension
 	// point promised by the frozen V1 vocabulary.
 	NotificationEvaluatorRevisionV2 = "manifest.notification-rules.v2"
+	// NotificationEvaluatorRevisionV3 identifies the customer-tier SLA rules
+	// derived from the signed manifest.sla-policy.v1 table. They live in their
+	// own evaluator revision for the same reason the V2 timer rules do: the V1
+	// and V2 vocabularies stay frozen and their rule revisions never move.
+	NotificationEvaluatorRevisionV3 = "manifest.notification-rules.v3"
 	// SchemaNotificationTimerSourceV1 names a deterministic timer occurrence
 	// anchored to a real retained intake request event.
 	SchemaNotificationTimerSourceV1 = "manifest.notification-timer-source.v1"
@@ -50,7 +55,22 @@ const (
 	// NotificationTimerSourceFramingV1 separates timer identities from every
 	// other digest in the protocol.
 	NotificationTimerSourceFramingV1 = "manifest.notification-timer-source-id.v1"
+	// SchemaNotificationTimerSourceV2 names a customer-tier SLA timer derived
+	// from a signed sla-policy revision matched through the request's linked
+	// customer's tier. The V1 identity is frozen; a source that carries tier
+	// evidence is a different versioned fact, not new fields on the old one.
+	SchemaNotificationTimerSourceV2 = "manifest.notification-timer-source.v2"
+	// NotificationTimerSourceFramingV2 separates V2 timer identities from V1
+	// digests: the two families can never collide byte-for-byte.
+	NotificationTimerSourceFramingV2 = "manifest.notification-timer-source-id.v2"
 )
+
+// NotificationTimerApproachingPercentV1 is the frozen approaching-breach
+// threshold: an approaching timer fires when this percentage of the window has
+// elapsed unanswered. Changing the percentage would change every approaching
+// deadline honest derivers agree on, so a different threshold is a new
+// derivation vocabulary rather than a knob.
+const NotificationTimerApproachingPercentV1 = int64(80)
 
 // Frozen notification bounds.
 const (
@@ -88,6 +108,13 @@ const (
 	NotificationRuleGrantChanged              NotificationRuleV1 = "grant-changed"
 	NotificationRuleIntakeSLAResponseBreach   NotificationRuleV1 = "intake-sla-response-breached"
 	NotificationRuleIntakeSLAResolutionBreach NotificationRuleV1 = "intake-sla-resolution-breached"
+
+	// The customer-tier SLA family. Breach and approaching are separate rules
+	// because they are separate statements with separate idempotent streams.
+	NotificationRuleCustomerSLAResponseBreach          NotificationRuleV1 = "customer-sla-response-breached"
+	NotificationRuleCustomerSLAResolutionBreach        NotificationRuleV1 = "customer-sla-resolution-breached"
+	NotificationRuleCustomerSLAResponseApproaching     NotificationRuleV1 = "customer-sla-response-approaching"
+	NotificationRuleCustomerSLAResolutionApproaching   NotificationRuleV1 = "customer-sla-resolution-approaching"
 )
 
 var notificationRules = map[NotificationRuleV1]struct{}{
@@ -95,6 +122,8 @@ var notificationRules = map[NotificationRuleV1]struct{}{
 	NotificationRuleViewTaskEntered: {}, NotificationRuleViewTaskLeft: {},
 	NotificationRuleProjectHealthUpdate: {}, NotificationRuleGrantChanged: {},
 	NotificationRuleIntakeSLAResponseBreach: {}, NotificationRuleIntakeSLAResolutionBreach: {},
+	NotificationRuleCustomerSLAResponseBreach: {}, NotificationRuleCustomerSLAResolutionBreach: {},
+	NotificationRuleCustomerSLAResponseApproaching: {}, NotificationRuleCustomerSLAResolutionApproaching: {},
 }
 
 func (r NotificationRuleV1) Valid() bool {
@@ -134,6 +163,9 @@ func NotificationRuleEvaluatorRevision(rule NotificationRuleV1) (string, bool) {
 		return NotificationEvaluatorRevisionV1, true
 	case NotificationRuleIntakeSLAResponseBreach, NotificationRuleIntakeSLAResolutionBreach:
 		return NotificationEvaluatorRevisionV2, true
+	case NotificationRuleCustomerSLAResponseBreach, NotificationRuleCustomerSLAResolutionBreach,
+		NotificationRuleCustomerSLAResponseApproaching, NotificationRuleCustomerSLAResolutionApproaching:
+		return NotificationEvaluatorRevisionV3, true
 	default:
 		return "", false
 	}
@@ -201,12 +233,16 @@ const (
 	// NotificationSourceIntakeSLATimer is elapsed-time derivation anchored to
 	// the real retained intake request named by source_event_id.
 	NotificationSourceIntakeSLATimer NotificationSourceTypeV1 = "intake-sla-timer"
+	// NotificationSourceCustomerSLATimer is elapsed-time derivation for a
+	// customer-tier deadline. It is still anchored to the real retained intake
+	// request event; the tier, customer, and policy evidence live in the pins.
+	NotificationSourceCustomerSLATimer NotificationSourceTypeV1 = "customer-sla-timer"
 )
 
 var notificationSourceTypes = map[NotificationSourceTypeV1]struct{}{
 	NotificationSourceTask: {}, NotificationSourceComment: {},
 	NotificationSourceProjectHealth: {}, NotificationSourceSecurity: {},
-	NotificationSourceIntakeSLATimer: {},
+	NotificationSourceIntakeSLATimer: {}, NotificationSourceCustomerSLATimer: {},
 }
 
 func (t NotificationSourceTypeV1) Valid() bool {
@@ -295,6 +331,36 @@ func (d NotificationTimerDeadlineV1) Valid() bool {
 	return d == NotificationTimerResponse || d == NotificationTimerResolution
 }
 
+// NotificationTimerThresholdV1 distinguishes a breach timer from the frozen
+// 80% approaching-breach timer within one clock.
+type NotificationTimerThresholdV1 string
+
+const (
+	NotificationTimerThresholdBreach      NotificationTimerThresholdV1 = "breach"
+	NotificationTimerThresholdApproaching NotificationTimerThresholdV1 = "approaching"
+)
+
+func (t NotificationTimerThresholdV1) Valid() bool {
+	return t == NotificationTimerThresholdBreach || t == NotificationTimerThresholdApproaching
+}
+
+// CustomerSLATimerRule returns the V3 rule owned by one customer-tier clock
+// and threshold.
+func CustomerSLATimerRule(deadline NotificationTimerDeadlineV1, threshold NotificationTimerThresholdV1) (NotificationRuleV1, bool) {
+	switch {
+	case deadline == NotificationTimerResponse && threshold == NotificationTimerThresholdBreach:
+		return NotificationRuleCustomerSLAResponseBreach, true
+	case deadline == NotificationTimerResolution && threshold == NotificationTimerThresholdBreach:
+		return NotificationRuleCustomerSLAResolutionBreach, true
+	case deadline == NotificationTimerResponse && threshold == NotificationTimerThresholdApproaching:
+		return NotificationRuleCustomerSLAResponseApproaching, true
+	case deadline == NotificationTimerResolution && threshold == NotificationTimerThresholdApproaching:
+		return NotificationRuleCustomerSLAResolutionApproaching, true
+	default:
+		return "", false
+	}
+}
+
 // Rule returns the V2 rule owned by one SLA clock.
 func (d NotificationTimerDeadlineV1) Rule() (NotificationRuleV1, bool) {
 	switch d {
@@ -319,18 +385,29 @@ type NotificationTimerSourceV1 struct {
 	Intake               string                      `json:"intake"`
 	IntakeEventID        string                      `json:"intake_event_id"`
 	IntakeCreatedAt      int64                       `json:"intake_created_at"`
-	ConfigurationEventID string                      `json:"configuration_event_id"`
-	PolicyID             string                      `json:"policy_id"`
+	ConfigurationEventID string                      `json:"configuration_event_id,omitempty"`
+	PolicyID             string                      `json:"policy_id,omitempty"`
 	Deadline             NotificationTimerDeadlineV1 `json:"deadline"`
 	DeadlineAt           int64                       `json:"deadline_at"`
+
+	// The V2 (manifest.notification-timer-source.v2) customer-tier evidence.
+	// Every field is required under the V2 schema and must be empty under V1,
+	// so the frozen V1 identity bytes and timer IDs never move.
+	SLAPolicyEventID string                       `json:"sla_policy_event_id,omitempty"`
+	Customer         string                       `json:"customer,omitempty"`
+	CustomerEventID  string                       `json:"customer_event_id,omitempty"`
+	Tier             string                       `json:"tier,omitempty"`
+	Threshold        NotificationTimerThresholdV1 `json:"threshold,omitempty"`
 }
 
 // CanonicalNotificationTimerSourceV1 validates and completes a timer identity.
-// TimerID is the digest of every other field under a versioned domain separator.
+// TimerID is the digest of every other field under a versioned domain
+// separator. The V1 identity bytes are frozen; the V2 schema digests its
+// customer-tier evidence under its own framing so the families never collide.
 func CanonicalNotificationTimerSourceV1(input NotificationTimerSourceV1) (NotificationTimerSourceV1, error) {
 	source := input
-	if source.Schema != SchemaNotificationTimerSourceV1 {
-		return NotificationTimerSourceV1{}, fmt.Errorf("notification timer source schema must be %s", SchemaNotificationTimerSourceV1)
+	if source.Schema != SchemaNotificationTimerSourceV1 && source.Schema != SchemaNotificationTimerSourceV2 {
+		return NotificationTimerSourceV1{}, fmt.Errorf("notification timer source schema must be %s or %s", SchemaNotificationTimerSourceV1, SchemaNotificationTimerSourceV2)
 	}
 	if err := validateRepositoryCoordinate(source.Repository); err != nil {
 		return NotificationTimerSourceV1{}, fmt.Errorf("timer repository: %w", err)
@@ -351,17 +428,69 @@ func CanonicalNotificationTimerSourceV1(input NotificationTimerSourceV1) (Notifi
 	if source.IntakeCreatedAt <= 0 {
 		return NotificationTimerSourceV1{}, fmt.Errorf("timer intake_created_at must be positive")
 	}
-	if !lowerHexID(source.ConfigurationEventID) {
-		return NotificationTimerSourceV1{}, fmt.Errorf("timer configuration_event_id must be a lowercase event ID")
-	}
-	if !teamPolicyIdentifier(source.PolicyID) {
-		return NotificationTimerSourceV1{}, fmt.Errorf("timer policy_id must be a canonical lowercase identifier")
-	}
 	if !source.Deadline.Valid() {
 		return NotificationTimerSourceV1{}, fmt.Errorf("timer deadline must be response or resolution")
 	}
 	if source.DeadlineAt <= source.IntakeCreatedAt || source.DeadlineAt == int64(^uint64(0)>>1) {
 		return NotificationTimerSourceV1{}, fmt.Errorf("timer deadline_at must be after the intake instant and leave one second for strict breach evaluation")
+	}
+	if source.Schema == SchemaNotificationTimerSourceV2 {
+		if source.ConfigurationEventID != "" || source.PolicyID != "" {
+			return NotificationTimerSourceV1{}, fmt.Errorf("a customer-tier timer pins sla policy evidence, not intake configuration")
+		}
+		if !lowerHexID(source.SLAPolicyEventID) {
+			return NotificationTimerSourceV1{}, fmt.Errorf("timer sla_policy_event_id must be a lowercase event ID")
+		}
+		_, customerRepository, _, err := ParseCustomerCoordinate(source.Customer)
+		if err != nil || customerRepository != source.Repository {
+			return NotificationTimerSourceV1{}, fmt.Errorf("timer customer coordinate is invalid or belongs to another repository")
+		}
+		if !lowerHexID(source.CustomerEventID) {
+			return NotificationTimerSourceV1{}, fmt.Errorf("timer customer_event_id must be a lowercase event ID")
+		}
+		if !teamPolicyIdentifier(source.Tier) {
+			return NotificationTimerSourceV1{}, fmt.Errorf("timer tier must be a canonical lowercase identifier")
+		}
+		if !source.Threshold.Valid() {
+			return NotificationTimerSourceV1{}, fmt.Errorf("timer threshold must be breach or approaching")
+		}
+		identity := struct {
+			Schema           string                       `json:"schema"`
+			Repository       string                       `json:"repository"`
+			Intake           string                       `json:"intake"`
+			IntakeEventID    string                       `json:"intake_event_id"`
+			IntakeCreatedAt  int64                        `json:"intake_created_at"`
+			SLAPolicyEventID string                       `json:"sla_policy_event_id"`
+			Customer         string                       `json:"customer"`
+			CustomerEventID  string                       `json:"customer_event_id"`
+			Tier             string                       `json:"tier"`
+			Threshold        NotificationTimerThresholdV1 `json:"threshold"`
+			Deadline         NotificationTimerDeadlineV1  `json:"deadline"`
+			DeadlineAt       int64                        `json:"deadline_at"`
+		}{source.Schema, source.Repository, source.Intake, source.IntakeEventID, source.IntakeCreatedAt,
+			source.SLAPolicyEventID, source.Customer, source.CustomerEventID, source.Tier, source.Threshold,
+			source.Deadline, source.DeadlineAt}
+		encoded, err := json.Marshal(identity)
+		if err != nil {
+			return NotificationTimerSourceV1{}, fmt.Errorf("encode notification timer identity: %w", err)
+		}
+		framed := append([]byte(NotificationTimerSourceFramingV2+"\n"), encoded...)
+		digest := sha256.Sum256(framed)
+		expected := hex.EncodeToString(digest[:])
+		if source.TimerID != "" && source.TimerID != expected {
+			return NotificationTimerSourceV1{}, fmt.Errorf("timer_id is not the digest of the timer source")
+		}
+		source.TimerID = expected
+		return source, nil
+	}
+	if source.SLAPolicyEventID != "" || source.Customer != "" || source.CustomerEventID != "" || source.Tier != "" || source.Threshold != "" {
+		return NotificationTimerSourceV1{}, fmt.Errorf("a v1 timer source must not carry customer-tier evidence")
+	}
+	if !lowerHexID(source.ConfigurationEventID) {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer configuration_event_id must be a lowercase event ID")
+	}
+	if !teamPolicyIdentifier(source.PolicyID) {
+		return NotificationTimerSourceV1{}, fmt.Errorf("timer policy_id must be a canonical lowercase identifier")
 	}
 
 	identity := struct {
@@ -388,6 +517,31 @@ func CanonicalNotificationTimerSourceV1(input NotificationTimerSourceV1) (Notifi
 	}
 	source.TimerID = expected
 	return source, nil
+}
+
+// CustomerSLATimerDeadlineAt returns one clock's absolute instant for one
+// threshold under the frozen V1 calendar-seconds semantics. Every honest
+// deriver computes deadlines through this one function, so a snapshot and a
+// re-evaluation can never disagree about where a clock ends.
+func CustomerSLATimerDeadlineAt(intakeCreatedAt, targetSeconds int64, threshold NotificationTimerThresholdV1) (int64, error) {
+	if intakeCreatedAt <= 0 {
+		return 0, fmt.Errorf("customer sla deadline requires the intake instant")
+	}
+	if targetSeconds < 1 || targetSeconds > MaxSLATargetSeconds {
+		return 0, fmt.Errorf("customer sla target must be between 1 and %d seconds", MaxSLATargetSeconds)
+	}
+	offset := targetSeconds
+	switch threshold {
+	case NotificationTimerThresholdBreach:
+	case NotificationTimerThresholdApproaching:
+		offset = targetSeconds * NotificationTimerApproachingPercentV1 / 100
+		if offset < 1 {
+			offset = 1
+		}
+	default:
+		return 0, fmt.Errorf("customer sla threshold must be breach or approaching")
+	}
+	return intakeCreatedAt + offset, nil
 }
 
 // ValidateNotificationTimerSourceV1 reports whether a timer source is valid and
@@ -460,6 +614,14 @@ type NotificationRulePinsV1 struct {
 	ViewIntentEventID     string                       `json:"view_intent_event_id,omitempty"`
 	MembershipDeltaDigest string                       `json:"membership_delta_digest,omitempty"`
 	Transition            NotificationViewTransitionV1 `json:"transition,omitempty"`
+	// The customer-tier SLA pins are present exactly for the four V3 rules.
+	// The rule revision digests these pins, so a policy revision change or a
+	// tier change mid-clock produces a different rule_revision, a different
+	// idempotency key, and therefore an honestly separate alert stream.
+	SLAPolicyEventID string                       `json:"sla_policy_event_id,omitempty"`
+	CustomerEventID  string                       `json:"customer_event_id,omitempty"`
+	Tier             string                       `json:"tier,omitempty"`
+	Threshold        NotificationTimerThresholdV1 `json:"threshold,omitempty"`
 }
 
 // NotificationDerivationEvidenceV1 is the reproducible proof of one delivery.
@@ -610,6 +772,23 @@ func CanonicalNotificationRulePinsV1(input NotificationRulePinsV1) (Notification
 		pins.MembershipDeltaDigest != "" || pins.Transition != "" {
 		return NotificationRulePinsV1{}, fmt.Errorf("rule %q must not pin view membership evidence", pins.Rule)
 	}
+
+	if expectedEvaluator == NotificationEvaluatorRevisionV3 {
+		if !lowerHexID(pins.SLAPolicyEventID) {
+			return NotificationRulePinsV1{}, fmt.Errorf("sla_policy_event_id must be a lowercase event ID")
+		}
+		if !lowerHexID(pins.CustomerEventID) {
+			return NotificationRulePinsV1{}, fmt.Errorf("customer_event_id must be a lowercase event ID")
+		}
+		if !teamPolicyIdentifier(pins.Tier) {
+			return NotificationRulePinsV1{}, fmt.Errorf("tier must be a canonical lowercase identifier")
+		}
+		if !pins.Threshold.Valid() {
+			return NotificationRulePinsV1{}, fmt.Errorf("threshold must be breach or approaching")
+		}
+	} else if pins.SLAPolicyEventID != "" || pins.CustomerEventID != "" || pins.Tier != "" || pins.Threshold != "" {
+		return NotificationRulePinsV1{}, fmt.Errorf("rule %q must not pin customer sla evidence", pins.Rule)
+	}
 	return pins, nil
 }
 
@@ -656,7 +835,7 @@ func CanonicalNotificationDerivationEvidenceV1(input NotificationDerivationEvide
 	// Source/rule pairing was not part of the frozen V1 validator. Enforce the
 	// new closed pairing only for V2 so previously valid V1 deliveries remain
 	// valid byte-for-byte and semantically.
-	if pins.EvaluatorRevision == NotificationEvaluatorRevisionV2 {
+	if pins.EvaluatorRevision == NotificationEvaluatorRevisionV2 || pins.EvaluatorRevision == NotificationEvaluatorRevisionV3 {
 		if err := validateNotificationRuleSourceAgreement(pins.Rule, evidence.Source.Type); err != nil {
 			return NotificationDerivationEvidenceV1{}, err
 		}
@@ -958,6 +1137,10 @@ var notificationRuleSubjects = map[NotificationRuleV1]NotificationSubjectTypeV1{
 	NotificationRuleGrantChanged:              NotificationSubjectGrant,
 	NotificationRuleIntakeSLAResponseBreach:   NotificationSubjectIntake,
 	NotificationRuleIntakeSLAResolutionBreach: NotificationSubjectIntake,
+	NotificationRuleCustomerSLAResponseBreach:        NotificationSubjectIntake,
+	NotificationRuleCustomerSLAResolutionBreach:      NotificationSubjectIntake,
+	NotificationRuleCustomerSLAResponseApproaching:   NotificationSubjectIntake,
+	NotificationRuleCustomerSLAResolutionApproaching: NotificationSubjectIntake,
 }
 
 // NotificationRuleSubjectType returns the subject type a rule is always about.
@@ -978,6 +1161,10 @@ var notificationRuleSources = map[NotificationRuleV1][]NotificationSourceTypeV1{
 	NotificationRuleGrantChanged:              {NotificationSourceSecurity},
 	NotificationRuleIntakeSLAResponseBreach:   {NotificationSourceIntakeSLATimer},
 	NotificationRuleIntakeSLAResolutionBreach: {NotificationSourceIntakeSLATimer},
+	NotificationRuleCustomerSLAResponseBreach:        {NotificationSourceCustomerSLATimer},
+	NotificationRuleCustomerSLAResolutionBreach:      {NotificationSourceCustomerSLATimer},
+	NotificationRuleCustomerSLAResponseApproaching:   {NotificationSourceCustomerSLATimer},
+	NotificationRuleCustomerSLAResolutionApproaching: {NotificationSourceCustomerSLATimer},
 }
 
 // NotificationRuleSourceTypes returns the sorted source families a rule may be

@@ -31,6 +31,9 @@ func Evaluate(input EvaluationInput) (EvaluationResult, error) {
 	if canonical.Source.Type == protocol.NotificationSourceIntakeSLATimer {
 		evaluatorRevision = protocol.NotificationEvaluatorRevisionV2
 	}
+	if canonical.Source.Type == protocol.NotificationSourceCustomerSLATimer {
+		evaluatorRevision = protocol.NotificationEvaluatorRevisionV3
+	}
 
 	var incomplete []string
 	if !canonical.Facts.Complete {
@@ -186,6 +189,10 @@ func buildCandidate(input EvaluationInput, current match, facts RecipientFacts,
 		ViewIntentEventID:     current.view.intentEventID,
 		MembershipDeltaDigest: current.view.deltaDigest,
 		Transition:            current.view.transition,
+		SLAPolicyEventID:      current.sla.policyEventID,
+		CustomerEventID:       current.sla.customerEventID,
+		Tier:                  current.sla.tier,
+		Threshold:             current.sla.threshold,
 	}
 	ruleRevision, err := protocol.NotificationRuleRevisionV1(pins)
 	if err != nil {

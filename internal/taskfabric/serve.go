@@ -96,6 +96,8 @@ type Handler struct {
 	Customers             CustomerStateRepository
 	ConversationMutations ConversationPreparingLedger
 	Conversations         ConversationStateRepository
+	SLAPolicyMutations    SLAPolicyPreparingLedger
+	SLAPolicies           SLAPolicyStateRepository
 	// CycleMutations prepares caller-signed cycle entities.
 	CycleMutations CyclePreparingLedger
 	// Cycles reads the projected cycle the publication CAS is taken against. It
@@ -336,6 +338,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("conversation publication requires durable dual-write execution")
 	case handleConversationQuery:
 		return h.dispatchConversationQuery(ctx, p)
+	case handleSLAPolicyPublish:
+		return nil, fmt.Errorf("sla policy publication requires durable dual-write execution")
+	case handleSLAPolicyQuery:
+		return h.dispatchSLAPolicyQuery(ctx, p)
 	case handleCyclePublish:
 		return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
 	case handleSavedViewPublish:

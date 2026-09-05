@@ -76,6 +76,9 @@ type ReadTx interface {
 	CustomerRevision(context.Context, string, string, string) (CustomerRecord, bool, error)
 	ListCustomers(context.Context, string, CustomerQuery) ([]CustomerRecord, error)
 	ListCustomerRevisions(context.Context, string, CustomerQuery) ([]CustomerRecord, error)
+	SLAPolicy(context.Context, string, string) (SLAPolicyRecord, bool, error)
+	SLAPolicyRevision(context.Context, string, string, string) (SLAPolicyRecord, bool, error)
+	ListSLAPolicyRevisions(context.Context, string, SLAPolicyQuery) ([]SLAPolicyRecord, error)
 	ConversationOrigins(context.Context, string, string) (ConversationOriginsRecord, bool, error)
 	ConversationOriginsRevision(context.Context, string, string, string) (ConversationOriginsRecord, bool, error)
 	ListConversationOriginsRevisions(context.Context, string, ConversationOriginsQuery) ([]ConversationOriginsRecord, error)
@@ -255,6 +258,8 @@ type WriteTx interface {
 	ReplaceProjectProjection(context.Context, ProjectRecord, uint64) (uint64, error)
 	PutCustomerRevision(context.Context, CustomerRecord) error
 	ReplaceCustomerProjection(context.Context, CustomerRecord, uint64) (uint64, error)
+	PutSLAPolicyRevision(context.Context, SLAPolicyRecord) error
+	ReplaceSLAPolicyProjection(context.Context, SLAPolicyRecord, uint64) (uint64, error)
 	PutConversationOriginsRevision(context.Context, ConversationOriginsRecord) error
 	ReplaceConversationOriginsProjection(context.Context, ConversationOriginsRecord, uint64) (uint64, error)
 	ReplaceConversationProjection(context.Context, ConversationProjectionRecord, uint64) (uint64, error)

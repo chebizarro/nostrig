@@ -1509,6 +1509,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		customerState := indexed.Customers
 		handler.CustomerMutations = &CustomerMutationPreparer{State: customerState}
 		handler.ConversationMutations = &ConversationMutationPreparer{State: indexed.Conversations}
+		handler.SLAPolicyMutations = &SLAPolicyMutationPreparer{State: indexed.SLAPolicies}
 		handler.ProjectMembership = &ProjectMembershipPreparer{State: projectState}
 		handler.ProjectHealthMutations = &ProjectHealthMutationPreparer{
 			Projects: projectState, Health: IndexstoreProjectHealthStateRepository{Store: hierarchyStore},

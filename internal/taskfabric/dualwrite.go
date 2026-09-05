@@ -744,6 +744,34 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationSLAPolicy {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("sla policy publication requires durable dual-write execution")
+		}
+		preparer := h.SLAPolicyMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(SLAPolicyPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support sla policy preparation")
+		}
+		entityEvent, decodeErr := decodeSignedEventParam(params, "sla_policy_event")
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+		bundle, err := preparer.PrepareSLAPolicySet(ctx, SLAPolicyPublishRequest{Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"), SignedEntity: cloneNostrEvent(*entityEvent), CommandID: event.ID.Hex(), CommandSigner: caller})
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare an sla policy bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationProject {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

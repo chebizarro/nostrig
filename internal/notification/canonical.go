@@ -95,7 +95,7 @@ func canonicalSourceEvent(input SourceEvent, repository string) (SourceEvent, er
 	// source carrying two bodies would let one event derive two unrelated
 	// notifications from facts nobody cross-checked.
 	present := 0
-	for _, set := range []bool{source.Task != nil, source.Comment != nil, source.ProjectHealth != nil, source.Grant != nil, source.Timer != nil} {
+	for _, set := range []bool{source.Task != nil, source.Comment != nil, source.ProjectHealth != nil, source.Grant != nil, source.Timer != nil, source.CustomerTimer != nil} {
 		if set {
 			present++
 		}
@@ -166,6 +166,9 @@ func canonicalSourceEvent(input SourceEvent, repository string) (SourceEvent, er
 		if err != nil {
 			return SourceEvent{}, fmt.Errorf("source.timer: %w", err)
 		}
+		if timer.Schema != protocol.SchemaNotificationTimerSourceV1 {
+			return SourceEvent{}, fmt.Errorf("an intake-sla-timer source requires a v1 timer identity")
+		}
 		submitter, _, _, _ := protocol.ParseIntakeRequestCoordinate(timer.Intake)
 		if timer.Repository != repository || timer.IntakeEventID != source.EventID ||
 			timer.IntakeCreatedAt != source.CreatedAt || submitter != source.Signer {
@@ -201,6 +204,44 @@ func canonicalSourceEvent(input SourceEvent, repository string) (SourceEvent, er
 			}
 		}
 		source.Timer.Source = timer
+	case protocol.NotificationSourceCustomerSLATimer:
+		if source.CustomerTimer == nil {
+			return SourceEvent{}, fmt.Errorf("a customer-sla-timer source must carry customer timer facts")
+		}
+		if source.Team != "" {
+			return SourceEvent{}, fmt.Errorf("a customer-sla-timer source is repository scoped and forbids a team")
+		}
+		timer, err := protocol.CanonicalNotificationTimerSourceV1(source.CustomerTimer.Source)
+		if err != nil {
+			return SourceEvent{}, fmt.Errorf("source.customer_timer: %w", err)
+		}
+		if timer.Schema != protocol.SchemaNotificationTimerSourceV2 {
+			return SourceEvent{}, fmt.Errorf("a customer-sla-timer source requires a v2 timer identity")
+		}
+		submitter, _, _, _ := protocol.ParseIntakeRequestCoordinate(timer.Intake)
+		if timer.Repository != repository || timer.IntakeEventID != source.EventID ||
+			timer.IntakeCreatedAt != source.CreatedAt || submitter != source.Signer {
+			return SourceEvent{}, fmt.Errorf("source.customer_timer does not identify this retained intake event")
+		}
+		for _, satisfaction := range []struct {
+			name    string
+			at      int64
+			eventID string
+		}{
+			{"response", source.CustomerTimer.RespondedAt, source.CustomerTimer.RespondedEventID},
+			{"resolution", source.CustomerTimer.ResolvedAt, source.CustomerTimer.ResolvedEventID},
+		} {
+			if satisfaction.at == 0 {
+				if satisfaction.eventID != "" {
+					return SourceEvent{}, fmt.Errorf("source.customer_timer %s event requires its satisfaction instant", satisfaction.name)
+				}
+				continue
+			}
+			if satisfaction.at < source.CreatedAt || !lowerHexDigest(satisfaction.eventID) {
+				return SourceEvent{}, fmt.Errorf("source.customer_timer %s satisfaction must name a real event at or after the intake instant", satisfaction.name)
+			}
+		}
+		source.CustomerTimer.Source = timer
 	}
 	return source, nil
 }

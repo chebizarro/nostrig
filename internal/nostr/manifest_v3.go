@@ -230,6 +230,18 @@ func BuildConversationOriginsEntityEvent(payload protocol.ConversationOriginsV1,
 	return BuildManifestCollaborationEntityEventAs(entity, owner, at)
 }
 
+// BuildSLAPolicyEntityEvent constructs the unsigned per-tier SLA target table
+// under the existing kind 30910. The caller signs it: the owner directly, or a
+// granted admin whose authority the coordinator and indexer resolve — which is
+// why, unlike conversation origins, no author is pre-declared here.
+func BuildSLAPolicyEntityEvent(payload protocol.SLAPolicyV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildSLAPolicyEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build sla policy entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildCycleEntityEvent constructs an unsigned typed kind-30910 cycle entity.
 // The caller signs it, so a cycle's schedule, targets, and close facts are
 // always the statement of an identified author rather than of the service.

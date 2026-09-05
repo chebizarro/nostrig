@@ -39,6 +39,7 @@ type Indexer struct {
 	customers           sync.Map // map[string]*customerOwner, keyed by repository+id
 	conversations       sync.Map // map[ConversationTargetKey]*conversationOwner
 	conversationOrigins sync.Map // map[string]*conversationOriginsOwner, keyed by repository
+	slaPolicies         sync.Map // map[string]*slaPolicyOwner, keyed by repository
 	projectHealth       sync.Map // map[string]*projectHealthOwner, keyed by repository+project coordinate
 	// cycles is keyed by scope rather than by cycle identity: a cycle's place in
 	// its scope's sequence chain is decided against other cycles, so the fold's

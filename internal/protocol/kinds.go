@@ -271,6 +271,10 @@ const (
 	// is exactly one writable copy of each relationship.
 	EntityCustomer            EntityType = "customer"
 	EntityConversationOrigins EntityType = "conversation-origins"
+	// EntitySLAPolicy is the repository-wide, owner-or-admin-signed customer
+	// SLA target table keyed by customer tier. Like conversation-origins it is
+	// one replaceable "current" lineage per repository.
+	EntitySLAPolicy EntityType = "sla-policy"
 	EntityInitiative          EntityType = "initiative"
 	EntityCycle               EntityType = "cycle"
 	EntitySavedView           EntityType = "saved-view"
@@ -310,7 +314,7 @@ const (
 )
 
 var entityNamespaces = map[EntityType]string{
-	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntityInitiative: "initiative",
+	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityInitiative: "initiative",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
 	EntityOrganization: "org",
 	EntityTeam:         "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",

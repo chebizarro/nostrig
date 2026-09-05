@@ -128,6 +128,15 @@ func (i *Indexer) decideConversationMutation(ctx context.Context, event Authoriz
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideSLAPolicy(ctx context.Context, event AuthorizedEvent, payload protocol.SLAPolicyV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(SLAPolicyAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("sla policy authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideSLAPolicy(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideCustomer(ctx context.Context, event AuthorizedEvent, payload protocol.CustomerV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(CustomerAuthorizer)
 	if !ok {
@@ -469,6 +478,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored conversation origins %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processConversationOrigins(ctx, source, record, *body, payload, attempt)
+		case protocol.EntitySLAPolicy:
+			payload, err := protocol.DecodeSLAPolicy(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored sla policy %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processSLAPolicy(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityCycle:
 			payload, err := protocol.DecodeCycle(*body)
 			if err != nil {

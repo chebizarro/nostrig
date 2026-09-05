@@ -151,7 +151,7 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 		// a team: the team is planning metadata a project may change, and a
 		// coordinate that moved with it would break every task, parent, and
 		// dependency already pointing at the project.
-		protocol.EntityProject, protocol.EntityInitiative, protocol.EntityCustomer, protocol.EntityConversationOrigins,
+		protocol.EntityProject, protocol.EntityInitiative, protocol.EntityCustomer, protocol.EntityConversationOrigins, protocol.EntitySLAPolicy,
 		// A cycle is anchored at whichever scope it is planned in, exactly as a
 		// workflow configuration is. A repository cycle is therefore reachable
 		// immediately; a team cycle is reachable through the discovered-team round

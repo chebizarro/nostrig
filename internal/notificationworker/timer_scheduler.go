@@ -147,6 +147,10 @@ func (w *Worker) RunDueTimers(ctx context.Context, request TimerRunRequest) (Tim
 			if timer != nil && timer.BreachedAt(now.Unix()) {
 				result.Breaches = append(result.Breaches, timer.Source.TimerID)
 			}
+			if customerTimer := input.Source.CustomerTimer; customerTimer != nil &&
+				(customerTimer.BreachedAt(now.Unix()) || customerTimer.ApproachingAt(now.Unix())) {
+				result.Breaches = append(result.Breaches, customerTimer.Source.TimerID)
+			}
 			candidates = evaluation.Candidates
 			result.Candidates += len(candidates)
 			if len(candidates) == 0 {

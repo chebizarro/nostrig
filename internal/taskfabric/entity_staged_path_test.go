@@ -81,6 +81,29 @@ func TestOperationlessEntityFamiliesEnterTheStagedOutbox(t *testing.T) {
 		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
 	})
 
+	t.Run("sla policy", func(t *testing.T) {
+		var key gonostr.SecretKey
+		key[31] = 25
+		author := key.Public().Hex()
+		repository := "30617:" + author + ":manifest"
+		policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := protocol.SLAPolicyV1{Schema: protocol.SchemaSLAPolicyV1, Repository: repository, Policy: "30910:" + author + ":" + policyD, PolicyEventID: strings.Repeat("a", 64), Tiers: []protocol.SLATierTargetV1{{Tier: "standard", ResponseSeconds: 3600, ResolutionSeconds: 86400}}}
+		event, err := manifestnostr.BuildSLAPolicyEntityEvent(payload, time.Unix(1700000000, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := event.Sign(key); err != nil {
+			t.Fatal(err)
+		}
+		bundle := &MutationBundle{BundleID: "sla-policy-staged", Repository: repository, ResourceKind: ResourceKindSLAPolicy, ResourceID: repository, EntityEvent: event}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
+	})
+
 	t.Run("saved view", func(t *testing.T) {
 		f := newSavedViewFixture(t)
 		payload := f.view(t, f.owner, protocol.ViewScopePersonal, "assigned", "")

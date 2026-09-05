@@ -41,6 +41,7 @@ const (
 	ResourceCustomer            ResourceExpectation = "customer"
 	ResourceConversation        ResourceExpectation = "conversation"
 	ResourceConversationOrigins ResourceExpectation = "conversation-origins"
+	ResourceSLAPolicy           ResourceExpectation = "sla-policy"
 
 	// ResourceCycle covers the timebox cycle family. A cycle is scoped to a team
 	// or to a teamless repository, exactly as a workflow configuration is, so the
@@ -141,6 +142,7 @@ const (
 	MutationCustomer            MutationKind = "customer"
 	MutationConversation        MutationKind = "conversation"
 	MutationConversationOrigins MutationKind = "conversation-origins"
+	MutationSLAPolicy           MutationKind = "sla-policy"
 	// MutationCycle is the caller-signed cycle publication. Its CAS basis is the
 	// projected current revision and, for anything past the first cycle of a
 	// scope, the projected sequence chain; neither exists offline, so it is never
@@ -223,6 +225,8 @@ const (
 	handleConversationMutation
 	handleConversationOriginsPublish
 	handleConversationQuery
+	handleSLAPolicyPublish
+	handleSLAPolicyQuery
 	handleProjectQuery
 	handleCyclePublish
 	handleSavedViewPublish
@@ -766,6 +770,18 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceConversationOrigins, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "origins_event"}, Optional: []string{"expected_event_id"}},
 		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "sla/policy-set", CLIOperation: "sla-policy-set", Handler: handleSLAPolicyPublish, Mutation: MutationSLAPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSLAPolicy, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "sla_policy_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "sla/policy-get", CLIOperation: "sla-policy-get", Handler: handleSLAPolicyQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceSLAPolicy, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}},
+		AllowedRoles: teamPolicyReadRoles(),
 	},
 	{
 		Name: "conversation/link", CLIOperation: "conversation-link", Handler: handleConversationMutation, Mutation: MutationConversation, OfflineQueue: OfflineQueueNever,

@@ -147,6 +147,13 @@ type ConversationAuthorizer interface {
 	DecideConversationMutation(context.Context, AuthorizedEvent, protocol.Operation, protocol.ConversationMutationV1) (AuthorizationResult, error)
 }
 
+// SLAPolicyAuthorizer independently authorizes the repository's per-tier SLA
+// target table during live ingest and replay. Owner or granted admin; the
+// grant question is the authorizer's, never the validator's.
+type SLAPolicyAuthorizer interface {
+	DecideSLAPolicy(context.Context, AuthorizedEvent, protocol.SLAPolicyV1) (AuthorizationResult, error)
+}
+
 // CycleAuthorizer is the fail-closed extension for caller-signed cycle
 // entities. Like every other typed entity authorizer it is optional and
 // separate, so an Indexer configured with an authorizer that predates cycles

@@ -725,6 +725,25 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			return "", nil, err
 		}
 		return requestedRepo, nil, nil
+	case ResourceSLAPolicy:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationSLAPolicy {
+			event, err := decodeSignedEventParam(p, "sla_policy_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid sla policy entity")
+			}
+			entity, err := protocol.ValidateCollaborationEntityEvent(event)
+			if err != nil || entity.Type != protocol.EntitySLAPolicy {
+				return "", nil, fmt.Errorf("invalid sla policy entity")
+			}
+			payload, err := protocol.DecodeSLAPolicy(*entity)
+			if err != nil || payload.Repository != requestedRepo {
+				return "", nil, fmt.Errorf("sla policy repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceConversationOrigins:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

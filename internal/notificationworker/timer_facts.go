@@ -44,6 +44,9 @@ func (r IndexFactRepository) SnapshotSLATimers(ctx context.Context, repository, 
 	}
 	var records []indexstore.IntakeTriageRecord
 	revisions := map[string]indexstore.IntakeRequestRecord{}
+	var slaPolicy indexstore.SLAPolicyRecord
+	var slaPolicyFound bool
+	linked := map[string][]indexstore.CustomerRecord{}
 	if err := r.Store.View(ctx, func(tx indexstore.ReadTx) error {
 		var err error
 		records, err = tx.ListIntakeTriage(ctx, generation, indexstore.IntakeRequestQuery{
@@ -67,6 +70,25 @@ func (r IndexFactRepository) SnapshotSLATimers(ctx context.Context, repository, 
 				return fmt.Errorf("intake timer %s cannot resolve current retained revision %s", record.Coordinate, record.CurrentEventID)
 			}
 			revisions[record.CurrentEventID] = revision
+		}
+		if slaPolicy, slaPolicyFound, err = tx.SLAPolicy(ctx, repository, generation); err != nil {
+			return err
+		}
+		if slaPolicyFound && slaPolicy.Completeness == indexstore.CompletenessComplete && len(slaPolicy.SLAPolicy.Tiers) != 0 {
+			for _, record := range records {
+				if !record.HasRequest || record.Disposition != protocol.IntakeDispositionAdmitted {
+					continue
+				}
+				customers, err := tx.ListCustomers(ctx, generation, indexstore.CustomerQuery{
+					Repository: repository, RequestKind: protocol.CustomerRequestIntake, RequestRef: record.Coordinate,
+				})
+				if err != nil {
+					return err
+				}
+				if len(customers) != 0 {
+					linked[record.Coordinate] = customers
+				}
+			}
 		}
 		return nil
 	}); err != nil {
@@ -102,6 +124,11 @@ func (r IndexFactRepository) SnapshotSLATimers(ctx context.Context, repository, 
 			out = append(out, source)
 		}
 	}
+	customerSources, err := customerSLATimerSources(repository, slaPolicy, slaPolicyFound, records, linked)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, customerSources...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].DeadlineAt != out[j].DeadlineAt {
 			return out[i].DeadlineAt < out[j].DeadlineAt
@@ -121,6 +148,9 @@ func (r IndexFactRepository) BuildSLATimerEvaluationInput(ctx context.Context, r
 	source, err := protocol.CanonicalNotificationTimerSourceV1(request.Source)
 	if err != nil {
 		return notification.EvaluationInput{}, false, err
+	}
+	if source.Schema == protocol.SchemaNotificationTimerSourceV2 {
+		return r.buildCustomerSLATimerEvaluationInput(ctx, request, source)
 	}
 	key, err := indexstore.IntakeRequestKeyForCoordinate(source.Intake)
 	if err != nil {

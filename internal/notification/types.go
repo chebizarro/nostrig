@@ -171,6 +171,56 @@ func (f IntakeSLATimerFact) BreachedAt(instant int64) bool {
 	}
 }
 
+// CustomerSLATimerFact is one customer-tier deadline evaluated for one V2
+// timer source. Deadlines come from the pinned signed sla-policy revision, so
+// they are not n75's SLAStatus deadlines; satisfaction instants are the same
+// signed triage decisions n75 credits, derived by the caller from the retained
+// decision corpus, so any honest deriver reaches the same answer.
+type CustomerSLATimerFact struct {
+	Source protocol.NotificationTimerSourceV1 `json:"source"`
+	// Settled mirrors n75's rule: a pending decision that could still answer
+	// the clock suppresses any accusation until it lands.
+	Settled          bool   `json:"settled"`
+	RespondedAt      int64  `json:"responded_at,omitempty"`
+	RespondedEventID string `json:"responded_event_id,omitempty"`
+	ResolvedAt       int64  `json:"resolved_at,omitempty"`
+	ResolvedEventID  string `json:"resolved_event_id,omitempty"`
+}
+
+func (f CustomerSLATimerFact) satisfiedAt() int64 {
+	if f.Source.Deadline == protocol.NotificationTimerResolution {
+		return f.ResolvedAt
+	}
+	return f.RespondedAt
+}
+
+// BreachedAt mirrors n75's frozen rule against the tier deadline: nothing is
+// missed until the deadline has passed, and after that a late answer is a
+// breach that answering does not erase.
+func (f CustomerSLATimerFact) BreachedAt(instant int64) bool {
+	if !f.Settled || f.Source.Threshold != protocol.NotificationTimerThresholdBreach {
+		return false
+	}
+	deadline := f.Source.DeadlineAt
+	if deadline <= 0 || instant <= deadline {
+		return false
+	}
+	if satisfied := f.satisfiedAt(); satisfied > 0 {
+		return satisfied > deadline
+	}
+	return true
+}
+
+// ApproachingAt reports that the frozen 80% mark has passed with the clock
+// still unanswered. A clock satisfied at any signed instant stops approaching:
+// the late story, if there is one, belongs to the breach rule.
+func (f CustomerSLATimerFact) ApproachingAt(instant int64) bool {
+	if !f.Settled || f.Source.Threshold != protocol.NotificationTimerThresholdApproaching {
+		return false
+	}
+	return f.Source.DeadlineAt > 0 && instant > f.Source.DeadlineAt && f.satisfiedAt() == 0
+}
+
 // SourceEvent is the real authoritative event a derivation is anchored to.
 // For a timer rule this is still the retained intake request event; Timer is a
 // separately versioned derived identity and never substitutes for EventID.
@@ -193,7 +243,8 @@ type SourceEvent struct {
 	Comment       *CommentFact        `json:"comment,omitempty"`
 	ProjectHealth *ProjectHealthFact  `json:"project_health,omitempty"`
 	Grant         *GrantTransition    `json:"grant,omitempty"`
-	Timer         *IntakeSLATimerFact `json:"timer,omitempty"`
+	Timer         *IntakeSLATimerFact   `json:"timer,omitempty"`
+	CustomerTimer *CustomerSLATimerFact `json:"customer_timer,omitempty"`
 }
 
 // RecipientFacts is everything the evaluator may know about one candidate

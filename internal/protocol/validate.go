@@ -193,6 +193,9 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	if body.Type == EntityConversationOrigins && body.ID != ConversationOriginsEntityID {
 		return nil, invalid("conversation origins entity id must be %s", ConversationOriginsEntityID)
 	}
+	if body.Type == EntitySLAPolicy && body.ID != SLAPolicyEntityID {
+		return nil, invalid("sla policy entity id must be %s", SLAPolicyEntityID)
+	}
 	if len(body.Data) > MaxEntityDataBytes || !isJSONObject(body.Data) {
 		return nil, invalid("entity data must be a JSON object no larger than %d bytes", MaxEntityDataBytes)
 	}
@@ -252,6 +255,13 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		}
 		if err := ValidateConversationOriginsSigner(payload, event.PubKey.Hex()); err != nil {
 			return nil, invalid("conversation origins data: %v", err)
+		}
+	case EntitySLAPolicy:
+		// No signer pin here: a granted admin may publish the table, so signer
+		// authority is a grant question the coordinator and indexer authorizers
+		// answer, not a structural one.
+		if _, err := DecodeSLAPolicy(body); err != nil {
+			return nil, invalid("sla policy data: %v", err)
 		}
 	case EntityCycle:
 		if _, err := DecodeCycle(body); err != nil {

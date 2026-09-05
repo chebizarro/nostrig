@@ -1034,6 +1034,27 @@
       ]
     },
     {
+      "Method": "sla/policy-set",
+      "Mutation": "sla-policy",
+      "Resource": "sla-policy",
+      "Revision": "none",
+      "CLIOperation": "sla-policy-set",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "sla_policy_event"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
       "Method": "task/archive",
       "Mutation": "task",
       "Resource": "task",
