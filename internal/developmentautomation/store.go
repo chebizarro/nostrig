@@ -18,7 +18,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const journalSchemaVersion = 5
+const journalSchemaVersion = 6
 
 //go:embed migrations/*.sql
 var journalMigrations embed.FS
@@ -535,6 +535,47 @@ func (s *SQLiteStore) MarkObservationPlannedForRule(ctx context.Context, key Log
 	}
 	return nil
 }
+func (s *SQLiteStore) AllObservations(ctx context.Context) ([]Observation, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT observation_json FROM logical_observations ORDER BY created_at,logical_key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Observation
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var observation Observation
+		if err := json.Unmarshal(raw, &observation); err != nil {
+			return nil, fmt.Errorf("%w: decode observation: %v", ErrIntegrity, err)
+		}
+		out = append(out, observation)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) PlannerCheckpointMatches(ctx context.Context, key LogicalKey, plannerID, ruleRevision, inputDigest string) (bool, error) {
+	var rule, digest string
+	err := s.db.QueryRowContext(ctx, `SELECT rule_revision,input_digest FROM observation_planner_checkpoints WHERE logical_key=? AND planner_id=?`, string(key), plannerID).Scan(&rule, &digest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && rule == ruleRevision && digest == inputDigest, err
+}
+
+func (s *SQLiteStore) RecordPlannerCheckpoint(ctx context.Context, key LogicalKey, plannerID, ruleRevision, inputDigest string, at time.Time) error {
+	result, err := s.db.ExecContext(ctx, `INSERT INTO observation_planner_checkpoints(logical_key,planner_id,rule_revision,input_digest,planned_at) VALUES(?,?,?,?,?) ON CONFLICT(logical_key,planner_id) DO UPDATE SET rule_revision=excluded.rule_revision,input_digest=excluded.input_digest,planned_at=excluded.planned_at`, string(key), plannerID, ruleRevision, inputDigest, at.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *SQLiteStore) ObservationCount(ctx context.Context) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM logical_observations`).Scan(&count)

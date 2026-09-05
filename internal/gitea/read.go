@@ -39,6 +39,9 @@ type PullRequest struct {
 	Base   struct {
 		Ref string `json:"ref"`
 	} `json:"base"`
+	Head struct {
+		Ref string `json:"ref"`
+	} `json:"head"`
 	State          string     `json:"state"`
 	Merged         bool       `json:"merged"`
 	MergedAt       *time.Time `json:"merged_at"`
@@ -123,6 +126,7 @@ func (c *Client) ListMergedPullRequests(ctx context.Context, key RepositoryKey, 
 			item.Title = c.redact(item.Title)
 			item.Body = c.redact(item.Body)
 			item.Base.Ref = c.redact(item.Base.Ref)
+			item.Head.Ref = c.redact(item.Head.Ref)
 			item.State = c.redact(item.State)
 			item.MergeCommitSHA = c.redact(item.MergeCommitSHA)
 			item.HTMLURL = c.redact(item.HTMLURL)

@@ -3,6 +3,7 @@ package developmentautomation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 )
@@ -22,11 +23,18 @@ type RevisionedDecisionPlanner interface {
 	RuleRevision() string
 }
 
+type DigestDecisionPlanner interface {
+	RevisionedDecisionPlanner
+	PlannerID() string
+	ObservationDigest(Observation) (string, bool, error)
+}
+
 type Watcher struct {
 	Sources         []BoundObservationSource
 	Store           *SQLiteStore
 	Planner         Planner
 	DecisionPlanner DecisionPlanner
+	Planners        []DigestDecisionPlanner
 	Evidence        ObservationEvidenceFunc
 	Runtime         *Runtime
 	Decisions       []ActionDecision
@@ -84,13 +92,16 @@ func (w *Watcher) RunOnce(ctx context.Context) error {
 			return err
 		}
 		for _, action := range actions {
-			if action.Artifact == nil || action.State == ActionMaterialized || action.State == ActionRejected || action.State == ActionSuppressed {
+			if action.Artifact == nil || action.State == ActionMaterialized || action.State == ActionConflicted || action.State == ActionRejected || action.State == ActionSuppressed {
 				continue
 			}
 			if _, err := w.Runtime.Retry(ctx, action.Action.ActionKey); err != nil {
 				return err
 			}
 		}
+	}
+	if len(w.Planners) != 0 {
+		return w.runDigestPlanners(ctx, now())
 	}
 	if w.Planner == nil && w.DecisionPlanner == nil {
 		return nil
@@ -166,9 +177,106 @@ func (w *Watcher) RunOnce(ctx context.Context) error {
 	return nil
 }
 
+func (w *Watcher) runDigestPlanners(ctx context.Context, now time.Time) error {
+	planners := append([]DigestDecisionPlanner(nil), w.Planners...)
+	sort.Slice(planners, func(i, j int) bool { return planners[i].PlannerID() < planners[j].PlannerID() })
+	for i := 1; i < len(planners); i++ {
+		if planners[i-1].PlannerID() == planners[i].PlannerID() {
+			return errors.New("duplicate automation planner ID")
+		}
+	}
+	observations, err := w.Store.AllObservations(ctx)
+	if err != nil {
+		return err
+	}
+	w.Decisions = nil
+	type work struct {
+		planner     DigestDecisionPlanner
+		observation Observation
+		digest      string
+		actions     []PlannedAction
+		retry       bool
+	}
+	var pending []work
+	claims := map[string]PlannedAction{}
+	for _, observation := range observations {
+		for _, planner := range planners {
+			digest, relevant, err := planner.ObservationDigest(observation)
+			if err != nil {
+				return err
+			}
+			if !relevant {
+				continue
+			}
+			matched, err := w.Store.PlannerCheckpointMatches(ctx, observation.LogicalKey, planner.PlannerID(), planner.RuleRevision(), digest)
+			if err != nil {
+				return err
+			}
+			if matched {
+				continue
+			}
+			decisions, err := planner.PlanDecisions(ctx, observation)
+			if err != nil {
+				return err
+			}
+			item := work{planner: planner, observation: observation, digest: digest}
+			w.Decisions = append(w.Decisions, decisions...)
+			for _, decision := range decisions {
+				if decision.Action == nil {
+					if retryableSuppression(decision.Suppression) || decision.Suppression == SuppressionAssociation {
+						item.retry = true
+					}
+					continue
+				}
+				action := *decision.Action
+				claim := action.Repository + "\x00" + fmt.Sprint(action.Params["task_id"]) + "\x00" + action.TaskCheckpoint
+				if previous, ok := claims[claim]; ok {
+					if transitionSemantics(previous) != transitionSemantics(action) {
+						return errors.New("concurrent automation planners proposed different transitions from one task checkpoint")
+					}
+					continue
+				}
+				claims[claim] = action
+				item.actions = append(item.actions, action)
+			}
+			pending = append(pending, item)
+		}
+	}
+	for _, item := range pending {
+		sort.Slice(item.actions, func(i, j int) bool { return item.actions[i].ActionKey < item.actions[j].ActionKey })
+		for _, action := range item.actions {
+			existing, err := w.Store.GetAction(ctx, action.ActionKey)
+			if err == nil && existing.Artifact != nil {
+				continue
+			}
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			if w.Runtime != nil {
+				if _, err := w.Runtime.Execute(ctx, action); err != nil {
+					return err
+				}
+			} else if _, _, err := w.Store.PutObserved(ctx, action, now); err != nil {
+				return err
+			}
+		}
+		if item.retry {
+			continue
+		}
+		if err := w.Store.RecordPlannerCheckpoint(ctx, item.observation.LogicalKey, item.planner.PlannerID(), item.planner.RuleRevision(), item.digest, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func transitionSemantics(action PlannedAction) string {
+	return framedDigest(action.Repository, fmt.Sprint(action.Params["task_id"]), action.TaskCheckpoint, action.Method, action.Workflow, action.WorkflowEventID, fmt.Sprint(action.Params["workflow_state_id"]), action.GrantReference)
+}
+
 func retryableSuppression(code SuppressionCode) bool {
 	switch code {
-	case SuppressionTaskUnresolved, SuppressionWorkflowIncomplete, SuppressionTransitionForbidden, SuppressionGrantIneligible:
+	case SuppressionTaskUnresolved, SuppressionWorkflowIncomplete, SuppressionTransitionForbidden, SuppressionGrantIneligible, SuppressionAssociation, SuppressionAssociationCollision, SuppressionTargetInvalid, SuppressionNoTransition:
 		return true
 	default:
 		return false

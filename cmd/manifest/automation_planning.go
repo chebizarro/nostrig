@@ -107,8 +107,6 @@ func (s manifestAutomationSnapshot) load(ctx context.Context) (developmentautoma
 			if err != nil {
 				return err
 			}
-			decision := resolver.ResolveSnapshot(policySnapshot, teampolicy.PermissionRequest{Repository: s.config.ManifestRepository, Signer: s.config.AutomationPrincipal, CommandAt: now.Unix(), Team: task.State.TeamID, Project: project, Method: "task/close", GrantReference: s.config.GrantReference})
-			evidence := developmentautomation.RepositoryEvidence{Repository: s.config.ManifestRepository, GrantReference: s.config.GrantReference, Generation: generation}
 			var exactGrant *indexstore.RoleGrantRecord
 			for j := range policySnapshot.RoleGrants {
 				if policySnapshot.RoleGrants[j].GrantID == s.config.GrantReference {
@@ -118,47 +116,56 @@ func (s manifestAutomationSnapshot) load(ctx context.Context) (developmentautoma
 					exactGrant = &policySnapshot.RoleGrants[j]
 				}
 			}
-			if decision.Resolution != indexstore.AuthorizationAllowed || decision.GrantID != s.config.GrantReference || decision.RootPrincipal != s.config.AutomationPrincipal || exactGrant == nil ||
-				exactGrant.Completeness != indexstore.CompletenessComplete || !strings.EqualFold(string(exactGrant.State), "ACTIVE") || exactGrant.Key.Principal != s.config.AutomationPrincipal {
-				task.Evidence = evidence
-				continue
+			resolveEvidence := func(method string) (developmentautomation.RepositoryEvidence, error) {
+				evidence := developmentautomation.RepositoryEvidence{Repository: s.config.ManifestRepository, GrantReference: s.config.GrantReference, Generation: generation}
+				decision := resolver.ResolveSnapshot(policySnapshot, teampolicy.PermissionRequest{Repository: s.config.ManifestRepository, Signer: s.config.AutomationPrincipal, CommandAt: now.Unix(), Team: task.State.TeamID, Project: project, Method: method, GrantReference: s.config.GrantReference})
+				if decision.Resolution != indexstore.AuthorizationAllowed || decision.GrantID != s.config.GrantReference || decision.RootPrincipal != s.config.AutomationPrincipal || exactGrant == nil || exactGrant.Completeness != indexstore.CompletenessComplete || !strings.EqualFold(string(exactGrant.State), "ACTIVE") || exactGrant.Key.Principal != s.config.AutomationPrincipal {
+					return evidence, nil
+				}
+				roles := taskfabric.ServiceRolesForGrantRoles(decision.EffectiveRoles)
+				for _, role := range roles {
+					evidence.GrantRoles = append(evidence.GrantRoles, string(role))
+				}
+				evidence.Complete = result.Complete && decision.Completeness == indexstore.CompletenessComplete
+				evidence.PolicyEventID, evidence.GrantState, evidence.GrantPrincipal = decision.PolicyRevision, "ACTIVE", decision.RootPrincipal
+				evidence.GrantMethods, evidence.GrantRepositories = append([]string(nil), decision.MethodScopes...), append([]string(nil), decision.RepositoryScopes...)
+				evidence.WorkerIdentity, evidence.ReviewerIdentity = decision.WorkerIdentity, decision.ReviewerIdentity
+				policyEvent, found, err := tx.ValidEvent(ctx, decision.PolicyRevision)
+				if err != nil {
+					return evidence, err
+				}
+				if !found {
+					evidence.Complete = false
+					return evidence, nil
+				}
+				var event gonostr.Event
+				if err := json.Unmarshal(policyEvent.Raw, &event); err != nil {
+					return evidence, fmt.Errorf("decode repository policy event: %w", err)
+				}
+				entity, err := protocol.ValidateCollaborationEntityEvent(&event)
+				if err != nil {
+					return evidence, fmt.Errorf("validate repository policy event: %w", err)
+				}
+				policy, err := protocol.DecodeRepositoryPolicy(*entity)
+				if err != nil {
+					return evidence, err
+				}
+				evidence.Coordinator, err = policy.Coordination.EpochAuthority()
+				if err != nil {
+					return evidence, err
+				}
+				evidence.WorkflowRequired = policy.ResolvedWorkflowMode() == protocol.WorkflowModeRequired
+				return evidence, nil
 			}
-			roles := taskfabric.ServiceRolesForGrantRoles(decision.EffectiveRoles)
-			roleNames := make([]string, len(roles))
-			for j := range roles {
-				roleNames[j] = string(roles[j])
+			task.EvidenceByMethod = map[string]developmentautomation.RepositoryEvidence{}
+			for _, method := range []string{"task/close", "task/update"} {
+				evidence, err := resolveEvidence(method)
+				if err != nil {
+					return err
+				}
+				task.EvidenceByMethod[method] = evidence
 			}
-			evidence.Complete = result.Complete && decision.Completeness == indexstore.CompletenessComplete
-			evidence.PolicyEventID, evidence.GrantState, evidence.GrantPrincipal = decision.PolicyRevision, "ACTIVE", decision.RootPrincipal
-			evidence.GrantMethods, evidence.GrantRepositories, evidence.GrantRoles = append([]string(nil), decision.MethodScopes...), append([]string(nil), decision.RepositoryScopes...), roleNames
-			evidence.WorkerIdentity, evidence.ReviewerIdentity = decision.WorkerIdentity, decision.ReviewerIdentity
-			policyEvent, found, err := tx.ValidEvent(ctx, decision.PolicyRevision)
-			if err != nil {
-				return err
-			}
-			if !found {
-				evidence.Complete = false
-				task.Evidence = evidence
-				continue
-			}
-			var event gonostr.Event
-			if err := json.Unmarshal(policyEvent.Raw, &event); err != nil {
-				return fmt.Errorf("decode repository policy event: %w", err)
-			}
-			entity, err := protocol.ValidateCollaborationEntityEvent(&event)
-			if err != nil {
-				return fmt.Errorf("validate repository policy event: %w", err)
-			}
-			policy, err := protocol.DecodeRepositoryPolicy(*entity)
-			if err != nil {
-				return err
-			}
-			evidence.Coordinator, err = policy.Coordination.EpochAuthority()
-			if err != nil {
-				return err
-			}
-			evidence.WorkflowRequired = policy.ResolvedWorkflowMode() == protocol.WorkflowModeRequired
-			task.Evidence = evidence
+			task.Evidence = task.EvidenceByMethod["task/close"]
 		}
 		return nil
 	})
@@ -174,6 +181,9 @@ func (s manifestAutomationSnapshot) Evidence(ctx context.Context, action develop
 	for _, task := range snapshot.Tasks {
 		if task.State.ID == strings.TrimSpace(fmt.Sprint(action.Params["task_id"])) {
 			evidence = task.Evidence
+			if methodEvidence, ok := task.EvidenceByMethod[action.Method]; ok {
+				evidence = methodEvidence
+			}
 			evidence.TaskCheckpoint = task.Checkpoint
 			break
 		}
@@ -232,10 +242,11 @@ func (s manifestAutomationSnapshot) OperationMatches(ctx context.Context, action
 		}
 		taskID := strings.TrimSpace(fmt.Sprint(action.Params["task_id"]))
 		if operation.Domain != protocol.DomainTask || operation.Op != protocol.OpLifecycleTransition || operation.Repository != action.Repository || operation.TaskID != taskID || operation.BaseCheckpoint != action.TaskCheckpoint ||
-			operation.Workflow != action.Workflow || operation.WorkflowEventID != action.WorkflowEventID || operation.Grant != action.GrantReference {
+			operation.Workflow != action.Workflow || operation.WorkflowEventID != action.WorkflowEventID || operation.PolicyEventID != action.PolicyEventID || operation.Grant != action.GrantReference {
 			return nil
 		}
 		var lifecycle struct {
+			Status          string                  `json:"status"`
 			StatusCategory  protocol.StatusCategory `json:"status_category"`
 			WorkflowStateID string                  `json:"workflow_state_id"`
 			Reason          string                  `json:"reason"`
@@ -246,8 +257,19 @@ func (s manifestAutomationSnapshot) OperationMatches(ctx context.Context, action
 		}
 		target := strings.TrimSpace(fmt.Sprint(action.Params["workflow_state_id"]))
 		reason := strings.TrimSpace(fmt.Sprint(action.Params["close_reason"]))
-		matched = lifecycle.StatusCategory == protocol.StatusCompleted && lifecycle.WorkflowStateID == target &&
-			(lifecycle.Reason == reason || lifecycle.CloseReason == reason)
+		if action.ExpectedLifecycle != nil {
+			expected := action.ExpectedLifecycle
+			reasonValue := lifecycle.Reason
+			if lifecycle.CloseReason != "" {
+				if reasonValue != "" && reasonValue != lifecycle.CloseReason {
+					return nil
+				}
+				reasonValue = lifecycle.CloseReason
+			}
+			matched = lifecycle.WorkflowStateID == expected.WorkflowStateID && lifecycle.Status == expected.Status && string(lifecycle.StatusCategory) == expected.StatusCategory && reasonValue == expected.Reason
+		} else {
+			matched = lifecycle.StatusCategory == protocol.StatusCompleted && lifecycle.WorkflowStateID == target && (lifecycle.Reason == reason || lifecycle.CloseReason == reason)
+		}
 		return nil
 	})
 	return matched, err

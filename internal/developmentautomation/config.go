@@ -31,6 +31,7 @@ type AutomationConfig struct {
 	RepositoryBindings  []RepositoryBinding `json:"repository_bindings,omitempty" yaml:"repository_bindings,omitempty"`
 	Rules               []RuleConfig        `json:"rules" yaml:"rules"`
 	MagicWords          MagicWordsConfig    `json:"magic_words" yaml:"magic_words"`
+	CIRules             []CITransitionRule  `json:"ci_rules,omitempty" yaml:"ci_rules,omitempty"`
 }
 
 type SourceBinding struct {
@@ -219,11 +220,16 @@ func (c *AutomationConfig) Validate() error {
 			return fmt.Errorf("rule %q config must not contain credential field %q", rule.Name, key)
 		}
 	}
-	if len(c.SourceBindings) == 0 || len(c.Rules) == 0 {
-		return errors.New("at least one source binding and rule are required")
+	if len(c.SourceBindings) == 0 || len(c.Rules) == 0 && !c.MagicWords.Enabled && len(c.CIRules) == 0 {
+		return errors.New("at least one source binding and automation rule are required")
 	}
 	if err := c.MagicWords.validate(); err != nil {
 		return err
+	}
+	for i := range c.CIRules {
+		if err := c.CIRules[i].validate(); err != nil {
+			return fmt.Errorf("ci_rules[%d]: %w", i, err)
+		}
 	}
 	sort.Strings(c.Relays)
 	return nil

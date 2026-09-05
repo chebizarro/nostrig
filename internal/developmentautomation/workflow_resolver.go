@@ -18,10 +18,10 @@ type WorkflowPlanningRecord struct {
 	Completeness  indexstore.Completeness          `json:"completeness"`
 }
 
-func resolvePlanningWorkflow(snapshot MagicWordSnapshot, task TaskPlanningRecord, config MagicWordsConfig) (WorkflowPlanningRecord, protocol.WorkflowStateDefinition, SuppressionCode) {
+func resolvePlanningWorkflowRecord(snapshot MagicWordSnapshot, task TaskPlanningRecord) (WorkflowPlanningRecord, SuppressionCode) {
 	scope, err := protocol.WorkflowConfigurationScope(snapshot.Repository, task.State.TeamID)
 	if err != nil {
-		return WorkflowPlanningRecord{}, protocol.WorkflowStateDefinition{}, SuppressionWorkflowIncomplete
+		return WorkflowPlanningRecord{}, SuppressionWorkflowIncomplete
 	}
 	var record WorkflowPlanningRecord
 	found := false
@@ -30,12 +30,20 @@ func resolvePlanningWorkflow(snapshot MagicWordSnapshot, task TaskPlanningRecord
 			continue
 		}
 		if found {
-			return WorkflowPlanningRecord{}, protocol.WorkflowStateDefinition{}, SuppressionWorkflowIncomplete
+			return WorkflowPlanningRecord{}, SuppressionWorkflowIncomplete
 		}
 		record, found = candidate, true
 	}
 	if !found || record.Completeness != indexstore.CompletenessComplete || strings.TrimSpace(record.Coordinate) == "" || !lowerHex(record.EventID, 64) {
-		return WorkflowPlanningRecord{}, protocol.WorkflowStateDefinition{}, SuppressionWorkflowIncomplete
+		return WorkflowPlanningRecord{}, SuppressionWorkflowIncomplete
+	}
+	return record, ""
+}
+
+func resolvePlanningWorkflow(snapshot MagicWordSnapshot, task TaskPlanningRecord, config MagicWordsConfig) (WorkflowPlanningRecord, protocol.WorkflowStateDefinition, SuppressionCode) {
+	record, code := resolvePlanningWorkflowRecord(snapshot, task)
+	if code != "" {
+		return WorkflowPlanningRecord{}, protocol.WorkflowStateDefinition{}, code
 	}
 	completed := make([]protocol.WorkflowStateDefinition, 0)
 	for _, state := range record.Configuration.States {
@@ -52,7 +60,7 @@ func resolvePlanningWorkflow(snapshot MagicWordSnapshot, task TaskPlanningRecord
 		if wanted == "" {
 			return record, protocol.WorkflowStateDefinition{}, SuppressionTransitionForbidden
 		}
-		found = false
+		found := false
 		for _, state := range completed {
 			if state.ID == wanted {
 				target, found = state, true

@@ -33,3 +33,9 @@ magic_words:
   enabled: true
   magic_word_target_state:
     "30910:b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac:workflow": "done"
+ci_rules:
+  - required_contexts: ["build", "test"]
+    conclusion: "success"
+    target_state_id: "done"
+    require_default_branch: true
+    require_merged_pr: false

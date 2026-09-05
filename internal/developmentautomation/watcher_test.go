@@ -21,6 +21,32 @@ func (s *watcherSource) Observe(context.Context, string) ([]Observation, string,
 
 type countingPlanner struct{ calls int }
 
+type digestCountingPlanner struct{ calls int }
+
+func (p *digestCountingPlanner) PlannerID() string    { return "ci" }
+func (p *digestCountingPlanner) RuleRevision() string { return "rule-v1" }
+func (p *digestCountingPlanner) ObservationDigest(observation Observation) (string, bool, error) {
+	return observation.Reference.Revision, true, nil
+}
+func (p *digestCountingPlanner) PlanDecisions(context.Context, Observation) ([]ActionDecision, error) {
+	p.calls++
+	return nil, nil
+}
+
+type fixedDigestPlanner struct {
+	id     string
+	action PlannedAction
+}
+
+func (p *fixedDigestPlanner) PlannerID() string    { return p.id }
+func (p *fixedDigestPlanner) RuleRevision() string { return "rule-v1" }
+func (p *fixedDigestPlanner) ObservationDigest(observation Observation) (string, bool, error) {
+	return observation.Reference.Revision, true, nil
+}
+func (p *fixedDigestPlanner) PlanDecisions(context.Context, Observation) ([]ActionDecision, error) {
+	return []ActionDecision{{CanonicalTaskID: "task-1", Action: &p.action}}, nil
+}
+
 type eventualDecisionPlanner struct{ calls int }
 
 func (p *eventualDecisionPlanner) RuleRevision() string { return "rule-v1" }
@@ -47,6 +73,85 @@ func landingObservation(t *testing.T, source, binding, sha string, at time.Time,
 		t.Fatal(err)
 	}
 	return Observation{LogicalKey: LogicalCommitKey(binding, sha), Reference: SourceReference{Binding: binding, ExternalID: string(LogicalCommitKey(binding, sha)), Revision: revision, Digest: revision}, Origins: []ObservationOrigin{{Source: source, ExternalID: source + "-1", Revision: "r1"}}, ObservedAt: at, Payload: payload}
+}
+
+func TestWatcherCoalescesEquivalentMagicAndCITransitions(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenSQLite(ctx, filepath.Join(t.TempDir(), "automation.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	observation := landingObservation(t, "forge", "primary", "abcdef1", time.Unix(30, 0).UTC(), nil, nil)
+	first := testAction("ci-action", observation.Reference.ExternalID)
+	first.Repository, first.TaskCheckpoint, first.Method, first.Workflow, first.WorkflowEventID, first.GrantReference = "repo", "checkpoint", "task/close", "workflow", "workflow-event", "grant"
+	first.Params = map[string]any{"task_id": "task-1", "workflow_state_id": "done"}
+	second := first
+	second.ActionKey = "magic-action"
+	second.Params = map[string]any{"task_id": "task-1", "workflow_state_id": "done", "close_reason": "merge"}
+	watcher := Watcher{Sources: []BoundObservationSource{{Name: "forge", Source: &watcherSource{observations: []Observation{observation}, next: "next"}}}, Store: store, Planners: []DigestDecisionPlanner{&fixedDigestPlanner{id: "ci", action: first}, &fixedDigestPlanner{id: "magic", action: second}}}
+	if err := watcher.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	actions, err := store.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 {
+		t.Fatalf("equivalent planners produced %d actions", len(actions))
+	}
+}
+
+func TestWatcherDigestPlannerRunsOnlyWhenInputDigestChangesAcrossRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "automation.sqlite")
+	store, err := OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(40, 0).UTC()
+	observation := landingObservation(t, "forge", "primary", "abcdef1", at, nil, nil)
+	source := &watcherSource{observations: []Observation{observation}, next: "one"}
+	planner := &digestCountingPlanner{}
+	watcher := Watcher{Sources: []BoundObservationSource{{Name: "forge", Source: source}}, Store: store, Planners: []DigestDecisionPlanner{planner}, Now: func() time.Time { return at }}
+	if err := watcher.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := watcher.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if planner.calls != 1 {
+		t.Fatalf("unchanged digest replanned %d times", planner.calls)
+	}
+	store.Close()
+	store, err = OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	watcher.Store = store
+	if err := watcher.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if planner.calls != 1 {
+		t.Fatalf("restart lost planner checkpoint: calls=%d", planner.calls)
+	}
+	var changed LandingObservation
+	if err := json.Unmarshal(observation.Payload, &changed); err != nil {
+		t.Fatal(err)
+	}
+	changed.CommitMessage = "changed"
+	observation.Reference.Revision, observation.Payload, err = observationRevision(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.observations = []Observation{observation}
+	if err := watcher.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if planner.calls != 2 {
+		t.Fatalf("changed digest was not planned: calls=%d", planner.calls)
+	}
 }
 
 func TestWatcherRetriesObservationAfterIncompleteProjection(t *testing.T) {

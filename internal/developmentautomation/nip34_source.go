@@ -26,6 +26,8 @@ type NIP34Source struct {
 
 var _ ObservationSource = (*NIP34Source)(nil)
 
+const NIP34CIContext = "nip34/root-status"
+
 type nip34Cursor struct {
 	CreatedAt int64  `json:"created_at"`
 	EventID   string `json:"event_id"`
@@ -157,9 +159,6 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 		status := statuses[rootID]
 		switch root.Kind {
 		case nip34.KindPullRequest:
-			if status == nil || status.Kind != nip34.KindStatusApplied {
-				continue
-			}
 			sha = strings.ToLower(strings.TrimSpace(root.Commit))
 		case nip34.KindPatch:
 			sha = strings.ToLower(strings.TrimSpace(root.CommitID))
@@ -172,6 +171,9 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 		}
 		if err := validateLogicalCommit(s.Binding.Name, sha); err != nil {
 			return nil, cursor, err
+		}
+		if status == nil {
+			continue
 		}
 		landing := landings[sha]
 		if landing == nil {
@@ -194,11 +196,19 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 		if currentID == "" {
 			currentID = landing.NIP34.RootEventID
 		}
+		trustedAssociation := status != nil
+		if trustedAssociation && landing.NIP34.AssociationTrusted && (landing.NIP34.Body != root.Content || landing.NIP34.BranchName != root.BranchName) {
+			landing.NIP34.AssociationCollision = true
+		}
 		if landing.NIP34.RootEventID == "" || newerOrigin(candidateAt.Unix(), candidateID, landing.NIP34.ObservedAt.Unix(), currentID) {
 			landing.NIP34.RootEventID, landing.NIP34.StatusEventID, landing.NIP34.ObservedAt = rootID, statusID, candidateAt
-			landing.NIP34.Body = root.Content
 			landing.NIP34.PullRequest = root.Kind == nip34.KindPullRequest
 			landing.NIP34.Merged = landing.NIP34.PullRequest && status != nil && status.Kind == nip34.KindStatusApplied
+			if trustedAssociation {
+				landing.NIP34.Body = root.Content
+				landing.NIP34.BranchName = root.BranchName
+				landing.NIP34.AssociationTrusted = true
+			}
 		}
 		if candidateAt.After(times[sha]) {
 			times[sha] = candidateAt
@@ -206,6 +216,11 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 		origins[sha] = append(origins[sha], ObservationOrigin{Source: s.Name, ExternalID: rootID, Revision: rootID})
 		if status != nil {
 			origins[sha] = append(origins[sha], ObservationOrigin{Source: s.Name, ExternalID: status.EventID, Revision: status.EventID})
+			state, ok := nip34CIState(status.Kind)
+			if !ok {
+				return nil, cursor, fmt.Errorf("unsupported NIP-34 status kind %d", status.Kind)
+			}
+			landing.CI = append(landing.CI, CIObservation{Repository: s.Binding.NIP34Coordinate, CommitSHA: sha, Context: NIP34CIContext, Provider: "nip34", ProviderRevision: status.EventID, RevisionTimestamp: status.CreatedAt.UnixNano(), State: state, EvidenceID: status.EventID})
 		}
 	}
 	shas := make([]string, 0, len(landings))
@@ -215,6 +230,7 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 	sort.Strings(shas)
 	out := make([]Observation, 0, len(shas))
 	for _, sha := range shas {
+		sortCIObservations(landings[sha].CI)
 		if landings[sha].NIP34 != nil {
 			landings[sha].NIP34.ObservedAt = times[sha].UTC()
 		}
@@ -229,6 +245,21 @@ func (s *NIP34Source) Observe(ctx context.Context, cursor string) ([]Observation
 		return nil, cursor, err
 	}
 	return out, string(nextRaw), nil
+}
+
+func nip34CIState(kind int) (CIState, bool) {
+	switch kind {
+	case nip34.KindStatusApplied:
+		return CISuccess, true
+	case nip34.KindStatusOpen:
+		return CIRunning, true
+	case nip34.KindStatusDraft:
+		return CIQueued, true
+	case nip34.KindStatusClosed:
+		return CICancelled, true
+	default:
+		return "", false
+	}
 }
 
 func validateSignedEvent(event *gonostr.Event) error {

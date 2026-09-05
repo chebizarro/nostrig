@@ -97,6 +97,9 @@ func mergeObservations(left, right Observation) (Observation, error) {
 	if a.CommitMessage == "" {
 		a.CommitMessage = b.CommitMessage
 	}
+	if a.PullRequest != nil && b.PullRequest != nil && a.PullRequest.HeadBranch != "" && b.PullRequest.HeadBranch != "" && a.PullRequest.HeadBranch != b.PullRequest.HeadBranch {
+		return Observation{}, errors.New("logical observation pull-request branch collision")
+	}
 	if b.PullRequest != nil && (a.PullRequest == nil || b.PullRequest.UpdatedAt.After(a.PullRequest.UpdatedAt)) {
 		a.PullRequest = b.PullRequest
 	}
@@ -121,7 +124,21 @@ func mergeObservations(left, right Observation) (Observation, error) {
 		}
 		return a.Statuses[i].ID < a.Statuses[j].ID
 	})
+	ciByContent := map[string]CIObservation{}
+	for _, value := range append(append([]CIObservation(nil), a.CI...), b.CI...) {
+		raw, _ := json.Marshal(value)
+		key := value.Context + "\x00" + value.Provider + "\x00" + value.ProviderRevision + "\x00" + string(raw)
+		ciByContent[key] = value
+	}
+	a.CI = a.CI[:0]
+	for _, value := range ciByContent {
+		a.CI = append(a.CI, value)
+	}
+	sortCIObservations(a.CI)
 	if b.NIP34 != nil {
+		if a.NIP34 != nil && a.NIP34.AssociationTrusted && b.NIP34.AssociationTrusted && (a.NIP34.Body != b.NIP34.Body || a.NIP34.BranchName != b.NIP34.BranchName) {
+			a.NIP34.AssociationCollision = true
+		}
 		fresh := a.NIP34 == nil || a.NIP34.ObservedAt.IsZero() || !b.NIP34.ObservedAt.Before(a.NIP34.ObservedAt)
 		if a.NIP34 == nil {
 			a.NIP34 = &NIP34Landing{}
@@ -135,11 +152,16 @@ func mergeObservations(left, right Observation) (Observation, error) {
 		if b.NIP34.StateEventID != "" && (fresh || a.NIP34.StateEventID == "") {
 			a.NIP34.StateEventID = b.NIP34.StateEventID
 		}
-		if b.NIP34.Body != "" && (fresh || a.NIP34.Body == "") {
+		if b.NIP34.AssociationTrusted && b.NIP34.Body != "" && (fresh || a.NIP34.Body == "") {
 			a.NIP34.Body = b.NIP34.Body
+		}
+		if b.NIP34.AssociationTrusted && b.NIP34.BranchName != "" && (fresh || a.NIP34.BranchName == "") {
+			a.NIP34.BranchName = b.NIP34.BranchName
 		}
 		a.NIP34.PullRequest = a.NIP34.PullRequest || b.NIP34.PullRequest
 		a.NIP34.Merged = a.NIP34.Merged || b.NIP34.Merged
+		a.NIP34.AssociationTrusted = a.NIP34.AssociationTrusted || b.NIP34.AssociationTrusted
+		a.NIP34.AssociationCollision = a.NIP34.AssociationCollision || b.NIP34.AssociationCollision
 		if fresh && !b.NIP34.ObservedAt.IsZero() {
 			a.NIP34.ObservedAt = b.NIP34.ObservedAt
 		}

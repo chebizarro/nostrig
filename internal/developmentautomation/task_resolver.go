@@ -9,11 +9,12 @@ import (
 // TaskPlanningRecord is one task read from the same complete local generation
 // as every other planning fact.
 type TaskPlanningRecord struct {
-	Reference  TaskReference        `json:"reference"`
-	State      protocol.TaskStateV3 `json:"state"`
-	Checkpoint string               `json:"checkpoint"`
-	Complete   bool                 `json:"complete"`
-	Evidence   RepositoryEvidence   `json:"evidence"`
+	Reference        TaskReference                 `json:"reference"`
+	State            protocol.TaskStateV3          `json:"state"`
+	Checkpoint       string                        `json:"checkpoint"`
+	Complete         bool                          `json:"complete"`
+	Evidence         RepositoryEvidence            `json:"evidence"`
+	EvidenceByMethod map[string]RepositoryEvidence `json:"evidence_by_method,omitempty"`
 }
 
 func resolvePlanningTask(snapshot MagicWordSnapshot, canonicalID string) (TaskPlanningRecord, bool) {

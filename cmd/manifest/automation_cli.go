@@ -408,13 +408,20 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 		return nil, 0, err
 	}
 	watcher := &developmentautomation.Watcher{Sources: sources, Store: store}
+	snapshots := manifestAutomationSnapshot{config: config}
+	snapshot := func(ctx context.Context, _ developmentautomation.Observation) (developmentautomation.MagicWordSnapshot, error) {
+		return snapshots.load(ctx)
+	}
+	scopeRevision := strings.Join([]string{config.ManifestRepository, config.Coordinator, config.AutomationPrincipal, config.GrantReference}, "\x00")
 	if config.MagicWords.Enabled {
-		snapshots := manifestAutomationSnapshot{config: config}
 		plannerConfig := config.MagicWords
-		plannerConfig.ScopeRevision = strings.Join([]string{config.ManifestRepository, config.Coordinator, config.AutomationPrincipal, config.GrantReference}, "\x00")
-		watcher.DecisionPlanner = &developmentautomation.MagicWordPlanner{Config: plannerConfig, Snapshot: func(ctx context.Context, _ developmentautomation.Observation) (developmentautomation.MagicWordSnapshot, error) {
-			return snapshots.load(ctx)
-		}}
+		plannerConfig.ScopeRevision = scopeRevision
+		watcher.Planners = append(watcher.Planners, &developmentautomation.MagicWordPlanner{Config: plannerConfig, Snapshot: snapshot})
+	}
+	if len(config.CIRules) != 0 {
+		watcher.Planners = append(watcher.Planners, &developmentautomation.CIPlanner{Rules: config.CIRules, ScopeRevision: scopeRevision, Snapshot: snapshot})
+	}
+	if len(watcher.Planners) != 0 {
 		watcher.Runtime = &developmentautomation.Runtime{Config: config, Store: store, Snapshots: snapshots, Submitter: &manifestAutomationSubmitter{config: config, options: signing, timeout: timeout}}
 	}
 	return watcher, minimum, nil

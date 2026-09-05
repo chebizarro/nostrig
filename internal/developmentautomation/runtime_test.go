@@ -147,6 +147,28 @@ func TestRuntimeRefusesWrongSignerGrantAndCoordinatorBeforeSigning(t *testing.T)
 	}
 }
 
+func TestRuntimeMarksStaleCheckpointAndWorkflowAsConflictsBeforeSigning(t *testing.T) {
+	for _, field := range []string{"checkpoint", "workflow", "policy"} {
+		t.Run(field, func(t *testing.T) {
+			runtime, store, snapshots, submitter, action := runtimeFixture(t)
+			defer store.Close()
+			switch field {
+			case "checkpoint":
+				snapshots.evidence.TaskCheckpoint = "new-checkpoint"
+			case "workflow":
+				snapshots.evidence.WorkflowEventID = "new-workflow-revision"
+			case "policy":
+				action.PolicyEventID = "old-policy"
+				snapshots.evidence.PolicyEventID = "new-policy"
+			}
+			record, err := runtime.Execute(context.Background(), action)
+			if err == nil || record.State != ActionConflicted || submitter.prepared != 0 {
+				t.Fatalf("record=%+v prepared=%d err=%v", record, submitter.prepared, err)
+			}
+		})
+	}
+}
+
 func TestRuntimeAmbiguousRestartRetriesExactStoredBytes(t *testing.T) {
 	runtime, store, _, submitter, action := runtimeFixture(t)
 	submitter.submission = Submission{Ambiguous: true}

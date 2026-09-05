@@ -22,13 +22,19 @@ const magicWordRuleVersion = "magic-words-v1"
 type SuppressionCode string
 
 const (
-	SuppressionNotMerged           SuppressionCode = "not-merged"
-	SuppressionNotDefaultBranch    SuppressionCode = "not-default-branch"
-	SuppressionTaskUnresolved      SuppressionCode = "task-unresolved"
-	SuppressionTaskTerminal        SuppressionCode = "task-terminal"
-	SuppressionWorkflowIncomplete  SuppressionCode = "workflow-incomplete"
-	SuppressionTransitionForbidden SuppressionCode = "transition-forbidden"
-	SuppressionGrantIneligible     SuppressionCode = "grant-ineligible"
+	SuppressionNotMerged            SuppressionCode = "not-merged"
+	SuppressionNotDefaultBranch     SuppressionCode = "not-default-branch"
+	SuppressionTaskUnresolved       SuppressionCode = "task-unresolved"
+	SuppressionTaskTerminal         SuppressionCode = "task-terminal"
+	SuppressionWorkflowIncomplete   SuppressionCode = "workflow-incomplete"
+	SuppressionTransitionForbidden  SuppressionCode = "transition-forbidden"
+	SuppressionGrantIneligible      SuppressionCode = "grant-ineligible"
+	SuppressionCIIncomplete         SuppressionCode = "ci-incomplete"
+	SuppressionCICollision          SuppressionCode = "ci-collision"
+	SuppressionAssociation          SuppressionCode = "association-unresolved"
+	SuppressionAssociationCollision SuppressionCode = "association-collision"
+	SuppressionTargetInvalid        SuppressionCode = "target-invalid"
+	SuppressionNoTransition         SuppressionCode = "no-transition"
 )
 
 // ActionDecision contains exactly one planned action or one stable suppression.
@@ -89,7 +95,27 @@ type MagicWordPlanner struct {
 	Snapshot   func(context.Context, Observation) (MagicWordSnapshot, error)
 }
 
+func (p *MagicWordPlanner) PlannerID() string { return "magic-words" }
+
 func (p *MagicWordPlanner) RuleRevision() string { return magicWordRuleRevision(p.Config) }
+
+func (p *MagicWordPlanner) ObservationDigest(observation Observation) (string, bool, error) {
+	var landing LandingObservation
+	if err := json.Unmarshal(observation.Payload, &landing); err != nil {
+		return "", false, err
+	}
+	body := landing.CommitMessage
+	if landing.PullRequest != nil {
+		body = landing.PullRequest.Body
+	}
+	if landing.NIP34 != nil && landing.NIP34.Body != "" {
+		body = landing.NIP34.Body
+	}
+	if len(parseMagicWordReferences(body)) == 0 {
+		return "", false, nil
+	}
+	return observation.Reference.Revision, true, nil
+}
 
 func (p *MagicWordPlanner) PlanDecisions(ctx context.Context, observation Observation) ([]ActionDecision, error) {
 	if p == nil || p.Snapshot == nil {
@@ -256,15 +282,15 @@ func grantEligible(snapshot MagicWordSnapshot, task TaskPlanningRecord) bool {
 
 func plannedMagicWordAction(observation Observation, landing LandingObservation, snapshot MagicWordSnapshot, task TaskPlanningRecord, workflowRecord WorkflowPlanningRecord, target string, config MagicWordsConfig) PlannedAction {
 	ruleRevision := magicWordRuleRevision(config)
-	key := magicWordActionKey(ruleRevision, string(observation.LogicalKey), task.State.ID, observation.Reference.Revision, workflowRecord.EventID, target, task.Checkpoint)
+	evidence := taskEvidence(snapshot, task)
+	key := magicWordActionKey(ruleRevision, string(observation.LogicalKey), task.State.ID, observation.Reference.Revision, workflowRecord.EventID, target, task.Checkpoint, evidence.PolicyEventID, evidence.GrantReference)
 	params := map[string]any{
 		"repo_addr": snapshot.Repository, "task_id": task.State.ID, "base_event_id": task.Checkpoint,
 		"workflow_state_id": target, "close_reason": boundedCloseReason(landing),
 	}
-	evidence := taskEvidence(snapshot, task)
 	return PlannedAction{ActionKey: key, Source: observation.Reference, CLIOperation: "task-close", Method: "task/close", Repository: snapshot.Repository,
 		Params: params, TaskCheckpoint: task.Checkpoint, Workflow: workflowRecord.Coordinate, WorkflowEventID: workflowRecord.EventID,
-		GrantReference: evidence.GrantReference}
+		PolicyEventID: evidence.PolicyEventID, GrantReference: evidence.GrantReference}
 }
 
 func magicWordRuleRevision(config MagicWordsConfig) string {

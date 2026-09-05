@@ -31,6 +31,7 @@ type LandingObservation struct {
 	CommitMessage       string              `json:"commit_message,omitempty"`
 	PullRequest         *ForgePullRequest   `json:"pull_request,omitempty"`
 	Statuses            []ForgeCommitStatus `json:"statuses,omitempty"`
+	CI                  []CIObservation     `json:"ci,omitempty"`
 	NIP34               *NIP34Landing       `json:"nip34,omitempty"`
 }
 type ForgePullRequest struct {
@@ -38,6 +39,7 @@ type ForgePullRequest struct {
 	Title      string    `json:"title"`
 	Body       string    `json:"body,omitempty"`
 	BaseBranch string    `json:"base_branch,omitempty"`
+	HeadBranch string    `json:"head_branch,omitempty"`
 	Merged     bool      `json:"merged"`
 	URL        string    `json:"url"`
 	MergedAt   time.Time `json:"merged_at"`
@@ -52,17 +54,21 @@ type ForgeCommitStatus struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 type NIP34Landing struct {
-	RootEventID   string    `json:"root_event_id,omitempty"`
-	StatusEventID string    `json:"status_event_id,omitempty"`
-	StateEventID  string    `json:"state_event_id,omitempty"`
-	ObservedAt    time.Time `json:"observed_at,omitempty"`
-	Body          string    `json:"body,omitempty"`
-	Merged        bool      `json:"merged"`
-	PullRequest   bool      `json:"pull_request"`
+	RootEventID          string    `json:"root_event_id,omitempty"`
+	StatusEventID        string    `json:"status_event_id,omitempty"`
+	StateEventID         string    `json:"state_event_id,omitempty"`
+	ObservedAt           time.Time `json:"observed_at,omitempty"`
+	Body                 string    `json:"body,omitempty"`
+	Merged               bool      `json:"merged"`
+	PullRequest          bool      `json:"pull_request"`
+	BranchName           string    `json:"branch_name,omitempty"`
+	AssociationTrusted   bool      `json:"association_trusted,omitempty"`
+	AssociationCollision bool      `json:"association_collision,omitempty"`
 }
 
 type giteaCursor struct {
-	ETags map[string]string `json:"etags,omitempty"`
+	ETags   map[string]string `json:"etags,omitempty"`
+	Commits []string          `json:"commits,omitempty"`
 }
 
 type GiteaSource struct {
@@ -73,6 +79,10 @@ type GiteaSource struct {
 }
 
 var _ ObservationSource = (*GiteaSource)(nil)
+
+func forgeStatusTieKey(status ForgeCommitStatus) string {
+	return framedDigest(status.State, status.Context, status.Description, status.TargetURL, status.UpdatedAt.UTC().Format(time.RFC3339Nano))
+}
 
 func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation, string, error) {
 	if s == nil || s.Client == nil {
@@ -100,8 +110,14 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 	}
 	key := gitea.RepositoryKey{Owner: s.Binding.ForgeOwner, Repo: s.Binding.ForgeRepository}
 	landings := map[string]*LandingObservation{}
+	for _, sha := range state.Commits {
+		if validateLogicalCommit(s.Binding.Name, sha) == nil {
+			landings[sha] = &LandingObservation{RepositoryBinding: s.Binding.Name, Repository: s.Binding.NIP34Coordinate, Provider: "gitea", CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
+		}
+	}
 	observed := map[string]time.Time{}
 	origins := map[string][]ObservationOrigin{}
+	ciByCommit := map[string][]CIObservation{}
 
 	for page, count := 1, 0; page > 0; count++ {
 		if count >= maxPages {
@@ -128,7 +144,7 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 				landing = &LandingObservation{RepositoryBinding: s.Binding.Name, Repository: s.Binding.NIP34Coordinate, Provider: "gitea", CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
 				landings[sha] = landing
 			}
-			candidate := ForgePullRequest{Number: pr.Number, Title: pr.Title, Body: pr.Body, BaseBranch: pr.Base.Ref, Merged: pr.Merged, URL: pr.HTMLURL, UpdatedAt: pr.UpdatedAt}
+			candidate := ForgePullRequest{Number: pr.Number, Title: pr.Title, Body: pr.Body, BaseBranch: pr.Base.Ref, HeadBranch: pr.Head.Ref, Merged: pr.Merged, URL: pr.HTMLURL, UpdatedAt: pr.UpdatedAt}
 			if pr.MergedAt != nil {
 				candidate.MergedAt = pr.MergedAt.UTC()
 			}
@@ -209,9 +225,18 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 				break
 			}
 			for _, status := range result.Statuses {
-				candidate := ForgeCommitStatus{ID: status.ID, State: status.State, Context: status.Context, Description: status.Description, TargetURL: status.TargetURL, UpdatedAt: status.UpdatedAt.UTC()}
+				updatedAt := status.UpdatedAt
+				if updatedAt.IsZero() {
+					updatedAt = status.CreatedAt
+				}
+				candidate := ForgeCommitStatus{ID: status.ID, State: status.State, Context: status.Context, Description: status.Description, TargetURL: status.TargetURL, UpdatedAt: updatedAt.UTC()}
+				state, ok := normalizeCIState(status.State)
+				if !ok {
+					state = CIQueued
+				}
+				ciByCommit[sha] = append(ciByCommit[sha], CIObservation{Repository: s.Binding.NIP34Coordinate, CommitSHA: sha, Context: status.Context, Provider: "gitea", ProviderRevision: strconv.FormatInt(status.ID, 10), RevisionTimestamp: updatedAt.UnixNano(), State: state, EvidenceID: strconv.FormatInt(status.ID, 10)})
 				statusKey := status.Context + "\x00" + strconv.FormatInt(status.ID, 10)
-				if old, ok := statusMap[statusKey]; !ok || candidate.UpdatedAt.After(old.UpdatedAt) {
+				if old, ok := statusMap[statusKey]; !ok || candidate.UpdatedAt.After(old.UpdatedAt) || candidate.UpdatedAt.Equal(old.UpdatedAt) && forgeStatusTieKey(candidate) > forgeStatusTieKey(old) {
 					statusMap[statusKey] = candidate
 				}
 				originRevision, _, err := observationRevision(status)
@@ -219,8 +244,8 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 					return nil, cursor, err
 				}
 				origins[sha] = append(origins[sha], ObservationOrigin{Source: s.Name, ExternalID: "status:" + sha + ":" + strconv.FormatInt(status.ID, 10), Revision: originRevision})
-				if status.UpdatedAt.After(observed[sha]) {
-					observed[sha] = status.UpdatedAt.UTC()
+				if updatedAt.After(observed[sha]) {
+					observed[sha] = updatedAt.UTC()
 				}
 			}
 			page = result.NextPage
@@ -236,6 +261,7 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 			return statuses[i].ID < statuses[j].ID
 		})
 		landing.Statuses = statuses
+		landing.CI = append(landing.CI, ciByCommit[sha]...)
 	}
 
 	shas := make([]string, 0, len(landings))
@@ -243,8 +269,10 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 		shas = append(shas, sha)
 	}
 	sort.Strings(shas)
+	next.Commits = append([]string(nil), shas...)
 	out := make([]Observation, 0, len(shas))
 	for _, sha := range shas {
+		sortCIObservations(landings[sha].CI)
 		revision, payload, err := observationRevision(landings[sha])
 		if err != nil {
 			return nil, cursor, err

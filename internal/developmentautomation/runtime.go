@@ -15,6 +15,8 @@ import (
 
 // Runtime executes one already-planned action at a time. It owns no poller,
 // planner, background loop, or privileged service client.
+var errPlanningConflict = errors.New("automation planning evidence conflict")
+
 type Runtime struct {
 	Config    AutomationConfig
 	Store     ActionStore
@@ -48,7 +50,7 @@ func (r *Runtime) Execute(ctx context.Context, action PlannedAction) (ActionReco
 		return r.Retry(ctx, action.ActionKey)
 	}
 	if err := r.verifyBeforeSign(ctx, action); err != nil {
-		blocked := Submission{SafeError: &SafeError{Code: "pre_sign_verification_failed", Message: "current local evidence did not authorize signing"}}
+		blocked := Submission{Conflict: errors.Is(err, errPlanningConflict), SafeError: &SafeError{Code: "pre_sign_verification_failed", Message: "current local evidence did not authorize signing"}}
 		updated, storeErr := r.Store.RecordSubmission(ctx, action.ActionKey, blocked, r.now())
 		if storeErr != nil {
 			return record, storeErr
@@ -86,7 +88,7 @@ func (r *Runtime) Retry(ctx context.Context, actionKey string) (ActionRecord, er
 		return record, errors.New("automation action has no signed artifact to retry")
 	}
 	if err := r.verifyBeforeSign(ctx, record.Action); err != nil {
-		updated, storeErr := r.Store.RecordSubmission(ctx, actionKey, Submission{SafeError: &SafeError{Code: "retry_verification_failed", Message: "current local evidence did not authorize retry"}}, r.now())
+		updated, storeErr := r.Store.RecordSubmission(ctx, actionKey, Submission{Conflict: errors.Is(err, errPlanningConflict), SafeError: &SafeError{Code: "retry_verification_failed", Message: "current local evidence no longer authorizes publication"}}, r.now())
 		if storeErr != nil {
 			return record, storeErr
 		}
@@ -168,7 +170,9 @@ func (r *Runtime) validateAction(action PlannedAction) error {
 		return errors.New("action key and repository are required")
 	}
 	if strings.TrimSpace(action.ExpectedOperationID) == "" && action.Method != "task/close" {
-		return errors.New("expected operation ID is required before signing this action")
+		if action.Method != "task/update" || action.ExpectedLifecycle == nil || strings.TrimSpace(action.ExpectedLifecycle.WorkflowStateID) == "" {
+			return errors.New("expected operation ID or exact lifecycle result is required before signing this action")
+		}
 	}
 	if action.Repository != r.Config.ManifestRepository {
 		return errors.New("action repository does not match configured manifest repository")
@@ -221,6 +225,9 @@ func verifyOperationGrant(action PlannedAction) error {
 	if action.Workflow != operation.Workflow || action.WorkflowEventID != operation.WorkflowEventID {
 		return errors.New("operation_event workflow pins do not match action")
 	}
+	if action.PolicyEventID != operation.PolicyEventID {
+		return errors.New("operation_event policy revision does not match action")
+	}
 	return nil
 }
 
@@ -262,10 +269,13 @@ func (r *Runtime) verifyBeforeSign(ctx context.Context, action PlannedAction) er
 		return errors.New("configured grant does not admit the exact repository")
 	}
 	if action.TaskCheckpoint != evidence.TaskCheckpoint {
-		return errors.New("task checkpoint pin is not current")
+		return fmt.Errorf("%w: task checkpoint pin is not current", errPlanningConflict)
 	}
 	if action.Workflow != evidence.Workflow || action.WorkflowEventID != evidence.WorkflowEventID {
-		return errors.New("workflow pin is not current")
+		return fmt.Errorf("%w: workflow pin is not current", errPlanningConflict)
+	}
+	if action.PolicyEventID != evidence.PolicyEventID {
+		return fmt.Errorf("%w: policy pin is not current", errPlanningConflict)
 	}
 	if action.Workflow != "" && !evidence.WorkflowRequired {
 		return errors.New("repository policy has not activated required workflow enforcement")

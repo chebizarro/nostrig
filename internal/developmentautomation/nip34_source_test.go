@@ -2,6 +2,7 @@ package developmentautomation
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	gonostr "fiatjaf.com/nostr"
@@ -50,6 +51,38 @@ func TestNIP34SourceValidatesSignedLanding(t *testing.T) {
 	}
 	if observations[0].LogicalKey != LogicalCommitKey("primary", sha) {
 		t.Fatalf("logical key=%s", observations[0].LogicalKey)
+	}
+	var landing LandingObservation
+	if err := json.Unmarshal(observations[0].Payload, &landing); err != nil {
+		t.Fatal(err)
+	}
+	if len(landing.CI) != 1 || landing.CI[0].Context != NIP34CIContext || landing.CI[0].State != CISuccess || landing.CI[0].Provider != "nip34" {
+		t.Fatalf("normalized CI=%#v", landing.CI)
+	}
+	if landing.NIP34 == nil || !landing.NIP34.AssociationTrusted {
+		t.Fatalf("maintainer-endorsed association was not retained: %#v", landing.NIP34)
+	}
+}
+
+func TestGiteaAndNIP34StatusNormalizationParity(t *testing.T) {
+	cases := []struct {
+		gitea string
+		kind  int
+	}{
+		{"pending", nip34.KindStatusDraft},
+		{"running", nip34.KindStatusOpen},
+		{"success", nip34.KindStatusApplied},
+		{"cancelled", nip34.KindStatusClosed},
+	}
+	for _, test := range cases {
+		forge, ok := normalizeCIState(test.gitea)
+		if !ok {
+			t.Fatalf("Gitea state %q was not normalized", test.gitea)
+		}
+		relay, ok := nip34CIState(test.kind)
+		if !ok || forge != relay {
+			t.Fatalf("Gitea %q=%q NIP-34 kind %d=%q", test.gitea, forge, test.kind, relay)
+		}
 	}
 }
 
