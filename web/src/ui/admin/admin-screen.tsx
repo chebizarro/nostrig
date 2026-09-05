@@ -2,6 +2,8 @@ import { useState } from 'preact/hooks'
 import type { AdminSnapshot } from '../../domain/entities/admin-types'
 import type { AdminAction } from '../../domain/mutation/admin-planner'
 import type { FreshnessEvidence } from '../../app/view-models'
+import type { PendingIntentOverlay } from '../../app/pending-intents'
+import { PendingIntentReceipt } from '../pending-intent'
 import { ADMIN_SECTIONS, type AdminSection } from '../../app/routes'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'
 import { EvidencePanel } from '../Evidence'
@@ -14,13 +16,14 @@ import { WorkflowEditor } from './workflow-editor'
 const LABELS: Readonly<Record<AdminSection, string>> = { hierarchy: 'Organization and teams', grants: 'Grants', workflows: 'Workflows', templates: 'Templates' }
 const sectionOf = (value: string | undefined): AdminSection => ADMIN_SECTIONS.includes(value as AdminSection) ? value as AdminSection : 'hierarchy'
 
-export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onAction }: {
+export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onAction, intents = [] }: {
   snapshot: AdminSnapshot | null
   evidence: FreshnessEvidence
   section?: string
   busy: boolean
   onNavigate: (section: AdminSection) => void
   onAction: (action: AdminAction) => void
+  intents?: readonly PendingIntentOverlay[]
 }) {
   const [pending, setPending] = useState<{ action: AdminAction; label: string } | null>(null)
   if (snapshot === null) return <section aria-labelledby="admin-heading"><h2 id="admin-heading" data-route-heading>Administration</h2><QualifiedView state={qualifiedEmptyState(evidence)} /></section>
@@ -30,6 +33,7 @@ export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onA
   return <section aria-labelledby="admin-heading">
     <header class="view-header"><h2 id="admin-heading" data-route-heading>Administration</h2><p>Authority: <strong>{snapshot.viewer.level}</strong></p></header>
     <EvidencePanel evidence={evidence} subject="signed administrative snapshot" />
+    {intents.filter((intent) => intent.kind === 'admin-action').map((intent) => <PendingIntentReceipt key={intent.id} intent={intent} />)}
     <div role="tablist" aria-label="Administration sections" class="filter-bar" onKeyDown={(event) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
       event.preventDefault(); const current = ADMIN_SECTIONS.indexOf(active); const delta = event.key === 'ArrowRight' ? 1 : -1

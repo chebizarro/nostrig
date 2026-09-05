@@ -22,6 +22,17 @@ import type { JsonValue } from '../wire/types'
 
 export type QueueState = 'pending' | 'published' | 'materialized' | 'conflicted' | 'rejected'
 
+/** Sanitized, reviewed presentation context stored on the existing queue row. */
+export interface QueuePresentationHint {
+  readonly kind: 'field-change' | 'board-move' | 'conflict-resolution' | 'triage-action' | 'admin-action'
+  readonly subjectId: string
+  readonly label: string
+  readonly field?: string
+  readonly requestedValue?: string
+  readonly targetStateId?: string
+  readonly targetStateName?: string
+}
+
 /** Frozen states are never retried silently; continuing means an explicit rebase. */
 export const FROZEN_STATES: ReadonlySet<QueueState> = new Set(['materialized', 'conflicted', 'rejected'])
 
@@ -49,6 +60,8 @@ export interface QueueEntry {
    * seal, and the seal is not stored in a form this application can produce.
    */
   readonly params: Readonly<Record<string, JsonValue>>
+  /** Optional, scalar-only context for reconstructing a presentation overlay. */
+  readonly presentation?: QueuePresentationHint
   /** Exact bytes. Retries publish these; nothing rebuilds them. */
   readonly wrap: NostrEvent
   readonly signerPubkey: string

@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { BoardModel, BoardTask } from '../../worker/messages'
 import type { FreshnessEvidence } from '../../app/view-models'
+import type { PendingIntentOverlay } from '../../app/pending-intents'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'
 import { EvidencePanel } from '../Evidence'
 import { BoardColumnView } from './board-column'
 import { BoardMoveDialog } from './board-move-dialog'
 
-export function Board({ model, evidence, pendingMoves, onOpen, onPlanMove }: {
+export function Board({ model, evidence, intents, onOpen, onPlanMove }: {
   model: BoardModel | null
   evidence: FreshnessEvidence
-  pendingMoves: Readonly<Record<string, string>>
+  intents: readonly PendingIntentOverlay[]
   onOpen: (taskId: string) => void
   onPlanMove: (task: BoardTask, targetStateId: string) => void
 }) {
@@ -37,7 +38,7 @@ export function Board({ model, evidence, pendingMoves, onOpen, onPlanMove }: {
             key={column.id}
             column={column}
             tasks={tasks}
-            pendingMoves={pendingMoves}
+            intents={intents}
             movable={movable}
             onOpen={onOpen}
             onMove={(taskId) => openMove(taskId, null)}

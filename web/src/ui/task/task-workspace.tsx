@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 import type { FreshnessEvidence } from '../../app/view-models'
+import type { PendingIntentOverlay } from '../../app/pending-intents'
 import type { TaskWorkspace } from '../../worker/messages'
 import { EvidencePanel } from '../Evidence'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'
@@ -19,6 +20,7 @@ export function TaskWorkspaceView({
   onBack,
   availabilityFor,
   onResolve,
+  intents = [],
 }: {
   workspace: TaskWorkspace | null
   taskId: string
@@ -26,6 +28,7 @@ export function TaskWorkspaceView({
   onBack: () => void
   availabilityFor: (conflict: WorkspaceConflict) => ResolutionAvailability
   onResolve: (conflict: WorkspaceConflict, side: 'winner' | 'loser') => void
+  intents?: readonly PendingIntentOverlay[]
 }) {
   const [active, setActive] = useState<WorkspaceTab>('summary')
   if (workspace === null) {
@@ -47,7 +50,7 @@ export function TaskWorkspaceView({
   }
   return (
     <div class="task-workspace" data-testid="task-workspace">
-      <TaskSummary workspace={workspace} onBack={onBack} />
+      <TaskSummary workspace={workspace} onBack={onBack} intents={intents} />
       <EvidencePanel evidence={workspace.evidence} subject="task workspace generation" />
       <div role="tablist" aria-label="Task workspace">
         {tabs.map((tab, index) => (
@@ -69,7 +72,7 @@ export function TaskWorkspaceView({
       <section id={`task-panel-${active}`} role="tabpanel" aria-labelledby={`task-tab-${active}`} tabIndex={0}>
         {active === 'summary' && <Relationships relationships={workspace.relationships} />}
         {active === 'activity' && <ActivityTimeline entries={workspace.timeline} historyBeforeCheckpointAvailable={workspace.historyBeforeCheckpointAvailable} />}
-        {active === 'conflicts' && <ConflictPanel workspace={workspace} availabilityFor={availabilityFor} onResolve={onResolve} />}
+        {active === 'conflicts' && <ConflictPanel workspace={workspace} intents={intents} availabilityFor={availabilityFor} onResolve={onResolve} />}
       </section>
     </div>
   )

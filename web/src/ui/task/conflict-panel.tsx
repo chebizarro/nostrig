@@ -1,5 +1,7 @@
 import { useState } from 'preact/hooks'
 import type { TaskWorkspace } from '../../worker/messages'
+import type { PendingIntentOverlay } from '../../app/pending-intents'
+import { PendingIntentReceipt } from '../pending-intent'
 import {
   ConflictResolutionDialog,
   type ResolutionAvailability,
@@ -10,10 +12,12 @@ export function ConflictPanel({
   workspace,
   availabilityFor,
   onResolve,
+  intents = [],
 }: {
   workspace: TaskWorkspace
   availabilityFor: (conflict: WorkspaceConflict) => ResolutionAvailability
   onResolve: (conflict: WorkspaceConflict, side: 'winner' | 'loser') => void
+  intents?: readonly PendingIntentOverlay[]
 }) {
   const [selected, setSelected] = useState<WorkspaceConflict | null>(null)
   return (
@@ -35,6 +39,7 @@ export function ConflictPanel({
                   <dd><code>{conflict.loser.event_id}</code> by <code>{conflict.loser.signer}</code> at {conflict.loser.created_at}</dd>
                   <dt>Loser value</dt><dd><code>{renderValue(conflict.loser_value)}</code></dd>
                 </dl>
+                {intents.filter((intent) => intent.kind === 'conflict-resolution' && intent.field === conflict.field).map((intent) => <PendingIntentReceipt key={intent.id} intent={intent} />)}
                 {automatic ? (
                   <button type="button" onClick={() => setSelected(conflict)}>Plan resolution</button>
                 ) : (

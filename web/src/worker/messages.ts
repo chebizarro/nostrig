@@ -6,6 +6,7 @@ import type { Operation } from '../domain/protocol/operation'
 import type { UnsignedEvent } from '../domain/auth/signer'
 import type { NostrEvent } from '../domain/wire/nostr-event'
 import type { PresenceOperation } from '../domain/protocol/presence'
+import type { QueuePresentationHint } from '../domain/mutation/queue'
 
 /**
  * The window/Worker protocol.
@@ -428,8 +429,9 @@ export interface DomainErrorResponse {
  * The Worker does not run the mutation transport -- that lives in the window
  * with the signer -- but it owns the database, so it serves the queue view from
  * the same store the transport writes. It deliberately exposes no request
- * content and no acknowledgement payload: inspecting the queue is diagnosing
- * delivery, not reading back the contents of signed commands.
+ * signed bytes and no acknowledgement payload. It may expose only the reviewed,
+ * scalar presentation hint recorded with the intent; inspecting the queue never
+ * reveals a signed artifact or transport response.
  */
 export interface QueueEntrySummary {
   readonly queueId: string
@@ -443,6 +445,8 @@ export interface QueueEntrySummary {
   readonly supersededBy: string | null
   readonly rebasedFrom: string | null
   readonly createdAt: number
+  /** Sanitized presentation context; never signed bytes, payloads, or raw errors. */
+  readonly presentation?: QueuePresentationHint
 }
 
 export type WorkerResponse =

@@ -34,6 +34,7 @@ import type { ResolutionAvailability, WorkspaceConflict } from '../ui/task/confl
 import { QualifiedView } from '../ui/components/qualified-view'
 import { CommentForm, CreateTaskForm, MutationOutcomeNotice, QueueView, TransitionControl } from '../ui/mutations'
 import { describeDisposition, openMutationSession, type MutationSession } from './mutations'
+import { derivePendingIntentOverlays, intentsForTask, type PendingIntentReceipt, type VolatileIntentReceipt } from './pending-intents'
 import { planConflictResolution } from '../domain/mutation/conflict-planner'
 import { planBoardMove } from '../domain/mutation/board-move-planner'
 import { planTriageAction, signTriagePlan, withSignedTriageEvent, type TriageChoice } from '../domain/mutation/triage-planner'
@@ -78,7 +79,7 @@ export function App() {
   const [triage, setTriage] = useState<QueryOutcome<TriageQueueModel>>({ payload: null, evidence: UNPROVEN, error: null })
   const [intake, setIntake] = useState<QueryOutcome<IntakeQueueItem>>({ payload: null, evidence: UNPROVEN, error: null })
   const [admin, setAdmin] = useState<QueryOutcome<AdminSnapshot>>({ payload: null, evidence: UNPROVEN, error: null })
-  const [pendingMoves, setPendingMoves] = useState<Readonly<Record<string, string>>>({})
+  const [intentReceipts, setIntentReceipts] = useState<readonly PendingIntentReceipt[]>([])
   const [projects, setProjects] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [cycles, setCycles] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [inbox, setInbox] = useState<QueryOutcome<InboxEntry[]>>({ payload: null, evidence: UNPROVEN, error: null })
@@ -97,6 +98,7 @@ export function App() {
   const reconfigureController = useRef<AbortController | null>(null)
 
   const client: SemanticCoreClient = useMemo(() => createSemanticCoreWorker(), [])
+  const intentOverlays = useMemo(() => derivePendingIntentOverlays(queue.payload ?? [], intentReceipts), [queue.payload, intentReceipts])
   const tabCoordinator = useMemo(() => new TabCoordinator({ scope: settings.repository || 'unconfigured' }), [settings.repository])
   useEffect(() => () => client.close(), [client])
   useEffect(() => {
@@ -262,7 +264,9 @@ export function App() {
     }
     let session: MutationSession | null = null
     let cancelled = false
-    void openMutationSession(settings, signer).then((opened) => {
+    void openMutationSession(settings, signer, Date.now, (receipt) => {
+      setIntentReceipts((current) => [...current.filter((item) => item.queueId !== receipt.queueId), receipt])
+    }).then((opened) => {
       if (cancelled) {
         opened.close()
         return
@@ -274,6 +278,7 @@ export function App() {
       cancelled = true
       session?.close()
       setMutations(null)
+      setIntentReceipts([])
     }
   }, [settings, signer])
 
@@ -290,6 +295,7 @@ export function App() {
         setOutcome((error as Error).message)
       } finally {
         setMutating(false)
+        await mutations.service.reconcile()
         await refresh()
       }
     },
@@ -300,9 +306,10 @@ export function App() {
     if (!syncLeader) return
     setSyncing(true)
     await syncCore(client)
+    await mutations?.service.reconcile()
     await refresh()
     setSyncing(false)
-  }, [client, refresh, syncLeader])
+  }, [client, mutations, refresh, syncLeader])
 
   const onSave = useCallback((draft: SettingsDraft) => {
     reconfigureController.current?.abort()
@@ -395,6 +402,11 @@ export function App() {
       cliOperation: plan.cliOperation,
       params: plan.params,
       expectedBaseEventId: plan.params.base_event_id as string,
+      presentation: {
+        kind: 'conflict-resolution', subjectId: workspace.payload!.task.taskId,
+        label: `Resolve ${conflict.field} conflict`, field: conflict.field,
+        requestedValue: String(plan.params[conflict.field]),
+      },
     })))
   }, [online, runMutation, workspace])
 
@@ -418,21 +430,17 @@ export function App() {
       setOutcome('Connect a signer and configure a coordinator before submitting a command.')
       return
     }
-    setPendingMoves((current) => ({ ...current, [task.taskId]: target.name }))
     setMutating(true)
     void mutations.service.submit({
       cliOperation: plan.cliOperation,
       params: plan.params,
       expectedBaseEventId: plan.expectedBaseEventId,
+      presentation: {
+        kind: 'board-move', subjectId: task.taskId, label: `Move ${task.displayLabel} to ${target.name}`,
+        targetStateId: target.id, targetStateName: target.name,
+      },
     }).then((disposition) => {
       setOutcome(describeDisposition(disposition))
-      if (disposition.kind === 'refused' || disposition.kind === 'rejected' || disposition.kind === 'conflicted') {
-        setPendingMoves((current) => {
-          const next = { ...current }
-          delete next[task.taskId]
-          return next
-        })
-      }
     }).catch((error) => setOutcome((error as Error).message)).finally(async () => {
       setMutating(false)
       await refresh()
@@ -455,10 +463,21 @@ export function App() {
     setMutating(true)
     void signTriagePlan(plan, signer).then(async (event) => {
       if (plan.kind === 'direct') {
+        const receipt: VolatileIntentReceipt = {
+          queueId: null, id: `direct-${event.id}`, phase: 'publishing', at: Date.now(), baseRevision: intake.payload!.currentRevision,
+          presentation: { kind: 'triage-action', subjectId: intake.payload!.coordinate, label: 'Withdraw intake request' },
+        }
+        setIntentReceipts((current) => [...current.filter((item) => item.queueId !== null || item.id !== receipt.id), receipt])
         const published = await mutations.publishDirect(event)
+        setIntentReceipts((current) => current.map((item) => item.queueId === null && item.id === receipt.id
+          ? { ...item, phase: published.kind === 'accepted' ? 'published' : 'rejected', at: Date.now() }
+          : item))
         setOutcome(published.kind === 'accepted' ? 'Withdrawal published. It remains unchanged here until observed and folded from relays.' : published.reason)
       } else {
-        const disposition = await mutations.service.submit({ cliOperation: plan.cliOperation, params: withSignedTriageEvent(plan, event), expectedBaseEventId: intake.payload!.currentRevision })
+        const disposition = await mutations.service.submit({
+          cliOperation: plan.cliOperation, params: withSignedTriageEvent(plan, event), expectedBaseEventId: intake.payload!.currentRevision,
+          presentation: { kind: 'triage-action', subjectId: intake.payload!.coordinate, label: `${choice.action} intake request` },
+        })
         setOutcome(describeDisposition(disposition))
       }
     }).catch((error) => setOutcome((error as Error).message)).finally(async () => { setMutating(false); await refresh() })
@@ -477,27 +496,18 @@ export function App() {
       const disposition = await mutations.service.submit({
         cliOperation: plan.cliOperation,
         params: withSignedAdminEvent(plan, event),
+        presentation: { kind: 'admin-action', subjectId: action.type, label: `Administrative ${action.type}` },
       })
       setOutcome(`${describeDisposition(disposition)} The administrative snapshot remains unchanged until the signed event is observed and projected from relays.`)
     }).catch((error) => setOutcome((error as Error).message)).finally(async () => { setMutating(false); await refresh() })
   }, [admin, mutations, online, refresh, settings.coordinator, signer])
 
   useEffect(() => {
-    if (board.payload === null) return
-    setPendingMoves((current) => {
-      const next = { ...current }
-      let changed = false
-      for (const task of board.payload?.tasks ?? []) {
-        const pending = current[task.taskId]
-        const observed = board.payload?.workflowStates.find((state) => state.id === task.workflowStateId)?.name
-        if (pending !== undefined && pending === observed) {
-          delete next[task.taskId]
-          changed = true
-        }
-      }
-      return changed ? next : current
-    })
-  }, [board.payload])
+    if (intake.payload === null) return
+    setIntentReceipts((current) => current.filter((receipt) =>
+      receipt.queueId !== null || receipt.baseRevision === undefined || receipt.baseRevision === intake.payload?.currentRevision,
+    ))
+  }, [intake.payload?.currentRevision])
 
   return (
     <ProductShell
@@ -584,7 +594,7 @@ export function App() {
     }
     switch (route.name) {
       case 'admin':
-        return <><AdminScreen snapshot={admin.payload} evidence={evidenceOf(admin)} section={route.section} busy={mutating} onNavigate={(section) => navigate({ name: 'admin', section })} onAction={runAdminAction} /><MutationOutcomeNotice outcome={outcome} /></>
+        return <><AdminScreen snapshot={admin.payload} evidence={evidenceOf(admin)} section={route.section} busy={mutating} intents={intentOverlays} onNavigate={(section) => navigate({ name: 'admin', section })} onAction={runAdminAction} /><MutationOutcomeNotice outcome={outcome} /></>
       case 'tasks':
         return (
           <TaskListView
@@ -603,6 +613,7 @@ export function App() {
               onBack={() => navigate({ name: 'tasks' })}
               availabilityFor={conflictAvailability}
               onResolve={resolveConflict}
+              intents={intentsForTask(intentOverlays, route.taskId)}
             />
             <TaskPresence
               snapshot={presenceSnapshot}
@@ -641,6 +652,7 @@ export function App() {
                         await session.service.submit({
                           cliOperation: 'task-update',
                           params: { task_id: route.taskId, status },
+                          presentation: { kind: 'field-change', subjectId: route.taskId, label: `Change status to ${status}`, field: 'status', requestedValue: status },
                         }),
                       ),
                     )
@@ -655,7 +667,7 @@ export function App() {
           <Board
             model={board.payload}
             evidence={evidenceOf(board)}
-            pendingMoves={pendingMoves}
+            intents={intentOverlays}
             onOpen={(taskId) => navigate({ name: 'task', taskId })}
             onPlanMove={moveTask}
           />
@@ -666,7 +678,7 @@ export function App() {
         return <>
           {route.intakeId === undefined
             ? <TriageQueue model={triage.payload} evidence={evidenceOf(triage)} onOpen={(intakeId) => navigate({ name: 'triage', intakeId })} />
-            : <IntakeDetail item={intake.payload} evidence={evidenceOf(intake)} canTriage={triage.payload?.canTriage === true} onBack={() => navigate({ name: 'triage' })} onAction={actOnIntake} />}
+            : <IntakeDetail item={intake.payload} evidence={evidenceOf(intake)} canTriage={triage.payload?.canTriage === true} intents={intentOverlays} onBack={() => navigate({ name: 'triage' })} onAction={actOnIntake} />}
           <MutationOutcomeNotice outcome={outcome} />
         </>
       case 'project':

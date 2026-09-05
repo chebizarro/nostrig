@@ -42,6 +42,12 @@ describe('accessible administration', () => {
     results = await runAxe(container); expect(results.violations, formatAxeViolations(results)).toEqual([])
   })
 
+  it('retains certified administration beside a pending receipt', () => {
+    render(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="hierarchy" busy={false} intents={[{ id: 'q1', queueId: 'q1', kind: 'admin-action', subjectId: 'grant', label: 'Administrative grant', phase: 'publishing', createdAt: 1 }]} onNavigate={vi.fn()} onAction={vi.fn()} />)
+    expect(screen.getByText('Authority:')).toBeVisible()
+    expect(screen.getByTestId('pending-intent')).toHaveTextContent('Certified state is unchanged')
+  })
+
   it('renders no signing controls for an unauthorized snapshot', () => {
     render(<AdminScreen snapshot={{ ...snapshot, organizations: { rows: [], count: 0 }, teams: { rows: [], count: 0 }, grants: { rows: [], count: 0 }, workflows: { rows: [], count: 0 }, templates: { rows: [], count: 0 }, viewer: { ...snapshot.viewer, level: 'none', canGrant: false, canRevoke: false, canPublishWorkflow: false, canPublishTemplate: false } }} evidence={snapshot.evidence} busy={false} onNavigate={vi.fn()} onAction={vi.fn()} />)
     expect(screen.getByText(/not authorized/i)).toBeInTheDocument(); expect(screen.queryByText(/sign and publish/i)).not.toBeInTheDocument()

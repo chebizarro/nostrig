@@ -33,7 +33,7 @@ async function seedTask(taskId: string, createdAt = 100): Promise<string> {
   return checkpoint.id
 }
 
-function service(overrides: { online?: boolean; signer?: LocalSigner | null; coordinatorKey?: string | null } = {}) {
+function service(overrides: { online?: boolean; signer?: LocalSigner | null; coordinatorKey?: string | null; onReceipt?: (receipt: import('./service').MutationTransportReceipt) => void } = {}) {
   return new MutationService({
     db,
     repository: REPOSITORY,
@@ -44,6 +44,7 @@ function service(overrides: { online?: boolean; signer?: LocalSigner | null; coo
     now: () => clock,
     timeoutMs: 200,
     randomSeconds: () => 3_600,
+    onReceipt: overrides.onReceipt,
   })
 }
 
@@ -176,6 +177,19 @@ describe('the gift-wrap timestamp window', () => {
       params: { task_id: 'task-1', body: 'hello' },
     })
     expect(outcome.kind).toBe('acknowledged')
+  })
+})
+
+describe('presentation transport receipts', () => {
+  it('reports signed, publishing, published and acknowledged without exposing payloads', async () => {
+    await seedTask('task-1')
+    const receipts: import('./service').MutationTransportReceipt[] = []
+    await service({ onReceipt: (receipt) => receipts.push(receipt) }).submit({
+      cliOperation: 'task-update', params: { task_id: 'task-1', title: 'requested' },
+      presentation: { kind: 'field-change', subjectId: 'task-1', label: 'Change title', field: 'title', requestedValue: 'requested' },
+    })
+    expect(receipts.map((receipt) => receipt.phase)).toEqual(['signed', 'publishing', 'published', 'acknowledged'])
+    expect(receipts.every((receipt) => !('requestEventId' in receipt) && !('wrap' in receipt) && !('result' in receipt))).toBe(true)
   })
 })
 

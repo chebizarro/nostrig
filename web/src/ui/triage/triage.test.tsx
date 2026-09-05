@@ -30,6 +30,12 @@ describe('accessible triage console', () => {
     expect(accept).toHaveFocus()
   })
 
+  it('retains the certified intake state beside a pending triage receipt', () => {
+    render(<main><IntakeDetail item={row} evidence={evidence} canTriage={true} intents={[{ id: 'q1', queueId: 'q1', kind: 'triage-action', intakeId: row.coordinate, label: 'decline intake request', phase: 'acknowledged', createdAt: 1 }]} onBack={vi.fn()} onAction={vi.fn()} /></main>)
+    expect(screen.getByText('new')).toBeVisible()
+    expect(screen.getByTestId('pending-intent')).toHaveTextContent('Certified state is unchanged')
+  })
+
   it('does not expose admission-set as an action', () => {
     render(<main><IntakeDetail item={row} evidence={evidence} canTriage={true} onBack={vi.fn()} onAction={vi.fn()} /></main>)
     expect(screen.queryByRole('button', { name: /admission/i })).toBeNull()

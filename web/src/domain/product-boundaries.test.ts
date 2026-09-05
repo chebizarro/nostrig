@@ -25,6 +25,14 @@ describe('complete product presentation boundaries', () => {
     expect(source).toMatch(/from ['"]\.\.\/app\/view-models['"]/)
     expect(source).not.toMatch(/domain\/relay/)
   })
+  it('pending intent overlays stay out of Worker facts, stores, folds, counts, visibility, saved views, notifications, and CAS', () => {
+    const roots = ['worker', 'domain/store', 'domain/materializer', 'domain/savedview', 'domain/notification', 'domain/entities']
+    const semantic = roots.flatMap((root) => files(join(sourceRoot, root)))
+      .filter((path) => /\.(?:ts|tsx)$/.test(path) && !/\.test\.tsx?$/.test(path))
+    for (const path of semantic) {
+      expect(readFileSync(path, 'utf8'), path).not.toMatch(/(?:app\/pending-intents|PendingIntentOverlay|derivePendingIntentOverlays)/)
+    }
+  })
   it('task presence consumes only the Worker-qualified snapshot', () => {
     const source = readFileSync(join(sourceRoot, 'ui/task/task-presence.tsx'), 'utf8')
     expect(source).toMatch(/from ['"]\.\.\/\.\.\/worker\/messages['"]/)

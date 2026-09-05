@@ -11,6 +11,7 @@ import {
   proveMaterialized,
   updateEntry,
   type QueueEntry,
+  type QueuePresentationHint,
 } from './queue'
 import { submitMutation, type Publisher } from './transport'
 import type { Signer } from '../auth/signer'
@@ -43,6 +44,8 @@ function definedParams(
 export interface MutationRequest {
   readonly cliOperation: string
   readonly params: Readonly<Record<string, JsonValue | undefined>>
+  /** Reviewed scalar context for a presentation-only pending-intent overlay. */
+  readonly presentation?: QueuePresentationHint
   /** The task this addresses, for CAS and materialization proof. */
   readonly resourceId?: string | null
   /** Refuse before signing if the locally observed task revision has moved. */
@@ -58,6 +61,13 @@ export type MutationDisposition =
   /** Refused before anything was signed or published. */
   | { readonly kind: 'refused'; readonly message: string }
 
+export interface MutationTransportReceipt {
+  readonly queueId: string
+  readonly phase: 'signed' | 'publishing' | 'published' | 'acknowledged' | 'conflicted' | 'rejected'
+  readonly at: number
+  readonly presentation?: QueuePresentationHint
+}
+
 export interface MutationServiceOptions {
   readonly db: ManifestDatabase
   readonly repository: string
@@ -69,6 +79,7 @@ export interface MutationServiceOptions {
   readonly timeoutMs?: number
   readonly randomSeconds?: () => number
   readonly ephemeralSecret?: Uint8Array
+  readonly onReceipt?: (receipt: MutationTransportReceipt) => void
 }
 
 export class MutationService {
@@ -181,6 +192,7 @@ export class MutationService {
       requestEventId: intent.rumor.id,
       requestCreatedAt: intent.rumor.created_at,
       params: definedParams(params),
+      ...(request.presentation === undefined ? {} : { presentation: request.presentation }),
       wrapEventId: envelope.wrap.id,
       wrap: envelope.wrap,
       signerPubkey: signer.pubkey,
@@ -196,6 +208,7 @@ export class MutationService {
       ambiguous: false,
     }
     await enqueue(this.options.db, entry)
+    this.receipt(entry.queueId, 'signed', entry.presentation)
 
     if (offline) {
       return { kind: 'queued', queueId: entry.queueId }
@@ -239,9 +252,11 @@ export class MutationService {
     }
     const now = this.options.now()
     await updateEntry(this.options.db, entry.queueId, (current) => ({ ...current, attempts: current.attempts + 1 }), now)
+    this.receipt(entry.queueId, 'publishing', entry.presentation)
 
     const outcome = await submitMutation(publisher, signer, command, entry.wrap, {
       timeoutMs: this.options.timeoutMs ?? 30_000,
+      onPublished: () => this.receipt(entry.queueId, 'published', entry.presentation),
     })
 
     switch (outcome.kind) {
@@ -254,6 +269,7 @@ export class MutationService {
           (current) => ({ ...current, state: 'published', error: null, ambiguous: false }),
           now,
         )
+        this.receipt(entry.queueId, 'acknowledged', entry.presentation)
         return { kind: 'acknowledged', queueId: entry.queueId, result: outcome.response.result }
       }
       case 'refused': {
@@ -264,6 +280,7 @@ export class MutationService {
           (current) => ({ ...current, state, error: outcome.message, errorCode: outcome.code }),
           now,
         )
+        this.receipt(entry.queueId, state, entry.presentation)
         return state === 'conflicted'
           ? { kind: 'conflicted', queueId: entry.queueId, message: outcome.message }
           : { kind: 'rejected', queueId: entry.queueId, message: outcome.message }
@@ -277,6 +294,10 @@ export class MutationService {
         )
         return { kind: 'ambiguous', queueId: entry.queueId, reason: outcome.reason }
     }
+  }
+
+  private receipt(queueId: string, phase: MutationTransportReceipt['phase'], presentation?: QueuePresentationHint): void {
+    this.options.onReceipt?.({ queueId, phase, at: this.options.now(), ...(presentation === undefined ? {} : { presentation }) })
   }
 
   /**
@@ -349,7 +370,7 @@ export class MutationService {
     delete params['base_event_id']
     delete params['repo_addr']
     const replacement = await this.submitWith(
-      { cliOperation: entry.cliOperation, params, resourceId: entry.resourceId },
+      { cliOperation: entry.cliOperation, params, resourceId: entry.resourceId, presentation: entry.presentation },
       entry.queueId,
     )
     if (replacement.kind === 'refused') {

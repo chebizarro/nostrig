@@ -659,6 +659,7 @@ export class WorkerCore {
             supersededBy: row.supersededBy,
             rebasedFrom: row.rebasedFrom,
             createdAt: row.createdAt,
+            ...(row.presentation === undefined ? {} : { presentation: row.presentation }),
           }))
         return { payload, evidence: await checkpointEvidence() }
       }

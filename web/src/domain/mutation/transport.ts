@@ -38,6 +38,8 @@ export interface AwaitOptions {
   readonly timeoutMs: number
   readonly setTimeoutFn?: (handler: () => void, ms: number) => unknown
   readonly clearTimeoutFn?: (handle: unknown) => void
+  /** Presentation transport signal only; it never changes mutation state. */
+  readonly onPublished?: () => void
 }
 
 export function responseFilterSet(caller: string, commandCreatedAt: number): FilterSet {
@@ -117,8 +119,10 @@ export async function submitMutation(
     if (published.kind === 'ambiguous') {
       // Some relay accepted it. The command may run; saying it failed would be
       // wrong in the one direction that causes a duplicate submission.
+      options.onPublished?.()
       return { kind: 'ambiguous', reason: published.reason }
     }
+    options.onPublished?.()
 
     const timer = setTimeoutFn(() => {
       if (settle !== null) {

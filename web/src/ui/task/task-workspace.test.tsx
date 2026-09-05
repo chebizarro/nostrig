@@ -65,6 +65,19 @@ describe('TaskWorkspaceView accessibility', () => {
     expect(screen.getByTestId('manual-conflict')).toBeVisible()
   })
 
+  it('labels current and requested values while retaining certified conflicts', () => {
+    const intents = [
+      { id: 'q1', queueId: 'q1', kind: 'field-change' as const, taskId: 'task-1', field: 'title', requestedValue: 'Requested title', label: 'Change title', phase: 'acknowledged' as const, createdAt: 1 },
+      { id: 'q2', queueId: 'q2', kind: 'conflict-resolution' as const, taskId: 'task-1', field: 'title', requestedValue: 'loser', label: 'Resolve title conflict', phase: 'publishing' as const, createdAt: 2 },
+    ]
+    render(<TaskWorkspaceView workspace={workspace({ conflicts: [conflict] })} taskId="task-1" evidence={evidence} intents={intents} onBack={vi.fn()} availabilityFor={automatic} onResolve={vi.fn()} />)
+    expect(screen.getAllByText('Current certified title')[0]).toBeVisible()
+    expect(screen.getAllByTestId('requested-field-value')[0]).toHaveTextContent('Requested title')
+    fireEvent.click(screen.getByRole('tab', { name: 'Conflicts' }))
+    expect(screen.getByTestId('conflict-list')).toHaveTextContent('Certified winner')
+    expect(screen.getByTestId('conflict-list')).toHaveTextContent('Pending receipt')
+  })
+
   it('focuses the conflict dialog, closes with Escape, and passes axe', async () => {
     render(<main><TaskWorkspaceView workspace={workspace({ conflicts: [conflict] })} taskId="task-1" evidence={evidence} onBack={vi.fn()} availabilityFor={automatic} onResolve={vi.fn()} /></main>)
     fireEvent.click(screen.getByRole('tab', { name: 'Conflicts' }))

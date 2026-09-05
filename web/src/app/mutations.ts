@@ -1,4 +1,4 @@
-import { MutationService, type MutationDisposition } from '../domain/mutation/service'
+import { MutationService, type MutationDisposition, type MutationTransportReceipt } from '../domain/mutation/service'
 import { RelayPublisher } from '../domain/relay/publisher'
 import { RelayPool } from '../domain/relay/pool'
 import { webSocketFactory } from '../domain/relay/socket'
@@ -32,6 +32,7 @@ export async function openMutationSession(
   settings: Settings,
   signer: Signer,
   now: () => number = Date.now,
+  onReceipt?: (receipt: MutationTransportReceipt) => void,
 ): Promise<MutationSession> {
   const db = await openManifestDatabase()
   const pool = new RelayPool({
@@ -50,6 +51,7 @@ export async function openMutationSession(
     publisher,
     online: () => navigator.onLine,
     now,
+    onReceipt,
   })
   return {
     service,

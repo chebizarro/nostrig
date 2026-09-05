@@ -27,7 +27,7 @@ afterEach(cleanup)
 describe('accessible board movement', () => {
   it('uses the same task and target for keyboard and pointer movement', async () => {
     const keyboard = vi.fn()
-    const first = render(<Board model={model} evidence={evidence} pendingMoves={{}} onOpen={vi.fn()} onPlanMove={keyboard} />)
+    const first = render(<Board model={model} evidence={evidence} intents={[]} onOpen={vi.fn()} onPlanMove={keyboard} />)
     fireEvent.click(screen.getByRole('button', { name: 'Move task-1' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus())
     fireEvent.click(screen.getByRole('button', { name: 'Sign move' }))
@@ -35,7 +35,7 @@ describe('accessible board movement', () => {
     first.unmount()
 
     const pointer = vi.fn()
-    render(<Board model={model} evidence={evidence} pendingMoves={{}} onOpen={vi.fn()} onPlanMove={pointer} />)
+    render(<Board model={model} evidence={evidence} intents={[]} onOpen={vi.fn()} onPlanMove={pointer} />)
     const target = screen.getByRole('heading', { name: 'Doing' }).closest('section') as HTMLElement
     fireEvent.drop(target, { dataTransfer: { getData: () => 'task-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign move' }))
@@ -44,8 +44,11 @@ describe('accessible board movement', () => {
   })
 
   it('keeps a pending move visibly on the original card and passes axe for board and dialog', async () => {
-    render(<main><Board model={model} evidence={evidence} pendingMoves={{ 'task-1': 'Doing' }} onOpen={vi.fn()} onPlanMove={vi.fn()} /></main>)
+    render(<main><Board model={model} evidence={evidence} intents={[{ id: 'q1', queueId: 'q1', kind: 'board-move', taskId: 'task-1', targetStateId: 'doing', targetStateName: 'Doing', label: 'Move task-1 to Doing', phase: 'acknowledged', createdAt: 1 }]} onOpen={vi.fn()} onPlanMove={vi.fn()} /></main>)
     expect(screen.getByTestId('task-card')).toHaveTextContent('still shown in its observed column')
+    expect(screen.getByTestId('board-move-ghost')).toHaveTextContent('NON-COUNTING')
+    expect(screen.getAllByTestId('board-count').map((node) => node.textContent)).toEqual(['1 task', '0 tasks'])
+    expect(screen.getByTestId('board-move-ghost')).toHaveAttribute('tabindex', '0')
     let results = await runAxe(document.body)
     expect(results.violations, formatAxeViolations(results)).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Move task-1' }))
