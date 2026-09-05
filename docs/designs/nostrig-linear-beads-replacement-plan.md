@@ -996,7 +996,7 @@ citations, is in
 | Workstream | Size | Key deliverables | Dependencies |
 |---|---:|---|---|
 | **Complete web product — complete** | XL | Accessible relay-direct shell, task workspace/conflicts, workflow + saved-view boards, certified roadmap and triage, signed administration, local settings, offline evidence, complete-product acceptance ([rollout](complete-web-product-rollout.md), [web certification](web-semantic-certification.md)) | Phase 2 web + signed relay projections |
-| Realtime collaboration | L | Presence hints, resilient subscriptions, optimistic UI | Web/indexer |
+| **Realtime collaboration — complete** | L | Certified ephemeral presence ([`nostrig-q9r`](realtime-collaboration-rollout.md#ephemeral-task-presence)), digest-continuous relay recovery ([`nostrig-2st`](realtime-collaboration-rollout.md#digest-continuous-recovery)), honest pending-intent overlays ([`nostrig-9hr`](realtime-collaboration-rollout.md#optimistic-intent-decision--partial-by-design)), and relay-only two-context acceptance ([`nostrig-95q`](realtime-collaboration-rollout.md#acceptance-and-closure)) | Web/indexer |
 | Development automation | XL | Branch names, PR magic words, CI transitions, parent automation | Forge adapters |
 | Integrations platform | XL | Adapter SDK, webhooks, GitHub/GitLab/Gitea/Slack/support tools | API/security |
 | Customer requests/SLA | XL | Directory, conversation links, routing, alerts, reports | Intake/notifications |

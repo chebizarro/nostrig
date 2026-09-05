@@ -24,7 +24,7 @@ describe('honest pending intent overlays', () => {
     expect(derivePendingIntentOverlays([row()])[0]?.phase).toBe('signed')
     expect(derivePendingIntentOverlays([row()], [receipt('publishing')])[0]?.phase).toBe('publishing')
     expect(derivePendingIntentOverlays([row({ attempts: 1, ambiguous: true })])[0]?.phase).toBe('published')
-    expect(derivePendingIntentOverlays([row({ state: 'published' })])[0]?.phase).toBe('acknowledged')
+    expect(derivePendingIntentOverlays([row({ state: 'published' })], [receipt('published')])[0]?.phase).toBe('acknowledged')
   })
 
   it('treats partial publication and timeout as published but not materialized', () => {

@@ -105,9 +105,9 @@ test.describe('against a live relay', () => {
 
   async function configure(page: Page): Promise<void> {
     await page.goto('/settings')
+    await page.getByRole('tab', { name: 'Relays and coordinator' }).click()
     await page.getByTestId('repository-input').fill(REPOSITORY)
     await page.getByTestId('relays-input').fill(LIVE_RELAY_URL)
-    await page.getByTestId('allow-insecure').check()
     await page.getByTestId('coordinator-input').fill(coordinator.pubkey)
     await page.getByTestId('save-settings').click()
     await expect(page.getByTestId('repository-status')).toHaveText(REPOSITORY)
@@ -124,18 +124,18 @@ test.describe('against a live relay', () => {
     await expect(page.getByTestId('coverage').first()).toHaveAttribute('data-coverage', 'complete')
 
     await page.getByTestId('task-row').click()
-    await expect(page.getByTestId('task-detail')).toContainText(TASK_ID)
+    const task = page.getByRole('region', { name: `task ${TASK_ID}` })
+    await expect(task).toContainText(TASK_ID)
     // Honest about what it read: state at a checkpoint frontier.
-    await expect(page.getByTestId('task-completeness')).toHaveAttribute(
-      'data-completeness',
-      'bounded_incomplete',
-    )
+    await expect(task).toContainText('bounded incomplete')
   })
 
   test('signs, wraps, publishes, and correlates a command with a real signer', async ({ page }) => {
     await installSigner(page)
     await configure(page)
 
+    await page.getByRole('link', { name: 'Settings' }).click()
+    await page.getByRole('tab', { name: 'Identity and signer' }).click()
     await page.getByTestId('connect-nip07').click()
     await expect(page.getByTestId('signer-identity')).toContainText(CALLER_PUBKEY.slice(0, 8))
 

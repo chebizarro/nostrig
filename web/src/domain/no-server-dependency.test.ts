@@ -102,6 +102,20 @@ describe('the web foundation has no backend, API, CLI, or daemon dependency', ()
     }
   })
 
+  it('covers every realtime production module with the relay-only ban', () => {
+    const realtime = [
+      'app/presence-client.ts', 'app/pending-intents.ts', 'app/tab-coordinator.ts',
+      'domain/protocol/presence.ts', 'domain/relay/presence-registry.ts', 'domain/relay/pool.ts',
+      'worker/core.ts', 'worker/semantic.worker.ts',
+      'ui/task/task-presence.tsx', 'ui/pending-intent.tsx', 'ui/board/board-column.tsx',
+    ].map((path) => join(sourceRoot, path))
+    expect(realtime.every((path) => files.includes(path))).toBe(true)
+    for (const path of realtime) {
+      const text = readFileSync(path, 'utf8')
+      for (const rule of forbidden) expect(rule.pattern.exec(text), path).toBeNull()
+    }
+  })
+
   it('bans an HTTP origin outright in application source', () => {
     const applicationSource = files.filter((path) => !isTestFile(path))
     expect(applicationSource.length).toBeGreaterThan(5)

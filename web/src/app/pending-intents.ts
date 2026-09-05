@@ -95,7 +95,10 @@ export function derivePendingIntentOverlays(
     const durable = phaseFromRow(row)
     if (durable === null) continue
     const terminal = durable === 'conflicted' || durable === 'rejected'
-    const phase = terminal ? durable : latest.get(row.queueId)?.phase ?? durable
+    const receiptPhase = latest.get(row.queueId)?.phase
+    const phase = terminal || receiptPhase === undefined || PHASE_ORDER[durable] >= PHASE_ORDER[receiptPhase]
+      ? durable
+      : receiptPhase
     const overlay = build(row.queueId, row.queueId, phase, row.createdAt, row.presentation)
     if (overlay !== null) overlays.push(overlay)
   }

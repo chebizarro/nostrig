@@ -1,5 +1,6 @@
 import axe from 'axe-core'
 import { expect, test, type Page } from '@playwright/test'
+import { REALTIME_OWNER, RealtimeRelayControl } from './support/realtime-relay'
 
 async function axeClean(page: Page) {
   await page.addScriptTag({ content: axe.source })
@@ -16,6 +17,32 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 
     }
   })
 }
+
+test('realtime presence, relay health, and pending ghost are axe-clean under reduced motion', async ({ page }) => {
+  const relay = new RealtimeRelayControl()
+  await relay.install(page, 'a', 'nip07')
+  await page.goto('/settings/identity')
+  await page.getByTestId('connect-nip07').click()
+  await page.evaluate(() => document.documentElement.setAttribute('data-reduced-motion', 'reduce'))
+
+  await relay.ephemeralFanOut('a', 'a', 'typing', 15)
+  await page.evaluate(() => { history.pushState(null, '', '/tasks/task-1'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('list', { name: 'People on this task' })).toContainText('is typing on this task')
+  await axeClean(page)
+
+  await relay.forceDisconnect('a')
+  await relay.reconnectWithDelayedEOSE('a')
+  await page.evaluate(() => { history.pushState(null, '', '/settings/evidence'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('heading', { name: 'Relay socket health' })).toBeVisible()
+  await axeClean(page)
+
+  await relay.acknowledgeBoardMove('a', 'q-a11y')
+  await page.evaluate(() => { history.pushState(null, '', '/board'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByTestId('board-move-ghost')).toContainText('NON-COUNTING')
+  await expect(page.locator('html')).toHaveAttribute('data-reduced-motion', 'reduce')
+  await axeClean(page)
+  expect(await page.evaluate(() => (window as any).__realtime.signerPubkey)).toBe(REALTIME_OWNER)
+})
 
 test('keyboard-only shell journey and explicit reduced motion', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('manifest.web.settings.v2', JSON.stringify({ repository: `30617:${'a'.repeat(64)}:a11y`, coordinator: null, relays: ['wss://relay.invalid'], signerMode: 'read-only', staleAfterSeconds: 300, theme: 'system', reducedMotion: false, nip46BunkerUrl: null })))
