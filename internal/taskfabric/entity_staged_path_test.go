@@ -58,6 +58,29 @@ func TestOperationlessEntityFamiliesEnterTheStagedOutbox(t *testing.T) {
 		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
 	})
 
+	t.Run("conversation origins", func(t *testing.T) {
+		var key gonostr.SecretKey
+		key[31] = 24
+		author := key.Public().Hex()
+		repository := "30617:" + author + ":manifest"
+		policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := protocol.ConversationOriginsV1{Schema: protocol.SchemaConversationOriginsV1, Repository: repository, Policy: "30910:" + author + ":" + policyD, PolicyEventID: strings.Repeat("a", 64), Origins: []string{"https://support.slack.com"}}
+		event, err := manifestnostr.BuildConversationOriginsEntityEvent(payload, time.Unix(1700000000, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := event.Sign(key); err != nil {
+			t.Fatal(err)
+		}
+		bundle := &MutationBundle{BundleID: "conversation-origins-staged", Repository: repository, ResourceKind: ResourceKindConversationOrigins, ResourceID: repository, EntityEvent: event}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
+	})
+
 	t.Run("saved view", func(t *testing.T) {
 		f := newSavedViewFixture(t)
 		payload := f.view(t, f.owner, protocol.ViewScopePersonal, "assigned", "")

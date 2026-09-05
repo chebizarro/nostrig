@@ -110,6 +110,24 @@ func (i *Indexer) decideProject(ctx context.Context, event AuthorizedEvent, payl
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideConversationOrigins(ctx context.Context, event AuthorizedEvent, payload protocol.ConversationOriginsV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(ConversationAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("conversation authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideConversationOrigins(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
+func (i *Indexer) decideConversationMutation(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.ConversationMutationV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(ConversationAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("conversation authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideConversationMutation(ctx, event, operation, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideCustomer(ctx context.Context, event AuthorizedEvent, payload protocol.CustomerV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(CustomerAuthorizer)
 	if !ok {
@@ -445,6 +463,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored customer %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processCustomer(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityConversationOrigins:
+			payload, err := protocol.DecodeConversationOrigins(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored conversation origins %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processConversationOrigins(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityCycle:
 			payload, err := protocol.DecodeCycle(*body)
 			if err != nil {

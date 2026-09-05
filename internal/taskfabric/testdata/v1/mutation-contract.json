@@ -114,6 +114,55 @@
       ]
     },
     {
+      "cli_operation": "conversation-link",
+      "method": "conversation/link",
+      "mutation": "conversation",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "conversation_event",
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "cli_operation": "conversation-list",
+      "method": "conversation/list",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "target_kind",
+        "target"
+      ]
+    },
+    {
+      "cli_operation": "conversation-origins-set",
+      "method": "conversation/origins-set",
+      "mutation": "conversation-origins",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "origins_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "conversation-unlink",
+      "method": "conversation/unlink",
+      "mutation": "conversation",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "conversation_event",
+        "expected_frontier_digest"
+      ]
+    },
+    {
       "cli_operation": "customer-archive",
       "method": "customer/archive",
       "mutation": "customer",

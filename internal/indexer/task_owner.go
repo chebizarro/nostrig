@@ -48,6 +48,13 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 		}
 		return i.processProjectHealth(ctx, source, record, operation, payload, attempt)
 	}
+	if operation.Domain == protocol.DomainConversation {
+		payload, err := protocol.DecodeConversationMutation(operation)
+		if err != nil {
+			return IngestResult{}, err
+		}
+		return i.processConversationMutation(ctx, source, record, operation, payload, attempt)
+	}
 	if operation.Domain == protocol.DomainTriage {
 		// Triage has its own reducer for the same reason project health does: a
 		// decision is about a request, and folding it through task
@@ -155,6 +162,9 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 		return nil
 	})
 	if err != nil {
+		return IngestResult{}, err
+	}
+	if err := i.refreshRepositoryConversations(ctx, generation, key.Repository); err != nil {
 		return IngestResult{}, err
 	}
 	_ = i.closeGap(ctx, eventGapID(record.EventID, "authorization"))

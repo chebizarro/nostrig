@@ -76,6 +76,11 @@ type ReadTx interface {
 	CustomerRevision(context.Context, string, string, string) (CustomerRecord, bool, error)
 	ListCustomers(context.Context, string, CustomerQuery) ([]CustomerRecord, error)
 	ListCustomerRevisions(context.Context, string, CustomerQuery) ([]CustomerRecord, error)
+	ConversationOrigins(context.Context, string, string) (ConversationOriginsRecord, bool, error)
+	ConversationOriginsRevision(context.Context, string, string, string) (ConversationOriginsRecord, bool, error)
+	ListConversationOriginsRevisions(context.Context, string, ConversationOriginsQuery) ([]ConversationOriginsRecord, error)
+	ConversationProjection(context.Context, ConversationTargetKey, string) (ConversationProjectionRecord, bool, error)
+	ListConversationProjections(context.Context, string, ConversationProjectionQuery) ([]ConversationProjectionRecord, error)
 	// Cycle returns the current projection for one logical cycle identity.
 	Cycle(context.Context, CycleKey, string) (CycleRecord, bool, error)
 	// CycleRevision returns one retained cycle revision by exact event ID. It
@@ -250,6 +255,9 @@ type WriteTx interface {
 	ReplaceProjectProjection(context.Context, ProjectRecord, uint64) (uint64, error)
 	PutCustomerRevision(context.Context, CustomerRecord) error
 	ReplaceCustomerProjection(context.Context, CustomerRecord, uint64) (uint64, error)
+	PutConversationOriginsRevision(context.Context, ConversationOriginsRecord) error
+	ReplaceConversationOriginsProjection(context.Context, ConversationOriginsRecord, uint64) (uint64, error)
+	ReplaceConversationProjection(context.Context, ConversationProjectionRecord, uint64) (uint64, error)
 	// PutCycleRevision retains one authorized cycle revision. It is keyed by its
 	// own event ID, so a repeated ingest of the same bytes updates only the
 	// completeness qualification the fold owns.

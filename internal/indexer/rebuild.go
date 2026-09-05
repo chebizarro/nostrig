@@ -371,6 +371,9 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	// Projects rebuild before health because a health fold's seed is the winning
 	// project revision's immutable initial health. Folding health first would
 	// seed it from a projection this rebuild has not written yet.
+	if err := i.rebuildConversationOriginsProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
 	if err := i.rebuildProjectProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
@@ -398,9 +401,15 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildNotificationItemProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
-	// Intake last: its fold reads the request, configuration, and decision
-	// corpora it replays here, and nothing else reads intake.
-	return i.rebuildIntakeProjections(ctx, generation, corpus.inputs)
+	// Intake precedes conversation links because intake targets must exist before
+	// their independent conversation stream can settle.
+	if err := i.rebuildIntakeProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
+	if len(corpus.inputs) == 0 {
+		return nil
+	}
+	return i.refreshRepositoryConversations(ctx, generation, corpus.inputs[0].Event.Repository)
 }
 
 // rebuildNotificationPreferencesProjections re-derives every principal's
@@ -901,6 +910,56 @@ func replayCycleEntity(input indexstore.ReplayInput) (*protocol.CollaborationEnt
 		return nil, protocol.CycleV1{}, err
 	}
 	return entity, payload, nil
+}
+
+func (i *Indexer) rebuildConversationOriginsProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	revisions := map[string][]indexstore.ConversationOriginsRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		entity, err := replayCollaborationEntity(input, protocol.EntityConversationOrigins)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			continue
+		}
+		payload, err := protocol.DecodeConversationOrigins(*entity)
+		if err != nil {
+			return err
+		}
+		record, err := indexstore.CanonicalConversationOriginsRecord(indexstore.ConversationOriginsRecord{
+			Repository: payload.Repository, ProjectionGeneration: generation, Origins: payload,
+			EventID: input.Event.EventID, Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		revisions[payload.Repository] = append(revisions[payload.Repository], record)
+	}
+	for repository, records := range revisions {
+		sort.Slice(records, func(a, b int) bool {
+			if records[a].CreatedAt != records[b].CreatedAt {
+				return records[a].CreatedAt < records[b].CreatedAt
+			}
+			return records[a].EventID < records[b].EventID
+		})
+		winner := records[len(records)-1]
+		if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, record := range records {
+				if err := tx.PutConversationOriginsRevision(ctx, record); err != nil {
+					return err
+				}
+			}
+			_, err := tx.ReplaceConversationOriginsProjection(ctx, winner, 0)
+			return err
+		}); err != nil {
+			return fmt.Errorf("rebuild conversation origins %s: %w", repository, err)
+		}
+	}
+	return nil
 }
 
 // rebuildProjectProjections re-derives every project identity for a staging

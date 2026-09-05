@@ -190,6 +190,9 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	if body.Type == EntityIntakeConfiguration && body.ID != IntakeConfigurationEntityID {
 		return nil, invalid("intake configuration entity id must be %s", IntakeConfigurationEntityID)
 	}
+	if body.Type == EntityConversationOrigins && body.ID != ConversationOriginsEntityID {
+		return nil, invalid("conversation origins entity id must be %s", ConversationOriginsEntityID)
+	}
 	if len(body.Data) > MaxEntityDataBytes || !isJSONObject(body.Data) {
 		return nil, invalid("entity data must be a JSON object no larger than %d bytes", MaxEntityDataBytes)
 	}
@@ -241,6 +244,14 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	case EntityCustomer:
 		if _, err := DecodeCustomer(body); err != nil {
 			return nil, invalid("customer data: %v", err)
+		}
+	case EntityConversationOrigins:
+		payload, err := DecodeConversationOrigins(body)
+		if err != nil {
+			return nil, invalid("conversation origins data: %v", err)
+		}
+		if err := ValidateConversationOriginsSigner(payload, event.PubKey.Hex()); err != nil {
+			return nil, invalid("conversation origins data: %v", err)
 		}
 	case EntityCycle:
 		if _, err := DecodeCycle(body); err != nil {
@@ -454,6 +465,14 @@ func validateOperationShape(body *Operation, signerPubKey string, createdAt int6
 			if err := ValidateIntakeWithdrawalSigner(payload, signerPubKey); err != nil {
 				return invalid("triage/withdraw authority: %v", err)
 			}
+		}
+		body.Value = canonical
+		return nil
+	}
+	if body.Domain == DomainConversation {
+		_, canonical, err := CanonicalConversationMutationPayload(body)
+		if err != nil {
+			return invalid("conversation mutation value: %v", err)
 		}
 		body.Value = canonical
 		return nil

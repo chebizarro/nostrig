@@ -106,6 +106,9 @@ func (i *Indexer) processIntakeRequest(ctx context.Context, source SourceEnvelop
 	if err := i.refoldIntakeDependents(ctx, generation, event.Repository, coordinate, event.EventID); err != nil {
 		return IngestResult{}, err
 	}
+	if err := i.refreshRepositoryConversations(ctx, generation, event.Repository); err != nil {
+		return IngestResult{}, err
+	}
 	// Closed only now: the arrival's work includes the dependents it released,
 	// and a gap closed before them would report settled a projection that is
 	// still missing part of what this revision implies.

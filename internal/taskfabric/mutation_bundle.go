@@ -50,7 +50,9 @@ const (
 	// republished byte for byte.
 	ResourceKindProject MutationResourceKind = "project"
 	// ResourceKindCustomer is a caller-signed customer directory revision.
-	ResourceKindCustomer MutationResourceKind = "customer"
+	ResourceKindCustomer            MutationResourceKind = "customer"
+	ResourceKindConversation        MutationResourceKind = "conversation"
+	ResourceKindConversationOrigins MutationResourceKind = "conversation-origins"
 	// ResourceKindProjectHealth is a caller-signed project-health operation. It
 	// travels as an operation rather than an entity because health is an
 	// append-only stream, and it folds outside task materialization.

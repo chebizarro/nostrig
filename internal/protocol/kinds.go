@@ -55,6 +55,9 @@ const (
 	DomainSecurity      OperationDomain = "security"
 	DomainProjectHealth OperationDomain = "project-health"
 	DomainNotification  OperationDomain = "notification"
+	// DomainConversation is the signed link stream for external conversation
+	// references attached to tasks and intake requests.
+	DomainConversation OperationDomain = "conversation"
 	// DomainTriage is the triage decision stream over intake requests.
 	//
 	// Triage transitions are immutable operations rather than successor
@@ -71,7 +74,7 @@ const (
 
 func (d OperationDomain) Valid() bool {
 	switch d {
-	case DomainTask, DomainComment, DomainMemory, DomainGate, DomainSecurity, DomainProjectHealth, DomainNotification, DomainTriage:
+	case DomainTask, DomainComment, DomainMemory, DomainGate, DomainSecurity, DomainProjectHealth, DomainNotification, DomainConversation, DomainTriage:
 		return true
 	default:
 		return false
@@ -100,6 +103,7 @@ const (
 	FamilySecurity      OperationFamily = "security"
 	FamilyProjectHealth OperationFamily = "project-health"
 	FamilyNotification  OperationFamily = "notification"
+	FamilyConversation  OperationFamily = "conversation"
 	FamilyTriage        OperationFamily = "triage"
 )
 
@@ -157,6 +161,8 @@ const (
 	OpSecurityKeyDistribute OperationName = "security/key-distribute"
 	OpProjectHealthAppend   OperationName = "project-health/append"
 	OpNotificationDeliver   OperationName = "notification/deliver"
+	OpConversationLink      OperationName = "conversation/link"
+	OpConversationUnlink    OperationName = "conversation/unlink"
 	// The triage family decides one intake request. Every member names the
 	// exact intake revision it decided, so a later correction submitted under a
 	// new identity can never inherit somebody else's decision.
@@ -204,6 +210,8 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpSecurityKeyDistribute: DomainSecurity,
 	OpProjectHealthAppend:   DomainProjectHealth,
 	OpNotificationDeliver:   DomainNotification,
+	OpConversationLink:      DomainConversation,
+	OpConversationUnlink:    DomainConversation,
 	OpTriageAccept:          DomainTriage,
 	OpTriageDecline:         DomainTriage,
 	OpTriageMerge:           DomainTriage,
@@ -261,10 +269,11 @@ const (
 	// EntityCustomer is a repository-scoped customer directory record. Customer
 	// metadata and its request links share one signed revision lineage so there
 	// is exactly one writable copy of each relationship.
-	EntityCustomer   EntityType = "customer"
-	EntityInitiative EntityType = "initiative"
-	EntityCycle      EntityType = "cycle"
-	EntitySavedView  EntityType = "saved-view"
+	EntityCustomer            EntityType = "customer"
+	EntityConversationOrigins EntityType = "conversation-origins"
+	EntityInitiative          EntityType = "initiative"
+	EntityCycle               EntityType = "cycle"
+	EntitySavedView           EntityType = "saved-view"
 	// EntityViewUserIntent is one principal's own state about one saved view:
 	// whether they favorited it and whether they subscribed to it. It is a
 	// separate owner-authored entity rather than a field of the view because a
@@ -301,7 +310,7 @@ const (
 )
 
 var entityNamespaces = map[EntityType]string{
-	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityInitiative: "initiative",
+	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntityInitiative: "initiative",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
 	EntityOrganization: "org",
 	EntityTeam:         "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",

@@ -699,6 +699,51 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationConversation || descriptor.Mutation == MutationConversationOrigins {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("conversation publication requires durable dual-write execution")
+		}
+		preparer := h.ConversationMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(ConversationPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support conversation preparation")
+		}
+		var bundle *MutationBundle
+		var err error
+		if descriptor.Mutation == MutationConversationOrigins {
+			originsEvent, decodeErr := decodeSignedEventParam(params, "origins_event")
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			bundle, err = preparer.PrepareConversationOriginsSet(ctx, ConversationOriginsPublishRequest{Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"), SignedEntity: cloneNostrEvent(*originsEvent), CommandID: event.ID.Hex(), CommandSigner: caller})
+		} else {
+			conversationEvent, decodeErr := decodeSignedEventParam(params, "conversation_event")
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			publish := ConversationMutationRequest{Repository: stringParam(params, "repo_addr"), ExpectedFrontierDigest: stringParam(params, "expected_frontier_digest"), SignedOperation: cloneNostrEvent(*conversationEvent), CommandID: event.ID.Hex(), CommandSigner: caller}
+			if request.Method == "conversation/link" {
+				bundle, err = preparer.PrepareConversationLink(ctx, publish)
+			} else if request.Method == "conversation/unlink" {
+				bundle, err = preparer.PrepareConversationUnlink(ctx, publish)
+			} else {
+				return nil, fmt.Errorf("method %s has no conversation handler", request.Method)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || (bundle.EntityEvent == nil && len(bundle.Operations) == 0) {
+			return nil, fmt.Errorf("method %s did not prepare a conversation bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationProject {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

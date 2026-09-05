@@ -85,6 +85,7 @@ func OperationFilters(repository string, bounds QueryBounds) (FilterSet, error) 
 		// therefore repository-scoped here rather than discovered per project.
 		operationFilter(repository, protocol.DomainProjectHealth, projectHealthOperations(), bounds),
 		operationFilter(repository, protocol.DomainTriage, triageOperations(), bounds),
+		operationFilter(repository, protocol.DomainConversation, protocol.DomainOperations(protocol.DomainConversation), bounds),
 	}
 	return NewFilterSet(indexstore.RelayStreamOperations, filters)
 }
@@ -150,7 +151,7 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 		// a team: the team is planning metadata a project may change, and a
 		// coordinate that moved with it would break every task, parent, and
 		// dependency already pointing at the project.
-		protocol.EntityProject, protocol.EntityInitiative, protocol.EntityCustomer,
+		protocol.EntityProject, protocol.EntityInitiative, protocol.EntityCustomer, protocol.EntityConversationOrigins,
 		// A cycle is anchored at whichever scope it is planned in, exactly as a
 		// workflow configuration is. A repository cycle is therefore reachable
 		// immediately; a team cycle is reachable through the discovered-team round

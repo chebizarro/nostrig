@@ -35,9 +35,11 @@ type Indexer struct {
 	// projects and projectHealth are keyed separately because a project entity
 	// and its health stream converge independently: an entity revision never
 	// changes the fold, and a health update never changes the entity.
-	projects      sync.Map // map[string]*projectOwner, keyed by repository+entity type+id
-	customers     sync.Map // map[string]*customerOwner, keyed by repository+id
-	projectHealth sync.Map // map[string]*projectHealthOwner, keyed by repository+project coordinate
+	projects            sync.Map // map[string]*projectOwner, keyed by repository+entity type+id
+	customers           sync.Map // map[string]*customerOwner, keyed by repository+id
+	conversations       sync.Map // map[ConversationTargetKey]*conversationOwner
+	conversationOrigins sync.Map // map[string]*conversationOriginsOwner, keyed by repository
+	projectHealth       sync.Map // map[string]*projectHealthOwner, keyed by repository+project coordinate
 	// cycles is keyed by scope rather than by cycle identity: a cycle's place in
 	// its scope's sequence chain is decided against other cycles, so the fold's
 	// unit is the whole scope.

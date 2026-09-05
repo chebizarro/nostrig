@@ -725,6 +725,59 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			return "", nil, err
 		}
 		return requestedRepo, nil, nil
+	case ResourceConversationOrigins:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		event, err := decodeSignedEventParam(p, "origins_event")
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid conversation origins entity")
+		}
+		entity, err := protocol.ValidateCollaborationEntityEvent(event)
+		if err != nil || entity.Type != protocol.EntityConversationOrigins {
+			return "", nil, fmt.Errorf("invalid conversation origins entity")
+		}
+		payload, err := protocol.DecodeConversationOrigins(*entity)
+		if err != nil || payload.Repository != requestedRepo {
+			return "", nil, fmt.Errorf("conversation origins repository mismatch")
+		}
+		return requestedRepo, nil, nil
+	case ResourceConversation:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationConversation {
+			event, err := decodeSignedEventParam(p, "conversation_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid conversation operation")
+			}
+			op, payload, err := validateSignedConversationOperation(*event)
+			if err != nil || op.Repository != requestedRepo {
+				return "", nil, fmt.Errorf("invalid conversation operation")
+			}
+			if (descriptor.Name == "conversation/link") != (op.Op == protocol.OpConversationLink) {
+				return "", nil, fmt.Errorf("conversation operation does not match method")
+			}
+			if payload.TargetKind == protocol.ConversationTargetIntake {
+				_, repository, _, err := protocol.ParseIntakeRequestCoordinate(payload.Target)
+				if err != nil || repository != requestedRepo {
+					return "", nil, fmt.Errorf("conversation target repository mismatch")
+				}
+			}
+		} else {
+			kind := protocol.ConversationTargetKind(stringParam(p, "target_kind"))
+			target := stringParam(p, "target")
+			if !kind.Valid() || target == "" {
+				return "", nil, fmt.Errorf("conversation target is invalid")
+			}
+			if kind == protocol.ConversationTargetIntake {
+				_, repository, _, err := protocol.ParseIntakeRequestCoordinate(target)
+				if err != nil || repository != requestedRepo {
+					return "", nil, fmt.Errorf("conversation target repository mismatch")
+				}
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceProject:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

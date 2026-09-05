@@ -213,6 +213,23 @@ func BuildCustomerEntityEvent(payload protocol.CustomerV1, at time.Time) (*gonos
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildConversationOriginsEntityEvent constructs the unsigned repository-owner
+// signed origin allowlist under the existing kind 30910.
+func BuildConversationOriginsEntityEvent(payload protocol.ConversationOriginsV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildConversationOriginsEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build conversation origins entity: %w", err)
+	}
+	// The author is not a parameter, because it is not a choice: the origin
+	// allowlist is repository egress policy, so the only key that could validly
+	// sign it is the owner the repository coordinate already names.
+	owner, err := protocol.RepositoryCoordinateOwner(payload.Repository)
+	if err != nil {
+		return nil, fmt.Errorf("build conversation origins entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEventAs(entity, owner, at)
+}
+
 // BuildCycleEntityEvent constructs an unsigned typed kind-30910 cycle entity.
 // The caller signs it, so a cycle's schedule, targets, and close facts are
 // always the statement of an identified author rather than of the service.

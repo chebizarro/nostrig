@@ -140,6 +140,13 @@ type CustomerAuthorizer interface {
 	DecideCustomer(context.Context, AuthorizedEvent, protocol.CustomerV1) (AuthorizationResult, error)
 }
 
+// ConversationAuthorizer independently authorizes repository origin policy and
+// each signed conversation link operation during live ingest and replay.
+type ConversationAuthorizer interface {
+	DecideConversationOrigins(context.Context, AuthorizedEvent, protocol.ConversationOriginsV1) (AuthorizationResult, error)
+	DecideConversationMutation(context.Context, AuthorizedEvent, protocol.Operation, protocol.ConversationMutationV1) (AuthorizationResult, error)
+}
+
 // CycleAuthorizer is the fail-closed extension for caller-signed cycle
 // entities. Like every other typed entity authorizer it is optional and
 // separate, so an Indexer configured with an authorizer that predates cycles

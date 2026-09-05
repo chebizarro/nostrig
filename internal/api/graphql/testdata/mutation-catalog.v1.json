@@ -66,6 +66,67 @@
       ]
     },
     {
+      "Method": "conversation/link",
+      "Mutation": "conversation",
+      "Resource": "conversation",
+      "Revision": "none",
+      "CLIOperation": "conversation-link",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "conversation_event",
+        "expected_frontier_digest",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "conversation/origins-set",
+      "Mutation": "conversation-origins",
+      "Resource": "conversation-origins",
+      "Revision": "none",
+      "CLIOperation": "conversation-origins-set",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "origins_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "conversation/unlink",
+      "Mutation": "conversation",
+      "Resource": "conversation",
+      "Revision": "none",
+      "CLIOperation": "conversation-unlink",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "conversation_event",
+        "expected_frontier_digest",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
       "Method": "customer/archive",
       "Mutation": "customer",
       "Resource": "customer",

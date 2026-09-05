@@ -37,8 +37,10 @@ const (
 	// one resource because they share one payload, one authority rule, and one
 	// repository anchor; only the parent rules differ, and those are the
 	// contract's business rather than the registry's.
-	ResourceProject  ResourceExpectation = "project"
-	ResourceCustomer ResourceExpectation = "customer"
+	ResourceProject             ResourceExpectation = "project"
+	ResourceCustomer            ResourceExpectation = "customer"
+	ResourceConversation        ResourceExpectation = "conversation"
+	ResourceConversationOrigins ResourceExpectation = "conversation-origins"
 
 	// ResourceCycle covers the timebox cycle family. A cycle is scoped to a team
 	// or to a teamless repository, exactly as a workflow configuration is, so the
@@ -135,8 +137,10 @@ const (
 	// MutationProject is the caller-signed project, initiative, and milestone
 	// publication. Its CAS basis is the projected current revision, so it is
 	// never offline-queueable.
-	MutationProject  MutationKind = "project"
-	MutationCustomer MutationKind = "customer"
+	MutationProject             MutationKind = "project"
+	MutationCustomer            MutationKind = "customer"
+	MutationConversation        MutationKind = "conversation"
+	MutationConversationOrigins MutationKind = "conversation-origins"
 	// MutationCycle is the caller-signed cycle publication. Its CAS basis is the
 	// projected current revision and, for anything past the first cycle of a
 	// scope, the projected sequence chain; neither exists offline, so it is never
@@ -216,6 +220,9 @@ const (
 	handleTemplateQuery
 	handleProjectPublish
 	handleCustomerPublish
+	handleConversationMutation
+	handleConversationOriginsPublish
+	handleConversationQuery
 	handleProjectQuery
 	handleCyclePublish
 	handleSavedViewPublish
@@ -753,6 +760,30 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceCustomer, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "customer_event", "expected_event_id"}},
 		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "conversation/origins-set", CLIOperation: "conversation-origins-set", Handler: handleConversationOriginsPublish, Mutation: MutationConversationOrigins, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceConversationOrigins, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "origins_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "conversation/link", CLIOperation: "conversation-link", Handler: handleConversationMutation, Mutation: MutationConversation, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceConversation, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "conversation_event", "expected_frontier_digest"}},
+		AllowedRoles: triageRoles(),
+	},
+	{
+		Name: "conversation/unlink", CLIOperation: "conversation-unlink", Handler: handleConversationMutation, Mutation: MutationConversation, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceConversation, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "conversation_event", "expected_frontier_digest"}},
+		AllowedRoles: triageRoles(),
+	},
+	{
+		Name: "conversation/list", CLIOperation: "conversation-list", Handler: handleConversationQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceConversation, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "target_kind", "target"}},
+		AllowedRoles: teamPolicyReadRoles(),
 	},
 	{
 		Name: "project/create", CLIOperation: "project-create", Handler: handleProjectPublish, Mutation: MutationProject, OfflineQueue: OfflineQueueNever,

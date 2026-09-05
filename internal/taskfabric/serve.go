@@ -93,7 +93,9 @@ type Handler struct {
 	// CustomerMutations prepares caller-signed customer directory revisions.
 	CustomerMutations CustomerPreparingLedger
 	// Customers reads the same active projection used for customer CAS.
-	Customers CustomerStateRepository
+	Customers             CustomerStateRepository
+	ConversationMutations ConversationPreparingLedger
+	Conversations         ConversationStateRepository
 	// CycleMutations prepares caller-signed cycle entities.
 	CycleMutations CyclePreparingLedger
 	// Cycles reads the projected cycle the publication CAS is taken against. It
@@ -330,6 +332,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("project publication requires durable dual-write execution")
 	case handleCustomerPublish:
 		return nil, fmt.Errorf("customer publication requires durable dual-write execution")
+	case handleConversationMutation, handleConversationOriginsPublish:
+		return nil, fmt.Errorf("conversation publication requires durable dual-write execution")
+	case handleConversationQuery:
+		return h.dispatchConversationQuery(ctx, p)
 	case handleCyclePublish:
 		return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
 	case handleSavedViewPublish:
