@@ -1053,9 +1053,10 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if h.DualWrite != nil {
 			policy = h.DualWrite.PolicyReferences[repository]
 		}
+		actor := h.requestWorkflowActor(ctx, event, request.Method, params, event.PubKey.Hex(), now.UTC())
 		adapter := &commentPreparationLedger{
 			Ledger: h.Ledger, preparer: preparer, ctx: ctx,
-			request: CommentMutationRequest{CommandID: event.ID.Hex(), Repository: repository, At: now.UTC(), Policy: policy},
+			request: CommentMutationRequest{CommandID: event.ID.Hex(), Repository: repository, At: now.UTC(), Policy: policy, GrantReference: actor.GrantReference},
 		}
 		preparedHandler := *h
 		preparedHandler.Ledger = adapter
@@ -1089,13 +1090,14 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		policy = h.DualWrite.PolicyReferences[repository]
 	}
 	adapter := &preparationLedger{PreparingLedger: preparer, ctx: ctx}
+	actor := h.requestWorkflowActor(ctx, event, request.Method, params, event.PubKey.Hex(), now.UTC())
 	adapter.taskRequest = TaskMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository, TaskID: stringParam(params, "task_id"),
 		At: now.UTC(), Policy: policy, DeleteReason: "task/delete", ExplicitDependencyDelta: explicitDependencyDelta,
 		// The authority the request already proved travels with it. Workflow
 		// enforcement intersects configured actor requirements with this; it
 		// never resolves authority a second time, so the two can never disagree.
-		Actor: h.requestWorkflowActor(ctx, event, request.Method, params, event.PubKey.Hex(), now.UTC()),
+		Actor: actor, GrantReference: actor.GrantReference,
 	}
 	adapter.queueRequest = QueueMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository, Queue: queueName(stringParam(params, "queue")), At: now.UTC(),

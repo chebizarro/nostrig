@@ -726,7 +726,7 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 		CommandID: request.CommandID, Repository: repository, Desired: desired,
 		ProtocolDelta: cloneTaskProtocolDelta(decision.ProtocolDelta), Policy: policy, At: at,
 		Delete: decision.Delete, DeleteReason: request.DeleteReason, Import: cloneImportMetadata(request.Import),
-		Workflow: outcome.Coordinate, WorkflowEventID: outcome.EventID,
+		Workflow: outcome.Coordinate, WorkflowEventID: outcome.EventID, GrantReference: request.GrantReference,
 	}
 	if validated != nil {
 		intent.DependencyDelta = &validated.Delta

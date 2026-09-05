@@ -30,6 +30,7 @@ type TaskWorkflowActor struct {
 	WorkerIdentity   string
 	ReviewerIdentity string
 	Capabilities     []materializer.AuthorityCapability
+	GrantReference   string
 }
 
 func (a *TaskWorkflowActor) context() workflow.ActorContext {
@@ -73,7 +74,7 @@ func (h *Handler) requestWorkflowActor(ctx context.Context, ev *gonostr.Event, m
 	return &TaskWorkflowActor{
 		Caller: strings.ToLower(strings.TrimSpace(caller)), RootPrincipal: authority.rootPrincipal,
 		Roles: append([]Role(nil), authority.roles...), WorkerIdentity: worker,
-		ReviewerIdentity: authority.reviewerIdentity,
+		ReviewerIdentity: authority.reviewerIdentity, GrantReference: authority.grantID,
 	}
 }
 

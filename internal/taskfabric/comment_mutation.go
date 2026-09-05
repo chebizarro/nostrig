@@ -49,7 +49,7 @@ func CompileCommentMutation(request CommentMutationRequest) (protocol.Operation,
 		Schema: protocol.SchemaOperationV1, Domain: protocol.DomainComment, Op: protocol.OpCommentAppend,
 		Repository: strings.TrimSpace(request.Repository), TaskID: strings.TrimPrefix(strings.TrimSpace(request.TaskID), "task:"),
 		Policy: request.Policy.Coordinate, PolicyEventID: request.Policy.EventID,
-		Value: value, Import: cloneImportMetadata(request.Import),
+		Grant: strings.TrimSpace(request.GrantReference), Value: value, Import: cloneImportMetadata(request.Import),
 	}
 	if target := strings.TrimSpace(request.Payload.CommentID); target != "" {
 		op.Parents = append(op.Parents, target)

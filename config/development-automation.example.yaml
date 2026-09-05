@@ -1,0 +1,19 @@
+manifest_repository: "30617:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef:repository"
+relays:
+  - "wss://relay.example.com"
+coordinator: "123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0"
+local_index_path: ".manifest/index.sqlite"
+operational_db_path: ".manifest/development-automation.sqlite"
+automation_principal: "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac"
+grant_reference: "grant-event-id"
+source_bindings:
+  - name: "ci-observations"
+    source: "external-ci"
+    reference: "repository-binding"
+rules:
+  - name: "record-completed-check"
+    source_binding: "ci-observations"
+    cli_operation: "task-comment-add"
+    method: "task/comment-add"
+    config:
+      result: "completed"

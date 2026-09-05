@@ -1,0 +1,369 @@
+package developmentautomation
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const journalSchemaVersion = 1
+
+//go:embed migrations/*.sql
+var journalMigrations embed.FS
+
+type SQLiteStore struct {
+	db   *sql.DB
+	path string
+}
+
+// OpenSQLite opens or creates the standalone automation sidecar. Existing
+// corruption is returned as ErrIntegrity and the file is never removed or
+// recreated. A newer user_version is always refused.
+func OpenSQLite(ctx context.Context, path string) (*SQLiteStore, error) {
+	path = strings.TrimSpace(path)
+	if path == "" || path == ":memory:" {
+		return nil, fmt.Errorf("%w: operational database path is required", ErrIntegrity)
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: operational database is not a regular file", ErrIntegrity)
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("%w: inspect operational database: %v", ErrIntegrity, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	_ = os.Chmod(filepath.Dir(path), 0o700)
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)"}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	store := &SQLiteStore{db: db, path: path}
+	if err := store.initialize(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	_ = os.Chmod(path, 0o600)
+	return store, nil
+}
+
+// OpenSQLiteReadOnly opens an existing sidecar without creating, migrating, or
+// changing journal pragmas. It is used by status inspection.
+func OpenSQLiteReadOnly(ctx context.Context, path string) (*SQLiteStore, error) {
+	path = strings.TrimSpace(path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: operational database is not a regular file", ErrIntegrity)
+	}
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=foreign_keys(1)"}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	store := &SQLiteStore{db: db, path: path}
+	var integrity string
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		if err == nil {
+			err = errors.New(integrity)
+		}
+		db.Close()
+		return nil, fmt.Errorf("%w: %v", ErrIntegrity, err)
+	}
+	var version int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%w: %v", ErrIntegrity, err)
+	}
+	if version > journalSchemaVersion {
+		db.Close()
+		return nil, fmt.Errorf("%w: database version %d, supported %d", ErrTooNew, version, journalSchemaVersion)
+	}
+	if version < journalSchemaVersion {
+		db.Close()
+		return nil, fmt.Errorf("%w: database migration required", ErrIntegrity)
+	}
+	return store, nil
+}
+
+func (s *SQLiteStore) initialize(ctx context.Context) error {
+	var integrity string
+	if err := s.db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		if err == nil {
+			err = errors.New(integrity)
+		}
+		return fmt.Errorf("%w: %v", ErrIntegrity, err)
+	}
+	var version int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return fmt.Errorf("%w: %v", ErrIntegrity, err)
+	}
+	if version > journalSchemaVersion {
+		return fmt.Errorf("%w: database version %d, supported %d", ErrTooNew, version, journalSchemaVersion)
+	}
+	for next := version + 1; next <= journalSchemaVersion; next++ {
+		name := fmt.Sprintf("migrations/%04d.sql", next)
+		migration, err := fs.ReadFile(journalMigrations, name)
+		if err != nil {
+			return fmt.Errorf("%w: missing migration %s", ErrIntegrity, name)
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, string(migration)); err == nil {
+			_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", next))
+		}
+		if err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply automation migration %d: %w", next, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *SQLiteStore) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+func (s *SQLiteStore) Path() string {
+	if s == nil {
+		return ""
+	}
+	return s.path
+}
+
+func (s *SQLiteStore) PutObserved(ctx context.Context, action PlannedAction, at time.Time) (ActionRecord, bool, error) {
+	raw, err := json.Marshal(action)
+	if err != nil {
+		return ActionRecord{}, false, err
+	}
+	stamp := at.UTC().Format(time.RFC3339Nano)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ActionRecord{}, false, err
+	}
+	defer tx.Rollback()
+	var existing []byte
+	err = tx.QueryRowContext(ctx, "SELECT action_json FROM automation_actions WHERE action_key=?", action.ActionKey).Scan(&existing)
+	if err == nil {
+		if string(existing) != string(raw) {
+			return ActionRecord{}, false, fmt.Errorf("%w: %s", ErrDuplicateKey, action.ActionKey)
+		}
+		if err := tx.Commit(); err != nil {
+			return ActionRecord{}, false, err
+		}
+		record, err := s.GetAction(ctx, action.ActionKey)
+		return record, true, err
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return ActionRecord{}, false, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO automation_actions(action_key,state,action_json,created_at,updated_at) VALUES(?,?,?,?,?)`, action.ActionKey, ActionObserved, raw, stamp, stamp)
+	if err != nil {
+		return ActionRecord{}, false, err
+	}
+	if action.Source.Binding != "" {
+		_, err = tx.ExecContext(ctx, `INSERT INTO origin_links(source_binding,external_id,revision,action_key,created_at) VALUES(?,?,?,?,?)`, action.Source.Binding, action.Source.ExternalID, action.Source.Revision, action.ActionKey, stamp)
+		if err != nil {
+			return ActionRecord{}, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return ActionRecord{}, false, err
+	}
+	record, err := s.GetAction(ctx, action.ActionKey)
+	return record, false, err
+}
+
+func (s *SQLiteStore) RecordSigned(ctx context.Context, key string, artifact PreparedArtifact, at time.Time) (ActionRecord, error) {
+	if len(artifact.InnerEventJSON) == 0 || len(artifact.GiftWrapEventJSON) == 0 || artifact.RequestEventID == "" || artifact.PublishedEventID == "" {
+		return ActionRecord{}, fmt.Errorf("%w: incomplete signed artifact", ErrIntegrity)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ActionRecord{}, err
+	}
+	defer tx.Rollback()
+	var inner, wrap []byte
+	err = tx.QueryRowContext(ctx, "SELECT inner_event_json,gift_wrap_event_json FROM automation_actions WHERE action_key=?", key).Scan(&inner, &wrap)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return ActionRecord{}, err
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return ActionRecord{}, ErrNotFound
+	}
+	if inner != nil && (string(inner) != string(artifact.InnerEventJSON) || string(wrap) != string(artifact.GiftWrapEventJSON)) {
+		return ActionRecord{}, fmt.Errorf("%w: signed artifact bytes changed", ErrIntegrity)
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE automation_actions SET state=?,inner_event_json=?,gift_wrap_event_json=?,request_event_id=?,published_event_id=?,recipient=?,correlation_id=?,safe_error=NULL,updated_at=? WHERE action_key=? AND state NOT IN ('materialized','rejected','suppressed')`, ActionSigned, artifact.InnerEventJSON, artifact.GiftWrapEventJSON, artifact.RequestEventID, artifact.PublishedEventID, artifact.Recipient, artifact.CorrelationID, at.UTC().Format(time.RFC3339Nano), key)
+	if err != nil {
+		return ActionRecord{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ActionRecord{}, err
+	}
+	return s.GetAction(ctx, key)
+}
+
+func (s *SQLiteStore) RecordSubmission(ctx context.Context, key string, submission Submission, at time.Time) (ActionRecord, error) {
+	state := ActionBlocked
+	switch {
+	case submission.Rejected:
+		state = ActionRejected
+	case submission.Conflict:
+		state = ActionConflicted
+	case submission.Accepted > 0 || submission.Ambiguous || submission.Acknowledged:
+		state = ActionPublished
+	}
+	var safe []byte
+	if submission.SafeError != nil {
+		safe, _ = json.Marshal(submission.SafeError)
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE automation_actions SET state=CASE WHEN state IN ('materialized','rejected','suppressed') THEN state ELSE ? END,ack_event_id=CASE WHEN ?<>'' THEN ? ELSE ack_event_id END,safe_error=CASE WHEN state='materialized' THEN safe_error ELSE ? END,updated_at=? WHERE action_key=?`, state, submission.AckEventID, submission.AckEventID, nullableBytes(safe), at.UTC().Format(time.RFC3339Nano), key)
+	if err != nil {
+		return ActionRecord{}, err
+	}
+	if count, _ := result.RowsAffected(); count == 0 {
+		if _, err := s.GetAction(ctx, key); err != nil {
+			return ActionRecord{}, err
+		}
+	}
+	return s.GetAction(ctx, key)
+}
+
+func (s *SQLiteStore) MarkMaterialized(ctx context.Context, key, eventID string, at time.Time) (ActionRecord, error) {
+	var raw []byte
+	if err := s.db.QueryRowContext(ctx, "SELECT action_json FROM automation_actions WHERE action_key=?", key).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+		return ActionRecord{}, ErrNotFound
+	} else if err != nil {
+		return ActionRecord{}, err
+	}
+	var action PlannedAction
+	if err := json.Unmarshal(raw, &action); err != nil {
+		return ActionRecord{}, fmt.Errorf("%w: decode action: %v", ErrIntegrity, err)
+	}
+	if eventID != action.ExpectedOperationID {
+		return ActionRecord{}, fmt.Errorf("%w: materialized ID is not the exact expected operation", ErrIntegrity)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE automation_actions SET state=?,materialized_event_id=?,safe_error=NULL,updated_at=? WHERE action_key=?`, ActionMaterialized, eventID, at.UTC().Format(time.RFC3339Nano), key)
+	if err != nil {
+		return ActionRecord{}, err
+	}
+	return s.GetAction(ctx, key)
+}
+
+func (s *SQLiteStore) GetAction(ctx context.Context, key string) (ActionRecord, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT state,action_json,inner_event_json,gift_wrap_event_json,request_event_id,published_event_id,recipient,correlation_id,ack_event_id,materialized_event_id,safe_error,created_at,updated_at FROM automation_actions WHERE action_key=?`, key)
+	return scanAction(row)
+}
+
+func (s *SQLiteStore) ListActions(ctx context.Context) ([]ActionRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT state,action_json,inner_event_json,gift_wrap_event_json,request_event_id,published_event_id,recipient,correlation_id,ack_event_id,materialized_event_id,safe_error,created_at,updated_at FROM automation_actions ORDER BY created_at,action_key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ActionRecord
+	for rows.Next() {
+		record, err := scanAction(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, record)
+	}
+	return out, rows.Err()
+}
+
+type scanner interface{ Scan(...any) error }
+
+func scanAction(row scanner) (ActionRecord, error) {
+	var record ActionRecord
+	var state string
+	var action, inner, wrap, safe []byte
+	var requestID, publishedID, recipient, correlation, ackID, materializedID sql.NullString
+	var created, updated string
+	if err := row.Scan(&state, &action, &inner, &wrap, &requestID, &publishedID, &recipient, &correlation, &ackID, &materializedID, &safe, &created, &updated); errors.Is(err, sql.ErrNoRows) {
+		return ActionRecord{}, ErrNotFound
+	} else if err != nil {
+		return ActionRecord{}, err
+	}
+	record.State = ActionState(state)
+	if !record.State.Valid() {
+		return ActionRecord{}, fmt.Errorf("%w: unknown action state %q", ErrIntegrity, state)
+	}
+	if err := json.Unmarshal(action, &record.Action); err != nil {
+		return ActionRecord{}, fmt.Errorf("%w: decode action: %v", ErrIntegrity, err)
+	}
+	if inner != nil {
+		record.Artifact = &PreparedArtifact{CLIOperation: record.Action.CLIOperation, InnerEventJSON: append([]byte(nil), inner...), GiftWrapEventJSON: append([]byte(nil), wrap...), RequestEventID: requestID.String, PublishedEventID: publishedID.String, Recipient: recipient.String, CorrelationID: correlation.String}
+	}
+	record.AckEventID, record.MaterializedEventID = ackID.String, materializedID.String
+	if safe != nil {
+		var value SafeError
+		if err := json.Unmarshal(safe, &value); err != nil {
+			return ActionRecord{}, fmt.Errorf("%w: decode safe error: %v", ErrIntegrity, err)
+		}
+		record.SafeError = &value
+	}
+	var err error
+	record.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
+	if err != nil {
+		return ActionRecord{}, fmt.Errorf("%w: created_at: %v", ErrIntegrity, err)
+	}
+	record.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated)
+	if err != nil {
+		return ActionRecord{}, fmt.Errorf("%w: updated_at: %v", ErrIntegrity, err)
+	}
+	return record, nil
+}
+
+func nullableBytes(value []byte) any {
+	if len(value) == 0 {
+		return nil
+	}
+	return value
+}
+
+func (s *SQLiteStore) SetSourceCursor(ctx context.Context, binding, cursor string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO source_cursors(source_binding,cursor,updated_at) VALUES(?,?,?) ON CONFLICT(source_binding) DO UPDATE SET cursor=excluded.cursor,updated_at=excluded.updated_at`, binding, cursor, at.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+func (s *SQLiteStore) RecordRebase(ctx context.Context, key string, previous, replacement PlannedAction, at time.Time) error {
+	oldRaw, err := json.Marshal(previous)
+	if err != nil {
+		return err
+	}
+	newRaw, err := json.Marshal(replacement)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO automation_rebases(action_key,ordinal,previous_action_json,replacement_action_json,created_at) SELECT ?,COALESCE(MAX(ordinal),0)+1,?,?,? FROM automation_rebases WHERE action_key=?`, key, oldRaw, newRaw, at.UTC().Format(time.RFC3339Nano), key)
+	return err
+}

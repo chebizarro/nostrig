@@ -75,7 +75,8 @@ type TaskMutationRequest struct {
 	// Actor is the resolved authority behind a caller-driven mutation. It is
 	// nil for internal callers (imports, molecule lifecycle), which carry the
 	// service's own authority rather than a request's.
-	Actor *TaskWorkflowActor
+	Actor          *TaskWorkflowActor
+	GrantReference string
 }
 
 // CommentMutationRequest supplies immutable command, policy, and typed payload
@@ -90,6 +91,7 @@ type CommentMutationRequest struct {
 	Policy            PolicyReference
 	Payload           protocol.CommentAppendPayload
 	ModeratorOverride bool
+	GrantReference    string
 	Import            *protocol.ImportMetadata
 }
 

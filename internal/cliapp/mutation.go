@@ -3,14 +3,11 @@ package cliapp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
-	cascontextvm "git.sharegap.net/cascadia/cascadia-go/contextvm"
-	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 )
@@ -130,6 +127,7 @@ func (r *Runtime) ExecuteSignedMutation(ctx context.Context, request MutationReq
 	if len(relays) == 0 {
 		return result, Usage("relay_required", fmt.Errorf("at least one --relay or NOSTR_RELAY is required"))
 	}
+	request.Relays = append([]string(nil), relays...)
 
 	bounded, cancel := context.WithTimeout(ctx, request.Timeout)
 	defer cancel()
@@ -138,11 +136,11 @@ func (r *Runtime) ExecuteSignedMutation(ctx context.Context, request MutationReq
 	if err != nil {
 		return result, err
 	}
-	contextSigner, err := ContextVMSigner(signer)
+	prepared, err := r.PrepareSignedMutationTransport(bounded, request, event, signer)
 	if err != nil {
 		return result, err
 	}
-	return r.publishMutation(bounded, request, event, contextSigner, relays, result)
+	return r.ExecutePreparedMutation(bounded, request, prepared, signer)
 }
 
 // ExecuteMutationWithResolvedSigner runs the identical transport for a signer
@@ -178,90 +176,14 @@ func (r *Runtime) ExecuteMutationWithResolvedSigner(ctx context.Context, request
 	if len(relays) == 0 {
 		return result, Usage("relay_required", fmt.Errorf("at least one relay is required"))
 	}
-	contextSigner, err := ContextVMSigner(signer)
-	if err != nil {
-		return result, err
-	}
+	request.Relays = append([]string(nil), relays...)
 	bounded, cancel := context.WithTimeout(ctx, request.Timeout)
 	defer cancel()
-	return r.publishMutation(bounded, request, event, contextSigner, relays, result)
-}
-
-func (r *Runtime) publishMutation(ctx context.Context, request MutationRequest, event *gonostr.Event,
-	contextSigner casnostr.Signer, relays []string, result MutationResult) (MutationResult, error) {
-
-	recipient, _ := nip34.TagFirst(event, "p")
-	var contextRequest cascontextvm.Request
-	if err := json.Unmarshal([]byte(event.Content), &contextRequest); err != nil {
-		return result, err
-	}
-	outer, inner, err := cascontextvm.WrapEventNIP59(ctx, contextSigner, recipient, event, cascontextvm.StoredGiftWrap)
+	prepared, err := r.PrepareSignedMutationTransport(bounded, request, event, signer)
 	if err != nil {
 		return result, err
 	}
-	result.RequestEventID = inner.ID.Hex()
-	result.PublishedEventID = outer.ID.Hex()
-	result.CorrelationID = strings.Trim(strings.TrimSpace(string(contextRequest.ID)), "\"")
-
-	// The waiter is prepared before publication so an acknowledgement that
-	// arrives immediately cannot be missed.
-	var waiter *taskfabric.ContextVMResponseWaiter
-	if !request.NoWait {
-		waiter, err = taskfabric.PrepareWrappedContextVMResponseWait(
-			ctx, relays, (*gonostr.Event)(inner), recipient, request.Timeout, contextSigner)
-		if err != nil {
-			return result, err
-		}
-		defer waiter.Close()
-	}
-
-	accepted, err := casnostr.Publish(ctx, relays, *outer)
-	if err != nil {
-		// A partial publish is ambiguous: some relay may already hold the
-		// command, so the shell must not claim the mutation failed.
-		result.Ambiguous = accepted > 0
-		result.Error = err.Error()
-		return result, err
-	}
-	if accepted == 0 {
-		result.Error = "no relay accepted ContextVM gift wrap"
-		return result, errors.New("no relay accepted ContextVM gift wrap")
-	}
-	if request.NoWait {
-		// Fire-and-forget is ambiguous by construction.
-		result.Ambiguous = true
-		return result, nil
-	}
-
-	response, waitErr := waiter.Wait()
-	if waitErr != nil {
-		result.Ambiguous = true
-		result.Error = waitErr.Error()
-		if errors.Is(waitErr, context.DeadlineExceeded) ||
-			strings.Contains(strings.ToLower(waitErr.Error()), "deadline exceeded") {
-			return result, Timeout("mutation_timeout", waitErr)
-		}
-		return result, waitErr
-	}
-
-	result.Acknowledged = true
-	if response.Event != nil {
-		result.ResponseEventID = response.Event.ID.Hex()
-	}
-	if response.Result != nil {
-		result.Result = append(json.RawMessage(nil), (*response.Result)...)
-		result.EvidenceIDs = MergeStrings(result.EvidenceIDs, EvidenceIDsFromResult(result.Result))
-	}
-	if response.Error != "" {
-		result.Error, result.ErrorCode = response.Error, response.ErrorCode
-		result.ErrorData = append(json.RawMessage(nil), response.ErrorData...)
-	} else if err := ValidateMutationACK(request.CLIOperation, result.Result); err != nil {
-		result.Error = err.Error()
-	}
-	if result.Error != "" {
-		return result, RemoteRejection(result.Error, result.ErrorCode)
-	}
-	return result, nil
+	return r.ExecutePreparedMutation(bounded, request, prepared, signer)
 }
 
 // RemoteRejection classifies an authoritative remote refusal.

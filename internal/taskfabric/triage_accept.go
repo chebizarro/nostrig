@@ -180,10 +180,10 @@ func (h *Handler) prepareTriageAcceptTask(ctx context.Context, event *gonostr.Ev
 		policy = h.DualWrite.PolicyReferences[repository]
 	}
 	adapter := &preparationLedger{PreparingLedger: preparer, ctx: ctx}
+	actor := h.requestWorkflowActor(ctx, event, "task/create", create, event.PubKey.Hex(), now.UTC())
 	adapter.taskRequest = TaskMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository, TaskID: taskID,
-		At: now.UTC(), Policy: policy,
-		Actor: h.requestWorkflowActor(ctx, event, "task/create", create, event.PubKey.Hex(), now.UTC()),
+		At: now.UTC(), Policy: policy, Actor: actor, GrantReference: actor.GrantReference,
 	}
 	adapter.queueRequest = QueueMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository,

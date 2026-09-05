@@ -49,6 +49,7 @@ type TaskMutationIntent struct {
 	// producing byte-identical operations.
 	Workflow        string
 	WorkflowEventID string
+	GrantReference  string
 }
 
 // CompileTaskMutation translates a V2 mutation result into the closed V3
@@ -97,7 +98,7 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 			Schema: protocol.SchemaOperationV1, Domain: domain, Op: name,
 			Repository: intent.Repository, TaskID: intent.Desired.Id,
 			Policy: intent.Policy.Coordinate, PolicyEventID: intent.Policy.EventID,
-			Import: cloneImportMetadata(intent.Import),
+			Grant: strings.TrimSpace(intent.GrantReference), Import: cloneImportMetadata(intent.Import),
 		}
 	}
 	var operations []protocol.Operation
