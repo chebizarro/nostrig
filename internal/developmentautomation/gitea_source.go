@@ -36,6 +36,8 @@ type LandingObservation struct {
 }
 type ForgePullRequest struct {
 	Number     int64     `json:"number"`
+	Provider   string    `json:"provider,omitempty"`
+	Deleted    bool      `json:"deleted,omitempty"`
 	Title      string    `json:"title"`
 	Body       string    `json:"body,omitempty"`
 	BaseBranch string    `json:"base_branch,omitempty"`
@@ -164,7 +166,7 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 				landing = &LandingObservation{RepositoryBinding: s.Binding.Name, Repository: s.Binding.NIP34Coordinate, Provider: "gitea", CommitSHA: sha, DefaultBranch: s.Binding.DefaultBranch}
 				landings[sha] = landing
 			}
-			candidate := ForgePullRequest{Number: pr.Number, Title: pr.Title, Body: pr.Body, BaseBranch: pr.Base.Ref, HeadBranch: pr.Head.Ref, Merged: pr.Merged, URL: pr.HTMLURL, UpdatedAt: pr.UpdatedAt}
+			candidate := ForgePullRequest{Number: pr.Number, Provider: "gitea", Title: pr.Title, Body: pr.Body, BaseBranch: pr.Base.Ref, HeadBranch: pr.Head.Ref, Merged: pr.Merged, URL: pr.HTMLURL, UpdatedAt: pr.UpdatedAt}
 			if pr.MergedAt != nil {
 				candidate.MergedAt = pr.MergedAt.UTC()
 			}

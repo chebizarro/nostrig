@@ -152,6 +152,43 @@ func mustJSON(t *testing.T, value any) []byte {
 	return body
 }
 
+func TestAutomationWatcherBuildsGitHubSource(t *testing.T) {
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "github-token")
+	if err := os.WriteFile(tokenFile, []byte("token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := developmentautomation.AutomationConfig{
+		ManifestRepository: "repo", OperationalDBPath: filepath.Join(dir, "automation.sqlite"),
+		RepositoryBindings: []developmentautomation.RepositoryBinding{{Name: "primary", ForgeOrigin: "https://api.github.com", ForgeOwner: "owner", ForgeRepository: "repo", NIP34Coordinate: "repo", TokenFile: tokenFile, DefaultBranch: "main", PollingInterval: "30s"}},
+		SourceBindings:     []developmentautomation.SourceBinding{{Name: "github", Source: "github", Reference: "primary"}},
+	}
+	watcher, interval, err := automationWatcher(context.Background(), config, signingOptions{}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watcher.Store.Close()
+	if interval != 30*time.Second || len(watcher.Sources) != 1 {
+		t.Fatalf("interval=%s sources=%d", interval, len(watcher.Sources))
+	}
+	if _, ok := watcher.Sources[0].Source.(*developmentautomation.GitHubSource); !ok {
+		t.Fatalf("source=%T", watcher.Sources[0].Source)
+	}
+}
+
+func TestAutomationValidateConfigAcceptsGitHubExample(t *testing.T) {
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetArgs([]string{"automation", "validate-config", "--config", "../../config/development-automation.example.yaml"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"valid":true`) {
+		t.Fatalf("output=%s", out.String())
+	}
+}
+
 func TestAutomationValidateConfigAndStatusAreLocalOnly(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "automation.yaml")

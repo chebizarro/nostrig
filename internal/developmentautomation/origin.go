@@ -93,11 +93,17 @@ func mergeObservations(left, right Observation) (Observation, error) {
 	if a.CommitMessage == "" {
 		a.CommitMessage = b.CommitMessage
 	}
-	if a.PullRequest != nil && b.PullRequest != nil && a.PullRequest.HeadBranch != "" && b.PullRequest.HeadBranch != "" && a.PullRequest.HeadBranch != b.PullRequest.HeadBranch {
-		return Observation{}, errors.New("logical observation pull-request branch collision")
-	}
-	if b.PullRequest != nil && (a.PullRequest == nil || b.PullRequest.UpdatedAt.After(a.PullRequest.UpdatedAt)) {
-		a.PullRequest = b.PullRequest
+	if b.PullRequest != nil && b.PullRequest.Deleted {
+		if a.PullRequest == nil || a.PullRequest.Provider == "" || a.PullRequest.Provider == b.PullRequest.Provider {
+			a.PullRequest = b.PullRequest
+		}
+	} else {
+		if a.PullRequest != nil && b.PullRequest != nil && a.PullRequest.HeadBranch != "" && b.PullRequest.HeadBranch != "" && a.PullRequest.HeadBranch != b.PullRequest.HeadBranch {
+			return Observation{}, errors.New("logical observation pull-request branch collision")
+		}
+		if b.PullRequest != nil && (a.PullRequest == nil || a.PullRequest.Deleted || b.PullRequest.UpdatedAt.After(a.PullRequest.UpdatedAt)) {
+			a.PullRequest = b.PullRequest
+		}
 	}
 	statusByKey := map[string]ForgeCommitStatus{}
 	for _, status := range a.Statuses {

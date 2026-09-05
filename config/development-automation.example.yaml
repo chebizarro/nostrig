@@ -8,18 +8,18 @@ automation_principal: "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c
 grant_reference: "grant-event-id"
 repository_bindings:
   - name: "primary"
-    forge_origin: "https://code.example.com"
+    forge_origin: "https://api.github.com"
     forge_owner: "example"
     forge_repository: "repository"
     nip34_coordinate: "30617:b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac:repository"
     clone_urls:
-      - "https://code.example.com/example/repository.git"
-    token_file: ".manifest/gitea-token" # chmod 0600; secret contents are never serialized
+      - "https://github.com/example/repository.git"
+    token_file: ".manifest/github-token" # chmod 0600; fine-grained PAT or pre-issued App installation token
     default_branch: "main"
     polling_interval: "30s"
 source_bindings:
   - name: "forge-primary"
-    source: "gitea"
+    source: "github"
     reference: "primary"
   - name: "relay-primary"
     source: "nip34"
