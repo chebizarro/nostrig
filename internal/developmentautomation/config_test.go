@@ -42,6 +42,27 @@ func TestConfigAcceptsGitHubSourceAndRequiresTokenFile(t *testing.T) {
 	}
 }
 
+func TestConfigAcceptsGitLabSourceAndRequiresTokenFile(t *testing.T) {
+	config := validConfigYAML() + "repository_bindings:\n" +
+		"  - name: gitlab-repo\n" +
+		"    forge_origin: https://gitlab.example.com\n" +
+		"    forge_owner: example\n" +
+		"    forge_repository: repository\n" +
+		"    nip34_coordinate: \"30617:" + testPrincipal + ":repository\"\n" +
+		"    clone_urls: [\"https://gitlab.example.com/example/repository.git\"]\n" +
+		"    token_file: /owner-only/gitlab-token\n" +
+		"    default_branch: main\n" +
+		"    polling_interval: 30s\n"
+	config = strings.Replace(config, "{name: source, source: ci, reference: repo}", "{name: source, source: gitlab, reference: gitlab-repo}", 1)
+	if _, err := DecodeConfig([]byte(config)); err != nil {
+		t.Fatal(err)
+	}
+	withoutToken := strings.Replace(config, "    token_file: /owner-only/gitlab-token\n", "", 1)
+	if _, err := DecodeConfig([]byte(withoutToken)); err == nil || !strings.Contains(err.Error(), "token_file") {
+		t.Fatalf("missing GitLab token file err=%v", err)
+	}
+}
+
 func TestConfigContainsNoSignerSecretOrForgeToken(t *testing.T) {
 	for name, field := range map[string]string{"signer secret": "signer_secret: nope\n", "forge token": "forge_token: nope\n", "private key": "private_key: nope\n"} {
 		t.Run(name, func(t *testing.T) {

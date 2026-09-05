@@ -16,6 +16,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/developmentautomation"
 	"github.com/chebizarro/nostrig/internal/gitea"
 	githubapi "github.com/chebizarro/nostrig/internal/github"
+	gitlabapi "github.com/chebizarro/nostrig/internal/gitlab"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -408,12 +409,22 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 				return nil, 0, err
 			}
 			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.GitHubSource{Name: source.Name, Binding: binding, Client: client}})
+		case "gitlab":
+			token, err := gitlabapi.ReadTokenFile(binding.TokenFile)
+			if err != nil {
+				return nil, 0, err
+			}
+			client, err := gitlabapi.NewClient(binding.ForgeOrigin, token, nil)
+			if err != nil {
+				return nil, 0, err
+			}
+			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.GitLabSource{Name: source.Name, Binding: binding, Client: client}})
 		case "nip34":
 			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.NIP34Source{Name: source.Name, Binding: binding, Relays: config.Relays, Client: nip34.NewClient()}})
 		}
 	}
 	if len(sources) == 0 {
-		return nil, 0, errors.New("automation config has no Gitea, GitHub, or NIP-34 observation sources")
+		return nil, 0, errors.New("automation config has no Gitea, GitHub, GitLab, or NIP-34 observation sources")
 	}
 	store, err := developmentautomation.OpenSQLite(ctx, config.OperationalDBPath)
 	if err != nil {

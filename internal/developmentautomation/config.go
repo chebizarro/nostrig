@@ -184,15 +184,19 @@ func (c *AutomationConfig) Validate() error {
 		if _, duplicate := bindings[binding.Name]; duplicate {
 			return fmt.Errorf("duplicate source binding %q", binding.Name)
 		}
-		if binding.Source == "gitea" || binding.Source == "github" || binding.Source == "nip34" {
+		if binding.Source == "gitea" || binding.Source == "github" || binding.Source == "gitlab" || binding.Source == "nip34" {
 			if _, ok := repositories[binding.Reference]; !ok {
 				return fmt.Errorf("source binding %q references unknown repository binding %q", binding.Name, binding.Reference)
 			}
 		}
-		if binding.Source == "github" {
+		if binding.Source == "github" || binding.Source == "gitlab" {
 			for _, repository := range c.RepositoryBindings {
 				if repository.Name == binding.Reference && repository.TokenFile == "" {
-					return fmt.Errorf("GitHub source binding %q requires an owner-only token_file", binding.Name)
+					provider := "GitHub"
+					if binding.Source == "gitlab" {
+						provider = "GitLab"
+					}
+					return fmt.Errorf("%s source binding %q requires an owner-only token_file", provider, binding.Name)
 				}
 			}
 		}

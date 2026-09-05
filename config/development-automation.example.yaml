@@ -17,10 +17,23 @@ repository_bindings:
     token_file: ".manifest/github-token" # chmod 0600; fine-grained PAT or pre-issued App installation token
     default_branch: "main"
     polling_interval: "30s"
+  - name: "gitlab-primary"
+    forge_origin: "https://gitlab.example.com"
+    forge_owner: "example"
+    forge_repository: "repository"
+    nip34_coordinate: "30617:b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac:repository"
+    clone_urls:
+      - "https://gitlab.example.com/example/repository.git"
+    token_file: ".manifest/gitlab-token" # chmod 0600; GitLab access token sent only as PRIVATE-TOKEN
+    default_branch: "main"
+    polling_interval: "30s"
 source_bindings:
   - name: "forge-primary"
     source: "github"
     reference: "primary"
+  - name: "gitlab-primary"
+    source: "gitlab"
+    reference: "gitlab-primary"
   - name: "relay-primary"
     source: "nip34"
     reference: "primary"

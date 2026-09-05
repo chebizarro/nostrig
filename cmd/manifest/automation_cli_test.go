@@ -176,7 +176,31 @@ func TestAutomationWatcherBuildsGitHubSource(t *testing.T) {
 	}
 }
 
-func TestAutomationValidateConfigAcceptsGitHubExample(t *testing.T) {
+func TestAutomationWatcherBuildsGitLabSource(t *testing.T) {
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "gitlab-token")
+	if err := os.WriteFile(tokenFile, []byte("token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := developmentautomation.AutomationConfig{
+		ManifestRepository: "repo", OperationalDBPath: filepath.Join(dir, "automation.sqlite"),
+		RepositoryBindings: []developmentautomation.RepositoryBinding{{Name: "primary", ForgeOrigin: "https://gitlab.example.com", ForgeOwner: "owner", ForgeRepository: "repo", NIP34Coordinate: "repo", TokenFile: tokenFile, DefaultBranch: "main", PollingInterval: "30s"}},
+		SourceBindings:     []developmentautomation.SourceBinding{{Name: "gitlab", Source: "gitlab", Reference: "primary"}},
+	}
+	watcher, interval, err := automationWatcher(context.Background(), config, signingOptions{}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watcher.Store.Close()
+	if interval != 30*time.Second || len(watcher.Sources) != 1 {
+		t.Fatalf("interval=%s sources=%d", interval, len(watcher.Sources))
+	}
+	if _, ok := watcher.Sources[0].Source.(*developmentautomation.GitLabSource); !ok {
+		t.Fatalf("source=%T", watcher.Sources[0].Source)
+	}
+}
+
+func TestAutomationValidateConfigAcceptsForgeExamples(t *testing.T) {
 	root := newRootCmd()
 	var out bytes.Buffer
 	root.SetOut(&out)
