@@ -36,6 +36,7 @@ type Indexer struct {
 	// and its health stream converge independently: an entity revision never
 	// changes the fold, and a health update never changes the entity.
 	projects      sync.Map // map[string]*projectOwner, keyed by repository+entity type+id
+	customers     sync.Map // map[string]*customerOwner, keyed by repository+id
 	projectHealth sync.Map // map[string]*projectHealthOwner, keyed by repository+project coordinate
 	// cycles is keyed by scope rather than by cycle identity: a cycle's place in
 	// its scope's sequence chain is decided against other cycles, so the fold's
@@ -162,6 +163,11 @@ func (i *Indexer) templateOwner(key indexstore.TemplateKey) *templateOwner {
 func (i *Indexer) projectOwner(key indexstore.ProjectKey) *projectOwner {
 	value, _ := i.projects.LoadOrStore(key.Repository+"\x00"+string(key.EntityType)+"\x00"+key.ID, &projectOwner{})
 	return value.(*projectOwner)
+}
+
+func (i *Indexer) customerOwner(key indexstore.CustomerKey) *customerOwner {
+	value, _ := i.customers.LoadOrStore(key.Repository+"\x00"+key.ID, &customerOwner{})
+	return value.(*customerOwner)
 }
 
 func (i *Indexer) projectHealthOwner(repository, coordinate string) *projectHealthOwner {

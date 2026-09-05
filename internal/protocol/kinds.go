@@ -256,8 +256,12 @@ func (o OperationName) Family() (OperationFamily, bool) {
 type EntityType string
 
 const (
-	EntityPolicy     EntityType = "policy"
-	EntityProject    EntityType = "project"
+	EntityPolicy  EntityType = "policy"
+	EntityProject EntityType = "project"
+	// EntityCustomer is a repository-scoped customer directory record. Customer
+	// metadata and its request links share one signed revision lineage so there
+	// is exactly one writable copy of each relationship.
+	EntityCustomer   EntityType = "customer"
 	EntityInitiative EntityType = "initiative"
 	EntityCycle      EntityType = "cycle"
 	EntitySavedView  EntityType = "saved-view"
@@ -297,7 +301,7 @@ const (
 )
 
 var entityNamespaces = map[EntityType]string{
-	EntityPolicy: "policy", EntityProject: "project", EntityInitiative: "initiative",
+	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityInitiative: "initiative",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
 	EntityOrganization: "org",
 	EntityTeam:         "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",

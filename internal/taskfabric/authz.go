@@ -706,6 +706,25 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			return "", nil, fmt.Errorf("gate operation repository mismatch")
 		}
 		return requestedRepo, nil, nil
+	case ResourceCustomer:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		event, err := decodeSignedEventParam(p, "customer_event")
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid customer entity")
+		}
+		_, payload, err := validateCustomerEntity(*event)
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid customer entity")
+		}
+		if requestedRepo != payload.Repository {
+			return "", nil, fmt.Errorf("customer repository mismatch")
+		}
+		if err := requireCustomerMethodAction(descriptor.Name, payload.Action); err != nil {
+			return "", nil, err
+		}
+		return requestedRepo, nil, nil
 	case ResourceProject:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

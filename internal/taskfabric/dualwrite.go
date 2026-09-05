@@ -653,6 +653,52 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
 			Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
 	}
+	if descriptor.Mutation == MutationCustomer {
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if h.DualWrite == nil || !h.DualWrite.Enabled {
+			return nil, fmt.Errorf("customer publication requires durable dual-write execution")
+		}
+		preparer := h.CustomerMutations
+		if preparer == nil {
+			preparer, _ = h.Ledger.(CustomerPreparingLedger)
+		}
+		if preparer == nil {
+			return nil, fmt.Errorf("handler does not support customer preparation")
+		}
+		customerEvent, err := decodeSignedEventParam(params, "customer_event")
+		if err != nil {
+			return nil, err
+		}
+		if customerEvent.PubKey.Hex() != caller {
+			return nil, fmt.Errorf("command signer must equal customer signer")
+		}
+		publish := CustomerEntityPublishRequest{Repository: stringParam(params, "repo_addr"), ExpectedEventID: stringParam(params, "expected_event_id"), SignedEntity: cloneNostrEvent(*customerEvent), CommandID: event.ID.Hex(), CommandSigner: caller}
+		var bundle *MutationBundle
+		switch request.Method {
+		case "customer/create":
+			bundle, err = preparer.PrepareCustomerCreate(ctx, publish)
+		case "customer/update":
+			bundle, err = preparer.PrepareCustomerUpdate(ctx, publish)
+		case "customer/archive":
+			bundle, err = preparer.PrepareCustomerArchive(ctx, publish)
+		case "customer/link-request":
+			bundle, err = preparer.PrepareCustomerLinkRequest(ctx, publish)
+		case "customer/unlink-request":
+			bundle, err = preparer.PrepareCustomerUnlinkRequest(ctx, publish)
+		default:
+			return nil, fmt.Errorf("method %s has no customer handler", request.Method)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if bundle == nil || bundle.EntityEvent == nil {
+			return nil, fmt.Errorf("method %s did not prepare a customer bundle", request.Method)
+		}
+		return &PreparedIntent{Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation, Bundle: cloneMutationBundle(bundle), LegacyResult: append(json.RawMessage(nil), bundle.LegacyResult...)}, nil
+	}
 	if descriptor.Mutation == MutationProject {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

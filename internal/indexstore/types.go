@@ -124,7 +124,10 @@ const (
 	// ReasonProjectIdentityConflict reports a logical project identity claimed by
 	// more than one root revision. Non-winning roots stay readable, so the
 	// conflict is reported rather than resolved out of view.
-	ReasonProjectIdentityConflict ReasonCode = "project_identity_conflict"
+	ReasonProjectIdentityConflict   ReasonCode = "project_identity_conflict"
+	ReasonCustomerSuccessionInvalid ReasonCode = "customer_succession_invalid"
+	ReasonCustomerIdentityConflict  ReasonCode = "customer_identity_conflict"
+	ReasonCustomerRevisionUnknown   ReasonCode = "customer_revision_unknown"
 	// ReasonProjectRevisionUnknown reports a pinned project revision this
 	// workspace has not retained.
 	ReasonProjectRevisionUnknown ReasonCode = "project_revision_unknown"

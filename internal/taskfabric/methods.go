@@ -37,7 +37,8 @@ const (
 	// one resource because they share one payload, one authority rule, and one
 	// repository anchor; only the parent rules differ, and those are the
 	// contract's business rather than the registry's.
-	ResourceProject ResourceExpectation = "project"
+	ResourceProject  ResourceExpectation = "project"
+	ResourceCustomer ResourceExpectation = "customer"
 
 	// ResourceCycle covers the timebox cycle family. A cycle is scoped to a team
 	// or to a teamless repository, exactly as a workflow configuration is, so the
@@ -134,7 +135,8 @@ const (
 	// MutationProject is the caller-signed project, initiative, and milestone
 	// publication. Its CAS basis is the projected current revision, so it is
 	// never offline-queueable.
-	MutationProject MutationKind = "project"
+	MutationProject  MutationKind = "project"
+	MutationCustomer MutationKind = "customer"
 	// MutationCycle is the caller-signed cycle publication. Its CAS basis is the
 	// projected current revision and, for anything past the first cycle of a
 	// scope, the projected sequence chain; neither exists offline, so it is never
@@ -213,6 +215,7 @@ const (
 	handleTemplatePublish
 	handleTemplateQuery
 	handleProjectPublish
+	handleCustomerPublish
 	handleProjectQuery
 	handleCyclePublish
 	handleSavedViewPublish
@@ -720,6 +723,36 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceTemplate, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"team", "scope", "variant", "recurring", "limit", "allow_incomplete"}},
 		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "customer/create", CLIOperation: "customer-create", Handler: handleCustomerPublish, Mutation: MutationCustomer, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCustomer, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "customer_event"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "customer/update", CLIOperation: "customer-update", Handler: handleCustomerPublish, Mutation: MutationCustomer, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCustomer, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "customer_event", "expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "customer/archive", CLIOperation: "customer-archive", Handler: handleCustomerPublish, Mutation: MutationCustomer, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCustomer, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "customer_event", "expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "customer/link-request", CLIOperation: "customer-link-request", Handler: handleCustomerPublish, Mutation: MutationCustomer, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCustomer, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "customer_event", "expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "customer/unlink-request", CLIOperation: "customer-unlink-request", Handler: handleCustomerPublish, Mutation: MutationCustomer, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCustomer, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "customer_event", "expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
 	},
 	{
 		Name: "project/create", CLIOperation: "project-create", Handler: handleProjectPublish, Mutation: MutationProject, OfflineQueue: OfflineQueueNever,

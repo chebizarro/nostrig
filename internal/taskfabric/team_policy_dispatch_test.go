@@ -258,7 +258,7 @@ func TestEveryRegisteredMethodReachesADispatchCase(t *testing.T) {
 		handleGrantDelegate: true, handleGrantRevoke: true, handleGrantRotateKey: true,
 		handleTeamPolicyQuery: true, handleWorkflowPublish: true, handleWorkflowQuery: true,
 		handleTemplatePublish: true, handleTemplateQuery: true,
-		handleProjectPublish: true, handleProjectQuery: true, handleProjectMembership: true,
+		handleProjectPublish: true, handleCustomerPublish: true, handleProjectQuery: true, handleProjectMembership: true,
 		handleProjectHealthPublish: true, handleRoadmapQuery: true,
 		handleCyclePublish: true, handleCycleQuery: true,
 		handleCycleMembership: true, handleCycleRollover: true,

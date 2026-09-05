@@ -90,6 +90,10 @@ type Handler struct {
 	TemplateInstantiation *TemplateInstantiator
 	// ProjectMutations prepares caller-signed project-family entities.
 	ProjectMutations ProjectPreparingLedger
+	// CustomerMutations prepares caller-signed customer directory revisions.
+	CustomerMutations CustomerPreparingLedger
+	// Customers reads the same active projection used for customer CAS.
+	Customers CustomerStateRepository
 	// CycleMutations prepares caller-signed cycle entities.
 	CycleMutations CyclePreparingLedger
 	// Cycles reads the projected cycle the publication CAS is taken against. It
@@ -324,6 +328,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return h.dispatchTemplateQuery(ctx, descriptor, p)
 	case handleProjectPublish:
 		return nil, fmt.Errorf("project publication requires durable dual-write execution")
+	case handleCustomerPublish:
+		return nil, fmt.Errorf("customer publication requires durable dual-write execution")
 	case handleCyclePublish:
 		return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
 	case handleSavedViewPublish:

@@ -134,6 +134,12 @@ type ProjectAuthorizer interface {
 	DecideProject(context.Context, AuthorizedEvent, protocol.ProjectV1) (AuthorizationResult, error)
 }
 
+// CustomerAuthorizer is the fail-closed extension for caller-signed customer
+// directory revisions.
+type CustomerAuthorizer interface {
+	DecideCustomer(context.Context, AuthorizedEvent, protocol.CustomerV1) (AuthorizationResult, error)
+}
+
 // CycleAuthorizer is the fail-closed extension for caller-signed cycle
 // entities. Like every other typed entity authorizer it is optional and
 // separate, so an Indexer configured with an authorizer that predates cycles

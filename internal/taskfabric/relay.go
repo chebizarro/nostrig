@@ -1506,6 +1506,8 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.TemplateMutations = &TemplateMutationPreparer{State: templateState}
 		projectState := indexed.Projects
 		handler.ProjectMutations = &ProjectMutationPreparer{State: projectState}
+		customerState := indexed.Customers
+		handler.CustomerMutations = &CustomerMutationPreparer{State: customerState}
 		handler.ProjectMembership = &ProjectMembershipPreparer{State: projectState}
 		handler.ProjectHealthMutations = &ProjectHealthMutationPreparer{
 			Projects: projectState, Health: IndexstoreProjectHealthStateRepository{Store: hierarchyStore},

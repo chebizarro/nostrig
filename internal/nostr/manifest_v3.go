@@ -203,6 +203,16 @@ func BuildProjectEntityEvent(payload protocol.ProjectV1, at time.Time) (*gonostr
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildCustomerEntityEvent constructs an unsigned typed kind-30910 customer
+// entity. The caller signs every directory and link revision.
+func BuildCustomerEntityEvent(payload protocol.CustomerV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildCustomerEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build customer entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildCycleEntityEvent constructs an unsigned typed kind-30910 cycle entity.
 // The caller signs it, so a cycle's schedule, targets, and close facts are
 // always the statement of an identified author rather than of the service.

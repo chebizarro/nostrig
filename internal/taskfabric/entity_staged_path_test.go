@@ -3,8 +3,12 @@ package taskfabric
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	gonostr "fiatjaf.com/nostr"
+	manifestnostr "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -22,6 +26,33 @@ func TestOperationlessEntityFamiliesEnterTheStagedOutbox(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
+	})
+
+	t.Run("customer", func(t *testing.T) {
+		var key gonostr.SecretKey
+		key[31] = 23
+		author := key.Public().Hex()
+		repository := "30617:" + author + ":manifest"
+		policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+		if err != nil {
+			t.Fatal(err)
+		}
+		coordinate, err := protocol.CustomerCoordinate(author, repository, "acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := protocol.CustomerV1{Schema: protocol.SchemaCustomerV1, ID: "acme", CustomerCoordinate: coordinate, Repository: repository, Policy: "30910:" + author + ":" + policyD, PolicyEventID: strings.Repeat("a", 64), Action: protocol.CustomerActionCreate, Name: "Acme", Tier: "standard"}
+		event, err := manifestnostr.BuildCustomerEntityEvent(payload, time.Unix(1700000000, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := event.Sign(key); err != nil {
+			t.Fatal(err)
+		}
+		bundle := &MutationBundle{BundleID: "customer-staged", Repository: repository, ResourceKind: ResourceKindCustomer, ResourceID: coordinate, EntityEvent: event}
 		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
 		defer publisher.Close()
 		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})

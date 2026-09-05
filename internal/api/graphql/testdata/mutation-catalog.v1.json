@@ -66,6 +66,105 @@
       ]
     },
     {
+      "Method": "customer/archive",
+      "Mutation": "customer",
+      "Resource": "customer",
+      "Revision": "none",
+      "CLIOperation": "customer-archive",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "customer/create",
+      "Mutation": "customer",
+      "Resource": "customer",
+      "Revision": "none",
+      "CLIOperation": "customer-create",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "customer_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "customer/link-request",
+      "Mutation": "customer",
+      "Resource": "customer",
+      "Revision": "none",
+      "CLIOperation": "customer-link-request",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "customer/unlink-request",
+      "Mutation": "customer",
+      "Resource": "customer",
+      "Revision": "none",
+      "CLIOperation": "customer-unlink-request",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "customer/update",
+      "Mutation": "customer",
+      "Resource": "customer",
+      "Revision": "none",
+      "CLIOperation": "customer-update",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
       "Method": "cycle/add-task",
       "Mutation": "task",
       "Resource": "task",

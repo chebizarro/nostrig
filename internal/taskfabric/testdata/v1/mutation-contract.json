@@ -114,6 +114,65 @@
       ]
     },
     {
+      "cli_operation": "customer-archive",
+      "method": "customer/archive",
+      "mutation": "customer",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "customer_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "customer-create",
+      "method": "customer/create",
+      "mutation": "customer",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "customer_event"
+      ]
+    },
+    {
+      "cli_operation": "customer-link-request",
+      "method": "customer/link-request",
+      "mutation": "customer",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "customer_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "customer-unlink-request",
+      "method": "customer/unlink-request",
+      "mutation": "customer",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "customer_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "customer-update",
+      "method": "customer/update",
+      "mutation": "customer",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "customer_event",
+        "expected_event_id"
+      ]
+    },
+    {
       "cli_operation": "cycle-add-task",
       "method": "cycle/add-task",
       "mutation": "task",

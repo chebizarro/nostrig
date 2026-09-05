@@ -374,6 +374,9 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildProjectProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
+	if err := i.rebuildCustomerProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
 	if err := i.rebuildProjectHealthProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
@@ -942,6 +945,65 @@ func (i *Indexer) rebuildProjectProjections(ctx context.Context, generation stri
 				return nil
 			}
 			_, err := tx.ReplaceProjectProjection(ctx, fold.winner, 0)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rebuildCustomerProjections re-derives every customer lineage and its
+// normalized request links from the retained signed entity inputs.
+func (i *Indexer) rebuildCustomerProjections(ctx context.Context, generation string, inputs []indexstore.ReplayInput) error {
+	revisions := map[indexstore.CustomerKey][]indexstore.CustomerRecord{}
+	for _, input := range inputs {
+		if !effectiveAllow(input.Authorization) {
+			continue
+		}
+		entity, err := replayCollaborationEntity(input, protocol.EntityCustomer)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			continue
+		}
+		payload, err := protocol.DecodeCustomer(*entity)
+		if err != nil {
+			return err
+		}
+		key, err := indexstore.CustomerKeyForCoordinate(payload.CustomerCoordinate)
+		if err != nil {
+			return err
+		}
+		record, err := indexstore.CanonicalCustomerRecord(indexstore.CustomerRecord{
+			Key: key, ProjectionGeneration: generation, Customer: payload, EventID: input.Event.EventID,
+			Author: input.Event.PubKey, CreatedAt: input.Event.CreatedAt,
+			AuthorizationEvidenceCoordinate: evidenceCoordinate(input.Authorization),
+		})
+		if err != nil {
+			return err
+		}
+		revisions[key] = append(revisions[key], record)
+	}
+	keys := make([]indexstore.CustomerKey, 0, len(revisions))
+	for key := range revisions {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(a, b int) bool { return keys[a].ID < keys[b].ID })
+	for _, key := range keys {
+		fold := foldCustomerRevisions(revisions[key], indexstore.CustomerRecord{})
+		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, revision := range fold.retained {
+				if err := tx.PutCustomerRevision(ctx, revision); err != nil {
+					return err
+				}
+			}
+			if !fold.hasWinner {
+				return nil
+			}
+			_, err := tx.ReplaceCustomerProjection(ctx, fold.winner, 0)
 			return err
 		})
 		if err != nil {

@@ -110,6 +110,15 @@ func (i *Indexer) decideProject(ctx context.Context, event AuthorizedEvent, payl
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideCustomer(ctx context.Context, event AuthorizedEvent, payload protocol.CustomerV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(CustomerAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("customer authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideCustomer(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideCycle(ctx context.Context, event AuthorizedEvent, payload protocol.CycleV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(CycleAuthorizer)
 	if !ok {
@@ -430,6 +439,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored %s %s: %v", indexstore.ErrIntegrityViolation, body.Type, eventID, err)
 			}
 			return i.processProject(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityCustomer:
+			payload, err := protocol.DecodeCustomer(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored customer %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processCustomer(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityCycle:
 			payload, err := protocol.DecodeCycle(*body)
 			if err != nil {
