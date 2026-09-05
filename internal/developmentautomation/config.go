@@ -71,6 +71,7 @@ type RepositoryBinding struct {
 	NIP34Coordinate string   `json:"nip34_coordinate" yaml:"nip34_coordinate"`
 	CloneURLs       []string `json:"clone_urls" yaml:"clone_urls"`
 	TokenFile       string   `json:"token_file,omitempty" yaml:"token_file,omitempty"`
+	WriteEnabled    bool     `json:"write_enabled,omitempty" yaml:"write_enabled,omitempty"`
 	DefaultBranch   string   `json:"default_branch" yaml:"default_branch"`
 	PollingInterval string   `json:"polling_interval" yaml:"polling_interval"`
 }
@@ -194,9 +195,13 @@ func (c *AutomationConfig) Validate() error {
 		if len(binding.CloneURLs) == 0 {
 			return fmt.Errorf("repository binding %q requires clone_urls", binding.Name)
 		}
+		if binding.WriteEnabled && binding.TokenFile == "" {
+			return fmt.Errorf("write-enabled repository binding %q requires an owner-only token_file", binding.Name)
+		}
 		repositories[binding.Name] = struct{}{}
 	}
 	bindings := map[string]struct{}{}
+	forgeSources := map[string]bool{}
 	for i := range c.SourceBindings {
 		binding := &c.SourceBindings[i]
 		binding.Name, binding.Source, binding.Reference = strings.TrimSpace(binding.Name), strings.TrimSpace(binding.Source), strings.TrimSpace(binding.Reference)
@@ -211,6 +216,9 @@ func (c *AutomationConfig) Validate() error {
 				return fmt.Errorf("source binding %q references unknown repository binding %q", binding.Name, binding.Reference)
 			}
 		}
+		if binding.Source == "gitea" || binding.Source == "github" || binding.Source == "gitlab" {
+			forgeSources[binding.Reference] = true
+		}
 		if binding.Source == "github" || binding.Source == "gitlab" {
 			for _, repository := range c.RepositoryBindings {
 				if repository.Name == binding.Reference && repository.TokenFile == "" {
@@ -223,6 +231,11 @@ func (c *AutomationConfig) Validate() error {
 			}
 		}
 		bindings[binding.Name] = struct{}{}
+	}
+	for _, repository := range c.RepositoryBindings {
+		if repository.WriteEnabled && !forgeSources[repository.Name] {
+			return fmt.Errorf("write-enabled repository binding %q requires a Gitea, GitHub, or GitLab source", repository.Name)
+		}
 	}
 	c.Webhooks.Listen = strings.TrimSpace(c.Webhooks.Listen)
 	c.Webhooks.MinInterval = strings.TrimSpace(c.Webhooks.MinInterval)

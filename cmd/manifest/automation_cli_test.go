@@ -160,7 +160,7 @@ func TestAutomationWatcherBuildsGitHubSource(t *testing.T) {
 	}
 	config := developmentautomation.AutomationConfig{
 		ManifestRepository: "repo", OperationalDBPath: filepath.Join(dir, "automation.sqlite"),
-		RepositoryBindings: []developmentautomation.RepositoryBinding{{Name: "primary", ForgeOrigin: "https://api.github.com", ForgeOwner: "owner", ForgeRepository: "repo", NIP34Coordinate: "repo", TokenFile: tokenFile, DefaultBranch: "main", PollingInterval: "30s"}},
+		RepositoryBindings: []developmentautomation.RepositoryBinding{{Name: "primary", ForgeOrigin: "https://api.github.com", ForgeOwner: "owner", ForgeRepository: "repo", NIP34Coordinate: "repo", TokenFile: tokenFile, WriteEnabled: true, DefaultBranch: "main", PollingInterval: "30s"}},
 		SourceBindings:     []developmentautomation.SourceBinding{{Name: "github", Source: "github", Reference: "primary"}},
 	}
 	watcher, interval, err := automationWatcher(context.Background(), config, signingOptions{}, time.Second)
@@ -174,6 +174,9 @@ func TestAutomationWatcherBuildsGitHubSource(t *testing.T) {
 	if _, ok := watcher.Sources[0].Source.(*developmentautomation.GitHubSource); !ok {
 		t.Fatalf("source=%T", watcher.Sources[0].Source)
 	}
+	if len(watcher.ForgeWriters) != 1 || watcher.ForgeWriters[0].Provider != "github" {
+		t.Fatalf("writers=%#v", watcher.ForgeWriters)
+	}
 }
 
 func TestAutomationWatcherBuildsGitLabSource(t *testing.T) {
@@ -184,7 +187,7 @@ func TestAutomationWatcherBuildsGitLabSource(t *testing.T) {
 	}
 	config := developmentautomation.AutomationConfig{
 		ManifestRepository: "repo", OperationalDBPath: filepath.Join(dir, "automation.sqlite"),
-		RepositoryBindings: []developmentautomation.RepositoryBinding{{Name: "primary", ForgeOrigin: "https://gitlab.example.com", ForgeOwner: "owner", ForgeRepository: "repo", NIP34Coordinate: "repo", TokenFile: tokenFile, DefaultBranch: "main", PollingInterval: "30s"}},
+		RepositoryBindings: []developmentautomation.RepositoryBinding{{Name: "primary", ForgeOrigin: "https://gitlab.example.com", ForgeOwner: "owner", ForgeRepository: "repo", NIP34Coordinate: "repo", TokenFile: tokenFile, WriteEnabled: true, DefaultBranch: "main", PollingInterval: "30s"}},
 		SourceBindings:     []developmentautomation.SourceBinding{{Name: "gitlab", Source: "gitlab", Reference: "primary"}},
 	}
 	watcher, interval, err := automationWatcher(context.Background(), config, signingOptions{}, time.Second)
@@ -197,6 +200,9 @@ func TestAutomationWatcherBuildsGitLabSource(t *testing.T) {
 	}
 	if _, ok := watcher.Sources[0].Source.(*developmentautomation.GitLabSource); !ok {
 		t.Fatalf("source=%T", watcher.Sources[0].Source)
+	}
+	if len(watcher.ForgeWriters) != 1 || watcher.ForgeWriters[0].Provider != "gitlab" {
+		t.Fatalf("writers=%#v", watcher.ForgeWriters)
 	}
 }
 

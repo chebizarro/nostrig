@@ -52,6 +52,23 @@ func TestGitHubSourceIntegrationSDKConformance(t *testing.T) {
 	conformance.RunObservationSource(t, newGitHubConformanceDriver)
 }
 
+func TestGitHubSourceSuppressesManifestStatusEcho(t *testing.T) {
+	driver := newGitHubConformanceDriver(t).(*githubConformanceDriver)
+	defer driver.Close()
+	baseline, err := driver.Source("generation-a").Poll(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver.SetScenario(githubOwnStatusEcho)
+	echoed, err := driver.Source("generation-a").Poll(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(baseline.Observations) != 1 || len(echoed.Observations) != 1 || baseline.Observations[0].Reference.Revision != echoed.Observations[0].Reference.Revision || string(baseline.Observations[0].Payload) != string(echoed.Observations[0].Payload) {
+		t.Fatalf("own status changed observation")
+	}
+}
+
 func TestGitHubDeletedPullRequestProducesNewTombstoneRevision(t *testing.T) {
 	driver := newGitHubConformanceDriver(t).(*githubConformanceDriver)
 	defer driver.Close()
@@ -111,6 +128,7 @@ func TestGitHubTokenDoesNotReachOperationalDatabase(t *testing.T) {
 }
 
 const githubPullDeleted conformance.Scenario = "github_pull_deleted"
+const githubOwnStatusEcho conformance.Scenario = "github_own_status_echo"
 
 type githubConformanceDriver struct {
 	mu         sync.Mutex
@@ -199,6 +217,10 @@ func (d *githubConformanceDriver) serveHTTP(w http.ResponseWriter, r *http.Reque
 		build := fmt.Sprintf(`{"id":2,"state":"success","context":"build%s","description":"passed%s","target_url":"https://ci.example/status%s","created_at":"1970-01-01T00:00:11Z","updated_at":"1970-01-01T00:00:11Z"}`, secret, secret, secret)
 		deploy := fmt.Sprintf(`{"id":3,"state":"success","context":"deploy%s","description":"passed%s","target_url":"https://ci.example/deploy%s","created_at":"1970-01-01T00:00:12Z","updated_at":"1970-01-01T00:00:12Z"}`, secret, secret, secret)
 		body := "[" + build + "," + deploy + "]"
+		if scenario == githubOwnStatusEcho {
+			manifest := fmt.Sprintf(`{"id":4,"state":"success","context":"manifest","description":"%s","target_url":"","created_at":"1970-01-01T00:00:13Z","updated_at":"1970-01-01T00:00:13Z"}`, integrationsdk.StatusDescription("action-key"))
+			body = "[" + build + "," + deploy + "," + manifest + "]"
+		}
 		if scenario == conformance.DuplicateReordered {
 			body = "[" + deploy + "," + build + "," + deploy + "," + build + "]"
 		}

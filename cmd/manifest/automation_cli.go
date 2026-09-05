@@ -16,6 +16,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/developmentautomation"
+	"github.com/chebizarro/nostrig/internal/forgewriter"
 	"github.com/chebizarro/nostrig/internal/gitea"
 	githubapi "github.com/chebizarro/nostrig/internal/github"
 	gitlabapi "github.com/chebizarro/nostrig/internal/gitlab"
@@ -381,6 +382,8 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 		}
 	}
 	var sources []developmentautomation.BoundObservationSource
+	var writers []developmentautomation.BoundForgeWriter
+	writerKeys := map[string]bool{}
 	for _, source := range config.SourceBindings {
 		binding, ok := repositories[source.Reference]
 		if !ok {
@@ -401,6 +404,14 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 				return nil, 0, err
 			}
 			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.GiteaSource{Name: source.Name, Binding: binding, Client: client}})
+			if binding.WriteEnabled && !writerKeys[source.Source+"\x00"+binding.Name] {
+				writer, err := forgewriter.New(source.Source, binding.ForgeOrigin, token, binding.ForgeOwner, binding.ForgeRepository, nil)
+				if err != nil {
+					return nil, 0, err
+				}
+				writers = append(writers, developmentautomation.BoundForgeWriter{Provider: source.Source, RepositoryBinding: binding.Name, Writer: writer})
+				writerKeys[source.Source+"\x00"+binding.Name] = true
+			}
 		case "github":
 			token, err := githubapi.ReadTokenFile(binding.TokenFile)
 			if err != nil {
@@ -411,6 +422,14 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 				return nil, 0, err
 			}
 			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.GitHubSource{Name: source.Name, Binding: binding, Client: client}})
+			if binding.WriteEnabled && !writerKeys[source.Source+"\x00"+binding.Name] {
+				writer, err := forgewriter.New(source.Source, binding.ForgeOrigin, token, binding.ForgeOwner, binding.ForgeRepository, nil)
+				if err != nil {
+					return nil, 0, err
+				}
+				writers = append(writers, developmentautomation.BoundForgeWriter{Provider: source.Source, RepositoryBinding: binding.Name, Writer: writer})
+				writerKeys[source.Source+"\x00"+binding.Name] = true
+			}
 		case "gitlab":
 			token, err := gitlabapi.ReadTokenFile(binding.TokenFile)
 			if err != nil {
@@ -421,6 +440,14 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 				return nil, 0, err
 			}
 			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.GitLabSource{Name: source.Name, Binding: binding, Client: client}})
+			if binding.WriteEnabled && !writerKeys[source.Source+"\x00"+binding.Name] {
+				writer, err := forgewriter.New(source.Source, binding.ForgeOrigin, token, binding.ForgeOwner, binding.ForgeRepository, nil)
+				if err != nil {
+					return nil, 0, err
+				}
+				writers = append(writers, developmentautomation.BoundForgeWriter{Provider: source.Source, RepositoryBinding: binding.Name, Writer: writer})
+				writerKeys[source.Source+"\x00"+binding.Name] = true
+			}
 		case "nip34":
 			sources = append(sources, developmentautomation.BoundObservationSource{Name: source.Name, Source: &developmentautomation.NIP34Source{Name: source.Name, Binding: binding, Relays: config.Relays, Client: nip34.NewClient()}})
 		}
@@ -432,7 +459,7 @@ func automationWatcher(ctx context.Context, config developmentautomation.Automat
 	if err != nil {
 		return nil, 0, err
 	}
-	watcher := &developmentautomation.Watcher{Sources: sources, Store: store}
+	watcher := &developmentautomation.Watcher{Sources: sources, Store: store, ForgeWriters: writers}
 	snapshots := manifestAutomationSnapshot{config: config}
 	snapshot := func(ctx context.Context, _ developmentautomation.Observation) (developmentautomation.MagicWordSnapshot, error) {
 		return snapshots.load(ctx)

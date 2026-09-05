@@ -331,6 +331,9 @@ func (s *GitHubSource) readGitHubStatuses(ctx context.Context, key githubapi.Rep
 			break
 		}
 		for _, status := range result.Statuses {
+			if integrationsdk.IsManifestStatusEcho(status.Context, status.Description) {
+				continue
+			}
 			at := status.UpdatedAt
 			if at.IsZero() {
 				at = status.CreatedAt

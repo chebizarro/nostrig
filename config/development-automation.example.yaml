@@ -15,6 +15,7 @@ repository_bindings:
     clone_urls:
       - "https://github.com/example/repository.git"
     token_file: ".manifest/github-token" # chmod 0600; fine-grained PAT or pre-issued App installation token
+    write_enabled: false # opt in only after granting forge comment/status permissions
     default_branch: "main"
     polling_interval: "30s"
   - name: "gitlab-primary"
@@ -25,6 +26,7 @@ repository_bindings:
     clone_urls:
       - "https://gitlab.example.com/example/repository.git"
     token_file: ".manifest/gitlab-token" # chmod 0600; GitLab access token sent only as PRIVATE-TOKEN
+    write_enabled: false # opt in only after granting forge comment/status permissions
     default_branch: "main"
     polling_interval: "30s"
 source_bindings:

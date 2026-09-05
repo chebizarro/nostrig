@@ -1,6 +1,7 @@
 package developmentautomation
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"embed"
@@ -18,7 +19,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const journalSchemaVersion = 7
+const journalSchemaVersion = 8
 
 //go:embed migrations/*.sql
 var journalMigrations embed.FS
@@ -591,6 +592,137 @@ func (s *SQLiteStore) RecordMaterializedPlannerCheckpoint(ctx context.Context, a
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO materialized_planner_checkpoints(action_key,planner_id,rule_revision,input_digest,materialized_event_id,planned_at) VALUES(?,?,?,?,?,?) ON CONFLICT(action_key,planner_id) DO UPDATE SET rule_revision=excluded.rule_revision,input_digest=excluded.input_digest,materialized_event_id=excluded.materialized_event_id,planned_at=excluded.planned_at`, actionKey, plannerID, ruleRevision, inputDigest, materializedEventID, at.UTC().Format(time.RFC3339Nano))
 	return err
+}
+
+func (s *SQLiteStore) PutForgeWrite(ctx context.Context, record ForgeWriteRecord, at time.Time) (ForgeWriteRecord, bool, error) {
+	if record.WriteKey == "" || record.ManifestActionKey == "" || record.MaterializedEventID == "" || record.RepositoryBinding == "" || record.Provider == "" || record.Kind == "" || record.Write.IdempotencyKey == "" {
+		return ForgeWriteRecord{}, false, errors.New("forge write journal fields are required")
+	}
+	raw, err := json.Marshal(record.Write)
+	if err != nil {
+		return ForgeWriteRecord{}, false, err
+	}
+	stamp := at.UTC().Format(time.RFC3339Nano)
+	result, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO forge_write_actions(write_key,manifest_action_key,materialized_event_id,repository_binding,provider,write_kind,write_json,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, record.WriteKey, record.ManifestActionKey, record.MaterializedEventID, record.RepositoryBinding, record.Provider, record.Kind, raw, ForgeWritePending, stamp, stamp)
+	if err != nil {
+		return ForgeWriteRecord{}, false, err
+	}
+	created, _ := result.RowsAffected()
+	stored, err := s.ForgeWrite(ctx, record.WriteKey)
+	if err != nil {
+		return ForgeWriteRecord{}, false, err
+	}
+	storedRaw, _ := json.Marshal(stored.Write)
+	if stored.ManifestActionKey != record.ManifestActionKey || stored.MaterializedEventID != record.MaterializedEventID || stored.RepositoryBinding != record.RepositoryBinding || stored.Provider != record.Provider || stored.Kind != record.Kind || !bytes.Equal(storedRaw, raw) {
+		return ForgeWriteRecord{}, false, fmt.Errorf("%w: forge write key collision", ErrIntegrity)
+	}
+	return stored, created == 1, nil
+}
+
+func (s *SQLiteStore) ForgeWrite(ctx context.Context, key string) (ForgeWriteRecord, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT write_key,manifest_action_key,materialized_event_id,repository_binding,provider,write_kind,write_json,state,receipt_json,safe_error_code,safe_error_message,attempts,created_at,updated_at FROM forge_write_actions WHERE write_key=?`, key)
+	return scanForgeWrite(row)
+}
+
+func (s *SQLiteStore) PendingForgeWrites(ctx context.Context) ([]ForgeWriteRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT write_key,manifest_action_key,materialized_event_id,repository_binding,provider,write_kind,write_json,state,receipt_json,safe_error_code,safe_error_message,attempts,created_at,updated_at FROM forge_write_actions WHERE state IN (?,?) ORDER BY created_at,write_key`, ForgeWritePending, ForgeWriteRetryable)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ForgeWriteRecord
+	for rows.Next() {
+		record, err := scanForgeWrite(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, record)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ForgeWrites(ctx context.Context) ([]ForgeWriteRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT write_key,manifest_action_key,materialized_event_id,repository_binding,provider,write_kind,write_json,state,receipt_json,safe_error_code,safe_error_message,attempts,created_at,updated_at FROM forge_write_actions ORDER BY created_at,write_key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ForgeWriteRecord
+	for rows.Next() {
+		record, err := scanForgeWrite(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, record)
+	}
+	return out, rows.Err()
+}
+
+type forgeWriteScanner interface{ Scan(...any) error }
+
+func scanForgeWrite(scanner forgeWriteScanner) (ForgeWriteRecord, error) {
+	var record ForgeWriteRecord
+	var raw, receipt []byte
+	var state string
+	var safeCode, safeMessage sql.NullString
+	var created, updated string
+	if err := scanner.Scan(&record.WriteKey, &record.ManifestActionKey, &record.MaterializedEventID, &record.RepositoryBinding, &record.Provider, &record.Kind, &raw, &state, &receipt, &safeCode, &safeMessage, &record.Attempts, &created, &updated); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ForgeWriteRecord{}, ErrNotFound
+		}
+		return ForgeWriteRecord{}, err
+	}
+	if json.Unmarshal(raw, &record.Write) != nil {
+		return ForgeWriteRecord{}, fmt.Errorf("%w: decode forge write", ErrIntegrity)
+	}
+	record.State = ForgeWriteState(state)
+	if len(receipt) != 0 {
+		var value ForgeWriteReceipt
+		if json.Unmarshal(receipt, &value) != nil {
+			return ForgeWriteRecord{}, fmt.Errorf("%w: decode forge receipt", ErrIntegrity)
+		}
+		record.Receipt = &value
+	}
+	if safeCode.Valid || safeMessage.Valid {
+		record.SafeError = &SafeError{Code: safeCode.String, Message: safeMessage.String}
+	}
+	var err error
+	if record.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
+		return ForgeWriteRecord{}, fmt.Errorf("%w: forge write created time", ErrIntegrity)
+	}
+	if record.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil {
+		return ForgeWriteRecord{}, fmt.Errorf("%w: forge write updated time", ErrIntegrity)
+	}
+	return record, nil
+}
+
+func (s *SQLiteStore) MarkForgeWriteApplied(ctx context.Context, key string, receipt ForgeWriteReceipt, at time.Time) error {
+	if receipt.ProviderID == "" || receipt.ProviderRevision == "" {
+		return errors.New("forge write receipt is incomplete")
+	}
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE forge_write_actions SET state=?,receipt_json=?,safe_error_code=NULL,safe_error_message=NULL,attempts=attempts+1,updated_at=? WHERE write_key=? AND state IN (?,?)`, ForgeWriteApplied, raw, at.UTC().Format(time.RFC3339Nano), key, ForgeWritePending, ForgeWriteRetryable)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLiteStore) MarkForgeWriteRetryable(ctx context.Context, key string, at time.Time) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE forge_write_actions SET state=?,receipt_json=NULL,safe_error_code=?,safe_error_message=?,attempts=attempts+1,updated_at=? WHERE write_key=? AND state IN (?,?)`, ForgeWriteRetryable, "forge_write_failed", "forge side effect failed; retry pending", at.UTC().Format(time.RFC3339Nano), key, ForgeWritePending, ForgeWriteRetryable)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *SQLiteStore) ObservationCount(ctx context.Context) (int, error) {

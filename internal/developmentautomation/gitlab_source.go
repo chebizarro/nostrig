@@ -296,6 +296,9 @@ func (s *GitLabSource) readGitLabCI(ctx context.Context, key gitlabapi.Repositor
 			break
 		}
 		for _, pipeline := range result.Pipelines {
+			if strings.TrimSpace(pipeline.Name) == integrationsdk.ManifestStatusContext {
+				continue
+			}
 			if head := strings.ToLower(strings.TrimSpace(pipeline.SHA)); head != "" && head != sha {
 				return errors.New("GitLab pipeline commit identity mismatch")
 			}
@@ -352,6 +355,9 @@ func (s *GitLabSource) readGitLabJobs(ctx context.Context, key gitlabapi.Reposit
 			break
 		}
 		for _, job := range result.Jobs {
+			if strings.TrimSpace(job.Name) == integrationsdk.ManifestStatusContext {
+				continue
+			}
 			if head := strings.ToLower(strings.TrimSpace(job.Pipeline.SHA)); head != "" && head != sha {
 				return errors.New("GitLab job commit identity mismatch")
 			}

@@ -39,6 +39,9 @@ type Observation = integrationsdk.Observation
 type ObservationSource = integrationsdk.ObservationSource
 type ObservationBatch = integrationsdk.ObservationBatch
 type ObservationCursor = integrationsdk.Cursor
+type ForgeWriter = integrationsdk.ForgeWriter
+type ForgeWrite = integrationsdk.ForgeWrite
+type ForgeWriteReceipt = integrationsdk.ForgeWriteReceipt
 
 // PlannedAction contains only an existing taskfabric operation and its exact
 // local-evidence pins. ActionKey is the durable idempotency key.
@@ -104,6 +107,30 @@ type ActionRecord struct {
 	SafeError            *SafeError        `json:"safe_error,omitempty"`
 	CreatedAt            time.Time         `json:"created_at"`
 	UpdatedAt            time.Time         `json:"updated_at"`
+}
+
+type ForgeWriteState string
+
+const (
+	ForgeWritePending   ForgeWriteState = "pending"
+	ForgeWriteRetryable ForgeWriteState = "retryable"
+	ForgeWriteApplied   ForgeWriteState = "applied"
+)
+
+type ForgeWriteRecord struct {
+	WriteKey            string             `json:"write_key"`
+	ManifestActionKey   string             `json:"manifest_action_key"`
+	MaterializedEventID string             `json:"materialized_event_id"`
+	RepositoryBinding   string             `json:"repository_binding"`
+	Provider            string             `json:"provider"`
+	Kind                string             `json:"kind"`
+	Write               ForgeWrite         `json:"write"`
+	State               ForgeWriteState    `json:"state"`
+	Receipt             *ForgeWriteReceipt `json:"receipt,omitempty"`
+	SafeError           *SafeError         `json:"safe_error,omitempty"`
+	Attempts            int                `json:"attempts"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
 }
 
 // RepositoryEvidence is a complete, single-snapshot proof used before signing.

@@ -25,7 +25,9 @@ Cursors are generated with `integrationsdk.EncodeCursor` and decoded with `Decod
 
 `ObservationBatch.Unchanged` records provider proof that the prior cursor remains current. For conditional HTTP adapters, a complete traversal of `304 Not Modified` responses preserves the cursor and sets `Unchanged`.
 
-`ForgeWriter.Write(ctx, ForgeWrite)` is the version 1 action-sink contract. A write carries a durable idempotency key, a machine-readable origin marker, an optional provider revision precondition, and an already-redacted JSON payload. Its receipt carries only provider IDs and revisions. Item 1 provides no real writer; `integrationsdk/conformance.FakeForgeWriter` exists only for tests. Real writers belong to item 5.
+`ForgeWriter.Write(ctx, ForgeWrite)` is the version 1 action-sink contract. A write carries a durable idempotency key, a machine-readable origin marker, an optional provider revision precondition, and an already-redacted JSON payload. Its receipt carries only provider IDs and revisions. Gitea, GitHub, and GitLab implement comment and commit-status writes through `internal/forgewriter`; `integrationsdk/conformance.RunForgeWriterSuite` checks idempotency, marker presence, and secret redaction. These create-only comment/status APIs do not expose a useful revision precondition, so their writers reject a supplied precondition rather than pretending to enforce one.
+
+Write side effects are disabled by default and require `write_enabled: true` on the repository binding. Only materialized task lifecycle actions create entries in the operational `forge_write_actions` lane, keyed to both the action key and resulting operation event ID. Failed writes become retryable without changing the materialized action. On restart, pending writes scan provider artifacts for their exact marker before posting, so a crash after the remote POST but before receipt persistence does not duplicate the artifact. Comment payloads contain only the canonical task ID and operation event ID; status payloads use the same IDs plus the landing commit SHA.
 
 ## Required invariants
 
@@ -36,7 +38,7 @@ Cursors are generated with `integrationsdk.EncodeCursor` and decoded with `Decod
 5. **Network boundary:** construct clients only from validated configured origins. Redirects or discovered URLs must not escape those origins.
 6. **Redaction:** load tokens only from regular owner-only files. Never serialize tokens or secrets into configuration, cursors, payloads, URLs, logs, errors, receipts, or the operational database. Provider failures use stable sanitized classifications.
 7. **No-change handling:** preserve conditional-read state and cursor across a complete 304 traversal.
-8. **Echo suppression:** item 5 will define writer origin-marker recognition and suppression. Until then sources preserve origin metadata but must not infer Manifest authority from it.
+8. **Echo suppression:** comments carry `<!-- manifest-integration:v1 action=<action-key> -->`; statuses reserve context `manifest` and description prefix `manifest-integration:v1 action=`. Gitea and GitHub sources suppress matching descriptions, while GitLab reserves the `manifest` pipeline/job context because its normalized job response does not expose the status description. Webhook payloads are never observation input.
 
 ## Webhook polling accelerator
 
@@ -66,4 +68,4 @@ The conformance package's own test launches a deliberately broken adapter fixtur
 
 ## Deferred scope
 
-Workstream `nostrig-8h5` owns public module packaging, external semantic-version support, compatibility policy, and third-party distribution. Item 5 owns real forge writers and echo suppression. This SDK does not add protocol kinds, taskfabric methods, materializer rules, or a forge-backed Manifest authority path.
+Workstream `nostrig-8h5` owns public module packaging, external semantic-version support, compatibility policy, third-party distribution, and provider application-token exchange. This SDK does not add protocol kinds, taskfabric methods, materializer rules, or a forge-backed Manifest authority path.

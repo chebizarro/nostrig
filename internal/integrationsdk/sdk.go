@@ -18,6 +18,12 @@ import (
 
 const Version = "v1"
 
+const (
+	ForgeWriteComment     = "comment"
+	ForgeWriteStatus      = "status"
+	ManifestStatusContext = "manifest"
+)
+
 var ErrStaleGeneration = errors.New("integration adapter cursor generation is stale")
 
 // Cursor is opaque durable adapter state. A successful Poll returns the cursor
@@ -80,6 +86,29 @@ type ForgeWrite struct {
 	OriginMarker         string          `json:"origin_marker"`
 	RevisionPrecondition *string         `json:"revision_precondition,omitempty"`
 	Payload              json.RawMessage `json:"payload"`
+}
+
+// ForgeWritePayload is the version-1 redacted payload shared by forge writers.
+// It contains only forge routing identity plus canonical Manifest IDs.
+type ForgeWritePayload struct {
+	Kind        string `json:"kind"`
+	Number      int64  `json:"number,omitempty"`
+	CommitSHA   string `json:"commit_sha,omitempty"`
+	TaskID      string `json:"task_id"`
+	OperationID string `json:"operation_id"`
+	State       string `json:"state,omitempty"`
+}
+
+func OriginMarker(actionKey string) string {
+	return "<!-- manifest-integration:v1 action=" + strings.TrimSpace(actionKey) + " -->"
+}
+
+func StatusDescription(actionKey string) string {
+	return "manifest-integration:v1 action=" + strings.TrimSpace(actionKey)
+}
+
+func IsManifestStatusEcho(contextName, description string) bool {
+	return strings.TrimSpace(contextName) == ManifestStatusContext && strings.HasPrefix(strings.TrimSpace(description), "manifest-integration:v1 action=")
 }
 
 // ForgeWriteReceipt identifies the provider object/revision produced by a

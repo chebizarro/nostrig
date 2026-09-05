@@ -41,6 +41,7 @@ func TestGitLabSourceIntegrationSDKConformance(t *testing.T) {
 }
 
 const gitlabMRDeleted conformance.Scenario = "gitlab_mr_deleted"
+const gitlabOwnStatusEcho conformance.Scenario = "gitlab_own_status_echo"
 
 type gitlabConformanceDriver struct {
 	mu         sync.Mutex
@@ -119,6 +120,11 @@ func (d *gitlabConformanceDriver) serveHTTP(w http.ResponseWriter, r *http.Reque
 		_, _ = w.Write([]byte(duplicate(item)))
 	case strings.HasSuffix(r.URL.Path, "/pipelines"):
 		item := fmt.Sprintf(`{"id":31,"iid":4,"name":"test%s","status":"success","ref":"main","sha":"%s","web_url":"https://ci.example/pipeline%s","created_at":"1970-01-01T00:00:10Z","updated_at":"1970-01-01T00:00:11Z"}`, secret, conformanceSHA, secret)
+		if scenario == gitlabOwnStatusEcho {
+			manifest := fmt.Sprintf(`{"id":32,"iid":5,"name":"manifest","status":"success","ref":"main","sha":"%s","web_url":"","created_at":"1970-01-01T00:00:12Z","updated_at":"1970-01-01T00:00:12Z"}`, conformanceSHA)
+			_, _ = w.Write([]byte("[" + item + "," + manifest + "]"))
+			return
+		}
 		_, _ = w.Write([]byte(duplicate(item)))
 	case strings.HasSuffix(r.URL.Path, "/pipelines/31/jobs"):
 		build := fmt.Sprintf(`{"id":41,"name":"build%s","status":"success","ref":"main","web_url":"https://ci.example/build%s","created_at":"1970-01-01T00:00:10Z","finished_at":"1970-01-01T00:00:11Z","pipeline":{"id":31,"sha":"%s"}}`, secret, secret, conformanceSHA)
@@ -130,6 +136,23 @@ func (d *gitlabConformanceDriver) serveHTTP(w http.ResponseWriter, r *http.Reque
 		_, _ = w.Write([]byte(body))
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+func TestGitLabSourceSuppressesReservedManifestStatusEcho(t *testing.T) {
+	driver := newGitLabConformanceDriver(t).(*gitlabConformanceDriver)
+	defer driver.Close()
+	baseline, err := driver.Source("generation-a").Poll(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver.SetScenario(gitlabOwnStatusEcho)
+	echoed, err := driver.Source("generation-a").Poll(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(baseline.Observations) != 1 || len(echoed.Observations) != 1 || baseline.Observations[0].Reference.Revision != echoed.Observations[0].Reference.Revision || string(baseline.Observations[0].Payload) != string(echoed.Observations[0].Payload) {
+		t.Fatal("reserved manifest status changed GitLab observation")
 	}
 }
 

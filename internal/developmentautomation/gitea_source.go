@@ -247,6 +247,9 @@ func (s *GiteaSource) Observe(ctx context.Context, cursor string) ([]Observation
 				break
 			}
 			for _, status := range result.Statuses {
+				if integrationsdk.IsManifestStatusEcho(status.Context, status.Description) {
+					continue
+				}
 				updatedAt := status.UpdatedAt
 				if updatedAt.IsZero() {
 					updatedAt = status.CreatedAt

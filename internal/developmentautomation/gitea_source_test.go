@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/gitea"
+	"github.com/chebizarro/nostrig/internal/integrationsdk"
 )
 
 type giteaFixtureReader struct{}
@@ -48,6 +49,30 @@ func TestGiteaSourceUnknownLatestStatusFailsClosed(t *testing.T) {
 	aggregate := AggregateCI(CICommit{Repository: landing.Repository, SHA: landing.CommitSHA}, []string{"test"}, landing.CI)
 	if aggregate.Complete || len(aggregate.Missing) != 1 {
 		t.Fatalf("unknown latest status reused stale success: %#v", aggregate)
+	}
+}
+
+type giteaOwnEchoReader struct{ giteaFixtureReader }
+
+func (giteaOwnEchoReader) ListCommitStatuses(context.Context, gitea.RepositoryKey, string, gitea.PageOptions) (gitea.CommitStatusPage, error) {
+	return gitea.CommitStatusPage{Statuses: []gitea.CommitStatus{
+		{ID: 1, State: "success", Context: "test", UpdatedAt: time.Unix(11, 0).UTC()},
+		{ID: 2, State: "success", Context: integrationsdk.ManifestStatusContext, Description: integrationsdk.StatusDescription("action-key"), UpdatedAt: time.Unix(12, 0).UTC()},
+	}}, nil
+}
+
+func TestGiteaSourceSuppressesManifestStatusEcho(t *testing.T) {
+	binding := RepositoryBinding{Name: "primary", ForgeOwner: "o", ForgeRepository: "r", DefaultBranch: "main"}
+	baseline, _, err := (&GiteaSource{Name: "forge", Binding: binding, Client: giteaFixtureReader{}}).Observe(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	echoed, _, err := (&GiteaSource{Name: "forge", Binding: binding, Client: giteaOwnEchoReader{}}).Observe(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(baseline) != 1 || len(echoed) != 1 || baseline[0].Reference.Revision != echoed[0].Reference.Revision || string(baseline[0].Payload) != string(echoed[0].Payload) {
+		t.Fatalf("own status changed observation: baseline=%#v echoed=%#v", baseline, echoed)
 	}
 }
 

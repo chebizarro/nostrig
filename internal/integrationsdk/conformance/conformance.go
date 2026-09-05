@@ -175,8 +175,7 @@ func stringSet(values []string) map[string]bool {
 	return out
 }
 
-// FakeForgeWriter is the only SDK write implementation in item 1. It is a
-// concurrency-safe harness fake and performs no I/O.
+// FakeForgeWriter is a concurrency-safe harness fake and performs no I/O.
 type FakeForgeWriter struct {
 	mu      sync.Mutex
 	Writes  []integrationsdk.ForgeWrite
@@ -193,4 +192,66 @@ func (f *FakeForgeWriter) Write(ctx context.Context, write integrationsdk.ForgeW
 	write.Payload = append(json.RawMessage(nil), write.Payload...)
 	f.Writes = append(f.Writes, write)
 	return f.Receipt, f.Err
+}
+
+// ForgeWriterDriver adapts a real writer and fixture server to the reusable
+// write-side invariant suite.
+type ForgeWriterDriver interface {
+	Writer() integrationsdk.ForgeWriter
+	Write(kind string) integrationsdk.ForgeWrite
+	PostCount(kind string) int
+	PostedBodies() []string
+	SetFailure(bool)
+	Secret() string
+	Close()
+}
+
+type ForgeWriterFactory func(*testing.T) ForgeWriterDriver
+
+func RunForgeWriterSuite(t *testing.T, factory ForgeWriterFactory) {
+	t.Helper()
+	for _, kind := range []string{integrationsdk.ForgeWriteComment, integrationsdk.ForgeWriteStatus} {
+		t.Run(kind+" idempotency and marker", func(t *testing.T) {
+			driver := factory(t)
+			defer driver.Close()
+			write := driver.Write(kind)
+			first, err := driver.Writer().Write(context.Background(), write)
+			if err != nil {
+				t.Fatal(err)
+			}
+			second, err := driver.Writer().Write(context.Background(), write)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first.ProviderID == "" || first.ProviderRevision == "" || first != second {
+				t.Fatalf("receipts first=%#v second=%#v", first, second)
+			}
+			if driver.PostCount(kind) != 1 {
+				t.Fatalf("posts=%d", driver.PostCount(kind))
+			}
+			found := false
+			for _, body := range driver.PostedBodies() {
+				if strings.Contains(body, write.OriginMarker) || strings.Contains(body, integrationsdk.StatusDescription(write.IdempotencyKey)) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("provider write omitted machine-readable origin marker")
+			}
+		})
+	}
+	t.Run("secret redaction", func(t *testing.T) {
+		driver := factory(t)
+		defer driver.Close()
+		driver.SetFailure(true)
+		receipt, err := driver.Writer().Write(context.Background(), driver.Write(integrationsdk.ForgeWriteComment))
+		raw, _ := json.Marshal(receipt)
+		combined := string(raw)
+		if err != nil {
+			combined += err.Error()
+		}
+		if strings.Contains(combined, driver.Secret()) {
+			t.Fatal("writer exposed fixture secret")
+		}
+	})
 }

@@ -44,6 +44,7 @@ type Watcher struct {
 	DecisionPlanner      DecisionPlanner
 	Planners             []DigestDecisionPlanner
 	MaterializedPlanners []MaterializedDecisionPlanner
+	ForgeWriters         []BoundForgeWriter
 	Evidence             ObservationEvidenceFunc
 	Runtime              *Runtime
 	Decisions            []ActionDecision
@@ -136,7 +137,7 @@ func (w *Watcher) run(ctx context.Context, sourceName string) error {
 		}
 	}
 	if w.Planner == nil && w.DecisionPlanner == nil {
-		return w.runMaterializedPlanners(ctx, now())
+		return w.runPostMaterialization(ctx, now())
 	}
 	if w.Planner != nil && w.Evidence == nil {
 		return errors.New("automation watcher evidence provider is required")
@@ -206,7 +207,14 @@ func (w *Watcher) run(ctx context.Context, sourceName string) error {
 			return err
 		}
 	}
-	return w.runMaterializedPlanners(ctx, now())
+	return w.runPostMaterialization(ctx, now())
+}
+
+func (w *Watcher) runPostMaterialization(ctx context.Context, now time.Time) error {
+	if err := w.runMaterializedPlanners(ctx, now); err != nil {
+		return err
+	}
+	return w.runForgeWrites(ctx, now)
 }
 
 func (w *Watcher) runDigestPlanners(ctx context.Context, now time.Time) error {
