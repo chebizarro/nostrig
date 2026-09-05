@@ -13,6 +13,7 @@ import { eventFromStored, type ManifestDatabase, type TaskProjection } from './s
 import { validateMaterializedOperation } from './repository'
 import { toDetail } from './selectors'
 import type { TaskTimelineEntry, TaskWorkspace, TimelineOutcome } from '../../worker/messages'
+import { generateBranchName } from '../automation/naming'
 
 interface GenerationInput {
   readonly projection: TaskProjection
@@ -177,9 +178,16 @@ export async function assembleTaskWorkspace(
       }
     }))
 
+  const task = toDetail(generation.projection, evidence)
   return {
     generationId: `${generation.projection.sourceEventId}:${generation.projection.evidence.frontierDigest}`,
-    task: toDetail(generation.projection, evidence),
+    task,
+    suggestedBranchName: generateBranchName({
+      repository,
+      canonicalTaskId: task.taskId,
+      certifiedDisplayAlias: task.certifiedAlias,
+      title: task.title,
+    }),
     checkpointEventId: generation.projection.sourceEventId,
     stateInfo: observation.state_info,
     frontier: [...observation.frontier],

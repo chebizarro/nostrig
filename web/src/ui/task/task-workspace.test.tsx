@@ -14,6 +14,7 @@ function workspace(overrides: Partial<TaskWorkspace> = {}): TaskWorkspace {
   return {
     generationId: 'generation',
     checkpointEventId: 'c'.repeat(64),
+    suggestedBranchName: 'manifest/task-task-one-0123abcd',
     stateInfo: { completeness: 'bounded_incomplete', applied_count: 1, pending_count: 0, rejected_count: 0 },
     frontier: ['1'.repeat(64)],
     conflicts: [],
@@ -54,6 +55,16 @@ describe('TaskWorkspaceView accessibility', () => {
     fireEvent.keyDown(summary, { key: 'ArrowRight' })
     expect(screen.getByRole('tab', { name: 'Activity' })).toHaveFocus()
     expect(screen.getByTestId('timeline-boundary')).toHaveTextContent('not a complete timeline')
+  })
+
+  it('offers the Worker-derived branch suggestion as a copy-only control', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    render(<TaskWorkspaceView workspace={workspace()} taskId="task-1" evidence={evidence} onBack={vi.fn()} availabilityFor={automatic} onResolve={vi.fn()} />)
+    expect(screen.queryByRole('textbox', { name: /branch/i })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy suggested branch name' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('manifest/task-task-one-0123abcd'))
+    expect(screen.getByRole('status')).toHaveTextContent('Branch name copied')
   })
 
   it('shows winner and loser provenance and hides automatic actions for unsupported conflicts', () => {

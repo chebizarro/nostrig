@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/spf13/cobra"
 )
 
@@ -94,7 +98,7 @@ func (s *manifestAutomationSubmitter) Submit(ctx context.Context, artifact devel
 
 func newAutomationCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "automation", Short: "Inspect and recover relay-only development automation"}
-	cmd.AddCommand(newAutomationValidateConfigCmd(), newAutomationStatusCmd(), newAutomationRetryCmd())
+	cmd.AddCommand(newAutomationValidateConfigCmd(), newAutomationStatusCmd(), newAutomationRetryCmd(), newAutomationBranchCmd(), newAutomationParseDirectivesCmd())
 	return cmd
 }
 
@@ -177,6 +181,148 @@ func automationOperationMaterialized(ctx context.Context, indexPath, repository,
 		return nil
 	})
 	return materialized, err
+}
+
+func automationTaskState(ctx context.Context, config developmentautomation.AutomationConfig, identifier string) (protocol.TaskStateV3, error) {
+	store, err := indexsqlite.OpenReadOnly(ctx, config.LocalIndexPath, indexsqlite.Options{})
+	if err != nil {
+		return protocol.TaskStateV3{}, err
+	}
+	defer store.Close()
+	var state protocol.TaskStateV3
+	err = store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, found, err := tx.ActiveGeneration(ctx, config.ManifestRepository)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return errors.New("automation repository has no active local projection")
+		}
+		key, found, err := tx.ResolveTaskIdentifier(ctx, generation, config.ManifestRepository, identifier)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("task %q was not found in the active local projection", identifier)
+		}
+		record, found, err := tx.Task(ctx, key, generation)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("task %q was not found in the active local projection", identifier)
+		}
+		var checkpoint protocol.TaskCheckpointV3
+		if err := json.Unmarshal(record.CheckpointJSON, &checkpoint); err != nil {
+			return fmt.Errorf("decode task checkpoint: %w", err)
+		}
+		state = checkpoint.Task
+		return nil
+	})
+	return state, err
+}
+
+func certifiedDisplayAlias(state protocol.TaskStateV3) string {
+	alias := strings.TrimSpace(state.Metadata[protocol.DisplayAliasMetadataKey])
+	if alias != "" && slices.Contains(state.Aliases, alias) {
+		return alias
+	}
+	return ""
+}
+
+func newAutomationBranchCmd() *cobra.Command {
+	var configPath string
+	cmd := &cobra.Command{Use: "branch TASK_ID", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		config, err := loadAutomationConfig(configPath)
+		if err != nil {
+			return err
+		}
+		state, err := automationTaskState(cmd.Context(), config, args[0])
+		if err != nil {
+			return err
+		}
+		name, err := developmentautomation.GenerateBranchName(developmentautomation.BranchNameInput{
+			Repository: config.ManifestRepository, CanonicalTaskID: state.ID, Title: state.Title,
+			CertifiedDisplayAlias: certifiedDisplayAlias(state),
+		})
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), name)
+		return err
+	}}
+	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
+	return cmd
+}
+
+func automationReferences(ctx context.Context, config developmentautomation.AutomationConfig) ([]developmentautomation.TaskReference, error) {
+	store, err := indexsqlite.OpenReadOnly(ctx, config.LocalIndexPath, indexsqlite.Options{})
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	references := make([]developmentautomation.TaskReference, 0)
+	err = store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, found, err := tx.ActiveGeneration(ctx, config.ManifestRepository)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return errors.New("automation repository has no active local projection")
+		}
+		cursor := ""
+		for {
+			page, err := tx.QueryTasks(ctx, generation, indexstore.TaskQuery{Repository: config.ManifestRepository, IncludeDeleted: true, Sort: indexstore.TaskSortTaskID, Direction: indexstore.SortAscending, Limit: 500, Cursor: cursor})
+			if err != nil {
+				return err
+			}
+			for _, record := range page.Tasks {
+				var checkpoint protocol.TaskCheckpointV3
+				if err := json.Unmarshal(record.CheckpointJSON, &checkpoint); err != nil {
+					return fmt.Errorf("decode task checkpoint: %w", err)
+				}
+				alias := certifiedDisplayAlias(checkpoint.Task)
+				generic := make([]string, 0, len(checkpoint.Task.Aliases))
+				for _, candidate := range checkpoint.Task.Aliases {
+					if candidate != alias {
+						generic = append(generic, candidate)
+					}
+				}
+				references = append(references, developmentautomation.TaskReference{CanonicalTaskID: checkpoint.Task.ID, CertifiedAlias: alias, GenericAliases: generic})
+			}
+			if page.NextCursor == "" {
+				return nil
+			}
+			cursor = page.NextCursor
+		}
+	})
+	return references, err
+}
+
+func newAutomationParseDirectivesCmd() *cobra.Command {
+	var configPath string
+	cmd := &cobra.Command{Use: "parse-directives [FILE]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		config, err := loadAutomationConfig(configPath)
+		if err != nil {
+			return err
+		}
+		var body []byte
+		if len(args) == 0 || args[0] == "-" {
+			body, err = io.ReadAll(cmd.InOrStdin())
+		} else {
+			body, err = os.ReadFile(args[0])
+		}
+		if err != nil {
+			return err
+		}
+		references, err := automationReferences(cmd.Context(), config)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(developmentautomation.ParseMagicWords(string(body), references))
+	}}
+	cmd.Flags().StringVar(&configPath, "config", "", "Development automation YAML configuration")
+	return cmd
 }
 
 func newAutomationRetryCmd() *cobra.Command {

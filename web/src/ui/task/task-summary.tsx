@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks'
 import type { TaskWorkspace } from '../../worker/messages'
 import type { PendingIntentOverlay } from '../../app/pending-intents'
 import { PendingIntentReceipt } from '../pending-intent'
@@ -5,6 +6,11 @@ import { TaskIdentityLabel } from '../TaskIdentityLabel'
 
 export function TaskSummary({ workspace, onBack, intents = [] }: { workspace: TaskWorkspace; onBack: () => void; intents?: readonly PendingIntentOverlay[] }) {
   const task = workspace.task
+  const [branchCopied, setBranchCopied] = useState(false)
+  const copyBranch = async () => {
+    await navigator.clipboard.writeText(workspace.suggestedBranchName)
+    setBranchCopied(true)
+  }
   return (
     <section aria-labelledby="task-workspace-heading">
       <header class="view-header">
@@ -24,6 +30,12 @@ export function TaskSummary({ workspace, onBack, intents = [] }: { workspace: Ta
         <dt>Checkpoint</dt><dd><code>{workspace.checkpointEventId}</code></dd>
         <dt>Frontier</dt><dd>{workspace.frontier.length} operation(s)</dd>
         <dt>Fold state</dt><dd>{workspace.stateInfo.completeness.replace('_', ' ')}</dd>
+        <dt>Suggested branch</dt>
+        <dd>
+          <code>{workspace.suggestedBranchName}</code>{' '}
+          <button type="button" aria-label="Copy suggested branch name" onClick={() => void copyBranch()}>Copy</button>
+          <span role="status" aria-live="polite">{branchCopied ? 'Branch name copied' : ''}</span>
+        </dd>
       </dl>
       {intents.filter((intent) => intent.kind === 'field-change' || intent.kind === 'conflict-resolution').map((intent) => (
         <section key={intent.id} aria-label={`Current and requested ${intent.field}`} data-testid="requested-field-value">

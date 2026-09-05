@@ -1,0 +1,271 @@
+{
+  "version": "v1",
+  "branch_vectors": [
+    {
+      "name": "certified alias and punctuation",
+      "input": {
+        "repository": "30617:owner:repo",
+        "canonical_task_id": "task-alpha",
+        "title": "Fix: Parser, please!",
+        "certified_display_alias": "MANIFEST-123"
+      },
+      "output": "manifest/MANIFEST-123-fix-parser-please-a80ce079"
+    },
+    {
+      "name": "unicode is a separator",
+      "input": {
+        "repository": "30617:owner:repo",
+        "canonical_task_id": "task-unicode",
+        "title": "Café 東京 — résumé"
+      },
+      "output": "manifest/task-caf-r-sum-3b96303d"
+    },
+    {
+      "name": "empty title defaults",
+      "input": {
+        "repository": "repo",
+        "canonical_task_id": "task-empty",
+        "title": "…"
+      },
+      "output": "manifest/task-work-342a17d8"
+    },
+    {
+      "name": "long title truncates",
+      "input": {
+        "repository": "repo",
+        "canonical_task_id": "task-long",
+        "title": "This title is intentionally repeated until it is much longer than the complete one hundred and twenty byte branch name budget and must truncate safely"
+      },
+      "output": "manifest/task-this-title-is-intentionally-repeated-until-it-is-much-longer-than-the-complete-one-hundred-and-tw-4140c1f3"
+    },
+    {
+      "name": "length framing left",
+      "input": {
+        "repository": "ab",
+        "canonical_task_id": "c",
+        "title": "collision"
+      },
+      "output": "manifest/task-collision-f2939f90"
+    },
+    {
+      "name": "length framing right",
+      "input": {
+        "repository": "a",
+        "canonical_task_id": "bc",
+        "title": "collision"
+      },
+      "output": "manifest/task-collision-b534ce16"
+    },
+    {
+      "name": "unsafe at brace",
+      "input": {
+        "repository": "repo",
+        "canonical_task_id": "task",
+        "title": "work",
+        "certified_display_alias": "bad@{alias"
+      },
+      "error": true
+    },
+    {
+      "name": "unsafe backslash",
+      "input": {
+        "repository": "repo",
+        "canonical_task_id": "task",
+        "title": "work",
+        "certified_display_alias": "bad\\alias"
+      },
+      "error": true
+    },
+    {
+      "name": "unsafe control",
+      "input": {
+        "repository": "repo",
+        "canonical_task_id": "task",
+        "title": "work",
+        "certified_display_alias": "bad\u0001alias"
+      },
+      "error": true
+    },
+    {
+      "name": "unsafe trailing dot",
+      "input": {
+        "repository": "repo",
+        "canonical_task_id": "task",
+        "title": "work",
+        "certified_display_alias": "alias."
+      },
+      "error": true
+    },
+    {
+      "name": "unsafe lock",
+      "input": {
+        "repository": "repo",
+        "canonical_task_id": "task",
+        "title": "work",
+        "certified_display_alias": "alias.lock"
+      },
+      "error": true
+    },
+    {
+      "name": "unsafe slash",
+      "input": {
+        "repository": "repo",
+        "canonical_task_id": "task",
+        "title": "work",
+        "certified_display_alias": "alias/name"
+      },
+      "error": true
+    }
+  ],
+  "parse_vectors": [
+    {
+      "name": "generated",
+      "input": "manifest/MANIFEST-123-fix-parser-please-a80ce079",
+      "valid": true,
+      "reference_slug": "MANIFEST-123-fix-parser-please",
+      "identity8": "a80ce079"
+    },
+    {
+      "name": "empty segment",
+      "input": "manifest//work-0123abcd",
+      "valid": false
+    },
+    {
+      "name": "dot segment",
+      "input": "manifest/./work-0123abcd",
+      "valid": false
+    },
+    {
+      "name": "dot dot",
+      "input": "manifest/ref-../work-0123abcd",
+      "valid": false
+    },
+    {
+      "name": "consecutive slash",
+      "input": "manifest/ref//work-0123abcd",
+      "valid": false
+    },
+    {
+      "name": "uppercase hash",
+      "input": "manifest/ref-work-0123ABCd",
+      "valid": false
+    },
+    {
+      "name": "missing title",
+      "input": "manifest/ref-0123abcd",
+      "valid": false
+    },
+    {
+      "name": "wrong prefix",
+      "input": "feature/ref-work-0123abcd",
+      "valid": false
+    }
+  ],
+  "references": [
+    {
+      "canonical_task_id": "task-alpha",
+      "certified_alias": "MANIFEST-123",
+      "generic_aliases": [
+        "legacy-1",
+        "offline-a1b2c3d4"
+      ]
+    },
+    {
+      "canonical_task_id": "task-beta",
+      "certified_alias": "TEAM-9",
+      "generic_aliases": [
+        "imported-9"
+      ]
+    }
+  ],
+  "magic_vectors": [
+    {
+      "name": "real line excludes quoted and code examples",
+      "markdown": "\u003e Fixes MANIFEST-123\n\n```md\nFixes MANIFEST-123\n```\n`Fixes MANIFEST-123`\nFixes MANIFEST-123",
+      "directives": [
+        {
+          "verb": "fixes",
+          "reference": "MANIFEST-123",
+          "canonical_task_id": "task-alpha",
+          "reference_kind": "certified"
+        }
+      ]
+    },
+    {
+      "name": "mixed case alias and comma list",
+      "markdown": "cLoSeS: manifest-123, TEAM-9.",
+      "directives": [
+        {
+          "verb": "closes",
+          "reference": "manifest-123",
+          "canonical_task_id": "task-alpha",
+          "reference_kind": "certified"
+        },
+        {
+          "verb": "closes",
+          "reference": "TEAM-9",
+          "canonical_task_id": "task-beta",
+          "reference_kind": "certified"
+        }
+      ]
+    },
+    {
+      "name": "canonical exact",
+      "markdown": "Resolves task-alpha\nResolves TASK-ALPHA",
+      "directives": [
+        {
+          "verb": "resolves",
+          "reference": "task-alpha",
+          "canonical_task_id": "task-alpha",
+          "reference_kind": "canonical"
+        }
+      ]
+    },
+    {
+      "name": "duplicates collapse",
+      "markdown": "Fixes MANIFEST-123, manifest-123\nCloses task-alpha",
+      "directives": [
+        {
+          "verb": "fixes",
+          "reference": "MANIFEST-123",
+          "canonical_task_id": "task-alpha",
+          "reference_kind": "certified"
+        }
+      ]
+    },
+    {
+      "name": "generic aliases refused",
+      "markdown": "Fixes legacy-1\nFixes offline-a1b2c3d4\nFixes imported-9",
+      "directives": []
+    },
+    {
+      "name": "invalid reference invalidates line",
+      "markdown": "Fixes MANIFEST-123, unknown\nFixes TEAM-9",
+      "directives": [
+        {
+          "verb": "fixes",
+          "reference": "TEAM-9",
+          "canonical_task_id": "task-beta",
+          "reference_kind": "certified"
+        }
+      ]
+    },
+    {
+      "name": "malformed markdown",
+      "markdown": "FixesMANIFEST-123\nFixes:MANIFEST-123\nFixes  MANIFEST-123\nFixes:  MANIFEST-123\nFixes MANIFEST-123 trailing\nFixes MANIFEST-123,TEAM-9\n- Fixes MANIFEST-123\nFixes `MANIFEST-123`",
+      "directives": []
+    },
+    {
+      "name": "tilde fence",
+      "markdown": "~~~\nFixes TEAM-9\n~~~\nResolves TEAM-9.",
+      "directives": [
+        {
+          "verb": "resolves",
+          "reference": "TEAM-9",
+          "canonical_task_id": "task-beta",
+          "reference_kind": "certified"
+        }
+      ]
+    }
+  ]
+}

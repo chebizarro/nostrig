@@ -371,6 +371,7 @@ export interface TaskRelationships {
 export interface TaskWorkspace {
   readonly generationId: string
   readonly task: TaskDetail
+  readonly suggestedBranchName: string
   readonly checkpointEventId: string
   readonly stateInfo: StateInfo
   readonly frontier: readonly string[]

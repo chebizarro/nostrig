@@ -15,6 +15,7 @@ import {
 import type { BoardModel, BoardResult, ScopeSummary, TaskDetail, TaskWorkspace } from './messages'
 import type { RoadmapResult } from '../domain/entities/roadmap-types'
 import { allowSignedOperation } from '../domain/store/repository'
+import { generateBranchName } from '../domain/automation/naming'
 import { applyEvent, createMaterializer, snapshot, type AuthorizationDecision } from '../domain/materializer'
 
 const coordinator = new TestSigner(41)
@@ -176,6 +177,12 @@ describe('the worker boundary', () => {
     expect(workspace.historyBeforeCheckpointAvailable).toBe(true)
     expect(workspace.timeline.map((entry) => entry.eventId)).toEqual([title.id, lifecycle.id])
     expect(workspace.evidence.coverage).toBe('complete')
+    expect(workspace.suggestedBranchName).toBe(generateBranchName({
+      repository: REPOSITORY,
+      canonicalTaskId: workspace.task.taskId,
+      certifiedDisplayAlias: workspace.task.certifiedAlias,
+      title: workspace.task.title,
+    }))
     await worker.handle({ type: 'shutdown', requestId: nextRequestId() })
   })
 
