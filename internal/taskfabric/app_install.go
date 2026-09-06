@@ -163,3 +163,20 @@ func (h *Handler) installerAuthority(ctx context.Context, repository, team, inst
 // AppInstallMethod is the canonical registry method one installation is issued
 // under.
 const AppInstallMethod = "app/install"
+
+// VerifyAppInstallConsent verifies one installation's consent challenge and
+// returns the installation block the grant carries.
+//
+// It is exported because the check is useful outside the coordinator: an
+// operator tool, a consent surface, or an acceptance harness needs to know
+// whether a challenge and a grant agree WITHOUT running a coordinator, and
+// re-implementing the binding rules elsewhere is exactly how two copies of one
+// rule come to disagree. It is the same function the install path calls, so
+// there is one implementation and no second opinion.
+//
+// It is a check, not an authorization: admitting here means the consent is
+// well-formed and fresh, and says nothing about whether the installer holds the
+// authority to delegate. That is AdmitScopeProfiles' question.
+func VerifyAppInstallConsent(request GrantMutationRequest, now time.Time) (protocol.GrantAppInstallationV1, protocol.AppInstallChallengeV1, error) {
+	return verifyAppInstallChallenge(request, now)
+}

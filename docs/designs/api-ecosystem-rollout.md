@@ -840,6 +840,175 @@ Filed as a named follow-up bead by the operator.
 
 ---
 
-## 5. Remaining item
+## 5. Ecosystem closure (`nostrig-cunn`) — landed
 
-Not yet started; brief follows. The workstream acceptance gate.
+### 5.1 The criterion, proven end to end
+
+> **Phase 3 criterion: "API applications cannot exceed their referenced grant scopes." — PASS**
+
+`test/acceptance/apiecosystem` walks the whole chain from signed events and then
+tries to break it. Nothing about the authority path is stubbed: a real signed
+kind-30910 app registration measured against a real signed origin allowlist, a
+real signed `security/grant.v3` carrying a real app block, folded by the real
+security reducer, resolved by the real `teampolicy` resolver, decided by the real
+`taskfabric` seam, reached over a real NIP-98 signature across real HTTP into the
+real GraphQL server by the published Go SDK.
+
+The headline number, logged by the walk itself:
+
+```
+criterion: 7 admitted, 136 refused (74 reaching the authorization gate), of 143 registry methods
+```
+
+Seven is exactly `|task:read ∪ comment:write|`. The count is asserted, not
+sampled — a silently shrinking profile cannot pass by admitting fewer.
+
+| Assertion | Test |
+|---|---|
+| Admitted for exactly its profile methods; every other registry method refused | `TestInstalledAppIsAdmittedForExactlyItsProfileMethods` |
+| A profile the app **declared** but was not installed with is refused, with the exact wording | `TestDeclaringAProfileIsNotConsentToIt` |
+| Rotation (revoke + install) retires the old grant and admits the new, without widening | `TestRotatingAnInstallationRetiresTheOldGrantAndAdmitsTheNew` |
+| App revocation renders the installation inert — a decision, not pending evidence | `TestAppRevocationRendersTheInstallationInert` |
+| Restart-safe: a second reader reaches identical answers from signed events alone | `TestASecondReaderReachesTheSameAnswersFromSignedEventsAlone` |
+| Rebuild from retained history preserves the installation and does not widen it | `TestRebuildPreservesTheInstallationAndTheAppProjection` |
+| The SDK reaches the coordinator over NIP-98 and is admitted in-profile | `TestTheGoSDKReachesTheCoordinatorOverNIP98` |
+| A team-scoped installation may not answer repository-wide questions | `TestATeamScopedInstallationMayNotAnswerRepositoryWideQuestions` |
+| Out-of-profile refused by the SDK **and** by the coordinator, with one wording | `TestOutOfProfileIsRefusedByTheSDKAndByTheCoordinatorWithOneWording` |
+| App revocation is visible to the SDK on the wire | `TestAppRevocationIsVisibleToTheSDK` |
+
+Two things the walk is deliberately careful about:
+
+- **A client that lies is refused by the authority.** The out-of-profile test
+  builds a second client that *claims* a profile it does not hold, gets past its
+  own local check, and is refused by the coordinator with the identical message.
+  That is the client-side check's whole justification: removing it would change
+  nothing about what is permitted.
+- **Pre-gate refusals are not counted as scope refusals.** Some methods refuse
+  before the app gate because this walk does not supply the signed entity their
+  own parameter contract requires. Demanding a specific reason from a request
+  that never got there would be asserting something untrue, so the reason is
+  asserted for exactly the 74 that reached the gate.
+
+**Stubbed, and what it costs:** the *indexer's* authorizer admits every family
+the walk publishes — who may register an app is decided in `internal/coordination`
+and proven adversarially there (owner-only; admins refused). The GraphQL server
+has no projection store, so an authorized read answers with an evidence refusal
+rather than rows; that is the correct thing to assert on, because a refused
+request never reaches the index at all.
+
+### 5.2 What the gate caught
+
+A gate that catches nothing has proven nothing. This one caught two real
+defects, both invisible to every test that existed.
+
+#### 5.2.1 The GraphQL list surface was unauthorizable under signed grants
+
+`resolvers_read.go` injected `repo_addr` into the parameter map **after**
+authorization. Every method whose repository is resolved from `repo_addr` — that
+is, every list field — was therefore authorized against a parameter map naming
+no repository, and refused with `repo_unresolved` before any grant was consulted.
+
+Nothing caught it because the package's own tests authorize through stubs that
+ignore parameters, and item 3's narrowing test passed `repo_addr` explicitly.
+The first real round trip found it immediately.
+
+Fixed by assembling the parameters once, before authorization, so authorization
+and execution are asked about the same request. Verified by scratch-and-revert:
+reverting the fix fails the acceptance walk.
+
+#### 5.2.2 The SDK's GraphQL documents were never validated
+
+The Go SDK asked for `evidence { complete }`. The schema publishes
+`completeness`. Every hermetic SDK test passed anyway — a fake server that
+echoes canned JSON never parses the query it was sent.
+
+Fixed, and closed at the build gate: the documents now live in one exported
+table and `TestEverySDKDocumentIsValidAgainstThePublishedSchema` parses every one
+of them against the real compiled schema. A field the schema does not publish is
+now a test failure rather than something an integrator discovers.
+
+### 5.3 Contract discipline
+
+- **v1 floor** (`schema-surface.v1.json`) — every type, field, argument, enum
+  member, input field and method v1 promises. Never regenerated inside v1;
+  `-update-contract` refuses to re-author it. A breaking change cannot be made
+  to pass, which is the point.
+- **Bytes fixture** (`schema-contract.v1.json`) — one `schema_id` over the SDL
+  and all generated catalogs. Any change moves it and must be acknowledged.
+- Breaking vs additive is defined in §3.2 and enforced by `CompareSchemaSurface`,
+  itself tested row by row in both directions.
+- Exercised for real in item 4: adding `graphql_fields` passed the floor
+  untouched and correctly demanded a bytes acknowledgement.
+
+### 5.4 Scope model
+
+Closed v1 vocabulary — `task:read`, `task:write`, `project:read`,
+`project:write`, `comment:write`, `notification:read` — frozen by schema name;
+extension requires a new schema. Profiles **partition** the methods they name (no
+method in two), so revoking one cannot leave a capability admitted by another.
+Deliberate exclusions: no profile admits destruction (`task/delete`, `purge`,
+`restore`), moderation (`comment-edit`, `comment-delete`), or any authority
+administration. Profiles are not hierarchical.
+
+The registry ceiling for `integration-bot` is **derived** from that table, and
+the role is inert without an installation — otherwise a plain `grant/issue`
+naming it would reach every profile method with no app, no consent, and no
+revocation cascade.
+
+### 5.5 Delegated-app installation
+
+An installation **is** a grant carrying an app block (`security-grant.v3`), not a
+parallel credential. The block makes revocation cascade, makes admission come
+from the frozen profile table, and pins the registration revision the installer
+consented to. Not delegable. Roles exactly `{integration-bot}`. Method scopes may
+only narrow the profile set.
+
+Consent is a signed kind-27235 challenge bound in every field; freshness is a
+**submission-time** property and the signed grant is the replay-time authority.
+Retiring an installation reuses `grant/revoke` — revocation only narrows, so
+requiring a separate uninstall would be strictly worse. Rotation is revoke +
+install; there is no refresh surface.
+
+### 5.6 SDK matrix
+
+| Language | Status |
+|---|---|
+| **Go** | **Landed** — `sdk/go/manifest`, generated from `docs/api/v1`, publishable as its own module, cross-checked byte-for-byte against the coordinator in `test/sdkcontract` |
+| TypeScript | **Deferred** — `nostrig-firt`. The browser peer is a certified Nostr peer that must not depend on this API; a TS SDK serves only non-browser Node integrations; and a second language surface needs a certification story before it needs code (§4.8) |
+
+### 5.7 Rate-limit model
+
+**Operational configuration, not signed state.** A limit describes this
+service's capacity, moves with capacity planning, and can only ever refuse —
+there is nothing for a verifier to check. Token bucket per (repository,
+installation grant event ID), so rotation resets the budget. `RATE_LIMITED` with
+`rate-limited, retry after Ns`, deliberately distinct from `FORBIDDEN`. The SDK
+surfaces it as a typed error and does **not** retry.
+
+**The boundary, stated:** per-app limits an owner sets and every coordinator must
+honour *would* grant an app more than the default, and belong in signed state
+under a new schema name, pinned by the installation. Deliberately not built.
+
+### 5.8 NIP-98 with installation credentials
+
+Unchanged verifier: method, URL, body digest, freshness, single-occurrence
+security tags, URL rebuilt from configuration so no proxy header can choose what
+a signature is checked against. The `grant` tag pins the installation grant, so
+revoking it revokes the credential on the next request with nothing cached in
+between. Kind 27235 now carries both this and the consent challenge; neither can
+be mistaken for the other, asserted rather than argued.
+
+### 5.9 Deferrals
+
+| Item | Bead | Why |
+|---|---|---|
+| Browser redirect/callback UX for install | `nostrig-qdnq` | v1 install is CLI-driven; adding an HTTP origin, session, and callback URL is its own change. Registered redirect patterns exist for it; nothing in v1 resolves them |
+| TypeScript SDK | `nostrig-firt` | §4.8 / §5.6 |
+| Query fields for `notification:read` and `project:read`'s rollup/health/roadmap/initiative reads | `nostrig-rvzz` | An installation can admit these and this API serves none of them. Pinned by tests on both sides so the gap cannot grow silently |
+| Streaming / subscriptions | — | Stays on Nostr per the directive. Relays are the event bus; the SSE generation stream is a cursor-recovery aid for integrations, not a second one |
+| Abuse budgets for unauthenticated traffic | — | Operational hardening; this API has no anonymous path |
+
+### 5.10 Workstream closure
+
+All five items landed. The Phase 3 criterion this workstream owns is **PASS**,
+proven end to end by `test/acceptance/apiecosystem` rather than asserted.

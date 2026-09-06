@@ -206,13 +206,7 @@ type TasksInput struct {
 func (c *Client) Tasks(ctx context.Context, input TasksInput) (*Response, error) {
 	return c.Do(ctx, Request{
 		Method: MethodTaskList,
-		Query: `query Tasks($repository:String!,$limit:Int,$cursor:String,$allowIncomplete:Boolean){
-  tasks(repository:$repository,limit:$limit,cursor:$cursor,allowIncomplete:$allowIncomplete){
-    nextCursor
-    tasks{ id title status }
-    evidence{ generationId complete }
-  }
-}`,
+		Query:  Documents()[MethodTaskList],
 		Variables: map[string]any{
 			"repository": input.Repository, "limit": defaultLimit(input.Limit),
 			"cursor": input.Cursor, "allowIncomplete": input.AllowIncomplete,
@@ -231,13 +225,7 @@ type TaskInput struct {
 func (c *Client) Task(ctx context.Context, input TaskInput) (*Response, error) {
 	return c.Do(ctx, Request{
 		Method: MethodTaskGet,
-		Query: `query Task($repository:String!,$task:String!,$allowIncomplete:Boolean){
-  task(repository:$repository,task:$task,allowIncomplete:$allowIncomplete){
-    found
-    task{ id title status }
-    evidence{ generationId complete }
-  }
-}`,
+		Query:  Documents()[MethodTaskGet],
 		Variables: map[string]any{
 			"repository": input.Repository, "task": input.Task, "allowIncomplete": input.AllowIncomplete,
 		},
@@ -257,13 +245,7 @@ type SearchInput struct {
 func (c *Client) Search(ctx context.Context, input SearchInput) (*Response, error) {
 	return c.Do(ctx, Request{
 		Method: MethodTaskSearch,
-		Query: `query Search($repository:String!,$text:String!,$limit:Int,$cursor:String,$allowIncomplete:Boolean){
-  search(repository:$repository,text:$text,limit:$limit,cursor:$cursor,allowIncomplete:$allowIncomplete){
-    nextCursor
-    results{ id title }
-    evidence{ generationId complete }
-  }
-}`,
+		Query:  Documents()[MethodTaskSearch],
 		Variables: map[string]any{
 			"repository": input.Repository, "text": input.Text, "limit": defaultLimit(input.Limit),
 			"cursor": input.Cursor, "allowIncomplete": input.AllowIncomplete,
@@ -284,12 +266,7 @@ type CommentsInput struct {
 func (c *Client) Comments(ctx context.Context, input CommentsInput) (*Response, error) {
 	return c.Do(ctx, Request{
 		Method: MethodTaskGet,
-		Query: `query Comments($repository:String!,$task:String!,$limit:Int,$allowIncomplete:Boolean){
-  comments(repository:$repository,task:$task,limit:$limit,allowIncomplete:$allowIncomplete){
-    comments{ id body author }
-    evidence{ generationId complete }
-  }
-}`,
+		Query:  documentCommentsRead,
 		Variables: map[string]any{
 			"repository": input.Repository, "task": input.Task,
 			"limit": defaultLimit(input.Limit), "allowIncomplete": input.AllowIncomplete,
@@ -308,12 +285,7 @@ type ProjectsInput struct {
 func (c *Client) Projects(ctx context.Context, input ProjectsInput) (*Response, error) {
 	return c.Do(ctx, Request{
 		Method: MethodProjectList,
-		Query: `query Projects($repository:String!,$limit:Int,$allowIncomplete:Boolean){
-  projects(repository:$repository,limit:$limit,allowIncomplete:$allowIncomplete){
-    projects{ id name }
-    evidence{ generationId complete }
-  }
-}`,
+		Query:  Documents()[MethodProjectList],
 		Variables: map[string]any{
 			"repository": input.Repository, "limit": defaultLimit(input.Limit),
 			"allowIncomplete": input.AllowIncomplete,
@@ -343,15 +315,8 @@ type PreparedMutation struct {
 // the installed profiles never reaches the wire.
 func (c *Client) PrepareMutation(ctx context.Context, repository, method string, params map[string]any) (*Response, error) {
 	return c.Do(ctx, Request{
-		Method: method,
-		Query: `mutation Prepare($repository:String!,$method:String!,$params:JSON!){
-  prepareMutation(repository:$repository,method:$method,params:$params){
-    preparationToken
-    unsignedEvent
-    method
-    expiresAt
-  }
-}`,
+		Method:    method,
+		Query:     DocumentPrepareMutation,
 		Variables: map[string]any{"repository": repository, "method": method, "params": params},
 	})
 }
@@ -363,12 +328,7 @@ func (c *Client) PrepareMutation(ctx context.Context, repository, method string,
 func (c *Client) SubmitSignedMutation(ctx context.Context, repository, method, preparationToken string, signedEvent json.RawMessage) (*Response, error) {
 	return c.Do(ctx, Request{
 		Method: method,
-		Query: `mutation Submit($repository:String!,$preparationToken:String!,$signedEvent:JSON!){
-  submitSignedMutation(repository:$repository,preparationToken:$preparationToken,signedEvent:$signedEvent){
-    accepted
-    eventId
-  }
-}`,
+		Query:  DocumentSubmitSignedMutation,
 		Variables: map[string]any{
 			"repository": repository, "preparationToken": preparationToken,
 			"signedEvent": json.RawMessage(signedEvent),

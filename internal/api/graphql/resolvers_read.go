@@ -48,6 +48,21 @@ func (r *queryResolver) read(ctx context.Context, call readCall) (any, IndexSnap
 	if err := state.cost.charge(call.Cost); err != nil {
 		return nil, IndexSnapshotV1{}, err
 	}
+	// The parameters are assembled ONCE, and the repository is among them,
+	// because authorization and execution must be asked about the same request.
+	//
+	// They were previously assembled after authorization, which meant every
+	// method whose repository is resolved from `repo_addr` -- that is, every
+	// list field -- was authorized against a parameter map that did not name a
+	// repository, and refused with `repo_unresolved` before any grant was
+	// consulted. The GraphQL list surface was therefore unauthorizable under
+	// signed grants. Nothing caught it because the package's own tests
+	// authorize through stubs that ignore parameters; the Phase 3 API-ecosystem
+	// acceptance walk caught it on its first real round trip.
+	params := map[string]any{"repo_addr": repository}
+	for key, value := range call.Params {
+		params[key] = value
+	}
 	// Authorization happens per root field, against the method that field
 	// actually calls, and before any deployment dependency is consulted:
 	// otherwise an unauthenticated caller could learn which services a
@@ -57,7 +72,7 @@ func (r *queryResolver) read(ctx context.Context, call readCall) (any, IndexSnap
 	// because it is bound to the identity this request authenticated as. A
 	// deployment-wide authorizer would answer every caller with one authority.
 	authorization, err := state.authorizer.Authorize(ctx, AuthorizationRequest{
-		Method: call.Method, Repository: repository, Params: call.Params,
+		Method: call.Method, Repository: repository, Params: params,
 		RequireRepositoryWide: call.RequireRepositoryWide,
 	})
 	if err != nil {
@@ -76,10 +91,6 @@ func (r *queryResolver) read(ctx context.Context, call readCall) (any, IndexSnap
 	snapshot, err := r.guard.Begin(ctx, repository)
 	if err != nil {
 		return nil, IndexSnapshotV1{}, err
-	}
-	params := map[string]any{"repo_addr": repository}
-	for key, value := range call.Params {
-		params[key] = value
 	}
 	result, err := r.deps.Reads.Execute(ctx, taskfabric.ProjectedReadRequest{
 		Method: call.Method, Params: params,

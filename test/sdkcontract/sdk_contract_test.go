@@ -147,3 +147,59 @@ func TestSDKWasGeneratedAgainstThisBuildsContract(t *testing.T) {
 }
 
 func secondsDuration(seconds int) time.Duration { return time.Duration(seconds) * time.Second }
+
+// Every GraphQL document the SDK can send must be valid against the published
+// schema.
+//
+// This test exists because its absence was a real defect. The first cut of the
+// SDK asked for `evidence { complete }`, a field the schema does not have, and
+// every hermetic SDK test passed anyway -- a fake server that echoes canned JSON
+// never parses the query it was sent. The end-to-end acceptance walk caught it
+// on the first real round trip.
+//
+// Validating here closes it at the build gate: a document naming a field the
+// schema does not publish now fails before anything ships.
+func TestEverySDKDocumentIsValidAgainstThePublishedSchema(t *testing.T) {
+	server, err := graphql.NewServer(graphql.Dependencies{}, graphql.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	documents := sdk.AllDocuments()
+	if len(documents) == 0 {
+		t.Fatal("the SDK publishes no documents; this test would prove nothing")
+	}
+	// Representative variables, because the validator checks variable VALUES as
+	// well as document shape. They are the shapes the SDK actually sends.
+	variables := map[string]map[string]any{
+		"tasks":    {"repository": "r", "limit": 5, "cursor": "", "allowIncomplete": false},
+		"task":     {"repository": "r", "task": "t", "allowIncomplete": false},
+		"search":   {"repository": "r", "text": "x", "limit": 5, "cursor": "", "allowIncomplete": false},
+		"comments": {"repository": "r", "task": "t", "limit": 5, "allowIncomplete": false},
+		"projects": {"repository": "r", "limit": 5, "allowIncomplete": false},
+		"prepareMutation": {"repository": "r", "method": "task/create",
+			"params": map[string]any{"title": "t"}},
+		"submitSignedMutation": {"repository": "r", "preparationToken": "tok",
+			"signedEvent": map[string]any{"kind": 1900}},
+	}
+	for name, document := range documents {
+		values, described := variables[name]
+		if !described {
+			t.Fatalf("the SDK publishes document %q that this test does not exercise", name)
+		}
+		t.Run(name, func(t *testing.T) {
+			if errs := server.Schema().ValidateWithVariables(document, values); len(errs) != 0 {
+				t.Fatalf("the SDK's %s document is not valid against the published schema: %v", name, errs)
+			}
+		})
+	}
+	// Every read helper's document must be the one its method names, so the
+	// fast-fail check and the document a request carries cannot disagree.
+	for method, document := range sdk.Documents() {
+		if _, known := sdk.Method(method); !known {
+			t.Errorf("the document table names %q, which the contract does not describe", method)
+		}
+		if strings.TrimSpace(document) == "" {
+			t.Errorf("method %q has an empty document", method)
+		}
+	}
+}
