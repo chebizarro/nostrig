@@ -1,0 +1,247 @@
+{
+  "schema": "manifest.web-dashboard-entities.v1",
+  "vectors": [
+    {
+      "name": "dashboard-create",
+      "about": "a canonical personal dashboard carrying every question kind",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery"
+          ],
+          [
+            "t",
+            "manifest:dashboard"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"dashboard\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"personal.delivery\",\"data\":{\"schema\":\"manifest.dashboard.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"delivery\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"action\":\"create\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"visibility\":\"personal\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"name\":\"Delivery\",\"widgets\":[{\"id\":\"throughput\",\"title\":\"Throughput\",\"chart\":\"line\",\"question\":{\"kind\":\"series\",\"measure\":\"throughput\",\"dimension\":\"team\",\"bucket\":\"day\",\"window\":{\"from\":1700000000,\"to\":1700600000}}},{\"id\":\"velocity\",\"title\":\"Velocity\",\"chart\":\"bar\",\"question\":{\"kind\":\"velocity-chain\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\"}},{\"id\":\"burnup\",\"title\":\"Burnup\",\"chart\":\"line\",\"question\":{\"kind\":\"burnup-cycle\",\"bucket\":\"day\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\"}},{\"id\":\"alpha\",\"title\":\"Alpha\",\"chart\":\"table\",\"question\":{\"kind\":\"project-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:project:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:alpha\"}},{\"id\":\"north\",\"title\":\"North\",\"chart\":\"number\",\"question\":{\"kind\":\"initiative-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:initiative:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:north\"}},{\"id\":\"everything\",\"title\":\"Everything\",\"chart\":\"number\",\"question\":{\"kind\":\"saved-view\",\"view\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.everything\",\"mode\":\"count\"}}]}}"
+      },
+      "accepted": true,
+      "type": "dashboard",
+      "canonical": "{\"schema\":\"manifest.dashboard.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"delivery\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"action\":\"create\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"visibility\":\"personal\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"name\":\"Delivery\",\"widgets\":[{\"id\":\"throughput\",\"title\":\"Throughput\",\"chart\":\"line\",\"question\":{\"kind\":\"series\",\"measure\":\"throughput\",\"dimension\":\"team\",\"bucket\":\"day\",\"window\":{\"from\":1700000000,\"to\":1700600000}}},{\"id\":\"velocity\",\"title\":\"Velocity\",\"chart\":\"bar\",\"question\":{\"kind\":\"velocity-chain\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\"}},{\"id\":\"burnup\",\"title\":\"Burnup\",\"chart\":\"line\",\"question\":{\"kind\":\"burnup-cycle\",\"bucket\":\"day\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\"}},{\"id\":\"alpha\",\"title\":\"Alpha\",\"chart\":\"table\",\"question\":{\"kind\":\"project-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:project:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:alpha\"}},{\"id\":\"north\",\"title\":\"North\",\"chart\":\"number\",\"question\":{\"kind\":\"initiative-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:initiative:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:north\"}},{\"id\":\"everything\",\"title\":\"Everything\",\"chart\":\"number\",\"question\":{\"kind\":\"saved-view\",\"view\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.everything\",\"mode\":\"count\"}}]}"
+    },
+    {
+      "name": "dashboard-delete",
+      "about": "the terminal tombstone: identity spent, no questions carried",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery"
+          ],
+          [
+            "t",
+            "manifest:dashboard"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"dashboard\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"personal.delivery\",\"data\":{\"schema\":\"manifest.dashboard.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"delivery\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"action\":\"delete\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"visibility\":\"personal\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"previous_event_id\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"name\":\"Delivery\"}}"
+      },
+      "accepted": true,
+      "type": "dashboard",
+      "canonical": "{\"schema\":\"manifest.dashboard.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"id\":\"delivery\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"action\":\"delete\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"visibility\":\"personal\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"previous_event_id\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"name\":\"Delivery\"}"
+    },
+    {
+      "name": "dashboard-unknown-measure-refused",
+      "about": "a measure outside the frozen vocabulary",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery"
+          ],
+          [
+            "t",
+            "manifest:dashboard"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"action\":\"create\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"id\":\"delivery\",\"name\":\"Delivery\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.dashboard.v1\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"visibility\":\"personal\",\"widgets\":[{\"chart\":\"line\",\"id\":\"throughput\",\"question\":{\"bucket\":\"day\",\"dimension\":\"team\",\"kind\":\"series\",\"measure\":\"velocity\",\"window\":{\"from\":1700000000,\"to\":1700600000}},\"title\":\"Throughput\"},{\"chart\":\"bar\",\"id\":\"velocity\",\"question\":{\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"velocity-chain\"},\"title\":\"Velocity\"},{\"chart\":\"line\",\"id\":\"burnup\",\"question\":{\"bucket\":\"day\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"burnup-cycle\"},\"title\":\"Burnup\"},{\"chart\":\"table\",\"id\":\"alpha\",\"question\":{\"kind\":\"project-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:project:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:alpha\"},\"title\":\"Alpha\"},{\"chart\":\"number\",\"id\":\"north\",\"question\":{\"kind\":\"initiative-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:initiative:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:north\"},\"title\":\"North\"},{\"chart\":\"number\",\"id\":\"everything\",\"question\":{\"kind\":\"saved-view\",\"mode\":\"count\",\"view\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.everything\"},\"title\":\"Everything\"}]},\"id\":\"personal.delivery\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"dashboard\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: dashboard data: widget \"throughput\" measure \"velocity\" is not one of [cycle_time lead_time points scope_change throughput wip]; the vocabulary is closed and an extension is a new schema name"
+    },
+    {
+      "name": "dashboard-unknown-chart-refused",
+      "about": "a chart outside the closed vocabulary",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery"
+          ],
+          [
+            "t",
+            "manifest:dashboard"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"action\":\"create\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"id\":\"delivery\",\"name\":\"Delivery\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.dashboard.v1\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"visibility\":\"personal\",\"widgets\":[{\"chart\":\"pie\",\"id\":\"throughput\",\"question\":{\"bucket\":\"day\",\"dimension\":\"team\",\"kind\":\"series\",\"measure\":\"throughput\",\"window\":{\"from\":1700000000,\"to\":1700600000}},\"title\":\"Throughput\"},{\"chart\":\"bar\",\"id\":\"velocity\",\"question\":{\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"velocity-chain\"},\"title\":\"Velocity\"},{\"chart\":\"line\",\"id\":\"burnup\",\"question\":{\"bucket\":\"day\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"burnup-cycle\"},\"title\":\"Burnup\"},{\"chart\":\"table\",\"id\":\"alpha\",\"question\":{\"kind\":\"project-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:project:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:alpha\"},\"title\":\"Alpha\"},{\"chart\":\"number\",\"id\":\"north\",\"question\":{\"kind\":\"initiative-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:initiative:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:north\"},\"title\":\"North\"},{\"chart\":\"number\",\"id\":\"everything\",\"question\":{\"kind\":\"saved-view\",\"mode\":\"count\",\"view\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.everything\"},\"title\":\"Everything\"}]},\"id\":\"personal.delivery\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"dashboard\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: dashboard data: widget \"throughput\" chart \"pie\" is not one of number, line, bar, or table; the vocabulary is closed and an extension is a new schema name"
+    },
+    {
+      "name": "dashboard-chart-matrix-refused",
+      "about": "a number chart carrying a velocity-chain question",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery"
+          ],
+          [
+            "t",
+            "manifest:dashboard"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"action\":\"create\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"id\":\"delivery\",\"name\":\"Delivery\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.dashboard.v1\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"visibility\":\"personal\",\"widgets\":[{\"chart\":\"line\",\"id\":\"throughput\",\"question\":{\"bucket\":\"day\",\"dimension\":\"team\",\"kind\":\"series\",\"measure\":\"throughput\",\"window\":{\"from\":1700000000,\"to\":1700600000}},\"title\":\"Throughput\"},{\"chart\":\"number\",\"id\":\"velocity\",\"question\":{\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"velocity-chain\"},\"title\":\"Velocity\"},{\"chart\":\"line\",\"id\":\"burnup\",\"question\":{\"bucket\":\"day\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"burnup-cycle\"},\"title\":\"Burnup\"},{\"chart\":\"table\",\"id\":\"alpha\",\"question\":{\"kind\":\"project-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:project:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:alpha\"},\"title\":\"Alpha\"},{\"chart\":\"number\",\"id\":\"north\",\"question\":{\"kind\":\"initiative-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:initiative:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:north\"},\"title\":\"North\"},{\"chart\":\"number\",\"id\":\"everything\",\"question\":{\"kind\":\"saved-view\",\"mode\":\"count\",\"view\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.everything\"},\"title\":\"Everything\"}]},\"id\":\"personal.delivery\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"dashboard\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: dashboard data: widget \"velocity\" chart \"number\" cannot carry a velocity-chain question; it admits [bar line table]"
+    },
+    {
+      "name": "dashboard-duplicate-widget-refused",
+      "about": "two widgets sharing one id",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery"
+          ],
+          [
+            "t",
+            "manifest:dashboard"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"action\":\"create\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"id\":\"delivery\",\"name\":\"Delivery\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.dashboard.v1\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"visibility\":\"personal\",\"widgets\":[{\"chart\":\"line\",\"id\":\"throughput\",\"question\":{\"bucket\":\"day\",\"dimension\":\"team\",\"kind\":\"series\",\"measure\":\"throughput\",\"window\":{\"from\":1700000000,\"to\":1700600000}},\"title\":\"Throughput\"},{\"chart\":\"bar\",\"id\":\"throughput\",\"question\":{\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"velocity-chain\"},\"title\":\"Velocity\"},{\"chart\":\"line\",\"id\":\"burnup\",\"question\":{\"bucket\":\"day\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"burnup-cycle\"},\"title\":\"Burnup\"},{\"chart\":\"table\",\"id\":\"alpha\",\"question\":{\"kind\":\"project-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:project:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:alpha\"},\"title\":\"Alpha\"},{\"chart\":\"number\",\"id\":\"north\",\"question\":{\"kind\":\"initiative-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:initiative:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:north\"},\"title\":\"North\"},{\"chart\":\"number\",\"id\":\"everything\",\"question\":{\"kind\":\"saved-view\",\"mode\":\"count\",\"view\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.everything\"},\"title\":\"Everything\"}]},\"id\":\"personal.delivery\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"dashboard\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: dashboard data: widget id \"throughput\" is repeated; widget ids are unique within a dashboard"
+    },
+    {
+      "name": "dashboard-count-as-table-refused",
+      "about": "a saved-view count rendered as a table",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery"
+          ],
+          [
+            "t",
+            "manifest:dashboard"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"action\":\"create\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"id\":\"delivery\",\"name\":\"Delivery\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.dashboard.v1\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"visibility\":\"personal\",\"widgets\":[{\"chart\":\"line\",\"id\":\"throughput\",\"question\":{\"bucket\":\"day\",\"dimension\":\"team\",\"kind\":\"series\",\"measure\":\"throughput\",\"window\":{\"from\":1700000000,\"to\":1700600000}},\"title\":\"Throughput\"},{\"chart\":\"bar\",\"id\":\"velocity\",\"question\":{\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"velocity-chain\"},\"title\":\"Velocity\"},{\"chart\":\"line\",\"id\":\"burnup\",\"question\":{\"bucket\":\"day\",\"cycle\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:cycle:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:c1\",\"kind\":\"burnup-cycle\"},\"title\":\"Burnup\"},{\"chart\":\"table\",\"id\":\"alpha\",\"question\":{\"kind\":\"project-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:project:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:alpha\"},\"title\":\"Alpha\"},{\"chart\":\"number\",\"id\":\"north\",\"question\":{\"kind\":\"initiative-trend\",\"project\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:initiative:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:north\"},\"title\":\"North\"},{\"chart\":\"table\",\"id\":\"everything\",\"question\":{\"kind\":\"saved-view\",\"mode\":\"count\",\"view\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.everything\"},\"title\":\"Everything\"}]},\"id\":\"personal.delivery\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"dashboard\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: dashboard data: widget \"everything\" saved-view count renders as a number"
+    },
+    {
+      "name": "dashboard-tombstone-widgets-refused",
+      "about": "a delete revision still carrying widgets",
+      "event": {
+        "kind": 30910,
+        "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "created_at": 1700000000,
+        "tags": [
+          [
+            "s",
+            "manifest.collaboration-entity.v1"
+          ],
+          [
+            "d",
+            "dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery"
+          ],
+          [
+            "t",
+            "manifest:dashboard"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest"
+          ]
+        ],
+        "content": "{\"data\":{\"action\":\"delete\",\"dashboard_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:dashboard:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.delivery\",\"id\":\"delivery\",\"name\":\"Delivery\",\"owner\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"policy\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:current\",\"policy_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"previous_event_id\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"schema\":\"manifest.dashboard.v1\",\"scope\":\"personal\",\"scope_token\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"visibility\":\"personal\",\"widgets\":[{\"chart\":\"number\",\"id\":\"ghost\",\"question\":{\"kind\":\"saved-view\",\"mode\":\"count\",\"view\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:view:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:personal.everything\"},\"title\":\"Ghost\"}]},\"id\":\"personal.delivery\",\"schema\":\"manifest.collaboration-entity.v1\",\"scope\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"type\":\"dashboard\"}"
+      },
+      "accepted": false,
+      "error": "invalid manifest protocol event: dashboard data: a delete revision must not carry widgets"
+    }
+  ]
+}

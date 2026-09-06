@@ -28,6 +28,7 @@ import {
   type Operation,
 } from './operation'
 import { ENTITY_NAMESPACES, isEntityType, entityTopic, type EntityType } from '../relay/entity-types'
+import { validateDashboardData } from '../entities/dashboard-entities'
 import {
   assertConversationOriginsSigner, validateConversationOriginsData, validateCustomerData,
   validateRoutingRulesData, validateSLAPolicyData,
@@ -495,9 +496,12 @@ export function validateCollaborationEntityEvent(event: NostrEvent): Collaborati
       case 'routing-rules':
         validateRoutingRulesData(data, scope)
         break
+      case 'dashboard':
+        validateDashboardData(data, scope, id)
+        break
     }
   } catch (error) {
-    const family = type === 'customer' ? 'customer' : type === 'conversation-origins' ? 'conversation origins' : type === 'sla-policy' ? 'sla policy' : 'routing rules'
+    const family = type === 'customer' ? 'customer' : type === 'conversation-origins' ? 'conversation origins' : type === 'sla-policy' ? 'sla policy' : type === 'dashboard' ? 'dashboard' : 'routing rules'
     invalid(`${family} data: ${(error as Error).message}`)
   }
 

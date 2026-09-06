@@ -11,6 +11,7 @@ import {
 import { projectionsAreStale, rebuildProjections, unresolvedOperationAuthorization } from '../domain/store/repository'
 import { assembleTaskWorkspace } from '../domain/store/task-workspace'
 import { assembleSavedViewBoard, assembleWorkflowBoard } from '../domain/store/boards'
+import { assembleDashboardRender, buildDashboards } from '../domain/store/dashboards'
 import { assembleRoadmap } from '../domain/store/roadmap'
 import { assembleTriageCorpus, assembleTriageQueue } from '../domain/store/intake'
 import { assembleCustomerDirectory } from '../domain/store/customers'
@@ -638,6 +639,31 @@ export class WorkerCore {
         return {
           payload: buildCycles(entities, tasks),
           evidence: weaker(await entityEvidence(), await checkpointEvidence(), operations),
+        }
+      }
+
+      case 'dashboards': {
+        const entities = await state.db.getAll('projection_entities')
+        return {
+          payload: buildDashboards(entities),
+          evidence: await entityEvidence(),
+        }
+      }
+
+      case 'dashboard-render': {
+        // Every widget of one dashboard derives inside this single call over
+        // one store generation: one qualified frontier for the whole render.
+        const operations = await operationEvidence()
+        const evidence = weaker(await checkpointEvidence(), operations, await entityEvidence())
+        const windowFrom = Number(params?.['windowFrom'] ?? '0')
+        const windowTo = Number(params?.['windowTo'] ?? '0')
+        return {
+          payload: await assembleDashboardRender(state.db, state.repository, params?.['dashboard'] ?? '', evidence, {
+            ...(Number.isFinite(windowFrom) && windowFrom > 0 ? { windowFrom } : {}),
+            ...(Number.isFinite(windowTo) && windowTo > 0 ? { windowTo } : {}),
+            evaluatedAt: Math.floor((this.deps.now ?? Date.now)() / 1000),
+          }),
+          evidence,
         }
       }
 

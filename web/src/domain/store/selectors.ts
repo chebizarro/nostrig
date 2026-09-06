@@ -218,8 +218,37 @@ export function buildCycles(
           // Exclusive: a cycle ending 2026-09-14 contains no work dated that day.
           end_date_exclusive: facts.value.endDate,
           time_zone: facts.value.timeZone,
+          // The velocity of a CLOSED cycle is its SIGNED close snapshot,
+          // read from the entity payload and never recomputed: by now the
+          // member tasks have moved on, and a recomputation would answer a
+          // different question every time it was asked.
+          ...cycleVelocityExtras(entity.data),
         },
       }
     })
     .sort((left, right) => (left.entityId < right.entityId ? -1 : 1))
+}
+
+function cycleScopeLabel(value: unknown): string | null {
+  if (value === null || value === undefined || typeof value !== 'object' || Array.isArray(value)) return null
+  const aggregate = value as Record<string, unknown>
+  const tasks = typeof aggregate['tasks'] === 'number' ? aggregate['tasks'] : 0
+  const points = typeof aggregate['points'] === 'number' ? aggregate['points'] : 0
+  return `${tasks} task(s), ${points} pt`
+}
+
+function cycleVelocityExtras(data: string): Record<string, string | null> {
+  try {
+    const payload = JSON.parse(data) as Record<string, unknown>
+    const snapshot = payload['close_snapshot']
+    if (snapshot === null || snapshot === undefined || typeof snapshot !== 'object' || Array.isArray(snapshot)) return {}
+    const closed = snapshot as Record<string, unknown>
+    return {
+      velocity_initial_signed: cycleScopeLabel(closed['initial_scope']),
+      velocity_completed_signed: cycleScopeLabel(closed['completed_scope']),
+      velocity_facts_digest: typeof closed['facts_digest'] === 'string' ? (closed['facts_digest'] as string) : null,
+    }
+  } catch {
+    return {}
+  }
 }

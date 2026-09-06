@@ -39,7 +39,7 @@ for (const signerMode of ['nip07', 'nip46'] as const) {
     await page.goto('/settings/connection')
     await page.getByTestId('repository-input').fill(repository); await page.getByTestId('relays-input').fill('wss://relay.invalid'); await page.getByTestId('coordinator-input').fill(owner); await page.getByTestId('save-settings').click()
     await expect(page.getByTestId('repository-status')).toHaveText(repository)
-    for (const path of ['/tasks','/board','/roadmap','/projects/demo','/cycles/demo','/inbox','/triage','/admin/hierarchy','/settings/evidence','/settings/storage','/settings/service-worker','/settings/queue','/outbox']) { await page.goto(path); await expect(page.locator('main')).toBeVisible() }
+    for (const path of ['/tasks','/board','/roadmap','/projects/demo','/cycles/demo','/dashboards','/inbox','/triage','/admin/hierarchy','/settings/evidence','/settings/storage','/settings/service-worker','/settings/queue','/outbox']) { await page.goto(path); await expect(page.locator('main')).toBeVisible() }
 
     await page.goto('/settings/identity')
     if (signerMode === 'nip07') await page.getByTestId('connect-nip07').click()

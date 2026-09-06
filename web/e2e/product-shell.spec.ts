@@ -33,7 +33,7 @@ test('keyboard navigation skips, restores focus, and announces without reload', 
   await page.keyboard.press('Enter')
   await expect(page.locator('#main-content')).toBeFocused()
 
-  await page.getByRole('link', { name: 'Board' }).focus()
+  await page.getByRole('link', { name: 'Board', exact: true }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'Board' })).toBeFocused()
   await expect(page.getByTestId('route-announcer')).toHaveText('Navigated to Workflow board')

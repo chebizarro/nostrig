@@ -37,6 +37,10 @@ export function routeMetadata(route: ProductRoute): RouteMetadata {
       return { label: 'Cycles', requiredIdentity: 'anonymous', breadcrumbs: [] }
     case 'cycle':
       return { label: `Cycle ${route.cycleId}`, requiredIdentity: 'anonymous', breadcrumbs: [root('Cycles', { name: 'cycles' })] }
+    case 'dashboards':
+      return { label: 'Dashboards', requiredIdentity: 'anonymous', breadcrumbs: [] }
+    case 'dashboard':
+      return { label: `Dashboard ${route.dashboardId}`, requiredIdentity: 'anonymous', breadcrumbs: [root('Dashboards', { name: 'dashboards' })] }
     case 'inbox':
       return { label: 'Inbox', requiredIdentity: 'required', breadcrumbs: [] }
     case 'triage':

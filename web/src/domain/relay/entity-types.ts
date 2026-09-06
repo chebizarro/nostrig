@@ -29,6 +29,7 @@ export type EntityType =
   | 'conversation-origins'
   | 'sla-policy'
   | 'routing-rules'
+  | 'dashboard'
 
 export const ENTITY_NAMESPACES: Readonly<Record<EntityType, string>> = {
   policy: 'policy',
@@ -36,6 +37,7 @@ export const ENTITY_NAMESPACES: Readonly<Record<EntityType, string>> = {
   initiative: 'initiative',
   cycle: 'cycle',
   'saved-view': 'view',
+  dashboard: 'dashboard',
   'view-user-intent': 'view-intent',
   organization: 'org',
   team: 'team',

@@ -1,0 +1,2386 @@
+{
+  "schema": "manifest.web-analytics-series.v1",
+  "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+  "events": [
+    {
+      "kind": 1900,
+      "id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000100,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"field\":\"title\",\"value\":\"A\"}",
+      "sig": "6deb5368b3c7268df052291ab3b07abece7fc4a85e66629379ae59b74d4a3d6e7410d24489b3a1d7ba3ad35376c3a46c03dd4f3960f0aa0ddb0ea65a2cb03f31"
+    },
+    {
+      "kind": 1900,
+      "id": "2332c9910fd11e99dac42b6754a3b32b69dd55826fc3aafb8f293bd4ec2d13b5",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000110,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8\"],\"field\":\"team_id\",\"value\":\"team-a\"}",
+      "sig": "f0cdb03e5bc70db54e8c8bab362f56c1749609fbedaf61a338104c749069d7dc86264d21042d9e8d5dd8791a606a3354c4a41fd20c4621728943ac9e1c3e1c24"
+    },
+    {
+      "kind": 1900,
+      "id": "5314d75d6f0bf15c76c76763d6b7bc304fd3bc20ff98ed0685900a270302bd26",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000120,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"2332c9910fd11e99dac42b6754a3b32b69dd55826fc3aafb8f293bd4ec2d13b5\"],\"field\":\"assignee\",\"value\":\"amy\"}",
+      "sig": "c4cf571bbee9b769409b13dba345cc896b44f4bdbad4be69eabd7fbae6e6591d1f27b2d576a5a6d8f7dd320b676d7ac730f88af334436f630fa34df118d243b6"
+    },
+    {
+      "kind": 1900,
+      "id": "3134a24cb9cc0a6387292eca08dc4fd2237cab3e1a4f1289f995e1eeeec6759b",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000130,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"5314d75d6f0bf15c76c76763d6b7bc304fd3bc20ff98ed0685900a270302bd26\"],\"field\":\"estimate_points\",\"value\":3}",
+      "sig": "9ff449832c520858e39677484eaba6d6e14951c5a798b517233b68da7cbf23873883cf129525f441dccd00fa08bc18f20e32924f8e810648713a3122dc867bf5"
+    },
+    {
+      "kind": 1900,
+      "id": "860f0e2a47d2265e57926d385396e0746a476247ce041a57c416b46914feb182",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000140,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-a"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"targets\":[\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-a\"],\"task_id\":\"task-a\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"3134a24cb9cc0a6387292eca08dc4fd2237cab3e1a4f1289f995e1eeeec6759b\"],\"field\":\"project_ids\",\"element_id\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-a\",\"value\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-a\"}",
+      "sig": "098ad44c8589d3c7f6bab5b0fa9a6e81c434f34308ae1520239bbd7da69a6e1deb35bbbba081658528064c93e6f6442ba8c9ae4e693a6de6c5e1ffdf2f75a880"
+    },
+    {
+      "kind": 1900,
+      "id": "e37570329f362b5c610eb1524af43f1c4b7d17526534c69c2dc3324396bdc80c",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000150,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:cycle:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"targets\":[\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:cycle:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c1\"],\"task_id\":\"task-a\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"860f0e2a47d2265e57926d385396e0746a476247ce041a57c416b46914feb182\"],\"field\":\"cycle_id\",\"value\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:cycle:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c1\"}",
+      "sig": "1d2f09f4e5fbce043c8b3c5f9105c0bde03052290925b0386a59a0f89bac0453c3ed15f86c80cb4aa1bd2a7a2757a4e4675a0d2b594c508795c84a0bca36dc2f"
+    },
+    {
+      "kind": 1900,
+      "id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000200,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"e37570329f362b5c610eb1524af43f1c4b7d17526534c69c2dc3324396bdc80c\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "141c194891e94c83281bea913740f72ba61caf4d8b6277f0d217dcc131da7b08a7346eb7fec2bbd476d97bfffc05f6e029d44e16ff0f158f0cc33e897c44afc4"
+    },
+    {
+      "kind": 1900,
+      "id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700086900,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592\"],\"value\":{\"status\":\"done\",\"status_category\":\"completed\"}}",
+      "sig": "292c3d8949c9bff52d4b9284107b83290172158318f4c2ea65601bcb6c535f0e9e25ff1506551ae7a1d91378f78bc88c59f79ba04d2a3a5d90d65290e6c225f6"
+    },
+    {
+      "kind": 1900,
+      "id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000300,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"field\":\"title\",\"value\":\"B\"}",
+      "sig": "4c57cdb37e46e1fe341f623e74f5557e8a6e3c4b235b08dd9db311763f2b434e6761839ebe570e8dd2ce63c9c01c2b667c4c91bc34b4deaea56ea51326c20f84"
+    },
+    {
+      "kind": 1900,
+      "id": "c61ed46e039795b3f04f172e422e639800763e29b5120b87a73bf09a2a2f84be",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000310,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2\"],\"field\":\"team_id\",\"value\":\"team-a\"}",
+      "sig": "4b6c6179d1fd8d6e062aaa1cf783621dbe645d5818e13572bb0d85d7084c2a7e58898d41a0366edf5f4aaf980f9b3b288161ab327a8ab8a33e68fa6b2cd298bf"
+    },
+    {
+      "kind": 1900,
+      "id": "dd5e34e82063ba116a3864482d861c7d8915e1bb70c05fa3e87ec4a2d0a029ed",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000320,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"c61ed46e039795b3f04f172e422e639800763e29b5120b87a73bf09a2a2f84be\"],\"field\":\"assignee\",\"value\":\"bob\"}",
+      "sig": "748f4f9edf1161e4e97315ce82125b6f5783ca05b866d3d1917ecd195566e4a2d18ab4dfff247931ff95fea70c84c0ae26a8c016aca99889692f7c5f12eeb631"
+    },
+    {
+      "kind": 1900,
+      "id": "8a87da669e5492962eaa444f47906ee11b7842f7d4dbc5d177530f7604a9cdcc",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000330,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"dd5e34e82063ba116a3864482d861c7d8915e1bb70c05fa3e87ec4a2d0a029ed\"],\"field\":\"estimate_points\",\"value\":2}",
+      "sig": "30de156c1bc3fbf407f0fc025b721210cd2d8f6876e92d5f8b55bc6f77b42b35795840d36afa5de72e44cc6813c7680e475b19a3071d241640d73ea63e7406bf"
+    },
+    {
+      "kind": 1900,
+      "id": "be30c71ba86ee981204c0e7e829be725bc805d616e7b0b25718b2e1fa73cd10f",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000340,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-a"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"targets\":[\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-a\"],\"task_id\":\"task-b\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"8a87da669e5492962eaa444f47906ee11b7842f7d4dbc5d177530f7604a9cdcc\"],\"field\":\"project_ids\",\"element_id\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-a\",\"value\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-a\"}",
+      "sig": "7e9c9b77cb82ef0de563a63f7478bc518c4c387a73a5b3ef5be41c63a4843f363139792292f42f773fe4322893aef07b4e2193b6d782603e650cfe64a41b599d"
+    },
+    {
+      "kind": 1900,
+      "id": "e99a57033c359b8a5f954fa01203f8836912fdf77d79270c891d121f1b655a8f",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000350,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"be30c71ba86ee981204c0e7e829be725bc805d616e7b0b25718b2e1fa73cd10f\"],\"value\":{\"status\":\"todo\",\"status_category\":\"backlog\"}}",
+      "sig": "0f39c17d16dd42cd6cad929f3f8b8b4e1c93246e46f2e08594eedc6bc208505b2b5e41da0c39f80f1517232990889edba07f4d22d8b543ef807ddb00d13f6e83"
+    },
+    {
+      "kind": 1900,
+      "id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000500,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"e99a57033c359b8a5f954fa01203f8836912fdf77d79270c891d121f1b655a8f\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "878dabbdd22110469854f1bc13aac96f502580a36ec567e0e3eda7ab5f3c7e07f52863d57d636cf6aa3fe580a7b9af2bbe34b4a793d4b6a32dd000eec80dc7b6"
+    },
+    {
+      "kind": 1900,
+      "id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700173000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0\"],\"value\":{\"status\":\"done\",\"status_category\":\"completed\"}}",
+      "sig": "c6fb26b3524d8ba502ce47b5f87f763e568fb1961aaa0687c8865afb08524bc2bebb072c55409f480898d7de2197334401167c15059b9cc513498b1802036dec"
+    },
+    {
+      "kind": 1900,
+      "id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000700,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"field\":\"title\",\"value\":\"C\"}",
+      "sig": "c774332e6065510ed92f46bd0ce091b8ab8917cb2da5e9022bd1c2d33bccb257dd117381b1ddd8b8461990be97023164ce767b4d982027b23009110f7948daf4"
+    },
+    {
+      "kind": 1900,
+      "id": "0076ec013876609e4954c9a298868250c12e13bd4f6ca6097eeef3eed6168db8",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000710,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7\"],\"field\":\"team_id\",\"value\":\"team-b\"}",
+      "sig": "4d32534103f0f774068531e50490bc115281c47959f59a8e707781b48d177b1476e4ae437b63f67cb0fc563991fd9c082cf0c62516fa03be4ca5933e1a9a1eae"
+    },
+    {
+      "kind": 1900,
+      "id": "0279e0aaadb42d2422902bcb16e3aea810a1a4c23602324c6b03f87b8451261a",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000720,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"0076ec013876609e4954c9a298868250c12e13bd4f6ca6097eeef3eed6168db8\"],\"field\":\"assignee\",\"value\":\"cara\"}",
+      "sig": "05e405dfefba04f1048c5b0da7c24ae84e20f758771060b95baacd47d667f48ab34d5d3d2177021c348a68dcf66f231da8363dbcf09abf46b75bb2dd84da99c0"
+    },
+    {
+      "kind": 1900,
+      "id": "22d92d98a1e506377eb0ff94fc0493ab03ad8abf27077272e4948053a0148390",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000730,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"0279e0aaadb42d2422902bcb16e3aea810a1a4c23602324c6b03f87b8451261a\"],\"field\":\"estimate_points\",\"value\":5}",
+      "sig": "a6bf21e0ef40052e671863a7007d2ba240b1e8aa8a57c3afd7f4c3ef7950998dc3e5a128d1280e06557b225454bb8622a85b9eb43c3738b475abe58828f632c1"
+    },
+    {
+      "kind": 1900,
+      "id": "8962a59d0a806a7d3be19c893d40f080cccff8b08f4c2e473c759df464eaf5f4",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000740,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"targets\":[\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b\"],\"task_id\":\"task-c\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"22d92d98a1e506377eb0ff94fc0493ab03ad8abf27077272e4948053a0148390\"],\"field\":\"project_ids\",\"element_id\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b\",\"value\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b\"}",
+      "sig": "207821b2ff6fcfb4d6a21e158757473f578ec666bda6ac969f05e215fffb85ce1c62cc28e90fd67eac68c9ac34173f9c32d5fc605fda5246f11b71d812023804"
+    },
+    {
+      "kind": 1900,
+      "id": "5aa83d7f387f440b882ce166b3f6999cd57144f5f0e7fa64867c143dd80f06bd",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700086450,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"8962a59d0a806a7d3be19c893d40f080cccff8b08f4c2e473c759df464eaf5f4\"],\"field\":\"estimate_points\",\"value\":2}",
+      "sig": "83dfa55d725e8f2661be17a68724bd4e3ccd326d0abee29d8cb16451e2b64210a62b750f82dd3e6720e6f331032645da20cfdadf1ab423dfbf09c8c860ef7460"
+    },
+    {
+      "kind": 1900,
+      "id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700086700,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"5aa83d7f387f440b882ce166b3f6999cd57144f5f0e7fa64867c143dd80f06bd\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "488b8df96f018d946bc9750719fb99f505df6b66ed247eb6ce6f43a3d021b76bf701209e5382964cdcf642b84e13b8bbd1b2ff405d39d7667f9ae60aa7da0171"
+    },
+    {
+      "kind": 1900,
+      "id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700086800,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623\"],\"value\":{\"status\":\"done\",\"status_category\":\"completed\"}}",
+      "sig": "501b33deaa1a3f162de3e1373d3b3b749ec28d9785703fa5486707c2be8a4818fdbc931d5ef4b31df0e89d74af1838ef6fa94a478254226d5b4829ae22540434"
+    },
+    {
+      "kind": 1900,
+      "id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000900,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-d\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"field\":\"title\",\"value\":\"D\"}",
+      "sig": "6e7ea957b23e30ab32338d2249abad2be510b71a5d9570b845104c8785e7abc59a5c7708066183f02180bc8abd7daaa955b1c3e3f44f30431691ff3f1cf49134"
+    },
+    {
+      "kind": 1900,
+      "id": "f68969680dc5901acd1c29b3580a99f720dbc9782c1ef088bc013c9316298243",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000910,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-d\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e\"],\"field\":\"team_id\",\"value\":\"team-b\"}",
+      "sig": "2651f94524aa4e65216e056bc5f950167961b667be1fd770a1f2e692d4b9da7e450378cf851aba8618e505f63030c302fe175cb4a910ae2894c101af51200d21"
+    },
+    {
+      "kind": 1900,
+      "id": "d55c5236069178073e017272fba7edab462c6f555cfefa23dc8c596c7e26a99e",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000920,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"targets\":[\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b\"],\"task_id\":\"task-d\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"f68969680dc5901acd1c29b3580a99f720dbc9782c1ef088bc013c9316298243\"],\"field\":\"project_ids\",\"element_id\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b\",\"value\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b\"}",
+      "sig": "3cebe20ffa5f13d3f55e45c5d9a513fd1d0474681724efa590d59988161686495586f4a065f8623f5561c3993e91d81c7e5e953310331dc3f22bf0ea0548d9de"
+    },
+    {
+      "kind": 1900,
+      "id": "1d738d00a2056d3e4f51fe78250fa10485e5c85038bc9eede3603171a29f26e6",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000930,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:cycle:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"targets\":[\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:cycle:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c1\"],\"task_id\":\"task-d\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"d55c5236069178073e017272fba7edab462c6f555cfefa23dc8c596c7e26a99e\"],\"field\":\"cycle_id\",\"value\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:cycle:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c1\"}",
+      "sig": "51d188274da6e6510e8daeee0bf8c264c937b7fe099af55ebda9e3b1bac2be62847afdc5b54aa9ae168c1023cab0260c73d13413e971f997c61f72ae1f6251e7"
+    },
+    {
+      "kind": 1900,
+      "id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700087000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-d\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"1d738d00a2056d3e4f51fe78250fa10485e5c85038bc9eede3603171a29f26e6\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "5d5096b9c7a602e67f5d6eee8366c2c00732908f3065c2d848e1243044992eb90c4dfb6f6dca89c0ef596896a67285da9ca849fefbb7f79ebb93794024e45586"
+    }
+  ],
+  "vectors": [
+    {
+      "name": "throughput-team-day",
+      "about": "completions per team per day, the regressed task counted once at its last completion",
+      "request": {
+        "measure": "throughput",
+        "dimension": "team",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "throughput",
+        "dimension": "team",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "team-a",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-a"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-b"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 2,
+              "estimated_tasks": 2,
+              "points": 0,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          },
+          {
+            "value": "team-b",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-c"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 1,
+              "estimated_tasks": 1,
+              "points": 0,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700086400,
+              "aggregate": {
+                "tasks": 0,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700086400,
+              "to": 1700172800,
+              "task_ids": [
+                "task-a",
+                "task-c"
+              ],
+              "aggregate": {
+                "tasks": 2,
+                "estimated_tasks": 2,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700172800,
+              "to": 1700259200,
+              "task_ids": [
+                "task-b"
+              ],
+              "aggregate": {
+                "tasks": 1,
+                "estimated_tasks": 1,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 3,
+            "estimated_tasks": 3,
+            "points": 0,
+            "samples": 0,
+            "sum_seconds": 0,
+            "points_added": 0,
+            "points_removed": 0
+          }
+        },
+        "evidence_frontier": [
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "b49b6d87c6c7bc426c7bcddeb645eea23f6817fa950c16902f5b9f92456097d2",
+        "facts_digest": "1732c61b5e2f6ee757d919caf95f310c1a7122081ae804aac71ee3fd7297bbba"
+      }
+    },
+    {
+      "name": "wip-team-day",
+      "about": "started work at each day boundary",
+      "request": {
+        "measure": "wip",
+        "dimension": "team",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "wip",
+        "dimension": "team",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "team-a",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "task_ids": [
+                  "task-a",
+                  "task-b"
+                ],
+                "aggregate": {
+                  "tasks": 2,
+                  "estimated_tasks": 2,
+                  "points": 5,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-b"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 2,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 3,
+              "estimated_tasks": 3,
+              "points": 7,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          },
+          {
+            "value": "team-b",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-d"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-d"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 2,
+              "estimated_tasks": 0,
+              "points": 0,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700086400,
+              "task_ids": [
+                "task-a",
+                "task-b"
+              ],
+              "aggregate": {
+                "tasks": 2,
+                "estimated_tasks": 2,
+                "points": 5,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700086400,
+              "to": 1700172800,
+              "task_ids": [
+                "task-b",
+                "task-d"
+              ],
+              "aggregate": {
+                "tasks": 2,
+                "estimated_tasks": 1,
+                "points": 2,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700172800,
+              "to": 1700259200,
+              "task_ids": [
+                "task-d"
+              ],
+              "aggregate": {
+                "tasks": 1,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 5,
+            "estimated_tasks": 3,
+            "points": 7,
+            "samples": 0,
+            "sum_seconds": 0,
+            "points_added": 0,
+            "points_removed": 0
+          }
+        },
+        "evidence_frontier": [
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "b49b6d87c6c7bc426c7bcddeb645eea23f6817fa950c16902f5b9f92456097d2",
+        "facts_digest": "c60c2fbe87e100eeb7d4e3ca2bf10c21e9a95fad77b15e8eb7b586044a3b3792"
+      }
+    },
+    {
+      "name": "cycle-time-assignee-window",
+      "about": "first-start to last-completion durations per assignee",
+      "request": {
+        "measure": "cycle_time",
+        "dimension": "assignee",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "window"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "cycle_time",
+        "dimension": "assignee",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "window",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "amy",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-a"
+                ],
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 1,
+                  "sum_seconds": 86700,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 0,
+              "estimated_tasks": 0,
+              "points": 0,
+              "samples": 1,
+              "sum_seconds": 86700,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          },
+          {
+            "value": "bob",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-b"
+                ],
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 1,
+                  "sum_seconds": 172500,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 0,
+              "estimated_tasks": 0,
+              "points": 0,
+              "samples": 1,
+              "sum_seconds": 172500,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          },
+          {
+            "value": "cara",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-c"
+                ],
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 1,
+                  "sum_seconds": 100,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 0,
+              "estimated_tasks": 0,
+              "points": 0,
+              "samples": 1,
+              "sum_seconds": 100,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700259200,
+              "task_ids": [
+                "task-a",
+                "task-b",
+                "task-c"
+              ],
+              "aggregate": {
+                "tasks": 0,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 3,
+                "sum_seconds": 259300,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 0,
+            "estimated_tasks": 0,
+            "points": 0,
+            "samples": 3,
+            "sum_seconds": 259300,
+            "points_added": 0,
+            "points_removed": 0
+          }
+        },
+        "evidence_frontier": [
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "b49b6d87c6c7bc426c7bcddeb645eea23f6817fa950c16902f5b9f92456097d2",
+        "facts_digest": "a83cd825a7b70ee8d0dcefd830d21627525c9f699ff52e09b409cc4b57ac9a80"
+      }
+    },
+    {
+      "name": "lead-time-category-window",
+      "about": "created to last-completion durations grouped by final category",
+      "request": {
+        "measure": "lead_time",
+        "dimension": "state_category",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "window"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "lead_time",
+        "dimension": "state_category",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "window",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "completed",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-a",
+                  "task-b",
+                  "task-c"
+                ],
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 3,
+                  "sum_seconds": 345600,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 0,
+              "estimated_tasks": 0,
+              "points": 0,
+              "samples": 3,
+              "sum_seconds": 345600,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700259200,
+              "task_ids": [
+                "task-a",
+                "task-b",
+                "task-c"
+              ],
+              "aggregate": {
+                "tasks": 0,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 3,
+                "sum_seconds": 345600,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 0,
+            "estimated_tasks": 0,
+            "points": 0,
+            "samples": 3,
+            "sum_seconds": 345600,
+            "points_added": 0,
+            "points_removed": 0
+          }
+        },
+        "evidence_frontier": [
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "b49b6d87c6c7bc426c7bcddeb645eea23f6817fa950c16902f5b9f92456097d2",
+        "facts_digest": "76040d22030a764472d9e126d04e13a5fb15763b0029ee487f3e6b377465c71e"
+      }
+    },
+    {
+      "name": "points-team-day",
+      "about": "estimate points delivered per team per day",
+      "request": {
+        "measure": "points",
+        "dimension": "team",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "points",
+        "dimension": "team",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "team-a",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-a"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 3,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-b"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 2,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 2,
+              "estimated_tasks": 2,
+              "points": 5,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          },
+          {
+            "value": "team-b",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-c"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 2,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 1,
+              "estimated_tasks": 1,
+              "points": 2,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700086400,
+              "aggregate": {
+                "tasks": 0,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700086400,
+              "to": 1700172800,
+              "task_ids": [
+                "task-a",
+                "task-c"
+              ],
+              "aggregate": {
+                "tasks": 2,
+                "estimated_tasks": 2,
+                "points": 5,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700172800,
+              "to": 1700259200,
+              "task_ids": [
+                "task-b"
+              ],
+              "aggregate": {
+                "tasks": 1,
+                "estimated_tasks": 1,
+                "points": 2,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 3,
+            "estimated_tasks": 3,
+            "points": 7,
+            "samples": 0,
+            "sum_seconds": 0,
+            "points_added": 0,
+            "points_removed": 0
+          }
+        },
+        "evidence_frontier": [
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "b49b6d87c6c7bc426c7bcddeb645eea23f6817fa950c16902f5b9f92456097d2",
+        "facts_digest": "7f1eda011d24f509cd1920b3f0939ed9ba773a630ffbcbc5f49106bd8cde0ca7"
+      }
+    },
+    {
+      "name": "scope-change-project-day",
+      "about": "estimate points added and removed per project per day",
+      "request": {
+        "measure": "scope_change",
+        "dimension": "project",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "scope_change",
+        "dimension": "project",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:project:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:proj-b",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-c"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 3
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 1,
+              "estimated_tasks": 0,
+              "points": 0,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 3
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700086400,
+              "task_ids": [
+                "task-a",
+                "task-b",
+                "task-c"
+              ],
+              "aggregate": {
+                "tasks": 3,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 10,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700086400,
+              "to": 1700172800,
+              "task_ids": [
+                "task-c"
+              ],
+              "aggregate": {
+                "tasks": 1,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 3
+              }
+            },
+            {
+              "from": 1700172800,
+              "to": 1700259200,
+              "aggregate": {
+                "tasks": 0,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 4,
+            "estimated_tasks": 0,
+            "points": 0,
+            "samples": 0,
+            "sum_seconds": 0,
+            "points_added": 10,
+            "points_removed": 3
+          }
+        },
+        "evidence_frontier": [
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "b49b6d87c6c7bc426c7bcddeb645eea23f6817fa950c16902f5b9f92456097d2",
+        "facts_digest": "a313a064d602084696ac261c830084c9b4c1e7a1af1637da9c22cad3f89a3e87"
+      }
+    },
+    {
+      "name": "wip-cycle-window",
+      "about": "started work per cycle at the window boundary",
+      "request": {
+        "measure": "wip",
+        "dimension": "cycle",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "window"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "wip",
+        "dimension": "cycle",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "window",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:cycle:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c1",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-d"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 1,
+              "estimated_tasks": 0,
+              "points": 0,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700259200,
+              "task_ids": [
+                "task-d"
+              ],
+              "aggregate": {
+                "tasks": 1,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 1,
+            "estimated_tasks": 0,
+            "points": 0,
+            "samples": 0,
+            "sum_seconds": 0,
+            "points_added": 0,
+            "points_removed": 0
+          }
+        },
+        "evidence_frontier": [
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "b49b6d87c6c7bc426c7bcddeb645eea23f6817fa950c16902f5b9f92456097d2",
+        "facts_digest": "d090ff4e48da7fe4493e20432b60af58fb5c07930d9cf4a708ff9093b9d3fdd8"
+      }
+    }
+  ]
+}

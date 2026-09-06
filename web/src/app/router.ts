@@ -17,6 +17,8 @@ export type ProductRoute =
   // Phase 2 index and delivery surfaces remain first-class, reachable routes.
   | { readonly name: 'projects' }
   | { readonly name: 'cycles' }
+  | { readonly name: 'dashboards' }
+  | { readonly name: 'dashboard'; readonly dashboardId: string }
   | { readonly name: 'outbox' }
 
 /** Compatibility name for the existing application imports. */
@@ -30,6 +32,7 @@ const staticRoutes: ReadonlyMap<string, ProductRoute> = new Map([
   ['/roadmap', { name: 'roadmap' }],
   ['/projects', { name: 'projects' }],
   ['/cycles', { name: 'cycles' }],
+  ['/dashboards', { name: 'dashboards' }],
   ['/inbox', { name: 'inbox' }],
   ['/triage', { name: 'triage' }],
   ['/customers', { name: 'customers' }],
@@ -86,6 +89,7 @@ export function matchRoute(pathname: string): ProductRoute | null {
     case 'board': return { name: 'board', view: identifier }
     case 'projects': return { name: 'project', projectId: identifier }
     case 'cycles': return { name: 'cycle', cycleId: identifier }
+    case 'dashboards': return { name: 'dashboard', dashboardId: identifier }
     case 'triage': return isIntakeCoordinate(identifier) ? { name: 'triage', intakeId: identifier } : null
     case 'customers': return /^[a-z0-9][a-z0-9-]*$/.test(identifier) ? { name: 'customers', customerId: identifier } : null
     case 'admin': return ADMIN_SECTIONS.includes(identifier as AdminSection) ? { name: 'admin', section: identifier as AdminSection } : null
@@ -110,6 +114,8 @@ export function routeHref(route: ProductRoute): string {
     case 'project': return `/projects/${encodedIdentifier(route.projectId)}`
     case 'cycles': return '/cycles'
     case 'cycle': return `/cycles/${encodedIdentifier(route.cycleId)}`
+    case 'dashboards': return '/dashboards'
+    case 'dashboard': return `/dashboards/${encodedIdentifier(route.dashboardId)}`
     case 'inbox': return '/inbox'
     case 'triage':
       if (route.intakeId === undefined) return '/triage'

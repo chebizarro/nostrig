@@ -94,6 +94,15 @@ function searchFields(task: TaskProjection): SearchField[] {
   }))
 }
 
+/**
+ * factSnapshotForDashboards re-exports the board fact snapshot so a dashboard
+ * widget's saved-view evaluation and a saved-view board evaluate one view
+ * over one rule set — two snapshot builders could disagree about visibility.
+ */
+export function factSnapshotForDashboards(repository: string, tasks: readonly TaskProjection[], evidence: FreshnessEvidence): FactSnapshot {
+  return factSnapshot(repository, tasks, evidence)
+}
+
 function factSnapshot(repository: string, tasks: readonly TaskProjection[], evidence: FreshnessEvidence): FactSnapshot {
   const visibleTasks = visible(tasks)
   return {

@@ -65,6 +65,8 @@ export type QueryName =
   | 'admin-snapshot'
   | 'projects'
   | 'cycles'
+  | 'dashboards'
+  | 'dashboard-render'
   | 'entities'
   | 'inbox'
   | 'freshness'
@@ -231,6 +233,90 @@ export interface ReadyResponse {
   readonly repository: string
   readonly relays: readonly string[]
   readonly rebuilt: boolean
+}
+
+/** One projected dashboard entity, as the listing shows it. */
+export interface DashboardSummary {
+  readonly coordinate: string
+  readonly entityId: string
+  readonly eventId: string
+  readonly name: string | null
+  readonly scope: string | null
+  readonly owner: string | null
+  readonly widgets: number
+  readonly deleted: boolean
+  /** False when the projected entity fails the certified validator. */
+  readonly valid: boolean
+  /** The policy pin the payload carries, for CAS-based tombstones. */
+  readonly policy: string | null
+  readonly policyEventId: string | null
+}
+
+export interface DashboardSeriesBucketModel {
+  readonly from: number
+  readonly to: number
+  readonly tasks: number
+  readonly points: number
+  readonly samples: number
+  readonly sumSeconds: number
+  readonly pointsAdded: number
+  readonly pointsRemoved: number
+}
+
+export interface DashboardVelocityPointModel {
+  readonly coordinate: string
+  readonly name: string
+  readonly sequence: number
+  /** True: the aggregates are SIGNED close-snapshot facts, never recomputed. */
+  readonly closed: boolean
+  readonly eventId: string
+  readonly initial: { readonly tasks: number; readonly points: number }
+  readonly completed: { readonly tasks: number; readonly points: number }
+  readonly factsDigest: string
+}
+
+/**
+ * One rendered widget. Exactly one result member is set; `refused` states a
+ * widget that could not be derived — in the derivation's own words — without
+ * hiding the rest of the dashboard.
+ */
+export interface DashboardWidgetModel {
+  readonly id: string
+  readonly title: string
+  readonly chart: string
+  readonly kind: string
+  readonly complete: boolean
+  readonly reasons: readonly string[]
+  readonly refused?: string
+  readonly series?: {
+    readonly windowFrom: number
+    readonly windowTo: number
+    readonly bucket: string
+    readonly factsDigest: string
+    readonly frontierDigest: string
+    readonly totals: readonly DashboardSeriesBucketModel[]
+    readonly groups: readonly { readonly value: string; readonly buckets: readonly DashboardSeriesBucketModel[] }[]
+  }
+  readonly view?: {
+    readonly eventId: string
+    readonly mode: 'count' | 'list'
+    readonly count: number
+    readonly rows: readonly string[]
+    readonly truncated: boolean
+  }
+  readonly velocity?: {
+    readonly points: readonly DashboardVelocityPointModel[]
+    readonly missing: boolean
+  }
+}
+
+export interface DashboardRenderModel {
+  readonly coordinate: string
+  readonly eventId: string
+  readonly name: string
+  readonly deleted: boolean
+  readonly invalid?: string
+  readonly widgets: readonly DashboardWidgetModel[]
 }
 
 export interface TaskSummary {

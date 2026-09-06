@@ -20,6 +20,8 @@ import { applyAppearance } from './appearance'
 import { exportLocalDiagnostics, getStorageDiagnostics, resetLocalStorageData, type StorageDiagnostics, type StorageResetMode } from './storage-client'
 import { SettingsView } from '../ui/SettingsView'
 import { InboxView, ScopeListView, TaskListView } from '../ui/views'
+import { DashboardDetailScreen, DashboardsScreen } from '../ui/dashboards/dashboards'
+import { planDashboardDelete, planDashboardPublish, signDashboardPlan, withSignedDashboardEvent, type DashboardPlan } from '../domain/mutation/dashboard-planner'
 import { Board } from '../ui/board/board'
 import { TaskWorkspaceView } from '../ui/task/task-workspace'
 import { RoadmapView } from '../ui/roadmap/roadmap'
@@ -50,6 +52,8 @@ import type {
   ScopeSummary,
   TaskSummary,
   TaskWorkspace,
+  DashboardRenderModel,
+  DashboardSummary,
 } from '../worker/messages'
 
 /**
@@ -85,6 +89,9 @@ export function App() {
   const [intentReceipts, setIntentReceipts] = useState<readonly PendingIntentReceipt[]>([])
   const [projects, setProjects] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [cycles, setCycles] = useState<QueryOutcome<ScopeSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [dashboards, setDashboards] = useState<QueryOutcome<DashboardSummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [dashboardRender, setDashboardRender] = useState<QueryOutcome<DashboardRenderModel | null>>({ payload: null, evidence: UNPROVEN, error: null })
+  const [dashboardWindow, setDashboardWindow] = useState<{ from: number; to: number } | null>(null)
   const [inbox, setInbox] = useState<QueryOutcome<InboxEntry[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [queue, setQueue] = useState<QueryOutcome<QueueEntrySummary[]>>({ payload: null, evidence: UNPROVEN, error: null })
   const [mutations, setMutations] = useState<MutationSession | null>(null)
@@ -177,12 +184,19 @@ export function App() {
     }
     setProjects(await runQuery<ScopeSummary[]>(client, 'projects'))
     setCycles(await runQuery<ScopeSummary[]>(client, 'cycles'))
+    setDashboards(await runQuery<DashboardSummary[]>(client, 'dashboards'))
+    if (route?.name === 'dashboard') {
+      setDashboardRender(await runQuery<DashboardRenderModel | null>(client, 'dashboard-render', {
+        dashboard: route.dashboardId,
+        ...(dashboardWindow === null ? {} : { windowFrom: String(dashboardWindow.from), windowTo: String(dashboardWindow.to) }),
+      }))
+    }
     setInbox(await runQuery<InboxEntry[]>(client, 'inbox'))
     setQueue(await runQuery<QueueEntrySummary[]>(client, 'queue'))
     if (route?.name === 'task') {
       setWorkspace(await runQuery<TaskWorkspace>(client, 'task-workspace', { taskId: route.taskId }))
     }
-  }, [client, configured, route])
+  }, [client, configured, dashboardWindow, route])
 
   useEffect(() => {
     void refresh()
@@ -487,6 +501,25 @@ export function App() {
     }).catch((error) => setOutcome((error as Error).message)).finally(async () => { setMutating(false); await refresh() })
   }, [intake, mutations, online, refresh, settings.repository, signer, triage])
 
+  const dashboardPlanContext = useCallback(() => ({
+    repository: settings.repository, signerPubkey: signer?.pubkey ?? null,
+    createdAt: Math.floor(Date.now() / 1000),
+  }), [settings.repository, signer])
+
+  const runDashboardPlan = useCallback((plan: DashboardPlan) => {
+    if (plan.kind === 'refused') { setOutcome(plan.reason); return }
+    if (signer === null || mutations === null) { setOutcome('Connect a signer before acting.'); return }
+    setMutating(true)
+    void signDashboardPlan(plan, signer).then(async (event) => {
+      const disposition = await mutations.service.submit({
+        cliOperation: plan.cliOperation,
+        params: withSignedDashboardEvent(plan, event),
+        presentation: { kind: 'admin-action', subjectId: plan.coordinate, label: `Dashboard ${plan.cliOperation}` },
+      })
+      setOutcome(`${describeDisposition(disposition)} The dashboard listing remains unchanged until the signed entity is observed and projected from relays.`)
+    }).catch((error) => setOutcome((error as Error).message)).finally(async () => { setMutating(false); await refresh() })
+  }, [mutations, refresh, signer])
+
   const runAdminAction = useCallback((action: AdminAction) => {
     if (admin.payload === null) return
     const plan = planAdminAction(admin.payload, action, {
@@ -715,6 +748,30 @@ export function App() {
             scopes={cycles.payload ?? []}
             evidence={evidenceOf(cycles)}
             onOpen={(cycleId) => navigate({ name: 'cycle', cycleId })}
+          />
+        )
+      case 'dashboards':
+        return (
+          <>
+            <MutationOutcomeNotice outcome={outcome} />
+            <DashboardsScreen
+              dashboards={dashboards.payload ?? []}
+              evidence={evidenceOf(dashboards)}
+              busy={mutating}
+              onOpen={(coordinate) => navigate({ name: 'dashboard', dashboardId: coordinate })}
+              onPublish={(document) => runDashboardPlan(planDashboardPublish(document, null, dashboardPlanContext()))}
+              onUpdate={(document, expectedEventId) => runDashboardPlan(planDashboardPublish(document, expectedEventId, dashboardPlanContext()))}
+              onDelete={(summary) => runDashboardPlan(planDashboardDelete(summary, dashboardPlanContext()))}
+            />
+          </>
+        )
+      case 'dashboard':
+        return (
+          <DashboardDetailScreen
+            render={dashboardRender.payload}
+            evidence={evidenceOf(dashboardRender)}
+            onBack={() => navigate({ name: 'dashboards' })}
+            onWindow={(from, to) => setDashboardWindow({ from, to })}
           />
         )
       case 'inbox':

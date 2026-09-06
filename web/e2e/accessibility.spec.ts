@@ -8,7 +8,7 @@ async function axeClean(page: Page) {
   expect(violations).toEqual([])
 }
 
-const routes = ['/tasks','/board','/roadmap','/projects','/projects/example','/cycles','/cycles/example','/inbox','/triage','/customers','/customers/acme','/admin','/admin/customer-ops','/settings','/settings/connection','/settings/evidence','/settings/appearance','/settings/storage','/settings/service-worker','/settings/queue','/outbox']
+const routes = ['/tasks','/board','/roadmap','/projects','/projects/example','/cycles','/cycles/example','/dashboards','/dashboards/example','/inbox','/triage','/customers','/customers/acme','/admin','/admin/customer-ops','/settings','/settings/connection','/settings/evidence','/settings/appearance','/settings/storage','/settings/service-worker','/settings/queue','/outbox']
 for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
   test(`every product route is axe-clean at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport)

@@ -10,6 +10,7 @@ const navigation: readonly { readonly label: string; readonly route: ProductRout
   { label: 'Roadmap', route: { name: 'roadmap' } },
   { label: 'Projects', route: { name: 'projects' } },
   { label: 'Cycles', route: { name: 'cycles' } },
+  { label: 'Dashboards', route: { name: 'dashboards' } },
   { label: 'Inbox', route: { name: 'inbox' } },
   { label: 'Triage', route: { name: 'triage' } },
   { label: 'Customers', route: { name: 'customers' } },
