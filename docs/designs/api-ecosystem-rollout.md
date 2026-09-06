@@ -444,7 +444,221 @@ operator.
 
 ---
 
-## 3–5. Remaining items
+## 3. Public GraphQL schema, contract docs, and versioning (`nostrig-6d9m`) — landed
 
-Not yet started; briefs follow one at a time. Public GraphQL documentation,
-SDKs, and the workstream acceptance gate.
+### 3.1 What "v1" now means
+
+The GraphQL surface is a **published contract**. Two artifacts hold it, and they
+answer different questions on purpose:
+
+| Artifact | What it is | Regenerated? |
+|---|---|---|
+| `testdata/schema-contract.v1.json` | the **current bytes** — one `schema_id` committing to the SDL, the mutation catalog, the read catalog, and the method manifest | on every intended change (review gate) |
+| `testdata/schema-surface.v1.json` | the **v1 floor** — every type, field, argument, enum member, input field and registry method v1 promises | **never, inside v1** |
+
+The contract fixture says *a change happened*. The floor says *whether it was
+allowed*. Keeping them apart is what lets additive growth ship without ceremony
+while making a breaking change impossible to land quietly: `-update-contract`
+refuses to re-author the floor once it exists, so the only way past it is a new
+schema name.
+
+`schema_id` commits to the catalogs as well as the SDL because a client
+generated from the SDL alone would still be wrong if the method contract moved
+beneath it. The framing is length-prefixed per section, so a change in one
+section cannot be cancelled by a change in another.
+
+### 3.2 Breaking vs additive — the definition CI enforces
+
+| | Change | Verdict |
+|---|---|---|
+| ❌ | remove a type, field, argument, enum member, input field, or registry method | **breaking** |
+| ❌ | change a field's, argument's, or input field's type — including losing a `!` | **breaking** |
+| ❌ | change a type's kind | **breaking** |
+| ❌ | add a **non-null** argument or input field | **breaking** (every existing request omits it) |
+| ❌ | make a method parameter required that was not | **breaking** (every existing client already builds the old request) |
+| ✅ | add a type, an output field, an enum member, an **optional** argument or input field | additive |
+| ✅ | add a whole new registry method | additive |
+
+`CompareSchemaSurface` implements exactly this table, and
+`TestCompatibilityComparatorClassifiesBreakingAndAdditiveChanges` asserts each
+row in both directions — every breaking shape must be reported, every additive
+shape must not be. The comparator is what the freeze test trusts, so it is tested
+directly rather than only through the schema.
+
+**Proven, not asserted.** Removing `Query.readCatalog` from the schema produces:
+
+```
+this change breaks the frozen v1 API floor:
+  - field-removed Query.readCatalog: the v1 floor publishes this field
+```
+
+and `-update-contract` refuses to paper over it:
+
+```
+testdata/schema-surface.v1.json already exists: the v1 floor is frozen and may
+not be re-authored.
+```
+
+### 3.3 The surface is introspected, not parsed
+
+`SchemaSurface` derives from **real introspection of the compiled schema**, not
+from a hand-rolled SDL parser: the server compiles this document with the same
+library that answers `__schema`, so introspection is the only description
+guaranteed to agree with what a client actually sees. Type references are
+rendered back to GraphQL notation (`String`, `String!`, `[Thing!]!`), which makes
+a nullability change a **value** change rather than a flag somebody has to
+remember to compare.
+
+The introspection query nests deeper than the per-request depth ceiling this API
+enforces on callers, so the exporter compiles its own schema at a relaxed depth.
+That ceiling bounds work a stranger can ask for; an export running in the
+operator's own process is not that, and relaxing it there cannot relax it
+anywhere a request is served.
+
+### 3.4 Machine-readable outputs
+
+`manifest-api export-schema --format sdl|json|catalog-manifest|contract`, plus
+`--output <file>` and `--write-all <dir>`. It reads nothing but the binary — no
+index, no relay, no signer — because a contract must be a property of a release,
+not of an environment.
+
+| Format | For |
+|---|---|
+| `sdl` | humans and tooling; byte-identical to what the server compiles |
+| `json` | standard introspection dump, wrapped in `{"data": …}` for client generators |
+| `catalog-manifest` | every method with canonical name, roles, declared/required params, and **scope-profile membership** |
+| `contract` | the `schema_id` and its component digests, for pinning |
+
+The **catalog manifest** is the one an app author needs: it restates the closed
+v1 scope-profile vocabulary with each profile's method set, and tags every method
+with the profiles admitting it. A client can therefore machine-check its
+scope-profile plan against the wire contract instead of guessing —
+`TestMethodManifestDescribesExactlyTheRegisteredMethods` proves the manifest
+describes exactly the registered method set, that its profile membership matches
+the frozen table, and that *a method admits `integration-bot` if and only if it
+is in a profile*.
+
+Published under the versioned path **`docs/api/v1/`** — versioned in the path so
+a v2 contract is a new directory beside this one, never an edit to it. `make
+api-schema` refreshes it (local-only, like `compat-update`); `make api-contract`
+fails if the checked-in files are stale, because a stale published contract is
+worse than none — it looks authoritative and is not.
+
+### 3.5 Rate limiting: operational, deliberately NOT signed state
+
+**Decision: per-installation rate limits are operational configuration.** Three
+reasons, and the third settles it:
+
+1. A limit describes **this service's capacity**, not the repository's shared
+   truth. Two coordinators on different hardware must be allowed different
+   limits; signing one would force the smaller one to lie or to fail requests
+   the signed state said were fine.
+2. It changes with **capacity planning**, not with authorization. Signed state
+   that moves for operational reasons drags a revision pin, a projection, and a
+   replay story behind every capacity change.
+3. **A limit can only ever refuse.** Signed state exists to make authority
+   verifiable against a shared record; nothing here grants anything, so there is
+   nothing for a verifier to check. Signing a refusal is ceremony without a
+   property.
+
+The honest boundary: if a future revision needs **per-app** limits that a
+repository owner sets and every coordinator must honour, that is a different
+claim — it grants an app *more* than the default — and it belongs in signed
+state under a new schema name, pinned by the installation exactly as the scope
+profile is. It is deliberately not built now.
+
+Mechanics: token bucket keyed by **(repository, installation grant event ID)**.
+The grant is the identity rather than the app or the service key, because
+rotating an installation (revoke + install) mints a new grant and **must** reset
+the budget — otherwise a fresh installation inherits an allowance it never
+earned, or is punished for its predecessor. Defaults 600/min with a 60 burst,
+frozen ceilings 6000/min and 600. Bucket-table eviction drops the longest-idle
+bucket and hands it back a full allowance, so memory pressure can only ever be
+generous — an eviction policy that could deny would make memory pressure into an
+authorization outcome.
+
+Refusal is `RATE_LIMITED` with the exact words **`rate-limited, retry after Ns`**,
+rounded up to a whole second so a client that obeys it is not refused again. It
+is deliberately distinct from `FORBIDDEN`: the grant admits this request and will
+admit it again shortly, so a client should **retry, not re-authorize**.
+
+**Scope, stated precisely.** The limiter bounds **authorized work**: it charges
+once per authorized field, for installations only. Three things it therefore
+does not bound, each on purpose:
+
+- *Ordinary human callers.* Limiting them here would rate-limit the operator's
+  own tooling; their budgets are not this workstream's subject.
+- *A request that authorizes nothing* — an introspection query, say. It spends no
+  token because it resolves no authorized field. The per-request body, document,
+  depth and cost ceilings still apply to it, and `DisableIntrospection` exists
+  for a deployment that wants introspection off entirely.
+- *Unauthenticated traffic.* This API has no anonymous path at all; abuse budgets
+  for unauthenticated floods belong to the operational-hardening workstream.
+
+The delegated-signer check inside a mutation is also uncharged: it is a second
+authorization inside an already-charged request, and billing it again would
+double-charge one call.
+
+### 3.6 NIP-98 round-trip with an installation credential
+
+The NIP-98 verifier already existed and is unchanged: it binds method, URL,
+body digest, freshness, and single-occurrence security tags, and it builds the
+compared URL from configuration alone so a proxy header cannot choose what a
+signature is checked against. What item 3 adds is the **proof that it composes
+with an installation credential**, end to end.
+
+`TestNIP98InstallationCredentialAdmitsInProfileAndRefusesOutOfProfile` signs a
+real NIP-98 event, authenticates it through the real `Authenticator`, and
+authorizes through the real `taskfabric` seam with item 2's narrowing live.
+Exactly two things are stubbed — the projected grant state and the projected app
+registration — because a test that stubbed the authorizer would prove only that
+the stub was called. In-profile methods admit; out-of-profile methods refuse
+with `FORBIDDEN` carrying the **exact** scope-exceeding message.
+
+**Kind 27235 now carries two things in one binary** — the NIP-98 HTTP
+authorization event and the app-install consent challenge. Item 2 argued the
+confusion was blocked; item 3 asserts it:
+`TestHTTPAuthAndInstallChallengeCannotBeMistakenForEachOther` proves a consent
+challenge cannot authenticate an HTTP request (it carries no `method` or `u`
+tag, so it commits to no request at all) and an HTTP authorization event cannot
+decode as a consent challenge (its content is not the challenge schema).
+
+### 3.7 Deferrals, stated
+
+- **Subscriptions and streaming are Nostr's job.** Per the Nostr-first directive,
+  live updates come from relays, which every client can already read directly.
+  The existing SSE `indexGeneration` stream stays a cursor-recovery aid for
+  integrations and is explicitly **not** a second event bus; GraphQL
+  subscriptions over this API are not planned for v1.
+- **Browser redirect/callback UX for installation** is `nostrig-qdnq`. v1 install
+  is CLI-driven; the registered redirect URI patterns exist for that follow-up
+  and nothing in v1 resolves or contacts them.
+- **TypeScript SDK** is item 4 territory. The catalog manifest published here is
+  the input it will generate from.
+- **Anonymous/unauthenticated abuse budgets** belong to operational hardening,
+  not here.
+
+### 3.8 Acceptance evidence
+
+| Claim | Test |
+|---|---|
+| v1 contract bytes are stable | `TestSchemaContractBytesAreFrozen` |
+| A breaking edit fails the freeze test | `TestCurrentSchemaIsCompatibleWithTheFrozenV1Floor` (scratch-and-revert proven; see §3.2) |
+| Breaking vs additive is classified per the documented table | `TestCompatibilityComparatorClassifiesBreakingAndAdditiveChanges` |
+| Catalog manifest matches the registered method set and the profile table | `TestMethodManifestDescribesExactlyTheRegisteredMethods`, `TestMethodManifestMatchesTheCheckedInContract` |
+| Every export format renders; unknown format refused by name | `TestExportSchemaRendersEveryDocumentedFormat` |
+| Published `docs/api/v1` files are current | `TestPublishedSchemaArtifactsAreCurrent` |
+| Rate limiter enforces per-installation buckets, refills, isolates | `TestRateLimiterRefillsAndIsolatesInstallations` |
+| Rotation resets the budget | `TestRotatingAnInstallationResetsItsBudget` |
+| Limits bounded by ceilings; absent limiter fails open | `TestRateLimiterBoundsConfigurationAndFailsOpenWhenAbsent` |
+| NIP-98 + installation admits in-profile, refuses out-of-profile with the exact message | `TestNIP98InstallationCredentialAdmitsInProfileAndRefusesOutOfProfile` |
+| App revocation renders the API credential inert | `TestNIP98InstallationCredentialGoesInertWhenTheAppIsRevoked` |
+| Rate limit refuses with a retry interval, not a denial | `TestInstallationRateLimitRefusesWithARetryInterval` |
+| Kind 27235 cannot be confused across the two uses | `TestHTTPAuthAndInstallChallengeCannotBeMistakenForEachOther` |
+
+---
+
+## 4–5. Remaining items
+
+Not yet started; briefs follow one at a time. SDKs and the workstream acceptance
+gate.

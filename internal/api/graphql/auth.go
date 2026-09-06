@@ -144,7 +144,12 @@ type MethodAuthorizer interface {
 type GrantAuthorizer struct {
 	Identity RequestIdentity
 	Methods  MethodAuthorizer
-	Now      func() time.Time
+	// Limits bounds how fast one installed app may spend requests. It is
+	// consulted only for an installation, and only after authorization has
+	// already succeeded: a refusal a caller is not entitled to in the first
+	// place must read as forbidden, never as "try again shortly".
+	Limits *RateLimiter
+	Now    func() time.Time
 }
 
 // Authorize answers one field's authorization question.
@@ -183,6 +188,13 @@ func (g GrantAuthorizer) Authorize(ctx context.Context, request AuthorizationReq
 	})
 	if err != nil {
 		return Authorization{}, classifyAuthorization(err)
+	}
+	if decision.AppInstallation != nil {
+		if err := g.Limits.Allow(InstallationKey{
+			Repository: strings.TrimSpace(request.Repository), GrantID: decision.GrantID,
+		}); err != nil {
+			return Authorization{}, err
+		}
 	}
 	return Authorization{
 		PresentedKey: decision.PresentedKey, RootPrincipal: decision.RootPrincipal,

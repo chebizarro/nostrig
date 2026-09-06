@@ -1,0 +1,3314 @@
+{
+  "version": "manifest.api.schema-surface.v1",
+  "types": [
+    {
+      "name": "Boolean",
+      "kind": "SCALAR"
+    },
+    {
+      "name": "CommentPageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "comments",
+          "type": "[CommentV1!]!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        }
+      ]
+    },
+    {
+      "name": "CommentV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "author",
+          "type": "String!"
+        },
+        {
+          "name": "body",
+          "type": "String!"
+        },
+        {
+          "name": "createdAt",
+          "type": "Long!"
+        },
+        {
+          "name": "deleted",
+          "type": "Boolean!"
+        },
+        {
+          "name": "id",
+          "type": "String!"
+        },
+        {
+          "name": "mode",
+          "type": "String!"
+        },
+        {
+          "name": "parentId",
+          "type": "String!"
+        },
+        {
+          "name": "revisions",
+          "type": "Int!"
+        }
+      ]
+    },
+    {
+      "name": "ConflictV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "elementId",
+          "type": "String!"
+        },
+        {
+          "name": "field",
+          "type": "String!"
+        },
+        {
+          "name": "kind",
+          "type": "String!"
+        },
+        {
+          "name": "loserEventId",
+          "type": "String!"
+        },
+        {
+          "name": "winnerEventId",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "CyclePageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "cycles",
+          "type": "[CycleV1!]!"
+        },
+        {
+          "name": "evaluatedAt",
+          "type": "Long!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        }
+      ]
+    },
+    {
+      "name": "CycleResultV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "cycle",
+          "type": "CycleV1"
+        },
+        {
+          "name": "evaluatedAt",
+          "type": "Long!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "found",
+          "type": "Boolean!"
+        }
+      ]
+    },
+    {
+      "name": "CycleV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "author",
+          "type": "String!"
+        },
+        {
+          "name": "chainReason",
+          "type": "String!"
+        },
+        {
+          "name": "closed",
+          "type": "Boolean!"
+        },
+        {
+          "name": "completeness",
+          "type": "String!"
+        },
+        {
+          "name": "coordinate",
+          "type": "String!"
+        },
+        {
+          "name": "createdAt",
+          "type": "Long!"
+        },
+        {
+          "name": "durationDays",
+          "type": "Int!"
+        },
+        {
+          "name": "endDate",
+          "type": "String!"
+        },
+        {
+          "name": "eventId",
+          "type": "String!"
+        },
+        {
+          "name": "id",
+          "type": "String!"
+        },
+        {
+          "name": "name",
+          "type": "String!"
+        },
+        {
+          "name": "phase",
+          "type": "String!"
+        },
+        {
+          "name": "reason",
+          "type": "String!"
+        },
+        {
+          "name": "record",
+          "type": "JSON!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "scope",
+          "type": "String!"
+        },
+        {
+          "name": "sequence",
+          "type": "Int!"
+        },
+        {
+          "name": "startDate",
+          "type": "String!"
+        },
+        {
+          "name": "team",
+          "type": "String!"
+        },
+        {
+          "name": "timeZone",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "DelegatedMutationV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "acknowledged",
+          "type": "Boolean!"
+        },
+        {
+          "name": "ambiguous",
+          "type": "Boolean!"
+        },
+        {
+          "name": "authorization",
+          "type": "MutationAuthorizationV1!"
+        },
+        {
+          "name": "correlationId",
+          "type": "String!"
+        },
+        {
+          "name": "error",
+          "type": "String!"
+        },
+        {
+          "name": "errorCode",
+          "type": "Int!"
+        },
+        {
+          "name": "method",
+          "type": "String!"
+        },
+        {
+          "name": "publishedEventId",
+          "type": "String!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "requestEventId",
+          "type": "String!"
+        },
+        {
+          "name": "result",
+          "type": "JSON!"
+        },
+        {
+          "name": "signerName",
+          "type": "String!"
+        },
+        {
+          "name": "signerPublicKey",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "DependencyEdgeV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "depth",
+          "type": "Int!"
+        },
+        {
+          "name": "direction",
+          "type": "String!"
+        },
+        {
+          "name": "edgeId",
+          "type": "String!"
+        },
+        {
+          "name": "sourceTaskId",
+          "type": "String!"
+        },
+        {
+          "name": "targetPresent",
+          "type": "Boolean!"
+        },
+        {
+          "name": "targetTaskId",
+          "type": "String!"
+        },
+        {
+          "name": "type",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "Float",
+      "kind": "SCALAR"
+    },
+    {
+      "name": "GenerationRecordV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "cursor",
+          "type": "String!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "generationId",
+          "type": "String!"
+        },
+        {
+          "name": "inputSetDigest",
+          "type": "String!"
+        },
+        {
+          "name": "kind",
+          "type": "String!"
+        },
+        {
+          "name": "observedAt",
+          "type": "Long!"
+        },
+        {
+          "name": "recovery",
+          "type": "Boolean!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "terminal",
+          "type": "Boolean!"
+        }
+      ]
+    },
+    {
+      "name": "HistoryEntryV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "actor",
+          "type": "String!"
+        },
+        {
+          "name": "authorization",
+          "type": "String!"
+        },
+        {
+          "name": "disposition",
+          "type": "String!"
+        },
+        {
+          "name": "domain",
+          "type": "String!"
+        },
+        {
+          "name": "effect",
+          "type": "String!"
+        },
+        {
+          "name": "eventId",
+          "type": "String!"
+        },
+        {
+          "name": "frontier",
+          "type": "[String!]!"
+        },
+        {
+          "name": "occurredAt",
+          "type": "Long!"
+        },
+        {
+          "name": "operation",
+          "type": "String!"
+        },
+        {
+          "name": "reason",
+          "type": "String!"
+        },
+        {
+          "name": "record",
+          "type": "JSON!"
+        },
+        {
+          "name": "stateDigest",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "ID",
+      "kind": "SCALAR"
+    },
+    {
+      "name": "IndexEvidenceV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "authoritative",
+          "type": "Boolean!"
+        },
+        {
+          "name": "completeness",
+          "type": "String!"
+        },
+        {
+          "name": "coverage",
+          "type": "String!"
+        },
+        {
+          "name": "coverageReason",
+          "type": "String!"
+        },
+        {
+          "name": "generationId",
+          "type": "String!"
+        },
+        {
+          "name": "generationMode",
+          "type": "String!"
+        },
+        {
+          "name": "generationStatus",
+          "type": "String!"
+        },
+        {
+          "name": "indexRevision",
+          "type": "String!"
+        },
+        {
+          "name": "inputSetDigest",
+          "type": "String!"
+        },
+        {
+          "name": "missingSeedProvenance",
+          "type": "Boolean!"
+        },
+        {
+          "name": "openGaps",
+          "type": "[IndexGapV1!]!"
+        },
+        {
+          "name": "pendingCount",
+          "type": "Int!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "IndexGapV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "id",
+          "type": "String!"
+        },
+        {
+          "name": "openedAt",
+          "type": "Long!"
+        },
+        {
+          "name": "reason",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "Int",
+      "kind": "SCALAR"
+    },
+    {
+      "name": "IntakePageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "authority",
+          "type": "String!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "intakes",
+          "type": "[IntakeV1!]!"
+        }
+      ]
+    },
+    {
+      "name": "IntakeResultV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "authority",
+          "type": "String!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "found",
+          "type": "Boolean!"
+        },
+        {
+          "name": "intake",
+          "type": "IntakeV1"
+        }
+      ]
+    },
+    {
+      "name": "IntakeV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "completeness",
+          "type": "String!"
+        },
+        {
+          "name": "coordinate",
+          "type": "String!"
+        },
+        {
+          "name": "currentEventId",
+          "type": "String!"
+        },
+        {
+          "name": "disposition",
+          "type": "String!"
+        },
+        {
+          "name": "hasRequest",
+          "type": "Boolean!"
+        },
+        {
+          "name": "intakeId",
+          "type": "String!"
+        },
+        {
+          "name": "linkedTask",
+          "type": "String!"
+        },
+        {
+          "name": "observedFrontierDigest",
+          "type": "String!"
+        },
+        {
+          "name": "reason",
+          "type": "String!"
+        },
+        {
+          "name": "record",
+          "type": "JSON!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "source",
+          "type": "String!"
+        },
+        {
+          "name": "state",
+          "type": "String!"
+        },
+        {
+          "name": "submittedAt",
+          "type": "Long!"
+        },
+        {
+          "name": "submitter",
+          "type": "String!"
+        },
+        {
+          "name": "title",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "JSON",
+      "kind": "SCALAR"
+    },
+    {
+      "name": "Long",
+      "kind": "SCALAR"
+    },
+    {
+      "name": "Mutation",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "executeDelegatedMutation",
+          "type": "DelegatedMutationV1!",
+          "args": [
+            {
+              "name": "method",
+              "type": "String!"
+            },
+            {
+              "name": "params",
+              "type": "JSON!"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "signer",
+              "type": "String!"
+            },
+            {
+              "name": "timeoutSeconds",
+              "type": "Int"
+            }
+          ]
+        },
+        {
+          "name": "prepareMutation",
+          "type": "PreparedMutationV1!",
+          "args": [
+            {
+              "name": "method",
+              "type": "String!"
+            },
+            {
+              "name": "params",
+              "type": "JSON!"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "submitSignedMutation",
+          "type": "SubmittedMutationV1!",
+          "args": [
+            {
+              "name": "preparationToken",
+              "type": "String!"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "signedEvent",
+              "type": "JSON!"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MutationAuthorizationV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "delegatedKey",
+          "type": "String!"
+        },
+        {
+          "name": "generation",
+          "type": "String!"
+        },
+        {
+          "name": "grantId",
+          "type": "String!"
+        },
+        {
+          "name": "policyRevision",
+          "type": "String!"
+        },
+        {
+          "name": "role",
+          "type": "String!"
+        },
+        {
+          "name": "rootPrincipal",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "MutationCatalogV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "methods",
+          "type": "[MutationSpecV1!]!"
+        },
+        {
+          "name": "version",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "MutationSpecV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "aliases",
+          "type": "[String!]!"
+        },
+        {
+          "name": "allowedRoles",
+          "type": "[String!]!"
+        },
+        {
+          "name": "cliOperation",
+          "type": "String!"
+        },
+        {
+          "name": "method",
+          "type": "String!"
+        },
+        {
+          "name": "mutation",
+          "type": "String!"
+        },
+        {
+          "name": "offlineQueue",
+          "type": "String!"
+        },
+        {
+          "name": "optionalParams",
+          "type": "[String!]!"
+        },
+        {
+          "name": "requiredParams",
+          "type": "[String!]!"
+        },
+        {
+          "name": "resource",
+          "type": "String!"
+        },
+        {
+          "name": "revision",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "PreparedMutationV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "authorization",
+          "type": "MutationAuthorizationV1!"
+        },
+        {
+          "name": "expiresAt",
+          "type": "Long!"
+        },
+        {
+          "name": "method",
+          "type": "String!"
+        },
+        {
+          "name": "preparationToken",
+          "type": "String!"
+        },
+        {
+          "name": "recipient",
+          "type": "String!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "signingInstructions",
+          "type": "SigningInstructionsV1!"
+        },
+        {
+          "name": "unsignedEvent",
+          "type": "JSON!"
+        },
+        {
+          "name": "unsignedEventDigest",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "ProjectPageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "projects",
+          "type": "[ProjectV1!]!"
+        }
+      ]
+    },
+    {
+      "name": "ProjectResultV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "found",
+          "type": "Boolean!"
+        },
+        {
+          "name": "project",
+          "type": "ProjectV1"
+        }
+      ]
+    },
+    {
+      "name": "ProjectV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "archived",
+          "type": "Boolean!"
+        },
+        {
+          "name": "author",
+          "type": "String!"
+        },
+        {
+          "name": "completeness",
+          "type": "String!"
+        },
+        {
+          "name": "coordinate",
+          "type": "String!"
+        },
+        {
+          "name": "createdAt",
+          "type": "Long!"
+        },
+        {
+          "name": "eventId",
+          "type": "String!"
+        },
+        {
+          "name": "health",
+          "type": "String!"
+        },
+        {
+          "name": "id",
+          "type": "String!"
+        },
+        {
+          "name": "lead",
+          "type": "String!"
+        },
+        {
+          "name": "name",
+          "type": "String!"
+        },
+        {
+          "name": "owner",
+          "type": "String!"
+        },
+        {
+          "name": "parent",
+          "type": "String!"
+        },
+        {
+          "name": "priority",
+          "type": "Int!"
+        },
+        {
+          "name": "reason",
+          "type": "String!"
+        },
+        {
+          "name": "record",
+          "type": "JSON!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "status",
+          "type": "String!"
+        },
+        {
+          "name": "team",
+          "type": "String!"
+        },
+        {
+          "name": "variant",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "Query",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "comments",
+          "type": "CommentPageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "includeDeleted",
+              "type": "Boolean"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "task",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "cycle",
+          "type": "CycleResultV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "at",
+              "type": "String"
+            },
+            {
+              "name": "cycle",
+              "type": "String!"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "cycles",
+          "type": "CyclePageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "at",
+              "type": "String"
+            },
+            {
+              "name": "includeClosed",
+              "type": "Boolean"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "phase",
+              "type": "String"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "team",
+              "type": "String"
+            }
+          ]
+        },
+        {
+          "name": "intake",
+          "type": "IntakeResultV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "intake",
+              "type": "String!"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "intakes",
+          "type": "IntakePageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "disposition",
+              "type": "String"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "linkedTask",
+              "type": "String"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "state",
+              "type": "String"
+            },
+            {
+              "name": "submitter",
+              "type": "String"
+            }
+          ]
+        },
+        {
+          "name": "mutationCatalog",
+          "type": "MutationCatalogV1!"
+        },
+        {
+          "name": "project",
+          "type": "ProjectResultV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "project",
+              "type": "String!"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "projects",
+          "type": "ProjectPageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "includeArchived",
+              "type": "Boolean"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "parent",
+              "type": "String"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "team",
+              "type": "String"
+            },
+            {
+              "name": "variant",
+              "type": "String"
+            }
+          ]
+        },
+        {
+          "name": "readCatalog",
+          "type": "ReadCatalogV1!"
+        },
+        {
+          "name": "search",
+          "type": "SearchPageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "cursor",
+              "type": "String"
+            },
+            {
+              "name": "filter",
+              "type": "TaskFilterV1"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "text",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "task",
+          "type": "TaskResultV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "includeDeletedComments",
+              "type": "Boolean"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "task",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "taskConflicts",
+          "type": "TaskConflictPageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "task",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "taskGraph",
+          "type": "TaskGraphPageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "cursor",
+              "type": "String"
+            },
+            {
+              "name": "direction",
+              "type": "String"
+            },
+            {
+              "name": "includeDeleted",
+              "type": "Boolean"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "maxDepth",
+              "type": "Int"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "task",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "taskHistory",
+          "type": "TaskHistoryPageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "cursor",
+              "type": "String"
+            },
+            {
+              "name": "includePayload",
+              "type": "Boolean"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "task",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "tasks",
+          "type": "TaskPageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "cursor",
+              "type": "String"
+            },
+            {
+              "name": "filter",
+              "type": "TaskFilterV1"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "view",
+          "type": "ViewResultV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "eventId",
+              "type": "String"
+            },
+            {
+              "name": "includeDeleted",
+              "type": "Boolean"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "view",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "viewRun",
+          "type": "ViewRunV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "evaluationAt",
+              "type": "String"
+            },
+            {
+              "name": "eventId",
+              "type": "String"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "reference",
+              "type": "Boolean"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "view",
+              "type": "String!"
+            }
+          ]
+        },
+        {
+          "name": "views",
+          "type": "ViewPageV1!",
+          "args": [
+            {
+              "name": "allowIncomplete",
+              "type": "Boolean"
+            },
+            {
+              "name": "includeDeleted",
+              "type": "Boolean"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            },
+            {
+              "name": "owner",
+              "type": "String"
+            },
+            {
+              "name": "repository",
+              "type": "String!"
+            },
+            {
+              "name": "scope",
+              "type": "String"
+            },
+            {
+              "name": "team",
+              "type": "String"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ReadCatalogV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "methods",
+          "type": "[ReadSpecV1!]!"
+        },
+        {
+          "name": "version",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "ReadSpecV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "allowedRoles",
+          "type": "[String!]!"
+        },
+        {
+          "name": "method",
+          "type": "String!"
+        },
+        {
+          "name": "optionalParams",
+          "type": "[String!]!"
+        },
+        {
+          "name": "requiredParams",
+          "type": "[String!]!"
+        },
+        {
+          "name": "resource",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "RelayPublicationV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "error",
+          "type": "String!"
+        },
+        {
+          "name": "ok",
+          "type": "Boolean!"
+        },
+        {
+          "name": "relay",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "RevisionEvidenceV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "completeness",
+          "type": "String!"
+        },
+        {
+          "name": "eventId",
+          "type": "String!"
+        },
+        {
+          "name": "exact",
+          "type": "Boolean!"
+        },
+        {
+          "name": "frontier",
+          "type": "[String!]!"
+        },
+        {
+          "name": "frontierDigest",
+          "type": "String!"
+        },
+        {
+          "name": "generationId",
+          "type": "String!"
+        },
+        {
+          "name": "projectionRevision",
+          "type": "String!"
+        },
+        {
+          "name": "provenanceBoundary",
+          "type": "String!"
+        },
+        {
+          "name": "stateDigest",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "SavedViewV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "action",
+          "type": "String!"
+        },
+        {
+          "name": "author",
+          "type": "String!"
+        },
+        {
+          "name": "completeness",
+          "type": "String!"
+        },
+        {
+          "name": "coordinate",
+          "type": "String!"
+        },
+        {
+          "name": "createdAt",
+          "type": "Long!"
+        },
+        {
+          "name": "deleted",
+          "type": "Boolean!"
+        },
+        {
+          "name": "description",
+          "type": "String!"
+        },
+        {
+          "name": "eventId",
+          "type": "String!"
+        },
+        {
+          "name": "id",
+          "type": "String!"
+        },
+        {
+          "name": "name",
+          "type": "String!"
+        },
+        {
+          "name": "owner",
+          "type": "String!"
+        },
+        {
+          "name": "reason",
+          "type": "String!"
+        },
+        {
+          "name": "record",
+          "type": "JSON!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "scope",
+          "type": "String!"
+        },
+        {
+          "name": "team",
+          "type": "String!"
+        },
+        {
+          "name": "timeZone",
+          "type": "String!"
+        },
+        {
+          "name": "visibility",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "SearchHitV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "matchedFields",
+          "type": "[String!]!"
+        },
+        {
+          "name": "score",
+          "type": "Long!"
+        },
+        {
+          "name": "snippet",
+          "type": "String!"
+        },
+        {
+          "name": "task",
+          "type": "TaskV1!"
+        }
+      ]
+    },
+    {
+      "name": "SearchPageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "hits",
+          "type": "[SearchHitV1!]!"
+        },
+        {
+          "name": "nextCursor",
+          "type": "String!"
+        },
+        {
+          "name": "terms",
+          "type": "[String!]!"
+        }
+      ]
+    },
+    {
+      "name": "SigningInstructionsV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "Int!"
+        },
+        {
+          "name": "notes",
+          "type": "[String!]!"
+        },
+        {
+          "name": "scheme",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "String",
+      "kind": "SCALAR"
+    },
+    {
+      "name": "SubmittedMutationV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "accepted",
+          "type": "Int!"
+        },
+        {
+          "name": "authorization",
+          "type": "MutationAuthorizationV1!"
+        },
+        {
+          "name": "correlationId",
+          "type": "String!"
+        },
+        {
+          "name": "method",
+          "type": "String!"
+        },
+        {
+          "name": "partial",
+          "type": "Boolean!"
+        },
+        {
+          "name": "publishedEventId",
+          "type": "String!"
+        },
+        {
+          "name": "relays",
+          "type": "[RelayPublicationV1!]!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "Subscription",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "indexGeneration",
+          "type": "GenerationRecordV1!",
+          "args": [
+            {
+              "name": "repository",
+              "type": "String!"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "TaskAuditSummaryV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "allowed",
+          "type": "Int!"
+        },
+        {
+          "name": "applied",
+          "type": "Int!"
+        },
+        {
+          "name": "denied",
+          "type": "Int!"
+        },
+        {
+          "name": "latestDisposition",
+          "type": "String!"
+        },
+        {
+          "name": "latestEventId",
+          "type": "String!"
+        },
+        {
+          "name": "latestOccurredAt",
+          "type": "Long!"
+        },
+        {
+          "name": "pending",
+          "type": "Int!"
+        },
+        {
+          "name": "rejected",
+          "type": "Int!"
+        },
+        {
+          "name": "total",
+          "type": "Int!"
+        },
+        {
+          "name": "unresolved",
+          "type": "Int!"
+        }
+      ]
+    },
+    {
+      "name": "TaskConflictPageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "conflicts",
+          "type": "[ConflictV1!]!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        }
+      ]
+    },
+    {
+      "name": "TaskDetailV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "audit",
+          "type": "TaskAuditSummaryV1!"
+        },
+        {
+          "name": "comments",
+          "type": "[CommentV1!]!"
+        },
+        {
+          "name": "conflicts",
+          "type": "[ConflictV1!]!"
+        },
+        {
+          "name": "dependencies",
+          "type": "[DependencyEdgeV1!]!"
+        },
+        {
+          "name": "frontier",
+          "type": "[String!]!"
+        },
+        {
+          "name": "task",
+          "type": "TaskV1!"
+        }
+      ]
+    },
+    {
+      "name": "TaskFilterV1",
+      "kind": "INPUT_OBJECT",
+      "input_fields": [
+        {
+          "name": "assignees",
+          "type": "[String!]"
+        },
+        {
+          "name": "cycleIds",
+          "type": "[String!]"
+        },
+        {
+          "name": "direction",
+          "type": "String"
+        },
+        {
+          "name": "includeDeleted",
+          "type": "Boolean"
+        },
+        {
+          "name": "issueTypes",
+          "type": "[String!]"
+        },
+        {
+          "name": "labels",
+          "type": "[String!]"
+        },
+        {
+          "name": "parentIds",
+          "type": "[String!]"
+        },
+        {
+          "name": "priorities",
+          "type": "[Int!]"
+        },
+        {
+          "name": "projectIds",
+          "type": "[String!]"
+        },
+        {
+          "name": "queues",
+          "type": "[String!]"
+        },
+        {
+          "name": "rootOnly",
+          "type": "Boolean"
+        },
+        {
+          "name": "sort",
+          "type": "String"
+        },
+        {
+          "name": "statusCategories",
+          "type": "[String!]"
+        },
+        {
+          "name": "statuses",
+          "type": "[String!]"
+        },
+        {
+          "name": "taskIds",
+          "type": "[String!]"
+        },
+        {
+          "name": "teamIds",
+          "type": "[String!]"
+        }
+      ]
+    },
+    {
+      "name": "TaskGraphNodeV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "depth",
+          "type": "Int!"
+        },
+        {
+          "name": "task",
+          "type": "TaskV1!"
+        }
+      ]
+    },
+    {
+      "name": "TaskGraphPageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "edges",
+          "type": "[DependencyEdgeV1!]!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "nextCursor",
+          "type": "String!"
+        },
+        {
+          "name": "nodes",
+          "type": "[TaskGraphNodeV1!]!"
+        },
+        {
+          "name": "proof",
+          "type": "TaskGraphProofV1!"
+        },
+        {
+          "name": "root",
+          "type": "TaskV1!"
+        }
+      ]
+    },
+    {
+      "name": "TaskGraphProofV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "completeness",
+          "type": "String!"
+        },
+        {
+          "name": "cyclicTaskIds",
+          "type": "[String!]!"
+        },
+        {
+          "name": "deepestReached",
+          "type": "Int!"
+        },
+        {
+          "name": "depthLimited",
+          "type": "Boolean!"
+        },
+        {
+          "name": "direction",
+          "type": "String!"
+        },
+        {
+          "name": "edgeCount",
+          "type": "Int!"
+        },
+        {
+          "name": "generationId",
+          "type": "String!"
+        },
+        {
+          "name": "graphDigest",
+          "type": "String!"
+        },
+        {
+          "name": "maxDepth",
+          "type": "Int!"
+        },
+        {
+          "name": "missingTargetIds",
+          "type": "[String!]!"
+        },
+        {
+          "name": "nodeCount",
+          "type": "Int!"
+        },
+        {
+          "name": "queryDigest",
+          "type": "String!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "rootTaskId",
+          "type": "String!"
+        },
+        {
+          "name": "scanTruncated",
+          "type": "Boolean!"
+        },
+        {
+          "name": "scannedTasks",
+          "type": "Int!"
+        }
+      ]
+    },
+    {
+      "name": "TaskHistoryPageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "entries",
+          "type": "[HistoryEntryV1!]!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "nextCursor",
+          "type": "String!"
+        },
+        {
+          "name": "revisionEvidence",
+          "type": "RevisionEvidenceV1!"
+        }
+      ]
+    },
+    {
+      "name": "TaskPageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "nextCursor",
+          "type": "String!"
+        },
+        {
+          "name": "tasks",
+          "type": "[TaskV1!]!"
+        }
+      ]
+    },
+    {
+      "name": "TaskResultV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "found",
+          "type": "Boolean!"
+        },
+        {
+          "name": "task",
+          "type": "TaskDetailV1"
+        }
+      ]
+    },
+    {
+      "name": "TaskV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "assignee",
+          "type": "String!"
+        },
+        {
+          "name": "compatibilityRevision",
+          "type": "String!"
+        },
+        {
+          "name": "displayAlias",
+          "type": "String!"
+        },
+        {
+          "name": "id",
+          "type": "String!"
+        },
+        {
+          "name": "issueType",
+          "type": "String!"
+        },
+        {
+          "name": "labels",
+          "type": "[String!]!"
+        },
+        {
+          "name": "materializerCompleteness",
+          "type": "String!"
+        },
+        {
+          "name": "parentId",
+          "type": "String!"
+        },
+        {
+          "name": "priority",
+          "type": "Int"
+        },
+        {
+          "name": "projectionRevision",
+          "type": "String!"
+        },
+        {
+          "name": "repository",
+          "type": "String!"
+        },
+        {
+          "name": "state",
+          "type": "JSON!"
+        },
+        {
+          "name": "status",
+          "type": "String!"
+        },
+        {
+          "name": "statusCategory",
+          "type": "String!"
+        },
+        {
+          "name": "title",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "ViewPageV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "views",
+          "type": "[SavedViewV1!]!"
+        }
+      ]
+    },
+    {
+      "name": "ViewResultV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "found",
+          "type": "Boolean!"
+        },
+        {
+          "name": "view",
+          "type": "SavedViewV1"
+        }
+      ]
+    },
+    {
+      "name": "ViewRunMatchV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "groupKeys",
+          "type": "[String!]!"
+        },
+        {
+          "name": "matchedFields",
+          "type": "[String!]!"
+        },
+        {
+          "name": "score",
+          "type": "Long!"
+        },
+        {
+          "name": "snippet",
+          "type": "String!"
+        },
+        {
+          "name": "taskId",
+          "type": "String!"
+        }
+      ]
+    },
+    {
+      "name": "ViewRunV1",
+      "kind": "OBJECT",
+      "fields": [
+        {
+          "name": "candidateCount",
+          "type": "Int!"
+        },
+        {
+          "name": "capability",
+          "type": "String!"
+        },
+        {
+          "name": "complete",
+          "type": "Boolean!"
+        },
+        {
+          "name": "coordinate",
+          "type": "String!"
+        },
+        {
+          "name": "evaluatedAt",
+          "type": "Long!"
+        },
+        {
+          "name": "evidence",
+          "type": "IndexEvidenceV1!"
+        },
+        {
+          "name": "generation",
+          "type": "String!"
+        },
+        {
+          "name": "incompleteReasons",
+          "type": "[String!]!"
+        },
+        {
+          "name": "inputDigest",
+          "type": "String!"
+        },
+        {
+          "name": "matchCount",
+          "type": "Int!"
+        },
+        {
+          "name": "matches",
+          "type": "[ViewRunMatchV1!]!"
+        },
+        {
+          "name": "path",
+          "type": "String!"
+        },
+        {
+          "name": "record",
+          "type": "JSON!"
+        },
+        {
+          "name": "resultDigest",
+          "type": "String!"
+        },
+        {
+          "name": "taskCount",
+          "type": "Int!"
+        },
+        {
+          "name": "timeZone",
+          "type": "String!"
+        },
+        {
+          "name": "truncated",
+          "type": "Boolean!"
+        },
+        {
+          "name": "unknownCount",
+          "type": "Int!"
+        },
+        {
+          "name": "viewDigest",
+          "type": "String!"
+        },
+        {
+          "name": "viewEventId",
+          "type": "String!"
+        }
+      ]
+    }
+  ],
+  "methods": [
+    {
+      "name": "app/install",
+      "required": [
+        "challenge_event",
+        "repo_addr",
+        "security_event",
+        "team"
+      ]
+    },
+    {
+      "name": "app/register",
+      "required": [
+        "app_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "app/revoke",
+      "required": [
+        "app_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "app/update",
+      "required": [
+        "app_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "beads/import-apply",
+      "required": [
+        "at",
+        "command_id",
+        "generation_token",
+        "import",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource"
+      ]
+    },
+    {
+      "name": "beads/import-plan",
+      "required": [
+        "at",
+        "command_id",
+        "generation_token",
+        "import",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource"
+      ]
+    },
+    {
+      "name": "beads/revert-apply",
+      "required": [
+        "at",
+        "command_id",
+        "generation_token",
+        "original_batch_id",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource",
+        "resource_id",
+        "revert_batch_id"
+      ]
+    },
+    {
+      "name": "beads/revert-plan",
+      "required": [
+        "at",
+        "command_id",
+        "generation_token",
+        "original_batch_id",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource",
+        "resource_id",
+        "revert_batch_id"
+      ]
+    },
+    {
+      "name": "conversation/link",
+      "required": [
+        "conversation_event",
+        "expected_frontier_digest",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "conversation/list",
+      "required": [
+        "repo_addr",
+        "target",
+        "target_kind"
+      ]
+    },
+    {
+      "name": "conversation/origins-set",
+      "required": [
+        "origins_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "conversation/unlink",
+      "required": [
+        "conversation_event",
+        "expected_frontier_digest",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "customer/archive",
+      "required": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "customer/create",
+      "required": [
+        "customer_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "customer/link-request",
+      "required": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "customer/unlink-request",
+      "required": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "customer/update",
+      "required": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "cycle/add-task",
+      "required": [
+        "base_event_id",
+        "cycle",
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "cycle/close",
+      "required": [
+        "cycle_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "cycle/create",
+      "required": [
+        "cycle_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "cycle/get",
+      "required": [
+        "cycle",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "cycle/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "cycle/remove-task",
+      "required": [
+        "base_event_id",
+        "cycle",
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "cycle/rollover",
+      "required": [
+        "close_event",
+        "expected_event_id",
+        "repo_addr",
+        "successor_event"
+      ]
+    },
+    {
+      "name": "cycle/update",
+      "required": [
+        "cycle_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "dashboard/create",
+      "required": [
+        "dashboard_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "dashboard/delete",
+      "required": [
+        "dashboard_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "dashboard/get",
+      "required": [
+        "dashboard",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "dashboard/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "dashboard/update",
+      "required": [
+        "dashboard_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "epic/close-eligible",
+      "required": [
+        "epic_task_id",
+        "expected_generation",
+        "expected_hierarchy_digest",
+        "expected_projection_revision",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "formula/publish",
+      "required": [
+        "formula_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "grant/check",
+      "required": [
+        "repo_addr",
+        "signer"
+      ]
+    },
+    {
+      "name": "grant/delegate",
+      "required": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ]
+    },
+    {
+      "name": "grant/issue",
+      "required": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ]
+    },
+    {
+      "name": "grant/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "grant/revoke",
+      "required": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ]
+    },
+    {
+      "name": "grant/rotate-key",
+      "required": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ]
+    },
+    {
+      "name": "identity/authority-set",
+      "required": [
+        "identity_authority_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "identity/bind",
+      "required": [
+        "identity_binding_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "identity/rotate",
+      "required": [
+        "expected_event_id",
+        "identity_binding_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "identity/unbind",
+      "required": [
+        "expected_event_id",
+        "identity_binding_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "inbox/advance",
+      "required": [
+        "inbox_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "inbox/dismiss",
+      "required": [
+        "inbox_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "inbox/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "inbox/read",
+      "required": [
+        "inbox_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "inbox/snooze",
+      "required": [
+        "inbox_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "initiative/create",
+      "required": [
+        "project_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "initiative/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "initiative/update",
+      "required": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "intake/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "intake/show",
+      "required": [
+        "intake",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "memory/forget",
+      "required": [
+        "operation_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "memory/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "memory/prime",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "memory/recall",
+      "required": [
+        "identifier",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "memory/remember",
+      "required": [
+        "operation_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "molecule/burn",
+      "required": [
+        "evaluation_time",
+        "expected_generation",
+        "expected_run_event_id",
+        "expected_run_revision",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "run_id",
+        "task_base_revisions"
+      ]
+    },
+    {
+      "name": "molecule/gate-respond",
+      "required": [
+        "operation_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "molecule/pour",
+      "required": [
+        "bindings",
+        "category",
+        "evaluation_time",
+        "instance_key",
+        "mode",
+        "policy",
+        "policy_event_id",
+        "proto",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "molecule/promote",
+      "required": [
+        "evaluation_time",
+        "expected_generation",
+        "expected_run_event_id",
+        "expected_run_revision",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "run_id",
+        "task_base_revisions"
+      ]
+    },
+    {
+      "name": "notification/deliver",
+      "required": [
+        "delivery_event",
+        "gift_wrap",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "notify-prefs/get",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "notify-prefs/set",
+      "required": [
+        "preference_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "org/get",
+      "required": [
+        "organization",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "org/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "org/publish",
+      "required": [
+        "organization_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "project/add-task",
+      "required": [
+        "base_event_id",
+        "project",
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "project/archive",
+      "required": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "project/create",
+      "required": [
+        "project_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "project/get",
+      "required": [
+        "project",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "project/health-add",
+      "required": [
+        "health_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "project/health-list",
+      "required": [
+        "project",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "project/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "project/remove-task",
+      "required": [
+        "base_event_id",
+        "project",
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "project/rollup",
+      "required": [
+        "project",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "project/update",
+      "required": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "queue/claim-next",
+      "required": [
+        "base_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "queue/enqueue",
+      "required": [
+        "base_event_id",
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "queue/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "roadmap/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "routing/rules-get",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "routing/rules-set",
+      "required": [
+        "repo_addr",
+        "routing_rules_event"
+      ]
+    },
+    {
+      "name": "sla/policy-get",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "sla/policy-set",
+      "required": [
+        "repo_addr",
+        "sla_policy_event"
+      ]
+    },
+    {
+      "name": "task/archive",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/assign",
+      "required": [
+        "assignee",
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/claim",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/close",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/comment-add",
+      "required": [
+        "base_event_id",
+        "body",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/comment-delete",
+      "required": [
+        "base_event_id",
+        "comment_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/comment-edit",
+      "required": [
+        "base_event_id",
+        "body",
+        "comment_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/create",
+      "required": [
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/defer",
+      "required": [
+        "base_event_id",
+        "defer_until",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/delete",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/duplicate",
+      "required": [
+        "base_event_id",
+        "duplicate_of",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/duplicate-merge",
+      "required": [
+        "base_event_id",
+        "duplicate_of",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/get",
+      "required": [
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/graph",
+      "required": [
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/history",
+      "required": [
+        "repo_addr",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/hook",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "task/note-add",
+      "required": [
+        "base_event_id",
+        "body",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/pin",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/purge",
+      "required": [
+        "base_event_id",
+        "reason",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/quality-status",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "task/release",
+      "required": [
+        "base_event_id",
+        "lease_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/reopen",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/restore",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/search",
+      "required": [
+        "repo_addr",
+        "text"
+      ]
+    },
+    {
+      "name": "task/supersede",
+      "required": [
+        "base_event_id",
+        "replacement_base_event_id",
+        "replacement_task_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/unarchive",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/undefer",
+      "required": [
+        "base_event_id",
+        "status",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/unhook",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/unpin",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "task/update",
+      "required": [
+        "base_event_id",
+        "task_id"
+      ]
+    },
+    {
+      "name": "team/get",
+      "required": [
+        "repo_addr",
+        "team"
+      ]
+    },
+    {
+      "name": "team/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "team/publish",
+      "required": [
+        "repo_addr",
+        "team_event"
+      ]
+    },
+    {
+      "name": "template/get",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "template/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "template/publish",
+      "required": [
+        "repo_addr",
+        "template_event"
+      ]
+    },
+    {
+      "name": "triage/accept",
+      "required": [
+        "accept_event",
+        "repo_addr",
+        "task_id",
+        "title"
+      ]
+    },
+    {
+      "name": "triage/decline",
+      "required": [
+        "decision_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "triage/merge",
+      "required": [
+        "decision_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "triage/route",
+      "required": [
+        "decision_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "triage/snooze",
+      "required": [
+        "decision_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "view/create",
+      "required": [
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "name": "view/delete",
+      "required": [
+        "expected_event_id",
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "name": "view/favorite",
+      "required": [
+        "intent_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "view/get",
+      "required": [
+        "repo_addr",
+        "view"
+      ]
+    },
+    {
+      "name": "view/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "view/membership-delta",
+      "required": [
+        "from_generation",
+        "repo_addr",
+        "to_generation",
+        "view"
+      ]
+    },
+    {
+      "name": "view/run",
+      "required": [
+        "repo_addr",
+        "view"
+      ]
+    },
+    {
+      "name": "view/share",
+      "required": [
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "name": "view/subscribe",
+      "required": [
+        "intent_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "view/unfavorite",
+      "required": [
+        "expected_event_id",
+        "intent_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "view/unsubscribe",
+      "required": [
+        "expected_event_id",
+        "intent_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "view/update",
+      "required": [
+        "expected_event_id",
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "name": "workflow/check-transition",
+      "required": [
+        "repo_addr",
+        "task_id",
+        "to_state_id"
+      ]
+    },
+    {
+      "name": "workflow/get",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "workflow/list",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "name": "workflow/publish",
+      "required": [
+        "repo_addr",
+        "workflow_event"
+      ]
+    }
+  ]
+}

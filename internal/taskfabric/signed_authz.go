@@ -454,6 +454,10 @@ type MethodAuthorization struct {
 	Project       string   `json:"project,omitempty"`
 	ProjectScopes []string `json:"project_scopes,omitempty"`
 	TaskScopes    []string `json:"task_scopes,omitempty"`
+	// AppInstallation is set exactly when this authorization came from an
+	// installed third-party app. A caller of this seam needs it to tell an app
+	// apart from a human without inferring it from a role name.
+	AppInstallation *protocol.GrantAppInstallationV1 `json:"app_installation,omitempty"`
 }
 
 // AuthorizeMethod resolves one caller's authority for one canonical method.
@@ -640,6 +644,7 @@ func (h *Handler) AuthorizeMethod(ctx context.Context, request MethodAuthorizati
 		Roles: append([]Role(nil), policy.Roles...), Role: role,
 		Team: authority.team, Project: assertions.project,
 		ProjectScopes: append([]string(nil), authority.projects...), TaskScopes: append([]string(nil), authority.tasks...),
+		AppInstallation: authority.appInstallation,
 	}, nil
 }
 

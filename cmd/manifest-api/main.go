@@ -43,6 +43,12 @@ func main() {
 }
 
 func run(args []string, errorOutput *os.File) error {
+	// Contract export is a subcommand rather than a flag because it does not
+	// serve: it reads nothing but this binary and exits, so it must not be
+	// reachable through the same path that validates a listening deployment.
+	if len(args) > 0 && args[0] == "export-schema" {
+		return runExportSchema(args[1:], os.Stdout)
+	}
 	config, printOnly, err := loadConfig(args)
 	if err != nil {
 		return err

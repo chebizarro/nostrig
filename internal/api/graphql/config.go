@@ -58,6 +58,10 @@ type ServiceConfig struct {
 	Subscriptions SubscriptionConfig `json:"subscriptions,omitempty" yaml:"subscriptions,omitempty"`
 	// Limits bounds one request.
 	Limits Config `json:"limits,omitempty" yaml:"limits,omitempty"`
+	// InstallationRateLimit bounds how fast one installed app may spend
+	// requests. It is operational configuration and deliberately not signed
+	// state; see internal/api/graphql/ratelimit.go for why.
+	InstallationRateLimit RateLimitConfig `json:"installation_rate_limit,omitempty" yaml:"installation_rate_limit,omitempty"`
 	// ShutdownTimeout bounds graceful termination.
 	ShutdownTimeout time.Duration `json:"shutdown_timeout,omitempty" yaml:"shutdown_timeout,omitempty"`
 	// Production refuses every configuration that is only safe in development.
@@ -127,6 +131,9 @@ func (c *ServiceConfig) Validate() error {
 		case len(c.Relays) == 0:
 			return fmt.Errorf("at least one relay is required to serve mutations")
 		}
+	}
+	if err := c.InstallationRateLimit.Validate(); err != nil {
+		return err
 	}
 	if err := c.Limits.withDefaults().validate(); err != nil {
 		return err
@@ -228,6 +235,12 @@ func (c ServiceConfig) Build(ctx context.Context) (*Service, error) {
 			Broker: broker, Secrets: secrets,
 		}
 	}
+	limiter, err := NewRateLimiter(config.InstallationRateLimit, nil)
+	if err != nil {
+		service.close()
+		return nil, err
+	}
+	dependencies.InstallationLimits = limiter
 	server, err := NewServer(dependencies, config.Limits)
 	if err != nil {
 		service.close()

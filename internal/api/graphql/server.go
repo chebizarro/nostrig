@@ -119,6 +119,12 @@ type Dependencies struct {
 	Secrets *SecretKeyring
 	// Subscriptions bounds the generation stream.
 	Subscriptions SubscriptionConfig
+	// InstallationLimits bounds how fast one installed third-party app may
+	// spend requests. A nil limiter does not limit, which is the correct
+	// posture for a deployment that has not configured one: a rate limit is
+	// capacity management, and refusing everything because none was configured
+	// would be an outage rather than a protection.
+	InstallationLimits *RateLimiter
 	// Now is injectable so evaluation instants are explicit rather than read
 	// implicitly from the wall clock.
 	Now func() time.Time
@@ -400,7 +406,10 @@ func writeResponse(writer http.ResponseWriter, status int, response *gql.Respons
 // resolved authority can never be observed -- or reused -- by another.
 func (s *Server) authorizerFor(identity RequestIdentity) Authorizer {
 	if s.deps.MethodAuthorizer != nil {
-		return GrantAuthorizer{Identity: identity, Methods: s.deps.MethodAuthorizer, Now: s.deps.Now}
+		return GrantAuthorizer{
+			Identity: identity, Methods: s.deps.MethodAuthorizer,
+			Limits: s.deps.InstallationLimits, Now: s.deps.Now,
+		}
 	}
 	// A deployment with no method authorizer answers nothing. The fallback is
 	// the configured Authorizer, whose default denies: the failure mode of the

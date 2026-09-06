@@ -198,3 +198,75 @@ func TestBuildRefusesAMissingIndex(t *testing.T) {
 		t.Fatal("a missing index was accepted at startup")
 	}
 }
+
+// The published contract under docs/api/v1 is the thing an integrator reads, so
+// it must be the thing this binary produces. A stale published file is worse
+// than no published file: it is a contract that looks authoritative and is not.
+func TestPublishedSchemaArtifactsAreCurrent(t *testing.T) {
+	artifacts, err := PublishedSchemaArtifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := repositoryRoot(t)
+	for name, expected := range artifacts {
+		path := filepath.Join(root, PublishedSchemaDir, name)
+		actual, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v (refresh with `make api-schema`)", path, err)
+		}
+		if string(actual) != string(expected) {
+			t.Errorf("%s is stale; refresh with `make api-schema`", filepath.Join(PublishedSchemaDir, name))
+		}
+	}
+}
+
+// Every documented format renders, and an unknown one is refused by name with
+// the whole accepted set listed.
+func TestExportSchemaRendersEveryDocumentedFormat(t *testing.T) {
+	for _, format := range exportFormats {
+		body, err := schemaArtifact(format)
+		if err != nil {
+			t.Fatalf("format %q: %v", format, err)
+		}
+		if len(body) == 0 {
+			t.Fatalf("format %q rendered nothing", format)
+		}
+	}
+	if _, err := schemaArtifact("proto"); err == nil {
+		t.Fatal("an unknown export format was accepted")
+	} else {
+		for _, format := range exportFormats {
+			if !strings.Contains(err.Error(), format) {
+				t.Fatalf("the refusal omits %q: %v", format, err)
+			}
+		}
+	}
+	// The exporter reads nothing but this binary: it must work with no config,
+	// no index, and no listener.
+	var out strings.Builder
+	if err := runExportSchema([]string{"--format", "sdl"}, &out); err != nil {
+		t.Fatalf("export with no configuration failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "type Query") {
+		t.Fatal("the exported SDL is not the published schema")
+	}
+	if out.String() != graphqlapi.SchemaSource() {
+		t.Fatal("the exported SDL is not byte-identical to the compiled schema")
+	}
+}
+
+func repositoryRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for depth := 0; depth < 8; depth++ {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		dir = filepath.Dir(dir)
+	}
+	t.Fatal("could not locate the repository root")
+	return ""
+}

@@ -52,6 +52,11 @@ const (
 	// CodeQueryCostExceeded is a request whose declared work exceeds the
 	// per-request budget.
 	CodeQueryCostExceeded = "QUERY_COST_EXCEEDED"
+	// CodeRateLimited is an installation that has spent its request budget. It
+	// is deliberately distinct from CodeForbidden: the grant admits this
+	// request and will admit it again shortly, so a client should retry rather
+	// than re-authorize.
+	CodeRateLimited = "RATE_LIMITED"
 	// CodeUnavailable is a dependency this deployment does not have, or a
 	// repository with no active generation.
 	CodeUnavailable = "UNAVAILABLE"

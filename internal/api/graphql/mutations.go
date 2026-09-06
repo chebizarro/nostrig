@@ -392,6 +392,12 @@ func (r *queryResolver) authorizeMutation(ctx context.Context, method, repositor
 
 // authorizeBrokerKey proves the broker's signing key is one the authenticated
 // principal actually delegated to, with authority for this method.
+//
+// It deliberately consults no rate limiter. This is a SECOND authorization
+// inside a request whose caller was already authorized -- and therefore already
+// charged -- so spending a second token here would bill one request twice. The
+// key being checked is an operator-configured NIP-46 signer, never an
+// installation.
 func (r *queryResolver) authorizeBrokerKey(ctx context.Context, session BrokerSession, method, repository string, params map[string]any, rootPrincipal string) (Authorization, error) {
 	if r.deps.MethodAuthorizer == nil {
 		return Authorization{}, apiError(CodeUnavailable, "this deployment cannot verify a delegated signer")
