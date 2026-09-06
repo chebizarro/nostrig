@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/beads"
+	"github.com/chebizarro/nostrig/internal/importbatch"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/spf13/cobra"
 )
@@ -16,7 +17,7 @@ import (
 func newBeadsInterchangeImportCmd() *cobra.Command {
 	indexed := indexedReadOptions{timeout: indexedReadTimeout}
 	mutation := defaultMutationOptions()
-	var policy, policyEventID, owner string
+	var policy, policyEventID, owner, journalPath string
 	var deduplicateByTitle bool
 	cmd := &cobra.Command{
 		Use: "beads [file-or-stdin]", Short: "Stream and import a Beads interchange file through signed ContextVM mutations", Args: cobra.MaximumNArgs(1),
@@ -63,7 +64,16 @@ func newBeadsInterchangeImportCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				report, executeErr := beads.ExecuteImport(ctx, plan, client, mutation.dryRun)
+				var executor beads.ImportExecutor = client
+				if strings.TrimSpace(journalPath) != "" {
+					journal, journalErr := importbatch.OpenJournal(strings.TrimSpace(journalPath), indexed.repoAddr, plan.BatchID)
+					if journalErr != nil {
+						return journalErr
+					}
+					defer journal.Close()
+					executor = &importbatch.JournaledExecutor{Inner: client, Journal: journal}
+				}
+				report, executeErr := beads.ExecuteImport(ctx, plan, executor, mutation.dryRun)
 				if writeErr := writeJSON(cmd.OutOrStdout(), report); writeErr != nil {
 					return writeErr
 				}
@@ -93,6 +103,7 @@ func newBeadsInterchangeImportCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policy, "policy", "", "Current repository policy coordinate")
 	cmd.Flags().StringVar(&policyEventID, "policy-event-id", "", "Current signed policy event ID")
 	cmd.Flags().StringVar(&owner, "owner", "", "Repository memory owner; defaults to repository coordinate author")
+	cmd.Flags().StringVar(&journalPath, "journal", "", "Operational resume journal path; a re-run of an interrupted import applies exactly the missing remainder")
 	addMutationFlags(cmd, &mutation)
 	return cmd
 }

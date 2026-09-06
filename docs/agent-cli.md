@@ -462,6 +462,10 @@ The JSONL payload goes to stdout unless a file is selected. The deterministic te
 
 `manifest import revert <batch-id> [--dry-run]` derives merge-aware compensation from the current authoritative replay basis. It restores only contributions that remain effective, preserves later edits, and reports each conflict or non-reversible record in the `nostrig.import-revert.v1` envelope. Both import and revert require `--repo-addr`, `--index-db`, `--policy`, and `--policy-event-id`, reject `--no-wait`, and route every write through signed ContextVM mutation methods. See `designs/beads-interchange-contract.md` for frozen shapes, ordering, bounds, report reasons, and exact compensation rules.
 
+`manifest import status <batch-id>` derives one batch's manifest purely from canonical history — event-ID pins per accepted contribution, actors, sources, and signed reversal linkage — in the `nostrig.import-batch-manifest.v1` envelope. No side database is authoritative; an unknown batch is unavailable (exit 7), never empty.
+
+`manifest import reverse <batch-id> [--dry-run]` is the batch-core reversal: the same signed merge-aware compensation as `revert`, executed in reverse dependency order of the batch's own imported references (children and link-holding bundles before the targets they reference), with every item-wise refusal citing the interfering third-party event IDs in the `nostrig.import-reversal.v1` envelope. `manifest import beads --journal <path>` adds the operational resume journal: an interrupted import re-run applies exactly the missing remainder, byte-identically. See `designs/import-batch-core.md` for the frozen batch-core semantics.
+
 ## Exit codes
 
 | Code | Meaning |
