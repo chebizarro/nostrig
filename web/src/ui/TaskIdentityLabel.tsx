@@ -45,7 +45,11 @@ export function TaskIdentityLabel({
       )}
       {otherAliases !== undefined && otherAliases.length !== 0 && (
         <span class="identity-other" data-testid="other-aliases">
-          also {otherAliases.join(', ')}
+          {otherAliases.map((alias) => (
+            <span key={alias} class="identity-standing identity-imported" data-testid="imported-alias" title={STANDING_NOTE.imported}>
+              {alias} · imported
+            </span>
+          ))}
         </span>
       )}
     </span>

@@ -43,12 +43,14 @@ const (
 )
 
 type Document struct {
-	Schema     string               `json:"schema"`
-	Source     string               `json:"source"`
-	Tasks      []Task               `json:"tasks"`
-	Projects   []Project            `json:"projects"`
-	Cycles     []Cycle              `json:"cycles"`
-	Principals map[string]Principal `json:"principals"`
+	Schema            string                       `json:"schema"`
+	Source            string                       `json:"source"`
+	Tasks             []Task                       `json:"tasks"`
+	Projects          []Project                    `json:"projects"`
+	Cycles            []Cycle                      `json:"cycles"`
+	Principals        map[string]Principal         `json:"principals"`
+	ExportManifest    *ExportManifest              `json:"export_manifest,omitempty"`
+	ProjectedEntities map[string][]json.RawMessage `json:"projected_entities,omitempty"`
 }
 
 type Task struct {

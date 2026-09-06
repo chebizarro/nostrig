@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/beads"
+	"github.com/chebizarro/nostrig/internal/importinterchange"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 )
@@ -71,6 +72,59 @@ func TestInterchangeExportCLIFileOutputAndTextReport(t *testing.T) {
 	if stdout.Len() != 0 || len(payload) == 0 || !strings.HasPrefix(stderr.String(), beads.InterchangeExportSchema+"\t") ||
 		!strings.Contains(stderr.String(), "\tfull=true\toutput="+outputPath+"\t") {
 		t.Fatalf("stdout=%q stderr=%q payload=%q", stdout.String(), stderr.String(), payload)
+	}
+}
+
+func TestProjectedExportCLIEmitsImportableInterchangeAndDeclaredCSVManifest(t *testing.T) {
+	path := seedHierarchyCLIIndex(t)
+	for _, format := range []string{"interchange", "csv"} {
+		t.Run(format, func(t *testing.T) {
+			cmd := newRootCmd()
+			var stdout, stderr bytes.Buffer
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&stderr)
+			cmd.SetArgs([]string{"export", "--format", format, "--repo-addr", "repo", "--index-db", path, "--window", "2024-01-01T00:00:00Z.."})
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(stderr.String(), "manifest.projected-export-manifest.v1") || !strings.Contains(stderr.String(), "completeness=bounded_incomplete") {
+				t.Fatalf("report=%q", stderr.String())
+			}
+			if format == "interchange" {
+				var doc struct {
+					Schema   string            `json:"schema"`
+					Tasks    []json.RawMessage `json:"tasks"`
+					Manifest struct {
+						Frontier string   `json:"evidence_frontier_digest"`
+						Reasons  []string `json:"completeness_reasons"`
+					} `json:"export_manifest"`
+				}
+				if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
+					t.Fatal(err)
+				}
+				if doc.Schema != "manifest.import-interchange.v1" || len(doc.Tasks) != 5 || doc.Manifest.Frontier == "" || len(doc.Manifest.Reasons) == 0 {
+					t.Fatalf("document=%#v", doc)
+				}
+				exported, err := importinterchange.Decode(bytes.NewReader(stdout.Bytes()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				states := map[string]string{}
+				for _, task := range exported.Tasks {
+					states[task.State] = task.State
+				}
+				prepared, err := importinterchange.Prepare(context.Background(), exported, importinterchange.Mapping{Schema: importinterchange.MappingSchema, States: states}, "fresh-repository", beads.DefaultInterchangeLimits())
+				if err != nil {
+					t.Fatalf("fresh re-import: %v", err)
+				}
+				defer prepared.Scanned.Close()
+				if len(prepared.Exact.Aliases) != len(exported.Tasks) {
+					t.Fatalf("aliases=%v tasks=%d", prepared.Exact.Aliases, len(exported.Tasks))
+				}
+			} else if !strings.Contains(stdout.String(), "export_manifest") || !strings.Contains(stdout.String(), "manifest.projected-export-manifest.v1") {
+				t.Fatalf("csv=%q", stdout.String())
+			}
+		})
 	}
 }
 

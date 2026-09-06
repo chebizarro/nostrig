@@ -59,6 +59,7 @@ export function TaskListView({
                   taskId={task.taskId}
                   displayLabel={task.displayLabel}
                   standing={task.aliasStanding}
+                  otherAliases={task.otherAliases}
                 />
                 <span class="task-title">{task.title}</span>
                 <span class="task-status">{task.status}</span>

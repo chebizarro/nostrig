@@ -11,6 +11,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 
 	"github.com/chebizarro/nostrig/internal/beads"
+	"github.com/chebizarro/nostrig/internal/importinterchange"
 	"github.com/chebizarro/nostrig/internal/testsupport/fakerelay"
 )
 
@@ -26,16 +27,13 @@ import (
 //     but its repository coordinate can fetch them and rebuild everything.
 //     Proved here by reconstructing the whole configured team from a relay and
 //     nothing else, then confirming the reconstruction resolves.
-//   - PROJECTED state — the interchange export. It runs entirely locally from
-//     the index, needs no network at all, is deterministic, and fails closed on
-//     unproven coverage. But its schema is the Beads-shaped projection: issues,
-//     dependencies, labels, comments, memories, and import batches. It does NOT
-//     carry the team's workflow, projects, cycles, saved views, templates, or
-//     team policy, and `--full` does not add them — it admits declared
-//     extensions, and no CLI supplies any.
+//   - PROJECTED state — the legacy Beads stream stays deterministic and
+//     fail-closed. The Phase 3 interchange projection carries the cheap current
+//     entity families at one generation/frontier and declares the remaining
+//     omissions as bounded_incomplete rather than silently implying emptiness.
 //
 // The second bullet is asserted, not merely described, so nobody has to take
-// the ledger's word for the boundary.
+// the ledger's word for either the improvement or its remaining boundary.
 func TestTeamExportsItsStateWithNoHostedProvider(t *testing.T) {
 	f := newTeamFixture(t)
 	f.publishWholeConfiguration()
@@ -99,48 +97,38 @@ func TestTeamExportsItsStateWithNoHostedProvider(t *testing.T) {
 		}
 	})
 
-	t.Run("the projected export does not carry the team's configuration", func(t *testing.T) {
-		var buffer bytes.Buffer
-		if _, err := beads.Export(f.ctx, beads.IndexExportSource{Store: recovered}, &buffer, beads.ExportOptions{
-			Repository: f.repository, Full: true, EvaluatedAt: f.at.Add(72 * time.Hour),
-		}); err != nil {
+	t.Run("the projected export carries cheap configuration and declares every omission", func(t *testing.T) {
+		doc, err := importinterchange.DeriveProjectedExport(f.ctx, recovered, importinterchange.ExportOptions{Repository: f.repository})
+		if err != nil {
 			t.Fatal(err)
 		}
-		body := buffer.String()
-
-		// This is the honest boundary, stated as a test so it cannot rot into a
-		// claim nobody checks. If a later workstream teaches the export to carry
-		// these families, this test fails and the ledger entry for criterion (i)
-		// must be upgraded — which is exactly the intended failure.
+		body, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for name, coordinate := range map[string]string{
 			"the project":     f.projectCoordinate,
 			"the cycle":       f.cycleCoordinate,
-			"the team":        f.team,
 			"a saved view":    f.savedViews[0].Coordinate,
 			"the template id": "weekly-report",
 		} {
-			if strings.Contains(body, coordinate) {
-				t.Fatalf("%s appeared in a full interchange export; criterion (i) may now be stronger than PARTIAL", name)
+			if !strings.Contains(string(body), coordinate) {
+				t.Fatalf("%s is absent from projected export", name)
 			}
 		}
-
-		// And what it does carry is real: the record types are the Beads-shaped
-		// projection, so the export is a usable handoff for that tooling.
-		types := map[string]bool{}
-		for _, line := range strings.Split(strings.TrimSpace(body), "\n") {
-			if strings.TrimSpace(line) == "" {
-				continue
-			}
-			var record struct {
-				Type string `json:"type"`
-			}
-			if err := json.Unmarshal([]byte(line), &record); err != nil {
-				t.Fatalf("export line is not JSON: %v", err)
-			}
-			types[record.Type] = true
+		if doc.ExportManifest == nil || doc.ExportManifest.Completeness != "bounded_incomplete" {
+			t.Fatalf("coverage manifest=%#v", doc.ExportManifest)
 		}
-		if len(types) == 0 {
-			t.Fatal("the export produced no typed records")
+		omitted := map[string]bool{}
+		for _, family := range doc.ExportManifest.Families {
+			if family.Status == "omitted" {
+				omitted[family.Family] = true
+			}
+		}
+		for _, family := range []string{"team_policies", "notifications", "intake", "analytics_results", "project_health"} {
+			if !omitted[family] {
+				t.Fatalf("omission %s was not declared: %#v", family, doc.ExportManifest.Families)
+			}
 		}
 	})
 }

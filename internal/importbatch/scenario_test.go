@@ -21,7 +21,7 @@ import (
 
 const (
 	scenarioBatchID = "imp-" + "1111111111111111111111111111111111111111111111111111111111111111"
-	scenarioSource  = "test.interchange.v1"
+	scenarioSource  = "linear.export-file.v1"
 )
 
 // scenario is the small test-only interchange of raw signed operations the
@@ -40,8 +40,8 @@ type scenario struct {
 	sequence   uint64
 	// current holds each task's latest bundle: the checkpoint event and
 	// replay basis a coordinator would restore from.
-	current map[string]*taskfabric.MutationBundle
-	// batchEventIDs are the accepted batch operations per task, pinned.
+	current       map[string]*taskfabric.MutationBundle
+	preImport     map[string]protocol.TaskStateV3
 	batchEventIDs map[string][]string
 	// thirdPartyEventIDs are post-import events by a principal outside the
 	// batch, per task.
@@ -73,7 +73,7 @@ func buildScenario(t *testing.T, withThirdPartyEdit bool) *scenario {
 		config: materializer.Config{ProtocolVersion: "3", MaterializerVersion: "importbatch-test"},
 		policy: taskfabric.PolicyReference{Coordinate: "30910:" + strings.Repeat("b", 64) + ":" + policyD, EventID: strings.Repeat("c", 64)},
 		signer: signer, signerPub: signerPub, generation: "generation-1",
-		current: map[string]*taskfabric.MutationBundle{}, batchEventIDs: map[string][]string{}, thirdPartyEventIDs: map[string][]string{}}
+		current: map[string]*taskfabric.MutationBundle{}, preImport: map[string]protocol.TaskStateV3{}, batchEventIDs: map[string][]string{}, thirdPartyEventIDs: map[string][]string{}}
 
 	base := time.Unix(1_700_000_000, 0).UTC()
 	issue := func(id, title string) *beadspb.Issue {
@@ -84,6 +84,10 @@ func buildScenario(t *testing.T, withThirdPartyEdit bool) *scenario {
 	// A native task that exists before the batch.
 	s.plan(ctx, "task-pre", taskfabric.TaskMutationIntent{CommandID: "cmd-pre-create", Repository: repository,
 		Desired: issue("task-pre", "Pre-existing"), Policy: s.policy, At: base}, signer, nil)
+	encodedPre, _ := json.Marshal(s.current["task-pre"].ResultCheckpoint.Task)
+	var preState protocol.TaskStateV3
+	_ = json.Unmarshal(encodedPre, &preState)
+	s.preImport["task-pre"] = preState
 
 	batchMeta := func(sourceID string) *protocol.ImportMetadata {
 		return &protocol.ImportMetadata{BatchID: scenarioBatchID, Source: scenarioSource, SourceID: sourceID}
@@ -91,21 +95,21 @@ func buildScenario(t *testing.T, withThirdPartyEdit bool) *scenario {
 	// The batch creates a parent carrying its original identifier as an
 	// imported alias in the existing alias metadata.
 	parent := issue("task-parent", "Imported parent")
-	parent.Metadata = &beadspb.Metadata{Custom: map[string]string{"manifest.aliases": `["ext-1001"]`}}
+	parent.Metadata = &beadspb.Metadata{Custom: map[string]string{"manifest.aliases": `["LIN-123"]`}}
 	s.plan(ctx, "task-parent", taskfabric.TaskMutationIntent{CommandID: "cmd-parent-import", Repository: repository,
-		Desired: parent, Policy: s.policy, At: base.Add(10 * time.Second), Import: batchMeta("issue/ext-1001")}, signer, nil)
+		Desired: parent, Policy: s.policy, At: base.Add(10 * time.Second), Import: batchMeta("issue/LIN-123")}, signer, nil)
 
 	// The batch creates a child that depends on the parent.
 	child := issue("task-child", "Imported child")
 	child.Dependencies = []*beadspb.Dependency{{IssueId: "task-child", DependsOnId: "task-parent", Type: "blocks"}}
 	s.plan(ctx, "task-child", taskfabric.TaskMutationIntent{CommandID: "cmd-child-import", Repository: repository,
-		Desired: child, Policy: s.policy, At: base.Add(20 * time.Second), Import: batchMeta("issue/ext-1002")}, signer, nil)
+		Desired: child, Policy: s.policy, At: base.Add(20 * time.Second), Import: batchMeta("issue/LIN-124")}, signer, nil)
 
 	// The batch links the pre-existing task to the created parent. An existing
 	// task never infers edges from the lossy projection: the delta is explicit.
 	pre := issue("task-pre", "Pre-existing")
 	s.plan(ctx, "task-pre", taskfabric.TaskMutationIntent{CommandID: "cmd-pre-link", Repository: repository,
-		Desired: pre, Policy: s.policy, At: base.Add(30 * time.Second), Import: batchMeta("issue/ext-1000"),
+		Desired: pre, Policy: s.policy, At: base.Add(30 * time.Second), Import: batchMeta("issue/LIN-122"),
 		DependencyDelta:         &dependency.EdgeDelta{Adds: []protocol.DependencyEdge{{Source: "task-pre", Target: "task-parent", Type: "blocks"}}},
 		DependencySnapshotToken: "snapshot-1", DependencyPolicyRevision: "policy-1",
 		ReplayBasis: &s.current["task-pre"].ResultReplayBasis}, signer, s.current["task-pre"])

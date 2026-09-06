@@ -1,14 +1,18 @@
 package importbatch
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/beads"
+	"github.com/chebizarro/nostrig/internal/importinterchange"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -153,6 +157,67 @@ func (e *signingRevertExecutor) ApplyMemoryRevert(context.Context, beads.Planned
 	return beads.AppliedImportOperation{}, fmt.Errorf("no memories in this batch")
 }
 
+func TestLinearFixtureJourneyUsesSignedReversalAndNamesInterference(t *testing.T) {
+	raw, err := os.ReadFile("../importinterchange/testdata/vendors/linear.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapping := importinterchange.Mapping{Schema: importinterchange.MappingSchema,
+		States:            map[string]string{"Todo": "open", "Done": "closed"},
+		Priorities:        map[string]int32{"Urgent": 0, "High": 1},
+		AttachmentOrigins: []string{"https://files.linear.example"}}
+	vendor, err := importinterchange.DecodeVendor("linear-json", bytes.NewReader(raw), "linear.json", mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := importinterchange.Prepare(context.Background(), vendor.Document, mapping, "linear.json", beads.DefaultInterchangeLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Scanned.Close()
+	if len(prepared.Exact.Aliases) != 2 || prepared.Exact.Aliases[0].OriginalID != "LIN-123" || prepared.Exact.Aliases[1].OriginalID != "LIN-124" {
+		t.Fatalf("linear aliases=%#v", prepared.Exact.Aliases)
+	}
+	if len(vendor.Document.Tasks) != 2 || vendor.Document.Tasks[1].Parent != "LIN-123" || len(vendor.Document.Tasks[0].Comments) != 1 {
+		t.Fatalf("linear structure=%#v", vendor.Document.Tasks)
+	}
+
+	// The representative journey continues through the real signed-operation
+	// materializer fixture using the same Linear source identifiers.
+	clean := buildScenario(t, false)
+	plan, err := PlanReversal(context.Background(), clean.store, ReversalRequest{Repository: clean.repository, BatchID: scenarioBatchID, Policy: clean.policy.Coordinate, PolicyEventID: clean.policy.EventID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := &signingRevertExecutor{s: clean}
+	if _, err := ExecuteReversal(context.Background(), plan, executor, false); err != nil {
+		t.Fatal(err)
+	}
+	if executor.results["task-parent"].ResultCheckpoint.Task.DeletedAt == nil || executor.results["task-child"].ResultCheckpoint.Task.DeletedAt == nil {
+		t.Fatal("Linear-created tasks were not reversed by signed inverse operations")
+	}
+	before, err := json.Marshal(clean.preImport["task-pre"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := json.Marshal(executor.results["task-pre"].ResultCheckpoint.Task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("pre-existing projection differs after reversal\nbefore=%s\nafter=%s", before, after)
+	}
+
+	interfered := buildScenario(t, true)
+	blocked, err := PlanReversal(context.Background(), interfered.store, ReversalRequest{Repository: interfered.repository, BatchID: scenarioBatchID, Policy: interfered.policy.Coordinate, PolicyEventID: interfered.policy.EventID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blocked.Refusals) == 0 || len(blocked.Refusals[0].InterferingEventIDs) == 0 {
+		t.Fatalf("interference was not named: %#v", blocked.Refusals)
+	}
+}
+
 func TestReversalTombstonesInReverseDependencyOrder(t *testing.T) {
 	s := buildScenario(t, false)
 	ctx := context.Background()
@@ -160,7 +225,7 @@ func TestReversalTombstonesInReverseDependencyOrder(t *testing.T) {
 	// The import preserved the original identifier as an imported alias,
 	// not as a certified display alias.
 	parentTask := s.current["task-parent"].ResultCheckpoint.Task
-	if !strings.Contains(parentTask.Metadata["manifest.aliases"], "ext-1001") {
+	if !strings.Contains(parentTask.Metadata["manifest.aliases"], "LIN-123") {
 		t.Fatalf("imported alias missing: %#v", parentTask.Metadata)
 	}
 	if parentTask.Metadata[protocol.DisplayAliasMetadataKey] != "" {

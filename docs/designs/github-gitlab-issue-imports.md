@@ -46,7 +46,7 @@ tags become labels; assignees become placeholders; and comment stories become
 notes. Non-comment activity stories are skipped. Completed/open are source
 states and still require explicit mapping.
 
-Shortcut is the named follow-up `nostrig-5109-shortcut-export`. Its workspace
+Shortcut is the named follow-up `nostrig-h0sa`. Its workspace
 export is a collection that must join stories, epics, iterations, members, and
 comment files. A `DecodeShortcutJSON` skeleton refuses with that follow-up name;
 the CLI does not advertise a misleading partial `shortcut-json` format.

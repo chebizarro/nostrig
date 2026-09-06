@@ -270,19 +270,21 @@ move.
   repository coordinate, and a relay address recovers the whole configured team,
   and its roles, workflow, projects, and cycles all resolve. Proved hermetically
   and again live against Docker relays.
-* **Projected state — PARTIAL.** The interchange export runs entirely locally,
-  is deterministic across repeated runs, and **fails closed** on unproven
-  coverage. But its schema is the Beads-shaped projection — issues,
-  dependencies, labels, comments, memories, import batches. It does **not**
-  carry the team's workflow, projects, cycles, saved views, templates, or team
-  policy, and `--full` does not add them: it admits declared extensions, and no
-  CLI supplies any.
+* **Projected state — PARTIAL, with stronger declared coverage.** The legacy
+  Beads JSONL export remains deterministic and fail-closed. The Phase 3
+  `manifest export --format interchange|csv` path now carries tasks, projects,
+  cycles, workflows, saved views, templates, customers, conversation links,
+  SLA policies, routing rules, and dashboards from an explicit generation and
+  evidence frontier. Its embedded export manifest reports `bounded_incomplete`
+  and names the still-unrepresented team-policy, notification, intake,
+  analytics-result, and project-health families; absence is never presented as
+  an empty complete family.
 
-**The fail-if-improved assertion.** The export is searched for the team's
-project, cycle, team, saved-view, and template coordinates, and finding any of
-them fails with *"criterion (i) may now be stronger than PARTIAL"*. If a later
-workstream teaches the export to carry these families, this test fails and this
-section must be upgraded.
+**The former fail-if-improved assertion fired and was upgraded.** The acceptance
+now requires the project, cycle, saved-view, and template coordinates to appear,
+and separately requires every remaining omitted family to be named. Criterion
+(i) stays PARTIAL because the declaration still contains real omissions, not
+because the improvements are ignored.
 
 Inherited by Phase 3 as projected-export completeness (§4).
 
@@ -300,7 +302,7 @@ Inherited by Phase 3 as projected-export completeness (§4).
 | 6 | Triage accept/decline/merge/snooze/route/convert | **PASS** | — |
 | 7 | Cycle rollover and project rollups deterministic and reproducible | **PASS** | — |
 | 8 | Private task titles and labels not in public relay tags | **PARTIAL by design** | Literally true on the native path; content is plaintext, so it is not confidentiality |
-| 9 | Export complete canonical and projected state with no hosted provider | **PARTIAL by design** | Canonical: yes, relay-direct. Projected: Beads-shaped families only |
+| 9 | Export complete canonical and projected state with no hosted provider | **PARTIAL by design** | Canonical: yes, relay-direct. Projected: expanded Phase 3 families with explicit `bounded_incomplete` omissions |
 
 **Declaration: Phase 2 team collaboration is complete.** Six criteria pass with
 cited executable evidence. The three partials are partial for one reason each,

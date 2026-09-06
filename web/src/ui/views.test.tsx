@@ -87,6 +87,19 @@ describe('task list honesty', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('renders imported aliases as explicitly non-certified badges', () => {
+    render(
+      <TaskListView
+        tasks={[summary({ otherAliases: ['LIN-123'] })]}
+        evidence={evidence()}
+        onOpen={vi.fn()}
+      />,
+    )
+    expect(screen.getByTestId('imported-alias')).toHaveTextContent('LIN-123 · imported')
+    expect(screen.getByTestId('imported-alias')).toHaveAttribute('title', 'imported alias, not a display name')
+    expect(screen.queryByTestId('alias-standing')).toBeNull()
+  })
+
   it('opens a task by its canonical id even when it shows an alias', () => {
     const onOpen = vi.fn()
     render(
