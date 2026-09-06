@@ -1,0 +1,9 @@
+{
+  "issues": [
+    {"id":"uuid-1","identifier":"LIN-123","title":"Parent issue","description":"parent body","state":{"name":"Todo"},"priority":{"name":"Urgent"},"estimate":8,"labels":["backend","migration"],"assignee":{"id":"u-alice","name":"Alice Example"},"project":{"id":"p-alpha","name":"Alpha project"},"cycle":{"id":"c-42","name":"Cycle 42"},"comments":[{"id":"comment-1","body":"Original Linear comment","author":{"id":"u-alice","name":"Alice Example"},"createdAt":"2026-01-02T03:04:05Z"}],"attachments":[{"url":"https://files.linear.example/export/spec.pdf","title":"spec.pdf"}],"createdAt":"2026-01-01T00:00:00Z"},
+    {"id":"uuid-2","identifier":"LIN-124","title":"Nested child","description":"child body","state":{"name":"Done"},"priority":{"name":"High"},"labels":["frontend"],"assignee":{"id":"u-bob","name":"Bob Example"},"parent":{"id":"uuid-1","identifier":"LIN-123"},"project":{"id":"p-alpha"},"cycle":{"id":"c-42"},"relations":[{"type":"blocks","target":"LIN-123"}],"attachments":[{"url":"https://private.example/secret.bin","title":"secret.bin"}]}
+  ],
+  "projects": [{"id":"p-alpha","name":"Alpha project","description":"Project imported as source catalog data"}],
+  "cycles": [{"id":"c-42","name":"Cycle 42","startsAt":"2026-01-01T00:00:00Z","endsAt":"2026-01-14T00:00:00Z"}],
+  "users": [{"id":"u-alice","email":"alice@example.com"},{"id":"u-bob","name":"Bob Example"}]
+}

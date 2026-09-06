@@ -1,0 +1,4 @@
+Identifier,Title,Description,Status,Priority,Estimate,Labels,Assignee,Parent issue,Project,Cycle,Comments,Attachments
+LIN-200,CSV parent,"first line
+second, line",Todo,Urgent,3,csv;quoted,alice@example.com,,CSV Project,CSV Cycle,"[{""id"": ""csv-comment-1"", ""body"": ""CSV comment\ncontinued"", ""author"": ""Alice"", ""created_at"": ""2026-03-01T00:00:00Z""}]",https://files.linear.example/csv/file.txt
+LIN-201,CSV child,child,Done,High,,child,bob@example.com,LIN-200,CSV Project,CSV Cycle,,https://private.example/no.txt

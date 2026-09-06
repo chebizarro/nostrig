@@ -1,0 +1,1 @@
+{"schema":"manifest.import-mapping.v1","states":{"Todo":"open","Done":"closed","Open":"open","In Progress":"in_progress"},"priorities":{"Urgent":0,"High":1,"Medium":2},"attachment_origins":["https://files.linear.example"]}

@@ -50,6 +50,30 @@ func newFileImportCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		vendorFormat := strings.HasPrefix(strings.ToLower(strings.TrimSpace(format)), "linear-") || strings.ToLower(strings.TrimSpace(format)) == "jira-json"
+		if vendorFormat {
+			// Import configuration cannot grant attachment origins. Only the
+			// complete materialized signed conversation-origins policy can.
+			mapping.AttachmentOrigins = []string{}
+			if err := withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
+				return store.View(ctx, func(tx indexstore.ReadTx) error {
+					generation, found, err := tx.ActiveGeneration(ctx, indexed.repoAddr)
+					if err != nil || !found {
+						return err
+					}
+					origins, found, err := tx.ConversationOrigins(ctx, indexed.repoAddr, generation)
+					if err != nil {
+						return err
+					}
+					if found && origins.Completeness == indexstore.CompletenessComplete {
+						mapping.AttachmentOrigins = append([]string(nil), origins.Origins.Origins...)
+					}
+					return nil
+				})
+			}); err != nil {
+				return err
+			}
+		}
 		raw, err := os.ReadFile(args[0])
 		if err != nil {
 			return err
@@ -58,13 +82,21 @@ func newFileImportCmd() *cobra.Command {
 			return err
 		}
 		var doc importinterchange.Document
+		var vendor *importinterchange.VendorResult
 		switch strings.ToLower(strings.TrimSpace(format)) {
 		case "interchange":
 			doc, err = importinterchange.Decode(strings.NewReader(string(raw)))
 		case "csv":
 			doc, err = importinterchange.DecodeCSV(strings.NewReader(string(raw)), args[0], mapping)
+		case "linear-csv", "linear-json", "jira-json":
+			result, decodeErr := importinterchange.DecodeVendor(strings.ToLower(strings.TrimSpace(format)), strings.NewReader(string(raw)), args[0], mapping)
+			err = decodeErr
+			if decodeErr == nil {
+				vendor = &result
+				doc = result.Document
+			}
 		default:
-			return exitError(exitUsage, fmt.Errorf("--format must be interchange or csv"))
+			return exitError(exitUsage, fmt.Errorf("--format must be interchange, csv, linear-csv, linear-json, or jira-json"))
 		}
 		if err != nil {
 			return err
@@ -74,6 +106,9 @@ func newFileImportCmd() *cobra.Command {
 			return err
 		}
 		defer prepared.Scanned.Close()
+		if vendor != nil {
+			importinterchange.AttachVendorPlan(&prepared, *vendor)
+		}
 		return withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
 			plan, err := beads.PlanImport(ctx, beads.IndexExportSource{Store: store}, prepared.Scanned, beads.ImportPlanOptions{Repository: indexed.repoAddr, Policy: policy, PolicyEventID: policyEventID, Owner: owner, Limits: beads.DefaultInterchangeLimits(), Now: func() time.Time { return time.Now().UTC() }})
 			if err != nil {
@@ -111,7 +146,7 @@ func newFileImportCmd() *cobra.Command {
 			return nil
 		})
 	}}
-	cmd.Flags().StringVar(&format, "format", "", "Input format: interchange or csv")
+	cmd.Flags().StringVar(&format, "format", "", "Input format: interchange, csv, linear-csv, linear-json, or jira-json")
 	cmd.Flags().StringVar(&mappingPath, "mapping", "", "State mapping and optional CSV column mapping JSON (required)")
 	cmd.Flags().StringVar(&journalPath, "journal", "", "Operational resume journal path")
 	cmd.Flags().StringVar(&indexed.repoAddr, "repo-addr", indexed.repoAddr, "Canonical repository selector; defaults to MANIFEST_REPO_ADDR")

@@ -27,6 +27,8 @@ const (
 	Schema                  = "manifest.import-interchange.v1"
 	MappingSchema           = "manifest.import-mapping.v1"
 	Source                  = "manifest.import-interchange.v1"
+	LinearSource            = "linear.export-file.v1"
+	JiraSource              = "jira.json-export.v1"
 	metadataContext         = "manifest.import_interchange_context"
 	metadataOriginalCreated = "manifest.import_original_created_at"
 	metadataOriginalUpdated = "manifest.import_original_updated_at"
@@ -60,6 +62,7 @@ type Task struct {
 	Cycle         string         `json:"cycle,omitempty"`
 	Relationships []Relationship `json:"relationships,omitempty"`
 	Links         []Link         `json:"links,omitempty"`
+	Comments      []Comment      `json:"comments,omitempty"`
 	CreatedAt     string         `json:"created_at,omitempty"`
 	UpdatedAt     string         `json:"updated_at,omitempty"`
 }
@@ -71,6 +74,12 @@ type Relationship struct {
 type Link struct {
 	Title string `json:"title,omitempty"`
 	URL   string `json:"url"`
+}
+type Comment struct {
+	OriginalID string `json:"original_id"`
+	Body       string `json:"body"`
+	Author     string `json:"author,omitempty"`
+	CreatedAt  string `json:"created_at,omitempty"`
 }
 type Project struct {
 	OriginalID  string `json:"original_id"`
@@ -89,10 +98,12 @@ type Principal struct {
 }
 
 type Mapping struct {
-	Schema     string               `json:"schema"`
-	States     map[string]string    `json:"states"`
-	Columns    map[string]string    `json:"columns,omitempty"`
-	Principals map[string]Principal `json:"principals,omitempty"`
+	Schema            string               `json:"schema"`
+	States            map[string]string    `json:"states"`
+	Priorities        map[string]int32     `json:"priorities,omitempty"`
+	Columns           map[string]string    `json:"columns,omitempty"`
+	Principals        map[string]Principal `json:"principals,omitempty"`
+	AttachmentOrigins []string             `json:"attachment_origins,omitempty"`
 }
 
 type Context struct {
@@ -110,6 +121,21 @@ type StateApplied struct {
 	Source string `json:"source"`
 	Target string `json:"target"`
 }
+type PriorityApplied struct {
+	Source string `json:"source"`
+	Target int32  `json:"target"`
+}
+type CommentPlan struct {
+	TaskOriginalID string `json:"task_original_id"`
+	OriginalID     string `json:"original_id"`
+	Author         string `json:"author,omitempty"`
+}
+type AttachmentDecision struct {
+	TaskOriginalID string `json:"task_original_id"`
+	URL            string `json:"url"`
+	Disposition    string `json:"disposition"`
+	Reason         string `json:"reason,omitempty"`
+}
 type TaskPlan struct {
 	OriginalID string `json:"original_id"`
 	TaskID     string `json:"task_id"`
@@ -119,15 +145,18 @@ type TaskPlan struct {
 	Cycle      string `json:"cycle,omitempty"`
 }
 type ExactPlan struct {
-	Schema       string         `json:"schema"`
-	BatchID      string         `json:"batch_id"`
-	Creations    []string       `json:"creations"`
-	Tasks        []TaskPlan     `json:"tasks"`
-	Aliases      []Alias        `json:"aliases"`
-	StateMapping []StateApplied `json:"state_mapping"`
-	Projects     []string       `json:"projects"`
-	Cycles       []string       `json:"cycles"`
-	Placeholders []string       `json:"placeholders"`
+	Schema          string               `json:"schema"`
+	BatchID         string               `json:"batch_id"`
+	Creations       []string             `json:"creations"`
+	Tasks           []TaskPlan           `json:"tasks"`
+	Aliases         []Alias              `json:"aliases"`
+	StateMapping    []StateApplied       `json:"state_mapping"`
+	PriorityMapping []PriorityApplied    `json:"priority_mapping"`
+	Comments        []CommentPlan        `json:"comments"`
+	Attachments     []AttachmentDecision `json:"attachments"`
+	Projects        []string             `json:"projects"`
+	Cycles          []string             `json:"cycles"`
+	Placeholders    []string             `json:"placeholders"`
 }
 
 type Prepared struct {
@@ -173,6 +202,12 @@ func DecodeMapping(r io.Reader) (Mapping, error) {
 	if m.States == nil {
 		m.States = map[string]string{}
 	}
+	if m.Priorities == nil {
+		m.Priorities = map[string]int32{}
+	}
+	if m.AttachmentOrigins == nil {
+		m.AttachmentOrigins = []string{}
+	}
 	if m.Columns == nil {
 		m.Columns = map[string]string{}
 	}
@@ -211,6 +246,7 @@ func Validate(doc Document, mapping Mapping) error {
 	}
 	ids := map[string]string{}
 	duplicates := map[string]struct{}{}
+	commentIDs := map[string]struct{}{}
 	addID := func(kind, id string) {
 		if prior, ok := ids[id]; ok {
 			duplicates[id] = struct{}{}
@@ -302,6 +338,20 @@ func Validate(doc Document, mapping Mapping) error {
 				dangling[task.OriginalID+" relationship "+rel.Target] = struct{}{}
 			}
 		}
+		for _, comment := range task.Comments {
+			if comment.OriginalID == "" || strings.TrimSpace(comment.Body) == "" {
+				return fmt.Errorf("task %q comment original_id and body are required", task.OriginalID)
+			}
+			if _, exists := commentIDs[comment.OriginalID]; exists {
+				return fmt.Errorf("duplicate comment original IDs: %s", comment.OriginalID)
+			}
+			commentIDs[comment.OriginalID] = struct{}{}
+			if comment.CreatedAt != "" {
+				if _, err := time.Parse(time.RFC3339, comment.CreatedAt); err != nil {
+					return fmt.Errorf("task %q comment %q created_at is invalid: %v", task.OriginalID, comment.OriginalID, err)
+				}
+			}
+		}
 		for _, link := range task.Links {
 			u, err := url.ParseRequestURI(link.URL)
 			if err != nil || u.Scheme == "" {
@@ -328,7 +378,7 @@ func toBeads(doc Document, mapping Mapping) ([]byte, ExactPlan, error) {
 	for _, task := range doc.Tasks {
 		idMap[task.OriginalID] = targetID(doc.Source, task.OriginalID)
 	}
-	exact := ExactPlan{Schema: "manifest.import-plan.v1", Creations: []string{}, Tasks: []TaskPlan{}, Aliases: []Alias{}, StateMapping: []StateApplied{}, Projects: []string{}, Cycles: []string{}, Placeholders: []string{}}
+	exact := ExactPlan{Schema: "manifest.import-plan.v1", Creations: []string{}, Tasks: []TaskPlan{}, Aliases: []Alias{}, StateMapping: []StateApplied{}, PriorityMapping: []PriorityApplied{}, Comments: []CommentPlan{}, Attachments: []AttachmentDecision{}, Projects: []string{}, Cycles: []string{}, Placeholders: []string{}}
 	for _, v := range doc.Projects {
 		exact.Projects = append(exact.Projects, v.OriginalID)
 	}
@@ -375,7 +425,12 @@ func toBeads(doc Document, mapping Mapping) ([]byte, ExactPlan, error) {
 		for _, rel := range task.Relationships {
 			deps = append(deps, taskmodel.DependencyDocument{IssueID: idMap[task.OriginalID], DependsOnID: idMap[rel.Target], Type: rel.Type})
 		}
-		d := taskmodel.IssueDocument{RecordType: "issue", ID: idMap[task.OriginalID], Title: task.Title, Description: task.Description, Status: mappedState, Priority: fmt.Sprintf("P%d", task.Priority), Assignee: assignee, Labels: labels, Dependencies: deps, Project: task.Project, Metadata: metadata}
+		comments := make([]taskmodel.CommentDocument, 0, len(task.Comments))
+		for _, comment := range task.Comments {
+			comments = append(comments, taskmodel.CommentDocument{ID: comment.OriginalID, IssueID: idMap[task.OriginalID], Author: comment.Author, Text: comment.Body, Created: comment.CreatedAt})
+			exact.Comments = append(exact.Comments, CommentPlan{TaskOriginalID: task.OriginalID, OriginalID: comment.OriginalID, Author: comment.Author})
+		}
+		d := taskmodel.IssueDocument{RecordType: "issue", ID: idMap[task.OriginalID], Title: task.Title, Description: task.Description, Status: mappedState, Priority: fmt.Sprintf("P%d", task.Priority), Assignee: assignee, Labels: labels, Dependencies: deps, Comments: comments, Project: task.Project, Metadata: metadata}
 		if task.Parent != "" {
 			d.Epic = idMap[task.Parent]
 		}
@@ -396,6 +451,12 @@ func toBeads(doc Document, mapping Mapping) ([]byte, ExactPlan, error) {
 	sort.Slice(exact.Tasks, func(i, j int) bool { return exact.Tasks[i].OriginalID < exact.Tasks[j].OriginalID })
 	sort.Slice(exact.Aliases, func(i, j int) bool { return exact.Aliases[i].OriginalID < exact.Aliases[j].OriginalID })
 	sort.Slice(exact.StateMapping, func(i, j int) bool { return exact.StateMapping[i].Source < exact.StateMapping[j].Source })
+	sort.Slice(exact.Comments, func(i, j int) bool {
+		if exact.Comments[i].TaskOriginalID != exact.Comments[j].TaskOriginalID {
+			return exact.Comments[i].TaskOriginalID < exact.Comments[j].TaskOriginalID
+		}
+		return exact.Comments[i].OriginalID < exact.Comments[j].OriginalID
+	})
 	sort.Strings(exact.Projects)
 	sort.Strings(exact.Cycles)
 	sort.Strings(exact.Placeholders)
@@ -434,6 +495,7 @@ func normalize(doc Document) Document {
 			return t.Relationships[i].Target < t.Relationships[j].Target
 		})
 		sort.Slice(t.Links, func(i, j int) bool { return t.Links[i].URL < t.Links[j].URL })
+		sort.Slice(t.Comments, func(i, j int) bool { return t.Comments[i].OriginalID < t.Comments[j].OriginalID })
 	}
 	sort.Slice(doc.Tasks, func(i, j int) bool { return doc.Tasks[i].OriginalID < doc.Tasks[j].OriginalID })
 	sort.Slice(doc.Projects, func(i, j int) bool { return doc.Projects[i].OriginalID < doc.Projects[j].OriginalID })
@@ -453,7 +515,11 @@ func BindPlan(plan *beads.ImportPlan, prepared Prepared) {
 	for _, alias := range prepared.Exact.Aliases {
 		originalByTarget[alias.TaskID] = alias.OriginalID
 	}
-	plan.Source = Source
+	source := strings.TrimSpace(prepared.Document.Source)
+	if source == "" {
+		source = Source
+	}
+	plan.Source = source
 	for i := range plan.Tasks {
 		task := &plan.Tasks[i]
 		original := originalByTarget[task.Desired.ID]
@@ -461,15 +527,16 @@ func BindPlan(plan *beads.ImportPlan, prepared Prepared) {
 			continue
 		}
 		task.SourceID = original
-		task.Import.Source = Source
+		task.Import.Source = source
 		task.Import.SourceID = "issue/" + original
 		task.CommandID = stableCommand(plan.Repository, plan.BatchID, task.Import.SourceID, task.Desired.ID)
 	}
 	for i := range plan.Comments {
-		plan.Comments[i].Import.Source = Source
+		plan.Comments[i].Import.Source = source
+		plan.Comments[i].Payload.Mode = protocol.CommentModeNote
 	}
 	for i := range plan.Memories {
-		plan.Memories[i].Import.Source = Source
+		plan.Memories[i].Import.Source = source
 	}
 }
 
@@ -566,6 +633,9 @@ func Derive(ctx context.Context, store indexstore.Store, repository, batchID str
 			first = false
 		}
 		t := Task{OriginalID: original, Title: issue.Title, Description: issue.Description, State: issue.Metadata[metadataOriginalState], Labels: append([]string(nil), issue.Labels...), Project: issue.Project, CreatedAt: issue.Metadata[metadataOriginalCreated], UpdatedAt: issue.Metadata[metadataOriginalUpdated], Cycle: issue.Metadata[metadataCycle]}
+		for _, comment := range issue.Comments {
+			t.Comments = append(t.Comments, Comment{OriginalID: comment.ID, Body: comment.Text, Author: comment.Author, CreatedAt: comment.Created})
+		}
 		if t.State == "" {
 			t.State = issue.Status
 		}

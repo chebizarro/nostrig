@@ -5,8 +5,8 @@
 
 - `schema` (exactly `manifest.import-interchange.v1`) and a stable `source`;
 - `tasks`, each with `original_id`, title, source state, priority, optional
-  estimate, labels, parent, typed relationships, links, project/cycle
-  references, principal assignment, and original timestamps;
+  estimate, labels, parent, typed relationships, links, imported notes,
+  project/cycle references, principal assignment, and original timestamps;
 - `projects` and `cycles`, which are validated reference catalogs carried with
   imported task data; and
 - `principals`, mapping source user IDs to exactly one 64-hex `pubkey` or a
@@ -15,7 +15,8 @@
 The mapping file is strict `manifest.import-mapping.v1` JSON. Its `states` map
 is mandatory in substance: every distinct source state must be named. Missing
 entries refuse the entire plan as `unmapped states: <sorted set>`; there is no
-fallback state. Its optional `columns` map maps canonical CSV field names to
+fallback state. Named vendor priorities likewise require its explicit
+`priorities` map. Its optional `columns` map maps canonical CSV field names to
 source headers, and `principals` supplies CSV principal mappings.
 
 ## Authority and time
@@ -58,7 +59,8 @@ entries with the source ID as their display name.
 `manifest import file <path> --format interchange|csv --mapping <file>
 [--dry-run] [--journal <path>]` prints `manifest.import-file.v1`. Its `plan`
 names every deterministic creation, original-ID alias, applied state mapping,
-project, cycle, and placeholder; its `report` includes the exact transiently
+priority mapping, imported note, attachment decision, project, cycle, and
+placeholder; its `report` includes the exact transiently
 prepared event IDs. Dry-run applies nothing.
 
 The generated stream enters `beads.PlanImport` and `beads.ExecuteImport`, with
