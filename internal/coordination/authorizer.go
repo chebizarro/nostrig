@@ -98,10 +98,16 @@ type IndexerAuthorizer struct {
 	views             ViewPermissionResolver
 	notifications     NotificationPermissionResolver
 	intake            IntakePermissionResolver
+	identityAuthority IdentityAuthorityResolver
 }
 
 func NewIndexerAuthorizer(resolver RepositoryPolicyResolver) *IndexerAuthorizer {
 	return &IndexerAuthorizer{policy: NewPolicyAuthorizer(resolver)}
+}
+
+func (a *IndexerAuthorizer) WithIdentityAuthorityResolver(resolver IdentityAuthorityResolver) *IndexerAuthorizer {
+	a.identityAuthority = resolver
+	return a
 }
 
 var _ indexer.Authorizer = (*IndexerAuthorizer)(nil)

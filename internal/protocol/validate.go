@@ -266,6 +266,16 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		if _, err := DecodeSLAPolicy(body); err != nil {
 			return nil, invalid("sla policy data: %v", err)
 		}
+	case EntityIdentityAuthority:
+		if _, err := DecodeIdentityAuthority(body); err != nil {
+			return nil, invalid("identity authority data: %v", err)
+		}
+	case EntityIdentityBinding:
+		// The configured authority signer is resolved from signed authority
+		// state by coordination; bindings are never authorization evidence.
+		if _, err := DecodeIdentityBinding(body); err != nil {
+			return nil, invalid("identity binding data: %v", err)
+		}
 	case EntityRoutingRules:
 		// Same rule as sla-policy: signer authority is the authorizers' question.
 		if _, err := DecodeRoutingRules(body); err != nil {

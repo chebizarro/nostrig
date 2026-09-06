@@ -54,6 +54,8 @@ const (
 	ResourceKindConversation        MutationResourceKind = "conversation"
 	ResourceKindConversationOrigins MutationResourceKind = "conversation-origins"
 	ResourceKindSLAPolicy           MutationResourceKind = "sla-policy"
+	ResourceKindIdentityAuthority   MutationResourceKind = "identity-authority"
+	ResourceKindIdentityBinding     MutationResourceKind = "identity-binding"
 	ResourceKindRoutingRules        MutationResourceKind = "routing-rules"
 	// ResourceKindProjectHealth is a caller-signed project-health operation. It
 	// travels as an operation rather than an entity because health is an

@@ -599,6 +599,7 @@ func generationScopedProjectionTables() []string {
 		"customer_request_links", "customer_revisions", "customer_projections",
 		"conversation_origin_revisions", "conversation_origin_projections", "conversation_projections",
 		"sla_policy_revisions", "sla_policy_projections",
+		"identity_authority_revisions", "identity_authority_projections", "identity_binding_revisions", "identity_binding_projections",
 		"routing_rule_revisions", "routing_rule_projections",
 		"cycle_revisions", "cycle_projections",
 		"saved_view_revisions", "saved_view_projections",

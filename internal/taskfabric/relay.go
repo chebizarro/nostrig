@@ -1510,6 +1510,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		handler.CustomerMutations = &CustomerMutationPreparer{State: customerState}
 		handler.ConversationMutations = &ConversationMutationPreparer{State: indexed.Conversations}
 		handler.SLAPolicyMutations = &SLAPolicyMutationPreparer{State: indexed.SLAPolicies}
+		handler.IdentityMutations = &IdentityMutationPreparer{State: indexed.Identities}
 		handler.RoutingRulesMutations = &RoutingRulesMutationPreparer{State: indexed.RoutingRules}
 		handler.ProjectMembership = &ProjectMembershipPreparer{State: projectState}
 		handler.ProjectHealthMutations = &ProjectHealthMutationPreparer{

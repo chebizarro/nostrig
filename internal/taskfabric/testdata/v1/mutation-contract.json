@@ -542,6 +542,58 @@
       ]
     },
     {
+      "cli_operation": "identity-authority-set",
+      "method": "identity/authority-set",
+      "mutation": "identity-authority",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "identity_authority_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "identity-bind",
+      "method": "identity/bind",
+      "mutation": "identity-binding",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "identity_binding_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "identity-rotate",
+      "method": "identity/rotate",
+      "mutation": "identity-binding",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "identity_binding_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "identity-unbind",
+      "method": "identity/unbind",
+      "mutation": "identity-binding",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "identity_binding_event",
+        "expected_event_id"
+      ]
+    },
+    {
       "cli_operation": "inbox-advance",
       "method": "inbox/advance",
       "mutation": "inbox-state",

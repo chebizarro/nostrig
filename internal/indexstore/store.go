@@ -79,6 +79,13 @@ type ReadTx interface {
 	SLAPolicy(context.Context, string, string) (SLAPolicyRecord, bool, error)
 	SLAPolicyRevision(context.Context, string, string, string) (SLAPolicyRecord, bool, error)
 	ListSLAPolicyRevisions(context.Context, string, SLAPolicyQuery) ([]SLAPolicyRecord, error)
+	IdentityAuthority(context.Context, string, string) (IdentityAuthorityRecord, bool, error)
+	IdentityAuthorityRevision(context.Context, string, string, string) (IdentityAuthorityRecord, bool, error)
+	ListIdentityAuthorityRevisions(context.Context, string, IdentityAuthorityQuery) ([]IdentityAuthorityRecord, error)
+	IdentityBinding(context.Context, IdentityBindingKey, string) (IdentityBindingRecord, bool, error)
+	IdentityBindingRevision(context.Context, string, string, string) (IdentityBindingRecord, bool, error)
+	ListIdentityBindings(context.Context, string, IdentityBindingQuery) ([]IdentityBindingRecord, error)
+	ListIdentityBindingRevisions(context.Context, string, IdentityBindingQuery) ([]IdentityBindingRecord, error)
 	RoutingRules(context.Context, string, string) (RoutingRulesRecord, bool, error)
 	RoutingRulesRevision(context.Context, string, string, string) (RoutingRulesRecord, bool, error)
 	ListRoutingRulesRevisions(context.Context, string, RoutingRulesQuery) ([]RoutingRulesRecord, error)
@@ -273,6 +280,10 @@ type WriteTx interface {
 	ReplaceCustomerProjection(context.Context, CustomerRecord, uint64) (uint64, error)
 	PutSLAPolicyRevision(context.Context, SLAPolicyRecord) error
 	ReplaceSLAPolicyProjection(context.Context, SLAPolicyRecord, uint64) (uint64, error)
+	PutIdentityAuthorityRevision(context.Context, IdentityAuthorityRecord) error
+	ReplaceIdentityAuthorityProjection(context.Context, IdentityAuthorityRecord, uint64) (uint64, error)
+	PutIdentityBindingRevision(context.Context, IdentityBindingRecord) error
+	ReplaceIdentityBindingProjection(context.Context, IdentityBindingRecord, uint64) (uint64, error)
 	PutRoutingRulesRevision(context.Context, RoutingRulesRecord) error
 	ReplaceRoutingRulesProjection(context.Context, RoutingRulesRecord, uint64) (uint64, error)
 	PutConversationOriginsRevision(context.Context, ConversationOriginsRecord) error

@@ -30,6 +30,9 @@ func NewIndexedPolicyAuthorizer(relays []string, store indexstore.Store) indexer
 	if store == nil {
 		return authorizer
 	}
+	// Identity authorization may read only the owner-signed authority config.
+	// Binding projections are intentionally never wired into authorization.
+	authorizer = authorizer.WithIdentityAuthorityResolver(coordination.IndexstoreIdentityAuthorityResolver{Store: store})
 	if resolver, err := project.NewResolver(store); err == nil {
 		authorizer = authorizer.WithProjectStateResolver(resolver)
 	}

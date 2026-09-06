@@ -137,6 +137,23 @@ func (i *Indexer) decideSLAPolicy(ctx context.Context, event AuthorizedEvent, pa
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideIdentityAuthority(ctx context.Context, event AuthorizedEvent, payload protocol.IdentityAuthorityV1) AuthorizationResult {
+	a, ok := i.authorizer.(IdentityAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("identity authorization resolver is unavailable"))
+	}
+	result, err := a.DecideIdentityAuthority(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+func (i *Indexer) decideIdentityBinding(ctx context.Context, event AuthorizedEvent, payload protocol.IdentityBindingV1) AuthorizationResult {
+	a, ok := i.authorizer.(IdentityAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("identity authorization resolver is unavailable"))
+	}
+	result, err := a.DecideIdentityBinding(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideRoutingRules(ctx context.Context, event AuthorizedEvent, payload protocol.RoutingRulesV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(RoutingRulesAuthorizer)
 	if !ok {
@@ -502,6 +519,18 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored sla policy %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processSLAPolicy(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityIdentityAuthority:
+			payload, err := protocol.DecodeIdentityAuthority(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored identity authority %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processIdentityAuthority(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityIdentityBinding:
+			payload, err := protocol.DecodeIdentityBinding(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored identity binding %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processIdentityBinding(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityRoutingRules:
 			payload, err := protocol.DecodeRoutingRules(*body)
 			if err != nil {

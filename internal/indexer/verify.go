@@ -382,6 +382,12 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntitySLAPolicy:
 			payload, _ := protocol.DecodeSLAPolicy(*body)
 			return i.processSLAPolicy(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityIdentityAuthority:
+			payload, _ := protocol.DecodeIdentityAuthority(*body)
+			return i.processIdentityAuthority(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityIdentityBinding:
+			payload, _ := protocol.DecodeIdentityBinding(*body)
+			return i.processIdentityBinding(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityRoutingRules:
 			payload, _ := protocol.DecodeRoutingRules(*body)
 			return i.processRoutingRules(ctx, source, record, *body, payload, attempt)

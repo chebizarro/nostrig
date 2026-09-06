@@ -98,6 +98,8 @@ type Handler struct {
 	Conversations         ConversationStateRepository
 	SLAPolicyMutations    SLAPolicyPreparingLedger
 	SLAPolicies           SLAPolicyStateRepository
+	IdentityMutations     IdentityPreparingLedger
+	Identities            IdentityStateRepository
 	RoutingRulesMutations RoutingRulesPreparingLedger
 	RoutingRules          RoutingRulesStateRepository
 	// CycleMutations prepares caller-signed cycle entities.
@@ -347,6 +349,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return h.dispatchConversationQuery(ctx, p)
 	case handleSLAPolicyPublish:
 		return nil, fmt.Errorf("sla policy publication requires durable dual-write execution")
+	case handleIdentityAuthorityPublish, handleIdentityBindingPublish:
+		return nil, fmt.Errorf("identity publication requires durable dual-write execution")
 	case handleSLAPolicyQuery:
 		return h.dispatchSLAPolicyQuery(ctx, p)
 	case handleRoutingRulesPublish:

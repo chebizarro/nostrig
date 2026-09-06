@@ -1299,3 +1299,11 @@ Typed payloads carried inside those envelopes are versioned independently and ar
 - `manifest.intake-decision.v1`
 
 A future incompatible envelope uses a new schema identifier. Unknown schemas fail closed and remain quarantined raw. A kind split is justified only by measured relay performance, retention, or interoperability evidence; adding a business domain alone is not sufficient.
+
+### Enterprise identity bridge entities
+
+`manifest.identity-authority.v1` and `manifest.identity-binding.v1` are typed collaboration entities under existing kind 30910. The repository owner signs the singleton authority configuration (`current`), which names the authority pubkey, a stable 32-byte per-repository salt, and the OIDC issuer allowlist. Salt is immutable across authority succession.
+
+A binding contains an issuer URL, `subject_hash`, Nostr pubkey, action, and predecessor/event pins. It MUST NOT contain the raw external subject, email address, or display name. `subject_hash` is lowercase hexadecimal SHA-256 over `u32be(len(salt)) || salt || u32be(len(issuer_utf8)) || issuer_utf8 || u32be(len(subject_utf8)) || subject_utf8`, using exact UTF-8 bytes. Lengths are unsigned 32-bit big-endian byte counts. The per-repository salt prevents relay observers from joining the same issuer/subject across repositories.
+
+Identity bindings are identification metadata only. They grant no role or capability, do not substitute for a signed Nostr principal, and MUST NOT be read by grant, delegation, method, or event authorization resolution. Only grants grant authority. Bind, rotate, and unbind are caller-signed coordinator mutations accepted only from the configured identity authority; authority-set is owner-only. Rotate names the current event as predecessor and changes the pubkey; unbind names the current event and publishes a tombstone.

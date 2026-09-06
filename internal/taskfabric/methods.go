@@ -42,6 +42,8 @@ const (
 	ResourceConversation        ResourceExpectation = "conversation"
 	ResourceConversationOrigins ResourceExpectation = "conversation-origins"
 	ResourceSLAPolicy           ResourceExpectation = "sla-policy"
+	ResourceIdentityAuthority   ResourceExpectation = "identity-authority"
+	ResourceIdentityBinding     ResourceExpectation = "identity-binding"
 	ResourceRoutingRules        ResourceExpectation = "routing-rules"
 
 	// ResourceCycle covers the timebox cycle family. A cycle is scoped to a team
@@ -149,6 +151,8 @@ const (
 	MutationConversation        MutationKind = "conversation"
 	MutationConversationOrigins MutationKind = "conversation-origins"
 	MutationSLAPolicy           MutationKind = "sla-policy"
+	MutationIdentityAuthority   MutationKind = "identity-authority"
+	MutationIdentityBinding     MutationKind = "identity-binding"
 	MutationRoutingRules        MutationKind = "routing-rules"
 	// MutationCycle is the caller-signed cycle publication. Its CAS basis is the
 	// projected current revision and, for anything past the first cycle of a
@@ -238,6 +242,8 @@ const (
 	handleConversationQuery
 	handleSLAPolicyPublish
 	handleSLAPolicyQuery
+	handleIdentityAuthorityPublish
+	handleIdentityBindingPublish
 	handleRoutingRulesPublish
 	handleRoutingRulesQuery
 	handleProjectQuery
@@ -797,6 +803,26 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceSLAPolicy, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}},
 		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		Name: "identity/authority-set", CLIOperation: "identity-authority-set", Handler: handleIdentityAuthorityPublish, Mutation: MutationIdentityAuthority, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceIdentityAuthority, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "identity_authority_event"}, Optional: []string{"expected_event_id"}}, AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "identity/bind", CLIOperation: "identity-bind", Handler: handleIdentityBindingPublish, Mutation: MutationIdentityBinding, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceIdentityBinding, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "identity_binding_event"}, Optional: []string{"expected_event_id"}}, AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "identity/unbind", CLIOperation: "identity-unbind", Handler: handleIdentityBindingPublish, Mutation: MutationIdentityBinding, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceIdentityBinding, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "identity_binding_event", "expected_event_id"}}, AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "identity/rotate", CLIOperation: "identity-rotate", Handler: handleIdentityBindingPublish, Mutation: MutationIdentityBinding, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceIdentityBinding, Revision: RevisionNone,
+		Parameters: ParameterExpectations{Required: []string{"repo_addr", "identity_binding_event", "expected_event_id"}}, AllowedRoles: projectOwnerRoles(),
 	},
 	{
 		Name: "routing/rules-set", CLIOperation: "routing-rules-set", Handler: handleRoutingRulesPublish, Mutation: MutationRoutingRules, OfflineQueue: OfflineQueueNever,

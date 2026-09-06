@@ -104,6 +104,36 @@ func TestOperationlessEntityFamiliesEnterTheStagedOutbox(t *testing.T) {
 		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
 	})
 
+	t.Run("identity authority and binding", func(t *testing.T) {
+		var ownerKey, authorityKey gonostr.SecretKey
+		ownerKey[31] = 27
+		authorityKey[31] = 28
+		owner, authority := ownerKey.Public().Hex(), authorityKey.Public().Hex()
+		repository := "30617:" + owner + ":manifest"
+		policyD, _ := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+		policy := "30910:" + owner + ":" + policyD
+		authorityPayload := protocol.IdentityAuthorityV1{Schema: protocol.SchemaIdentityAuthorityV1, Repository: repository, Policy: policy, PolicyEventID: strings.Repeat("a", 64), AuthorityPubKey: authority, Salt: strings.Repeat("01", 32)}
+		authorityEvent, err := manifestnostr.BuildIdentityAuthorityEntityEvent(authorityPayload, time.Unix(1700000000, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = authorityEvent.Sign(ownerKey); err != nil {
+			t.Fatal(err)
+		}
+		coord, _ := protocol.IdentityAuthorityCoordinate(repository)
+		bindingPayload := protocol.IdentityBindingV1{Schema: protocol.SchemaIdentityBindingV1, Repository: repository, Policy: policy, PolicyEventID: strings.Repeat("a", 64), IdentityAuthority: coord, IdentityAuthorityEventID: authorityEvent.ID.Hex(), Issuer: "https://id.example", SubjectHash: strings.Repeat("b", 64), PubKey: strings.Repeat("c", 64), Action: protocol.IdentityBindingBind}
+		bindingEvent, err := manifestnostr.BuildIdentityBindingEntityEvent(bindingPayload, time.Unix(1700000001, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = bindingEvent.Sign(authorityKey); err != nil {
+			t.Fatal(err)
+		}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{{BundleID: "identity-authority-staged", Repository: repository, ResourceKind: ResourceKindIdentityAuthority, ResourceID: repository, EntityEvent: authorityEvent}, {BundleID: "identity-binding-staged", Repository: repository, ResourceKind: ResourceKindIdentityBinding, ResourceID: bindingPayload.SubjectHash, EntityEvent: bindingEvent}})
+	})
+
 	t.Run("routing rules", func(t *testing.T) {
 		var key gonostr.SecretKey
 		key[31] = 26

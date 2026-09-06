@@ -242,6 +242,30 @@ func BuildSLAPolicyEntityEvent(payload protocol.SLAPolicyV1, at time.Time) (*gon
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildIdentityAuthorityEntityEvent constructs owner-authored repository
+// identity authority state under the existing kind 30910.
+func BuildIdentityAuthorityEntityEvent(payload protocol.IdentityAuthorityV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildIdentityAuthorityEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build identity authority entity: %w", err)
+	}
+	owner, err := protocol.RepositoryCoordinateOwner(payload.Repository)
+	if err != nil {
+		return nil, err
+	}
+	return BuildManifestCollaborationEntityEventAs(entity, owner, at)
+}
+
+// BuildIdentityBindingEntityEvent constructs an authority-authored binding.
+// The entity contains only a salted subject hash, never the raw subject.
+func BuildIdentityBindingEntityEvent(payload protocol.IdentityBindingV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildIdentityBindingEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build identity binding entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildRoutingRulesEntityEvent constructs the unsigned ordered routing table
 // under the existing kind 30910. Owner or granted admin signs it, so like the
 // sla policy no author is pre-declared.

@@ -154,6 +154,13 @@ type SLAPolicyAuthorizer interface {
 	DecideSLAPolicy(context.Context, AuthorizedEvent, protocol.SLAPolicyV1) (AuthorizationResult, error)
 }
 
+// Identity authorizers are deliberately separate from all grant resolution:
+// bindings identify principals but are never authorization evidence.
+type IdentityAuthorizer interface {
+	DecideIdentityAuthority(context.Context, AuthorizedEvent, protocol.IdentityAuthorityV1) (AuthorizationResult, error)
+	DecideIdentityBinding(context.Context, AuthorizedEvent, protocol.IdentityBindingV1) (AuthorizationResult, error)
+}
+
 // RoutingRulesAuthorizer independently authorizes the repository's ordered
 // routing table during live ingest and replay. Owner or granted admin.
 type RoutingRulesAuthorizer interface {

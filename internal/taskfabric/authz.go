@@ -768,6 +768,32 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceIdentityAuthority, ResourceIdentityBinding:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		param, typ := "identity_binding_event", protocol.EntityIdentityBinding
+		if descriptor.Resource == ResourceIdentityAuthority {
+			param, typ = "identity_authority_event", protocol.EntityIdentityAuthority
+		}
+		event, err := decodeSignedEventParam(p, param)
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid identity entity")
+		}
+		entity, err := protocol.ValidateCollaborationEntityEvent(event)
+		if err != nil || entity.Type != typ || entity.Scope != requestedRepo {
+			return "", nil, fmt.Errorf("identity repository mismatch")
+		}
+		if typ == protocol.EntityIdentityBinding {
+			payload, e := protocol.DecodeIdentityBinding(*entity)
+			if e != nil || payload.Repository != requestedRepo {
+				return "", nil, fmt.Errorf("invalid identity binding")
+			}
+			if want := strings.TrimPrefix(descriptor.Name, "identity/"); string(payload.Action) != want {
+				return "", nil, fmt.Errorf("identity method/action mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceConversationOrigins:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

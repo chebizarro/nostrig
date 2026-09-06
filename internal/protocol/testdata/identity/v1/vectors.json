@@ -1,0 +1,16 @@
+{
+  "schema": "manifest.identity-vectors.v1",
+  "hashing": "sha256(u32be(len(salt))||salt||u32be(len(issuer_utf8))||issuer_utf8||u32be(len(subject_utf8))||subject_utf8)",
+  "accepted": [{
+    "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "issuer": "https://id.example",
+    "subject": "alice-123",
+    "framed_hex": "00000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000001268747470733a2f2f69642e6578616d706c6500000009616c6963652d313233",
+    "subject_hash": "cc4d8204bccf4aee32fce395c6c812ca86cd2786ad2ff2ee6d4c7466f2391950"
+  }],
+  "refused": [
+    {"name": "raw-subject-empty", "issuer": "https://id.example", "subject": ""},
+    {"name": "issuer-not-https", "issuer": "http://id.example", "subject": "alice-123"},
+    {"name": "subject-newline", "issuer": "https://id.example", "subject": "alice\n123"}
+  ]
+}

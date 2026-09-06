@@ -569,6 +569,88 @@
       ]
     },
     {
+      "Method": "identity/authority-set",
+      "Mutation": "identity-authority",
+      "Resource": "identity-authority",
+      "Revision": "none",
+      "CLIOperation": "identity-authority-set",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "identity_authority_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "identity/bind",
+      "Mutation": "identity-binding",
+      "Resource": "identity-binding",
+      "Revision": "none",
+      "CLIOperation": "identity-bind",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "identity_binding_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "identity/rotate",
+      "Mutation": "identity-binding",
+      "Resource": "identity-binding",
+      "Revision": "none",
+      "CLIOperation": "identity-rotate",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "identity_binding_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "identity/unbind",
+      "Mutation": "identity-binding",
+      "Resource": "identity-binding",
+      "Revision": "none",
+      "CLIOperation": "identity-unbind",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "expected_event_id",
+        "identity_binding_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
       "Method": "inbox/advance",
       "Mutation": "inbox-state",
       "Resource": "inbox",
