@@ -44,7 +44,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract api-schema fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet race api-contract api-schema sdk-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -78,9 +78,15 @@ race:
 # The published API contract gate. The schema document and the two generated
 # catalogs are what an integrator writes a client against, so a change to either
 # has to be acknowledged rather than merely compile.
+# The published Go SDK lives here. It is a path a future release can turn into
+# its own module by adding a go.mod beside it, which is why nothing in it may
+# import this module's internal packages.
+SDK_GO_DIR ?= sdk/go/manifest
+
 api-contract:
 	$(GO_CMD) test -mod=readonly -run='^(TestSchemaCompilesAgainstTheResolver|TestSchemaDocumentPublishesTheV1Contract|TestMutationCatalogMatchesTheCheckedInContract|TestReadCatalogPublishesOnlyAnsweredMethods|TestSchemaContractBytesAreFrozen|TestCurrentSchemaIsCompatibleWithTheFrozenV1Floor|TestMethodManifestMatchesTheCheckedInContract|TestMethodManifestDescribesExactlyTheRegisteredMethods)$$' ./internal/api/graphql
 	$(GO_CMD) test -mod=readonly -run='^TestPublishedSchemaArtifactsAreCurrent$$' ./cmd/manifest-api
+	$(GO_CMD) test -mod=readonly ./$(SDK_GO_DIR)/... ./test/sdkcontract
 
 # Refresh the published v1 contract under docs/api/v1. It is local-only for the
 # same reason compat-update is: a job that rewrote the contract it verifies
@@ -91,6 +97,17 @@ api-schema:
 	  exit 1; \
 	fi
 	$(GO_CMD) run -mod=readonly $(API_CMD_DIR) export-schema --write-all docs/api/v1
+
+# Refresh the published Go SDK's generated contract from docs/api/v1. Local-only
+# for the same reason api-schema is.
+sdk-contract:
+	@if [ -n "$$CI" ]; then \
+	  echo "sdk-contract is local-only: CI must never rewrite the contract it verifies" >&2; \
+	  exit 1; \
+	fi
+	cp -f docs/api/v1/method-manifest.json $(SDK_GO_DIR)/contract/method-manifest.json
+	cp -f docs/api/v1/schema-contract.json $(SDK_GO_DIR)/contract/schema-contract.json
+	$(GO_CMD) generate ./$(SDK_GO_DIR)/...
 
 fuzz-smoke:
 	$(GO_CMD) test -mod=readonly -run='^$$' -fuzz='^FuzzContextVMIntentEventJSON$$' -fuzztime=$(FUZZ_SMOKE_COUNT) -parallel=1 ./internal/taskfabric

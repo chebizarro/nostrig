@@ -457,6 +457,14 @@ type MethodEntryV1 struct {
 	// installed app can never reach -- so a client can machine-check its
 	// scope-profile plan against the wire contract instead of guessing.
 	ScopeProfiles []string `json:"scope_profiles,omitempty"`
+	// GraphQLFields names the root Query fields that reach this method on this
+	// API, and is empty for a method the GraphQL surface exposes no field for.
+	//
+	// The distinction matters and was previously invisible: an app installed
+	// with a profile whose methods have no field here authorizes perfectly and
+	// then finds nothing to call. Publishing it lets a client discover that
+	// before it ships rather than after.
+	GraphQLFields []string `json:"graphql_fields,omitempty"`
 }
 
 // MethodManifestV1 is the complete machine-readable method surface.
@@ -500,6 +508,7 @@ func MethodManifest() MethodManifestV1 {
 			RequiredParams: sortedStrings(descriptor.Parameters.Required),
 			OptionalParams: sortedStrings(descriptor.Parameters.Optional),
 			ScopeProfiles:  append([]string(nil), membership[descriptor.Name]...),
+			GraphQLFields:  QueryFieldsForMethod(descriptor.Name),
 		}
 		if descriptor.Mutation != taskfabric.MutationNone {
 			entry.Mutation = string(descriptor.Mutation)

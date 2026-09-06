@@ -96,7 +96,7 @@ func newInstallationHarness(t *testing.T, profiles ...protocol.AppScopeProfile) 
 		Repository: repository, Policy: "30910:" + owner + ":" + policyD,
 		PolicyEventID: strings.Repeat("b", 64), OriginsEventID: strings.Repeat("f", 64),
 		Action: protocol.AppRegistrationRegister, Name: "Helpdesk",
-		HomepageURL: "https://apps.example.com/helpdesk",
+		HomepageURL:         "https://apps.example.com/helpdesk",
 		RedirectURIPatterns: []string{"https://apps.example.com/cb"},
 		ContactPubKey:       strings.Repeat("d", 64), ScopeProfiles: profiles,
 	})

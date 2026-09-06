@@ -478,6 +478,9 @@
         "allow_incomplete",
         "at",
         "event_id"
+      ],
+      "graphql_fields": [
+        "cycle"
       ]
     },
     {
@@ -503,6 +506,9 @@
         "limit",
         "phase",
         "team"
+      ],
+      "graphql_fields": [
+        "cycles"
       ]
     },
     {
@@ -1119,6 +1125,9 @@
         "linked_task",
         "state",
         "submitter"
+      ],
+      "graphql_fields": [
+        "intakes"
       ]
     },
     {
@@ -1140,6 +1149,9 @@
       ],
       "optional_params": [
         "allow_incomplete"
+      ],
+      "graphql_fields": [
+        "intake"
       ]
     },
     {
@@ -1554,6 +1566,9 @@
       ],
       "scope_profiles": [
         "project:read"
+      ],
+      "graphql_fields": [
+        "project"
       ]
     },
     {
@@ -1634,6 +1649,9 @@
       ],
       "scope_profiles": [
         "project:read"
+      ],
+      "graphql_fields": [
+        "projects"
       ]
     },
     {
@@ -2240,6 +2258,11 @@
       ],
       "scope_profiles": [
         "task:read"
+      ],
+      "graphql_fields": [
+        "comments",
+        "task",
+        "taskConflicts"
       ]
     },
     {
@@ -2270,6 +2293,9 @@
       ],
       "scope_profiles": [
         "task:read"
+      ],
+      "graphql_fields": [
+        "taskGraph"
       ]
     },
     {
@@ -2298,6 +2324,9 @@
       ],
       "scope_profiles": [
         "task:read"
+      ],
+      "graphql_fields": [
+        "taskHistory"
       ]
     },
     {
@@ -2364,6 +2393,9 @@
       ],
       "scope_profiles": [
         "task:read"
+      ],
+      "graphql_fields": [
+        "tasks"
       ]
     },
     {
@@ -2567,6 +2599,9 @@
       ],
       "scope_profiles": [
         "task:read"
+      ],
+      "graphql_fields": [
+        "search"
       ]
     },
     {
@@ -3085,6 +3120,9 @@
         "allow_incomplete",
         "event_id",
         "include_deleted"
+      ],
+      "graphql_fields": [
+        "view"
       ]
     },
     {
@@ -3110,6 +3148,9 @@
         "owner",
         "scope",
         "team"
+      ],
+      "graphql_fields": [
+        "views"
       ]
     },
     {
@@ -3160,6 +3201,9 @@
         "event_id",
         "limit",
         "reference"
+      ],
+      "graphql_fields": [
+        "viewRun"
       ]
     },
     {

@@ -1,6 +1,7 @@
 package graphql
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
@@ -296,4 +298,111 @@ func cloneSurface(in SchemaSurfaceV1) SchemaSurfaceV1 {
 		out.Methods[i] = copied
 	}
 	return out
+}
+
+// The field-to-method map is published, so it must be true of the running
+// server rather than of a comment.
+//
+// Every declared field is executed against a recording authorizer, and the
+// method it actually asked about is compared with the map. That is stronger
+// than reading the resolver source: it proves behaviour, and it fails if a
+// resolver is ever repointed at a different method.
+func TestEveryPublishedQueryFieldAuthorizesAgainstItsDeclaredMethod(t *testing.T) {
+	documents := map[string]string{
+		"task":          `{ task(repository:"r", task:"t") { found } }`,
+		"tasks":         `{ tasks(repository:"r") { nextCursor } }`,
+		"comments":      `{ comments(repository:"r", task:"t") { comments { id } } }`,
+		"search":        `{ search(repository:"r", text:"x") { nextCursor } }`,
+		"taskHistory":   `{ taskHistory(repository:"r", task:"t") { nextCursor } }`,
+		"taskConflicts": `{ taskConflicts(repository:"r", task:"t") { conflicts { field } } }`,
+		"taskGraph":     `{ taskGraph(repository:"r", task:"t") { nextCursor } }`,
+		"project":       `{ project(repository:"r", project:"p") { found } }`,
+		"projects":      `{ projects(repository:"r") { projects { id } } }`,
+		"cycle":         `{ cycle(repository:"r", cycle:"c") { found } }`,
+		"cycles":        `{ cycles(repository:"r") { cycles { id } } }`,
+		"view":          `{ view(repository:"r", view:"v") { found } }`,
+		"views":         `{ views(repository:"r") { views { id } } }`,
+		"viewRun":       `{ viewRun(repository:"r", view:"v") { resultDigest } }`,
+		"intake":        `{ intake(repository:"r", intake:"i") { found } }`,
+		"intakes":       `{ intakes(repository:"r") { intakes { intakeId } } }`,
+	}
+	declared := QueryFieldMethods()
+	if len(documents) != len(declared) {
+		t.Fatalf("this test exercises %d fields and the map declares %d; a field with no probe proves nothing",
+			len(documents), len(declared))
+	}
+	server, err := NewServer(Dependencies{}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for field, document := range documents {
+		want, ok := declared[field]
+		if !ok {
+			t.Fatalf("field %q is served but not declared in QueryFieldMethods", field)
+		}
+		t.Run(field, func(t *testing.T) {
+			var asked []string
+			recorder := AuthorizerFunc(func(_ context.Context, request AuthorizationRequest) (Authorization, error) {
+				asked = append(asked, request.Method)
+				return Authorization{}, apiError(CodeForbidden, "recorded")
+			})
+			ctx := WithRequestState(context.Background(), recorder, DefaultCostBudget, time.Now())
+			_ = server.Exec(ctx, Request{Query: document})
+			if len(asked) == 0 {
+				t.Fatalf("%s authorized against nothing", field)
+			}
+			if asked[0] != want {
+				t.Fatalf("%s authorized against %q, the published contract says %q", field, asked[0], want)
+			}
+		})
+	}
+	// Every declared method must be a real registry method, or the published
+	// map would name a capability no grant can scope.
+	for field, method := range declared {
+		if !taskfabric.CanonicalMethodName(method) {
+			t.Errorf("field %q declares %q, which is not a canonical registry method", field, method)
+		}
+	}
+}
+
+// The honest gap this map makes visible: several methods that the v1 scope
+// profiles admit have no GraphQL field at all. An app installed with such a
+// profile authorizes perfectly and finds nothing to call here.
+//
+// The test does not forbid that -- the profiles are a coordinator vocabulary and
+// this API is one surface over it -- it pins the CURRENT set so the gap cannot
+// grow silently, and so closing it is a visible, deliberate act.
+func TestProfileMethodsWithNoGraphQLFieldArePinned(t *testing.T) {
+	unreachable := map[string][]string{}
+	for _, profile := range protocol.AppScopeProfiles() {
+		methods, _ := protocol.AppScopeProfileMethods(profile)
+		for _, method := range methods {
+			if len(QueryFieldsForMethod(method)) == 0 {
+				unreachable[string(profile)] = append(unreachable[string(profile)], method)
+			}
+		}
+	}
+	// Every write method is legitimately absent: writes travel through
+	// prepareMutation/submitSignedMutation, never through a query field.
+	for _, profile := range []string{"task:write", "project:write", "comment:write"} {
+		if len(unreachable[profile]) == 0 {
+			t.Errorf("profile %q unexpectedly has a query field; writes go through prepareMutation", profile)
+		}
+		delete(unreachable, profile)
+	}
+	// What remains is the READ gap, and it is pinned exactly.
+	want := map[string][]string{
+		"notification:read": {"inbox/list", "notify-prefs/get"},
+		"project:read":      {"initiative/list", "project/health-list", "project/rollup", "roadmap/list"},
+	}
+	if len(unreachable) != len(want) {
+		t.Fatalf("the set of read methods with no GraphQL field changed: %v", unreachable)
+	}
+	for profile, methods := range want {
+		got := unreachable[profile]
+		sort.Strings(got)
+		if strings.Join(got, ",") != strings.Join(methods, ",") {
+			t.Errorf("profile %q unreachable reads = %v, pinned %v", profile, got, methods)
+		}
+	}
 }

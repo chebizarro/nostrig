@@ -658,7 +658,188 @@ decode as a consent challenge (its content is not the challenge schema).
 
 ---
 
-## 4–5. Remaining items
+## 4. Public SDK reference implementation (`nostrig-itjl`) — landed
 
-Not yet started; briefs follow one at a time. SDKs and the workstream acceptance
-gate.
+### 4.1 Path and publication posture
+
+**`sdk/go/manifest`**, importing as `github.com/chebizarro/nostrig/sdk/go/manifest`.
+
+Versioned by language in the path so a future TypeScript SDK is a sibling
+directory, never a rename. More importantly, the path is one a release can turn
+into **its own Go module** by adding a `go.mod` beside it — without moving a
+file. That is only true if the package imports nothing from this module, so:
+
+> The SDK imports **nothing** outside its own subtree.
+> `TestSDKDependsOnNothingInternal` enforces it by parsing every import.
+
+Without that test the coupling would arrive by accident: importing `taskfabric`
+for one constant is a two-line change that silently makes the SDK unpublishable
+forever.
+
+### 4.2 Generated, not written
+
+`contract_gen.go` (1.5k lines) is rendered from the published artifacts:
+
+```
+docs/api/v1/{method-manifest,schema-contract}.json
+  → sdk/go/manifest/contract/*.json      (embedded copy; go:embed cannot reach up)
+  → sdk/go/manifest/contract_gen.go      (go generate)
+```
+
+It carries the closed scope-profile vocabulary with its method sets, a constant
+per registry method, and per-method metadata including **which GraphQL fields
+reach it**. Three tests hold the chain:
+
+| Test | Proves |
+|---|---|
+| `TestGeneratedContractMatchesThePublishedManifest` | the generated Go is what the embedded contract renders |
+| `TestEmbeddedContractMatchesThePublishedArtifacts` | the embedded copy is what the service publishes |
+| `TestSDKWasGeneratedAgainstThisBuildsContract` *(service side)* | the SDK's `schema_id` is this build's |
+
+**Proven by scratch-and-revert.** Dropping one field mapping from the service:
+
+```
+the SDK was generated against schema 9ee4bb9b…; this build publishes d5ceeead…
+Refresh with `make api-schema` then `make sdk-contract`.
+```
+
+and staling the SDK's own copy:
+
+```
+contract_gen.go is stale.  Regenerate with: go generate ./sdk/go/manifest/...
+contract/method-manifest.json differs from the published docs/api/v1/method-manifest.json.
+```
+
+### 4.3 A contract addition this item forced
+
+Building the SDK surfaced a gap in the item-3 contract: **a client could not tell
+which of its admitted methods this API actually serves.** The registry admits
+more methods than the GraphQL surface exposes fields for.
+
+So `MethodEntryV1` gained `graphql_fields` — additive, which the item-3 floor
+permitted untouched while the bytes fixture correctly demanded acknowledgement.
+Exactly the workflow item 3 was designed for, exercised for real.
+
+The map is **declared** in `QueryFieldMethods()` and proven **behaviourally**:
+`TestEveryPublishedQueryFieldAuthorizesAgainstItsDeclaredMethod` executes every
+field against a recording authorizer and asserts the method it actually asked
+about. That is stronger than parsing resolver source — it proves what the running
+server does, and fails if a resolver is ever repointed.
+
+**The gap it makes visible, now pinned by tests on both sides:**
+
+| Profile | Methods with no way to reach them on this API |
+|---|---|
+| `notification:read` | `inbox/list`, `notify-prefs/get` — **the entire profile** |
+| `project:read` | `initiative/list`, `project/health-list`, `project/rollup`, `roadmap/list` |
+
+An app installed with `notification:read` authorizes perfectly and finds nothing
+to call. That is not introduced here; it is *revealed* here, and the SDK reports
+it as its own error type rather than sending a request that cannot work.
+
+### 4.4 Two refusals, kept apart
+
+| Error | Means | The fix |
+|---|---|---|
+| `*ScopeError` | the installation does not admit this method | widen the installed profiles |
+| `*UnservedMethodError` | admitted, but this API exposes no way to reach it | relay-direct client, or the coordinator's ContextVM surface |
+
+Collapsing them would send an integrator to widen a scope profile that was never
+the obstacle. The served/unserved rule is derived from the published manifest
+alone: **a mutation is reachable through `prepareMutation` whatever its name;
+everything else needs a root Query field.**
+
+*(First implementation used the manifest's `read` flag and was wrong: that flag
+means "in the coordinator's projected read catalog", which `inbox/list` is not.
+Caught by the test that asserted the distinction.)*
+
+### 4.5 Client-side scope validation is convenience, not authority
+
+**The coordinator is the only authority.** The check is advisory in exactly one
+direction: it refuses what the coordinator would refuse, and never admits what
+the coordinator would not. A local "yes" means nothing until the coordinator
+agrees.
+
+It runs **first** — before a signature is produced and before a byte is sent —
+because a call the installation cannot make should cost nothing.
+`TestScopeExceedingCallRefusesBeforeTheWire` asserts zero requests *and* zero
+signer calls.
+
+The wording is the coordinator's, byte for byte. The SDK cannot import it (§4.1),
+so `test/sdkcontract` proves the two agree over **every non-empty subset** of the
+profile vocabulary × a range of methods. Duplication that is merely intended
+drifts; duplication that is tested does not. The same test pins the profile
+table, all fourteen error codes, the NIP-98 constants, and that the SDK parses
+the service's exact rate-limit wording.
+
+### 4.6 Signer seam and rate limits
+
+`type Signer func(ctx, UnsignedEvent) (SignedEvent, error)` — a function type on
+purpose. A signature may come from a local key, a NIP-46 bunker, a hardware
+device, or an operator's broker; this SDK chooses none of them and never sees key
+material. It *does* verify the signer returned the event it was asked to sign —
+the one part of the flow it cannot verify by construction — so a buggy signer
+cannot produce a header authorizing a request nobody made.
+
+Writes are **prepare → you sign → submit**. There is no one-call write, because a
+one-call write would mean something other than the caller authored the change.
+The fast-fail check binds *both* steps, so a scope-exceeding write reaches the
+wire at neither.
+
+`RATE_LIMITED` becomes `*RateLimitError` with `RetryAfter` parsed from the
+service's exact wording. **The SDK does not retry.** A silent retry hides latency
+(you would tune timeouts against a number that has nothing to do with the
+service) and amplifies overload (a rate limit is the service saying it has less
+capacity than you want; resending from every client at once is how a busy service
+becomes an unavailable one). A message the SDK cannot parse yields a zero
+duration rather than a guess.
+
+### 4.7 Examples
+
+Three programs — `tasks` (task:read + task:write), `comments` (comment:write),
+`notifications` (notification:read) — runnable against any coordinator including
+a local harness. Each has a test that **runs** it against a hermetic stand-in,
+because a program that compiles and panics on its first call is not an example of
+anything. The `notifications` example demonstrates the §4.3 gap honestly rather
+than working around it.
+
+### 4.8 TypeScript SDK: deliberately deferred
+
+Not built, and the reasoning is worth recording rather than re-litigating:
+
+- **The browser peer does not need it.** The web client is a certified Nostr peer
+  with six certified cores and a relay-only operation stream. It reads relays and
+  signs events; a GraphQL client would be a second, weaker path to data it
+  already has — and the Nostr-first directive forbids depending on this API.
+- **A TS SDK is only useful for non-browser Node integrations**, which is a real
+  but much smaller audience than "we need a TypeScript SDK" suggests.
+- **A second language surface needs a certification story before it needs code.**
+  The Go SDK's correctness rests on `test/sdkcontract` proving byte-identical
+  wording and tables against the coordinator. A TypeScript SDK would need an
+  equivalent, and shipping one without it would paint us into a two-language
+  surface where one language's client is proven and the other is hoped-for.
+
+Filed as a named follow-up bead by the operator.
+
+### 4.9 Acceptance evidence
+
+| Claim | Test |
+|---|---|
+| SDK compiles against v1 contract fixtures and fails on drift | `TestGeneratedContractMatchesThePublishedManifest`, `TestEmbeddedContractMatchesThePublishedArtifacts`, `TestSDKWasGeneratedAgainstThisBuildsContract` (scratch-and-revert proven, §4.2) |
+| NIP-98 round-trip against a hermetic server | `TestNIP98HeaderBindsTheExactRequest` |
+| A tampering signer is refused | `TestASignerThatChangesTheEventIsRefused` |
+| Scope-exceeding call refuses with the exact message *before the wire* | `TestScopeExceedingCallRefusesBeforeTheWire` |
+| Message byte-identical to the coordinator, over every profile subset | `TestScopeMessageIsByteIdenticalToTheCoordinator` |
+| Full scope matrix | `TestScopeValidationMatrixMatchesTheContract` |
+| Rate limit is a typed error and is not retried | `TestRateLimitedResponseIsATypedErrorAndIsNotRetried` |
+| Admitted-but-unserved is a distinct error; the set is pinned | `TestAdmittedButUnservedMethodIsADistinctError`, `TestUnservedProfileMethodsArePinned` |
+| Mutation flow never signs for the caller | `TestMutationFlowIsPrepareThenSubmitAndNeverSignsForTheCaller` |
+| SDK stays publishable on its own | `TestSDKDependsOnNothingInternal` |
+| Published query fields authorize against their declared methods | `TestEveryPublishedQueryFieldAuthorizesAgainstItsDeclaredMethod` |
+| Every example program runs | `TestExampleRunsAgainstAHermeticService` ×3 |
+
+---
+
+## 5. Remaining item
+
+Not yet started; brief follows. The workstream acceptance gate.

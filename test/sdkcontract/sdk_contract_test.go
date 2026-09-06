@@ -1,0 +1,149 @@
+// Package sdkcontract holds the cross-boundary checks between the published Go
+// SDK and the service that defines the contract it wraps.
+//
+// The SDK deliberately imports nothing from internal/, so it duplicates two
+// things it cannot import: the scope-profile table and the exact refusal
+// wording. Duplication that is merely intended drifts; duplication that is
+// TESTED does not. These tests live here, outside the SDK, because only this
+// side of the boundary may import both.
+package sdkcontract
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chebizarro/nostrig/internal/api/graphql"
+	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/taskfabric"
+	sdk "github.com/chebizarro/nostrig/sdk/go/manifest"
+)
+
+// The SDK's client-side refusal must be byte-identical to the coordinator's,
+// over every profile combination and a range of methods.
+//
+// If they ever diverge, an integrator debugging a refusal would be reading two
+// different explanations of one rule -- and would have no way to tell which one
+// the authority actually applied.
+func TestScopeMessageIsByteIdenticalToTheCoordinator(t *testing.T) {
+	profiles := protocol.AppScopeProfiles()
+	// Every non-empty subset of the vocabulary, so the rendering of a SET is
+	// checked rather than only the single-profile case.
+	for mask := 1; mask < 1<<len(profiles); mask++ {
+		var chosen []protocol.AppScopeProfile
+		var mirrored []sdk.ScopeProfile
+		for index, profile := range profiles {
+			if mask&(1<<index) == 0 {
+				continue
+			}
+			chosen = append(chosen, profile)
+			mirrored = append(mirrored, sdk.ScopeProfile(profile))
+		}
+		admitted, err := protocol.AppScopeProfileSetMethods(chosen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, method := range []string{"task/create", "project/list", "task/delete", "grant/issue"} {
+			want := taskfabric.AppInstallationScopeExceededMessage(chosen, method, admitted)
+			got := sdk.ScopeExceededMessage(mirrored, method, admitted)
+			if got != want {
+				t.Fatalf("profiles %v method %s:\n  sdk         %q\n  coordinator %q", chosen, method, got, want)
+			}
+		}
+	}
+}
+
+// The SDK's profile table must be the coordinator's, exactly.
+func TestSDKScopeProfileTableMatchesTheProtocolVocabulary(t *testing.T) {
+	coordinator := protocol.AppScopeProfiles()
+	client := sdk.AllScopeProfiles()
+	if len(coordinator) != len(client) {
+		t.Fatalf("the SDK publishes %d profiles, the vocabulary has %d", len(client), len(coordinator))
+	}
+	for index, profile := range coordinator {
+		if string(client[index]) != string(profile) {
+			t.Fatalf("profile %d: sdk %q, coordinator %q", index, client[index], profile)
+		}
+		want, _ := protocol.AppScopeProfileMethods(profile)
+		got, ok := client[index].Methods()
+		if !ok {
+			t.Fatalf("the SDK has no method set for %q", profile)
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("profile %q methods:\n  sdk         %v\n  coordinator %v", profile, got, want)
+		}
+	}
+	// The rendering of a profile set is shared wording too.
+	if sdk.ScopeProfileList(client) != protocol.AppScopeProfileList(coordinator) {
+		t.Fatalf("profile set rendering differs: %q vs %q",
+			sdk.ScopeProfileList(client), protocol.AppScopeProfileList(coordinator))
+	}
+}
+
+// The SDK's error codes must be the ones the service actually emits.
+func TestSDKErrorCodesMatchTheService(t *testing.T) {
+	for name, pair := range map[string][2]string{
+		"bad user input":      {sdk.CodeBadUserInput, graphql.CodeBadUserInput},
+		"not found":           {sdk.CodeNotFound, graphql.CodeNotFound},
+		"unauthenticated":     {sdk.CodeUnauthenticated, graphql.CodeUnauthenticated},
+		"forbidden":           {sdk.CodeForbidden, graphql.CodeForbidden},
+		"incomplete authz":    {sdk.CodeIncompleteAuthorization, graphql.CodeIncompleteAuthorization},
+		"incomplete evidence": {sdk.CodeIncompleteEvidence, graphql.CodeIncompleteEvidence},
+		"stale snapshot":      {sdk.CodeStaleIndexSnapshot, graphql.CodeStaleIndexSnapshot},
+		"integrity":           {sdk.CodeIntegrityViolation, graphql.CodeIntegrityViolation},
+		"cost exceeded":       {sdk.CodeQueryCostExceeded, graphql.CodeQueryCostExceeded},
+		"rate limited":        {sdk.CodeRateLimited, graphql.CodeRateLimited},
+		"unavailable":         {sdk.CodeUnavailable, graphql.CodeUnavailable},
+		"conflict":            {sdk.CodeConflict, graphql.CodeConflict},
+		"canceled":            {sdk.CodeCanceled, graphql.CodeCanceled},
+		"internal":            {sdk.CodeInternal, graphql.CodeInternal},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s: sdk %q, service %q", name, pair[0], pair[1])
+		}
+	}
+}
+
+// The SDK parses the retry hint out of the service's exact rate-limit wording.
+// If the service ever rewords it, this fails rather than the SDK silently
+// reporting no hint.
+func TestSDKParsesTheServiceRateLimitWording(t *testing.T) {
+	for _, seconds := range []int{1, 7, 45} {
+		message := graphql.RateLimitedMessage(secondsDuration(seconds))
+		limited := sdk.RateLimitError{APIError: sdk.APIError{Code: sdk.CodeRateLimited, Message: message}}
+		parsed := sdk.ParseRetryAfterForTest(limited.Message)
+		if int(parsed.Seconds()) != seconds {
+			t.Fatalf("service said %q, the SDK parsed %s", message, parsed)
+		}
+	}
+}
+
+// The SDK's NIP-98 constants must be the ones the verifier enforces.
+func TestSDKAuthConstantsMatchTheVerifier(t *testing.T) {
+	if sdk.KindHTTPAuth != graphql.KindHTTPAuth {
+		t.Fatalf("kind: sdk %d, service %d", sdk.KindHTTPAuth, graphql.KindHTTPAuth)
+	}
+	if sdk.AuthorizationScheme != graphql.AuthorizationScheme {
+		t.Fatalf("scheme: sdk %q, service %q", sdk.AuthorizationScheme, graphql.AuthorizationScheme)
+	}
+	if sdk.GrantTagName != graphql.GrantTagName {
+		t.Fatalf("grant tag: sdk %q, service %q", sdk.GrantTagName, graphql.GrantTagName)
+	}
+	if sdk.MaxAuthEventAge != graphql.MaxAuthEventAge {
+		t.Fatalf("max age: sdk %s, service %s", sdk.MaxAuthEventAge, graphql.MaxAuthEventAge)
+	}
+}
+
+// The SDK's generated contract must be the contract this build publishes.
+func TestSDKWasGeneratedAgainstThisBuildsContract(t *testing.T) {
+	contract, err := graphql.SchemaContract()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sdk.ContractSchemaID != contract.SchemaID {
+		t.Fatalf("the SDK was generated against schema %s; this build publishes %s.\n"+
+			"Refresh with `make api-schema` then `make sdk-contract`.", sdk.ContractSchemaID, contract.SchemaID)
+	}
+}
+
+func secondsDuration(seconds int) time.Duration { return time.Duration(seconds) * time.Second }
