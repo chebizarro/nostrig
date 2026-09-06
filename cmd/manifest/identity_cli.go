@@ -19,7 +19,7 @@ const identityResultSchema = "manifest.identity-command-result.v1"
 func newIdentityCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "identity", Short: "Manage external identity identification bindings"}
 	cmd.PersistentFlags().Bool("json", false, "Emit stable machine-readable JSON")
-	cmd.AddCommand(newIdentityAuthoritySetCmd(), newIdentityBindingMutationCmd("bind"), newIdentityBindingMutationCmd("unbind"), newIdentityBindingMutationCmd("rotate"), newIdentityAuthorityShowCmd(), newIdentityListCmd(), newIdentityDeriveCmd())
+	cmd.AddCommand(newIdentityAuthoritySetCmd(), newIdentityBindingMutationCmd("bind"), newIdentityBindingMutationCmd("unbind"), newIdentityBindingMutationCmd("rotate"), newIdentityAuthorityShowCmd(), newIdentityListCmd(), newIdentityDeriveCmd(), newIdentityDaemonCmd(), newIdentityRequestBindCmd())
 	return cmd
 }
 func decodeIdentityDocument(cmd *cobra.Command, path string, out any) error {
