@@ -49,6 +49,9 @@ type GrantMutationRequest struct {
 	// DistributionEvents are NIP-59 gift wraps. A plain inner rumor here is a
 	// contract violation and is refused.
 	DistributionEvents []gonostr.Event
+	// ChallengeEvent is the installing principal's signed consent, required by
+	// app/install and forbidden everywhere else.
+	ChallengeEvent *gonostr.Event
 }
 
 // TeamPolicyPreparingLedger is the optional preparation seam.
@@ -56,6 +59,7 @@ type TeamPolicyPreparingLedger interface {
 	PrepareOrganizationPublish(context.Context, EntityPublishRequest) (*MutationBundle, error)
 	PrepareTeamPublish(context.Context, EntityPublishRequest) (*MutationBundle, error)
 	PrepareGrantIssue(context.Context, GrantMutationRequest) (*MutationGroup, error)
+	PrepareAppInstall(context.Context, GrantMutationRequest) (*MutationGroup, error)
 	PrepareGrantDelegate(context.Context, GrantMutationRequest) (*MutationGroup, error)
 	PrepareGrantRevoke(context.Context, GrantMutationRequest) (*MutationGroup, error)
 	PrepareGrantRotateKey(context.Context, GrantMutationRequest) (*MutationGroup, error)
@@ -736,6 +740,9 @@ func decodeGrantMutationRequest(params map[string]any, commandID, caller string)
 		return GrantMutationRequest{}, err
 	}
 	if request.DistributionEvents, err = decodeSignedEventListParam(params, "distribution_events"); err != nil {
+		return GrantMutationRequest{}, err
+	}
+	if request.ChallengeEvent, err = decodeOptionalSignedEventParam(params, "challenge_event"); err != nil {
 		return GrantMutationRequest{}, err
 	}
 	return request, nil

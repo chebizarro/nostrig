@@ -52,22 +52,46 @@ func TestAppRegistrationAcceptedAndRefusedVectors(t *testing.T) {
 	}
 
 	refused := map[string]func(p AppRegistrationV1) AppRegistrationV1{
-		"unknown schema":         func(p AppRegistrationV1) AppRegistrationV1 { p.Schema = "manifest.app-registration.v2"; return p },
-		"unknown scope profile":  func(p AppRegistrationV1) AppRegistrationV1 { p.ScopeProfiles = []AppScopeProfile{"task:admin"}; return p },
-		"empty scope profiles":   func(p AppRegistrationV1) AppRegistrationV1 { p.ScopeProfiles = nil; return p },
-		"duplicate profile":      func(p AppRegistrationV1) AppRegistrationV1 { p.ScopeProfiles = []AppScopeProfile{AppScopeTaskRead, AppScopeTaskRead}; return p },
-		"http homepage":          func(p AppRegistrationV1) AppRegistrationV1 { p.HomepageURL = "http://apps.example.com/x"; return p },
-		"homepage credentials":   func(p AppRegistrationV1) AppRegistrationV1 { p.HomepageURL = "https://u:p@apps.example.com/x"; return p },
-		"homepage fragment":      func(p AppRegistrationV1) AppRegistrationV1 { p.HomepageURL = "https://apps.example.com/x#f"; return p },
-		"http redirect":          func(p AppRegistrationV1) AppRegistrationV1 { p.RedirectURIPatterns = []string{"http://apps.example.com/cb"}; return p },
-		"wildcard host":          func(p AppRegistrationV1) AppRegistrationV1 { p.RedirectURIPatterns = []string{"https://*.example.com/cb"}; return p },
-		"interior wildcard":      func(p AppRegistrationV1) AppRegistrationV1 { p.RedirectURIPatterns = []string{"https://apps.example.com/*/cb"}; return p },
-		"redirect query":         func(p AppRegistrationV1) AppRegistrationV1 { p.RedirectURIPatterns = []string{"https://apps.example.com/cb?a=1"}; return p },
-		"redirect relative path": func(p AppRegistrationV1) AppRegistrationV1 { p.RedirectURIPatterns = []string{"https://apps.example.com/../cb"}; return p },
-		"no redirect at all":     func(p AppRegistrationV1) AppRegistrationV1 { p.RedirectURIPatterns = nil; return p },
-		"contact not a key":      func(p AppRegistrationV1) AppRegistrationV1 { p.ContactPubKey = "alice"; return p },
-		"missing origins pin":    func(p AppRegistrationV1) AppRegistrationV1 { p.OriginsEventID = ""; return p },
-		"root with a parent":     func(p AppRegistrationV1) AppRegistrationV1 { p.PreviousEventID = strings.Repeat("e", 64); return p },
+		"unknown schema": func(p AppRegistrationV1) AppRegistrationV1 { p.Schema = "manifest.app-registration.v2"; return p },
+		"unknown scope profile": func(p AppRegistrationV1) AppRegistrationV1 {
+			p.ScopeProfiles = []AppScopeProfile{"task:admin"}
+			return p
+		},
+		"empty scope profiles": func(p AppRegistrationV1) AppRegistrationV1 { p.ScopeProfiles = nil; return p },
+		"duplicate profile": func(p AppRegistrationV1) AppRegistrationV1 {
+			p.ScopeProfiles = []AppScopeProfile{AppScopeTaskRead, AppScopeTaskRead}
+			return p
+		},
+		"http homepage": func(p AppRegistrationV1) AppRegistrationV1 { p.HomepageURL = "http://apps.example.com/x"; return p },
+		"homepage credentials": func(p AppRegistrationV1) AppRegistrationV1 {
+			p.HomepageURL = "https://u:p@apps.example.com/x"
+			return p
+		},
+		"homepage fragment": func(p AppRegistrationV1) AppRegistrationV1 { p.HomepageURL = "https://apps.example.com/x#f"; return p },
+		"http redirect": func(p AppRegistrationV1) AppRegistrationV1 {
+			p.RedirectURIPatterns = []string{"http://apps.example.com/cb"}
+			return p
+		},
+		"wildcard host": func(p AppRegistrationV1) AppRegistrationV1 {
+			p.RedirectURIPatterns = []string{"https://*.example.com/cb"}
+			return p
+		},
+		"interior wildcard": func(p AppRegistrationV1) AppRegistrationV1 {
+			p.RedirectURIPatterns = []string{"https://apps.example.com/*/cb"}
+			return p
+		},
+		"redirect query": func(p AppRegistrationV1) AppRegistrationV1 {
+			p.RedirectURIPatterns = []string{"https://apps.example.com/cb?a=1"}
+			return p
+		},
+		"redirect relative path": func(p AppRegistrationV1) AppRegistrationV1 {
+			p.RedirectURIPatterns = []string{"https://apps.example.com/../cb"}
+			return p
+		},
+		"no redirect at all":  func(p AppRegistrationV1) AppRegistrationV1 { p.RedirectURIPatterns = nil; return p },
+		"contact not a key":   func(p AppRegistrationV1) AppRegistrationV1 { p.ContactPubKey = "alice"; return p },
+		"missing origins pin": func(p AppRegistrationV1) AppRegistrationV1 { p.OriginsEventID = ""; return p },
+		"root with a parent":  func(p AppRegistrationV1) AppRegistrationV1 { p.PreviousEventID = strings.Repeat("e", 64); return p },
 		"coordinate mismatch": func(p AppRegistrationV1) AppRegistrationV1 {
 			p.ID = "other"
 			return p

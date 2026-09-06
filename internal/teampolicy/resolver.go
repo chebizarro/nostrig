@@ -72,6 +72,11 @@ type PermissionDecision struct {
 	ProjectScopes    []string                           `json:"project_scopes,omitempty"`
 	TaskScopes       []string                           `json:"task_scopes,omitempty"`
 	MethodScopes     []string                           `json:"method_scopes,omitempty"`
+	// AppInstallation is set exactly when the resolved leaf grant is an app
+	// installation. The coordinator narrows the request further against the
+	// app's registration and scope profile; this decision alone never admits a
+	// method the profile does not enumerate.
+	AppInstallation *protocol.GrantAppInstallationV1 `json:"app_installation,omitempty"`
 	// WorkerIdentity and ReviewerIdentity are the identities the chain binds
 	// this signer to. A consumer must refuse a request asserting any other.
 	WorkerIdentity   string                  `json:"worker_identity,omitempty"`
@@ -457,7 +462,10 @@ func (r *EffectivePermissionResolver) evaluate(
 		Resolution: indexstore.AuthorizationAllowed, Completeness: indexstore.CompletenessComplete,
 		RootPrincipal: root.Key.Principal, Team: team, GrantID: leaf.GrantID,
 		EffectiveRoles: roles, RepositoryScopes: repositories, ProjectScopes: projects, TaskScopes: tasks, MethodScopes: methods,
-		WorkerIdentity: worker, ReviewerIdentity: reviewer,
+		// An installation is never delegated, so the leaf is the only hop that
+		// can carry one and there is nothing to intersect.
+		AppInstallation: leaf.App,
+		WorkerIdentity:  worker, ReviewerIdentity: reviewer,
 		ChainEventIDs: chainIDs, PolicyRevision: leaf.PolicyEventID,
 	}
 }

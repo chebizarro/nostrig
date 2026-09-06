@@ -248,10 +248,203 @@ same inputs always produce the same verdict and the same words.
 
 ---
 
-## 2–5. Remaining items
+---
 
-Not yet started; briefs follow one at a time.
+## 2. Delegated-app installation flow (`nostrig-l4mh`) — landed
 
-- **`nostrig-l4mh` — delegated-app installation flow (OAuth-style over Nostr).**
-  Wires §1.5 into the grant path.
-- Public GraphQL documentation, SDKs, and the workstream acceptance gate.
+### 2.1 An installation IS a grant
+
+**Decision: an installation is an ordinary signed grant carrying one extra
+block, not a parallel credential.** Grants are already how this protocol says
+who may do what; a separate "app token" would be a second thing to revoke, a
+second thing to expire, and a second thing to audit — and the second one always
+drifts.
+
+The block is `GrantAppInstallationV1`, and it exists to make three statements a
+plain grant cannot:
+
+| Field | What it makes possible |
+|---|---|
+| `app_coordinate` | Revoking the app registration renders every installation of it inert, with no grant touched |
+| `scope_profiles` | Admission is decided by the frozen profile table, not by a method list that could drift from what a consent screen displayed |
+| `app_event_id` | A later app update cannot widen an installation retroactively |
+| `challenge_event_id` | The moment of consent stays findable in the audit |
+| `installer_pubkey` | Who delegated this, recorded in signed state |
+
+`scope_profiles` is a **set**, not a single profile, and that is forced by an
+existing rule rather than chosen: a principal holds at most one live grant per
+team, so an app needing to read tasks *and* write comments holds one
+installation naming both profiles. Two installations would supersede each other.
+
+### 2.2 Schema: v3, following the v2 precedent exactly
+
+`manifest.security-grant.v3` and `manifest.role-grant-snapshot.v3` add the block.
+This is the same shape the task-scope split already established (§"Task-scoped
+grants use v2" in [guest-private-team-administration.md](guest-private-team-administration.md)):
+a new schema name rather than an optional field on v2, because **a reader that
+silently ignored the block would admit an app-scoped grant as an ordinary one** —
+the exact widening this workstream exists to prevent. A grant with no
+installation stays byte-compatible v1/v2 and keeps its existing scope digest, so
+no migration is needed and every projection built before this workstream
+compares equal (`TestGrantScopeDigestIsUnchangedWithoutAnInstallation`).
+
+There is deliberately **no `manifest.security-delegate.v3`**. An installation
+may not be delegated: an app that could sub-delegate could widen its own blast
+radius past what the installer approved. The rule is enforced in
+canonicalization (`parent_grant_id` must be empty).
+
+Four more rules make the block a bounded delegation rather than a second way to
+hold authority:
+
+- **v3 and the block imply each other.** A v3 grant with no block claims a
+  capability it does not carry.
+- **Roles are exactly `{integration-bot}`.** An installation carrying `admin`
+  would be an app with a human's authority.
+- **Method scopes may only narrow the profile set,** never widen it. The profile
+  is the authority for admission; a superset would be a second, drifting source
+  of truth about what the installer consented to.
+- **The installer may not be the target.** Installing an app onto your own key
+  gives it your whole identity rather than a bounded delegation.
+
+### 2.3 The registry ceiling: `integration-bot`, derived
+
+`GrantRoleIntegrationBot` was reserved from Phase 2 with the note *"a descriptor
+must list it explicitly before it authorizes anything."* Phase 3 gives it its own
+service role, `RoleIntegrationBot`, mapped to nothing else — the same reasoning
+that gave `notification-worker` its own role.
+
+Its descriptor membership is **derived from the frozen v1 profile table** at
+registry init rather than hand-listed on 41 descriptors. That is a deliberate
+departure from the registry's usual explicitness: the property that matters is
+an *equality* — the methods an installed app may ever reach ARE the union of the
+v1 profiles — and an equality maintained by two hand-edited lists is an equality
+that eventually is not one. `TestIntegrationBotCeilingIsExactlyTheProfileUnion`
+states it in both directions anyway.
+
+**The bypass this opens, and how it is closed:** an ordinary `grant/issue`
+naming `integration-bot` would otherwise reach every profile method with no app,
+no consent, and no revocation cascade. `resolveSignedAuthority` therefore
+**drops `RoleIntegrationBot` unless the resolved grant carries an installation**.
+The role is meaningless on its own (`TestReservedSignedRolesConferNothing`).
+
+An installed app is bounded three times over, every narrowing fail-closed:
+registry ceiling ∩ installed profile set ∩ the grant's own method scopes.
+
+### 2.4 The consent challenge
+
+`manifest.app-install-challenge.v1`, carried by kind **27235**. The NIP-98
+authorization-artifact kind is reused rather than minted fresh because that is
+exactly what it is for; cross-protocol confusion is blocked in the direction
+that matters, since this verifier requires our schema in content and no HTTP-auth
+token carries it.
+
+It is **never manifest state**: not ingested, not projected, not published to a
+relay as a fact about the repository. It travels inside the command to the
+coordinator and confers nothing by itself.
+
+The binding is `(repository, team, app_coordinate, app_event_id, scope_profiles,
+installer_pubkey, target_pubkey, nonce, issued_at, expires_at)`, and the
+coordinator refuses an install whose grant disagrees with **any** field — a
+single mismatch is a different installation than the one a human approved.
+`team` is in the binding even though it is not an app property: without it a
+consent for one team could be replayed into another in the same repository.
+
+**Honest statement about replay.** Freshness (ttl ≤ 600s, bounded nonce) is a
+*submission-time* property and deliberately nothing else. A replay months later
+fails every ttl, so the challenge can never be the replay-time authority — the
+**signed grant is**. What the challenge proves is that a human said yes, once,
+recently, to exactly this binding; the grant pins its event ID so that moment
+stays auditable. Pretending otherwise would be a claim the code cannot keep.
+
+### 2.5 `app/install`: its own method, and no uninstall
+
+`app/install` is a separate registry method rather than a mode of `grant/issue`,
+because **installing is a new capability**: a grant scoped to `grant/issue` lets
+a principal add a teammate and must not thereby let them introduce an outside
+integration.
+
+**Retiring an installation reuses the ordinary `grant/revoke`,** and that
+asymmetry is deliberate: revocation only ever narrows, so requiring a separate
+`app/uninstall` would mean an administrator who can revoke grants could not
+retire an installation — strictly worse for the operator and for safety.
+
+**Rotation is revoke + install. There is no refresh-token surface**, and there
+will not be one: a refresh credential would have its own lifetime, its own
+revocation path, and its own way of outliving the grant it was minted from.
+Re-preparing the same install command is idempotent (the bundle identity derives
+from the command and the signed events, never from a clock).
+
+### 2.6 The criterion, wired at both ends
+
+**Install time** — `admitInstallAgainstInstallerAuthority` calls item 1's
+`AdmitScopeProfiles` against the installer's own effective authority (roles AND
+method scopes) read from projected grant state. The repository owner is the
+implicit root authority no grant can name and short-circuits. A partially
+covered profile set is refused **whole**: installing "the part they were allowed
+to" would create an installation nobody consented to. The refusal carries item
+1's exact words, naming the exceeding methods. An installed app may not install
+another app.
+
+**Runtime** — every authorization presenting an installation credential reads
+`grant → app registration (current) → app registration (pinned) → profile set`
+from projections. This is applied on **both** authorization entry points: the
+relay command path (`authorize`) and the API path (`AuthorizeMethod`). The
+second one is the surface a third-party integration actually calls, and it was
+missed on the first pass — a narrowing applied only on the relay path would have
+left the API bounded by the registry ceiling alone (the whole profile union
+rather than the profiles this installation was consented under) and would have
+left app revocation with nothing to cascade through there.
+`TestInstalledAppIsNarrowedOnTheAPIAuthorizationPathToo` fails if either path
+loses it.
+
+| Read | Question it answers | Failure mode |
+|---|---|---|
+| current projection | Is the app still live? | revoked ⇒ **denied**, with exact words |
+| current projection | Is there evidence at all? | absent/incomplete ⇒ **unresolved**, never allowed |
+| pinned revision | What was consented to? | unretained ⇒ unresolved; profile not declared ⇒ denied |
+| frozen profile table | Is this method admitted? | outside ⇒ **denied**, naming what IS admitted |
+
+The current projection decides *liveness*; the pinned revision decides *what was
+consented to*. A stale pin is therefore fine and expected — the installer
+approved the profiles the app declared at that revision, and app metadata
+updates must not break every installation. This costs two projection reads per
+authorized request, which is the price of a revocation that takes effect without
+rewriting a grant.
+
+### 2.7 Browser redirect UX: deferred, by decision
+
+The v1 flow is **CLI-driven**: `manifest app install --app … --scope-profile …
+--target … --team …` produces two signatures (consent, then grant) and submits
+them together. Everything it does is signed Nostr.
+
+The browser redirect/callback UX is a **follow-up**, not an oversight. It adds an
+HTTP origin, a session, and a callback URL to a path that currently has none of
+them, and the redirect URI patterns registered in §1.3 exist precisely for it —
+nothing in v1 resolves or contacts them. A named follow-up bead is filed by the
+operator.
+
+### 2.8 Acceptance evidence
+
+| Claim | Test |
+|---|---|
+| Owner installs an app scoped to `task:read`+`comment:write`; it calls their union and nothing else | `TestInstallationWithTwoProfilesAdmitsTheirUnionAndNothingMore` |
+| Scope-exceeding install refused at grant time with the exceeding methods named | `TestInstallRefusesAScopeProfileWiderThanTheInstallerAuthority`, `TestPartiallyCoveredProfileSetIsRefusedWhole` |
+| Owner can install any profile they hold | `TestRepositoryOwnerCanInstallEveryProfile` |
+| Runtime refusal carries the coordinator's exact message | `TestInstalledAppRefusalCarriesTheExactCoordinatorMessage` |
+| The narrowing binds on the API path too, not only the relay path | `TestInstalledAppIsNarrowedOnTheAPIAuthorizationPathToo` |
+| App revocation renders existing installations inert | `TestAppRevocationRendersExistingInstallationsInert` |
+| Rotation is revoke + install, idempotently | `TestInstallationRotationIsRevokePlusInstall` |
+| Consent challenge verified: freshness, signer, every binding field | `TestAppInstallChallengeIsVerifiedBeforeAnInstallIsAccepted` |
+| No profile admits destruction, so no installation can destroy | `TestNoProfileAdmitsDestructionSoNoInstallationCanDestroy` |
+| Restart-safe: installation survives fold → projection → resolution | `TestInstallationSurvivesTheFoldProjectionAndResolution` |
+| `integration-bot` is inert without an installation | `TestReservedSignedRolesConferNothing` |
+| Registry ceiling equals the profile union, in both directions | `TestIntegrationBotCeilingIsExactlyTheProfileUnion` |
+| No uninstall/refresh surface exists | `TestAppSurfaceHasNoUninstallOrRefreshCommand` |
+| Installation-free grants keep their exact scope digest | `TestGrantScopeDigestIsUnchangedWithoutAnInstallation` |
+
+---
+
+## 3–5. Remaining items
+
+Not yet started; briefs follow one at a time. Public GraphQL documentation,
+SDKs, and the workstream acceptance gate.

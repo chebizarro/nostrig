@@ -76,6 +76,7 @@ func AttachIndexedReadServices(handler *Handler, store indexstore.Store) Indexed
 	handler.Cycles = services.Cycles
 	handler.SavedViews = services.SavedViews
 	handler.Dashboards = services.Dashboards
+	handler.Apps = services.AppRegistrations
 	handler.ViewIntents = services.ViewIntents
 	handler.Intakes = services.Intakes
 	handler.Templates = services.Templates

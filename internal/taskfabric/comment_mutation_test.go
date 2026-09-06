@@ -21,6 +21,12 @@ func TestCommentRegistryRolesAndLegacyPath(t *testing.T) {
 		if method == "task/comment-add" {
 			wantRoles = guestCommentRoles()
 		}
+		// comment:write admits exactly comment-add and note-add, so those two
+		// descriptors also carry the derived app ceiling. edit and delete are
+		// moderation and stay outside every profile.
+		if method == "task/comment-add" || method == "task/note-add" {
+			wantRoles = append(append([]Role(nil), wantRoles...), RoleIntegrationBot)
+		}
 		descriptor, ok := methodDescriptor(method)
 		if !ok || descriptor.Mutation != MutationComment || !reflect.DeepEqual(descriptor.AllowedRoles, wantRoles) {
 			t.Fatalf("descriptor %s = %#v", method, descriptor)

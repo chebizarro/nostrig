@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,7 +42,7 @@ func newAppCmd() *cobra.Command {
 	cmd.AddCommand(
 		newAppPublishCmd("register", protocol.AppRegistrationRegister, false),
 		newAppPublishCmd("update", protocol.AppRegistrationUpdate, true),
-		newAppRevokeCmd(), newAppListCmd(), newAppShowCmd(),
+		newAppRevokeCmd(), newAppInstallCmd(), newAppListCmd(), newAppShowCmd(),
 	)
 	return cmd
 }
@@ -394,4 +396,172 @@ func appTextRow(payload protocol.AppRegistrationV1, eventID, completeness string
 	}
 	return fmt.Sprintf("app\t%s\t%s\t%s\t%s\t%s\t%s\t%s", payload.AppCoordinate, eventID, state,
 		payload.Name, payload.HomepageURL, strings.Join(profiles, ","), completeness)
+}
+
+// newAppInstallCmd installs one registered app onto a service public key.
+//
+// The flow is CLI-driven in v1 and deliberately so: everything it does is
+// signed Nostr, and a browser redirect/callback surface would add an HTTP
+// origin, a session, and a callback URL to a path that currently has none. The
+// redirect URI patterns an app registers exist for that follow-up; nothing here
+// resolves or contacts them.
+//
+// Two signatures are produced, and they say different things. The consent
+// challenge says "I, this principal, approve this exact installation, now". The
+// grant says "this principal is installed with this profile". The coordinator
+// verifies the first before accepting the second, and the second pins the first
+// so the moment of consent stays findable.
+func newAppInstallCmd() *cobra.Command {
+	workflow := grantWorkflow{index: defaultTeamPolicyIndexOptions(), mutation: defaultMutationOptions()}
+	var appCoordinate, target, appEventID string
+	var profileNames []string
+	var ttlSeconds int64
+	cmd := &cobra.Command{
+		Use: "install", Args: cobra.NoArgs,
+		Short: "Install a registered app onto a service key under one scope profile",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(appCoordinate) == "" || strings.TrimSpace(target) == "" {
+				return exitError(exitUsage, fmt.Errorf("--app and --target are required"))
+			}
+			profiles := make([]protocol.AppScopeProfile, 0, len(profileNames))
+			for _, name := range profileNames {
+				profile := protocol.AppScopeProfile(strings.TrimSpace(name))
+				if !profile.Valid() {
+					return exitError(exitUsage, fmt.Errorf("--scope-profile %q must be one of %s", name, strings.Join(protocol.AppScopeProfileNames(), ", ")))
+				}
+				profiles = append(profiles, profile)
+			}
+			if len(profiles) == 0 {
+				return exitError(exitUsage, fmt.Errorf("--scope-profile is required; choose from %s", strings.Join(protocol.AppScopeProfileNames(), ", ")))
+			}
+			if ttlSeconds <= 0 || ttlSeconds > protocol.MaxAppInstallChallengeTTLSeconds {
+				return exitError(exitUsage, fmt.Errorf("--consent-ttl must be between 1 and %d seconds", protocol.MaxAppInstallChallengeTTLSeconds))
+			}
+			evidence, signer, repository, err := workflow.prepare(cmd)
+			if err != nil {
+				return err
+			}
+			installer, err := publicKeyFromSigner(cmd.Context(), signer)
+			if err != nil {
+				return err
+			}
+			pinned := strings.ToLower(strings.TrimSpace(appEventID))
+			if pinned == "" {
+				// Default to the app revision the installer can actually see.
+				// Consent is given to what a registration declares at one
+				// revision, so the pin is never left implicit on the wire.
+				pinned, err = currentAppRevision(cmd, &workflow.index, repository, appCoordinate, profiles)
+				if err != nil {
+					return err
+				}
+			}
+			nonce := make([]byte, protocol.AppInstallChallengeNonceBytes)
+			if _, err := rand.Read(nonce); err != nil {
+				return exitError(exitGeneral, err)
+			}
+			at := time.Now().UTC()
+			challengeEvent, err := nip34.BuildAppInstallChallengeEvent(protocol.AppInstallChallengeV1{
+				Schema: protocol.SchemaAppInstallChallengeV1, Repository: repository, Team: workflow.team,
+				AppCoordinate: strings.TrimSpace(appCoordinate), AppEventID: pinned, ScopeProfiles: profiles,
+				InstallerPubKey: installer, TargetPubKey: strings.ToLower(strings.TrimSpace(target)),
+				Nonce: hex.EncodeToString(nonce), IssuedAt: at.Unix(), ExpiresAt: at.Unix() + ttlSeconds,
+			}, at)
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+			if err := signTeamPolicyEvent(cmd.Context(), signer, challengeEvent); err != nil {
+				return err
+			}
+			grantEvent, err := nip34.BuildSecurityOperationEvent(workflow.request(protocol.SecurityGrantOperationV1{
+				Schema: protocol.SchemaSecurityGrantV3, Team: workflow.team,
+				Principal:        strings.ToLower(strings.TrimSpace(target)),
+				Roles:            []protocol.GrantRole{protocol.GrantRoleIntegrationBot},
+				RepositoryScopes: []string{repository},
+				App: &protocol.GrantAppInstallationV1{
+					AppCoordinate: strings.TrimSpace(appCoordinate), AppEventID: pinned,
+					ScopeProfiles: profiles, ChallengeEventID: challengeEvent.ID.Hex(), InstallerPubKey: installer,
+				},
+			}, evidence.securityParents()...), at)
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+			if err := signTeamPolicyEvent(cmd.Context(), signer, grantEvent); err != nil {
+				return err
+			}
+			// The challenge travels in the command to the coordinator and is
+			// never published as manifest state: it is proof of a moment, not a
+			// fact about the repository.
+			return workflow.submit(cmd, "app-install", signer, repository, grantEvent,
+				map[string]any{"challenge_event": challengeEvent}, nil,
+				fmt.Sprintf("app\tinstall\t%s\t%s\t%s\t%s", appCoordinate, protocol.AppScopeProfileList(profiles), target, grantEvent.ID.Hex()),
+				map[string]any{
+					"team": workflow.team, "app": appCoordinate, "app_event_id": pinned,
+					"scope_profiles": protocol.AppScopeProfileList(profiles), "principal": target,
+					"challenge_event_id": challengeEvent.ID.Hex(),
+					"operation":          string(protocol.OpSecurityGrant), "operation_id": grantEvent.ID.Hex(),
+				})
+		},
+	}
+	cmd.Flags().StringVar(&appCoordinate, "app", "", "App registration coordinate to install")
+	cmd.Flags().StringSliceVar(&profileNames, "scope-profile", nil, "Scope profile to install under; repeatable. One of "+strings.Join(protocol.AppScopeProfileNames(), ", "))
+	cmd.Flags().StringVar(&target, "target", "", "Service public key the app acts as")
+	cmd.Flags().StringVar(&appEventID, "app-event-id", "", "Exact app registration revision consented to; defaults to the current projected revision")
+	cmd.Flags().Int64Var(&ttlSeconds, "consent-ttl", 300, "Seconds the signed consent challenge stays valid")
+	addGrantWorkflowFlags(cmd, &workflow)
+	return cmd
+}
+
+// currentAppRevision resolves the app revision an installer is consenting to
+// and proves it declares the profile before a signature is spent.
+func currentAppRevision(cmd *cobra.Command, opts *teamPolicyIndexOptions, repository, coordinate string, profiles []protocol.AppScopeProfile) (string, error) {
+	if strings.TrimSpace(opts.repoAddr) == "" {
+		opts.repoAddr = repository
+	}
+	store, repo, generation, err := openAppIndex(cmd, opts)
+	if err != nil {
+		return "", err
+	}
+	defer store.Close()
+	var record indexstore.AppRegistrationRecord
+	var found bool
+	err = store.View(cmd.Context(), func(tx indexstore.ReadTx) error {
+		key, keyErr := indexstore.AppRegistrationKeyForCoordinate(coordinate)
+		if keyErr != nil {
+			return keyErr
+		}
+		if key.Repository != repo {
+			return fmt.Errorf("app is not anchored in repository %s", repo)
+		}
+		var e error
+		record, found, e = tx.AppRegistration(cmd.Context(), key, generation)
+		return e
+	})
+	if err != nil {
+		return "", exitError(exitUsage, err)
+	}
+	if !found {
+		return "", exitError(exitNotFound, fmt.Errorf("app registration not found"))
+	}
+	if record.Completeness != indexstore.CompletenessComplete {
+		return "", exitError(exitIncomplete, fmt.Errorf("app registration projection is incomplete"))
+	}
+	if record.Revoked() {
+		return "", exitError(exitConflict, fmt.Errorf("app %s is revoked and cannot be installed", coordinate))
+	}
+	// Every profile must be one the app actually asks for at this revision, and
+	// the check happens before a signature is spent rather than after.
+	for _, profile := range profiles {
+		declared := false
+		for _, candidate := range record.App.ScopeProfiles {
+			if candidate == profile {
+				declared = true
+				break
+			}
+		}
+		if !declared {
+			return "", exitError(exitUsage, fmt.Errorf("app %s does not request scope profile %q; it requests %s",
+				coordinate, string(profile), protocol.AppScopeProfileList(record.App.ScopeProfiles)))
+		}
+	}
+	return record.EventID, nil
 }

@@ -55,6 +55,12 @@ type effectiveAuthority struct {
 	// repository-wide one. It is retained so a caller asking a question about
 	// the repository as a whole can be refused a team-scoped grant's answer.
 	team string
+	// appInstallation is set exactly when the resolved grant installs a
+	// third-party app. It is the runtime half of the Phase 3 criterion: the
+	// coordinator narrows the request against the app's current registration
+	// and the profile it was consented under, so an app can never exceed the
+	// scope its installation referenced.
+	appInstallation *protocol.GrantAppInstallationV1
 }
 
 // callerPolicy renders the authority as the shape the existing field and
@@ -147,6 +153,16 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 		// the audit able to name both identities.
 		authority.delegatedKey = authority.caller
 	}
+	// integration-bot is the app role, and it means nothing on its own. Without
+	// an installation block naming the app, the profile, and the consented
+	// registration revision, an ordinary grant carrying the role would reach
+	// every method in the profile union with NO app narrowing at all -- which
+	// would make the whole installation machinery optional. Dropping it here is
+	// a narrowing, so it can only ever refuse.
+	if decision.AppInstallation == nil {
+		authority.roles = withoutRole(authority.roles, RoleIntegrationBot)
+	}
+	authority.appInstallation = decision.AppInstallation
 	if len(authority.roles) == 0 {
 		return effectiveAuthority{}, fmt.Errorf("signed grants confer no service role for this request")
 	}
@@ -574,6 +590,18 @@ func (h *Handler) AuthorizeMethod(ctx context.Context, request MethodAuthorizati
 	}
 	authority = narrowed
 	policy = authority.callerPolicy()
+
+	// An installed app is narrowed by its own registration and profile set here
+	// too. This is the surface a third-party integration actually calls, so a
+	// narrowing applied only on the relay command path would leave the API
+	// bounded by the registry ceiling alone -- the profile union rather than the
+	// profiles this installation was consented under -- and would leave app
+	// revocation with nothing to cascade through.
+	if reason, appErr := h.admitInstalledApp(ctx, repo, method, authority.appInstallation); appErr != nil {
+		return unresolved(appErr.Error())
+	} else if reason != "" {
+		return deny(reason)
+	}
 
 	if request.RequireRepositoryWide {
 		if strings.TrimSpace(authority.team) != "" {

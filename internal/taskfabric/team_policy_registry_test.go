@@ -113,7 +113,11 @@ func TestServiceRolesForGrantRoles(t *testing.T) {
 		protocol.GrantRoleReviewer:          {RoleReviewer},
 		protocol.GrantRoleReadOnly:          {RoleReadOnly},
 		protocol.GrantRoleTeamGuest:         {RoleGuest},
-		protocol.GrantRoleIntegrationBot:    {},
+		// Phase 3 gives integration-bot its own service role. It confers nothing
+		// on its own: resolveSignedAuthority drops it unless the resolved grant
+		// carries an app installation, and the descriptors listing it are
+		// exactly the union of the v1 scope profiles.
+		protocol.GrantRoleIntegrationBot: {RoleIntegrationBot},
 		// The notification worker maps onto its own service role and onto
 		// nothing else. It is the one Phase 2 role that authorizes anything,
 		// and it authorizes exactly the one method that lists it: mapping it

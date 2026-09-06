@@ -38,13 +38,26 @@ const (
 	// onto any existing service role would hand that capability to everybody
 	// who already held a broader one.
 	RoleNotificationWorker Role = "notification-worker"
+	// RoleIntegrationBot is the service role an installed third-party app acts
+	// under, and it is added for the same reason RoleNotificationWorker was: it
+	// inherits from nothing. Mapping the signed integration-bot role onto an
+	// existing service role would hand every installed app the authority of
+	// whichever human role it borrowed.
+	//
+	// Its descriptor membership is DERIVED from the frozen v1 scope-profile
+	// table rather than hand-listed (see appProfileUnionRoles), so the registry
+	// ceiling and the profile vocabulary cannot drift apart. An app is bounded
+	// by that ceiling, then by its own profile, then by its grant's method
+	// scopes -- three narrowings, all fail-closed.
+	RoleIntegrationBot Role = "integration-bot"
 )
 
-// serviceRoles is the closed set a method descriptor may list. It is
-// deliberately unchanged by Phase 2: a signed role narrows onto one of these,
-// and no descriptor grows a new role by adding one to the signed vocabulary.
+// serviceRoles is the closed set a method descriptor may list. Phase 3 adds
+// exactly one member, integration-bot, and it is added because an installed app
+// inherits from no human role: a signed role narrows onto one of these, and no
+// descriptor grows a new role by adding one to the signed vocabulary.
 func serviceRoles() []Role {
-	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker}
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker, RoleIntegrationBot}
 }
 
 // AuthorizationMode is the closed operating mode of the service ACL.
@@ -524,6 +537,15 @@ func (h *Handler) authorize(ctx context.Context, ev *gonostr.Event, method strin
 		}
 		authority = narrowed
 		policy = authority.callerPolicy()
+	}
+
+	// An installed app is narrowed by its own registration and profile before a
+	// role is chosen, so an app can never reach a method the profile it was
+	// consented under does not enumerate.
+	if reason, appErr := h.admitInstalledApp(ctx, repo, method, authority.appInstallation); appErr != nil {
+		return unresolved(appErr.Error())
+	} else if reason != "" {
+		return deny(reason)
 	}
 
 	role, ok := allowedRole(policy.Roles, method)
@@ -1331,7 +1353,9 @@ type beadIssue struct {
 }
 
 func allowedRole(roles []Role, method string) (Role, bool) {
-	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest} {
+	// integration-bot is last: an installed app never borrows a human role, so
+	// it is only chosen when nothing else in the authority matches.
+	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleIntegrationBot} {
 		if containsRole(roles, role) && roleAllows(role, method) {
 			return role, true
 		}

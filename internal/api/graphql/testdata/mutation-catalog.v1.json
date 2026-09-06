@@ -2,6 +2,31 @@
   "Version": "manifest.api.mutation-catalog.v1",
   "Methods": [
     {
+      "Method": "app/install",
+      "Mutation": "team-policy",
+      "Resource": "role-grant",
+      "Revision": "none",
+      "CLIOperation": "app-install",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "challenge_event",
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "OptionalParams": [
+        "distribution_events",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "operator"
+      ]
+    },
+    {
       "Method": "app/register",
       "Mutation": "app-registration",
       "Resource": "app-registration",
@@ -820,6 +845,7 @@
       "OptionalParams": [],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -840,6 +866,7 @@
       "OptionalParams": [],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator",
         "reviewer",
@@ -1078,6 +1105,7 @@
       ],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator",
         "reviewer",
@@ -1100,6 +1128,7 @@
       "OptionalParams": [],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1119,6 +1148,7 @@
       "OptionalParams": [],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1140,6 +1170,7 @@
       ],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator",
         "reviewer",
@@ -1165,6 +1196,7 @@
       ],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator",
         "reviewer",
@@ -1187,6 +1219,7 @@
       "OptionalParams": [],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator",
         "reviewer",
@@ -1302,6 +1335,7 @@
       ],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1328,6 +1362,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1356,6 +1391,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator",
         "worker"
@@ -1382,6 +1418,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator",
         "reviewer",
@@ -1411,6 +1448,7 @@
         "admin",
         "dispatcher",
         "guest",
+        "integration-bot",
         "maintainer",
         "operator",
         "reviewer",
@@ -1531,6 +1569,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1555,6 +1594,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1603,6 +1643,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1626,6 +1667,7 @@
       ],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1648,6 +1690,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1673,6 +1716,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator",
         "reviewer",
@@ -1697,6 +1741,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1742,6 +1787,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator",
         "worker"
@@ -1766,6 +1812,7 @@
       ],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1813,6 +1860,7 @@
       ],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1835,6 +1883,7 @@
       ],
       "AllowedRoles": [
         "admin",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1859,6 +1908,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1881,6 +1931,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1903,6 +1954,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator"
       ]
@@ -1983,6 +2035,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "integration-bot",
         "maintainer",
         "operator",
         "worker"

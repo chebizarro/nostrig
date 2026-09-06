@@ -181,12 +181,24 @@ func TestSignedRolesMapOntoRegistryRoles(t *testing.T) {
 
 // TestReservedSignedRolesConferNothing proves integration-bot and
 // notification-worker do not silently inherit an existing role's capability.
+//
+// integration-bot now maps to its own service role, which the v1 scope-profile
+// union does list -- so this test also pins the narrowing that keeps that from
+// becoming a bypass: WITHOUT an app installation the role is dropped, and a
+// plain grant naming integration-bot authorizes nothing. Otherwise an admin
+// could issue an ordinary integration-bot grant and reach every profile method
+// with no app, no consent challenge, and no revocation cascade.
 func TestReservedSignedRolesConferNothing(t *testing.T) {
 	decision := allowedDecision()
 	decision.EffectiveRoles = []protocol.GrantRole{protocol.GrantRoleIntegrationBot, protocol.GrantRoleNotificationWorker}
 	h, _ := signedHandler(t, &stubPermissionResolver{decision: decision}, nil)
 	if err := signedAuthorize(t, h, signedTestKey(1), "task/create", map[string]any{"task_id": "t", "title": "t"}); err == nil {
 		t.Fatal("a reserved signed role authorized a task mutation")
+	}
+	// task/get is in task:read, so the role reaches it at the registry level.
+	// It must still be refused without an installation.
+	if err := signedAuthorize(t, h, signedTestKey(1), "task/get", map[string]any{"task_id": "t"}); err == nil {
+		t.Fatal("integration-bot reached a profile method with no app installation")
 	}
 }
 
@@ -427,15 +439,13 @@ func TestOverlayRoleCeilingNormalizesSignedRoles(t *testing.T) {
 			t.Fatalf("ceiling(%q) = %q,%v want %q", input, got, ok, want)
 		}
 	}
-	// A reserved signed role is a valid ceiling of nothing, which narrows.
-	for _, reserved := range []Role{"integration-bot"} {
-		got, ok := OverlayRoleCeiling(reserved)
-		if !ok || got != "" {
-			t.Fatalf("ceiling(%q) = %q,%v", reserved, got, ok)
-		}
+	// Neither app-facing role is reserved any more: each ceilings onto its own
+	// service role. integration-bot is additionally inert without an app
+	// installation, which resolveSignedAuthority enforces rather than the
+	// ceiling.
+	if got, ok := OverlayRoleCeiling("integration-bot"); !ok || got != RoleIntegrationBot {
+		t.Fatalf("ceiling(integration-bot) = %q,%v", got, ok)
 	}
-	// The notification worker is no longer reserved: it ceilings onto its own
-	// service role, which exactly one descriptor lists.
 	if got, ok := OverlayRoleCeiling("notification-worker"); !ok || got != RoleNotificationWorker {
 		t.Fatalf("ceiling(notification-worker) = %q,%v", got, ok)
 	}

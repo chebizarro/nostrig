@@ -149,3 +149,47 @@ func AdmitScopeProfiles(profiles []protocol.AppScopeProfile, authority GrantingA
 	}
 	return admissions, refusal
 }
+
+// appProfileUnionRoles widens exactly the descriptors named by the frozen v1
+// scope-profile table to admit RoleIntegrationBot, and nothing else.
+//
+// It is DERIVED rather than hand-listed on each descriptor, and that is a
+// deliberate departure from the registry's usual explicitness. The property
+// that matters here is an equality -- the set of methods an installed app may
+// ever reach IS the union of the v1 profiles -- and an equality maintained by
+// two hand-edited lists is an equality that eventually is not one. The
+// derivation source is itself explicit and frozen: extending it requires a new
+// schema name, not an edit. TestIntegrationBotCeilingIsExactlyTheProfileUnion
+// states the property in both directions anyway.
+func init() {
+	union := map[string]struct{}{}
+	for _, profile := range protocol.AppScopeProfiles() {
+		methods, _ := protocol.AppScopeProfileMethods(profile)
+		for _, method := range methods {
+			union[method] = struct{}{}
+		}
+	}
+	for index := range methodRegistry {
+		if _, ok := union[methodRegistry[index].Name]; !ok {
+			continue
+		}
+		roles := append([]Role(nil), methodRegistry[index].AllowedRoles...)
+		if !containsRole(roles, RoleIntegrationBot) {
+			roles = append(roles, RoleIntegrationBot)
+		}
+		methodRegistry[index].AllowedRoles = roles
+	}
+}
+
+// withoutRole removes one service role from an authority. It exists so a
+// narrowing reads as a narrowing at the call site rather than as a filter
+// somebody has to check the direction of.
+func withoutRole(roles []Role, drop Role) []Role {
+	out := make([]Role, 0, len(roles))
+	for _, role := range roles {
+		if role != drop {
+			out = append(out, role)
+		}
+	}
+	return out
+}

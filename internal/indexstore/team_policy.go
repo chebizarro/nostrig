@@ -79,34 +79,39 @@ type TeamRecord struct {
 // output is authoritative; a signed snapshot entity is an attestation that must
 // agree with it, never a source of capability.
 type RoleGrantRecord struct {
-	Key                             RoleGrantKey            `json:"key"`
-	ProjectionGeneration            string                  `json:"projection_generation"`
-	GrantID                         string                  `json:"grant_id"`
-	ParentGrantID                   string                  `json:"parent_grant_id,omitempty"`
-	State                           protocol.RoleGrantState `json:"state"`
-	Roles                           []protocol.GrantRole    `json:"roles"`
-	RepositoryScopes                []string                `json:"repository_scopes"`
-	ProjectScopes                   []string                `json:"project_scopes,omitempty"`
-	TaskScopes                      []string                `json:"task_scopes,omitempty"`
-	MethodScopes                    []string                `json:"method_scopes,omitempty"`
-	WorkerIdentity                  string                  `json:"worker_identity,omitempty"`
-	ReviewerIdentity                string                  `json:"reviewer_identity,omitempty"`
-	DelegatedKey                    string                  `json:"delegated_key,omitempty"`
-	ExpiresAt                       *int64                  `json:"expires_at,omitempty"`
-	DelegationDepth                 int                     `json:"delegation_depth"`
-	IssuedAt                        int64                   `json:"issued_at"`
-	IssuedByEventID                 string                  `json:"issued_by_event_id"`
-	RevokedByEventID                string                  `json:"revoked_by_event_id,omitempty"`
-	SecurityFrontier                []string                `json:"security_frontier"`
-	SnapshotEventID                 string                  `json:"snapshot_event_id,omitempty"`
-	Policy                          string                  `json:"policy"`
-	PolicyEventID                   string                  `json:"policy_event_id"`
-	ScopeDigest                     string                  `json:"scope_digest"`
-	AuthorizationEvidenceCoordinate string                  `json:"authorization_evidence_coordinate,omitempty"`
-	Completeness                    Completeness            `json:"completeness"`
-	Reason                          ReasonCode              `json:"reason,omitempty"`
-	ProjectionDigest                string                  `json:"projection_digest"`
-	RowRevision                     uint64                  `json:"row_revision"`
+	Key                  RoleGrantKey            `json:"key"`
+	ProjectionGeneration string                  `json:"projection_generation"`
+	GrantID              string                  `json:"grant_id"`
+	ParentGrantID        string                  `json:"parent_grant_id,omitempty"`
+	State                protocol.RoleGrantState `json:"state"`
+	Roles                []protocol.GrantRole    `json:"roles"`
+	RepositoryScopes     []string                `json:"repository_scopes"`
+	ProjectScopes        []string                `json:"project_scopes,omitempty"`
+	TaskScopes           []string                `json:"task_scopes,omitempty"`
+	MethodScopes         []string                `json:"method_scopes,omitempty"`
+	WorkerIdentity       string                  `json:"worker_identity,omitempty"`
+	ReviewerIdentity     string                  `json:"reviewer_identity,omitempty"`
+	DelegatedKey         string                  `json:"delegated_key,omitempty"`
+	ExpiresAt            *int64                  `json:"expires_at,omitempty"`
+	DelegationDepth      int                     `json:"delegation_depth"`
+	IssuedAt             int64                   `json:"issued_at"`
+	IssuedByEventID      string                  `json:"issued_by_event_id"`
+	RevokedByEventID     string                  `json:"revoked_by_event_id,omitempty"`
+	SecurityFrontier     []string                `json:"security_frontier"`
+	SnapshotEventID      string                  `json:"snapshot_event_id,omitempty"`
+	Policy               string                  `json:"policy"`
+	PolicyEventID        string                  `json:"policy_event_id"`
+	ScopeDigest          string                  `json:"scope_digest"`
+	// App is set exactly when this grant is an app installation. It lives in
+	// the record JSON rather than in a column: nothing queries grants by app,
+	// and a column would be a second copy of a fact the signed payload already
+	// carries.
+	App                             *protocol.GrantAppInstallationV1 `json:"app,omitempty"`
+	AuthorizationEvidenceCoordinate string                           `json:"authorization_evidence_coordinate,omitempty"`
+	Completeness                    Completeness                     `json:"completeness"`
+	Reason                          ReasonCode                       `json:"reason,omitempty"`
+	ProjectionDigest                string                           `json:"projection_digest"`
+	RowRevision                     uint64                           `json:"row_revision"`
 }
 
 // TeamSecurityRecord is the reduced state of one team's append-only security
@@ -277,7 +282,7 @@ func CanonicalRoleGrantRecord(input RoleGrantRecord) (RoleGrantRecord, error) {
 	if out.DelegatedKey != "" && out.ExpiresAt == nil {
 		return RoleGrantRecord{}, fmt.Errorf("delegated key requires an expiry")
 	}
-	out.ScopeDigest = protocol.GrantScopeDigest(out.Roles, out.RepositoryScopes, out.ProjectScopes, out.TaskScopes, out.MethodScopes, out.WorkerIdentity, out.ReviewerIdentity)
+	out.ScopeDigest = protocol.GrantScopeDigestWithApp(out.Roles, out.RepositoryScopes, out.ProjectScopes, out.TaskScopes, out.MethodScopes, out.WorkerIdentity, out.ReviewerIdentity, out.App)
 	if out.Completeness == "" {
 		out.Completeness = CompletenessComplete
 	}

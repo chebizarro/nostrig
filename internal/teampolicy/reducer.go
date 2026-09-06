@@ -63,6 +63,10 @@ type Grant struct {
 	SupersededByGrantID string
 	Policy              string
 	PolicyEventID       string
+	// App is set exactly when this grant is an app installation. It is carried
+	// through the fold unchanged: an installation is narrowed by nothing and
+	// delegated by nothing, so there is no chain rule to apply to it.
+	App *protocol.GrantAppInstallationV1
 }
 
 // Active reports whether the grant is unrevoked and unexpired at instant.
@@ -297,6 +301,7 @@ func (s *foldState) applyGrant(input SecurityInput, payload protocol.SecurityGra
 		ReviewerIdentity: payload.ReviewerIdentity, DelegatedKey: payload.DelegatedKey,
 		ExpiresAt: payload.ExpiresAt, Depth: 1, IssuedAt: input.CreatedAt,
 		IssuedByEventID: input.EventID, Policy: input.Policy, PolicyEventID: input.PolicyEventID,
+		App: payload.App,
 	}
 	if payload.ParentGrantID != "" {
 		parent, ok := s.grantsByID[payload.ParentGrantID]

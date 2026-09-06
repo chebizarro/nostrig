@@ -10,7 +10,7 @@ import (
 
 func TestAppCommandsMapToExactRegistryMethods(t *testing.T) {
 	app := findCommand(t, "app")
-	for _, name := range []string{"register", "update", "revoke", "list", "show"} {
+	for _, name := range []string{"register", "update", "revoke", "install", "list", "show"} {
 		if findSubcommand(app, name) == nil {
 			t.Fatalf("app %s is missing", name)
 		}
@@ -21,6 +21,11 @@ func TestAppCommandsMapToExactRegistryMethods(t *testing.T) {
 		"app-register": "app/register",
 		"app-update":   "app/update",
 		"app-revoke":   "app/revoke",
+		// Installing is a NEW capability and gets its own method: a grant
+		// scoped to grant/issue must not thereby admit introducing an outside
+		// integration. Retiring an installation is the ordinary grant/revoke,
+		// because revocation only ever narrows.
+		"app-install": "app/install",
 	} {
 		method, ok := taskfabric.MethodNameForCLIOperation(operation)
 		if !ok || method != want {
@@ -45,6 +50,7 @@ func TestAppCLIParametersMatchTheirMethodDescriptors(t *testing.T) {
 		"app-register": {"repo_addr": "r", "app_event": "e"},
 		"app-update":   {"repo_addr": "r", "app_event": "e", "expected_event_id": "x"},
 		"app-revoke":   {"repo_addr": "r", "app_event": "e", "expected_event_id": "x"},
+		"app-install":  {"repo_addr": "r", "team": "t", "security_event": "e", "challenge_event": "c"},
 	}
 	descriptors := map[string]taskfabric.MethodDescriptor{}
 	for _, descriptor := range taskfabric.MethodDescriptors() {
@@ -97,5 +103,27 @@ func TestAppTextRowNamesStateProfilesAndHomepage(t *testing.T) {
 	payload.RevokedAt = &at
 	if !strings.Contains(appTextRow(payload, "", ""), "revoked") {
 		t.Fatal("a tombstone did not render as revoked")
+	}
+}
+
+// Installing is a grant, so it must not acquire a second uninstall surface:
+// retiring an installation is the ordinary grant/revoke, and a refresh token
+// would be a second credential with its own lifetime and its own way of
+// outliving the grant it was minted from.
+func TestAppSurfaceHasNoUninstallOrRefreshCommand(t *testing.T) {
+	app := findCommand(t, "app")
+	for _, absent := range []string{"uninstall", "refresh", "rotate", "token"} {
+		if findSubcommand(app, absent) != nil {
+			t.Fatalf("app %s exists; rotation is revoke plus install and nothing else", absent)
+		}
+	}
+	for _, operation := range []string{"app-uninstall", "app-refresh", "app-rotate"} {
+		if method, ok := taskfabric.MethodNameForCLIOperation(operation); ok {
+			t.Fatalf("operation %s addresses method %s", operation, method)
+		}
+	}
+	// grant/revoke is the retirement path and it is registered.
+	if method, ok := taskfabric.MethodNameForCLIOperation("grant-revoke"); !ok || method != "grant/revoke" {
+		t.Fatalf("grant-revoke resolves to %s ok=%v", method, ok)
 	}
 }

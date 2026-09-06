@@ -472,6 +472,19 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			}
 			var group *MutationGroup
 			switch descriptor.Handler {
+			case handleAppInstall:
+				// Both halves of the Phase 3 criterion run before anything is
+				// prepared: the consent challenge proves a human approved this
+				// exact binding, and the scope check proves the installer holds
+				// every method the referenced profile admits.
+				installation, _, challengeErr := verifyAppInstallChallenge(grantRequest, now)
+				if challengeErr != nil {
+					return nil, challengeErr
+				}
+				if scopeErr := h.admitInstallAgainstInstallerAuthority(ctx, grantRequest.Repository, grantRequest.Team, caller, installation, now); scopeErr != nil {
+					return nil, scopeErr
+				}
+				group, err = preparer.PrepareAppInstall(ctx, grantRequest)
 			case handleGrantIssue:
 				group, err = preparer.PrepareGrantIssue(ctx, grantRequest)
 			case handleGrantDelegate:

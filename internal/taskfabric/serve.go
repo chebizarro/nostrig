@@ -140,6 +140,10 @@ type Handler struct {
 	// the coordinator and is read from the local projection, exactly as the
 	// customer directory is.
 	AppRegistrationMutations AppRegistrationPreparingLedger
+	// Apps reads projected app registrations. Authorization consults it on
+	// every request presenting an installation credential, which is what makes
+	// an app revocation take effect without rewriting a single grant.
+	Apps AppRegistrationStateRepository
 	// NotificationStateMutations prepares owner-signed preference and inbox
 	// revisions.
 	NotificationStateMutations NotificationStatePreparingLedger
@@ -377,6 +381,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("dashboard publication requires durable dual-write execution")
 	case handleAppRegistrationPublish:
 		return nil, fmt.Errorf("app registration publication requires durable dual-write execution")
+	case handleAppInstall:
+		return nil, fmt.Errorf("app installation requires durable dual-write execution")
 	case handleDashboardQuery:
 		return h.dispatchDashboardQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleViewIntentPublish:

@@ -21,6 +21,18 @@ const (
 	// envelope -- but it is named here so the query that asks for one and the
 	// receiver that opens one cannot drift apart.
 	KindGiftWrap = 1059
+	// KindAppInstallChallenge is the NIP-98-shaped authorization artifact an
+	// installing principal signs to consent to one app installation.
+	//
+	// Like KindGiftWrap it carries no Manifest STATE: it is never ingested,
+	// never projected, and confers nothing by itself. It is named here so the
+	// signer and the verifier cannot drift apart about which kind a consent
+	// lives in. The NIP-98 kind is reused rather than minted fresh because this
+	// is exactly what that kind is for -- a short-lived signed authorization
+	// artifact -- and cross-protocol confusion is blocked in the direction that
+	// matters: this verifier requires manifest.app-install-challenge.v1 content,
+	// which no HTTP-auth token carries.
+	KindAppInstallChallenge = 27235
 )
 
 const (

@@ -263,6 +263,7 @@ const (
 	handleDashboardPublish
 	handleDashboardQuery
 	handleAppRegistrationPublish
+	handleAppInstall
 	handleViewIntentPublish
 	handleCycleQuery
 	handleCycleMembership
@@ -805,6 +806,20 @@ var methodRegistry = []MethodDescriptor{
 	// The three methods are separate because a grant naming one must not admit
 	// the others: introducing an integration and retiring one are different
 	// acts with different consequences.
+	// One installation is issued under its own method, never as a mode of
+	// grant/issue: a grant scoped to grant/issue lets a principal add a
+	// teammate and must not thereby let them introduce an outside integration.
+	// Retiring an installation is the ordinary grant/revoke, because revocation
+	// only ever narrows.
+	{
+		Name: "app/install", CLIOperation: "app-install", Handler: handleAppInstall, Mutation: MutationTeamPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRoleGrant, Revision: RevisionNone,
+		Parameters: ParameterExpectations{
+			Required: []string{"repo_addr", "team", "security_event", "challenge_event"},
+			Optional: []string{"grant_snapshot_event", "rotation_event", "team_snapshot_event", "distribution_events"},
+		},
+		AllowedRoles: teamPolicyCoordinationRoles(),
+	},
 	{
 		Name: "app/register", CLIOperation: "app-register", Handler: handleAppRegistrationPublish, Mutation: MutationAppRegistration, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceAppRegistration, Revision: RevisionNone,
@@ -1508,9 +1523,11 @@ func ServiceRolesForGrantRoles(roles []protocol.GrantRole) []Role {
 			// role authorizes exactly one method and inherits nothing.
 			mapped[RoleNotificationWorker] = struct{}{}
 		case protocol.GrantRoleIntegrationBot:
-			// Reserved with no broad implication. A descriptor must list it
-			// explicitly before it authorizes anything, so mapping it to an
-			// existing role here would invent capability.
+			// Phase 3 gives the reserved role its own service role and nothing
+			// else. The descriptors that list it are exactly the union of the
+			// v1 app scope profiles, so this mapping invents no capability: it
+			// names the ceiling the profile table already fixed.
+			mapped[RoleIntegrationBot] = struct{}{}
 		}
 	}
 	out := make([]Role, 0, len(mapped))

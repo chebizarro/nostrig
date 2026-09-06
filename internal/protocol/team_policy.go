@@ -16,11 +16,19 @@ import (
 // kind-30910 collaboration entities; the five security payloads are typed
 // kind-1900 operation values in the security domain.
 const (
-	SchemaOrganizationTeamV1    = "manifest.organization-team.v1"
-	SchemaRoleGrantSnapshotV1   = "manifest.role-grant-snapshot.v1"
-	SchemaRoleGrantSnapshotV2   = "manifest.role-grant-snapshot.v2"
-	SchemaSecurityGrantV1       = "manifest.security-grant.v1"
-	SchemaSecurityGrantV2       = "manifest.security-grant.v2"
+	SchemaOrganizationTeamV1  = "manifest.organization-team.v1"
+	SchemaRoleGrantSnapshotV1 = "manifest.role-grant-snapshot.v1"
+	SchemaRoleGrantSnapshotV2 = "manifest.role-grant-snapshot.v2"
+	SchemaRoleGrantSnapshotV3 = "manifest.role-grant-snapshot.v3"
+	SchemaSecurityGrantV1     = "manifest.security-grant.v1"
+	SchemaSecurityGrantV2     = "manifest.security-grant.v2"
+	// V3 adds exactly one thing: the app-installation block. It is a new schema
+	// name rather than an optional field on v2 for the reason the v2/task-scope
+	// split already established -- a reader that silently ignored the block
+	// would admit an app-scoped grant as an ordinary one, which is the widening
+	// this whole workstream exists to prevent. A grant with no installation
+	// stays byte-compatible v1 or v2 and keeps its existing scope digest.
+	SchemaSecurityGrantV3       = "manifest.security-grant.v3"
 	SchemaSecurityRevokeV1      = "manifest.security-revoke.v1"
 	SchemaSecurityDelegateV1    = "manifest.security-delegate.v1"
 	SchemaSecurityDelegateV2    = "manifest.security-delegate.v2"
@@ -193,24 +201,26 @@ type OrganizationTeamV1 struct {
 // It is a projection of the append-only security operation DAG signed by the
 // coordination epoch authority; it never confers authority by itself.
 type RoleGrantSnapshotV1 struct {
-	Schema                 string         `json:"schema"`
-	Team                   string         `json:"team"`
-	Principal              string         `json:"principal"`
-	GrantID                string         `json:"grant_id"`
-	State                  RoleGrantState `json:"state"`
-	Roles                  []GrantRole    `json:"roles"`
-	RepositoryScopes       []string       `json:"repository_scopes"`
-	ProjectScopes          []string       `json:"project_scopes,omitempty"`
-	TaskScopes             []string       `json:"task_scopes,omitempty"`
-	MethodScopes           []string       `json:"method_scopes,omitempty"`
-	WorkerIdentity         string         `json:"worker_identity,omitempty"`
-	ReviewerIdentity       string         `json:"reviewer_identity,omitempty"`
-	DelegatedKey           string         `json:"delegated_key,omitempty"`
-	ExpiresAt              *int64         `json:"expires_at,omitempty"`
-	ParentGrantID          string         `json:"parent_grant_id,omitempty"`
-	Policy                 string         `json:"policy"`
-	PolicyEventID          string         `json:"policy_event_id"`
-	GrantOperationFrontier []string       `json:"grant_operation_frontier"`
+	Schema           string         `json:"schema"`
+	Team             string         `json:"team"`
+	Principal        string         `json:"principal"`
+	GrantID          string         `json:"grant_id"`
+	State            RoleGrantState `json:"state"`
+	Roles            []GrantRole    `json:"roles"`
+	RepositoryScopes []string       `json:"repository_scopes"`
+	ProjectScopes    []string       `json:"project_scopes,omitempty"`
+	TaskScopes       []string       `json:"task_scopes,omitempty"`
+	MethodScopes     []string       `json:"method_scopes,omitempty"`
+	WorkerIdentity   string         `json:"worker_identity,omitempty"`
+	ReviewerIdentity string         `json:"reviewer_identity,omitempty"`
+	DelegatedKey     string         `json:"delegated_key,omitempty"`
+	ExpiresAt        *int64         `json:"expires_at,omitempty"`
+	ParentGrantID    string         `json:"parent_grant_id,omitempty"`
+	// App is present exactly on an app installation and requires v3.
+	App                    *GrantAppInstallationV1 `json:"app,omitempty"`
+	Policy                 string                  `json:"policy"`
+	PolicyEventID          string                  `json:"policy_event_id"`
+	GrantOperationFrontier []string                `json:"grant_operation_frontier"`
 }
 
 // SecurityGrantOperationV1 is the typed `security/grant` value. Its outer event
@@ -231,6 +241,8 @@ type SecurityGrantOperationV1 struct {
 	ExpiresAt        *int64      `json:"expires_at,omitempty"`
 	ParentGrantID    string      `json:"parent_grant_id,omitempty"`
 	DelegateEventID  string      `json:"delegate_event_id,omitempty"`
+	// App is present exactly on an app installation and requires v3.
+	App *GrantAppInstallationV1 `json:"app,omitempty"`
 }
 
 // SecurityRevokeOperationV1 is the typed `security/revoke` value.
@@ -340,6 +352,15 @@ func TeamKeyRecipientDigest(epoch uint64, recipients []string) string {
 // capability surface. It is the identity a projection compares and a delegation
 // hop narrows; it contains no key material.
 func GrantScopeDigest(roles []GrantRole, repositoryScopes, projectScopes, taskScopes, methodScopes []string, workerIdentity, reviewerIdentity string) string {
+	return GrantScopeDigestWithApp(roles, repositoryScopes, projectScopes, taskScopes, methodScopes, workerIdentity, reviewerIdentity, nil)
+}
+
+// GrantScopeDigestWithApp is the same commitment extended to cover an app
+// installation. A grant with no installation produces the identical bytes
+// GrantScopeDigest always produced, so every existing projection compares equal
+// and no migration is needed; an installation adds one section, so two grants
+// differing only in which app holds them can never share an identity.
+func GrantScopeDigestWithApp(roles []GrantRole, repositoryScopes, projectScopes, taskScopes, methodScopes []string, workerIdentity, reviewerIdentity string, app *GrantAppInstallationV1) string {
 	h := sha256.New()
 	writeDigestSection(h, "roles", grantRoleStrings(roles))
 	writeDigestSection(h, "repository_scopes", repositoryScopes)
@@ -351,6 +372,13 @@ func GrantScopeDigest(roles []GrantRole, repositoryScopes, projectScopes, taskSc
 	writeDigestSection(h, "method_scopes", methodScopes)
 	writeDigestSection(h, "worker_identity", []string{workerIdentity})
 	writeDigestSection(h, "reviewer_identity", []string{reviewerIdentity})
+	// Preserve the v1/v2 commitment byte-for-byte when the grant installs no app.
+	if app != nil {
+		writeDigestSection(h, "app_installation", []string{
+			app.AppCoordinate, app.AppEventID, AppScopeProfileList(app.ScopeProfiles),
+			app.ChallengeEventID, app.InstallerPubKey,
+		})
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -653,8 +681,8 @@ func DecodeOrganizationTeam(entity CollaborationEntity) (OrganizationTeamV1, err
 // CanonicalRoleGrantSnapshotV1 validates and normalizes a role-grant snapshot.
 func CanonicalRoleGrantSnapshotV1(input RoleGrantSnapshotV1) (RoleGrantSnapshotV1, error) {
 	payload := input
-	if payload.Schema != SchemaRoleGrantSnapshotV1 && payload.Schema != SchemaRoleGrantSnapshotV2 {
-		return RoleGrantSnapshotV1{}, fmt.Errorf("role grant snapshot schema must be %s or %s", SchemaRoleGrantSnapshotV1, SchemaRoleGrantSnapshotV2)
+	if payload.Schema != SchemaRoleGrantSnapshotV1 && payload.Schema != SchemaRoleGrantSnapshotV2 && payload.Schema != SchemaRoleGrantSnapshotV3 {
+		return RoleGrantSnapshotV1{}, fmt.Errorf("role grant snapshot schema must be %s, %s, or %s", SchemaRoleGrantSnapshotV1, SchemaRoleGrantSnapshotV2, SchemaRoleGrantSnapshotV3)
 	}
 	if payload.Schema == SchemaRoleGrantSnapshotV1 && len(payload.TaskScopes) != 0 {
 		return RoleGrantSnapshotV1{}, fmt.Errorf("task_scopes require %s", SchemaRoleGrantSnapshotV2)
@@ -696,6 +724,19 @@ func CanonicalRoleGrantSnapshotV1(input RoleGrantSnapshotV1) (RoleGrantSnapshotV
 	payload.TaskScopes = scopes.taskScopes
 	payload.MethodScopes = scopes.methodScopes
 
+	if err := validateGrantAppInstallation(payload.Schema == SchemaRoleGrantSnapshotV3, payload.App, payload.Roles, payload.MethodScopes, payload.ParentGrantID, "role grant snapshot"); err != nil {
+		return RoleGrantSnapshotV1{}, err
+	}
+	if payload.App != nil {
+		app, appErr := CanonicalGrantAppInstallationV1(*payload.App)
+		if appErr != nil {
+			return RoleGrantSnapshotV1{}, fmt.Errorf("role grant snapshot app: %w", appErr)
+		}
+		if app.InstallerPubKey == payload.Principal {
+			return RoleGrantSnapshotV1{}, fmt.Errorf("role grant snapshot app installer must differ from the installed principal")
+		}
+		payload.App = &app
+	}
 	if payload.ParentGrantID != "" {
 		if !lowerHexID(payload.ParentGrantID) {
 			return RoleGrantSnapshotV1{}, fmt.Errorf("parent_grant_id must be a lowercase event ID")
@@ -839,11 +880,14 @@ func canonicalSecurityGrant(operation *Operation, team string, createdAt int64) 
 	if err := strictFormulaDecode(operation.Value, &payload); err != nil {
 		return nil, fmt.Errorf("decode security/grant value: %w", err)
 	}
-	if payload.Schema != SchemaSecurityGrantV1 && payload.Schema != SchemaSecurityGrantV2 {
-		return nil, fmt.Errorf("security/grant schema must be %s or %s", SchemaSecurityGrantV1, SchemaSecurityGrantV2)
+	if payload.Schema != SchemaSecurityGrantV1 && payload.Schema != SchemaSecurityGrantV2 && payload.Schema != SchemaSecurityGrantV3 {
+		return nil, fmt.Errorf("security/grant schema must be %s, %s, or %s", SchemaSecurityGrantV1, SchemaSecurityGrantV2, SchemaSecurityGrantV3)
 	}
 	if payload.Schema == SchemaSecurityGrantV1 && rawJSONHasField(operation.Value, "task_scopes") {
 		return nil, fmt.Errorf("security/grant task_scopes require %s", SchemaSecurityGrantV2)
+	}
+	if payload.Schema != SchemaSecurityGrantV3 && rawJSONHasField(operation.Value, "app") {
+		return nil, fmt.Errorf("security/grant app installations require %s", SchemaSecurityGrantV3)
 	}
 	if payload.Team != team {
 		return nil, fmt.Errorf("security/grant team must equal the operation target")
@@ -894,6 +938,19 @@ func canonicalSecurityGrant(operation *Operation, team string, createdAt int64) 
 				return nil, fmt.Errorf("security/grant %s must also be a causal parent", reference.name)
 			}
 		}
+	}
+	if err := validateGrantAppInstallation(payload.Schema == SchemaSecurityGrantV3, payload.App, payload.Roles, payload.MethodScopes, payload.ParentGrantID, "security/grant"); err != nil {
+		return nil, err
+	}
+	if payload.App != nil {
+		app, appErr := CanonicalGrantAppInstallationV1(*payload.App)
+		if appErr != nil {
+			return nil, fmt.Errorf("security/grant app: %w", appErr)
+		}
+		if app.InstallerPubKey == payload.Principal {
+			return nil, fmt.Errorf("security/grant app installer must differ from the installed principal")
+		}
+		payload.App = &app
 	}
 	return payload, nil
 }

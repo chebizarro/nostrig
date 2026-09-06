@@ -644,3 +644,14 @@ func AppRegistrationDigest(payload AppRegistrationV1) (string, error) {
 	digest := sha256.Sum256(body)
 	return hex.EncodeToString(digest[:]), nil
 }
+
+// AppScopeProfileList renders a canonical profile set for a message or a
+// digest section. One spelling, so a refusal, a consent screen, and a
+// commitment never disagree about how a set is written down.
+func AppScopeProfileList(profiles []AppScopeProfile) string {
+	out := make([]string, 0, len(profiles))
+	for _, profile := range profiles {
+		out = append(out, string(profile))
+	}
+	return strings.Join(out, ",")
+}

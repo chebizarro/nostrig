@@ -65,9 +65,11 @@ type PublishedGrant struct {
 	RevokedByEventID string                  `json:"revoked_by_event_id,omitempty"`
 	SnapshotEventID  string                  `json:"snapshot_event_id,omitempty"`
 	ScopeDigest      string                  `json:"scope_digest"`
-	SecurityFrontier []string                `json:"security_frontier"`
-	Completeness     indexstore.Completeness `json:"completeness"`
-	Reason           indexstore.ReasonCode   `json:"reason,omitempty"`
+	// App is set exactly when this grant is an app installation.
+	App              *protocol.GrantAppInstallationV1 `json:"app,omitempty"`
+	SecurityFrontier []string                         `json:"security_frontier"`
+	Completeness     indexstore.Completeness          `json:"completeness"`
+	Reason           indexstore.ReasonCode            `json:"reason,omitempty"`
 }
 
 // TeamSecurityState is one team's reduced epoch and frontier state.
@@ -415,7 +417,7 @@ func publishedGrant(record indexstore.RoleGrantRecord) PublishedGrant {
 		ExpiresAt: record.ExpiresAt, DelegationDepth: record.DelegationDepth,
 		IssuedAt: record.IssuedAt, IssuedByEventID: record.IssuedByEventID,
 		RevokedByEventID: record.RevokedByEventID, SnapshotEventID: record.SnapshotEventID,
-		ScopeDigest: record.ScopeDigest, SecurityFrontier: record.SecurityFrontier,
+		ScopeDigest: record.ScopeDigest, App: record.App, SecurityFrontier: record.SecurityFrontier,
 		Completeness: record.Completeness, Reason: record.Reason,
 	}
 }

@@ -323,6 +323,38 @@ func BuildAppRegistrationEntityEvent(payload protocol.AppRegistrationV1, at time
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildAppInstallChallengeEvent constructs an unsigned consent challenge.
+//
+// It is NOT a kind-30910 entity and never becomes manifest state: it is the
+// short-lived artifact an installing principal signs to say yes, once, to one
+// exact installation. The coordinator verifies it at submission; the grant that
+// results pins its event ID so the moment of consent stays auditable.
+func BuildAppInstallChallengeEvent(payload protocol.AppInstallChallengeV1, at time.Time) (*gonostr.Event, error) {
+	canonical, err := protocol.CanonicalAppInstallChallengeV1(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build app install challenge: %w", err)
+	}
+	content, err := json.Marshal(canonical)
+	if err != nil {
+		return nil, fmt.Errorf("encode app install challenge: %w", err)
+	}
+	event := &gonostr.Event{
+		Kind:      gonostr.Kind(protocol.KindAppInstallChallenge),
+		CreatedAt: gonostr.Timestamp(at.UTC().Unix()),
+		Tags: gonostr.Tags{
+			{protocol.TagSchema, canonical.Schema},
+			{protocol.TagTopic, protocol.EntityAppRegistration.Topic()},
+			{protocol.TagAddress, canonical.AppCoordinate},
+			{protocol.TagPubKey, canonical.TargetPubKey},
+		},
+		Content: string(content),
+	}
+	if _, err := protocol.DecodeAppInstallChallengeEvent(event); err != nil {
+		return nil, fmt.Errorf("validate app install challenge event: %w", err)
+	}
+	return event, nil
+}
+
 // BuildViewUserIntentEntityEvent constructs an unsigned typed kind-30910
 // per-user view intent. It is signed by its owner, so a favorite is one
 // principal's own statement rather than a row somebody wrote for them.

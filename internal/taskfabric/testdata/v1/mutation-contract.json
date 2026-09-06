@@ -16,6 +16,25 @@
   },
   "methods": [
     {
+      "cli_operation": "app-install",
+      "method": "app/install",
+      "mutation": "team-policy",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "team",
+        "security_event",
+        "challenge_event"
+      ],
+      "optional": [
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event",
+        "distribution_events"
+      ]
+    },
+    {
       "cli_operation": "app-register",
       "method": "app/register",
       "mutation": "app-registration",

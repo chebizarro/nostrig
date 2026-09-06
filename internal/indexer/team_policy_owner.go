@@ -545,7 +545,7 @@ func teamPolicyRecords(repository, generation, team string, projection teampolic
 			DelegatedKey: grant.DelegatedKey, ExpiresAt: grant.ExpiresAt, DelegationDepth: grant.Depth,
 			IssuedAt: grant.IssuedAt, IssuedByEventID: grant.IssuedByEventID, RevokedByEventID: grant.RevokedByEventID,
 			SecurityFrontier: projection.Frontier, Policy: grant.Policy, PolicyEventID: grant.PolicyEventID,
-			Completeness: completeness, Reason: reason,
+			App: grant.App, Completeness: completeness, Reason: reason,
 		})
 		if err != nil {
 			continue
