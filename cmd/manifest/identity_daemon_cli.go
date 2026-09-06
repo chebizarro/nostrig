@@ -17,6 +17,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/spf13/cobra"
 )
 
@@ -46,7 +47,7 @@ func (p *identityDaemonPublisher) Prepare(ctx context.Context, b protocol.Identi
 	if err != nil {
 		return identitydaemon.Artifact{}, err
 	}
-	return identitydaemon.Artifact{InnerEventJSON: prepared.InnerEventJSON(), GiftWrapEventJSON: prepared.GiftWrapEventJSON(), RequestEventID: prepared.RequestEventID(), PublishedEventID: prepared.PublishedEventID(), Recipient: prepared.Recipient(), CorrelationID: prepared.CorrelationID()}, nil
+	return identitydaemon.Artifact{Operation: "identity-bind", InnerEventJSON: prepared.InnerEventJSON(), GiftWrapEventJSON: prepared.GiftWrapEventJSON(), RequestEventID: prepared.RequestEventID(), PublishedEventID: prepared.PublishedEventID(), Recipient: prepared.Recipient(), CorrelationID: prepared.CorrelationID()}, nil
 }
 func (p *identityDaemonPublisher) Publish(ctx context.Context, a identitydaemon.Artifact) (identitydaemon.PublishResult, error) {
 	prepared, err := cliapp.RestorePreparedMutation(a.InnerEventJSON, a.GiftWrapEventJSON, a.RequestEventID, a.PublishedEventID, a.Recipient, a.CorrelationID)
@@ -73,8 +74,9 @@ func (p *identityDaemonPublisher) Materialized(ctx context.Context, b protocol.I
 
 func newIdentityDaemonCmd() *cobra.Command {
 	idx := defaultTeamPolicyIndexOptions()
-	var listen, publicBase, journal, bunker, signerSecret string
+	var listen, publicBase, journal, bunker, signerSecret, scimBearerFile string
 	var clients []string
+	var scimEnabled, allowExternalListen bool
 	m := defaultMutationOptions()
 	cmd := &cobra.Command{Use: "daemon", Short: "Run the OIDC identification bridge", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		store, repo, generation, err := openCustomerIndex(cmd, &idx)
@@ -135,10 +137,48 @@ func newIdentityDaemonCmd() *cobra.Command {
 			store.Close()
 			return err
 		}
+		if scimEnabled {
+			if authority.Authority.SCIM != nil {
+				for _, mapping := range authority.Authority.SCIM.Groups {
+					if err = taskfabric.ValidateGrantMethodScopes(mapping.MethodScopes); err != nil {
+						journalStore.Close()
+						store.Close()
+						return fmt.Errorf("signed SCIM mapping: %w", err)
+					}
+				}
+			}
+			if err = identitydaemon.ValidateSCIMListener(listen, allowExternalListen); err != nil {
+				journalStore.Close()
+				store.Close()
+				return err
+			}
+			auth, loadErr := identitydaemon.LoadSCIMAuth(scimBearerFile)
+			if loadErr != nil {
+				journalStore.Close()
+				store.Close()
+				return loadErr
+			}
+			provisioner := &manifestSCIMProvisioner{signer: signer, runtime: cliapp.NewRuntime(cliapp.Dependencies{}), recipient: m.recipient, relays: m.relays, timeout: m.timeout, store: store, repository: repo, policy: authority.Authority.Policy, policyEventID: authority.Authority.PolicyEventID}
+			bindings := manifestSCIMBindingResolver{store: store, repository: repo}
+			service, serviceErr := identitydaemon.NewSCIMService(journalStore, authority.Authority, auth, bindings, provisioner)
+			if serviceErr != nil {
+				journalStore.Close()
+				store.Close()
+				return serviceErr
+			}
+			runtime.AttachSCIM(service)
+		}
 		if err = runtime.Resume(cmd.Context()); err != nil {
 			journalStore.Close()
 			store.Close()
 			return err
+		}
+		if runtime.SCIM() != nil {
+			if err = runtime.SCIM().Reconcile(cmd.Context()); err != nil {
+				journalStore.Close()
+				store.Close()
+				return err
+			}
 		}
 		go func() {
 			ticker := time.NewTicker(5 * time.Second)
@@ -150,6 +190,9 @@ func newIdentityDaemonCmd() *cobra.Command {
 				case <-ticker.C:
 					if runtime.Resume(cmd.Context()) != nil {
 						cmd.PrintErrln("identity daemon: signed binding retry remains pending")
+					}
+					if runtime.SCIM() != nil && runtime.SCIM().Reconcile(cmd.Context()) != nil {
+						cmd.PrintErrln("identity daemon: SCIM signed operation remains pending")
 					}
 				}
 			}
@@ -170,6 +213,9 @@ func newIdentityDaemonCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&clients, "oidc-client", nil, "issuer,client-id,owner-only-secret-file (repeatable)")
 	cmd.Flags().StringVar(&bunker, "signer-bunker-url", "", "Identity-authority NIP-46 bunker URL")
 	cmd.Flags().StringVar(&signerSecret, "signer-client-secret-key", "", "NIP-46 client secret key")
+	cmd.Flags().BoolVar(&scimEnabled, "scim-enabled", false, "Enable the signed-grant SCIM subset")
+	cmd.Flags().StringVar(&scimBearerFile, "scim-bearer-secret-file", "", "Owner-only file containing the SCIM bearer token")
+	cmd.Flags().BoolVar(&allowExternalListen, "allow-external-listen", false, "Allow non-loopback listen behind a TLS reverse proxy")
 	cmd.Flags().StringVar(&m.recipient, "recipient", strings.TrimSpace(os.Getenv("MANIFEST_RECIPIENT")), "ContextVM coordinator pubkey")
 	cmd.Flags().StringSliceVar(&m.relays, "relay", nil, "Relay WebSocket URL (repeatable)")
 	cmd.Flags().DurationVar(&m.timeout, "response-timeout", 30*time.Second, "Bound for publication and response")

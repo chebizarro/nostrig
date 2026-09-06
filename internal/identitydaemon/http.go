@@ -13,6 +13,9 @@ import (
 // session: successful OIDC identification merely queues a caller-signed bind.
 func (r *Runtime) Handler() http.Handler {
 	mux := http.NewServeMux()
+	if r.scim != nil {
+		mux.Handle("/scim/", r.scim.Handler())
+	}
 	mux.HandleFunc("POST /v1/identity/bind/start", func(w http.ResponseWriter, req *http.Request) {
 		var event json.RawMessage
 		d := json.NewDecoder(io.LimitReader(req.Body, 128<<10))

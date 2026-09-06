@@ -22,6 +22,7 @@ type AuthoritySnapshot struct {
 	EventID   string
 }
 type Artifact struct {
+	Operation         string `json:"operation,omitempty"`
 	InnerEventJSON    []byte `json:"inner_event_json"`
 	GiftWrapEventJSON []byte `json:"gift_wrap_event_json"`
 	RequestEventID    string `json:"request_event_id"`
@@ -48,9 +49,16 @@ type Runtime struct {
 	publicBaseURL string
 	factory       ClientFactory
 	publisher     Publisher
+	scim          *SCIMService
 	now           func() time.Time
 	mu            sync.Mutex
 }
+
+// AttachSCIM mounts the optional provisioning service into this daemon. It is
+// configured before Handler is served and does not alter OIDC authorization.
+func (r *Runtime) AttachSCIM(service *SCIMService) { r.scim = service }
+func (r *Runtime) SCIM() *SCIMService              { return r.scim }
+
 type BeginResult struct {
 	AuthorizationURL string `json:"authorization_url"`
 	State            string `json:"state"`
@@ -242,7 +250,12 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	store := &Store{db: db}
+	if err = store.initSCIM(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return store, nil
 }
 func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) putFlow(ctx context.Context, v flowRecord) error {

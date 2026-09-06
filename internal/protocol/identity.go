@@ -20,6 +20,8 @@ const (
 	MaxIdentityIssuerBytes    = 512
 	MaxIdentitySubjectBytes   = 1024
 	MaxOIDCIssuers            = 64
+	MaxSCIMGroupMappings      = 256
+	SCIMGroupHashDomain       = "manifest.scim-group.v1"
 )
 
 // IdentityAuthorityV1 is owner-signed repository state naming the sole
@@ -28,14 +30,32 @@ const (
 // SHA-256(u32be(len(salt)) || salt || u32be(len(issuer)) || issuer ||
 // u32be(len(subject)) || subject), with byte lengths and exact UTF-8 input.
 type IdentityAuthorityV1 struct {
-	Schema          string   `json:"schema"`
-	Repository      string   `json:"repository"`
-	Policy          string   `json:"policy"`
-	PolicyEventID   string   `json:"policy_event_id"`
-	PreviousEventID string   `json:"previous_event_id,omitempty"`
-	AuthorityPubKey string   `json:"authority_pubkey"`
-	Salt            string   `json:"salt"`
-	OIDCIssuers     []string `json:"oidc_issuers,omitempty"`
+	Schema          string                      `json:"schema"`
+	Repository      string                      `json:"repository"`
+	Policy          string                      `json:"policy"`
+	PolicyEventID   string                      `json:"policy_event_id"`
+	PreviousEventID string                      `json:"previous_event_id,omitempty"`
+	AuthorityPubKey string                      `json:"authority_pubkey"`
+	Salt            string                      `json:"salt"`
+	OIDCIssuers     []string                    `json:"oidc_issuers,omitempty"`
+	SCIM            *IdentitySCIMProvisioningV1 `json:"scim,omitempty"`
+}
+
+// IdentitySCIMProvisioningV1 is owner-signed mapping state. Raw SCIM user and
+// group identifiers never appear here: the daemon hashes them locally with the
+// repository salt. A SCIM user externalId is the OIDC subject for Issuer.
+type IdentitySCIMProvisioningV1 struct {
+	Issuer string                       `json:"issuer"`
+	Groups []IdentitySCIMGroupMappingV1 `json:"groups"`
+}
+
+type IdentitySCIMGroupMappingV1 struct {
+	ExternalIDHash   string      `json:"external_id_hash"`
+	Team             string      `json:"team"`
+	Roles            []GrantRole `json:"roles"`
+	RepositoryScopes []string    `json:"repository_scopes"`
+	ProjectScopes    []string    `json:"project_scopes,omitempty"`
+	MethodScopes     []string    `json:"method_scopes,omitempty"`
 }
 
 type IdentityBindingAction string
@@ -83,6 +103,45 @@ func IdentitySubjectHash(saltHex, issuer, subject string) (string, error) {
 		_, _ = h.Write(part)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// SCIMGroupExternalIDHash prevents raw enterprise group identifiers from
+// reaching relays. Its framing is SHA-256 over u32be-length framed domain,
+// decoded salt, issuer, and raw externalId bytes.
+func SCIMGroupExternalIDHash(saltHex, issuer, externalID string) (string, error) {
+	if !canonicalIssuer(issuer) {
+		return "", fmt.Errorf("issuer must be a canonical absolute https URL")
+	}
+	if externalID == "" || len(externalID) > MaxIdentitySubjectBytes || externalID != strings.TrimSpace(externalID) || !utf8.ValidString(externalID) || strings.ContainsRune(externalID, '\x00') || strings.ContainsAny(externalID, "\r\n") {
+		return "", fmt.Errorf("SCIM externalId must be canonical non-empty UTF-8")
+	}
+	salt, err := hex.DecodeString(saltHex)
+	if err != nil || len(salt) != IdentitySaltBytes || saltHex != strings.ToLower(saltHex) {
+		return "", fmt.Errorf("salt must be %d bytes of lowercase hex", IdentitySaltBytes)
+	}
+	h := sha256.New()
+	for _, part := range [][]byte{[]byte(SCIMGroupHashDomain), salt, []byte(issuer), []byte(externalID)} {
+		var n [4]byte
+		binary.BigEndian.PutUint32(n[:], uint32(len(part)))
+		_, _ = h.Write(n[:])
+		_, _ = h.Write(part)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func identitySortedUnique(values []string) []string {
+	out := append([]string(nil), values...)
+	sort.Strings(out)
+	result := out[:0]
+	for _, value := range out {
+		if value != "" && (len(result) == 0 || result[len(result)-1] != value) {
+			result = append(result, value)
+		}
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
 }
 
 func canonicalIssuer(value string) bool {
@@ -145,6 +204,67 @@ func CanonicalIdentityAuthorityV1(in IdentityAuthorityV1) (IdentityAuthorityV1, 
 	}
 	if len(out.OIDCIssuers) == 0 {
 		out.OIDCIssuers = nil
+	}
+	if out.SCIM != nil {
+		scim := *out.SCIM
+		if !canonicalIssuer(scim.Issuer) || !containsString(out.OIDCIssuers, scim.Issuer) {
+			return out, fmt.Errorf("scim issuer must be present in oidc_issuers")
+		}
+		if len(scim.Groups) > MaxSCIMGroupMappings {
+			return out, fmt.Errorf("too many scim group mappings")
+		}
+		scim.Groups = append([]IdentitySCIMGroupMappingV1(nil), scim.Groups...)
+		seenTeams := make(map[string]struct{}, len(scim.Groups))
+		for i := range scim.Groups {
+			mapping := &scim.Groups[i]
+			if !lowerHexID(mapping.ExternalIDHash) {
+				return out, fmt.Errorf("scim group external_id_hash must be lowercase 32-byte hex")
+			}
+			anchor, err := TeamAnchorRepository(mapping.Team)
+			if err != nil || anchor != out.Repository {
+				return out, fmt.Errorf("scim group team must be anchored in the authority repository")
+			}
+			if _, duplicate := seenTeams[mapping.Team]; duplicate {
+				return out, fmt.Errorf("scim group mappings must target unique teams")
+			}
+			seenTeams[mapping.Team] = struct{}{}
+			if len(mapping.Roles) == 0 || len(mapping.Roles) > MaxGrantRoles {
+				return out, fmt.Errorf("scim group roles are invalid")
+			}
+			mapping.Roles = append([]GrantRole(nil), mapping.Roles...)
+			sort.Slice(mapping.Roles, func(i, j int) bool { return mapping.Roles[i] < mapping.Roles[j] })
+			for j, role := range mapping.Roles {
+				if !role.Grantable() || j > 0 && mapping.Roles[j-1] == role {
+					return out, fmt.Errorf("scim group roles must be unique grantable roles")
+				}
+			}
+			scopes, err := canonicalGrantScopes(grantScopeInput{
+				repositoryScopes: mapping.RepositoryScopes,
+				projectScopes:    mapping.ProjectScopes,
+				methodScopes:     mapping.MethodScopes,
+			})
+			if err != nil {
+				return out, fmt.Errorf("scim group scopes: %w", err)
+			}
+			mapping.RepositoryScopes = scopes.repositoryScopes
+			mapping.ProjectScopes = scopes.projectScopes
+			mapping.MethodScopes = scopes.methodScopes
+			if !containsString(mapping.RepositoryScopes, out.Repository) {
+				return out, fmt.Errorf("scim group repository_scopes must include the authority repository")
+			}
+			for _, repository := range mapping.RepositoryScopes {
+				if err := validateRepositoryCoordinate(repository); err != nil || repository != out.Repository {
+					return out, fmt.Errorf("scim group repository scope must equal the authority repository")
+				}
+			}
+		}
+		sort.Slice(scim.Groups, func(i, j int) bool { return scim.Groups[i].ExternalIDHash < scim.Groups[j].ExternalIDHash })
+		for i := 1; i < len(scim.Groups); i++ {
+			if scim.Groups[i-1].ExternalIDHash == scim.Groups[i].ExternalIDHash {
+				return out, fmt.Errorf("scim group mappings must have unique hashes and teams")
+			}
+		}
+		out.SCIM = &scim
 	}
 	return out, nil
 }
