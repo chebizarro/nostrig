@@ -639,6 +639,27 @@ type ReplayInput struct {
 	Disposition   *DispositionRecord    `json:"disposition,omitempty"`
 }
 
+// ValidEventQuery bounds one scan of retained durable history.
+//
+// It exists because ReplayQuery answers a different question. A replay input is
+// an event *joined to an effective authorization decision*, so an event this
+// workspace verified but could not settle -- one waiting on unreachable policy
+// -- is silently absent from it. That omission is correct for a fold, which may
+// not apply what it cannot authorize, and wrong for an archive: the signed bytes
+// are canonical history whatever this machine managed to decide about them.
+//
+// The cursor is (created_at, event_id) rather than input sequence because that
+// is the total order retained history is canonically read in, so a paged scan
+// and a single-page scan see the same sequence. ThroughInputSequence separately
+// pins the arrival watermark, which is what lets two passes over a live index
+// observe exactly one input set.
+type ValidEventQuery struct {
+	AfterCreatedAt       int64  `json:"after_created_at,omitempty"`
+	AfterEventID         string `json:"after_event_id,omitempty"`
+	ThroughInputSequence uint64 `json:"through_input_sequence,omitempty"`
+	Limit                int    `json:"limit,omitempty"`
+}
+
 // ReplayQuery describes a store ordering request, never causal semantics.
 type ReplayQuery struct {
 	Repository             string     `json:"repository"`

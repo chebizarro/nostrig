@@ -226,6 +226,19 @@ type ReadTx interface {
 	ListComments(context.Context, TaskKey, string, CommentQuery) ([]CommentProjection, error)
 	RepositoryProjectionSnapshot(context.Context, string, string) (RepositoryProjectionSnapshot, error)
 	ListReplayInputs(context.Context, ReplayQuery) ([]ReplayInput, error)
+	// ListValidEvents returns retained durable history in (created_at, event_id)
+	// order, independent of whether this workspace ever authorized it. See
+	// ValidEventQuery for why that independence is the point.
+	ListValidEvents(context.Context, string, ValidEventQuery) ([]ValidEventRecord, error)
+	// ListValidEventObservations returns the independent relay provenance of the
+	// same page ListValidEvents would return for the same query.
+	//
+	// Per-event relay provenance was previously write-only: a workspace recorded
+	// which relay served which event and had no way to read it back, so it could
+	// not state its own coverage evidence at event granularity. The page is keyed
+	// by the event cursor rather than the observation count, so one event's
+	// observations are never split across two pages.
+	ListValidEventObservations(context.Context, string, ValidEventQuery) ([]ValidEventObservation, error)
 	ListTaskAuditInputs(context.Context, TaskKey, string) ([]TaskAuditInput, error)
 	ListTaskActivity(context.Context, string, string, int) ([]TaskActivityRecord, error)
 	QueryTasks(context.Context, string, TaskQuery) (TaskPage, error)

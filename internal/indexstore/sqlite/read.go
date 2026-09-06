@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -539,6 +540,78 @@ func (r *readTx) ListReplayInputs(ctx context.Context, query indexstore.ReplayQu
 			input.Disposition = &disposition
 		}
 		output = append(output, input)
+	}
+	return output, rows.Err()
+}
+
+// validEventPage renders the shared page predicate and arguments for one
+// durable-history scan. Both retained-history reads use it so an event and its
+// relay observations can never be selected by two different definitions of the
+// same page.
+func validEventPage(repository string, query indexstore.ValidEventQuery) (string, []any) {
+	clause := ` WHERE repository=?`
+	args := []any{repository}
+	if query.AfterEventID != "" || query.AfterCreatedAt != 0 {
+		clause += ` AND (created_at>? OR (created_at=? AND event_id>?))`
+		args = append(args, query.AfterCreatedAt, query.AfterCreatedAt, query.AfterEventID)
+	}
+	if query.ThroughInputSequence != 0 {
+		clause += ` AND input_sequence<=?`
+		args = append(args, query.ThroughInputSequence)
+	}
+	clause += ` ORDER BY created_at, event_id`
+	if query.Limit > 0 {
+		clause += ` LIMIT ?`
+		args = append(args, query.Limit)
+	}
+	return clause, args
+}
+
+func (r *readTx) ListValidEvents(ctx context.Context, repository string, query indexstore.ValidEventQuery) ([]indexstore.ValidEventRecord, error) {
+	clause, args := validEventPage(repository, query)
+	rows, err := r.q.QueryContext(ctx, `SELECT record_json FROM valid_events`+clause, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := make([]indexstore.ValidEventRecord, 0)
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		record, err := decodeRecord[indexstore.ValidEventRecord](body, "valid event")
+		if err != nil {
+			return nil, err
+		}
+		output = append(output, record)
+	}
+	return output, rows.Err()
+}
+
+func (r *readTx) ListValidEventObservations(ctx context.Context, repository string, query indexstore.ValidEventQuery) ([]indexstore.ValidEventObservation, error) {
+	clause, args := validEventPage(repository, query)
+	statement := `SELECT o.event_id, o.relay_url, o.raw_digest, o.stream, o.filter_digest,
+			o.scan_generation, o.first_seen_ns, o.last_seen_ns, o.observation_count
+		FROM event_relay_observations o
+		JOIN (SELECT event_id, created_at FROM valid_events` + clause + `) p ON p.event_id=o.event_id
+		ORDER BY p.created_at, o.event_id, o.relay_url, o.raw_digest`
+	rows, err := r.q.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	output := make([]indexstore.ValidEventObservation, 0)
+	for rows.Next() {
+		var record indexstore.ValidEventObservation
+		var firstSeen, lastSeen int64
+		if err := rows.Scan(&record.EventID, &record.Relay, &record.RawDigest, &record.Stream,
+			&record.FilterDigest, &record.ScanGeneration, &firstSeen, &lastSeen, &record.ObservationCount); err != nil {
+			return nil, err
+		}
+		record.FirstSeenAt = time.Unix(0, firstSeen).UTC()
+		record.LastSeenAt = time.Unix(0, lastSeen).UTC()
+		output = append(output, record)
 	}
 	return output, rows.Err()
 }

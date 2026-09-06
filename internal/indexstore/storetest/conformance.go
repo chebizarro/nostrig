@@ -108,6 +108,86 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("durable-history-paging-and-relay-provenance", func(t *testing.T) {
+		store := fresh(t, factory)
+		ctx := context.Background()
+		// Deliberately inserted out of (created_at, event_id) order, and with the
+		// arrival watermark disagreeing with the canonical order, so a scan that
+		// returned arrival order or paged by input sequence would be visible.
+		first, second, third := validEvent("1", 3, 10), validEvent("2", 1, 10), validEvent("3", 2, 20)
+		if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+			for _, event := range []indexstore.ValidEventRecord{first, second, third} {
+				if _, err := tx.PutValidEvent(ctx, event); err != nil {
+					return err
+				}
+			}
+			// Only the first event is attributed to two relays: an archive has to be
+			// able to say that one relay served history another did not.
+			for _, relay := range []string{"wss://two.example", "wss://one.example"} {
+				if err := tx.ObserveValidEvent(ctx, indexstore.ValidEventObservation{
+					EventID: first.EventID, Relay: relay, RawDigest: first.RawDigest,
+					Stream: indexstore.RelayStreamOperations, FilterDigest: digest("filter"),
+					ScanGeneration: "scan-1", FirstSeenAt: fixedTime, LastSeenAt: fixedTime,
+				}); err != nil {
+					return err
+				}
+			}
+			return tx.ObserveValidEvent(ctx, indexstore.ValidEventObservation{
+				EventID: third.EventID, Relay: "wss://one.example", RawDigest: third.RawDigest,
+				Stream: indexstore.RelayStreamEntities, FilterDigest: digest("filter"),
+				ScanGeneration: "scan-1", FirstSeenAt: fixedTime, LastSeenAt: fixedTime,
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			page, err := tx.ListValidEvents(ctx, "repo", indexstore.ValidEventQuery{Limit: 2})
+			if err != nil {
+				return err
+			}
+			if len(page) != 2 || page[0].EventID != first.EventID || page[1].EventID != second.EventID {
+				return fmt.Errorf("first page=%d ids=%v", len(page), eventIDs(page))
+			}
+			observations, err := tx.ListValidEventObservations(ctx, "repo", indexstore.ValidEventQuery{Limit: 2})
+			if err != nil {
+				return err
+			}
+			if len(observations) != 2 || observations[0].Relay != "wss://one.example" || observations[1].Relay != "wss://two.example" {
+				return fmt.Errorf("first page observations=%#v", observations)
+			}
+			if !observations[0].FirstSeenAt.Equal(fixedTime) || observations[0].Stream != indexstore.RelayStreamOperations {
+				return fmt.Errorf("observation provenance lost: %#v", observations[0])
+			}
+			cursor := indexstore.ValidEventQuery{AfterCreatedAt: page[1].CreatedAt, AfterEventID: page[1].EventID}
+			page, err = tx.ListValidEvents(ctx, "repo", cursor)
+			if err != nil {
+				return err
+			}
+			if len(page) != 1 || page[0].EventID != third.EventID {
+				return fmt.Errorf("second page=%d ids=%v", len(page), eventIDs(page))
+			}
+			// The arrival watermark is a separate bound from the page cursor: pinning
+			// it must exclude the later-arriving event even though it sorts first.
+			page, err = tx.ListValidEvents(ctx, "repo", indexstore.ValidEventQuery{ThroughInputSequence: 2})
+			if err != nil {
+				return err
+			}
+			if len(page) != 2 || page[0].EventID != second.EventID || page[1].EventID != third.EventID {
+				return fmt.Errorf("watermarked page=%d ids=%v", len(page), eventIDs(page))
+			}
+			observations, err = tx.ListValidEventObservations(ctx, "repo", indexstore.ValidEventQuery{ThroughInputSequence: 2})
+			if err != nil {
+				return err
+			}
+			if len(observations) != 1 || observations[0].EventID != third.EventID {
+				return fmt.Errorf("watermarked observations=%#v", observations)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("rejected-input-raw-identity", func(t *testing.T) {
 		store := fresh(t, factory)
 		ctx := context.Background()
@@ -884,6 +964,14 @@ func runImportContributionContract(t *testing.T, factory Factory) {
 var fixedTime = time.Unix(1_800_000_000, 123).UTC()
 
 func digest(value string) string { return indexstore.DigestBytes([]byte(value)) }
+
+func eventIDs(records []indexstore.ValidEventRecord) []string {
+	output := make([]string, 0, len(records))
+	for _, record := range records {
+		output = append(output, record.EventID[:4])
+	}
+	return output
+}
 
 func validEvent(hexDigit string, sequence uint64, createdAt int64) indexstore.ValidEventRecord {
 	eventID := strings.Repeat(hexDigit, 64)

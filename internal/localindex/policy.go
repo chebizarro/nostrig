@@ -25,7 +25,23 @@ func NewPolicyAuthorizer(relays []string) indexer.Authorizer {
 // is what makes the fail-closed path a genuine "not yet" rather than a
 // permanent one.
 func NewIndexedPolicyAuthorizer(relays []string, store indexstore.Store) indexer.Authorizer {
-	loader := coordination.NewPolicyLoader(coordination.PolicyLoaderOptions{Relays: append([]string(nil), relays...)})
+	return NewIndexedPolicyAuthorizerWithFetcher(nil, relays, store)
+}
+
+// NewIndexedPolicyAuthorizerWithFetcher is the same composition over a
+// caller-supplied policy source.
+//
+// It exists for reconstruction. A restore from a backup archive carries the
+// signed policy revisions its history was authorized under, and resolving them
+// through the archive rather than a relay is what makes reconstruction possible
+// with no network and no hosted service at all. The fetcher is a source of
+// candidate events, not an authority: the loader still verifies owner
+// authorship, coordinate, and signature on whatever it is handed, so an archive
+// can transport policy but never assert it.
+func NewIndexedPolicyAuthorizerWithFetcher(fetcher coordination.PolicyEventFetcher, relays []string, store indexstore.Store) indexer.Authorizer {
+	loader := coordination.NewPolicyLoader(coordination.PolicyLoaderOptions{
+		Fetcher: fetcher, Relays: append([]string(nil), relays...),
+	})
 	authorizer := coordination.NewIndexerAuthorizer(loader)
 	if store == nil {
 		return authorizer
