@@ -30,6 +30,7 @@ const (
 	RoleWorker     Role = "worker"
 	RoleReviewer   Role = "reviewer"
 	RoleReadOnly   Role = "read-only"
+	RoleGuest      Role = "guest"
 	// RoleNotificationWorker is the one service role Phase 2 adds, and it is
 	// added because it inherits from nothing. Deriving who should be told what,
 	// and sending it to them privately, is not something an admin or an
@@ -43,7 +44,7 @@ const (
 // deliberately unchanged by Phase 2: a signed role narrows onto one of these,
 // and no descriptor grows a new role by adding one to the signed vocabulary.
 func serviceRoles() []Role {
-	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleNotificationWorker}
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker}
 }
 
 // AuthorizationMode is the closed operating mode of the service ACL.
@@ -257,6 +258,9 @@ func (c AuthorizationConfig) Validate() error {
 // no descriptor lists would be an entry that grants nothing while looking like
 // it grants something.
 func validRole(role Role) bool {
+	if role == RoleGuest {
+		return false
+	}
 	for _, candidate := range serviceRoles() {
 		if role == candidate {
 			return true
@@ -566,6 +570,9 @@ func (h *Handler) resolveAuthority(ctx context.Context, ev *gonostr.Event, calle
 			reviewerIdentity: stringParam(p, "reviewer_identity"),
 		}
 		assertions.team, assertions.project = projectResourceContext(method, p, repo)
+		if descriptor, ok := methodDescriptor(method); ok && descriptor.Resource == ResourceTask {
+			assertions.task = strings.TrimPrefix(strings.TrimSpace(stringParam(p, "task_id")), "task:")
+		}
 		if team, ok := savedViewResourceTeam(method, p, repo); ok {
 			// A team view resolves against its own team's grants. Without this a
 			// grant scoped to one team would be checked as though it were
@@ -1298,7 +1305,7 @@ type beadIssue struct {
 }
 
 func allowedRole(roles []Role, method string) (Role, bool) {
-	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly} {
+	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest} {
 		if containsRole(roles, role) && roleAllows(role, method) {
 			return role, true
 		}

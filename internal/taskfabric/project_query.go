@@ -142,7 +142,11 @@ type ProjectListResult struct {
 // An incomplete projection is refused unless the caller explicitly accepted
 // qualified evidence: a partially projected project read as settled would be
 // indistinguishable from one that genuinely has no parent and no dependencies.
-func (h *Handler) dispatchProjectQuery(ctx context.Context, descriptor MethodDescriptor, params map[string]any) (any, error) {
+func (h *Handler) dispatchProjectQuery(ctx context.Context, descriptor MethodDescriptor, params map[string]any, visibilityArg ...ProjectionVisibility) (any, error) {
+	visibility := ProjectionVisibility{}
+	if len(visibilityArg) != 0 {
+		visibility = visibilityArg[0]
+	}
 	if h == nil {
 		return nil, fmt.Errorf("project projection is unavailable")
 	}
@@ -236,6 +240,10 @@ func (h *Handler) dispatchProjectQuery(ctx context.Context, descriptor MethodDes
 		query, err := projectListQuery(descriptor, params, repository)
 		if err != nil {
 			return nil, err
+		}
+		if visibility.ProjectRestricted {
+			query.VisibilityRestricted = true
+			query.Coordinates = append([]string(nil), visibility.ProjectIDs...)
 		}
 		revisions, err := h.Projects.ListProjects(ctx, query)
 		if err != nil {

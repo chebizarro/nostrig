@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -77,6 +78,17 @@ func projectSelector(prefix, generationID string, query indexstore.ProjectQuery)
 	if query.Coordinate != "" {
 		statement += ` AND coordinate=?`
 		args = append(args, query.Coordinate)
+	}
+	if query.VisibilityRestricted {
+		coordinates := indexstore.SortedUniqueStrings(query.Coordinates)
+		if len(coordinates) == 0 {
+			statement += ` AND 1=0`
+		} else {
+			statement += ` AND coordinate IN (` + strings.TrimRight(strings.Repeat("?,", len(coordinates)), ",") + `)`
+			for _, coordinate := range coordinates {
+				args = append(args, coordinate)
+			}
+		}
 	}
 	if query.Variant != "" {
 		statement += ` AND variant=?`

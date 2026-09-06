@@ -450,6 +450,29 @@ func TestPublishedKeyDistributionIsRefused(t *testing.T) {
 	}
 }
 
+// TestGrantConfersReadVisibilityUsesEffectiveRoleAndMethodScope keeps the audit
+// aligned with signed-role mapping and method ceilings.
+func TestGrantConfersReadVisibilityUsesEffectiveRoleAndMethodScope(t *testing.T) {
+	for _, role := range []protocol.GrantRole{
+		protocol.GrantRoleOperator,
+		protocol.GrantRoleDispatcher,
+		protocol.GrantRoleTriager,
+	} {
+		if !grantConfersReadVisibility(PublishedGrant{Roles: []protocol.GrantRole{role}}) {
+			t.Fatalf("read-capable role %q omitted from audit", role)
+		}
+	}
+	if !grantConfersReadVisibility(PublishedGrant{Roles: []protocol.GrantRole{protocol.GrantRoleTeamGuest, protocol.GrantRoleOperator}}) {
+		t.Fatal("guest role masked a broader read-capable role")
+	}
+	if grantConfersReadVisibility(PublishedGrant{Roles: []protocol.GrantRole{protocol.GrantRoleOperator}, MethodScopes: []string{"task/update"}}) {
+		t.Fatal("write-only method scope reported as read visibility")
+	}
+	if grantConfersReadVisibility(PublishedGrant{Roles: []protocol.GrantRole{protocol.GrantRoleTeamGuest}, MethodScopes: []string{"project/get"}, TaskScopes: []string{"task-1"}}) {
+		t.Fatal("project-only method scope exposed task visibility")
+	}
+}
+
 // TestForeignTeamOperationsAreRefused proves one team's fold cannot be moved by
 // another team's events.
 func TestForeignTeamOperationsAreRefused(t *testing.T) {

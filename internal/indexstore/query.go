@@ -39,15 +39,20 @@ const (
 )
 
 type TaskQuery struct {
-	Repository       string                    `json:"repository"`
-	TaskIDs          []string                  `json:"task_ids,omitempty"`
-	Statuses         []string                  `json:"statuses,omitempty"`
-	StatusCategories []protocol.StatusCategory `json:"status_categories,omitempty"`
-	Assignees        []string                  `json:"assignees,omitempty"`
-	Priorities       []int32                   `json:"priorities,omitempty"`
-	IssueTypes       []string                  `json:"issue_types,omitempty"`
-	Queues           []string                  `json:"queues,omitempty"`
-	ParentIDs        []string                  `json:"parent_ids,omitempty"`
+	Repository string   `json:"repository"`
+	TaskIDs    []string `json:"task_ids,omitempty"`
+	// VisibilityRestricted applies a caller-specific task/project allowlist before
+	// counts and pagination. It is derived authorization context, never persisted.
+	VisibilityRestricted bool                      `json:"visibility_restricted,omitempty"`
+	VisibleTaskIDs       []string                  `json:"visible_task_ids,omitempty"`
+	VisibleProjectIDs    []string                  `json:"visible_project_ids,omitempty"`
+	Statuses             []string                  `json:"statuses,omitempty"`
+	StatusCategories     []protocol.StatusCategory `json:"status_categories,omitempty"`
+	Assignees            []string                  `json:"assignees,omitempty"`
+	Priorities           []int32                   `json:"priorities,omitempty"`
+	IssueTypes           []string                  `json:"issue_types,omitempty"`
+	Queues               []string                  `json:"queues,omitempty"`
+	ParentIDs            []string                  `json:"parent_ids,omitempty"`
 	// CycleIDs restricts to tasks whose scalar cycle_id names one of these
 	// cycles. It is how a cycle's membership is enumerated at all: a cycle never
 	// stores a member list, so the only place membership exists is here.

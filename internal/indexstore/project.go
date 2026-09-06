@@ -68,12 +68,14 @@ type ProjectRecord struct {
 // Coordinate lists every project in the repository; an exact EventID selects one
 // retained revision rather than the current projection.
 type ProjectQuery struct {
-	Repository string                  `json:"repository"`
-	Coordinate string                  `json:"coordinate,omitempty"`
-	Variant    protocol.ProjectVariant `json:"variant,omitempty"`
-	Team       string                  `json:"team,omitempty"`
-	Parent     string                  `json:"parent,omitempty"`
-	EventID    string                  `json:"event_id,omitempty"`
+	Repository           string                  `json:"repository"`
+	Coordinate           string                  `json:"coordinate,omitempty"`
+	Coordinates          []string                `json:"coordinates,omitempty"`
+	VisibilityRestricted bool                    `json:"visibility_restricted,omitempty"`
+	Variant              protocol.ProjectVariant `json:"variant,omitempty"`
+	Team                 string                  `json:"team,omitempty"`
+	Parent               string                  `json:"parent,omitempty"`
+	EventID              string                  `json:"event_id,omitempty"`
 	// IncludeArchived admits archived projects. Archived projects stay readable,
 	// so excluding them is a default rather than a rule.
 	IncludeArchived bool `json:"include_archived,omitempty"`

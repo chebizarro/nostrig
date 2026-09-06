@@ -112,7 +112,7 @@ func TestServiceRolesForGrantRoles(t *testing.T) {
 		protocol.GrantRoleTeamMember:        {RoleWorker},
 		protocol.GrantRoleReviewer:          {RoleReviewer},
 		protocol.GrantRoleReadOnly:          {RoleReadOnly},
-		protocol.GrantRoleTeamGuest:         {RoleReadOnly},
+		protocol.GrantRoleTeamGuest:         {RoleGuest},
 		protocol.GrantRoleIntegrationBot:    {},
 		// The notification worker maps onto its own service role and onto
 		// nothing else. It is the one Phase 2 role that authorizes anything,

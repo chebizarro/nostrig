@@ -413,7 +413,7 @@ An `organization` entity and a `team` entity share the closed `manifest.organiza
 
 `visibility` is `public` or `private`. A private team MUST carry `current_group_key_epoch`, an `{epoch, rotation_event_id}` pair naming the `security/key-rotate` operation that committed the epoch; a public entity MUST NOT carry one. Organizations MUST be public in this contract revision, because group-key rotation is defined only for teams; privacy is expressed by making the teams private. A private-team membership or delegated-key change is not effective until a causally linked rotation increments the epoch by exactly one and an owner-signed team snapshot points at that rotation event.
 
-A `role-grant-snapshot` entity carries closed `manifest.role-grant-snapshot.v1` data. Its generic scope is the team coordinate and its generic ID is the principal's public key, so `d` is `grant:<encoded-team-coordinate>:<principal-pubkey>` and the projection identity is logical `(team, principal)` rather than the outer author. It records `grant_id`, `active` or `revoked` state, sorted roles and repository/project/method scopes, optional worker/reviewer identities, an optional delegated key with expiry, an optional `parent_grant_id`, the policy pin, and a non-empty sorted `grant_operation_frontier`. It MUST be signed by the coordination epoch authority of its pinned policy revision. A snapshot is a projection of the append-only security operation DAG; it never confers authority by itself.
+A `role-grant-snapshot` entity carries closed `manifest.role-grant-snapshot.v1` data, or `manifest.role-grant-snapshot.v2` when `task_scopes` is present; v1 rejects that field. Its generic scope is the team coordinate and its generic ID is the principal's public key, so `d` is `grant:<encoded-team-coordinate>:<principal-pubkey>` and the projection identity is logical `(team, principal)` rather than the outer author. It records `grant_id`, `active` or `revoked` state, sorted roles and repository/project/task/method scopes, optional worker/reviewer identities, an optional delegated key with expiry, an optional `parent_grant_id`, the policy pin, and a non-empty sorted `grant_operation_frontier`. It MUST be signed by the coordination epoch authority of its pinned policy revision. A snapshot is a projection of the append-only security operation DAG; it never confers authority by itself.
 
 ### 5.1 Workflow configuration
 
@@ -1289,9 +1289,12 @@ Typed payloads carried inside those envelopes are versioned independently and ar
 
 - `manifest.organization-team.v1`
 - `manifest.role-grant-snapshot.v1`
+- `manifest.role-grant-snapshot.v2`
 - `manifest.security-grant.v1`
+- `manifest.security-grant.v2`
 - `manifest.security-revoke.v1`
 - `manifest.security-delegate.v1`
+- `manifest.security-delegate.v2`
 - `manifest.team-key-rotation.v1`
 - `manifest.team-key-distribution.v1`
 - `manifest.intake-request.v1`

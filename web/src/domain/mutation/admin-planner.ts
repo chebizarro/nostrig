@@ -71,7 +71,9 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
     if (action.type === 'grant' || action.type === 'revoke') {
       if (context.signerPubkey !== snapshot.viewer.coordinator) return refuse('grant and revocation events must be signed by the coordination epoch authority')
       const team = action.type === 'grant' ? action.team : action.grant.team
-      if (teamAnchorRepository(team) !== snapshot.repository || !snapshot.teams.rows.some((row) => row.coordinate === team)) return refuse('the team is not in this repository snapshot')
+      const teamRow = snapshot.teams.rows.find((row) => row.coordinate === team)
+      if (teamAnchorRepository(team) !== snapshot.repository || teamRow === undefined) return refuse('the team is not in this repository snapshot')
+      if (teamRow.visibility === 'private') return refuse('private-team membership changes require the grouped CLI epoch-rotation workflow')
       const parents = sortedUnique(snapshot.grants.rows.filter((row) => row.team === team).flatMap((row) => row.frontier))
       let value: Record<string, unknown>
       let op: 'security/grant' | 'security/revoke'

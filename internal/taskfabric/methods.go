@@ -516,7 +516,7 @@ var methodRegistry = []MethodDescriptor{
 		Name: "task/comment-add", CLIOperation: "task-comment-add", Handler: handleCommentMutation, Mutation: MutationComment, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
 		Parameters:   ParameterExpectations{Required: []string{"task_id", "base_event_id", "body"}, Optional: []string{"repo_addr", "parent_id", "format", "evidence_ids"}},
-		AllowedRoles: commentWriteRoles(),
+		AllowedRoles: guestCommentRoles(),
 	},
 	{
 		Name: "task/comment-edit", CLIOperation: "task-comment-edit", Handler: handleCommentMutation, Mutation: MutationComment, OfflineQueue: OfflineQueueNever,
@@ -876,13 +876,13 @@ var methodRegistry = []MethodDescriptor{
 		Name: "project/get", CLIOperation: "project-get", Handler: handleProjectQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceProject, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "project"}, Optional: []string{"event_id", "allow_incomplete"}},
-		AllowedRoles: teamPolicyReadRoles(),
+		AllowedRoles: guestReadRoles(),
 	},
 	{
 		Name: "project/list", CLIOperation: "project-list", Handler: handleProjectQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceProject, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}, Optional: []string{"variant", "team", "parent", "include_archived", "limit", "allow_incomplete"}},
-		AllowedRoles: teamPolicyReadRoles(),
+		AllowedRoles: guestReadRoles(),
 	},
 	// The initiative methods are separate canonical names rather than aliases of
 	// the project ones. A grant's method scope names a capability, and authority
@@ -1264,7 +1264,7 @@ var methodRegistry = []MethodDescriptor{
 		Name: "task/get", CLIOperation: "task-get", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "task_id"}, Optional: []string{"include_deleted_comments", "allow_incomplete"}},
-		AllowedRoles: teamPolicyReadRoles(),
+		AllowedRoles: guestReadRoles(),
 	},
 	{
 		Name: "task/list", CLIOperation: "task-list", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
@@ -1275,7 +1275,7 @@ var methodRegistry = []MethodDescriptor{
 				"cycle", "project", "team", "label", "task_id", "root_only", "include_deleted",
 				"sort", "direction", "limit", "cursor", "allow_incomplete"},
 		},
-		AllowedRoles: teamPolicyReadRoles(),
+		AllowedRoles: guestReadRoles(),
 	},
 	{
 		Name: "task/search", CLIOperation: "task-search", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
@@ -1286,7 +1286,7 @@ var methodRegistry = []MethodDescriptor{
 				"cycle", "project", "team", "label", "task_id", "root_only", "include_deleted",
 				"limit", "cursor", "allow_incomplete"},
 		},
-		AllowedRoles: teamPolicyReadRoles(),
+		AllowedRoles: guestReadRoles(),
 	},
 	{
 		Name: "task/history", CLIOperation: "task-history", Handler: handleTaskQuery, OfflineQueue: OfflineQueueNever,
@@ -1461,8 +1461,10 @@ func ServiceRolesForGrantRoles(roles []protocol.GrantRole) []Role {
 			mapped[RoleWorker] = struct{}{}
 		case protocol.GrantRoleReviewer:
 			mapped[RoleReviewer] = struct{}{}
-		case protocol.GrantRoleReadOnly, protocol.GrantRoleTeamGuest:
+		case protocol.GrantRoleReadOnly:
 			mapped[RoleReadOnly] = struct{}{}
+		case protocol.GrantRoleTeamGuest:
+			mapped[RoleGuest] = struct{}{}
 		case protocol.GrantRoleNotificationWorker:
 			// Mapped onto its own service role and onto nothing else. The only
 			// descriptor that lists it is notification/deliver, so this grant
@@ -1492,6 +1494,14 @@ func protectedTransitionRoles() []Role {
 
 func commentWriteRoles() []Role {
 	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer}
+}
+
+func guestCommentRoles() []Role {
+	return append(commentWriteRoles(), RoleGuest)
+}
+
+func guestReadRoles() []Role {
+	return append(teamPolicyReadRoles(), RoleGuest)
 }
 
 func memoryWriteRoles() []Role {

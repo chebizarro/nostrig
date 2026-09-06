@@ -136,6 +136,7 @@ func (r IndexstoreProjectStateRepository) ListProjects(ctx context.Context, quer
 		records, e = tx.ListProjects(ctx, generation, indexstore.ProjectQuery{
 			Repository: query.Repository, Variant: query.Variant, Team: query.Team,
 			Parent: query.Parent, IncludeArchived: query.IncludeArchived, Limit: query.Limit,
+			Coordinates: append([]string(nil), query.Coordinates...), VisibilityRestricted: query.VisibilityRestricted,
 		})
 		return e
 	})

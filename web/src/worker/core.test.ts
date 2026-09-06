@@ -119,11 +119,9 @@ describe('the worker boundary', () => {
       query: 'tasks',
     })) as QueryResultResponse
     const payload = tasks.payload as TaskSummary[]
-    expect(payload).toHaveLength(1)
-    // Every result carries its own qualification: a view cannot render this
-    // count without also being handed the verdict on it.
+    // A signed-in non-owner without a validated repository grant fails closed.
+    expect(payload).toHaveLength(0)
     expect(tasks.coverage).toBe('complete')
-    expect(payload[0]?.completeness).toBe('bounded_incomplete')
 
     const inbox = (await worker.handle({
       type: 'query',

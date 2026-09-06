@@ -417,6 +417,7 @@ func (r *queryResolver) authorizeBrokerKey(ctx context.Context, session BrokerSe
 		DelegatedKey: decision.DelegatedKey, GrantID: decision.GrantID,
 		ChainDigest: decision.ChainDigest, PolicyRevision: decision.PolicyRevision,
 		Generation: decision.Generation, Team: decision.Team, Project: decision.Project,
+		ProjectScopes: append([]string(nil), decision.ProjectScopes...), TaskScopes: append([]string(nil), decision.TaskScopes...),
 		Role: string(decision.Role),
 	}, nil
 }

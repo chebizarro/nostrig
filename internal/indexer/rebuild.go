@@ -1520,7 +1520,7 @@ func (i *Indexer) rebuildTeamPolicyProjections(ctx context.Context, generation s
 
 func teamPolicySnapshotAgrees(record indexstore.RoleGrantRecord, payload protocol.RoleGrantSnapshotV1) bool {
 	return record.GrantID == payload.GrantID && record.State == payload.State &&
-		record.ScopeDigest == protocol.GrantScopeDigest(payload.Roles, payload.RepositoryScopes, payload.ProjectScopes, payload.MethodScopes, payload.WorkerIdentity, payload.ReviewerIdentity) &&
+		record.ScopeDigest == protocol.GrantScopeDigest(payload.Roles, payload.RepositoryScopes, payload.ProjectScopes, payload.TaskScopes, payload.MethodScopes, payload.WorkerIdentity, payload.ReviewerIdentity) &&
 		protocol.GrantOperationFrontierDigest(record.SecurityFrontier) == protocol.GrantOperationFrontierDigest(payload.GrantOperationFrontier)
 }
 

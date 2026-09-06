@@ -418,7 +418,7 @@ func TestShippedACLExamplesValidate(t *testing.T) {
 func TestOverlayRoleCeilingNormalizesSignedRoles(t *testing.T) {
 	cases := map[Role]Role{
 		"admin": RoleAdmin, "maintainer": RoleMaintainer,
-		"team-lead": RoleMaintainer, "team-member": RoleWorker, "team-guest": RoleReadOnly,
+		"team-lead": RoleMaintainer, "team-member": RoleWorker, "team-guest": RoleGuest,
 		"organization-admin": RoleOperator, "triager": RoleDispatcher,
 	}
 	for input, want := range cases {

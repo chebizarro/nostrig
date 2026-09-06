@@ -281,7 +281,7 @@ func (s *Store) materializeSCIMStep(ctx context.Context, v scimStepRecord) error
 	}
 	defer tx.Rollback()
 	if v.Change.Kind == SCIMGrantIssue {
-		digest := protocol.GrantScopeDigest(v.Change.Roles, v.Change.RepositoryScopes, v.Change.ProjectScopes, v.Change.MethodScopes, "", "")
+		digest := protocol.GrantScopeDigest(v.Change.Roles, v.Change.RepositoryScopes, v.Change.ProjectScopes, nil, v.Change.MethodScopes, "", "")
 		_, err = tx.ExecContext(ctx, "INSERT INTO scim_managed_grants(group_id,user_id,team,principal,grant_id,scope_digest,state) VALUES(?,?,?,?,?,?,'active') ON CONFLICT(group_id,user_id,team) DO UPDATE SET principal=excluded.principal,grant_id=excluded.grant_id,scope_digest=excluded.scope_digest,state='active'", v.Change.GroupID, v.Change.UserID, v.Change.Team, v.Change.Principal, v.Prepared.Target.GrantID, digest)
 	} else {
 		_, err = tx.ExecContext(ctx, "UPDATE scim_managed_grants SET state='revoked' WHERE group_id=? AND user_id=? AND team=? AND grant_id=?", v.Change.GroupID, v.Change.UserID, v.Change.Team, v.Change.GrantID)
@@ -402,7 +402,7 @@ func (s *Store) staleSCIMGrant(ctx context.Context, authority protocol.IdentityA
 		}
 		digest := ""
 		if mapped {
-			digest = protocol.GrantScopeDigest(mapping.Roles, mapping.RepositoryScopes, mapping.ProjectScopes, mapping.MethodScopes, "", "")
+			digest = protocol.GrantScopeDigest(mapping.Roles, mapping.RepositoryScopes, mapping.ProjectScopes, nil, mapping.MethodScopes, "", "")
 		}
 		if !mapped || groupErr != nil || userErr != nil || group.Deleted || user.Deleted || !user.Active || !member || !bound || currentPubKey != grant.Principal || digest != grant.ScopeDigest {
 			return SCIMChange{Kind: SCIMGrantRevoke, GroupID: grant.GroupID, UserID: grant.UserID, Team: grant.Team, Principal: grant.Principal, GrantID: grant.GrantID}, true, nil

@@ -16,8 +16,11 @@ import (
 )
 
 func TestCommentRegistryRolesAndLegacyPath(t *testing.T) {
-	wantRoles := commentWriteRoles()
 	for _, method := range []string{"task/comment-add", "task/comment-edit", "task/comment-delete", "task/note-add"} {
+		wantRoles := commentWriteRoles()
+		if method == "task/comment-add" {
+			wantRoles = guestCommentRoles()
+		}
 		descriptor, ok := methodDescriptor(method)
 		if !ok || descriptor.Mutation != MutationComment || !reflect.DeepEqual(descriptor.AllowedRoles, wantRoles) {
 			t.Fatalf("descriptor %s = %#v", method, descriptor)

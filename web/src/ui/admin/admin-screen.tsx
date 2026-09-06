@@ -11,6 +11,7 @@ import { AdminConfirmationDialog } from './confirmation-dialog'
 import { CustomerOpsPanel } from './customer-ops-panel'
 import { GrantPanel } from './grant-panel'
 import { HierarchyPanel } from './hierarchy-panel'
+import { PrivateTeamPanel } from './private-team-panel'
 import { TemplateEditor } from './template-editor'
 import { WorkflowEditor } from './workflow-editor'
 
@@ -45,7 +46,7 @@ export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onA
     </div>
     <div role="tabpanel" aria-label={LABELS[active]}>
       {active === 'hierarchy' && <HierarchyPanel snapshot={snapshot} />}
-      {active === 'grants' && <GrantPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} />}
+      {active === 'grants' && <><GrantPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} /><PrivateTeamPanel snapshot={snapshot} /></>}
       {active === 'workflows' && <section aria-labelledby="workflows-heading"><h3 id="workflows-heading">Workflow configuration</h3><p><strong>{snapshot.workflows.count}</strong> visible workflows</p>{snapshot.workflows.rows.map((row) => <WorkflowEditor key={row.coordinate} workflow={row} disabled={busy} onConfirm={confirm} />)}</section>}
       {active === 'templates' && <section aria-labelledby="templates-heading"><h3 id="templates-heading">Task templates</h3><p><strong>{snapshot.templates.count}</strong> visible templates</p>{snapshot.templates.rows.map((row) => <TemplateEditor key={row.coordinate} row={row} disabled={busy} onConfirm={confirm} />)}</section>}
       {active === 'customer-ops' && (snapshot.viewer.canConfigureCustomerOps ? <CustomerOpsPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} /> : <p>Customer operations configuration requires an administrative grant admitting the routing, SLA, or origins registry methods.</p>)}

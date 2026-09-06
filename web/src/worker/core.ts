@@ -21,6 +21,7 @@ import { newFilterSet } from '../domain/nostr/filter'
 import { KIND_PRESENCE } from '../domain/protocol/coordinates'
 import { verifyEventIdentity } from '../domain/nostr/verify'
 import { PresenceRegistry } from '../domain/relay/presence-registry'
+import { deriveGuestVisibility, guestCanReadProject, guestCanReadTask, guestTaskIDs, guestVisibleTasks } from '../domain/store/guest-visibility'
 import { derivePresenceRecipients, type PresenceVisibilityEvidence } from '../domain/identity/presence-authority'
 import { presenceDisplayDecision, unsignedPresence, validatePresenceEvent } from '../domain/protocol/presence'
 import { resolveRelaySet, type RelayEnvironment } from '../domain/relay/relays'
@@ -39,6 +40,7 @@ import {
   toSummary,
 } from '../domain/store/selectors'
 import type {
+  BoardModel,
   InboxEntry,
   QueryName,
   QueueEntrySummary,
@@ -497,20 +499,41 @@ export class WorkerCore {
     const checkpointEvidence = () => state.session.freshnessFor(checkpointSet, state.repository, online)
     const operationEvidence = () => state.session.freshnessFor(operationSet, state.repository, online)
     const entityEvidence = () => state.session.freshness('entities', online)
+    const grantEvidence = await entityEvidence()
+    const guest = deriveGuestVisibility(
+      await state.db.getAll('projection_entities'), state.repository, state.recipient,
+      Math.floor((this.deps.now ?? Date.now)() / 1000), grantEvidence.coverage === 'complete',
+      await state.db.getAll('raw_events'),
+    )
+    const visibleSummary = (task: TaskSummary, method: string): boolean => guestCanReadTask(guest, method, task.taskId)
+    const visibleSummaries = async (operations: FreshnessEvidence, method = 'task/list'): Promise<TaskSummary[]> => guestVisibleTasks(await this.summaries(state, operations), guest, method)
+    const visibleBoard = (board: BoardModel | null, method: string): BoardModel | null => {
+      if (board === null || guest === null) return board
+      const tasks = board.tasks.filter((task) => visibleSummary(task, method))
+      const ids = new Set(tasks.map((task) => task.taskId))
+      return { ...board, tasks, unknownTaskIds: board.unknownTaskIds.filter((id) => ids.has(id)), count: { ...board.count, value: tasks.length }, columns: board.columns.map((column) => {
+        const taskIds = column.taskIds.filter((id) => ids.has(id))
+        return { ...column, taskIds, count: { ...column.count, value: taskIds.length } }
+      }) }
+    }
 
     switch (query) {
       case 'tasks': {
         const operations = await operationEvidence()
         return {
-          payload: await this.summaries(state, operations),
-          evidence: weaker(await checkpointEvidence(), operations),
+          payload: await visibleSummaries(operations),
+          evidence: weaker(await checkpointEvidence(), operations, await entityEvidence()),
         }
       }
 
       case 'task-workspace': {
         const taskId = params?.['taskId'] ?? ''
         const operations = await operationEvidence()
-        const evidence = weaker(await checkpointEvidence(), operations)
+        if (guest !== null) {
+          const projection = await state.db.get('projection_tasks', [state.repository, taskId])
+          if (projection === undefined || !visibleSummary(toSummary(projection, operations), 'task/get')) return { payload: null, evidence: weaker(await checkpointEvidence(), operations, grantEvidence) }
+        }
+        const evidence = weaker(await checkpointEvidence(), operations, grantEvidence)
         return {
           payload: await assembleTaskWorkspace(
             state.db,
@@ -532,13 +555,14 @@ export class WorkerCore {
           // true.
           return {
             payload: null,
-            evidence: weaker(await checkpointEvidence(), await operationEvidence()),
+            evidence: weaker(await checkpointEvidence(), await operationEvidence(), await entityEvidence()),
           }
         }
         const operations = await operationEvidence()
+        if (!visibleSummary(toSummary(projection, operations), 'task/get')) return { payload: null, evidence: weaker(await checkpointEvidence(), operations, grantEvidence) }
         return {
           payload: toDetail(projection, operations),
-          evidence: weaker(await checkpointEvidence(), operations),
+          evidence: weaker(await checkpointEvidence(), operations, await entityEvidence()),
         }
       }
 
@@ -546,7 +570,7 @@ export class WorkerCore {
         const operations = await operationEvidence()
         const evidence = weaker(await checkpointEvidence(), operations, await entityEvidence())
         return {
-          payload: await assembleWorkflowBoard(state.db, state.repository, evidence),
+          payload: visibleBoard(await assembleWorkflowBoard(state.db, state.repository, evidence, guestTaskIDs(guest, 'task/list')), 'task/list'),
           evidence,
         }
       }
@@ -555,20 +579,21 @@ export class WorkerCore {
         const operations = await operationEvidence()
         const evidence = weaker(await checkpointEvidence(), operations, await entityEvidence())
         return {
-          payload: await assembleSavedViewBoard(
+          payload: visibleBoard(await assembleSavedViewBoard(
             state.db,
             state.repository,
             params?.['viewId'] ?? '',
             evidence,
             Math.floor((this.deps.now ?? Date.now)() / 1000),
-          ),
+            guestTaskIDs(guest, 'task/list'),
+          ), 'task/list'),
           evidence,
         }
       }
 
       case 'board': {
         const operations = await operationEvidence()
-        const tasks = await this.summaries(state, operations)
+        const tasks = await visibleSummaries(operations)
         const entities = await state.db.getAll('projection_entities')
         const board = buildBoard(tasks, findRepositoryWorkflow(entities, state.repository))
         // The board depends on both streams: the tasks and the signed workflow
@@ -607,6 +632,7 @@ export class WorkerCore {
 
       case 'customers': {
         const evidence = await entityEvidence()
+        if (guest !== null) return { payload: { visible: false, reason: 'guest profile does not admit customer enumeration', count: 0, rows: [], slaTiers: null, slaPolicyEventId: null, requests: [], evaluatedAt: Math.floor((this.deps.now ?? Date.now)() / 1000) }, evidence }
         const corpus = await assembleTriageCorpus(state.db, state.repository, state.recipient, evidence)
         const directory = await assembleCustomerDirectory(
           state.db, state.repository, state.recipient, evidence,
@@ -619,22 +645,24 @@ export class WorkerCore {
       case 'roadmap': {
         const operations = await operationEvidence()
         const evidence = weaker(await entityEvidence(), await checkpointEvidence(), operations)
+        if (guest !== null) return { payload: { rows: [], rollups: [], unscheduled_task_ids: [], complete: evidence.coverage === 'complete' }, evidence }
         return { payload: await assembleRoadmap(state.db, state.repository, evidence), evidence }
       }
 
       case 'projects': {
         const operations = await operationEvidence()
-        const tasks = await this.summaries(state, operations)
+        const tasks = await visibleSummaries(operations)
         const entities = await state.db.getAll('projection_entities')
         return {
-          payload: buildProjects(entities, tasks),
+          payload: buildProjects(entities, tasks).filter((project) => guestCanReadProject(guest, 'project/list', project.coordinate)),
           evidence: weaker(await entityEvidence(), await checkpointEvidence(), operations),
         }
       }
 
       case 'cycles': {
         const operations = await operationEvidence()
-        const tasks = await this.summaries(state, operations)
+        if (guest !== null) return { payload: [], evidence: weaker(await entityEvidence(), await checkpointEvidence(), operations) }
+        const tasks = await visibleSummaries(operations)
         const entities = await state.db.getAll('projection_entities')
         return {
           payload: buildCycles(entities, tasks),
@@ -643,6 +671,7 @@ export class WorkerCore {
       }
 
       case 'dashboards': {
+        if (guest !== null) return { payload: [], evidence: await entityEvidence() }
         const entities = await state.db.getAll('projection_entities')
         return {
           payload: buildDashboards(entities),
@@ -651,6 +680,7 @@ export class WorkerCore {
       }
 
       case 'dashboard-render': {
+        if (guest !== null) return { payload: null, evidence: await entityEvidence() }
         // Every widget of one dashboard derives inside this single call over
         // one store generation: one qualified frontier for the whole render.
         const operations = await operationEvidence()
@@ -668,6 +698,7 @@ export class WorkerCore {
       }
 
       case 'entities': {
+        if (guest !== null) return { payload: [], evidence: await entityEvidence() }
         const rows = await state.db.getAll('projection_entities')
         return {
           payload: rows.map((row) => ({

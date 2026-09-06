@@ -84,6 +84,11 @@ func (r *queryResolver) read(ctx context.Context, call readCall) (any, IndexSnap
 	result, err := r.deps.Reads.Execute(ctx, taskfabric.ProjectedReadRequest{
 		Method: call.Method, Params: params,
 		Caller: authorization.RootPrincipal, At: state.now,
+		Visibility: taskfabric.ProjectionVisibility{
+			TaskRestricted:    authorization.Role == string(taskfabric.RoleGuest) || len(authorization.TaskScopes) != 0,
+			ProjectRestricted: authorization.Role == string(taskfabric.RoleGuest) || len(authorization.ProjectScopes) != 0,
+			TaskIDs:           append([]string(nil), authorization.TaskScopes...), ProjectIDs: append([]string(nil), authorization.ProjectScopes...),
+		},
 	})
 	if err != nil {
 		return nil, IndexSnapshotV1{}, classify(err)

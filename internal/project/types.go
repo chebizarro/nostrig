@@ -77,12 +77,14 @@ type Revision struct {
 
 // ListQuery bounds a project listing.
 type ListQuery struct {
-	Repository      string                  `json:"repository"`
-	Variant         protocol.ProjectVariant `json:"variant,omitempty"`
-	Team            string                  `json:"team,omitempty"`
-	Parent          string                  `json:"parent,omitempty"`
-	IncludeArchived bool                    `json:"include_archived,omitempty"`
-	Limit           int                     `json:"limit,omitempty"`
+	Repository           string                  `json:"repository"`
+	Variant              protocol.ProjectVariant `json:"variant,omitempty"`
+	Team                 string                  `json:"team,omitempty"`
+	Parent               string                  `json:"parent,omitempty"`
+	IncludeArchived      bool                    `json:"include_archived,omitempty"`
+	Limit                int                     `json:"limit,omitempty"`
+	Coordinates          []string                `json:"coordinates,omitempty"`
+	VisibilityRestricted bool                    `json:"visibility_restricted,omitempty"`
 }
 
 // Evidence is what one project answer rests on. It is reported alongside every

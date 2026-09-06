@@ -54,6 +54,8 @@ type Authorization struct {
 	Generation     string
 	Team           string
 	Project        string
+	ProjectScopes  []string
+	TaskScopes     []string
 	// Role is the single service role the method descriptor was satisfied by.
 	Role string
 }

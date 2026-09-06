@@ -109,7 +109,7 @@ func (i *Indexer) processRoleGrantSnapshot(ctx context.Context, source SourceEnv
 	disposition := indexstore.DispositionApplied
 	reason := indexstore.ReasonCode("")
 	agrees := found && current.GrantID == payload.GrantID && current.State == payload.State &&
-		current.ScopeDigest == protocol.GrantScopeDigest(payload.Roles, payload.RepositoryScopes, payload.ProjectScopes, payload.MethodScopes, payload.WorkerIdentity, payload.ReviewerIdentity) &&
+		current.ScopeDigest == protocol.GrantScopeDigest(payload.Roles, payload.RepositoryScopes, payload.ProjectScopes, payload.TaskScopes, payload.MethodScopes, payload.WorkerIdentity, payload.ReviewerIdentity) &&
 		protocol.GrantOperationFrontierDigest(current.SecurityFrontier) == protocol.GrantOperationFrontierDigest(payload.GrantOperationFrontier)
 	if !agrees {
 		disposition = indexstore.DispositionRejectedMaterializer
@@ -540,7 +540,7 @@ func teamPolicyRecords(repository, generation, team string, projection teampolic
 			Key:                  indexstore.RoleGrantKey{Repository: repository, Team: team, Principal: grant.Principal},
 			ProjectionGeneration: generation, GrantID: grant.GrantID, ParentGrantID: grant.ParentGrantID,
 			State: grant.State, Roles: grant.Roles, RepositoryScopes: grant.RepositoryScopes,
-			ProjectScopes: grant.ProjectScopes, MethodScopes: grant.MethodScopes,
+			ProjectScopes: grant.ProjectScopes, TaskScopes: grant.TaskScopes, MethodScopes: grant.MethodScopes,
 			WorkerIdentity: grant.WorkerIdentity, ReviewerIdentity: grant.ReviewerIdentity,
 			DelegatedKey: grant.DelegatedKey, ExpiresAt: grant.ExpiresAt, DelegationDepth: grant.Depth,
 			IssuedAt: grant.IssuedAt, IssuedByEventID: grant.IssuedByEventID, RevokedByEventID: grant.RevokedByEventID,

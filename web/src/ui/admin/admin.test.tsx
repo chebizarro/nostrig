@@ -10,7 +10,7 @@ const repository = `30617:${key('a')}:repo`, organization = 'org-coordinate', te
 const snapshot: AdminSnapshot = {
   generationId: 'g', repository,
   organizations: { rows: [{ coordinate: organization, id: 'org', displayName: 'Engineering', visibility: 'private', sourceEventId: event }], count: 1 },
-  teams: { rows: [{ coordinate: team, organization, parent: null, id: 'team', displayName: 'Web', visibility: 'private', sourceEventId: event }], count: 1 },
+  teams: { rows: [{ coordinate: team, organization, parent: null, id: 'team', displayName: 'Web', visibility: 'public', sourceEventId: event }], count: 1 },
   grants: { rows: [{ coordinate: 'grant', team, principal: key('c'), grantId: key('e'), state: 'active', roles: ['team-member'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy: 'policy', policyEventId: event, frontier: [key('e')], sourceEventId: event }], count: 1 },
   workflows: { rows: [{ coordinate: 'workflow', scope: repository, repository, team: null, policy: 'policy', policyEventId: event, sourceEventId: event, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { priorities: [0,1,2,3,4] } }], count: 1 },
   templates: { rows: [{ coordinate: 'template', scope: repository, sourceEventId: event, template: { schema: 'manifest.template.v1', repository, template_id: 'bug', variant: 'issue', policy: 'policy', policy_event_id: event, name: 'Bug', issue: { title_pattern: 'Bug' } } }], count: 1 },
@@ -41,6 +41,15 @@ describe('accessible administration', () => {
     rerender(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="templates" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Review template update' }))
     results = await runAxe(container); expect(results.violations, formatAxeViolations(results)).toEqual([])
+  })
+
+  it('uses honest private-team language and refuses partial browser membership mutations', () => {
+    const privateSnapshot = { ...snapshot, teams: { rows: snapshot.teams.rows.map((team) => ({ ...team, visibility: 'private' })), count: 1 } }
+    render(<AdminScreen snapshot={privateSnapshot} evidence={snapshot.evidence} section="grants" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} />)
+    expect(screen.getByText(/metadata remains visible on public relays/i)).toHaveTextContent('Phase 2 PARTIAL')
+    expect(screen.getByText(/grouped CLI rotation and distribution workflow/i)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Review grant' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Review revocation' })).not.toBeInTheDocument()
   })
 
   it('retains certified administration beside a pending receipt', () => {

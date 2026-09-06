@@ -189,7 +189,7 @@ func TestProjectScopedGrantsNarrowByCoordinate(t *testing.T) {
 		{name: "scoped grant on its own project", authority: scoped, method: "project/update", project: f.coordinate},
 		{name: "scoped grant on another project", authority: scoped, method: "project/update", project: other, wantDeny: true},
 		{name: "scoped grant creating", authority: scoped, method: "project/create", wantDeny: true},
-		{name: "scoped grant listing", authority: scoped, method: "project/list", wantDeny: true},
+		{name: "scoped grant listing", authority: scoped, method: "project/list"},
 		{name: "scoped grant reading a roadmap", authority: scoped, method: "roadmap/list", wantDeny: true},
 		{name: "scoped grant on its own health", authority: scoped, method: "project/health-add", project: f.coordinate},
 		{name: "repository-wide grant creating", authority: wide, method: "project/create"},

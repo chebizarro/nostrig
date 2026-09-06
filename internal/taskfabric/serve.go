@@ -297,6 +297,13 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	if err := h.authorize(ctx, ev, method, p, caller, now); err != nil {
 		return nil, err
 	}
+	projectionVisibility := ProjectionVisibility{}
+	if descriptor.Handler == handleTaskQuery || descriptor.Handler == handleProjectQuery {
+		projectionVisibility, err = h.projectionVisibility(ctx, ev, caller, get("repo_addr"), method, p, now)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if descriptor.Handler == handleBeadsImport {
 		_, preview, _, err := h.prepareBeadsImportMutation(ctx, p, caller)
 		return preview, err
@@ -370,7 +377,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	case handleIntakeQuery:
 		return h.dispatchIntakeQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleTaskQuery:
-		return h.dispatchTaskQuery(ctx, descriptor, p)
+		return h.dispatchTaskQuery(ctx, descriptor, p, projectionVisibility)
 	case handleSavedViewQuery:
 		return h.dispatchSavedViewQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleNotificationPreferencesPublish:
@@ -390,7 +397,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	case handleWorkflowQuery:
 		return h.dispatchWorkflowQuery(ctx, descriptor, p, caller, ev, now.UTC())
 	case handleProjectQuery:
-		return h.dispatchProjectQuery(ctx, descriptor, p)
+		return h.dispatchProjectQuery(ctx, descriptor, p, projectionVisibility)
 	case handleRoadmapQuery:
 		return h.dispatchRoadmapQuery(ctx, p)
 	case handleProjectHealthPublish:

@@ -50,6 +50,20 @@ describe('admin snapshot authority and visibility', () => {
     expect(replay).toEqual(first)
   })
 
+  it('accepts v2 task scopes and rejects task scopes under v1', () => {
+    const base = grant()
+    const v2 = { ...base, data: JSON.stringify({ ...JSON.parse(base.data), schema: 'manifest.role-grant-snapshot.v2', task_scopes: ['task-1'] }) }
+    expect(buildAdminSnapshot([policy, org, teamRow, v2], repository, owner, evidence, 10).grants.rows[0]?.taskScopes).toEqual(['task-1'])
+    const invalidV1 = { ...v2, data: JSON.stringify({ ...JSON.parse(v2.data), schema: 'manifest.role-grant-snapshot.v1' }) }
+    expect(buildAdminSnapshot([policy, org, teamRow, invalidV1], repository, owner, evidence, 10).grants.count).toBe(0)
+    const emptyV1 = { ...base, data: JSON.stringify({ ...JSON.parse(base.data), task_scopes: [] }) }
+    expect(buildAdminSnapshot([policy, org, teamRow, emptyV1], repository, owner, evidence, 10).grants.count).toBe(0)
+    for (const methodScopes of [null, 'task/get', [''], ['task/get', 'task/get']]) {
+      const malformed = { ...v2, data: JSON.stringify({ ...JSON.parse(v2.data), method_scopes: methodScopes }) }
+      expect(buildAdminSnapshot([policy, org, teamRow, malformed], repository, owner, evidence, 10).grants.count).toBe(0)
+    }
+  })
+
   it('applies method-scoped visibility before every count and follows account switches', () => {
     const scoped = buildAdminSnapshot([policy, org, teamRow, grant('active', coordinator, ['workflow/publish']), workflow, template], repository, member, evidence, 10)
     expect(scoped.viewer.canPublishWorkflow).toBe(true)

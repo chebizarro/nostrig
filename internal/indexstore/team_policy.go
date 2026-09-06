@@ -87,6 +87,7 @@ type RoleGrantRecord struct {
 	Roles                           []protocol.GrantRole    `json:"roles"`
 	RepositoryScopes                []string                `json:"repository_scopes"`
 	ProjectScopes                   []string                `json:"project_scopes,omitempty"`
+	TaskScopes                      []string                `json:"task_scopes,omitempty"`
 	MethodScopes                    []string                `json:"method_scopes,omitempty"`
 	WorkerIdentity                  string                  `json:"worker_identity,omitempty"`
 	ReviewerIdentity                string                  `json:"reviewer_identity,omitempty"`
@@ -267,6 +268,7 @@ func CanonicalRoleGrantRecord(input RoleGrantRecord) (RoleGrantRecord, error) {
 	out.Roles = roles
 	out.RepositoryScopes = SortedUniqueStrings(out.RepositoryScopes)
 	out.ProjectScopes = SortedUniqueStrings(out.ProjectScopes)
+	out.TaskScopes = SortedUniqueStrings(out.TaskScopes)
 	out.MethodScopes = SortedUniqueStrings(out.MethodScopes)
 	out.SecurityFrontier = SortedUniqueStrings(out.SecurityFrontier)
 	if out.DelegationDepth < 1 || out.DelegationDepth > protocol.MaxGrantDelegationDepth {
@@ -275,7 +277,7 @@ func CanonicalRoleGrantRecord(input RoleGrantRecord) (RoleGrantRecord, error) {
 	if out.DelegatedKey != "" && out.ExpiresAt == nil {
 		return RoleGrantRecord{}, fmt.Errorf("delegated key requires an expiry")
 	}
-	out.ScopeDigest = protocol.GrantScopeDigest(out.Roles, out.RepositoryScopes, out.ProjectScopes, out.MethodScopes, out.WorkerIdentity, out.ReviewerIdentity)
+	out.ScopeDigest = protocol.GrantScopeDigest(out.Roles, out.RepositoryScopes, out.ProjectScopes, out.TaskScopes, out.MethodScopes, out.WorkerIdentity, out.ReviewerIdentity)
 	if out.Completeness == "" {
 		out.Completeness = CompletenessComplete
 	}

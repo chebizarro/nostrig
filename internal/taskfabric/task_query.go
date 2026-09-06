@@ -75,7 +75,11 @@ type TaskGraphResult struct {
 // indexer and history services and returned with the evidence they proved it
 // against; this function only translates parameters and enforces the same
 // completeness rule the native command surface enforces.
-func (h *Handler) dispatchTaskQuery(ctx context.Context, descriptor MethodDescriptor, params map[string]any) (any, error) {
+func (h *Handler) dispatchTaskQuery(ctx context.Context, descriptor MethodDescriptor, params map[string]any, visibilityArg ...ProjectionVisibility) (any, error) {
+	visibility := ProjectionVisibility{}
+	if len(visibilityArg) != 0 {
+		visibility = visibilityArg[0]
+	}
 	repository := strings.TrimSpace(stringParam(params, "repo_addr"))
 	if repository == "" {
 		return nil, fmt.Errorf("repo_addr is required")
@@ -117,6 +121,7 @@ func (h *Handler) dispatchTaskQuery(ctx context.Context, descriptor MethodDescri
 		if err != nil {
 			return nil, err
 		}
+		applyTaskProjectionVisibility(&query, visibility)
 		page, err := indexer.ReadTasks(ctx, h.TaskReads, query)
 		if err != nil {
 			return nil, err
@@ -135,6 +140,7 @@ func (h *Handler) dispatchTaskQuery(ctx context.Context, descriptor MethodDescri
 		if err != nil {
 			return nil, err
 		}
+		applyTaskProjectionVisibility(&filter, visibility)
 		limit, cursor := filter.Limit, filter.Cursor
 		filter.Limit, filter.Cursor = 0, ""
 		page, err := indexer.SearchTasks(ctx, h.TaskReads, indexstore.SearchQuery{
@@ -198,6 +204,14 @@ func (h *Handler) dispatchTaskQuery(ctx context.Context, descriptor MethodDescri
 	default:
 		return nil, fmt.Errorf("unsupported task query %q", descriptor.Name)
 	}
+}
+
+func applyTaskProjectionVisibility(query *indexstore.TaskQuery, visibility ProjectionVisibility) {
+	if query == nil || !visibility.TaskRestricted {
+		return
+	}
+	query.VisibilityRestricted = true
+	query.VisibleTaskIDs = append([]string(nil), visibility.TaskIDs...)
 }
 
 // requireTaskReads refuses when this deployment does not index tasks. A nil

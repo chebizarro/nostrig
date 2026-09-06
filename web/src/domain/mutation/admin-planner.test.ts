@@ -14,7 +14,7 @@ const template = canonicalTemplate({ schema: 'manifest.template.v1', repository,
 const snapshot: AdminSnapshot = {
   generationId: 'g', repository,
   organizations: { rows: [{ coordinate: organization, id: 'org', displayName: 'Org', visibility: 'private', sourceEventId: eventId }], count: 1 },
-  teams: { rows: [{ coordinate: team, organization, parent: null, id: 'team', displayName: 'Team', visibility: 'private', sourceEventId: eventId }], count: 1 },
+  teams: { rows: [{ coordinate: team, organization, parent: null, id: 'team', displayName: 'Team', visibility: 'public', sourceEventId: eventId }], count: 1 },
   grants: { rows: [{ coordinate: `30910:${coordinator}:${buildDValue('grant', team, coordinator)}`, team, principal: coordinator, grantId: 'e'.repeat(64), state: 'active', roles: ['admin'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy, policyEventId: eventId, frontier: ['e'.repeat(64)], sourceEventId: 'f'.repeat(64) }], count: 1 },
   workflows: { rows: [{ coordinate: workflowCoordinate, scope: team, repository, team, policy, policyEventId: eventId, sourceEventId: eventId, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { schema: 'manifest.workflow-configuration.v1', repository, team, policy, policy_event_id: eventId, initial_state_id: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted' }], priorities: [0,1,2,3,4].map((value) => ({ value, name: `P${value}` })) } }], count: 1 },
   templates: { rows: [{ coordinate: `30910:${owner}:${buildDValue('template', team, 'bug')}`, scope: team, sourceEventId: eventId, template }], count: 1 },
@@ -38,6 +38,12 @@ describe('typed administration planner', () => {
       { kind: 'mutation', cliOperation: 'workflow-publish', expectedEventId: eventId },
       { kind: 'mutation', cliOperation: 'template-publish', expectedEventId: eventId },
     ])
+  })
+
+  it('refuses partial private-team membership plans', () => {
+    const privateSnapshot = { ...snapshot, teams: { rows: [{ ...snapshot.teams.rows[0]!, visibility: 'private' as const }], count: 1 } }
+    expect(planAdminAction(privateSnapshot, { type: 'grant', team, principal, roles: ['team-member'], methodScopes: [] }, context)).toMatchObject({ kind: 'refused', reason: expect.stringContaining('epoch-rotation') })
+    expect(planAdminAction(privateSnapshot, { type: 'revoke', grant: snapshot.grants.rows[0]! }, context)).toMatchObject({ kind: 'refused', reason: expect.stringContaining('epoch-rotation') })
   })
 
   it.each([

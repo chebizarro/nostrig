@@ -85,6 +85,7 @@ type grantSpec struct {
 	roles        []protocol.GrantRole
 	repositories []string
 	projects     []string
+	tasks        []string
 	methods      []string
 	worker       string
 	reviewer     string
@@ -118,7 +119,7 @@ func (f fixture) grantRecord(t *testing.T, spec grantSpec) indexstore.RoleGrantR
 	record, err := indexstore.CanonicalRoleGrantRecord(indexstore.RoleGrantRecord{
 		Key:     indexstore.RoleGrantKey{Repository: f.repository, Team: f.team, Principal: spec.principal},
 		GrantID: spec.grantID, ParentGrantID: spec.parent, State: spec.state, Roles: spec.roles,
-		RepositoryScopes: spec.repositories, ProjectScopes: spec.projects, MethodScopes: spec.methods,
+		RepositoryScopes: spec.repositories, ProjectScopes: spec.projects, TaskScopes: spec.tasks, MethodScopes: spec.methods,
 		WorkerIdentity: spec.worker, ReviewerIdentity: spec.reviewer, DelegatedKey: spec.delegated,
 		ExpiresAt: spec.expiresAt, DelegationDepth: spec.depth, IssuedAt: spec.issuedAt,
 		IssuedByEventID: spec.grantID, SecurityFrontier: []string{key(0x11)},
@@ -128,6 +129,30 @@ func (f fixture) grantRecord(t *testing.T, spec grantSpec) indexstore.RoleGrantR
 		t.Fatal(err)
 	}
 	return record
+}
+
+func TestGuestRequiresAnExplicitTaskOrProjectScope(t *testing.T) {
+	f := newFixture(t)
+	resolver := f.resolver(t)
+	snapshot := f.snapshot(t, []indexstore.RoleGrantRecord{
+		f.grantRecord(t, grantSpec{principal: f.memberA, grantID: key(0x11), roles: []protocol.GrantRole{protocol.GrantRoleTeamGuest}, tasks: []string{"task-a"}, projects: []string{"project-a"}, methods: []string{"task/get", "project/get"}}),
+	})
+	for name, request := range map[string]PermissionRequest{
+		"task allowed":    {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "task/get", Task: "task-a"},
+		"project allowed": {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "project/get", Project: "project-a"},
+	} {
+		if got := resolver.ResolveSnapshot(snapshot, request); got.Resolution != indexstore.AuthorizationAllowed {
+			t.Fatalf("%s: %#v", name, got)
+		}
+	}
+	for name, request := range map[string]PermissionRequest{
+		"task refused":    {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "task/get", Task: "task-b"},
+		"project refused": {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "project/get", Project: "project-b"},
+	} {
+		if got := resolver.ResolveSnapshot(snapshot, request); got.Resolution != indexstore.AuthorizationDenied {
+			t.Fatalf("%s: %#v", name, got)
+		}
+	}
 }
 
 func TestResolveDirectGrant(t *testing.T) {

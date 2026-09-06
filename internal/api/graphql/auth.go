@@ -189,6 +189,7 @@ func (g GrantAuthorizer) Authorize(ctx context.Context, request AuthorizationReq
 		DelegatedKey: decision.DelegatedKey, GrantID: decision.GrantID,
 		ChainDigest: decision.ChainDigest, PolicyRevision: decision.PolicyRevision,
 		Generation: decision.Generation, Team: decision.Team, Project: decision.Project,
+		ProjectScopes: append([]string(nil), decision.ProjectScopes...), TaskScopes: append([]string(nil), decision.TaskScopes...),
 		Role: string(decision.Role),
 	}, nil
 }

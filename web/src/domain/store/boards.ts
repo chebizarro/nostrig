@@ -73,12 +73,16 @@ export async function assembleWorkflowBoard(
   db: ManifestDatabase,
   repository: string,
   evidence: FreshnessEvidence,
+  visibleTaskIds?: ReadonlySet<string>,
 ): Promise<BoardModel | null> {
   const generation = await readGeneration(db, repository)
+  const tasks = visibleTaskIds === undefined
+    ? generation.tasks
+    : generation.tasks.filter((task) => visibleTaskIds.has(task.taskId))
   const workflowEntity = generation.entities.find(
     (entity) => entity.type === 'workflow-configuration' && entity.scope === repository,
   )
-  return workflowEntity === undefined ? null : buildWorkflowBoard(generation.tasks, workflowEntity, evidence)
+  return workflowEntity === undefined ? null : buildWorkflowBoard(tasks, workflowEntity, evidence)
 }
 
 function tokens(text: string): string[] {
@@ -174,8 +178,12 @@ export async function assembleSavedViewBoard(
   viewId: string,
   evidence: FreshnessEvidence,
   evaluatedAt: number,
+  visibleTaskIds?: ReadonlySet<string>,
 ): Promise<BoardModel | null> {
   const generation = await readGeneration(db, repository)
+  const tasks = visibleTaskIds === undefined
+    ? generation.tasks
+    : generation.tasks.filter((task) => visibleTaskIds.has(task.taskId))
   const entity = generation.entities.find(
     (candidate) => candidate.type === 'saved-view' && (candidate.coordinate === viewId || candidate.entityId === viewId),
   )
@@ -184,8 +192,8 @@ export async function assembleSavedViewBoard(
   const result = evaluate({
     view,
     view_event_id: entity.sourceEventId,
-    facts: factSnapshot(repository, generation.tasks, evidence),
+    facts: factSnapshot(repository, tasks, evidence),
     evaluated_at: evaluatedAt,
   }, { allow_incomplete: true, limit: 500 })
-  return buildSavedViewBoard(view, entity.sourceEventId, result, generation.tasks, evidence)
+  return buildSavedViewBoard(view, entity.sourceEventId, result, tasks, evidence)
 }

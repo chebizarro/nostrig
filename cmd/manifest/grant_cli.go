@@ -30,6 +30,7 @@ type grantScopeFlags struct {
 	roles            []string
 	repositoryScopes []string
 	projectScopes    []string
+	taskScopes       []string
 	methodScopes     []string
 	workerIdentity   string
 	reviewerIdentity string
@@ -41,6 +42,7 @@ func addGrantScopeFlags(cmd *cobra.Command, flags *grantScopeFlags) {
 	cmd.Flags().StringArrayVar(&flags.roles, "role", nil, "Signed role to grant (repeatable)")
 	cmd.Flags().StringArrayVar(&flags.repositoryScopes, "repository-scope", nil, "Repository coordinate in scope (repeatable)")
 	cmd.Flags().StringArrayVar(&flags.projectScopes, "project-scope", nil, "Project entity coordinate in scope (repeatable)")
+	cmd.Flags().StringArrayVar(&flags.taskScopes, "task-scope", nil, "Task ID in scope (repeatable)")
 	cmd.Flags().StringArrayVar(&flags.methodScopes, "method-scope", nil, "Canonical registry method name in scope (repeatable)")
 	cmd.Flags().StringVar(&flags.workerIdentity, "worker-identity", "", "Worker identity this grant is bound to")
 	cmd.Flags().StringVar(&flags.reviewerIdentity, "reviewer-identity", "", "Reviewer identity this grant is bound to")
@@ -48,10 +50,10 @@ func addGrantScopeFlags(cmd *cobra.Command, flags *grantScopeFlags) {
 	cmd.Flags().DurationVar(&flags.expiresIn, "expires-in", 0, "Lifetime of the grant; required with --delegated-key")
 }
 
-func (f grantScopeFlags) resolve(repository string, at time.Time) ([]protocol.GrantRole, []string, []string, []string, *int64, error) {
+func (f grantScopeFlags) resolve(repository string, at time.Time) ([]protocol.GrantRole, []string, []string, []string, []string, *int64, error) {
 	roles, err := parseGrantRoles(f.roles)
 	if err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	repositories := cleanScopeList(f.repositoryScopes)
 	if len(repositories) == 0 {
@@ -59,7 +61,7 @@ func (f grantScopeFlags) resolve(repository string, at time.Time) ([]protocol.Gr
 	}
 	methods := cleanScopeList(f.methodScopes)
 	if err := validateMethodScopes(methods); err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	var expires *int64
 	if f.expiresIn > 0 {
@@ -67,9 +69,9 @@ func (f grantScopeFlags) resolve(repository string, at time.Time) ([]protocol.Gr
 		expires = &value
 	}
 	if strings.TrimSpace(f.delegatedKey) != "" && expires == nil {
-		return nil, nil, nil, nil, nil, exitError(exitUsage, fmt.Errorf("--delegated-key requires --expires-in"))
+		return nil, nil, nil, nil, nil, nil, exitError(exitUsage, fmt.Errorf("--delegated-key requires --expires-in"))
 	}
-	return roles, repositories, cleanScopeList(f.projectScopes), methods, expires, nil
+	return roles, repositories, cleanScopeList(f.projectScopes), cleanScopeList(f.taskScopes), methods, expires, nil
 }
 
 // grantWorkflow is the shared plumbing every signing grant command uses: read
@@ -261,14 +263,18 @@ func newGrantIssueCmd() *cobra.Command {
 				return exitError(exitUsage, fmt.Errorf("--principal is required"))
 			}
 			at := time.Now().UTC()
-			roles, repositories, projects, methods, expires, err := scope.resolve(repository, at)
+			roles, repositories, projects, tasks, methods, expires, err := scope.resolve(repository, at)
 			if err != nil {
 				return err
 			}
 			parents := evidence.securityParents()
+			grantSchema := protocol.SchemaSecurityGrantV1
+			if len(tasks) != 0 {
+				grantSchema = protocol.SchemaSecurityGrantV2
+			}
 			grantEvent, err := nip34.BuildSecurityOperationEvent(workflow.request(protocol.SecurityGrantOperationV1{
-				Schema: protocol.SchemaSecurityGrantV1, Team: workflow.team, Principal: strings.ToLower(strings.TrimSpace(principal)),
-				Roles: roles, RepositoryScopes: repositories, ProjectScopes: projects, MethodScopes: methods,
+				Schema: grantSchema, Team: workflow.team, Principal: strings.ToLower(strings.TrimSpace(principal)),
+				Roles: roles, RepositoryScopes: repositories, ProjectScopes: projects, TaskScopes: tasks, MethodScopes: methods,
 				WorkerIdentity: strings.TrimSpace(scope.workerIdentity), ReviewerIdentity: strings.TrimSpace(scope.reviewerIdentity),
 				DelegatedKey: strings.ToLower(strings.TrimSpace(scope.delegatedKey)), ExpiresAt: expires,
 			}, parents...), at)
@@ -313,15 +319,19 @@ func newGrantDelegateCmd() *cobra.Command {
 				return exitError(exitUsage, fmt.Errorf("--principal and --parent-grant-id are required"))
 			}
 			at := time.Now().UTC()
-			roles, repositories, projects, methods, expires, err := scope.resolve(repository, at)
+			roles, repositories, projects, tasks, methods, expires, err := scope.resolve(repository, at)
 			if err != nil {
 				return err
 			}
 			parents := indexstore.SortedUniqueStrings(append(evidence.securityParents(), strings.TrimSpace(parentGrantID)))
+			delegateSchema := protocol.SchemaSecurityDelegateV1
+			if len(tasks) != 0 {
+				delegateSchema = protocol.SchemaSecurityDelegateV2
+			}
 			delegateEvent, err := nip34.BuildSecurityOperationEvent(workflow.request(protocol.SecurityDelegateOperationV1{
-				Schema: protocol.SchemaSecurityDelegateV1, Team: workflow.team,
+				Schema: delegateSchema, Team: workflow.team,
 				ParentGrantID: strings.TrimSpace(parentGrantID), Principal: strings.ToLower(strings.TrimSpace(principal)),
-				Roles: roles, RepositoryScopes: repositories, ProjectScopes: projects, MethodScopes: methods,
+				Roles: roles, RepositoryScopes: repositories, ProjectScopes: projects, TaskScopes: tasks, MethodScopes: methods,
 				WorkerIdentity: strings.TrimSpace(scope.workerIdentity), ReviewerIdentity: strings.TrimSpace(scope.reviewerIdentity),
 				DelegatedKey: strings.ToLower(strings.TrimSpace(scope.delegatedKey)), ExpiresAt: expires,
 			}, parents...), at)

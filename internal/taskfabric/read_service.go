@@ -15,11 +15,19 @@ import (
 // Every visibility rule in this package -- personal saved views, intake
 // quarantine -- decides against it, so a caller-supplied identity here would be
 // the whole disclosure those rules exist to prevent.
+type ProjectionVisibility struct {
+	TaskRestricted    bool
+	ProjectRestricted bool
+	TaskIDs           []string
+	ProjectIDs        []string
+}
+
 type ProjectedReadRequest struct {
-	Method string
-	Params map[string]any
-	Caller string
-	At     time.Time
+	Method     string
+	Params     map[string]any
+	Caller     string
+	At         time.Time
+	Visibility ProjectionVisibility
 }
 
 // ProjectedReadService exposes the read half of the ContextVM method surface to
@@ -73,9 +81,9 @@ func (s ProjectedReadService) Execute(ctx context.Context, request ProjectedRead
 	}
 	switch descriptor.Handler {
 	case handleTaskQuery:
-		return s.Handler.dispatchTaskQuery(ctx, descriptor, params)
+		return s.Handler.dispatchTaskQuery(ctx, descriptor, params, request.Visibility)
 	case handleProjectQuery:
-		return s.Handler.dispatchProjectQuery(ctx, descriptor, params)
+		return s.Handler.dispatchProjectQuery(ctx, descriptor, params, request.Visibility)
 	case handleRoadmapQuery:
 		return s.Handler.dispatchRoadmapQuery(ctx, params)
 	case handleCycleQuery:

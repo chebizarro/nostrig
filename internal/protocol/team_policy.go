@@ -18,9 +18,12 @@ import (
 const (
 	SchemaOrganizationTeamV1    = "manifest.organization-team.v1"
 	SchemaRoleGrantSnapshotV1   = "manifest.role-grant-snapshot.v1"
+	SchemaRoleGrantSnapshotV2   = "manifest.role-grant-snapshot.v2"
 	SchemaSecurityGrantV1       = "manifest.security-grant.v1"
+	SchemaSecurityGrantV2       = "manifest.security-grant.v2"
 	SchemaSecurityRevokeV1      = "manifest.security-revoke.v1"
 	SchemaSecurityDelegateV1    = "manifest.security-delegate.v1"
+	SchemaSecurityDelegateV2    = "manifest.security-delegate.v2"
 	SchemaTeamKeyRotationV1     = "manifest.team-key-rotation.v1"
 	SchemaTeamKeyDistributionV1 = "manifest.team-key-distribution.v1"
 )
@@ -37,6 +40,7 @@ const (
 	MaxGrantRoles                 = 16
 	MaxGrantRepositoryScopes      = 64
 	MaxGrantProjectScopes         = 128
+	MaxGrantTaskScopes            = 512
 	MaxGrantMethodScopes          = 256
 	MaxGrantOperationFrontier     = 256
 	MaxSecurityReasonBytes        = 512
@@ -197,6 +201,7 @@ type RoleGrantSnapshotV1 struct {
 	Roles                  []GrantRole    `json:"roles"`
 	RepositoryScopes       []string       `json:"repository_scopes"`
 	ProjectScopes          []string       `json:"project_scopes,omitempty"`
+	TaskScopes             []string       `json:"task_scopes,omitempty"`
 	MethodScopes           []string       `json:"method_scopes,omitempty"`
 	WorkerIdentity         string         `json:"worker_identity,omitempty"`
 	ReviewerIdentity       string         `json:"reviewer_identity,omitempty"`
@@ -218,6 +223,7 @@ type SecurityGrantOperationV1 struct {
 	Roles            []GrantRole `json:"roles"`
 	RepositoryScopes []string    `json:"repository_scopes"`
 	ProjectScopes    []string    `json:"project_scopes,omitempty"`
+	TaskScopes       []string    `json:"task_scopes,omitempty"`
 	MethodScopes     []string    `json:"method_scopes,omitempty"`
 	WorkerIdentity   string      `json:"worker_identity,omitempty"`
 	ReviewerIdentity string      `json:"reviewer_identity,omitempty"`
@@ -246,6 +252,7 @@ type SecurityDelegateOperationV1 struct {
 	Roles            []GrantRole `json:"roles"`
 	RepositoryScopes []string    `json:"repository_scopes"`
 	ProjectScopes    []string    `json:"project_scopes,omitempty"`
+	TaskScopes       []string    `json:"task_scopes,omitempty"`
 	MethodScopes     []string    `json:"method_scopes,omitempty"`
 	WorkerIdentity   string      `json:"worker_identity,omitempty"`
 	ReviewerIdentity string      `json:"reviewer_identity,omitempty"`
@@ -332,11 +339,15 @@ func TeamKeyRecipientDigest(epoch uint64, recipients []string) string {
 // GrantScopeDigest is the deterministic commitment to one grant's effective
 // capability surface. It is the identity a projection compares and a delegation
 // hop narrows; it contains no key material.
-func GrantScopeDigest(roles []GrantRole, repositoryScopes, projectScopes, methodScopes []string, workerIdentity, reviewerIdentity string) string {
+func GrantScopeDigest(roles []GrantRole, repositoryScopes, projectScopes, taskScopes, methodScopes []string, workerIdentity, reviewerIdentity string) string {
 	h := sha256.New()
 	writeDigestSection(h, "roles", grantRoleStrings(roles))
 	writeDigestSection(h, "repository_scopes", repositoryScopes)
 	writeDigestSection(h, "project_scopes", projectScopes)
+	// Preserve the v1 commitment byte-for-byte when no v2 task scope exists.
+	if len(taskScopes) != 0 {
+		writeDigestSection(h, "task_scopes", taskScopes)
+	}
 	writeDigestSection(h, "method_scopes", methodScopes)
 	writeDigestSection(h, "worker_identity", []string{workerIdentity})
 	writeDigestSection(h, "reviewer_identity", []string{reviewerIdentity})
@@ -380,6 +391,15 @@ func TeamKeyDistributionCommitment(rotationEventID string, deliveries []TeamKeyD
 		h.Write([]byte{'\n'})
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+func rawJSONHasField(raw json.RawMessage, name string) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	_, ok := fields[name]
+	return ok
 }
 
 func writeDigestSection(h io.Writer, name string, values []string) {
@@ -633,8 +653,11 @@ func DecodeOrganizationTeam(entity CollaborationEntity) (OrganizationTeamV1, err
 // CanonicalRoleGrantSnapshotV1 validates and normalizes a role-grant snapshot.
 func CanonicalRoleGrantSnapshotV1(input RoleGrantSnapshotV1) (RoleGrantSnapshotV1, error) {
 	payload := input
-	if payload.Schema != SchemaRoleGrantSnapshotV1 {
-		return RoleGrantSnapshotV1{}, fmt.Errorf("role grant snapshot schema must be %s", SchemaRoleGrantSnapshotV1)
+	if payload.Schema != SchemaRoleGrantSnapshotV1 && payload.Schema != SchemaRoleGrantSnapshotV2 {
+		return RoleGrantSnapshotV1{}, fmt.Errorf("role grant snapshot schema must be %s or %s", SchemaRoleGrantSnapshotV1, SchemaRoleGrantSnapshotV2)
+	}
+	if payload.Schema == SchemaRoleGrantSnapshotV1 && len(payload.TaskScopes) != 0 {
+		return RoleGrantSnapshotV1{}, fmt.Errorf("task_scopes require %s", SchemaRoleGrantSnapshotV2)
 	}
 	anchorRepository, err := TeamAnchorRepository(payload.Team)
 	if err != nil {
@@ -658,6 +681,7 @@ func CanonicalRoleGrantSnapshotV1(input RoleGrantSnapshotV1) (RoleGrantSnapshotV
 	scopes, err := canonicalGrantScopes(grantScopeInput{
 		repositoryScopes: payload.RepositoryScopes,
 		projectScopes:    payload.ProjectScopes,
+		taskScopes:       payload.TaskScopes,
 		methodScopes:     payload.MethodScopes,
 		workerIdentity:   payload.WorkerIdentity,
 		reviewerIdentity: payload.ReviewerIdentity,
@@ -669,6 +693,7 @@ func CanonicalRoleGrantSnapshotV1(input RoleGrantSnapshotV1) (RoleGrantSnapshotV
 	}
 	payload.RepositoryScopes = scopes.repositoryScopes
 	payload.ProjectScopes = scopes.projectScopes
+	payload.TaskScopes = scopes.taskScopes
 	payload.MethodScopes = scopes.methodScopes
 
 	if payload.ParentGrantID != "" {
@@ -700,6 +725,9 @@ func CanonicalRoleGrantSnapshotV1(input RoleGrantSnapshotV1) (RoleGrantSnapshotV
 // generic scope is the team coordinate and its generic ID is the principal, so
 // d is grant:<encoded-team-coordinate>:<principal-pubkey>.
 func BuildRoleGrantSnapshotEntity(payload RoleGrantSnapshotV1) (CollaborationEntity, error) {
+	if len(payload.TaskScopes) != 0 && payload.Schema == SchemaRoleGrantSnapshotV1 {
+		payload.Schema = SchemaRoleGrantSnapshotV2
+	}
 	canonical, err := CanonicalRoleGrantSnapshotV1(payload)
 	if err != nil {
 		return CollaborationEntity{}, err
@@ -719,6 +747,9 @@ func DecodeRoleGrantSnapshot(entity CollaborationEntity) (RoleGrantSnapshotV1, e
 	var payload RoleGrantSnapshotV1
 	if err := strictFormulaDecode(entity.Data, &payload); err != nil {
 		return RoleGrantSnapshotV1{}, fmt.Errorf("decode role grant snapshot: %w", err)
+	}
+	if payload.Schema == SchemaRoleGrantSnapshotV1 && rawJSONHasField(entity.Data, "task_scopes") {
+		return RoleGrantSnapshotV1{}, fmt.Errorf("task_scopes require %s", SchemaRoleGrantSnapshotV2)
 	}
 	canonical, err := CanonicalRoleGrantSnapshotV1(payload)
 	if err != nil {
@@ -808,8 +839,11 @@ func canonicalSecurityGrant(operation *Operation, team string, createdAt int64) 
 	if err := strictFormulaDecode(operation.Value, &payload); err != nil {
 		return nil, fmt.Errorf("decode security/grant value: %w", err)
 	}
-	if payload.Schema != SchemaSecurityGrantV1 {
-		return nil, fmt.Errorf("security/grant schema must be %s", SchemaSecurityGrantV1)
+	if payload.Schema != SchemaSecurityGrantV1 && payload.Schema != SchemaSecurityGrantV2 {
+		return nil, fmt.Errorf("security/grant schema must be %s or %s", SchemaSecurityGrantV1, SchemaSecurityGrantV2)
+	}
+	if payload.Schema == SchemaSecurityGrantV1 && rawJSONHasField(operation.Value, "task_scopes") {
+		return nil, fmt.Errorf("security/grant task_scopes require %s", SchemaSecurityGrantV2)
 	}
 	if payload.Team != team {
 		return nil, fmt.Errorf("security/grant team must equal the operation target")
@@ -825,6 +859,7 @@ func canonicalSecurityGrant(operation *Operation, team string, createdAt int64) 
 	scopes, err := canonicalGrantScopes(grantScopeInput{
 		repositoryScopes: payload.RepositoryScopes,
 		projectScopes:    payload.ProjectScopes,
+		taskScopes:       payload.TaskScopes,
 		methodScopes:     payload.MethodScopes,
 		workerIdentity:   payload.WorkerIdentity,
 		reviewerIdentity: payload.ReviewerIdentity,
@@ -836,6 +871,7 @@ func canonicalSecurityGrant(operation *Operation, team string, createdAt int64) 
 	}
 	payload.RepositoryScopes = scopes.repositoryScopes
 	payload.ProjectScopes = scopes.projectScopes
+	payload.TaskScopes = scopes.taskScopes
 	payload.MethodScopes = scopes.methodScopes
 	if err := validateDelegatedKeyLifetime(payload.DelegatedKey, payload.ExpiresAt, createdAt); err != nil {
 		return nil, fmt.Errorf("security/grant: %w", err)
@@ -890,8 +926,11 @@ func canonicalSecurityDelegate(operation *Operation, team string, createdAt int6
 	if err := strictFormulaDecode(operation.Value, &payload); err != nil {
 		return nil, fmt.Errorf("decode security/delegate value: %w", err)
 	}
-	if payload.Schema != SchemaSecurityDelegateV1 {
-		return nil, fmt.Errorf("security/delegate schema must be %s", SchemaSecurityDelegateV1)
+	if payload.Schema != SchemaSecurityDelegateV1 && payload.Schema != SchemaSecurityDelegateV2 {
+		return nil, fmt.Errorf("security/delegate schema must be %s or %s", SchemaSecurityDelegateV1, SchemaSecurityDelegateV2)
+	}
+	if payload.Schema == SchemaSecurityDelegateV1 && rawJSONHasField(operation.Value, "task_scopes") {
+		return nil, fmt.Errorf("security/delegate task_scopes require %s", SchemaSecurityDelegateV2)
 	}
 	if payload.Team != team {
 		return nil, fmt.Errorf("security/delegate team must equal the operation target")
@@ -913,6 +952,7 @@ func canonicalSecurityDelegate(operation *Operation, team string, createdAt int6
 	scopes, err := canonicalGrantScopes(grantScopeInput{
 		repositoryScopes: payload.RepositoryScopes,
 		projectScopes:    payload.ProjectScopes,
+		taskScopes:       payload.TaskScopes,
 		methodScopes:     payload.MethodScopes,
 		workerIdentity:   payload.WorkerIdentity,
 		reviewerIdentity: payload.ReviewerIdentity,
@@ -924,6 +964,7 @@ func canonicalSecurityDelegate(operation *Operation, team string, createdAt int6
 	}
 	payload.RepositoryScopes = scopes.repositoryScopes
 	payload.ProjectScopes = scopes.projectScopes
+	payload.TaskScopes = scopes.taskScopes
 	payload.MethodScopes = scopes.methodScopes
 	if err := validateDelegatedKeyLifetime(payload.DelegatedKey, payload.ExpiresAt, createdAt); err != nil {
 		return nil, fmt.Errorf("security/delegate: %w", err)
@@ -1003,6 +1044,7 @@ func canonicalTeamKeyDistribution(operation *Operation, team string, createdAt i
 type grantScopeInput struct {
 	repositoryScopes []string
 	projectScopes    []string
+	taskScopes       []string
 	methodScopes     []string
 	workerIdentity   string
 	reviewerIdentity string
@@ -1013,6 +1055,7 @@ type grantScopeInput struct {
 type grantScopeOutput struct {
 	repositoryScopes []string
 	projectScopes    []string
+	taskScopes       []string
 	methodScopes     []string
 }
 
@@ -1033,6 +1076,10 @@ func canonicalGrantScopes(input grantScopeInput) (grantScopeOutput, error) {
 			return grantScopeOutput{}, fmt.Errorf("project_scopes: %w", err)
 		}
 	}
+	taskScopes, err := canonicalTaskScopes(input.taskScopes)
+	if err != nil {
+		return grantScopeOutput{}, err
+	}
 	methodScopes, err := canonicalMethodScopes(input.methodScopes)
 	if err != nil {
 		return grantScopeOutput{}, err
@@ -1052,7 +1099,7 @@ func canonicalGrantScopes(input grantScopeInput) (grantScopeOutput, error) {
 	if input.delegatedKey != "" && input.expiresAt == nil {
 		return grantScopeOutput{}, fmt.Errorf("delegated_key requires expires_at")
 	}
-	return grantScopeOutput{repositoryScopes: repositoryScopes, projectScopes: projectScopes, methodScopes: methodScopes}, nil
+	return grantScopeOutput{repositoryScopes: repositoryScopes, projectScopes: projectScopes, taskScopes: taskScopes, methodScopes: methodScopes}, nil
 }
 
 func validateDelegatedKeyLifetime(delegatedKey string, expiresAt *int64, createdAt int64) error {
@@ -1133,6 +1180,26 @@ func canonicalEventIDSet(field string, values []string, max int) ([]string, erro
 		}
 		if index > 0 && out[index-1] == value {
 			return nil, fmt.Errorf("%s contains a duplicate event ID", field)
+		}
+	}
+	return out, nil
+}
+
+func canonicalTaskScopes(values []string) ([]string, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	if len(values) > MaxGrantTaskScopes {
+		return nil, fmt.Errorf("task_scopes must contain at most %d values", MaxGrantTaskScopes)
+	}
+	out := append([]string(nil), values...)
+	sort.Strings(out)
+	for index, value := range out {
+		if !validIdentifier(value) {
+			return nil, fmt.Errorf("task_scopes contains an invalid task id")
+		}
+		if index > 0 && out[index-1] == value {
+			return nil, fmt.Errorf("task_scopes contains a duplicate task id %q", value)
 		}
 	}
 	return out, nil

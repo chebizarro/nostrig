@@ -4,7 +4,7 @@ import type {
 } from '../entities/admin-types'
 import { validateConversationOriginsData, validateRoutingRulesData, validateSLAPolicyData } from '../entities/customer-entities'
 import {
-  assertPolicyCoordinate, assertRepositoryCoordinate, coordinateParts, parseOrganizationCoordinate,
+  assertPolicyCoordinate, assertRepositoryCoordinate, coordinateParts, parseOrganizationCoordinate, parseProjectCoordinate,
   parseTeamCoordinate, parseWorkflowConfigurationCoordinate, teamAnchorRepository,
 } from '../protocol/coordinates'
 import { decodeTemplate } from '../tasktemplate'
@@ -27,6 +27,14 @@ function object(data: string): Record<string, unknown> | null {
 }
 const text = (value: unknown): string | null => typeof value === 'string' && value.length > 0 ? value : null
 const strings = (value: unknown): string[] | null => Array.isArray(value) && value.every((item) => typeof item === 'string') ? [...value] as string[] : null
+function optionalScope(data: Record<string, unknown> | null, name: string): string[] | null {
+  if (data === null || !Object.prototype.hasOwnProperty.call(data, name)) return []
+  const values = strings(data[name])
+  if (values === null || values.some((value) => value.length === 0) || new Set(values).size !== values.length) return null
+  return values.sort()
+}
+const validTaskID = (value: string): boolean => value.length > 0 && new TextEncoder().encode(value).length <= 256 && value.trim() === value && !/[\0\r\n]/.test(value)
+const validMethod = (value: string): boolean => /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value) && value.split('/').every((part) => part.length <= 64)
 const collection = <T>(rows: readonly T[]): AdminCollection<T> => ({ rows, count: rows.length })
 const unique = (values: readonly string[]): string[] => [...new Set(values)].sort()
 
@@ -76,15 +84,26 @@ function grant(row: EntityProjection, repository: string, coordinator: string, p
     const data = object(row.data)
     const roles = strings(data?.['roles'])
     const repositories = strings(data?.['repository_scopes'])
-    const methods = strings(data?.['method_scopes']) ?? []
+    const projects = optionalScope(data, 'project_scopes')
+    const tasks = optionalScope(data, 'task_scopes')
+    const methods = optionalScope(data, 'method_scopes')
     const frontier = strings(data?.['grant_operation_frontier'])
-    const state = data?.['state']
-    const expires = data?.['expires_at']
-    if (data?.['schema'] !== 'manifest.role-grant-snapshot.v1' || data['team'] !== row.scope || !HEX64.test(String(data['principal'] ?? '')) || !HEX64.test(String(data['grant_id'] ?? '')) || (state !== 'active' && state !== 'revoked') || roles === null || !roles.every((role) => ROLES.has(role as AdminRole)) || repositories === null || !repositories.includes(repository) || frontier === null || data['policy'] !== policy || data['policy_event_id'] !== policyEventId || (expires !== undefined && !Number.isSafeInteger(expires))) return null
+    if (data === null || projects === null || tasks === null || methods === null) return null
+    const state = data['state']
+    const expires = data['expires_at']
+    const schema = data['schema']
+    if ((schema !== 'manifest.role-grant-snapshot.v1' && schema !== 'manifest.role-grant-snapshot.v2') || (schema === 'manifest.role-grant-snapshot.v1' && Object.prototype.hasOwnProperty.call(data, 'task_scopes')) || data['team'] !== row.scope || data['principal'] !== row.entityId || !HEX64.test(String(data['principal'] ?? '')) || !HEX64.test(String(data['grant_id'] ?? '')) || (state !== 'active' && state !== 'revoked') ||
+        roles === null || roles.length === 0 || roles.length > 16 || new Set(roles).size !== roles.length || !roles.every((role) => ROLES.has(role as AdminRole)) ||
+        repositories === null || repositories.length === 0 || repositories.length > 64 || new Set(repositories).size !== repositories.length || !repositories.includes(repository) ||
+        projects.length > 128 || tasks.length > 512 || methods.length > 256 || frontier === null || frontier.length === 0 || frontier.length > 256 || new Set(frontier).size !== frontier.length ||
+        !tasks.every(validTaskID) || !methods.every(validMethod) || !frontier.every((id) => HEX64.test(id)) || data['policy'] !== policy || data['policy_event_id'] !== policyEventId ||
+        (expires !== undefined && (!Number.isSafeInteger(expires) || Number(expires) <= 0))) return null
+    for (const scope of repositories) assertRepositoryCoordinate(scope)
+    for (const scope of projects) if (parseProjectCoordinate(scope).type !== 'project') return null
     return {
       coordinate: row.coordinate, team: row.scope, principal: data['principal'] as string,
       grantId: data['grant_id'] as string, state, roles: roles as AdminRole[], repositoryScopes: repositories,
-      methodScopes: methods, expiresAt: typeof expires === 'number' ? expires : null, policy, policyEventId,
+      projectScopes: projects, taskScopes: tasks, methodScopes: methods, expiresAt: typeof expires === 'number' ? expires : null, policy, policyEventId,
       frontier, sourceEventId: row.sourceEventId,
     }
   } catch { return null }

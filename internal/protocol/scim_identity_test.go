@@ -25,7 +25,7 @@ func TestIdentityAuthorityCanonicalizesSignedSCIMMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	value := IdentityAuthorityV1{Schema: SchemaIdentityAuthorityV1, Repository: repo, Policy: "30910:" + owner + ":" + policyD, PolicyEventID: strings.Repeat("b", 64), AuthorityPubKey: strings.Repeat("c", 64), Salt: strings.Repeat("01", 32), OIDCIssuers: []string{issuer}, SCIM: &IdentitySCIMProvisioningV1{Issuer: issuer, Groups: []IdentitySCIMGroupMappingV1{{ExternalIDHash: hash, Team: team, Roles: []GrantRole{GrantRoleTeamMember}, RepositoryScopes: []string{repo}}}}}
+	value := IdentityAuthorityV1{Schema: SchemaIdentityAuthorityV1, Repository: repo, Policy: "30910:" + owner + ":" + policyD, PolicyEventID: strings.Repeat("b", 64), AuthorityPubKey: strings.Repeat("c", 64), Salt: strings.Repeat("01", 32), OIDCIssuers: []string{issuer}, SCIM: &IdentitySCIMProvisioningV1{Issuer: issuer, Groups: []IdentitySCIMGroupMappingV1{{ExternalIDHash: hash, Team: team, Roles: []GrantRole{GrantRoleTeamGuest}, RepositoryScopes: []string{repo}}}}}
 	canonical, err := CanonicalIdentityAuthorityV1(value)
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +35,9 @@ func TestIdentityAuthorityCanonicalizesSignedSCIMMapping(t *testing.T) {
 	}
 	if canonical.SCIM.Groups[0].ExternalIDHash != hash {
 		t.Fatal("SCIM group hash changed")
+	}
+	if canonical.SCIM.Groups[0].Roles[0] != GrantRoleTeamGuest {
+		t.Fatalf("guest mapping was not canonicalized: %#v", canonical.SCIM.Groups[0])
 	}
 	other, err := SCIMGroupExternalIDHash(value.Salt, issuer, "okta-group-43")
 	if err != nil || other == hash {
@@ -69,5 +72,5 @@ func identitySCIMFixture(t *testing.T) IdentityAuthorityV1 {
 	team, _ := EntityCoordinate(EntityTeam, owner, org, "engineering")
 	issuer := "https://idp.example.com"
 	hash, _ := SCIMGroupExternalIDHash(strings.Repeat("01", 32), issuer, "group")
-	return IdentityAuthorityV1{Schema: SchemaIdentityAuthorityV1, Repository: repo, Policy: "30910:" + owner + ":" + policyD, PolicyEventID: strings.Repeat("b", 64), AuthorityPubKey: strings.Repeat("c", 64), Salt: strings.Repeat("01", 32), OIDCIssuers: []string{issuer}, SCIM: &IdentitySCIMProvisioningV1{Issuer: issuer, Groups: []IdentitySCIMGroupMappingV1{{ExternalIDHash: hash, Team: team, Roles: []GrantRole{GrantRoleTeamMember}, RepositoryScopes: []string{repo}}}}}
+	return IdentityAuthorityV1{Schema: SchemaIdentityAuthorityV1, Repository: repo, Policy: "30910:" + owner + ":" + policyD, PolicyEventID: strings.Repeat("b", 64), AuthorityPubKey: strings.Repeat("c", 64), Salt: strings.Repeat("01", 32), OIDCIssuers: []string{issuer}, SCIM: &IdentitySCIMProvisioningV1{Issuer: issuer, Groups: []IdentitySCIMGroupMappingV1{{ExternalIDHash: hash, Team: team, Roles: []GrantRole{GrantRoleTeamGuest}, RepositoryScopes: []string{repo}}}}}
 }

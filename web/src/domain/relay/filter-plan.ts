@@ -138,6 +138,16 @@ export function intakeDecisionFilters(repository: string, bounds: QueryBounds): 
   return newFilterSet('entities', [filter])
 }
 
+const SECURITY_OPERATIONS = ['security/delegate', 'security/grant', 'security/key-rotate', 'security/revoke'] as const
+
+export function securityOperationFilters(team: string, bounds: QueryBounds): FilterSet {
+  teamAnchorRepository(team)
+  return newFilterSet('entities', [applyBounds({
+    kinds: [KIND_OPERATION],
+    tags: { a: [team], t: ['manifest:security'], o: [...SECURITY_OPERATIONS] },
+  }, bounds)])
+}
+
 export function materializedOperationFilters(repository: string, bounds: QueryBounds): FilterSet {
   if (repository.length === 0) {
     throw new WireError('repository', 'repository coordinate is required')
@@ -248,6 +258,7 @@ export function entityQueryPlan(
   })) {
     plan.push(scopedCollaborationEntityFilters(team, teamAnchoredEntities(), bounds))
     plan.push(scopedCollaborationEntityFilters(team, templateTeamAnchoredEntities(), bounds))
+    plan.push(securityOperationFilters(team, bounds))
   }
   return plan
 }

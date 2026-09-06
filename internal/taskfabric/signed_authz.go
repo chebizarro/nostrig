@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	gonostr "fiatjaf.com/nostr"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/teampolicy"
@@ -40,6 +41,7 @@ type effectiveAuthority struct {
 	// meaning of an empty scope list everywhere else; a non-empty list is an
 	// exact-coordinate restriction and never a filter to apply after the fact.
 	projects []string
+	tasks    []string
 	// workerIdentity and reviewerIdentity are ceilings the authority itself
 	// carries; a request asserting a different identity is refused.
 	workerIdentity   string
@@ -108,6 +110,7 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 		// rather than against the repository as a whole.
 		Team:           request.team,
 		Project:        request.project,
+		Task:           request.task,
 		WorkerIdentity: request.workerIdentity, ReviewerIdentity: request.reviewerIdentity,
 		// GrantReference pins the exact grant a derived credential was issued
 		// against. Existing callers leave it empty and keep their behaviour; a
@@ -132,6 +135,7 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 		rootPrincipal: decision.RootPrincipal, roles: ServiceRolesForGrantRoles(decision.EffectiveRoles),
 		repositories: decision.RepositoryScopes, methods: decision.MethodScopes,
 		projects:       append([]string(nil), decision.ProjectScopes...),
+		tasks:          append([]string(nil), decision.TaskScopes...),
 		workerIdentity: decision.WorkerIdentity, reviewerIdentity: decision.ReviewerIdentity,
 		grantID: decision.GrantID, policyRevision: decision.PolicyRevision, generation: decision.Generation,
 		signedRoles: decision.EffectiveRoles, chainDigest: chainEvidenceDigest(decision.ChainEventIDs),
@@ -156,11 +160,10 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 //
 // Two rules, and they differ on purpose. A command naming an exact project is
 // covered when that coordinate is in the scope list, or when the list is empty
-// and therefore repository-wide. A command that names no project -- creating
-// one, or listing and ordering all of them -- requires repository-wide
-// authority outright: filtering a listing after disclosure would still have
-// disclosed which projects exist, and a create cannot be covered by a scope
-// naming a project that does not exist yet.
+// and therefore repository-wide. project/list may omit a single coordinate
+// because its projection query applies the signed project ceiling before rows,
+// pagination, and counts. Other commands naming no project require repository-
+// wide authority outright.
 func (a effectiveAuthority) narrowProjectScope(descriptor MethodDescriptor, project string) string {
 	if descriptor.Resource != ResourceProject {
 		return ""
@@ -169,6 +172,9 @@ func (a effectiveAuthority) narrowProjectScope(descriptor MethodDescriptor, proj
 		return ""
 	}
 	if strings.TrimSpace(project) == "" {
+		if descriptor.Name == "project/list" {
+			return ""
+		}
 		return "project_scope_requires_repository_authority"
 	}
 	if !contains(cleanStrings(a.projects), strings.TrimSpace(project)) {
@@ -179,6 +185,30 @@ func (a effectiveAuthority) narrowProjectScope(descriptor MethodDescriptor, proj
 
 // signedIdentityAssertions are the worker and reviewer identities a request
 // claims, so the resolver can refuse a claim the grant does not support.
+func (h *Handler) projectionVisibility(ctx context.Context, ev *gonostr.Event, caller, repository, method string, params map[string]any, now time.Time) (ProjectionVisibility, error) {
+	if h.authorizationMode() != AuthorizationModeSignedGrants {
+		return ProjectionVisibility{}, nil
+	}
+	authority, reason, err := h.resolveAuthority(ctx, ev, caller, repository, method, params, now)
+	if err != nil {
+		return ProjectionVisibility{}, err
+	}
+	if reason != "" {
+		return ProjectionVisibility{}, fmt.Errorf("authorization denied: %s", reason)
+	}
+	role, ok := allowedRole(authority.roles, method)
+	if !ok {
+		return ProjectionVisibility{}, nil
+	}
+	guest := role == RoleGuest
+	return ProjectionVisibility{
+		TaskRestricted:    guest || len(authority.tasks) != 0,
+		ProjectRestricted: guest || len(authority.projects) != 0,
+		TaskIDs:           append([]string(nil), authority.tasks...),
+		ProjectIDs:        append([]string(nil), authority.projects...),
+	}, nil
+}
+
 type signedIdentityAssertions struct {
 	workerIdentity   string
 	reviewerIdentity string
@@ -187,6 +217,7 @@ type signedIdentityAssertions struct {
 	// resolution already proved belong to this repository.
 	team    string
 	project string
+	task    string
 	// grantReference optionally pins the exact grant the request claims. It is
 	// empty for every signed command: a signed request proves its own key, and
 	// the chain the resolver finds for that key is the answer. It is set only
@@ -402,9 +433,11 @@ type MethodAuthorization struct {
 	Generation     string `json:"generation,omitempty"`
 	Roles          []Role `json:"roles"`
 	// Role is the single role the descriptor was satisfied by.
-	Role    Role   `json:"role"`
-	Team    string `json:"team,omitempty"`
-	Project string `json:"project,omitempty"`
+	Role          Role     `json:"role"`
+	Team          string   `json:"team,omitempty"`
+	Project       string   `json:"project,omitempty"`
+	ProjectScopes []string `json:"project_scopes,omitempty"`
+	TaskScopes    []string `json:"task_scopes,omitempty"`
 }
 
 // AuthorizeMethod resolves one caller's authority for one canonical method.
@@ -493,6 +526,9 @@ func (h *Handler) AuthorizeMethod(ctx context.Context, request MethodAuthorizati
 		grantReference:   strings.TrimSpace(request.GrantReference),
 	}
 	assertions.team, assertions.project = projectResourceContext(method, params, repo)
+	if descriptor.Resource == ResourceTask {
+		assertions.task = strings.TrimPrefix(strings.TrimSpace(stringParam(params, "task_id")), "task:")
+	}
 	if team, ok := savedViewResourceTeam(method, params, repo); ok {
 		assertions.team = team
 	}
@@ -575,6 +611,7 @@ func (h *Handler) AuthorizeMethod(ctx context.Context, request MethodAuthorizati
 		PolicyRevision: authority.policyRevision, Generation: authority.generation,
 		Roles: append([]Role(nil), policy.Roles...), Role: role,
 		Team: authority.team, Project: assertions.project,
+		ProjectScopes: append([]string(nil), authority.projects...), TaskScopes: append([]string(nil), authority.tasks...),
 	}, nil
 }
 

@@ -1351,6 +1351,7 @@
       "AllowedRoles": [
         "admin",
         "dispatcher",
+        "guest",
         "maintainer",
         "operator",
         "reviewer",

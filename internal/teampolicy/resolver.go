@@ -52,6 +52,7 @@ type PermissionRequest struct {
 	CommandAt        int64  `json:"command_at"`
 	Team             string `json:"team,omitempty"`
 	Project          string `json:"project,omitempty"`
+	Task             string `json:"task,omitempty"`
 	Method           string `json:"method,omitempty"`
 	WorkerIdentity   string `json:"worker_identity,omitempty"`
 	ReviewerIdentity string `json:"reviewer_identity,omitempty"`
@@ -69,6 +70,7 @@ type PermissionDecision struct {
 	EffectiveRoles   []protocol.GrantRole               `json:"effective_roles,omitempty"`
 	RepositoryScopes []string                           `json:"repository_scopes,omitempty"`
 	ProjectScopes    []string                           `json:"project_scopes,omitempty"`
+	TaskScopes       []string                           `json:"task_scopes,omitempty"`
 	MethodScopes     []string                           `json:"method_scopes,omitempty"`
 	// WorkerIdentity and ReviewerIdentity are the identities the chain binds
 	// this signer to. A consumer must refuse a request asserting any other.
@@ -396,12 +398,14 @@ func (r *EffectivePermissionResolver) evaluate(
 	roles := leaf.Roles
 	repositories := leaf.RepositoryScopes
 	projects := leaf.ProjectScopes
+	tasks := leaf.TaskScopes
 	methods := leaf.MethodScopes
 	worker, reviewer := leaf.WorkerIdentity, leaf.ReviewerIdentity
 	for _, hop := range chain[1:] {
 		roles = intersectRoles(roles, hop.Roles)
 		repositories = intersectStrings(repositories, hop.RepositoryScopes)
 		projects = intersectOptional(projects, hop.ProjectScopes)
+		tasks = intersectOptional(tasks, hop.TaskScopes)
 		methods = intersectOptional(methods, hop.MethodScopes)
 		if hop.WorkerIdentity != "" {
 			if worker != "" && worker != hop.WorkerIdentity {
@@ -425,6 +429,15 @@ func (r *EffectivePermissionResolver) evaluate(
 	if request.Project != "" && len(projects) != 0 && !containsString(projects, request.Project) {
 		return denyScope(team, "project is outside the effective grant scope")
 	}
+	if request.Task != "" && len(tasks) != 0 && !containsString(tasks, request.Task) {
+		return denyScope(team, "task is outside the effective grant scope")
+	}
+	if containsRole(roles, protocol.GrantRoleTeamGuest) && request.Task != "" && !containsString(tasks, request.Task) {
+		return denyScope(team, "guest task is outside explicit task scopes")
+	}
+	if containsRole(roles, protocol.GrantRoleTeamGuest) && request.Project != "" && !containsString(projects, request.Project) {
+		return denyScope(team, "guest project is outside explicit project scopes")
+	}
 	if request.Method != "" && len(methods) != 0 && !containsString(methods, request.Method) {
 		return denyScope(team, "method is outside the effective grant scope")
 	}
@@ -443,7 +456,7 @@ func (r *EffectivePermissionResolver) evaluate(
 	return PermissionDecision{
 		Resolution: indexstore.AuthorizationAllowed, Completeness: indexstore.CompletenessComplete,
 		RootPrincipal: root.Key.Principal, Team: team, GrantID: leaf.GrantID,
-		EffectiveRoles: roles, RepositoryScopes: repositories, ProjectScopes: projects, MethodScopes: methods,
+		EffectiveRoles: roles, RepositoryScopes: repositories, ProjectScopes: projects, TaskScopes: tasks, MethodScopes: methods,
 		WorkerIdentity: worker, ReviewerIdentity: reviewer,
 		ChainEventIDs: chainIDs, PolicyRevision: leaf.PolicyEventID,
 	}
@@ -509,6 +522,15 @@ func intersectOptional(left, right []string) []string {
 		return indexstore.SortedUniqueStrings(left)
 	}
 	return intersectStrings(left, right)
+}
+
+func containsRole(values []protocol.GrantRole, needle protocol.GrantRole) bool {
+	for _, value := range values {
+		if value == needle {
+			return true
+		}
+	}
+	return false
 }
 
 func containsString(values []string, needle string) bool {

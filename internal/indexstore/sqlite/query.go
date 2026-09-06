@@ -178,7 +178,12 @@ func (r *readTx) CountTasks(ctx context.Context, generationID string, query inde
 // An empty predicate matches everything. A task with no checkpoint body matches
 // no scope predicate: absence of evidence is not membership.
 func taskMatchesScopes(record indexstore.TaskRecord, query indexstore.TaskQuery) (bool, error) {
-	if len(query.CycleIDs) == 0 && len(query.ProjectIDs) == 0 && len(query.TeamIDs) == 0 {
+	needsCheckpoint := len(query.CycleIDs) != 0 || len(query.ProjectIDs) != 0 || len(query.TeamIDs) != 0 ||
+		(query.VisibilityRestricted && len(query.VisibleProjectIDs) != 0 && !containsValue(query.VisibleTaskIDs, record.Key.TaskID))
+	if query.VisibilityRestricted && !containsValue(query.VisibleTaskIDs, record.Key.TaskID) && len(query.VisibleProjectIDs) == 0 {
+		return false, nil
+	}
+	if !needsCheckpoint {
 		return true, nil
 	}
 	var checkpoint struct {
@@ -200,19 +205,23 @@ func taskMatchesScopes(record indexstore.TaskRecord, query indexstore.TaskQuery)
 	if len(query.TeamIDs) != 0 && !containsValue(query.TeamIDs, checkpoint.Task.TeamID) {
 		return false, nil
 	}
-	if len(query.ProjectIDs) != 0 {
-		matched := false
-		for _, project := range checkpoint.Task.ProjectIDs {
-			if containsValue(query.ProjectIDs, project) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false, nil
-		}
+	if len(query.ProjectIDs) != 0 && !containsAnyValue(query.ProjectIDs, checkpoint.Task.ProjectIDs) {
+		return false, nil
+	}
+	if query.VisibilityRestricted && !containsValue(query.VisibleTaskIDs, record.Key.TaskID) &&
+		!containsAnyValue(query.VisibleProjectIDs, checkpoint.Task.ProjectIDs) {
+		return false, nil
 	}
 	return true, nil
+}
+
+func containsAnyValue(allowed, candidates []string) bool {
+	for _, candidate := range candidates {
+		if containsValue(allowed, candidate) {
+			return true
+		}
+	}
+	return false
 }
 
 func containsValue(values []string, candidate string) bool {
@@ -231,7 +240,7 @@ func containsValue(values []string, candidate string) bool {
 // WHERE clause cannot express, so a count has to walk the same rows a listing
 // would rather than trusting count(*).
 func taskQueryNeedsScopeScan(query indexstore.TaskQuery) bool {
-	return len(query.CycleIDs) != 0 || len(query.ProjectIDs) != 0 || len(query.TeamIDs) != 0
+	return query.VisibilityRestricted || len(query.CycleIDs) != 0 || len(query.ProjectIDs) != 0 || len(query.TeamIDs) != 0
 }
 
 func normalizeTaskQuery(input indexstore.TaskQuery) (indexstore.TaskQuery, string, error) {
@@ -241,6 +250,8 @@ func normalizeTaskQuery(input indexstore.TaskQuery) (indexstore.TaskQuery, strin
 		return query, "", fmt.Errorf("task query repository is required")
 	}
 	query.TaskIDs = canonicalStrings(query.TaskIDs, false)
+	query.VisibleTaskIDs = canonicalStrings(query.VisibleTaskIDs, false)
+	query.VisibleProjectIDs = canonicalStrings(query.VisibleProjectIDs, false)
 	query.Statuses = canonicalStrings(query.Statuses, true)
 	query.Assignees = canonicalStrings(query.Assignees, false)
 	query.IssueTypes = canonicalStrings(query.IssueTypes, false)

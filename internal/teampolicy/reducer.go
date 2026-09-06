@@ -47,6 +47,7 @@ type Grant struct {
 	Roles            []protocol.GrantRole
 	RepositoryScopes []string
 	ProjectScopes    []string
+	TaskScopes       []string
 	MethodScopes     []string
 	WorkerIdentity   string
 	ReviewerIdentity string
@@ -292,7 +293,7 @@ func (s *foldState) applyGrant(input SecurityInput, payload protocol.SecurityGra
 		GrantID: input.EventID, ParentGrantID: payload.ParentGrantID, Principal: payload.Principal,
 		State: protocol.RoleGrantActive, Roles: payload.Roles,
 		RepositoryScopes: payload.RepositoryScopes, ProjectScopes: payload.ProjectScopes,
-		MethodScopes: payload.MethodScopes, WorkerIdentity: payload.WorkerIdentity,
+		TaskScopes: payload.TaskScopes, MethodScopes: payload.MethodScopes, WorkerIdentity: payload.WorkerIdentity,
 		ReviewerIdentity: payload.ReviewerIdentity, DelegatedKey: payload.DelegatedKey,
 		ExpiresAt: payload.ExpiresAt, Depth: 1, IssuedAt: input.CreatedAt,
 		IssuedByEventID: input.EventID, Policy: input.Policy, PolicyEventID: input.PolicyEventID,
@@ -586,7 +587,7 @@ func grantFromDelegate(payload protocol.SecurityDelegateOperationV1) Grant {
 	return Grant{
 		Principal: payload.Principal, Roles: payload.Roles,
 		RepositoryScopes: payload.RepositoryScopes, ProjectScopes: payload.ProjectScopes,
-		MethodScopes: payload.MethodScopes, WorkerIdentity: payload.WorkerIdentity,
+		TaskScopes: payload.TaskScopes, MethodScopes: payload.MethodScopes, WorkerIdentity: payload.WorkerIdentity,
 		ReviewerIdentity: payload.ReviewerIdentity, DelegatedKey: payload.DelegatedKey,
 		ExpiresAt: payload.ExpiresAt,
 	}
@@ -603,6 +604,9 @@ func narrows(child, parent Grant) bool {
 		return false
 	}
 	if !subsetOptional(child.ProjectScopes, parent.ProjectScopes) {
+		return false
+	}
+	if !subsetOptional(child.TaskScopes, parent.TaskScopes) {
 		return false
 	}
 	if !subsetOptional(child.MethodScopes, parent.MethodScopes) {

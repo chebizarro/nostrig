@@ -32,6 +32,8 @@ export interface GrantAdminRow {
   readonly state: 'active' | 'revoked'
   readonly roles: readonly AdminRole[]
   readonly repositoryScopes: readonly string[]
+  readonly projectScopes?: readonly string[]
+  readonly taskScopes?: readonly string[]
   readonly methodScopes: readonly string[]
   readonly expiresAt: number | null
   readonly policy: string

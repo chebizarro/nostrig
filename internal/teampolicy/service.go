@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -52,6 +53,7 @@ type PublishedGrant struct {
 	Roles            []protocol.GrantRole    `json:"roles"`
 	RepositoryScopes []string                `json:"repository_scopes"`
 	ProjectScopes    []string                `json:"project_scopes,omitempty"`
+	TaskScopes       []string                `json:"task_scopes,omitempty"`
 	MethodScopes     []string                `json:"method_scopes,omitempty"`
 	WorkerIdentity   string                  `json:"worker_identity,omitempty"`
 	ReviewerIdentity string                  `json:"reviewer_identity,omitempty"`
@@ -115,6 +117,16 @@ type GrantListResult struct {
 type GrantCheckResult struct {
 	ReadEvidence
 	Decision PermissionDecision `json:"decision"`
+}
+
+// VisibilityAudit is a derived answer over the signed grant projection at an
+// explicit generation/frontier. It is not an ACL snapshot and is never stored.
+type VisibilityAudit struct {
+	ReadEvidence
+	EvaluatedAt int64               `json:"evaluated_at"`
+	Team        string              `json:"team,omitempty"`
+	Grants      []PublishedGrant    `json:"grants"`
+	Security    []TeamSecurityState `json:"security"`
 }
 
 // ReadService answers team-policy questions from one index store. Every result
@@ -237,6 +249,88 @@ func (s ReadService) GetTeam(ctx context.Context, repository, coordinate string)
 	return result, nil
 }
 
+func (s ReadService) AuditVisibility(ctx context.Context, repository, team string, at time.Time) (VisibilityAudit, error) {
+	listed, err := s.ListGrants(ctx, repository, indexstore.RoleGrantQuery{Team: team})
+	if err != nil {
+		return VisibilityAudit{}, err
+	}
+	result := VisibilityAudit{
+		ReadEvidence: listed.ReadEvidence, EvaluatedAt: at.UTC().Unix(), Team: team,
+		Grants: []PublishedGrant{}, Security: append([]TeamSecurityState(nil), listed.Security...),
+	}
+	settled := true
+	for _, security := range listed.Security {
+		if security.Completeness != indexstore.CompletenessComplete || security.RotationRequired {
+			settled = false
+			result.Completeness = indexstore.CompletenessPendingParents
+			result.Reason = indexstore.ReasonRotationRequired
+		}
+	}
+	if !settled {
+		return result, nil
+	}
+	for _, grant := range listed.Grants {
+		if grant.State != protocol.RoleGrantActive || grant.ExpiresAt != nil && *grant.ExpiresAt <= result.EvaluatedAt {
+			continue
+		}
+		effective, readable := effectiveReadGrant(grant)
+		if !readable {
+			continue
+		}
+		if grant.Completeness != indexstore.CompletenessComplete {
+			result.Completeness = grant.Completeness
+			result.Reason = indexstore.ReasonIncompleteTeamEvidence
+		}
+		result.Grants = append(result.Grants, effective)
+	}
+	return result, nil
+}
+
+func effectiveReadGrant(grant PublishedGrant) (PublishedGrant, bool) {
+	unscoped := len(grant.MethodScopes) == 0
+	methodAllowsTask := unscoped
+	methodAllowsProject := unscoped
+	for _, method := range grant.MethodScopes {
+		switch method {
+		case "task/get", "task/list", "task/search":
+			methodAllowsTask = true
+		case "project/get", "project/list":
+			methodAllowsProject = true
+		}
+	}
+	if !methodAllowsTask {
+		grant.TaskScopes = nil
+	}
+	if !methodAllowsProject {
+		grant.ProjectScopes = nil
+	}
+	if !methodAllowsTask && !methodAllowsProject {
+		return PublishedGrant{}, false
+	}
+	for _, role := range grant.Roles {
+		if role == protocol.GrantRoleTeamGuest {
+			if methodAllowsTask && len(grant.TaskScopes) != 0 || methodAllowsProject && len(grant.ProjectScopes) != 0 {
+				return grant, true
+			}
+			continue
+		}
+		switch role {
+		case protocol.GrantRoleAdmin, protocol.GrantRoleOperator, protocol.GrantRoleOrganizationAdmin,
+			protocol.GrantRoleMaintainer, protocol.GrantRoleTeamLead,
+			protocol.GrantRoleDispatcher, protocol.GrantRoleTriager,
+			protocol.GrantRoleWorker, protocol.GrantRoleTeamMember,
+			protocol.GrantRoleReviewer, protocol.GrantRoleReadOnly:
+			return grant, true
+		}
+	}
+	return PublishedGrant{}, false
+}
+
+func grantConfersReadVisibility(grant PublishedGrant) bool {
+	_, ok := effectiveReadGrant(grant)
+	return ok
+}
+
 func (s ReadService) ListGrants(ctx context.Context, repository string, query indexstore.RoleGrantQuery) (GrantListResult, error) {
 	snapshot, evidence, err := s.snapshot(ctx, repository, indexstore.PermissionEvidenceQuery{Team: query.Team})
 	if err != nil {
@@ -316,7 +410,7 @@ func publishedGrant(record indexstore.RoleGrantRecord) PublishedGrant {
 		Team: record.Key.Team, Principal: record.Key.Principal, GrantID: record.GrantID,
 		ParentGrantID: record.ParentGrantID, State: record.State, Roles: record.Roles,
 		RepositoryScopes: record.RepositoryScopes, ProjectScopes: record.ProjectScopes,
-		MethodScopes: record.MethodScopes, WorkerIdentity: record.WorkerIdentity,
+		TaskScopes: record.TaskScopes, MethodScopes: record.MethodScopes, WorkerIdentity: record.WorkerIdentity,
 		ReviewerIdentity: record.ReviewerIdentity, DelegatedKey: record.DelegatedKey,
 		ExpiresAt: record.ExpiresAt, DelegationDepth: record.DelegationDepth,
 		IssuedAt: record.IssuedAt, IssuedByEventID: record.IssuedByEventID,

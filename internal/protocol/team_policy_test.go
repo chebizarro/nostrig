@@ -380,6 +380,22 @@ func TestOrganizationTeamEntityEventValidation(t *testing.T) {
 	}
 }
 
+func TestGrantScopeDigestPreservesV1BytesWithoutTaskScopes(t *testing.T) {
+	got := GrantScopeDigest(
+		[]GrantRole{GrantRoleTeamMember},
+		[]string{"repo"},
+		[]string{"project"},
+		nil,
+		[]string{"task/get"},
+		"",
+		"",
+	)
+	const want = "fd92baaef8e25150c0b15cbd1e7183c029fa6a5edddfa97b035f0fe54511836e"
+	if got != want {
+		t.Fatalf("v1 scope digest = %q, want %q", got, want)
+	}
+}
+
 func TestRoleGrantSnapshotRules(t *testing.T) {
 	f := newTPFixture(t)
 	expires := f.createdAt + 600
@@ -389,6 +405,11 @@ func TestRoleGrantSnapshotRules(t *testing.T) {
 		wantOK bool
 	}{
 		{"valid", func(*RoleGrantSnapshotV1) {}, true},
+		{"v1 task scopes refused", func(p *RoleGrantSnapshotV1) { p.TaskScopes = []string{"nostrig-2xg"} }, false},
+		{"v2 task scopes accepted", func(p *RoleGrantSnapshotV1) {
+			p.Schema = SchemaRoleGrantSnapshotV2
+			p.TaskScopes = []string{"nostrig-2xg"}
+		}, true},
 		{"revoked", func(p *RoleGrantSnapshotV1) { p.State = RoleGrantRevoked }, true},
 		{"unknown state", func(p *RoleGrantSnapshotV1) { p.State = "suspended" }, false},
 		{"unknown schema", func(p *RoleGrantSnapshotV1) { p.Schema = SchemaSecurityGrantV1 }, false},
@@ -496,6 +517,22 @@ func TestRoleGrantSnapshotEntityIdentity(t *testing.T) {
 		t.Fatalf("valid grant entity rejected: %v", err)
 	}
 
+	taskScoped := f.grant1()
+	taskScoped.TaskScopes = []string{"nostrig-2xg"}
+	taskEntity, err := BuildRoleGrantSnapshotEntity(taskScoped)
+	if err != nil {
+		t.Fatalf("build task-scoped grant snapshot: %v", err)
+	}
+	var taskPayload RoleGrantSnapshotV1
+	if err := json.Unmarshal(taskEntity.Data, &taskPayload); err != nil || taskPayload.Schema != SchemaRoleGrantSnapshotV2 {
+		t.Fatalf("task-scoped snapshot schema = %q, err = %v", taskPayload.Schema, err)
+	}
+	v1WithEmptyTaskField := entity
+	v1WithEmptyTaskField.Data = json.RawMessage(strings.Replace(string(entity.Data), `"team":`, `"task_scopes":[],"team":`, 1))
+	if _, err := DecodeRoleGrantSnapshot(v1WithEmptyTaskField); err == nil {
+		t.Fatal("v1 snapshot with an empty task_scopes field accepted")
+	}
+
 	// The entity ID is the principal; a snapshot filed under a different
 	// principal must not be accepted.
 	impersonating := entity
@@ -586,6 +623,11 @@ func TestSecurityGrantPayloadRules(t *testing.T) {
 		wantOK  bool
 	}{
 		{"valid", func(*SecurityGrantOperationV1) {}, nil, true},
+		{"v1 task scopes refused", func(p *SecurityGrantOperationV1) { p.TaskScopes = []string{"nostrig-2xg"} }, nil, false},
+		{"v2 task scopes accepted", func(p *SecurityGrantOperationV1) {
+			p.Schema = SchemaSecurityGrantV2
+			p.TaskScopes = []string{"nostrig-2xg"}
+		}, nil, true},
 		{"unknown schema", func(p *SecurityGrantOperationV1) { p.Schema = SchemaSecurityRevokeV1 }, nil, false},
 		{"team disagrees with target", func(p *SecurityGrantOperationV1) { p.Team = f.otherTeam }, nil, false},
 		{"principal not a pubkey", func(p *SecurityGrantOperationV1) { p.Principal = "worker" }, nil, false},
@@ -635,6 +677,12 @@ func TestSecurityGrantPayloadRules(t *testing.T) {
 			}
 		})
 	}
+	payload := base()
+	operation := f.securityOperation(t, OpSecurityGrant, payload)
+	operation.Value = json.RawMessage(strings.Replace(string(operation.Value), `"team":`, `"task_scopes":[],"team":`, 1))
+	if _, err := ValidateOperationEvent(tpOperationEvent(t, operation, f.owner, f.createdAt)); err == nil {
+		t.Fatal("v1 grant with an empty task_scopes field accepted")
+	}
 }
 
 func TestSecurityRevokeAndDelegateCausalPins(t *testing.T) {
@@ -669,6 +717,14 @@ func TestSecurityRevokeAndDelegateCausalPins(t *testing.T) {
 	}
 	if _, err := ValidateOperationEvent(tpOperationEvent(t, f.securityOperation(t, OpSecurityDelegate, delegate, f.grantID), f.owner, f.createdAt)); err != nil {
 		t.Fatalf("valid delegate rejected: %v", err)
+	}
+	delegate.TaskScopes = []string{"nostrig-2xg"}
+	if _, err := ValidateOperationEvent(tpOperationEvent(t, f.securityOperation(t, OpSecurityDelegate, delegate, f.grantID), f.owner, f.createdAt)); err == nil {
+		t.Fatal("v1 delegate with task scopes accepted")
+	}
+	delegate.Schema = SchemaSecurityDelegateV2
+	if _, err := ValidateOperationEvent(tpOperationEvent(t, f.securityOperation(t, OpSecurityDelegate, delegate, f.grantID), f.owner, f.createdAt)); err != nil {
+		t.Fatalf("v2 delegate with task scopes rejected: %v", err)
 	}
 }
 

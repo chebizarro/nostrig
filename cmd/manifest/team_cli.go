@@ -19,7 +19,7 @@ const teamResultSchema = "manifest.team-command-result.v1"
 func newTeamCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "team", Short: "Publish and read signed team state"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newTeamPublishCmd(), newTeamListCmd(), newTeamGetCmd())
+	cmd.AddCommand(newTeamPublishCmd(), newTeamListCmd(), newTeamGetCmd(), newTeamAuditCmd())
 	return cmd
 }
 
@@ -157,6 +157,50 @@ func newTeamListCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&organization, "organization", "", "Owning organization coordinate")
 	cmd.Flags().StringVar(&parent, "parent", "", "Exact parent coordinate")
+	addTeamPolicyIndexFlags(cmd, &opts)
+	return cmd
+}
+
+func newTeamAuditCmd() *cobra.Command {
+	opts := defaultTeamPolicyIndexOptions()
+	var team string
+	cmd := &cobra.Command{
+		Use: "audit", Short: "Derive who can currently see what from signed grants at the active frontier", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			store, service, err := openTeamPolicyIndex(cmd, &opts)
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			result, err := service.AuditVisibility(cmd.Context(), opts.repoAddr, strings.TrimSpace(team), time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			if err := requireTeamPolicyReadEvidence(result.ReadEvidence, opts.allowIncomplete); err != nil {
+				return err
+			}
+			if agentJSON(cmd) {
+				return writeJSON(cmd.OutOrStdout(), struct {
+					Schema string `json:"schema"`
+					teampolicy.VisibilityAudit
+				}{"manifest.team-visibility-audit.v1", result})
+			}
+			return writeTeamPolicyEvidenceHeader(cmd, result.ReadEvidence, func() error {
+				for _, security := range result.Security {
+					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "frontier\t%s\t%s\t%d\t%s\n", security.Team, security.FrontierDigest, security.Epoch, security.EpochRotationEventID); err != nil {
+						return err
+					}
+				}
+				for _, grant := range result.Grants {
+					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "visibility\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", grant.Team, grant.Principal, grant.GrantID, strings.Join(grant.RepositoryScopes, ","), strings.Join(grant.ProjectScopes, ","), strings.Join(grant.TaskScopes, ","), strings.Join(grant.MethodScopes, ",")); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&team, "team", "", "Restrict the derivation to one team coordinate")
 	addTeamPolicyIndexFlags(cmd, &opts)
 	return cmd
 }

@@ -101,7 +101,10 @@ describe('staged discovery plan', () => {
     expect(withTeam.slice(0, withoutScopes.length).map((set) => set.digest)).toEqual(
       withoutScopes.map((set) => set.digest),
     )
-    expect(withTeam).toHaveLength(withoutScopes.length + 2)
+    expect(withTeam).toHaveLength(withoutScopes.length + 3)
+    expect(withTeam.at(-1)?.filters[0]?.tags).toEqual({
+      a: [TEAM], t: ['manifest:security'], o: ['security/delegate', 'security/grant', 'security/key-rotate', 'security/revoke'],
+    })
   })
 
   it('is permutation- and duplicate-stable in its discovered scopes', () => {
