@@ -647,6 +647,8 @@ func DecodeVendor(format string, r io.Reader, source string, mapping Mapping) (V
 		return DecodeLinearCSV(r, source, mapping)
 	case "jira-json":
 		return DecodeJiraJSON(r, source, mapping)
+	case "asana-json":
+		return DecodeAsanaJSON(r, source, mapping)
 	default:
 		return VendorResult{}, fmt.Errorf("unsupported vendor import format %q", format)
 	}

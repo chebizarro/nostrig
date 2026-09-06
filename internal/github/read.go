@@ -84,6 +84,49 @@ type PullRequestPage struct {
 	PageInfo
 }
 
+type IssueLabel struct {
+	Name string `json:"name"`
+}
+type IssueMilestone struct {
+	Number      int64      `json:"number"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	State       string     `json:"state"`
+	DueOn       *time.Time `json:"due_on"`
+}
+type IssueUser struct {
+	Login string `json:"login"`
+}
+type Issue struct {
+	Number      int64           `json:"number"`
+	Title       string          `json:"title"`
+	Body        string          `json:"body"`
+	State       string          `json:"state"`
+	Labels      []IssueLabel    `json:"labels"`
+	Milestone   *IssueMilestone `json:"milestone"`
+	Assignee    *IssueUser      `json:"assignee"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	HTMLURL     string          `json:"html_url"`
+	PullRequest json.RawMessage `json:"pull_request"`
+}
+type IssuePage struct {
+	Issues []Issue
+	PageInfo
+}
+type IssueComment struct {
+	ID        int64     `json:"id"`
+	Body      string    `json:"body"`
+	User      IssueUser `json:"user"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	HTMLURL   string    `json:"html_url"`
+}
+type IssueCommentPage struct {
+	Comments []IssueComment
+	PageInfo
+}
+
 type Commit struct {
 	SHA    string `json:"sha"`
 	Commit struct {
@@ -214,6 +257,62 @@ func (c *Client) ListMergedPullRequests(ctx context.Context, key RepositoryKey, 
 		items = filtered
 	}
 	return PullRequestPage{PullRequests: items, PageInfo: info}, nil
+}
+
+// ListIssues reads one conditional page of repository issues. GitHub's issues
+// endpoint also returns pull requests; those are removed before the page is
+// exposed to import callers.
+func (c *Client) ListIssues(ctx context.Context, key RepositoryKey, state string, opts PageOptions) (IssuePage, error) {
+	state = strings.ToLower(strings.TrimSpace(state))
+	if state == "" {
+		state = "all"
+	}
+	if state != "all" && state != "open" && state != "closed" {
+		return IssuePage{}, errors.New("GitHub issue state must be all, open, or closed")
+	}
+	var items []Issue
+	info, err := c.readPage(ctx, key, "/issues", url.Values{"state": {state}, "sort": {"created"}, "direction": {"asc"}}, opts, &items)
+	if err != nil {
+		return IssuePage{}, err
+	}
+	if !info.NotModified {
+		filtered := items[:0]
+		for _, item := range items {
+			if len(item.PullRequest) != 0 && string(item.PullRequest) != "null" {
+				continue
+			}
+			item.Title, item.Body, item.State, item.HTMLURL = c.redact(item.Title), c.redact(item.Body), c.redact(item.State), c.redact(item.HTMLURL)
+			for i := range item.Labels {
+				item.Labels[i].Name = c.redact(item.Labels[i].Name)
+			}
+			if item.Milestone != nil {
+				item.Milestone.Title = c.redact(item.Milestone.Title)
+				item.Milestone.Description = c.redact(item.Milestone.Description)
+				item.Milestone.State = c.redact(item.Milestone.State)
+			}
+			if item.Assignee != nil {
+				item.Assignee.Login = c.redact(item.Assignee.Login)
+			}
+			filtered = append(filtered, item)
+		}
+		items = filtered
+	}
+	return IssuePage{Issues: items, PageInfo: info}, nil
+}
+
+// ListIssueComments reads one conditional page of comments for an issue.
+func (c *Client) ListIssueComments(ctx context.Context, key RepositoryKey, issueNumber int64, opts PageOptions) (IssueCommentPage, error) {
+	if issueNumber <= 0 {
+		return IssueCommentPage{}, errors.New("GitHub issue number is required")
+	}
+	var items []IssueComment
+	info, err := c.readPage(ctx, key, "/issues/"+strconv.FormatInt(issueNumber, 10)+"/comments", nil, opts, &items)
+	for i := range items {
+		items[i].Body = c.redact(items[i].Body)
+		items[i].User.Login = c.redact(items[i].User.Login)
+		items[i].HTMLURL = c.redact(items[i].HTMLURL)
+	}
+	return IssueCommentPage{Comments: items, PageInfo: info}, err
 }
 
 func (c *Client) ListDefaultBranchCommits(ctx context.Context, key RepositoryKey, branch string, opts PageOptions) (CommitPage, error) {

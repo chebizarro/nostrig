@@ -80,6 +80,46 @@ type MergeRequestPage struct {
 	PageInfo
 }
 
+type IssueMilestone struct {
+	IID         int64  `json:"iid"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	State       string `json:"state"`
+	DueDate     string `json:"due_date"`
+}
+type IssueUser struct {
+	Username string `json:"username"`
+	Name     string `json:"name"`
+}
+type Issue struct {
+	IID         int64           `json:"iid"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	State       string          `json:"state"`
+	Labels      []string        `json:"labels"`
+	Milestone   *IssueMilestone `json:"milestone"`
+	Assignee    *IssueUser      `json:"assignee"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	WebURL      string          `json:"web_url"`
+}
+type IssuePage struct {
+	Issues []Issue
+	PageInfo
+}
+type IssueNote struct {
+	ID        int64     `json:"id"`
+	Body      string    `json:"body"`
+	Author    IssueUser `json:"author"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	System    bool      `json:"system"`
+}
+type IssueNotePage struct {
+	Notes []IssueNote
+	PageInfo
+}
+
 type Commit struct {
 	ID            string    `json:"id"`
 	Message       string    `json:"message"`
@@ -211,6 +251,56 @@ func (c *Client) ListMergedMergeRequests(ctx context.Context, key RepositoryKey,
 		items = filtered
 	}
 	return MergeRequestPage{MergeRequests: items, PageInfo: info}, nil
+}
+
+// ListIssues reads one conditional page of project issues.
+func (c *Client) ListIssues(ctx context.Context, key RepositoryKey, opts PageOptions) (IssuePage, error) {
+	var items []Issue
+	info, err := c.readPage(ctx, key, "/issues", url.Values{"scope": {"all"}, "state": {"all"}, "order_by": {"created_at"}, "sort": {"asc"}}, opts, &items)
+	if err != nil {
+		return IssuePage{}, err
+	}
+	for i := range items {
+		item := &items[i]
+		item.Title, item.Description, item.State, item.WebURL = c.redact(item.Title), c.redact(item.Description), c.redact(item.State), c.redact(item.WebURL)
+		for j := range item.Labels {
+			item.Labels[j] = c.redact(item.Labels[j])
+		}
+		if item.Milestone != nil {
+			item.Milestone.Title = c.redact(item.Milestone.Title)
+			item.Milestone.Description = c.redact(item.Milestone.Description)
+			item.Milestone.State = c.redact(item.Milestone.State)
+		}
+		if item.Assignee != nil {
+			item.Assignee.Username = c.redact(item.Assignee.Username)
+			item.Assignee.Name = c.redact(item.Assignee.Name)
+		}
+	}
+	return IssuePage{Issues: items, PageInfo: info}, nil
+}
+
+// ListIssueNotes reads one conditional page of human notes for an issue.
+// GitLab system notes are excluded rather than represented as user comments.
+func (c *Client) ListIssueNotes(ctx context.Context, key RepositoryKey, issueIID int64, opts PageOptions) (IssueNotePage, error) {
+	if issueIID <= 0 {
+		return IssueNotePage{}, errors.New("GitLab issue IID is required")
+	}
+	var items []IssueNote
+	info, err := c.readPage(ctx, key, "/issues/"+strconv.FormatInt(issueIID, 10)+"/notes", url.Values{"sort": {"asc"}, "order_by": {"created_at"}}, opts, &items)
+	if err != nil {
+		return IssueNotePage{}, err
+	}
+	filtered := items[:0]
+	for _, item := range items {
+		if item.System {
+			continue
+		}
+		item.Body = c.redact(item.Body)
+		item.Author.Username = c.redact(item.Author.Username)
+		item.Author.Name = c.redact(item.Author.Name)
+		filtered = append(filtered, item)
+	}
+	return IssueNotePage{Notes: filtered, PageInfo: info}, nil
 }
 
 func (c *Client) ListDefaultBranchCommits(ctx context.Context, key RepositoryKey, branch string, opts PageOptions) (CommitPage, error) {

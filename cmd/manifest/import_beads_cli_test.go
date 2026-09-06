@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestImportCommandRegistersBeadsListBatchesAndRevert(t *testing.T) {
@@ -13,8 +15,24 @@ func TestImportCommandRegistersBeadsListBatchesAndRevert(t *testing.T) {
 		seen[child.Name()] = true
 	}
 	if !seen["beads"] || !seen["list-batches"] || !seen["revert"] || !seen["memories"] || !seen["taskflow"] ||
-		!seen["status"] || !seen["reverse"] || !seen["file"] {
+		!seen["status"] || !seen["reverse"] || !seen["file"] || !seen["github"] || !seen["gitlab"] {
 		t.Fatalf("registered imports=%v", seen)
+	}
+}
+
+func TestForgeImportCommandsExposeSnapshotAndBatchFlags(t *testing.T) {
+	for _, test := range []struct {
+		command *cobra.Command
+		flags   []string
+	}{
+		{command: newGitHubImportCmd(), flags: []string{"repo", "state", "github-token-file", "github-url", "mapping", "journal", "dry-run"}},
+		{command: newGitLabImportCmd(), flags: []string{"project", "gitlab-token-file", "gitlab-url", "mapping", "journal", "dry-run"}},
+	} {
+		for _, name := range test.flags {
+			if test.command.Flags().Lookup(name) == nil {
+				t.Errorf("%s missing --%s", test.command.Name(), name)
+			}
+		}
 	}
 }
 

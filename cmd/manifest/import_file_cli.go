@@ -78,8 +78,12 @@ func newFileImportCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if err := importinterchange.ValidUTF8(raw); err != nil {
-			return err
+		inputFormat := strings.ToLower(strings.TrimSpace(format))
+		asanaGzip := inputFormat == "asana-json" && len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b
+		if !asanaGzip {
+			if err := importinterchange.ValidUTF8(raw); err != nil {
+				return err
+			}
 		}
 		var doc importinterchange.Document
 		var vendor *importinterchange.VendorResult
@@ -88,7 +92,7 @@ func newFileImportCmd() *cobra.Command {
 			doc, err = importinterchange.Decode(strings.NewReader(string(raw)))
 		case "csv":
 			doc, err = importinterchange.DecodeCSV(strings.NewReader(string(raw)), args[0], mapping)
-		case "linear-csv", "linear-json", "jira-json":
+		case "linear-csv", "linear-json", "jira-json", "asana-json":
 			result, decodeErr := importinterchange.DecodeVendor(strings.ToLower(strings.TrimSpace(format)), strings.NewReader(string(raw)), args[0], mapping)
 			err = decodeErr
 			if decodeErr == nil {
@@ -96,57 +100,14 @@ func newFileImportCmd() *cobra.Command {
 				doc = result.Document
 			}
 		default:
-			return exitError(exitUsage, fmt.Errorf("--format must be interchange, csv, linear-csv, linear-json, or jira-json"))
+			return exitError(exitUsage, fmt.Errorf("--format must be interchange, csv, linear-csv, linear-json, jira-json, or asana-json"))
 		}
 		if err != nil {
 			return err
 		}
-		prepared, err := importinterchange.Prepare(cmd.Context(), doc, mapping, args[0], beads.DefaultInterchangeLimits())
-		if err != nil {
-			return err
-		}
-		defer prepared.Scanned.Close()
-		if vendor != nil {
-			importinterchange.AttachVendorPlan(&prepared, *vendor)
-		}
-		return withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
-			plan, err := beads.PlanImport(ctx, beads.IndexExportSource{Store: store}, prepared.Scanned, beads.ImportPlanOptions{Repository: indexed.repoAddr, Policy: policy, PolicyEventID: policyEventID, Owner: owner, Limits: beads.DefaultInterchangeLimits(), Now: func() time.Time { return time.Now().UTC() }})
-			if err != nil {
-				return err
-			}
-			// Restore canonical interchange provenance after the shared Beads
-			// planner compiled the task documents.
-			importinterchange.BindPlan(&plan, prepared)
-			client, err := newInterchangeClient(cmd, mutation, policy, policyEventID)
-			if err != nil {
-				return err
-			}
-			var executor beads.ImportExecutor = client
-			if journalPath != "" {
-				journal, e := importbatch.OpenJournal(journalPath, indexed.repoAddr, plan.BatchID)
-				if e != nil {
-					return e
-				}
-				defer journal.Close()
-				executor = &importbatch.JournaledExecutor{Inner: client, Journal: journal}
-			}
-			report, executeErr := beads.ExecuteImport(ctx, plan, executor, mutation.dryRun)
-			if writeErr := writeJSON(cmd.OutOrStdout(), fileImportEnvelope{Schema: "manifest.import-file.v1", Plan: prepared.Exact, Report: report}); writeErr != nil {
-				return writeErr
-			}
-			if executeErr != nil {
-				return executeErr
-			}
-			if !plan.Executable || !report.Executable {
-				return exitError(exitIncomplete, fmt.Errorf("import preflight failed"))
-			}
-			if report.Counts.Rejected != 0 || report.Counts.Blocked != 0 {
-				return exitError(exitRejected, fmt.Errorf("import completed with rejected or blocked records"))
-			}
-			return nil
-		})
+		return executeInterchangeDocument(cmd, &indexed, mutation, doc, mapping, args[0], journalPath, policy, policyEventID, owner, vendor, "manifest.import-file.v1")
 	}}
-	cmd.Flags().StringVar(&format, "format", "", "Input format: interchange, csv, linear-csv, linear-json, or jira-json")
+	cmd.Flags().StringVar(&format, "format", "", "Input format: interchange, csv, linear-csv, linear-json, jira-json, or asana-json")
 	cmd.Flags().StringVar(&mappingPath, "mapping", "", "State mapping and optional CSV column mapping JSON (required)")
 	cmd.Flags().StringVar(&journalPath, "journal", "", "Operational resume journal path")
 	cmd.Flags().StringVar(&indexed.repoAddr, "repo-addr", indexed.repoAddr, "Canonical repository selector; defaults to MANIFEST_REPO_ADDR")
@@ -159,4 +120,50 @@ func newFileImportCmd() *cobra.Command {
 	_ = cmd.MarkFlagRequired("format")
 	_ = cmd.MarkFlagRequired("mapping")
 	return cmd
+}
+
+func executeInterchangeDocument(cmd *cobra.Command, indexed *indexedReadOptions, mutation mutationOptions, doc importinterchange.Document, mapping importinterchange.Mapping,
+	sourceName, journalPath, policy, policyEventID, owner string, vendor *importinterchange.VendorResult, schema string) error {
+	prepared, err := importinterchange.Prepare(cmd.Context(), doc, mapping, sourceName, beads.DefaultInterchangeLimits())
+	if err != nil {
+		return err
+	}
+	defer prepared.Scanned.Close()
+	if vendor != nil {
+		importinterchange.AttachVendorPlan(&prepared, *vendor)
+	}
+	return withIndexedStore(cmd, indexed, func(ctx context.Context, store indexstore.Store) error {
+		plan, err := beads.PlanImport(ctx, beads.IndexExportSource{Store: store}, prepared.Scanned, beads.ImportPlanOptions{Repository: indexed.repoAddr, Policy: policy, PolicyEventID: policyEventID, Owner: owner, Limits: beads.DefaultInterchangeLimits(), Now: func() time.Time { return time.Now().UTC() }})
+		if err != nil {
+			return err
+		}
+		importinterchange.BindPlan(&plan, prepared)
+		client, err := newInterchangeClient(cmd, mutation, policy, policyEventID)
+		if err != nil {
+			return err
+		}
+		var executor beads.ImportExecutor = client
+		if journalPath != "" {
+			journal, e := importbatch.OpenJournal(journalPath, indexed.repoAddr, plan.BatchID)
+			if e != nil {
+				return e
+			}
+			defer journal.Close()
+			executor = &importbatch.JournaledExecutor{Inner: client, Journal: journal}
+		}
+		report, executeErr := beads.ExecuteImport(ctx, plan, executor, mutation.dryRun)
+		if writeErr := writeJSON(cmd.OutOrStdout(), fileImportEnvelope{Schema: schema, Plan: prepared.Exact, Report: report}); writeErr != nil {
+			return writeErr
+		}
+		if executeErr != nil {
+			return executeErr
+		}
+		if !plan.Executable || !report.Executable {
+			return exitError(exitIncomplete, fmt.Errorf("import preflight failed"))
+		}
+		if report.Counts.Rejected != 0 || report.Counts.Blocked != 0 {
+			return exitError(exitRejected, fmt.Errorf("import completed with rejected or blocked records"))
+		}
+		return nil
+	})
 }
