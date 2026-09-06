@@ -16,6 +16,29 @@
   },
   "methods": [
     {
+      "cli_operation": "abuse-budget-get",
+      "method": "abuse-budget/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "abuse-budget-set",
+      "method": "abuse-budget/set",
+      "mutation": "abuse-budget",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "abuse_budget_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
       "cli_operation": "app-install",
       "method": "app/install",
       "mutation": "team-policy",

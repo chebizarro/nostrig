@@ -50,6 +50,15 @@ func (s Service) DiffActiveWithRelay(ctx context.Context, request RelayDiffReque
 	if err != nil {
 		return TaskDiff{}, RelayDiffEvidence{}, err
 	}
+	// The budget is spent before any work: before the local snapshot is loaded,
+	// before a transient index is opened, and before a single relay is queried.
+	// A whole-corpus relay comparison is the most expensive read this system
+	// offers, and a refusal here leaves nothing to unwind.
+	if s.Budget != nil {
+		if _, err := s.Budget.Check(ctx, request.Repository, protocol.AbuseOpIndexRebuild); err != nil {
+			return TaskDiff{}, RelayDiffEvidence{}, err
+		}
+	}
 	key := indexstore.TaskKey{Repository: request.Repository, TaskID: request.TaskID}
 	local, err := s.loadRelayLocalSnapshot(ctx, key)
 	if err != nil {

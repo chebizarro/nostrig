@@ -1227,27 +1227,31 @@ type serveErrorReporter func(stage string, err error, event *gonostr.Event)
 type serveVerifier func(event *gonostr.Event) bool
 
 type ServeOptions struct {
-	Relays                   []string
-	RepoAddrs                []string
-	Signer                   nip34.Signer
-	PubKey                   string
-	SyncNIP34Status          bool
-	QualityProject           string
-	QualityAuthors           []string
-	ObservabilityAddr        string
-	OutboxCriticalThreshold  int
-	Authorization            AuthorizationConfig
-	Audit                    AuthzAuditSink
-	Publication              nip34.ReliablePublisherOptions
-	CommandJournalPath       string
-	CommandRetention         time.Duration
-	DualWrite                DualWriteConfig
-	RepositoryPolicyResolver coordination.RepositoryPolicyResolver
-	PolicyRelays             []string
-	PolicyCacheDuration      time.Duration
-	CoordinationClock        func() time.Time
-	ClaimCoordinator         ClaimCoordinatorService
-	DependencyValidator      *dependency.Validator
+	Relays            []string
+	RepoAddrs         []string
+	Signer            nip34.Signer
+	PubKey            string
+	SyncNIP34Status   bool
+	QualityProject    string
+	QualityAuthors    []string
+	ObservabilityAddr string
+	// ObservabilityAllowExternal acknowledges a non-loopback metrics endpoint.
+	// It is an explicit opt-in rather than a default because the endpoint
+	// describes a repository's operational shape to anyone who can reach it.
+	ObservabilityAllowExternal bool
+	OutboxCriticalThreshold    int
+	Authorization              AuthorizationConfig
+	Audit                      AuthzAuditSink
+	Publication                nip34.ReliablePublisherOptions
+	CommandJournalPath         string
+	CommandRetention           time.Duration
+	DualWrite                  DualWriteConfig
+	RepositoryPolicyResolver   coordination.RepositoryPolicyResolver
+	PolicyRelays               []string
+	PolicyCacheDuration        time.Duration
+	CoordinationClock          func() time.Time
+	ClaimCoordinator           ClaimCoordinatorService
+	DependencyValidator        *dependency.Validator
 	// DependencyPolicyPaths are the strict per-repository dependency policy
 	// documents this coordinator validates edge mutations against. A
 	// coordinator with none refuses every dependency mutation as
@@ -1358,6 +1362,9 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	}()
 	observer.startHeartbeat(ctx)
 	observer.setCheck("signer_connected", true, "")
+	if err := ValidateObservabilityListen(opts.ObservabilityAddr, opts.ObservabilityAllowExternal); err != nil {
+		return err
+	}
 	stopObservability, err := startObservabilityHTTP(ctx, opts.ObservabilityAddr, observer, logger)
 	if err != nil {
 		return err

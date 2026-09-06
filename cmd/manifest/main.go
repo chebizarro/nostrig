@@ -66,7 +66,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 
-	cmd.AddCommand(newInitCmd(), newFetchCmd(), newPublishCmd(), newSyncCmd(), newDaemonCmd(), newMigrateCmd(), newInterchangeExportCmd(), newBackupCmd(), newRestoreCmd(), newImportCmd(), newNIP34Cmd(), newTaskCmd(), newEpicCmd(), newSwarmCmd(), newFormulaCmd(), newMoleculeCmd(), newMemoryCmd(), newOrgCmd(), newTeamCmd(), newGrantCmd(), newWorkflowCmd(), newTemplateCmd(), newRecurrenceCmd(), newProjectCmd(), newCustomerCmd(), newConversationCmd(), newSLACmd(), newIdentityCmd(), newRoutingCmd(), newInitiativeCmd(), newRoadmapCmd(), newCycleCmd(), newViewCmd(), newDashboardCmd(), newAppCmd(), newIntakeCmd(), newTriageCmd(), newAnalyticsCmd(), newInboxCmd(), newNotifyPrefsCmd(), newNotifyCmd(), newAutomationCmd(), newCreateCmd(), newClaimCmd(), newAssignCmd(), newUpdateCmd(), newCloseCmd(), newDeleteCmd(), newQueueCmd(), newServeCmd(), newOutboxCmd(), newStaleCmd(), newLintCmd(), newOrphansCmd(), newDoctorCmd(), newStatsCmd(), newPreflightCmd())
+	cmd.AddCommand(newInitCmd(), newFetchCmd(), newPublishCmd(), newSyncCmd(), newDaemonCmd(), newMigrateCmd(), newInterchangeExportCmd(), newBackupCmd(), newRestoreCmd(), newImportCmd(), newNIP34Cmd(), newTaskCmd(), newEpicCmd(), newSwarmCmd(), newFormulaCmd(), newMoleculeCmd(), newMemoryCmd(), newOrgCmd(), newTeamCmd(), newGrantCmd(), newWorkflowCmd(), newTemplateCmd(), newRecurrenceCmd(), newProjectCmd(), newCustomerCmd(), newConversationCmd(), newSLACmd(), newAbuseBudgetCmd(), newIdentityCmd(), newRoutingCmd(), newInitiativeCmd(), newRoadmapCmd(), newCycleCmd(), newViewCmd(), newDashboardCmd(), newAppCmd(), newIntakeCmd(), newTriageCmd(), newAnalyticsCmd(), newInboxCmd(), newNotifyPrefsCmd(), newNotifyCmd(), newAutomationCmd(), newCreateCmd(), newClaimCmd(), newAssignCmd(), newUpdateCmd(), newCloseCmd(), newDeleteCmd(), newQueueCmd(), newServeCmd(), newOutboxCmd(), newStaleCmd(), newLintCmd(), newOrphansCmd(), newDoctorCmd(), newStatsCmd(), newPreflightCmd())
 	return cmd
 }
 
@@ -737,6 +737,7 @@ func newServeCmd() *cobra.Command {
 	var signing signingOptions
 	var pubkey string
 	var syncNIP34Status bool
+	var observabilityAllowExternal bool
 	var qualityProject string
 	var qualityAuthors []string
 	var observabilityAddr string
@@ -858,7 +859,7 @@ func newServeCmd() *cobra.Command {
 		return taskfabric.Serve(cmd.Context(), taskfabric.ServeOptions{
 			Relays: relaysWithEnv(relays), RepoAddrs: repoAddrsWithEnv(repoAddrs), Signer: signer, PubKey: pubkey,
 			PolicyRelays: resolvedPolicyRelays, PolicyCacheDuration: repositoryPolicyCacheDuration,
-			SyncNIP34Status: syncNIP34Status, QualityProject: resolvedQualityProject, QualityAuthors: trustedQualityAuthors, ObservabilityAddr: observabilityAddr,
+			SyncNIP34Status: syncNIP34Status, QualityProject: resolvedQualityProject, QualityAuthors: trustedQualityAuthors, ObservabilityAddr: observabilityAddr, ObservabilityAllowExternal: observabilityAllowExternal,
 			OutboxCriticalThreshold: outboxCriticalThreshold, Authorization: authz, Publication: publication,
 			CommandJournalPath: journalPath, CommandRetention: commandRetention,
 			HierarchyIndexPath:  strings.TrimSpace(hierarchyIndexPath),
@@ -884,6 +885,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&qualityProject, "quality-project", "", "PSTF project used to scope quality events; required with trusted authors, defaults to MANIFEST_QUALITY_PROJECT")
 	cmd.Flags().StringSliceVar(&qualityAuthors, "quality-author", nil, "Trusted PSTF/Harbormaster quality signer pubkey (repeatable; defaults to MANIFEST_QUALITY_AUTHORS)")
 	cmd.Flags().StringVar(&observabilityAddr, "observability-addr", "127.0.0.1:8080", "HTTP address for /livez, /readyz, /metrics, and redacted /diagnostics")
+	cmd.Flags().BoolVar(&observabilityAllowExternal, "observability-allow-external", false, "Acknowledge binding the observability endpoint off loopback")
 	cmd.Flags().IntVar(&outboxCriticalThreshold, "outbox-critical-threshold", 1000, "Readiness fails at or above this durable outbox depth")
 	cmd.Flags().StringVar(&aclFile, "acl-file", "", "Caller ACL JSON file; defaults to MANIFEST_ACL_FILE")
 	cmd.Flags().StringVar(&authorizationMode, "authorization-mode", "", "Assert the ACL file's mode: legacy-static (default) or signed-grants")

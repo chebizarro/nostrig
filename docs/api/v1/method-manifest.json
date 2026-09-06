@@ -75,6 +75,41 @@
   ],
   "methods": [
     {
+      "method": "abuse-budget/get",
+      "resource": "abuse-budget",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "abuse-budget/set",
+      "mutation": "abuse-budget",
+      "resource": "abuse-budget",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "abuse_budget_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
       "method": "app/install",
       "mutation": "team-policy",
       "resource": "role-grant",

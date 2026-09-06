@@ -54,6 +54,7 @@ const (
 	ResourceKindConversation        MutationResourceKind = "conversation"
 	ResourceKindConversationOrigins MutationResourceKind = "conversation-origins"
 	ResourceKindSLAPolicy           MutationResourceKind = "sla-policy"
+	ResourceKindAbuseBudget         MutationResourceKind = "abuse-budget"
 	ResourceKindIdentityAuthority   MutationResourceKind = "identity-authority"
 	ResourceKindIdentityBinding     MutationResourceKind = "identity-binding"
 	ResourceKindRoutingRules        MutationResourceKind = "routing-rules"

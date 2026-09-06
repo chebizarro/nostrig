@@ -98,6 +98,8 @@ type Handler struct {
 	Conversations         ConversationStateRepository
 	SLAPolicyMutations    SLAPolicyPreparingLedger
 	SLAPolicies           SLAPolicyStateRepository
+	AbuseBudgetMutations  AbuseBudgetPreparingLedger
+	AbuseBudgets          AbuseBudgetStateRepository
 	IdentityMutations     IdentityPreparingLedger
 	Identities            IdentityStateRepository
 	RoutingRulesMutations RoutingRulesPreparingLedger
@@ -369,6 +371,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("identity publication requires durable dual-write execution")
 	case handleSLAPolicyQuery:
 		return h.dispatchSLAPolicyQuery(ctx, p)
+	case handleAbuseBudgetPublish:
+		return nil, fmt.Errorf("abuse budget publication requires durable dual-write execution")
+	case handleAbuseBudgetQuery:
+		return h.dispatchAbuseBudgetQuery(ctx, p)
 	case handleRoutingRulesPublish:
 		return nil, fmt.Errorf("routing rules publication requires durable dual-write execution")
 	case handleRoutingRulesQuery:

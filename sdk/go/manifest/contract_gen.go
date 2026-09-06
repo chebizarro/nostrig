@@ -13,7 +13,7 @@ package manifest
 // ContractSchemaID is the published v1 schema identity this SDK was generated
 // against. A client may report it so a mismatch with a deployment is a fact
 // somebody can see rather than a puzzle.
-const ContractSchemaID = "9ee4bb9b240e591667844ebdb6ddad029150157495acc449efe76f77d4dacf90"
+const ContractSchemaID = "eecab8c0a900f47c66ad9dda7dc7cfb56218d4cc50b83d5aa30c0fa0ed9635d0"
 
 // ContractVersion names the published contract generation.
 const ContractVersion = "manifest.api.schema-contract.v1"
@@ -50,6 +50,8 @@ func AllScopeProfiles() []ScopeProfile {
 // Canonical registry method names. They are constants so a caller names a
 // capability the contract publishes rather than a string it typed.
 const (
+	MethodAbuseBudgetGet          = "abuse-budget/get"
+	MethodAbuseBudgetSet          = "abuse-budget/set"
 	MethodAppInstall              = "app/install"
 	MethodAppRegister             = "app/register"
 	MethodAppRevoke               = "app/revoke"
@@ -222,6 +224,22 @@ var scopeProfileMethods = map[ScopeProfile][]string{
 }
 
 var methodInfo = map[string]MethodInfo{
+	"abuse-budget/get": {
+		Method:         "abuse-budget/get",
+		Resource:       "abuse-budget",
+		Read:           false,
+		AllowedRoles:   []string{"admin", "dispatcher", "maintainer", "operator", "read-only", "reviewer", "worker"},
+		RequiredParams: []string{"repo_addr"},
+	},
+	"abuse-budget/set": {
+		Method:         "abuse-budget/set",
+		Mutation:       "abuse-budget",
+		Resource:       "abuse-budget",
+		Read:           false,
+		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		RequiredParams: []string{"abuse_budget_event", "repo_addr"},
+		OptionalParams: []string{"expected_event_id"},
+	},
 	"app/install": {
 		Method:         "app/install",
 		Mutation:       "team-policy",

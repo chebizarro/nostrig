@@ -2,6 +2,27 @@
   "Version": "manifest.api.mutation-catalog.v1",
   "Methods": [
     {
+      "Method": "abuse-budget/set",
+      "Mutation": "abuse-budget",
+      "Resource": "abuse-budget",
+      "Revision": "none",
+      "CLIOperation": "abuse-budget-set",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "abuse_budget_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
       "Method": "app/install",
       "Mutation": "team-policy",
       "Resource": "role-grant",

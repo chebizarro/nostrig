@@ -303,6 +303,11 @@ func newTaskDiffCmd() *cobra.Command {
 				return err
 			}
 			service := history.Service{Store: store}
+			// Only the relay comparison spends budget; the ordinary local diff
+			// below reads the index this process already holds.
+			if guard, guardErr := workspaceAbuseGuard(store); guardErr == nil && guard != nil {
+				service.Budget = guard
+			}
 			var result history.TaskDiff
 			var relayEvidence *history.RelayDiffEvidence
 			if localVsRelay {

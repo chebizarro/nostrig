@@ -797,6 +797,25 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceAbuseBudget:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationAbuseBudget {
+			event, err := decodeSignedEventParam(p, "abuse_budget_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid abuse budget entity")
+			}
+			entity, err := protocol.ValidateCollaborationEntityEvent(event)
+			if err != nil || entity.Type != protocol.EntityAbuseBudget {
+				return "", nil, fmt.Errorf("invalid abuse budget entity")
+			}
+			payload, err := protocol.DecodeAbuseBudget(*entity)
+			if err != nil || payload.Repository != requestedRepo {
+				return "", nil, fmt.Errorf("abuse budget repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceIdentityAuthority, ResourceIdentityBinding:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

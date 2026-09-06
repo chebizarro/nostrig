@@ -91,6 +91,18 @@ func RelayStates() []RelayState {
 	return []RelayState{RelayConnected, RelayDegraded, RelayFailed}
 }
 
+// RelayReasonNames is the reason vocabulary as strings, for a bounded metric
+// label set. Telemetry must not import this package's types, and this package
+// must not import telemetry, so the vocabulary crosses as plain strings.
+func RelayReasonNames() []string {
+	reasons := RelayReasons()
+	names := make([]string, 0, len(reasons))
+	for _, reason := range reasons {
+		names = append(names, string(reason))
+	}
+	return names
+}
+
 func RelayReasons() []RelayReason {
 	return []RelayReason{
 		RelayReasonProven, RelayReasonNeverObserved, RelayReasonConnectRefused,

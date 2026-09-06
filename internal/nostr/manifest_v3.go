@@ -242,6 +242,15 @@ func BuildSLAPolicyEntityEvent(payload protocol.SLAPolicyV1, at time.Time) (*gon
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildAbuseBudgetEntityEvent constructs the owner-signed ceiling table event.
+func BuildAbuseBudgetEntityEvent(payload protocol.AbuseBudgetV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildAbuseBudgetEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build abuse budget entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildIdentityAuthorityEntityEvent constructs owner-authored repository
 // identity authority state under the existing kind 30910.
 func BuildIdentityAuthorityEntityEvent(payload protocol.IdentityAuthorityV1, at time.Time) (*gonostr.Event, error) {

@@ -154,6 +154,18 @@ type SLAPolicyAuthorizer interface {
 	DecideSLAPolicy(context.Context, AuthorizedEvent, protocol.SLAPolicyV1) (AuthorizationResult, error)
 }
 
+// AbuseBudgetAuthorizer independently authorizes the repository's ceiling table
+// during live ingest and replay.
+//
+// It is owner-only, and deliberately narrower than the sla-policy authorizer
+// that otherwise matches it. A budget bounds how often the repository's most
+// expensive operations may run, including the operations an administrator would
+// use to investigate an incident; letting a delegated admin raise or lower that
+// would make the ceiling revocable by the same people it is meant to bound.
+type AbuseBudgetAuthorizer interface {
+	DecideAbuseBudget(context.Context, AuthorizedEvent, protocol.AbuseBudgetV1) (AuthorizationResult, error)
+}
+
 // Identity authorizers are deliberately separate from all grant resolution:
 // bindings identify principals but are never authorization evidence.
 type IdentityAuthorizer interface {

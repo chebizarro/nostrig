@@ -16,6 +16,7 @@ import (
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/localindex"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/workspace"
 	"github.com/spf13/cobra"
 )
@@ -99,6 +100,13 @@ func newBackupCreateCmd() *cobra.Command {
 			}
 			defer store.Close()
 
+			// The budget is checked before any work: before a refresh, before the
+			// corpus is scanned, and before the archive file is created. A refusal
+			// therefore leaves nothing half-done -- no partial archive, no partial
+			// refresh, nothing to clean up.
+			if err := checkAbuseBudget(cmd, ctx, store, resolved.RepositoryAddr, protocol.AbuseOpBackupCreate); err != nil {
+				return err
+			}
 			if refresh {
 				if err := refreshBeforeBackup(ctx, cmd, resolved, store, maxEvents); err != nil {
 					return err

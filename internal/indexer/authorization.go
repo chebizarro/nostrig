@@ -137,6 +137,15 @@ func (i *Indexer) decideSLAPolicy(ctx context.Context, event AuthorizedEvent, pa
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideAbuseBudget(ctx context.Context, event AuthorizedEvent, payload protocol.AbuseBudgetV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(AbuseBudgetAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("abuse budget authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideAbuseBudget(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideIdentityAuthority(ctx context.Context, event AuthorizedEvent, payload protocol.IdentityAuthorityV1) AuthorizationResult {
 	a, ok := i.authorizer.(IdentityAuthorizer)
 	if !ok {

@@ -149,7 +149,11 @@ type GrantAuthorizer struct {
 	// already succeeded: a refusal a caller is not entitled to in the first
 	// place must read as forbidden, never as "try again shortly".
 	Limits *RateLimiter
-	Now    func() time.Time
+	// Observe reports rate-limit consumption to telemetry. It is a one-way
+	// callback and is deliberately not consulted: no metric may influence
+	// whether a request is admitted.
+	Observe func(repository, grantID, outcome string)
+	Now     func() time.Time
 }
 
 // Authorize answers one field's authorization question.
@@ -190,10 +194,19 @@ func (g GrantAuthorizer) Authorize(ctx context.Context, request AuthorizationReq
 		return Authorization{}, classifyAuthorization(err)
 	}
 	if decision.AppInstallation != nil {
-		if err := g.Limits.Allow(InstallationKey{
-			Repository: strings.TrimSpace(request.Repository), GrantID: decision.GrantID,
-		}); err != nil {
-			return Authorization{}, err
+		repository := strings.TrimSpace(request.Repository)
+		limitErr := g.Limits.Allow(InstallationKey{Repository: repository, GrantID: decision.GrantID})
+		if g.Observe != nil {
+			// Both outcomes are reported, not only the refusals: a rate-limit
+			// rate is only readable against the requests it happened among.
+			outcome := "ok"
+			if limitErr != nil {
+				outcome = "refused"
+			}
+			g.Observe(repository, decision.GrantID, outcome)
+		}
+		if limitErr != nil {
+			return Authorization{}, limitErr
 		}
 	}
 	return Authorization{

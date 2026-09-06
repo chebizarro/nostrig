@@ -125,6 +125,10 @@ type Dependencies struct {
 	// capacity management, and refusing everything because none was configured
 	// would be an outage rather than a protection.
 	InstallationLimits *RateLimiter
+	// ObserveInstallationLimit reports rate-limit consumption to telemetry. It
+	// is one-way: nothing here reads a metric back, and no counter influences
+	// whether a request is admitted.
+	ObserveInstallationLimit func(repository, grantID, outcome string)
 	// Now is injectable so evaluation instants are explicit rather than read
 	// implicitly from the wall clock.
 	Now func() time.Time
@@ -408,7 +412,8 @@ func (s *Server) authorizerFor(identity RequestIdentity) Authorizer {
 	if s.deps.MethodAuthorizer != nil {
 		return GrantAuthorizer{
 			Identity: identity, Methods: s.deps.MethodAuthorizer,
-			Limits: s.deps.InstallationLimits, Now: s.deps.Now,
+			Limits: s.deps.InstallationLimits, Observe: s.deps.ObserveInstallationLimit,
+			Now: s.deps.Now,
 		}
 	}
 	// A deployment with no method authorizer answers nothing. The fallback is

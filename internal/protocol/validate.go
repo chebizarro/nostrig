@@ -193,6 +193,9 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	if body.Type == EntityConversationOrigins && body.ID != ConversationOriginsEntityID {
 		return nil, invalid("conversation origins entity id must be %s", ConversationOriginsEntityID)
 	}
+	if body.Type == EntityAbuseBudget && body.ID != AbuseBudgetEntityID {
+		return nil, invalid("abuse budget entity id must be %s", AbuseBudgetEntityID)
+	}
 	if body.Type == EntitySLAPolicy && body.ID != SLAPolicyEntityID {
 		return nil, invalid("sla policy entity id must be %s", SLAPolicyEntityID)
 	}
@@ -280,6 +283,13 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		// Same rule as sla-policy: signer authority is the authorizers' question.
 		if _, err := DecodeRoutingRules(body); err != nil {
 			return nil, invalid("routing rules data: %v", err)
+		}
+	case EntityAbuseBudget:
+		// Structural validity only. That the signer is the repository owner is an
+		// authority question the coordinator and indexer authorizers answer, so a
+		// forged budget is refused there rather than being made unparseable here.
+		if _, err := DecodeAbuseBudget(body); err != nil {
+			return nil, invalid("abuse budget data: %v", err)
 		}
 	case EntityCycle:
 		if _, err := DecodeCycle(body); err != nil {

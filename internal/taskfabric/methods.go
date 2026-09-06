@@ -42,6 +42,7 @@ const (
 	ResourceConversation        ResourceExpectation = "conversation"
 	ResourceConversationOrigins ResourceExpectation = "conversation-origins"
 	ResourceSLAPolicy           ResourceExpectation = "sla-policy"
+	ResourceAbuseBudget         ResourceExpectation = "abuse-budget"
 	ResourceIdentityAuthority   ResourceExpectation = "identity-authority"
 	ResourceIdentityBinding     ResourceExpectation = "identity-binding"
 	ResourceRoutingRules        ResourceExpectation = "routing-rules"
@@ -156,6 +157,7 @@ const (
 	MutationConversation        MutationKind = "conversation"
 	MutationConversationOrigins MutationKind = "conversation-origins"
 	MutationSLAPolicy           MutationKind = "sla-policy"
+	MutationAbuseBudget         MutationKind = "abuse-budget"
 	MutationIdentityAuthority   MutationKind = "identity-authority"
 	MutationIdentityBinding     MutationKind = "identity-binding"
 	MutationRoutingRules        MutationKind = "routing-rules"
@@ -252,6 +254,8 @@ const (
 	handleConversationQuery
 	handleSLAPolicyPublish
 	handleSLAPolicyQuery
+	handleAbuseBudgetPublish
+	handleAbuseBudgetQuery
 	handleIdentityAuthorityPublish
 	handleIdentityBindingPublish
 	handleRoutingRulesPublish
@@ -853,6 +857,20 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "sla/policy-get", CLIOperation: "sla-policy-get", Handler: handleSLAPolicyQuery, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceSLAPolicy, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		// Owner-only: AllowedRoles is the registry's half of the same rule the
+		// indexer authorizer enforces independently on every retained revision.
+		Name: "abuse-budget/set", CLIOperation: "abuse-budget-set", Handler: handleAbuseBudgetPublish, Mutation: MutationAbuseBudget, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceAbuseBudget, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "abuse_budget_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "abuse-budget/get", CLIOperation: "abuse-budget-get", Handler: handleAbuseBudgetQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceAbuseBudget, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}},
 		AllowedRoles: teamPolicyReadRoles(),
 	},

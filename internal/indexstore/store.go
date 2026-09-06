@@ -79,6 +79,12 @@ type ReadTx interface {
 	SLAPolicy(context.Context, string, string) (SLAPolicyRecord, bool, error)
 	SLAPolicyRevision(context.Context, string, string, string) (SLAPolicyRecord, bool, error)
 	ListSLAPolicyRevisions(context.Context, string, SLAPolicyQuery) ([]SLAPolicyRecord, error)
+	// AbuseBudget returns the current owner-signed ceiling table, and
+	// AbuseBudgetRevision one exact retained revision. An absent row means the
+	// repository declared no budget, which is never the same as a budget of zero.
+	AbuseBudget(context.Context, string, string) (AbuseBudgetRecord, bool, error)
+	AbuseBudgetRevision(context.Context, string, string, string) (AbuseBudgetRecord, bool, error)
+	ListAbuseBudgetRevisions(context.Context, string, AbuseBudgetQuery) ([]AbuseBudgetRecord, error)
 	IdentityAuthority(context.Context, string, string) (IdentityAuthorityRecord, bool, error)
 	IdentityAuthorityRevision(context.Context, string, string, string) (IdentityAuthorityRecord, bool, error)
 	ListIdentityAuthorityRevisions(context.Context, string, IdentityAuthorityQuery) ([]IdentityAuthorityRecord, error)
@@ -303,6 +309,8 @@ type WriteTx interface {
 	ReplaceCustomerProjection(context.Context, CustomerRecord, uint64) (uint64, error)
 	PutSLAPolicyRevision(context.Context, SLAPolicyRecord) error
 	ReplaceSLAPolicyProjection(context.Context, SLAPolicyRecord, uint64) (uint64, error)
+	PutAbuseBudgetRevision(context.Context, AbuseBudgetRecord) error
+	ReplaceAbuseBudgetProjection(context.Context, AbuseBudgetRecord, uint64) (uint64, error)
 	PutIdentityAuthorityRevision(context.Context, IdentityAuthorityRecord) error
 	ReplaceIdentityAuthorityProjection(context.Context, IdentityAuthorityRecord, uint64) (uint64, error)
 	PutIdentityBindingRevision(context.Context, IdentityBindingRecord) error

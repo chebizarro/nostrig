@@ -295,7 +295,18 @@ const (
 	// (customer, tier, intake source) to a triage queue and its owning team or
 	// triager principal. One replaceable "current" lineage per repository.
 	EntityRoutingRules EntityType = "routing-rules"
-	EntityInitiative   EntityType = "initiative"
+	// EntityAbuseBudget is the repository-wide, owner-signed ceiling table for
+	// high-cost operations. One replaceable "current" lineage per repository,
+	// exactly as sla-policy and routing-rules are.
+	//
+	// It is signed state rather than local configuration because it is a
+	// per-repository authority limit that every coordinator must honour equally,
+	// and because raising a ceiling above the built-in default GRANTS capacity --
+	// and a grant is precisely what signed state exists to make verifiable. The
+	// per-installation API rate limit in internal/api/graphql is deliberately the
+	// other case and stays operator configuration; see its DECISION comment.
+	EntityAbuseBudget EntityType = "abuse-budget"
+	EntityInitiative  EntityType = "initiative"
 	EntityCycle        EntityType = "cycle"
 	EntitySavedView    EntityType = "saved-view"
 	// EntityDashboard is a named, ordered widget composition following the
@@ -347,7 +358,7 @@ const (
 )
 
 var entityNamespaces = map[EntityType]string{
-	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityInitiative: "initiative",
+	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityAbuseBudget: "abuse-budget", EntityInitiative: "initiative",
 	EntityIdentityAuthority: "identity-authority", EntityIdentityBinding: "identity-binding",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
 	EntityDashboard: "dashboard", EntityAppRegistration: "app",

@@ -40,6 +40,7 @@ type Indexer struct {
 	conversations       sync.Map // map[ConversationTargetKey]*conversationOwner
 	conversationOrigins sync.Map // map[string]*conversationOriginsOwner, keyed by repository
 	slaPolicies         sync.Map // map[string]*slaPolicyOwner, keyed by repository
+	abuseBudgets        sync.Map // map[string]*abuseBudgetOwner, keyed by repository
 	identityAuthorities sync.Map // map[string]*identityAuthorityOwner, keyed by repository
 	identityBindings    sync.Map // map[string]*identityBindingOwner, keyed by repository+subject hash
 	routingRules        sync.Map // map[string]*routingRulesOwner, keyed by repository

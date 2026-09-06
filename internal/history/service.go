@@ -7,11 +7,24 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/chebizarro/nostrig/internal/abusebudget"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 type Service struct {
 	Store indexstore.Store
+	// Budget refuses a whole-corpus relay comparison that exceeds the
+	// repository's signed ceiling. A nil budget enforces nothing, which is the
+	// same thing an unpublished ceiling means.
+	Budget BudgetGuard
+}
+
+// BudgetGuard is the narrow seam this package uses to consult the repository's
+// signed abuse budget. It is an interface so history does not depend on the
+// enforcement package's construction, and so a test can refuse deterministically.
+type BudgetGuard interface {
+	Check(ctx context.Context, repository string, operation protocol.AbuseBudgetOperation) (abusebudget.Decision, error)
 }
 
 type loadedTask struct {

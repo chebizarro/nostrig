@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -19,7 +20,10 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	"github.com/chebizarro/nostrig/internal/durable"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/metrics"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 const (
@@ -86,6 +90,10 @@ type serviceObserver struct {
 	// repository coordinates, completeness, and counts only: never a grant
 	// payload, a delegated key, ciphertext, or a secret.
 	authorization SignedAuthorizationReadiness
+	// operational is the bounded-cardinality metric set. It is write-only from
+	// this process's point of view: everything reports into it and nothing reads
+	// a value back out to make a decision.
+	operational *metrics.Operational
 }
 
 func newServiceObserver(requiredRelays []string, quorum, outboxCritical int) *serviceObserver {
@@ -100,6 +108,8 @@ func newServiceObserver(requiredRelays []string, quorum, outboxCritical int) *se
 		startedAt: now, heartbeat: now, requiredRelays: append([]string(nil), requiredRelays...),
 		requiredQuorum: quorum, outboxCritical: outboxCritical,
 		checks: map[string]readinessCheck{}, histograms: map[string]*latencyHistogram{},
+		operational: metrics.NewOperational(
+			indexstore.ReasonCodeNames(), nip34.RelayReasonNames(), protocol.AbuseBudgetOperationNames()),
 	}
 	for _, name := range []string{"signer_connected", "relay_quorum_connected", "initial_backfill_complete", "durable_store_writable", "outbox_below_critical_threshold"} {
 		o.checks[name] = readinessCheck{OK: false, Reason: "initializing", CheckedAt: now}
@@ -268,6 +278,22 @@ func (o *serviceObserver) updateOperationalState(relayConnected func(string) boo
 	}
 	o.mu.Unlock()
 
+	// Relay health durations are sampled here, on the monitor tick that already
+	// runs, rather than instrumented inside the health machine's transitions.
+	// Pushing telemetry into the path that decides whether to attempt a relay
+	// would put a metric on the wrong side of the authority boundary; a sample
+	// is accurate to the probe interval, which is what a graph resolves to.
+	if snapshotErr == nil {
+		samples := make([]metrics.RelaySample, 0, len(publication.Circuits))
+		for _, circuit := range publication.Circuits {
+			samples = append(samples, metrics.RelaySample{
+				Relay: redactRelayURL(circuit.URL), State: string(circuit.State), Reason: string(circuit.Reason),
+			})
+		}
+		o.operational.SampleRelayStates(samples, readinessProbeInterval)
+		o.operational.SetQueueDepth(o.metricsRepository(), publication.QueueDepth)
+	}
+
 	if connected >= o.requiredQuorum {
 		o.setCheck("relay_quorum_connected", true, "")
 	} else {
@@ -349,12 +375,44 @@ type observedPublisher struct {
 func (p observedPublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) error {
 	started := time.Now()
 	err := p.next.Publish(ctx, relays, signer, events)
+	elapsed := time.Since(started)
 	if err == nil {
-		p.observer.recordPublished(events, time.Since(started))
+		p.observer.recordPublished(events, elapsed)
 	} else {
-		p.observer.observePublishLatency(time.Since(started))
+		p.observer.observePublishLatency(elapsed)
 	}
+	p.observer.recordPublishMetrics(err, elapsed)
 	return err
+}
+
+// recordPublishMetrics reports per-relay reach.
+//
+// A quorum shortfall that still reached a relay is counted as a refusal of the
+// durability target and as an acknowledgement by the relays that took it, which
+// is the same two-answer honesty the publication report carries: collapsing it
+// to one outcome would make a partially available pool indistinguishable from a
+// total one on a graph.
+func (o *serviceObserver) recordPublishMetrics(err error, elapsed time.Duration) {
+	if o == nil {
+		return
+	}
+	repository := o.metricsRepository()
+	var quorum *nip34.QuorumError
+	if errors.As(err, &quorum) {
+		for _, report := range quorum.Reports {
+			outcome := "refused"
+			if report.Published {
+				outcome = "incomplete"
+			}
+			o.operational.RecordPublish(repository, outcome, report.AcknowledgedRelays, report.PendingRelays, elapsed)
+		}
+		return
+	}
+	if err != nil {
+		o.operational.RecordPublish(repository, "error", nil, nil, elapsed)
+		return
+	}
+	o.operational.RecordPublish(repository, "ok", nil, nil, elapsed)
 }
 
 type observedAuditSink struct {
@@ -368,7 +426,25 @@ func (s observedAuditSink) Record(ctx context.Context, record AuthzAuditRecord) 
 		s.observer.counters.Denials++
 		s.observer.mu.Unlock()
 	}
+	// Every decision is counted by outcome and reason, not only the denials. A
+	// denial rate is only readable against the allows it happened among.
+	s.observer.operational.RecordAuthorization(
+		record.RepoAddr, auditResolution(record.Decision), record.Reason)
 	return s.next.Record(ctx, record)
+}
+
+// auditResolution maps the audit vocabulary onto the metric label vocabulary.
+// The audit record says allow/deny; the metric axis mirrors
+// indexstore.AuthorizationResolution, which additionally has "unresolved".
+func auditResolution(decision string) string {
+	switch decision {
+	case "allow":
+		return "allowed"
+	case "deny":
+		return "denied"
+	default:
+		return "unresolved"
+	}
 }
 
 func (o *serviceObserver) errorReporter(logger *slog.Logger) serveErrorReporter {
@@ -493,9 +569,78 @@ func (o *serviceObserver) handleMetrics(w http.ResponseWriter, _ *http.Request) 
 		fmt.Fprintf(&b, "nostrig_operation_duration_seconds_sum{operation=%s} %g\n", strconv.Quote(name), h.Sum)
 		fmt.Fprintf(&b, "nostrig_operation_duration_seconds_count{operation=%s} %d\n", strconv.Quote(name), h.Count)
 	}
+	// The bounded-cardinality families render after the fixed ones. They are the
+	// per-repository, per-relay, per-reason series; every label dimension in them
+	// is either a closed vocabulary or a capped set, so no remote input can grow
+	// this response without bound.
+	o.operational.Write(&b)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b.Bytes())
+}
+
+// Metrics exposes the bounded metric set so the serving paths can record into
+// it. It returns a write-only view by convention: nothing in this repository
+// reads a recorded value back to make a decision, and a metric that influenced
+// a signed outcome would be exactly the authority leak this design forbids.
+// metricsRepository is the repository label for process-wide gauges.
+//
+// A coordinator serving exactly one repository labels its gauges with it; one
+// serving several reports them under a shared label rather than guessing which
+// repository a process-wide queue depth belongs to. Attributing a shared number
+// to an arbitrary member would be a graph that quietly lies.
+func (o *serviceObserver) metricsRepository() string {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if len(o.authorization.Repositories) == 1 {
+		return o.authorization.Repositories[0].Repository
+	}
+	return "(shared)"
+}
+
+func (o *serviceObserver) Metrics() *metrics.Operational {
+	if o == nil {
+		return nil
+	}
+	return o.operational
+}
+
+// ValidateObservabilityListen refuses a non-loopback metrics endpoint without
+// an explicit acknowledgement, matching the webhook listener discipline.
+//
+// The endpoint serves /diagnostics and /metrics. Both are redacted, but they
+// still describe a repository's shape -- relay identities, queue depths,
+// authorization denial rates -- to anyone who can reach the port. Binding it
+// off-host should be something an operator did on purpose, not something a
+// default did for them.
+func ValidateObservabilityListen(address string, allowExternal bool) error {
+	address = strings.TrimSpace(address)
+	if address == "" {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return errors.New("observability address must be host:port")
+	}
+	if host == "" {
+		// An empty host binds every interface, which is the case this guard is
+		// most for: it is the spelling an operator is least likely to read as
+		// "publicly reachable".
+		if !allowExternal {
+			return errors.New("observability address binds all interfaces; pass --observability-allow-external to acknowledge")
+		}
+		return nil
+	}
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	if !allowExternal {
+		return errors.New("non-loopback observability address requires --observability-allow-external")
+	}
+	return nil
 }
 
 func startObservabilityHTTP(ctx context.Context, addr string, observer *serviceObserver, logger *slog.Logger) (func(), error) {
