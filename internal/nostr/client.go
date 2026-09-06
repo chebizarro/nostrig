@@ -23,6 +23,104 @@ type Client struct {
 	fetchRelay    relayFetchFunc
 	subscribeMany subscribeManyFunc
 	queryTimeout  time.Duration
+	health        *PoolHealth
+}
+
+// WithHealth attaches a per-relay state machine.
+//
+// The health machine changes two things and nothing else: a relay whose breaker
+// is open is not attempted, and every attempt that is made is recorded. It never
+// changes what a proven query means, never turns an unproven query into a proven
+// one, and never removes a relay from the pool -- a withheld attempt is reported
+// as an unproven relay with reason circuit_open, which is the same coverage gap
+// a refused connection would have produced.
+func (c *Client) WithHealth(health *PoolHealth) *Client {
+	if c == nil {
+		return nil
+	}
+	c.health = health
+	return c
+}
+
+// Health returns the attached state machine, if any.
+func (c *Client) Health() *PoolHealth {
+	if c == nil {
+		return nil
+	}
+	return c.health
+}
+
+// RelayQueryOutcome is one relay's contribution to one fan-out.
+//
+// It exists because FetchMany's aggregate answer -- events, and an error only
+// when no relay proved anything -- cannot express the case the pool is for: two
+// relays asked, one proved the filter, one was never reached. That is a usable
+// result and an open coverage gap at the same time, and a caller that cannot see
+// the second half will record complete coverage it does not have.
+type RelayQueryOutcome struct {
+	Relay string `json:"relay"`
+	// Proven is an end-of-stored-events acknowledgement for every filter this
+	// relay was asked. Nothing else sets it.
+	Proven bool              `json:"proven"`
+	Stage  RelayFailureStage `json:"stage,omitempty"`
+	Reason RelayReason       `json:"reason"`
+	// EventCount is what this relay contributed before dedup across the pool.
+	EventCount int    `json:"event_count"`
+	Attempted  bool   `json:"attempted"`
+	Detail     string `json:"detail,omitempty"`
+}
+
+// FetchEvidence is the per-relay coverage aggregate for one fan-out.
+type FetchEvidence struct {
+	Relays  []RelayQueryOutcome `json:"relays"`
+	Filters int                 `json:"filters"`
+	// ProvenRelays is how many relays proved every filter they were asked.
+	ProvenRelays int `json:"proven_relays"`
+	// EventCount is the deduplicated union actually returned.
+	EventCount int `json:"event_count"`
+}
+
+// Complete reports whether every relay in the pool proved every filter. It is
+// deliberately strict: a pool answer is complete only when the pool answered.
+func (e FetchEvidence) Complete() bool {
+	if len(e.Relays) == 0 {
+		return false
+	}
+	for _, outcome := range e.Relays {
+		if !outcome.Proven {
+			return false
+		}
+	}
+	return true
+}
+
+// UnprovenRelays lists the relays that did not prove every filter, in order.
+func (e FetchEvidence) UnprovenRelays() []string {
+	unproven := make([]string, 0, len(e.Relays))
+	for _, outcome := range e.Relays {
+		if !outcome.Proven {
+			unproven = append(unproven, outcome.Relay)
+		}
+	}
+	return unproven
+}
+
+// reasonForStage maps a failure stage to the health vocabulary. Every stage is
+// mapped; the default exists for a stage a future change adds without updating
+// this switch, and a rule test asserts the mapping is total.
+func reasonForStage(stage RelayFailureStage) RelayReason {
+	switch stage {
+	case RelayStageConnect:
+		return RelayReasonConnectRefused
+	case RelayStageSubscribe:
+		return RelayReasonSubscribeRefused
+	case RelayStageStream:
+		return RelayReasonStreamLost
+	case RelayStageClosed:
+		return RelayReasonClosedByRelay
+	default:
+		return RelayReasonStreamLost
+	}
 }
 
 // NewClient creates a new nostr client using a Pool.
@@ -456,19 +554,61 @@ func (c *Client) SubscribeEach(ctx context.Context, relays []string, filter gono
 // a RelayUnreachableError rather than as a complete empty result. An outage
 // therefore reads as "nothing was established", never as "there is nothing".
 func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonostr.Filter) ([]*gonostr.Event, error) {
+	events, _, err := c.FetchManyWithEvidence(ctx, relays, filters)
+	return events, err
+}
+
+// FetchManyWithEvidence is FetchMany with the per-relay outcomes retained.
+//
+// The aggregate result and the coverage evidence are two different answers and
+// both are returned. "One relay proved this and the other was never reached" is
+// a usable set of events and an open gap at the same time; collapsing it to
+// either half is how a workspace ends up recording completeness it never had.
+func (c *Client) FetchManyWithEvidence(ctx context.Context, relays []string, filters []gonostr.Filter) ([]*gonostr.Event, FetchEvidence, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("context is nil")
+		return nil, FetchEvidence{}, fmt.Errorf("context is nil")
 	}
 	if c == nil || (c.pool == nil && c.fetchRelay == nil) {
-		return nil, fmt.Errorf("nostr client is not initialized")
+		return nil, FetchEvidence{}, fmt.Errorf("nostr client is not initialized")
 	}
 	if len(relays) == 0 {
-		return nil, fmt.Errorf("no relays provided")
+		return nil, FetchEvidence{}, fmt.Errorf("no relays provided")
 	}
 	if len(filters) == 0 {
-		return nil, fmt.Errorf("no filters provided")
+		return nil, FetchEvidence{}, fmt.Errorf("no filters provided")
 	}
 	targets := distinctRelays(relays)
+	c.health.Track(targets...)
+
+	tracks := make([]relayTrack, len(targets))
+	admitted := make([]int, 0, len(targets))
+	withheld := make([]*RelayQueryFailure, 0, len(targets))
+	for index, relay := range targets {
+		allowed, status := c.health.Admit(relay)
+		if !allowed {
+			// A withheld attempt is reported as an unproven relay, never omitted.
+			// Omitting it would shrink the pool the caller thinks it queried and
+			// turn a breaker into invisible completeness.
+			tracks[index].reason = RelayReasonCircuitOpen
+			tracks[index].detail = status.Detail
+			tracks[index].stage = RelayStageConnect
+			withheld = append(withheld, &RelayQueryFailure{
+				Relay: relay, Stage: RelayStageConnect,
+				Cause: fmt.Errorf("relay breaker open until %s", status.RetryAfter.UTC().Format(time.RFC3339Nano)),
+			})
+			continue
+		}
+		tracks[index].attempted = true
+		admitted = append(admitted, index)
+	}
+
+	seen := make(map[string]struct{}, 1024)
+	out := make([]*gonostr.Event, 0, 256)
+	evidence := func() FetchEvidence { return buildFetchEvidence(targets, tracks, len(filters), len(out)) }
+
+	if len(admitted) == 0 {
+		return out, evidence(), &RelayUnreachableError{Relays: targets, Failures: withheld, EventCount: 0}
+	}
 
 	// Bound the whole query: a relay that accepts a connection and then never
 	// acknowledges end of stored events must not hang a caller forever.
@@ -479,9 +619,6 @@ func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonos
 	queryCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	seen := make(map[string]struct{}, 1024)
-	out := make([]*gonostr.Event, 0, 256)
-
 	fetch := c.fetchRelay
 	if fetch == nil {
 		fetch = c.fetchFromRelay
@@ -490,18 +627,21 @@ func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonos
 		events := make([][]gonostr.Event, len(targets))
 		errs := make([]error, len(targets))
 		var wait sync.WaitGroup
-		wait.Add(len(targets))
-		for index, relay := range targets {
+		wait.Add(len(admitted))
+		for _, index := range admitted {
 			go func(index int, relay string) {
 				defer wait.Done()
 				events[index], errs[index] = fetch(queryCtx, relay, filter)
-			}(index, relay)
+			}(index, targets[index])
 		}
 		wait.Wait()
 
 		proven := 0
-		failures := make([]*RelayQueryFailure, 0, len(targets))
-		for index, relay := range targets {
+		failures := append([]*RelayQueryFailure(nil), withheld...)
+		for _, index := range admitted {
+			relay := targets[index]
+			tracks[index].asked++
+			tracks[index].events += len(events[index])
 			for _, event := range events[index] {
 				if event.ID == gonostr.ZeroID {
 					continue
@@ -516,29 +656,101 @@ func (c *Client) FetchMany(ctx context.Context, relays []string, filters []gonos
 			}
 			if errs[index] == nil {
 				proven++
+				tracks[index].proven++
+				c.health.Observe(relay, OutcomeProven, RelayReasonProven, "")
 				continue
 			}
-			failures = append(failures, asRelayQueryFailure(relay, errs[index]))
+			failure := asRelayQueryFailure(relay, errs[index])
+			failures = append(failures, failure)
+			// The first failure is the one reported: later filters against an
+			// already-broken relay describe the same outage, and overwriting would
+			// report the last symptom rather than the cause.
+			if tracks[index].reason == "" {
+				tracks[index].stage = failure.Stage
+				tracks[index].reason = observedReason(errs[index], failure.Stage)
+				tracks[index].detail = failure.Cause.Error()
+			}
+			c.health.Observe(relay, observedOutcome(errs[index]), observedReason(errs[index], failure.Stage), failure.Cause.Error())
 		}
 		if proven != 0 {
 			continue
 		}
 		if ctx.Err() != nil {
-			return out, ctx.Err()
+			return out, evidence(), ctx.Err()
 		}
 		if err := queryCtx.Err(); err != nil {
-			return out, &PartialFetchError{Cause: err, EventCount: len(out)}
+			return out, evidence(), &PartialFetchError{Cause: err, EventCount: len(out)}
 		}
-		return out, &RelayUnreachableError{Relays: targets, Failures: failures, EventCount: len(out)}
+		return out, evidence(), &RelayUnreachableError{Relays: targets, Failures: failures, EventCount: len(out)}
 	}
 
 	if ctx.Err() != nil {
-		return out, ctx.Err()
+		return out, evidence(), ctx.Err()
 	}
 	if err := queryCtx.Err(); err != nil {
-		return out, &PartialFetchError{Cause: err, EventCount: len(out)}
+		return out, evidence(), &PartialFetchError{Cause: err, EventCount: len(out)}
 	}
-	return out, nil
+	return out, evidence(), nil
+}
+
+// relayTrack accumulates one relay's evidence across every filter in a fan-out.
+type relayTrack struct {
+	attempted bool
+	asked     int
+	proven    int
+	events    int
+	stage     RelayFailureStage
+	reason    RelayReason
+	detail    string
+}
+
+func buildFetchEvidence(targets []string, tracks []relayTrack, filterCount, eventCount int) FetchEvidence {
+	evidence := FetchEvidence{Relays: make([]RelayQueryOutcome, 0, len(targets)), Filters: filterCount, EventCount: eventCount}
+	for index, relay := range targets {
+		track := tracks[index]
+		// Proven means this relay proved every filter the fan-out asked it. A
+		// relay that proved three of four filters has not proven the query.
+		proven := track.attempted && track.asked == filterCount && track.proven == filterCount
+		reason := track.reason
+		if proven {
+			reason = RelayReasonProven
+		}
+		if reason == "" {
+			// Attempted, no failure recorded, but the fan-out stopped before this
+			// relay was asked every filter.
+			reason = RelayReasonNeverObserved
+		}
+		outcome := RelayQueryOutcome{
+			Relay: relay, Proven: proven, Stage: track.stage, Reason: reason,
+			EventCount: track.events, Attempted: track.attempted, Detail: track.detail,
+		}
+		if proven {
+			evidence.ProvenRelays++
+		}
+		evidence.Relays = append(evidence.Relays, outcome)
+	}
+	return evidence
+}
+
+// observedOutcome classifies a relay error for the health machine. A truncation
+// is a partial answer, not a failure: the relay answered, within a bound it
+// stated, and treating that as an outage would trip breakers on relays that are
+// working exactly as configured.
+func observedOutcome(err error) RelayOutcome {
+	if IsQueryTruncated(err) {
+		return OutcomePartial
+	}
+	return OutcomeFailed
+}
+
+func observedReason(err error, stage RelayFailureStage) RelayReason {
+	if IsQueryTruncated(err) {
+		return RelayReasonTruncated
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return RelayReasonTimeout
+	}
+	return reasonForStage(stage)
 }
 
 // fetchFromRelay queries one relay and returns its events only once the relay

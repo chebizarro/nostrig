@@ -267,7 +267,7 @@ func refreshBeforeBackup(ctx context.Context, cmd *cobra.Command, resolved works
 		Repository: resolved.RepositoryAddr, Relays: resolved.Relays, IndexPath: resolved.IndexPath,
 		MaxEvents: maxEvents, AllowIncomplete: true,
 	}, localindex.Dependencies{
-		Store: store, Relay: newSyncRelaySource(),
+		Store: store, Relay: newGatedRelaySource(newSyncRelaySource()),
 		Authorizer:    newSyncAuthorizer(resolved.Relays, store),
 		FTS5Available: features.FTS5Available, FTS5Enabled: features.FTS5Enabled,
 	})

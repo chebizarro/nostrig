@@ -707,14 +707,47 @@ type RelayResult struct {
 	DeadLetter   bool          `json:"dead_letter,omitempty"`
 }
 
+// PublicationReport is one event's durable publication evidence.
+//
+// Published and QuorumReached are two different questions and both are
+// answered, because collapsing them is how a pool lies in either direction.
+//
+// Published means at least one relay acknowledged the event: the write exists
+// in the network, some other peer can now read it, and republishing it would be
+// a duplicate rather than a new mutation. That is the criterion for "the write
+// happened".
+//
+// QuorumReached means the configured durability target was met. It is a
+// stricter, operator-chosen property about how many independent relays hold the
+// event. A report with Published true and QuorumReached false is the honest
+// description of a partially available pool: the write is real, and the
+// workspace has seen it acknowledged by fewer relays than it wants.
+//
+// Neither one is an authority claim. A relay acknowledgement says a relay
+// stored bytes; it says nothing about what those bytes mean, and no count of
+// acknowledgements can make an unauthorized event authorized.
 type PublicationReport struct {
-	EventID       string        `json:"event_id"`
-	Quorum        int           `json:"quorum"`
-	RequiredAcks  int           `json:"required_acks"`
-	QuorumReached bool          `json:"quorum_reached"`
-	Queued        bool          `json:"queued"`
-	DeadLetter    bool          `json:"dead_letter"`
-	Results       []RelayResult `json:"results"`
+	EventID       string `json:"event_id"`
+	Quorum        int    `json:"quorum"`
+	RequiredAcks  int    `json:"required_acks"`
+	QuorumReached bool   `json:"quorum_reached"`
+	// Published is at-least-one-relay-acknowledged.
+	Published bool `json:"published"`
+	// AcknowledgedRelays and PendingRelays are the coverage evidence: which
+	// relays are known to hold this event and which are not. A workspace that has
+	// only seen one acknowledgement says so here rather than implying pool-wide
+	// reach.
+	AcknowledgedRelays []string      `json:"acknowledged_relays"`
+	PendingRelays      []string      `json:"pending_relays"`
+	Queued             bool          `json:"queued"`
+	DeadLetter         bool          `json:"dead_letter"`
+	Results            []RelayResult `json:"results"`
+}
+
+// Reach summarizes how far one publication got, for an operator line.
+func (r PublicationReport) Reach() string {
+	return fmt.Sprintf("%d/%d relays acknowledged (quorum %d)",
+		len(r.AcknowledgedRelays), len(r.AcknowledgedRelays)+len(r.PendingRelays), r.Quorum)
 }
 
 type QuorumError struct {
@@ -726,7 +759,30 @@ func (e *QuorumError) Error() string {
 		return "relay acknowledgement quorum not met"
 	}
 	r := e.Reports[0]
-	return fmt.Sprintf("relay acknowledgement quorum not met for event %s: %d/%d required relays acknowledged", r.EventID, r.RequiredAcks, r.Quorum)
+	// The message states reach as well as quorum: "quorum not met" alone cannot
+	// tell an operator whether the write landed nowhere or landed on two of three
+	// relays, and those call for different actions.
+	landed := "no relay has acknowledged it"
+	if r.Published {
+		landed = fmt.Sprintf("acknowledged by %s", strings.Join(r.AcknowledgedRelays, ", "))
+	}
+	return fmt.Sprintf("relay acknowledgement quorum not met for event %s: %d/%d required relays acknowledged; %s",
+		r.EventID, r.RequiredAcks, r.Quorum, landed)
+}
+
+// Published reports whether every event in the failed quorum still reached at
+// least one relay. It is what distinguishes a durability shortfall from a lost
+// write.
+func (e *QuorumError) Published() bool {
+	if e == nil || len(e.Reports) == 0 {
+		return false
+	}
+	for _, report := range e.Reports {
+		if !report.Published {
+			return false
+		}
+	}
+	return true
 }
 
 type RelayTransport interface {
@@ -755,15 +811,14 @@ type ReliablePublisherOptions struct {
 	CircuitFailureLimit int
 	CircuitCooldown     time.Duration
 	DrainInterval       time.Duration
+	// Health is the shared per-relay state machine. When nil one is constructed
+	// from the circuit options above, persisted through HealthStore when set.
+	Health      *PoolHealth
+	HealthStore *RelayHealthStore
 
 	transport RelayTransport
 	now       func() time.Time
 	jitter    func() float64
-}
-
-type circuitState struct {
-	failures  int
-	openUntil time.Time
 }
 
 type ReliablePublisher struct {
@@ -772,8 +827,7 @@ type ReliablePublisher struct {
 	transport  RelayTransport
 	pool       *gonostr.Pool
 	deliveryMu sync.Mutex
-	circuitMu  sync.Mutex
-	circuits   map[string]circuitState
+	health     *PoolHealth
 
 	retryTotal      atomic.Uint64
 	deadLetterTotal atomic.Uint64
@@ -801,11 +855,22 @@ type PublisherSnapshot struct {
 }
 
 // RelayCircuitSnapshot omits relay errors and reports only breaker state.
+//
+// State and Reason are the answer; Open is retained because it is a shipped
+// field that observability consumers filter on, and it is now derived from the
+// state rather than being the state. A consumer reading only Open still learns
+// whether attempts are being withheld; a consumer reading State learns the
+// difference between a relay nobody has tried, one that is answering
+// incompletely, and one whose breaker is open.
 type RelayCircuitSnapshot struct {
-	URL       string    `json:"url"`
-	Required  bool      `json:"required"`
-	Open      bool      `json:"open"`
-	OpenUntil time.Time `json:"open_until,omitempty"`
+	URL       string      `json:"url"`
+	Required  bool        `json:"required"`
+	State     RelayState  `json:"state"`
+	Reason    RelayReason `json:"reason"`
+	Open      bool        `json:"open"`
+	OpenUntil time.Time   `json:"open_until,omitempty"`
+	// FailureWeight is the decayed failure evidence behind the state.
+	FailureWeight float64 `json:"failure_weight,omitempty"`
 }
 
 func NewReliablePublisher(opts ReliablePublisherOptions) (*ReliablePublisher, error) {
@@ -854,7 +919,34 @@ func NewReliablePublisher(opts ReliablePublisherOptions) (*ReliablePublisher, er
 	if err != nil {
 		return nil, err
 	}
-	p := &ReliablePublisher{opts: opts, store: store, circuits: make(map[string]circuitState)}
+	// The publisher and the read path share one opinion about each relay. Two
+	// independently maintained ones would let a publish keep hammering a host a
+	// scan had already given up on, and would report two different answers to the
+	// same question about the same relay.
+	health := opts.Health
+	if health == nil {
+		healthStore := opts.HealthStore
+		if healthStore == nil {
+			// The breaker document lives beside the outbox, in the state directory
+			// the publisher already owns. Defaulting it here rather than at every
+			// call site is what makes "breakers survive restart" true of the
+			// shipped path instead of only of a configured one.
+			healthStore, err = OpenRelayHealthStore(RelayHealthPathFor(opts.OutboxPath))
+			if err != nil {
+				return nil, err
+			}
+		}
+		health, err = NewPoolHealth(HealthOptions{
+			FailureLimit: float64(opts.CircuitFailureLimit), BaseCooldown: opts.CircuitCooldown,
+			Store: healthStore, Now: opts.now,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	health.Track(opts.RequiredRelays...)
+	health.Track(opts.MirrorRelays...)
+	p := &ReliablePublisher{opts: opts, store: store, health: health}
 	if opts.transport != nil {
 		p.transport = opts.transport
 	} else {
@@ -892,19 +984,20 @@ func (p *ReliablePublisher) Snapshot() (PublisherSnapshot, error) {
 	p.publishedMu.RLock()
 	snapshot.LastPublished = p.lastPublished
 	p.publishedMu.RUnlock()
-	now := p.opts.now()
 	required := make(map[string]struct{}, len(p.opts.RequiredRelays))
 	for _, url := range p.opts.RequiredRelays {
 		required[url] = struct{}{}
 	}
-	p.circuitMu.Lock()
-	for url, state := range p.circuits {
-		_, isRequired := required[url]
+	// Every relay in the pool is reported, including the ones nothing has
+	// attempted. A snapshot that listed only relays with recorded trouble would
+	// read as "no problems" when it means "no evidence".
+	for _, status := range p.health.Snapshot() {
+		_, isRequired := required[status.Relay]
 		snapshot.Circuits = append(snapshot.Circuits, RelayCircuitSnapshot{
-			URL: url, Required: isRequired, Open: state.openUntil.After(now), OpenUntil: state.openUntil,
+			URL: status.Relay, Required: isRequired, State: status.State, Reason: status.Reason,
+			Open: status.State == RelayFailed, OpenUntil: status.RetryAfter, FailureWeight: status.FailureWeight,
 		})
 	}
-	p.circuitMu.Unlock()
 	sort.Slice(snapshot.Circuits, func(i, j int) bool { return snapshot.Circuits[i].URL < snapshot.Circuits[j].URL })
 	return snapshot, nil
 }
@@ -1361,7 +1454,7 @@ func (p *ReliablePublisher) deliverEntry(ctx context.Context, entry *OutboxEntry
 			} else {
 				delivery.NextAttempt = now.Add(p.backoff(delivery.Attempts))
 			}
-			p.recordCircuitFailure(delivery.URL, now)
+			p.recordCircuitFailure(delivery.URL, now, err)
 		}
 		entry.UpdatedAt = now
 		if err := p.store.put(entry); err != nil {
@@ -1430,6 +1523,8 @@ func reportFor(entry *OutboxEntry, attempted []RelayResult) PublicationReport {
 		byURL[result.URL] = result
 	}
 	results := make([]RelayResult, 0, len(entry.Deliveries))
+	acknowledged := make([]string, 0, len(entry.Deliveries))
+	pending := make([]string, 0, len(entry.Deliveries))
 	for _, delivery := range entry.Deliveries {
 		result, ok := byURL[delivery.URL]
 		if !ok {
@@ -1441,9 +1536,21 @@ func reportFor(entry *OutboxEntry, attempted []RelayResult) PublicationReport {
 		if result.Error == "" {
 			result.Error = delivery.LastError
 		}
+		if delivery.Acknowledged {
+			acknowledged = append(acknowledged, delivery.URL)
+		} else {
+			pending = append(pending, delivery.URL)
+		}
 		results = append(results, result)
 	}
-	return PublicationReport{EventID: entry.ID, Quorum: entry.Quorum, RequiredAcks: requiredAcks(entry), QuorumReached: entry.QuorumReached, Queued: true, DeadLetter: entry.State == OutboxDeadLetter, Results: results}
+	sort.Strings(acknowledged)
+	sort.Strings(pending)
+	return PublicationReport{
+		EventID: entry.ID, Quorum: entry.Quorum, RequiredAcks: requiredAcks(entry),
+		QuorumReached: entry.QuorumReached, Published: len(acknowledged) != 0,
+		AcknowledgedRelays: acknowledged, PendingRelays: pending,
+		Queued: true, DeadLetter: entry.State == OutboxDeadLetter, Results: results,
+	}
 }
 
 func requiredAcks(entry *OutboxEntry) int {
@@ -1475,29 +1582,64 @@ func (p *ReliablePublisher) backoff(attempt int) time.Duration {
 	return time.Duration(float64(delay) * jitter)
 }
 
-func (p *ReliablePublisher) circuitOpen(url string, now time.Time) (time.Time, bool) {
-	p.circuitMu.Lock()
-	defer p.circuitMu.Unlock()
-	state := p.circuits[url]
-	return state.openUntil, state.openUntil.After(now)
+// Health exposes the per-relay state machine this publisher shares with the
+// read path.
+func (p *ReliablePublisher) Health() *PoolHealth {
+	if p == nil {
+		return nil
+	}
+	return p.health
+}
+
+func (p *ReliablePublisher) circuitOpen(url string, _ time.Time) (time.Time, bool) {
+	admitted, status := p.health.Admit(url)
+	return status.RetryAfter, !admitted
 }
 
 func (p *ReliablePublisher) recordCircuitSuccess(url string) {
-	p.circuitMu.Lock()
-	defer p.circuitMu.Unlock()
-	delete(p.circuits, url)
+	p.health.Observe(url, OutcomeProven, RelayReasonProven, "")
 }
 
-func (p *ReliablePublisher) recordCircuitFailure(url string, now time.Time) {
-	p.circuitMu.Lock()
-	defer p.circuitMu.Unlock()
-	state := p.circuits[url]
-	state.failures++
-	if state.failures >= p.opts.CircuitFailureLimit {
-		state.failures = 0
-		state.openUntil = now.Add(p.opts.CircuitCooldown)
+func (p *ReliablePublisher) recordCircuitFailure(url string, _ time.Time, cause error) {
+	detail := ""
+	if cause != nil {
+		detail = cause.Error()
 	}
-	p.circuits[url] = state
+	p.health.Observe(url, OutcomeFailed, publishFailureReason(cause), detail)
+}
+
+// nip01RejectionPrefixes are the machine-readable prefixes NIP-01 defines for
+// the reason string in an OK: false frame. Matching them is what separates "the
+// relay answered and said no" from "there was no relay".
+var nip01RejectionPrefixes = []string{
+	"blocked:", "invalid:", "pow:", "rate-limited:", "restricted:", "error:", "duplicate:", "auth-required:",
+}
+
+// publishFailureReason classifies a delivery failure into the shared reason
+// vocabulary.
+//
+// It is a labelling decision and never an admission decision: every failure
+// weighs the same against the breaker, so a misclassified transport error
+// mislabels a report line and cannot make a relay more or less likely to be
+// attempted. Prefixes are matched rather than substrings because a connection
+// error can easily contain the word "invalid" while saying nothing about what a
+// relay thought of an event.
+func publishFailureReason(cause error) RelayReason {
+	if cause == nil {
+		return RelayReasonProven
+	}
+	if errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled) {
+		return RelayReasonTimeout
+	}
+	message := strings.ToLower(cause.Error())
+	for _, prefix := range nip01RejectionPrefixes {
+		// The prefix may be embedded in a wrapping error, so it is looked for at
+		// the start of any token rather than only at the start of the message.
+		if strings.HasPrefix(message, prefix) || strings.Contains(message, " "+prefix) {
+			return RelayReasonPublishRejected
+		}
+	}
+	return RelayReasonConnectRefused
 }
 
 func cleanRelayURLs(in []string) []string {

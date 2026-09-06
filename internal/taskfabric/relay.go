@@ -1852,7 +1852,13 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		}
 		return nil
 	}
-	durablePaths := cleanStrings([]string{opts.Publication.OutboxPath, opts.CommandJournalPath})
+	// The relay-health document joins the durable paths: a breaker that cannot be
+	// written is a breaker that resets on every restart, and that failure must
+	// surface at startup rather than as an unexplained retry storm later.
+	durablePaths := cleanStrings([]string{
+		opts.Publication.OutboxPath, opts.CommandJournalPath,
+		nip34.RelayHealthPathFor(opts.Publication.OutboxPath),
+	})
 	observer.startMonitor(ctx, contextSigner, relayConnected, durablePaths, reliablePublisher)
 	logger.Info("manifest serve started", "required_relay_quorum", observer.requiredQuorum)
 	for {

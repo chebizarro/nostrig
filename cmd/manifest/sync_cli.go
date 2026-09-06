@@ -19,7 +19,19 @@ import (
 
 var (
 	newSyncRelaySource = func() indexer.RelaySource { return indexer.NewDefaultNostrSource() }
-	newSyncAuthorizer  = func(relays []string, store indexstore.Store) indexer.Authorizer {
+	// newGatedRelaySource wraps the transport in the workspace's shared per-relay
+	// breaker. It is a var so tests can install a plain source, and it fails open
+	// rather than closed: a health document that cannot be opened must degrade
+	// this process to the un-gated behaviour it had before, never stop it from
+	// reading relays at all.
+	newGatedRelaySource = func(source indexer.RelaySource) indexer.RelaySource {
+		health, err := workspaceRelayHealth()
+		if err != nil || health == nil {
+			return source
+		}
+		return indexer.HealthGatedSource{Source: source, Health: health}
+	}
+	newSyncAuthorizer = func(relays []string, store indexstore.Store) indexer.Authorizer {
 		return localindex.NewIndexedPolicyAuthorizer(relays, store)
 	}
 	runCompatibilitySync = func(ctx context.Context, options taskfabric.SyncOptions) (localindex.CompatibilityReport, error) {
@@ -122,7 +134,7 @@ func newSyncCmd() *cobra.Command {
 				Repository: resolved.RepositoryAddr, Relays: resolved.Relays, IndexPath: resolved.IndexPath,
 				MaxEvents: maxEvents, AllowIncomplete: allowIncomplete,
 			}, localindex.Dependencies{
-				Store: store, Relay: newSyncRelaySource(), Authorizer: newSyncAuthorizer(resolved.Relays, store),
+				Store: store, Relay: newGatedRelaySource(newSyncRelaySource()), Authorizer: newSyncAuthorizer(resolved.Relays, store),
 				FTS5Available: features.FTS5Available, FTS5Enabled: features.FTS5Enabled,
 				Compatibility: compatibility,
 			})
