@@ -25,7 +25,11 @@ function grant(state: 'active' | 'revoked' = 'active', author = coordinator, met
 const workflow = entity('workflow-configuration', `30910:${owner}:${buildDValue('workflow', team, 'current')}`, team, 'current', owner, { schema: 'manifest.workflow-configuration.v1', repository, team, policy: policyCoordinate, policy_event_id: id('1'), initial_state_id: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted' }], priorities: [0,1,2,3,4].map((value) => ({ value, name: `P${value}` })) }, id('6'))
 const templateData = canonicalTemplate({ schema: 'manifest.template.v1', repository, team, template_id: 'bug', variant: 'issue', policy: policyCoordinate, policy_event_id: id('1'), name: 'Bug', issue: { title_pattern: 'Bug' } })
 const template = entity('template', `30910:${owner}:${buildDValue('template', team, 'bug')}`, team, 'bug', owner, templateData, id('7'))
-const all = [policy, org, teamRow, grant(), workflow, template]
+const identityAuthorityCoordinate = `30910:${owner}:${buildDValue('identity-authority', repository, 'current')}`
+const identityAuthority = entity('identity-authority', identityAuthorityCoordinate, repository, 'current', owner, { schema: 'manifest.identity-authority.v1', repository, policy: policyCoordinate, policy_event_id: id('1'), authority_pubkey: coordinator, salt: id('0'), oidc_issuers: ['https://idp.example'], scim: { issuer: 'https://idp.example', groups: [] } }, id('8'))
+const subjectHash = id('f')
+const identityBinding = entity('identity-binding', `30910:${coordinator}:${buildDValue('identity-binding', repository, subjectHash)}`, repository, subjectHash, coordinator, { schema: 'manifest.identity-binding.v1', repository, policy: policyCoordinate, policy_event_id: id('1'), identity_authority: identityAuthorityCoordinate, identity_authority_event_id: id('8'), issuer: 'https://idp.example', subject_hash: subjectHash, pubkey: member, action: 'bind' }, id('9'))
+const all = [policy, org, teamRow, grant(), workflow, template, identityAuthority, identityBinding]
 
 describe('admin snapshot authority and visibility', () => {
   it('assembles one IndexedDB query cut and reconstructs it identically after restart', async () => {
@@ -48,6 +52,26 @@ describe('admin snapshot authority and visibility', () => {
     expect(first.viewer.level).toBe('owner')
     expect([first.organizations.count, first.teams.count, first.grants.count, first.workflows.count, first.templates.count]).toEqual([1,1,1,1,1])
     expect(replay).toEqual(first)
+  })
+
+  it('shows owner-only typed binding status without relay subject identifiers or PII', () => {
+    const ownerView = buildAdminSnapshot(all, repository, owner, evidence, 10)
+    expect(ownerView.viewer.canViewIdentity).toBe(true)
+    expect(ownerView.identity.authority).toMatchObject({ authorityPubkey: coordinator, issuerCount: 1, scimConfigured: true })
+    expect(ownerView.identity.bindings.rows).toEqual([{ pubkey: member, issuer: 'https://idp.example', state: 'active', action: 'bind', sourceEventId: id('9') }])
+    expect(JSON.stringify(ownerView.identity)).not.toContain(subjectHash)
+    const nonOwner = buildAdminSnapshot(all, repository, member, evidence, 10)
+    expect(nonOwner.viewer.canViewIdentity).toBe(false)
+    expect(nonOwner.identity.bindings.count).toBe(0)
+    const pii = { ...identityBinding, data: JSON.stringify({ ...JSON.parse(identityBinding.data), email: 'employee@example.com' }) }
+    expect(buildAdminSnapshot([...all.filter((row) => row !== identityBinding), pii], repository, owner, evidence, 10).identity.bindings.count).toBe(0)
+
+    const outsiderAuthority = entity('identity-authority', `30910:${stranger}:${buildDValue('identity-authority', repository, 'current')}`, repository, 'current', stranger, JSON.parse(identityAuthority.data), id('7'))
+    const withOutsiderFirst = buildAdminSnapshot([policy, outsiderAuthority, identityAuthority, identityBinding], repository, owner, evidence, 10)
+    expect(withOutsiderFirst.identity).toEqual(ownerView.identity)
+
+    const invalidSCIM = { ...identityAuthority, data: JSON.stringify({ ...JSON.parse(identityAuthority.data), scim: { issuer: 'https://idp.example', groups: [], email: 'employee@example.com' } }) }
+    expect(buildAdminSnapshot([policy, invalidSCIM, identityBinding], repository, owner, evidence, 10).identity.authority).toBeNull()
   })
 
   it('accepts v2 task scopes and rejects task scopes under v1', () => {

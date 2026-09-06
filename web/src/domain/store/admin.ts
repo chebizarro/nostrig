@@ -1,10 +1,10 @@
 import type {
   AdminAuthority, AdminCollection, AdminRole, AdminSnapshot, CustomerOpsAdmin, CustomerOpsConfigRow, GrantAdminRow,
-  OrganizationAdminRow, TeamAdminRow, TemplateAdminRow, WorkflowAdminRow,
+  IdentityAdmin, IdentityAuthorityAdminRow, IdentityBindingAdminRow, OrganizationAdminRow, TeamAdminRow, TemplateAdminRow, WorkflowAdminRow,
 } from '../entities/admin-types'
 import { validateConversationOriginsData, validateRoutingRulesData, validateSLAPolicyData } from '../entities/customer-entities'
 import {
-  assertPolicyCoordinate, assertRepositoryCoordinate, coordinateParts, parseOrganizationCoordinate, parseProjectCoordinate,
+  assertPolicyCoordinate, assertRepositoryCoordinate, buildDValue, coordinateParts, parseOrganizationCoordinate, parseProjectCoordinate,
   parseTeamCoordinate, parseWorkflowConfigurationCoordinate, teamAnchorRepository,
 } from '../protocol/coordinates'
 import { decodeTemplate } from '../tasktemplate'
@@ -37,6 +37,57 @@ const validTaskID = (value: string): boolean => value.length > 0 && new TextEnco
 const validMethod = (value: string): boolean => /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value) && value.split('/').every((part) => part.length <= 64)
 const collection = <T>(rows: readonly T[]): AdminCollection<T> => ({ rows, count: rows.length })
 const unique = (values: readonly string[]): string[] => [...new Set(values)].sort()
+const exactFields = (value: Record<string, unknown>, allowed: readonly string[]): boolean => Object.keys(value).every((key) => allowed.includes(key))
+const canonicalIssuer = (value: string): boolean => {
+  try { const url = new URL(value); return value.length <= 512 && value.trim() === value && url.protocol === 'https:' && url.host.length > 0 && url.username === '' && url.password === '' && url.hash === '' } catch { return false }
+}
+const sortedUnique = (values: readonly string[]): boolean => values.every((value, index) => index === 0 || values[index - 1]! < value)
+const GRANTABLE_ROLES = new Set<AdminRole>([...ROLES].filter((role) => role !== 'organization-owner'))
+function validSCIMConfig(value: unknown, repository: string, issuers: readonly string[]): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const scim = value as Record<string, unknown>
+  if (!exactFields(scim, ['issuer', 'groups']) || typeof scim['issuer'] !== 'string' || !issuers.includes(scim['issuer']) || !Array.isArray(scim['groups']) || scim['groups'].length > 256) return false
+  const hashes = new Set<string>(); const teams = new Set<string>()
+  let previousHash = ''
+  for (const candidate of scim['groups']) {
+    if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) return false
+    const group = candidate as Record<string, unknown>
+    if (!exactFields(group, ['external_id_hash', 'team', 'roles', 'repository_scopes', 'project_scopes', 'method_scopes'])) return false
+    const hash = group['external_id_hash']; const team = group['team']; const roles = strings(group['roles']); const repositories = strings(group['repository_scopes'])
+    const projects = group['project_scopes'] === undefined ? [] : strings(group['project_scopes']); const methods = group['method_scopes'] === undefined ? [] : strings(group['method_scopes'])
+    if (typeof hash !== 'string' || !HEX64.test(hash) || hash <= previousHash || hashes.has(hash) || typeof team !== 'string' || teams.has(team) || roles === null || roles.length === 0 || roles.length > 16 || !sortedUnique(roles) || !roles.every((role) => GRANTABLE_ROLES.has(role as AdminRole)) || repositories === null || repositories.length !== 1 || repositories[0] !== repository || projects === null || projects.length > 128 || !sortedUnique(projects) || methods === null || methods.length > 256 || !sortedUnique(methods) || !methods.every(validMethod)) return false
+    try { if (teamAnchorRepository(team) !== repository || !projects.every((scope) => parseProjectCoordinate(scope).repository === repository)) return false } catch { return false }
+    previousHash = hash; hashes.add(hash); teams.add(team)
+  }
+  return true
+}
+
+interface DecodedIdentityAuthority { readonly coordinate: string; readonly eventId: string; readonly pubkey: string; readonly issuers: readonly string[]; readonly admin: IdentityAuthorityAdminRow }
+function identityAuthority(entities: readonly EntityProjection[], repository: string, owner: string, policy: string, policyEventId: string): DecodedIdentityAuthority | null {
+  const expected = `30910:${owner}:${buildDValue('identity-authority', repository, 'current')}`
+  const row = entities.find((entity) => entity.coordinate === expected && entity.type === 'identity-authority' && entity.scope === repository && entity.entityId === 'current' && entity.author.toLowerCase() === owner)
+  if (row === undefined) return null
+  const data = object(row.data)
+  if (data === null || !exactFields(data, ['schema', 'repository', 'policy', 'policy_event_id', 'previous_event_id', 'authority_pubkey', 'salt', 'oidc_issuers', 'scim'])) return null
+  const issuers = data['oidc_issuers'] === undefined ? [] : strings(data['oidc_issuers'])
+  const previous = data['previous_event_id']
+  if (data['schema'] !== 'manifest.identity-authority.v1' || data['repository'] !== repository || data['policy'] !== policy || data['policy_event_id'] !== policyEventId ||
+      !HEX64.test(String(data['authority_pubkey'] ?? '')) || !/^[0-9a-f]{64}$/.test(String(data['salt'] ?? '')) || issuers === null || issuers.length > 64 || !sortedUnique(issuers) || !issuers.every(canonicalIssuer) ||
+      (previous !== undefined && !HEX64.test(String(previous))) || (data['scim'] !== undefined && !validSCIMConfig(data['scim'], repository, issuers))) return null
+  if (row.coordinate !== expected) return null
+  const pubkey = String(data['authority_pubkey'])
+  return { coordinate: expected, eventId: row.sourceEventId, pubkey, issuers, admin: { authorityPubkey: pubkey, issuerCount: issuers.length, scimConfigured: data['scim'] !== undefined, sourceEventId: row.sourceEventId } }
+}
+function identityBinding(row: EntityProjection, repository: string, policy: string, policyEventId: string, authority: DecodedIdentityAuthority): IdentityBindingAdminRow | null {
+  const data = object(row.data)
+  if (data === null || !exactFields(data, ['schema', 'repository', 'policy', 'policy_event_id', 'identity_authority', 'identity_authority_event_id', 'issuer', 'subject_hash', 'pubkey', 'previous_event_id', 'action'])) return null
+  const action = data['action']; const previous = data['previous_event_id']; const subjectHash = data['subject_hash']; const issuer = data['issuer']
+  if (row.scope !== repository || row.author.toLowerCase() !== authority.pubkey || data['schema'] !== 'manifest.identity-binding.v1' || data['repository'] !== repository || data['policy'] !== policy || data['policy_event_id'] !== policyEventId ||
+      data['identity_authority'] !== authority.coordinate || data['identity_authority_event_id'] !== authority.eventId || typeof issuer !== 'string' || !authority.issuers.includes(issuer) || subjectHash !== row.entityId || !HEX64.test(String(subjectHash ?? '')) || !HEX64.test(String(data['pubkey'] ?? '')) ||
+      (action !== 'bind' && action !== 'rotate' && action !== 'unbind') || (action === 'bind' ? previous !== undefined : !HEX64.test(String(previous ?? '')))) return null
+  const expected = `30910:${authority.pubkey}:${buildDValue('identity-binding', repository, row.entityId)}`
+  return row.coordinate === expected ? { pubkey: String(data['pubkey']), issuer, state: action === 'unbind' ? 'unbound' : 'active', action, sourceEventId: row.sourceEventId } : null
+}
 
 function repositoryPolicy(entities: readonly EntityProjection[], repository: string) {
   const owner = coordinateParts(assertRepositoryCoordinate(repository)).author.toLowerCase()
@@ -153,7 +204,7 @@ export function buildAdminSnapshot(
 ): AdminSnapshot {
   const policy = repositoryPolicy(entities, repository)
   const emptyAuthority: AdminAuthority = {
-    level: 'none', canGrant: false, canRevoke: false, canPublishWorkflow: false, canPublishTemplate: false, canConfigureCustomerOps: false,
+    level: 'none', canGrant: false, canRevoke: false, canPublishWorkflow: false, canPublishTemplate: false, canConfigureCustomerOps: false, canViewIdentity: false,
     grantId: null, policy: policy?.coordinate ?? null, policyEventId: policy?.row.sourceEventId ?? null,
     coordinator: policy?.coordinator ?? null, evidenceEventIds: policy === null ? [] : [policy.row.sourceEventId],
     complete: evidence.coverage === 'complete' && policy !== null,
@@ -172,6 +223,7 @@ export function buildAdminSnapshot(
     canPublishWorkflow: owner || grantFor('workflow/publish', ['admin', 'operator', 'organization-admin', 'maintainer', 'team-lead']),
     canPublishTemplate: owner || grantFor('template/publish', ['admin', 'operator', 'organization-admin', 'maintainer', 'team-lead']),
     canConfigureCustomerOps: owner || ['routing/rules-set', 'sla/policy-set', 'conversation/origins-set'].some((method) => grantFor(method, ['admin', 'operator', 'organization-admin'])),
+    canViewIdentity: owner,
     grantId: owner ? null : active[0]?.grantId ?? null, policy: policy.coordinate, policyEventId: policy.row.sourceEventId,
     coordinator: policy.coordinator, evidenceEventIds: unique([policy.row.sourceEventId, ...active.map((row) => row.sourceEventId)]),
     complete: evidence.coverage === 'complete', reason: null,
@@ -188,7 +240,12 @@ export function buildAdminSnapshot(
   const templates = authority.canPublishTemplate ? entities.filter((row) => row.type === 'template' && canAuthor(row, 'template/publish')).map((row) => template(row, repository, policy.coordinate, policy.row.sourceEventId)).filter((row): row is TemplateAdminRow => row !== null).sort((a, b) => a.coordinate.localeCompare(b.coordinate)) : []
   const visibleGrants = authority.canGrant || authority.canRevoke ? grants.filter((row) => owner || visibleTeamCoordinates.has(row.team)).sort((a, b) => a.coordinate.localeCompare(b.coordinate)) : []
   const customerOps = authority.canConfigureCustomerOps ? customerOpsRows(entities, repository) : { routingRules: null, slaPolicy: null, conversationOrigins: null }
-  return snapshot(repository, entities, evidence, authority, organizations, teams, visibleGrants, workflows, templates, customerOps)
+  const currentIdentityAuthority = owner ? identityAuthority(entities, repository, policy.owner, policy.coordinate, policy.row.sourceEventId) : null
+  const identity: IdentityAdmin = {
+    authority: currentIdentityAuthority?.admin ?? null,
+    bindings: collection(currentIdentityAuthority === null ? [] : entities.filter((row) => row.type === 'identity-binding').map((row) => identityBinding(row, repository, policy.coordinate, policy.row.sourceEventId, currentIdentityAuthority)).filter((row): row is IdentityBindingAdminRow => row !== null).sort((a, b) => a.sourceEventId.localeCompare(b.sourceEventId) || a.pubkey.localeCompare(b.pubkey))),
+  }
+  return snapshot(repository, entities, evidence, authority, organizations, teams, visibleGrants, workflows, templates, customerOps, identity)
 }
 
 function customerOpsRows(entities: readonly EntityProjection[], repository: string): CustomerOpsAdmin {
@@ -209,13 +266,13 @@ function customerOpsRows(entities: readonly EntityProjection[], repository: stri
 }
 
 function hidden(repository: string, entities: readonly EntityProjection[], evidence: FreshnessEvidence, authority: AdminAuthority): AdminSnapshot {
-  return snapshot(repository, entities, evidence, authority, [], [], [], [], [], { routingRules: null, slaPolicy: null, conversationOrigins: null })
+  return snapshot(repository, entities, evidence, authority, [], [], [], [], [], { routingRules: null, slaPolicy: null, conversationOrigins: null }, { authority: null, bindings: collection([]) })
 }
-function snapshot(repository: string, entities: readonly EntityProjection[], evidence: FreshnessEvidence, authority: AdminAuthority, organizations: readonly OrganizationAdminRow[], teams: readonly TeamAdminRow[], grants: readonly GrantAdminRow[], workflows: readonly WorkflowAdminRow[], templates: readonly TemplateAdminRow[], customerOps: CustomerOpsAdmin): AdminSnapshot {
+function snapshot(repository: string, entities: readonly EntityProjection[], evidence: FreshnessEvidence, authority: AdminAuthority, organizations: readonly OrganizationAdminRow[], teams: readonly TeamAdminRow[], grants: readonly GrantAdminRow[], workflows: readonly WorkflowAdminRow[], templates: readonly TemplateAdminRow[], customerOps: CustomerOpsAdmin, identity: IdentityAdmin): AdminSnapshot {
   return {
     generationId: unique(entities.map((row) => row.sourceEventId)).join('|'), repository,
     organizations: collection(organizations), teams: collection(teams), grants: collection(grants),
-    workflows: collection(workflows), templates: collection(templates), customerOps, viewer: authority, evidence,
+    workflows: collection(workflows), templates: collection(templates), customerOps, identity, viewer: authority, evidence,
   }
 }
 

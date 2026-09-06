@@ -15,7 +15,8 @@ const snapshot: AdminSnapshot = {
   workflows: { rows: [{ coordinate: 'workflow', scope: repository, repository, team: null, policy: 'policy', policyEventId: event, sourceEventId: event, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { priorities: [0,1,2,3,4] } }], count: 1 },
   templates: { rows: [{ coordinate: 'template', scope: repository, sourceEventId: event, template: { schema: 'manifest.template.v1', repository, template_id: 'bug', variant: 'issue', policy: 'policy', policy_event_id: event, name: 'Bug', issue: { title_pattern: 'Bug' } } }], count: 1 },
   customerOps: { routingRules: null, slaPolicy: null, conversationOrigins: null },
-  viewer: { level: 'owner', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, grantId: null, policy: 'policy', policyEventId: event, coordinator: key('b'), evidenceEventIds: [event], complete: true, reason: null },
+  identity: { authority: { authorityPubkey: key('b'), issuerCount: 1, scimConfigured: true, sourceEventId: key('8') }, bindings: { rows: [{ pubkey: key('c'), issuer: 'https://idp.example', state: 'active', action: 'bind', sourceEventId: key('9') }], count: 1 } },
+  viewer: { level: 'owner', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, canViewIdentity: true, grantId: null, policy: 'policy', policyEventId: event, coordinator: key('b'), evidenceEventIds: [event], complete: true, reason: null },
   evidence: { coverage: 'complete', offline: false, reasons: [], relays: ['wss://relay'], relaysAnswering: ['wss://relay'], filterDigests: ['f'], lastSuccessAt: 1, highWaterCreatedAt: 1 },
 }
 
@@ -26,7 +27,7 @@ describe('accessible administration', () => {
     const navigate = vi.fn()
     const { rerender } = render(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="hierarchy" busy={false} onNavigate={navigate} onAction={vi.fn()} />)
     const hierarchy = screen.getByRole('tab', { name: 'Organization and teams' }); hierarchy.focus(); fireEvent.keyDown(hierarchy, { key: 'ArrowRight' })
-    expect(navigate).toHaveBeenCalledWith('grants')
+    expect(navigate).toHaveBeenCalledWith('identity')
     rerender(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="grants" busy={false} onNavigate={navigate} onAction={vi.fn()} />)
     const review = screen.getByRole('button', { name: 'Review revocation' }); review.focus(); fireEvent.click(review)
     expect(screen.getByRole('dialog')).toBeInTheDocument(); expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
@@ -41,6 +42,15 @@ describe('accessible administration', () => {
     rerender(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="templates" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Review template update' }))
     results = await runAxe(container); expect(results.violations, formatAxeViolations(results)).toEqual([])
+  })
+
+  it('renders binding status read-only without PII or authorization ambiguity', () => {
+    render(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="identity" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} />)
+    expect(screen.getByText(/signed grants alone authorize access/i)).toBeVisible()
+    expect(screen.getByText('https://idp.example')).toBeVisible()
+    expect(screen.getByText(key('c'))).toBeVisible()
+    expect(screen.queryByRole('button', { name: /bind|grant|revoke/i })).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('employee@example.com')
   })
 
   it('uses honest private-team language and refuses partial browser membership mutations', () => {

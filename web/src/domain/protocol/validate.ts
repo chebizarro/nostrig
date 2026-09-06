@@ -448,6 +448,12 @@ export function validateCollaborationEntityEvent(event: NostrEvent): Collaborati
   if (type === 'policy' && id !== 'current') {
     invalid('policy entity id must be current')
   }
+  if (type === 'identity-authority' && id !== 'current') {
+    invalid('identity authority entity id must be current')
+  }
+  if (type === 'identity-binding' && !/^[0-9a-f]{64}$/.test(id)) {
+    invalid('identity binding entity id must be a lowercase subject hash')
+  }
   if (type === 'workflow-configuration' && id !== 'current') {
     invalid('workflow configuration entity id must be current')
   }

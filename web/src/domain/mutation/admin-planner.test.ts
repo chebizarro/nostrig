@@ -19,7 +19,8 @@ const snapshot: AdminSnapshot = {
   workflows: { rows: [{ coordinate: workflowCoordinate, scope: team, repository, team, policy, policyEventId: eventId, sourceEventId: eventId, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { schema: 'manifest.workflow-configuration.v1', repository, team, policy, policy_event_id: eventId, initial_state_id: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted' }], priorities: [0,1,2,3,4].map((value) => ({ value, name: `P${value}` })) } }], count: 1 },
   templates: { rows: [{ coordinate: `30910:${owner}:${buildDValue('template', team, 'bug')}`, scope: team, sourceEventId: eventId, template }], count: 1 },
   customerOps: { routingRules: null, slaPolicy: null, conversationOrigins: null },
-  viewer: { level: 'grant', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, grantId: 'e'.repeat(64), policy, policyEventId: eventId, coordinator, evidenceEventIds: [eventId], complete: true, reason: null },
+  identity: { authority: null, bindings: { rows: [], count: 0 } },
+  viewer: { level: 'grant', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, canViewIdentity: false, grantId: 'e'.repeat(64), policy, policyEventId: eventId, coordinator, evidenceEventIds: [eventId], complete: true, reason: null },
   evidence: { coverage: 'complete', offline: false, reasons: [], relays: ['wss://relay'], relaysAnswering: ['wss://relay'], filterDigests: ['f'], lastSuccessAt: 1, highWaterCreatedAt: 1 },
 }
 const context = { online: true, signerPubkey: coordinator, configuredCoordinator: coordinator, createdAt: 100 }

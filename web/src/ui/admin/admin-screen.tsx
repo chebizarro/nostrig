@@ -11,11 +11,12 @@ import { AdminConfirmationDialog } from './confirmation-dialog'
 import { CustomerOpsPanel } from './customer-ops-panel'
 import { GrantPanel } from './grant-panel'
 import { HierarchyPanel } from './hierarchy-panel'
+import { IdentityPanel } from './identity-panel'
 import { PrivateTeamPanel } from './private-team-panel'
 import { TemplateEditor } from './template-editor'
 import { WorkflowEditor } from './workflow-editor'
 
-const LABELS: Readonly<Record<AdminSection, string>> = { hierarchy: 'Organization and teams', grants: 'Grants', workflows: 'Workflows', templates: 'Templates', 'customer-ops': 'Customer operations' }
+const LABELS: Readonly<Record<AdminSection, string>> = { hierarchy: 'Organization and teams', identity: 'Identity', grants: 'Grants', workflows: 'Workflows', templates: 'Templates', 'customer-ops': 'Customer operations' }
 const sectionOf = (value: string | undefined): AdminSection => ADMIN_SECTIONS.includes(value as AdminSection) ? value as AdminSection : 'hierarchy'
 
 export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onAction, intents = [] }: {
@@ -46,6 +47,7 @@ export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onA
     </div>
     <div role="tabpanel" aria-label={LABELS[active]}>
       {active === 'hierarchy' && <HierarchyPanel snapshot={snapshot} />}
+      {active === 'identity' && <IdentityPanel snapshot={snapshot} />}
       {active === 'grants' && <><GrantPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} /><PrivateTeamPanel snapshot={snapshot} /></>}
       {active === 'workflows' && <section aria-labelledby="workflows-heading"><h3 id="workflows-heading">Workflow configuration</h3><p><strong>{snapshot.workflows.count}</strong> visible workflows</p>{snapshot.workflows.rows.map((row) => <WorkflowEditor key={row.coordinate} workflow={row} disabled={busy} onConfirm={confirm} />)}</section>}
       {active === 'templates' && <section aria-labelledby="templates-heading"><h3 id="templates-heading">Task templates</h3><p><strong>{snapshot.templates.count}</strong> visible templates</p>{snapshot.templates.rows.map((row) => <TemplateEditor key={row.coordinate} row={row} disabled={busy} onConfirm={confirm} />)}</section>}

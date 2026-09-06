@@ -66,6 +66,11 @@ export function policyRepositoryAnchoredEntities(): EntityType[] {
   return ['policy']
 }
 
+/** Public signed identity state; author validity is learned from policy/authority state. */
+export function identityRepositoryAnchoredEntities(): EntityType[] {
+  return ['identity-authority', 'identity-binding']
+}
+
 export function notificationStateRepositoryAnchoredEntities(): EntityType[] {
   return ['notification-preferences', 'inbox-state']
 }
@@ -241,6 +246,7 @@ export function entityQueryPlan(
   const plan: FilterSet[] = [
     collaborationEntityFilters(repository, repositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, policyRepositoryAnchoredEntities(), bounds),
+    collaborationEntityFilters(repository, identityRepositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, notificationStateRepositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, intakeRepositoryAnchoredEntities(), bounds),
     intakeDecisionFilters(repository, bounds),

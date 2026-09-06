@@ -75,6 +75,26 @@ export interface AdminCollection<T> {
   readonly count: number
 }
 
+export interface IdentityAuthorityAdminRow {
+  readonly authorityPubkey: string
+  readonly issuerCount: number
+  readonly scimConfigured: boolean
+  readonly sourceEventId: string
+}
+
+export interface IdentityBindingAdminRow {
+  readonly pubkey: string
+  readonly issuer: string
+  readonly state: 'active' | 'unbound'
+  readonly action: 'bind' | 'rotate' | 'unbind'
+  readonly sourceEventId: string
+}
+
+export interface IdentityAdmin {
+  readonly authority: IdentityAuthorityAdminRow | null
+  readonly bindings: AdminCollection<IdentityBindingAdminRow>
+}
+
 export interface AdminAuthority {
   readonly level: 'owner' | 'grant' | 'none'
   readonly canGrant: boolean
@@ -82,6 +102,7 @@ export interface AdminAuthority {
   readonly canPublishWorkflow: boolean
   readonly canPublishTemplate: boolean
   readonly canConfigureCustomerOps: boolean
+  readonly canViewIdentity: boolean
   readonly grantId: string | null
   readonly policy: string | null
   readonly policyEventId: string | null
@@ -107,6 +128,7 @@ export interface AdminSnapshot {
   readonly workflows: AdminCollection<WorkflowAdminRow>
   readonly templates: AdminCollection<TemplateAdminRow>
   readonly customerOps: CustomerOpsAdmin
+  readonly identity: IdentityAdmin
   readonly viewer: AdminAuthority
   readonly evidence: FreshnessEvidence
 }

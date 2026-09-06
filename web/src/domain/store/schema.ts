@@ -27,7 +27,7 @@ export const DATABASE_VERSION = 2
  * database schema changing. A mismatch triggers a rebuild from `raw_events`
  * rather than a reinterpretation of rows written under older rules.
  */
-export const PROJECTION_VERSION = 2
+export const PROJECTION_VERSION = 3
 
 export interface StoredEvent {
   readonly id: string

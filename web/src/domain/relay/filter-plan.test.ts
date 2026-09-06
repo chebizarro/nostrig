@@ -80,6 +80,16 @@ describe('staged discovery plan', () => {
     expect(digests.filter((digest) => GO_DIGESTS.entityPlan.includes(digest as never))).toEqual(GO_DIGESTS.entityPlan)
   })
 
+  it('discovers identity state without trusting a known author list', () => {
+    const identity = entityQueryPlan(REPOSITORY, {}, {}).find((set) =>
+      set.filters.some((filter) => filter.tags?.['t']?.includes('manifest:identity-binding')),
+    )
+    expect(identity?.filters).toHaveLength(1)
+    expect(identity?.filters[0]?.authors).toBeUndefined()
+    expect(identity?.filters[0]?.tags?.['a']).toEqual([REPOSITORY])
+    expect(identity?.filters[0]?.tags?.['t']).toEqual(['manifest:identity-authority', 'manifest:identity-binding'])
+  })
+
   it('asks a relay for the recipient and nothing else on the private stream', () => {
     const [filter] = notificationGiftWrapFilters('c'.repeat(64), {}).filters
     expect(Object.keys(filter?.tags ?? {})).toEqual(['p'])
