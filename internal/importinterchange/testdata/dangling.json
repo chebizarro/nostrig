@@ -1,0 +1,1 @@
+{"schema":"manifest.import-interchange.v1","source":"linear/example","tasks":[{"original_id":"LIN-2","title":"Dangling","state":"Todo","priority":2,"parent":"missing","relationships":[{"type":"blocks","target":"also-missing"}]}],"projects":[],"cycles":[],"principals":{}}

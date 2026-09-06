@@ -13,7 +13,7 @@ func TestImportCommandRegistersBeadsListBatchesAndRevert(t *testing.T) {
 		seen[child.Name()] = true
 	}
 	if !seen["beads"] || !seen["list-batches"] || !seen["revert"] || !seen["memories"] || !seen["taskflow"] ||
-		!seen["status"] || !seen["reverse"] {
+		!seen["status"] || !seen["reverse"] || !seen["file"] {
 		t.Fatalf("registered imports=%v", seen)
 	}
 }

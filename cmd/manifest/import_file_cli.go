@@ -1,0 +1,127 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/chebizarro/nostrig/internal/beads"
+	"github.com/chebizarro/nostrig/internal/importbatch"
+	"github.com/chebizarro/nostrig/internal/importinterchange"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/spf13/cobra"
+)
+
+type fileImportEnvelope struct {
+	Schema string                      `json:"schema"`
+	Plan   importinterchange.ExactPlan `json:"plan"`
+	Report beads.ImportReport          `json:"report"`
+}
+
+func newFileImportCmd() *cobra.Command {
+	indexed := indexedReadOptions{timeout: indexedReadTimeout}
+	mutation := defaultMutationOptions()
+	var format, mappingPath, journalPath, policy, policyEventID, owner string
+	cmd := &cobra.Command{Use: "file <path>", Short: "Import canonical interchange or mapped CSV through signed batch operations", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if err := resolveIndexedReadOptions(cmd, &indexed); err != nil {
+			return err
+		}
+		if mutation.noWait {
+			return exitError(exitUsage, fmt.Errorf("--no-wait is not supported for imports"))
+		}
+		if indexed.repoAddr == "" || strings.TrimSpace(policy) == "" || strings.TrimSpace(policyEventID) == "" {
+			return exitError(exitUsage, fmt.Errorf("--repo-addr, --policy, and --policy-event-id are required"))
+		}
+		if owner == "" {
+			parts := strings.SplitN(indexed.repoAddr, ":", 3)
+			if len(parts) != 3 {
+				return exitError(exitUsage, fmt.Errorf("--owner is required when repository author cannot be derived"))
+			}
+			owner = strings.ToLower(parts[1])
+		}
+		mappingFile, err := os.Open(mappingPath)
+		if err != nil {
+			return fmt.Errorf("open mapping: %w", err)
+		}
+		mapping, err := importinterchange.DecodeMapping(mappingFile)
+		_ = mappingFile.Close()
+		if err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(args[0])
+		if err != nil {
+			return err
+		}
+		if err := importinterchange.ValidUTF8(raw); err != nil {
+			return err
+		}
+		var doc importinterchange.Document
+		switch strings.ToLower(strings.TrimSpace(format)) {
+		case "interchange":
+			doc, err = importinterchange.Decode(strings.NewReader(string(raw)))
+		case "csv":
+			doc, err = importinterchange.DecodeCSV(strings.NewReader(string(raw)), args[0], mapping)
+		default:
+			return exitError(exitUsage, fmt.Errorf("--format must be interchange or csv"))
+		}
+		if err != nil {
+			return err
+		}
+		prepared, err := importinterchange.Prepare(cmd.Context(), doc, mapping, args[0], beads.DefaultInterchangeLimits())
+		if err != nil {
+			return err
+		}
+		defer prepared.Scanned.Close()
+		return withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
+			plan, err := beads.PlanImport(ctx, beads.IndexExportSource{Store: store}, prepared.Scanned, beads.ImportPlanOptions{Repository: indexed.repoAddr, Policy: policy, PolicyEventID: policyEventID, Owner: owner, Limits: beads.DefaultInterchangeLimits(), Now: func() time.Time { return time.Now().UTC() }})
+			if err != nil {
+				return err
+			}
+			// Restore canonical interchange provenance after the shared Beads
+			// planner compiled the task documents.
+			importinterchange.BindPlan(&plan, prepared)
+			client, err := newInterchangeClient(cmd, mutation, policy, policyEventID)
+			if err != nil {
+				return err
+			}
+			var executor beads.ImportExecutor = client
+			if journalPath != "" {
+				journal, e := importbatch.OpenJournal(journalPath, indexed.repoAddr, plan.BatchID)
+				if e != nil {
+					return e
+				}
+				defer journal.Close()
+				executor = &importbatch.JournaledExecutor{Inner: client, Journal: journal}
+			}
+			report, executeErr := beads.ExecuteImport(ctx, plan, executor, mutation.dryRun)
+			if writeErr := writeJSON(cmd.OutOrStdout(), fileImportEnvelope{Schema: "manifest.import-file.v1", Plan: prepared.Exact, Report: report}); writeErr != nil {
+				return writeErr
+			}
+			if executeErr != nil {
+				return executeErr
+			}
+			if !plan.Executable || !report.Executable {
+				return exitError(exitIncomplete, fmt.Errorf("import preflight failed"))
+			}
+			if report.Counts.Rejected != 0 || report.Counts.Blocked != 0 {
+				return exitError(exitRejected, fmt.Errorf("import completed with rejected or blocked records"))
+			}
+			return nil
+		})
+	}}
+	cmd.Flags().StringVar(&format, "format", "", "Input format: interchange or csv")
+	cmd.Flags().StringVar(&mappingPath, "mapping", "", "State mapping and optional CSV column mapping JSON (required)")
+	cmd.Flags().StringVar(&journalPath, "journal", "", "Operational resume journal path")
+	cmd.Flags().StringVar(&indexed.repoAddr, "repo-addr", indexed.repoAddr, "Canonical repository selector; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().StringVar(&indexed.indexDB, "index-db", indexed.indexDB, "Read-only SQLite index used for preflight; defaults to MANIFEST_INDEX_DB")
+	cmd.Flags().DurationVar(&indexed.timeout, "index-timeout", indexed.timeout, "Bound for indexed preflight reads")
+	cmd.Flags().StringVar(&policy, "policy", "", "Current repository policy coordinate")
+	cmd.Flags().StringVar(&policyEventID, "policy-event-id", "", "Current signed policy event ID")
+	cmd.Flags().StringVar(&owner, "owner", "", "Repository memory owner; defaults to repository coordinate author")
+	addMutationFlags(cmd, &mutation)
+	_ = cmd.MarkFlagRequired("format")
+	_ = cmd.MarkFlagRequired("mapping")
+	return cmd
+}

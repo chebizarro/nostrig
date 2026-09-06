@@ -1,0 +1,1 @@
+{"schema":"manifest.import-mapping.v1","states":{"Todo":"open","Done":"closed"},"columns":{"original_id":"ID","title":"Title","description":"Description","state":"State","priority":"Priority"}}

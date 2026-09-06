@@ -458,7 +458,9 @@ lets an aggregate run thread one instant through every component.
 
 The JSONL payload goes to stdout unless a file is selected. The deterministic text report always goes to stderr; `--json` changes that report to `nostrig.interchange-export.v1` JSON without wrapping or contaminating stdout. File output is same-directory atomic replacement. Missing, stale, pending, or provenance-incomplete generation evidence fails with exit 7 before payload output.
 
-`manifest import beads <file-or-> [--dry-run] [--deduplicate-by-title]` bounded-streams portable records, performs all signed transient preparation before any durable apply, and attaches immutable `beads.v1.0.3` batch provenance to every operation. `manifest import list-batches` reconstructs batch summaries from that provenance.
+`manifest import beads <file-or-> [--dry-run] [--deduplicate-by-title]` bounded-streams portable records, performs all signed transient preparation before any apply, and publishes every accepted change through the ordinary caller-signed coordinator path. `--journal <path>` adds the item-1 operational resume journal without changing canonical dedupe.
+
+`manifest import file <path> --format interchange|csv --mapping <config> [--dry-run] [--journal <path>]` validates `manifest.import-interchange.v1` or maps RFC 4180 CSV into it, refuses unknown fields, dangling references and unmapped states, and prints the exact creation/alias/state/project/cycle/placeholder plan. Original timestamps remain data; signed event time is the import instant.
 
 `manifest import revert <batch-id> [--dry-run]` derives merge-aware compensation from the current authoritative replay basis. It restores only contributions that remain effective, preserves later edits, and reports each conflict or non-reversible record in the `nostrig.import-revert.v1` envelope. Both import and revert require `--repo-addr`, `--index-db`, `--policy`, and `--policy-event-id`, reject `--no-wait`, and route every write through signed ContextVM mutation methods. See `designs/beads-interchange-contract.md` for frozen shapes, ordering, bounds, report reasons, and exact compensation rules.
 
