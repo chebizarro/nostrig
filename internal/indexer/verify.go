@@ -231,6 +231,12 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+		case protocol.EntityAppRegistration:
+			payload, decodeErr := protocol.DecodeAppRegistration(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = payload.Repository
 		case protocol.EntityViewUserIntent:
 			payload, decodeErr := protocol.DecodeViewUserIntent(*body)
 			if decodeErr != nil {
@@ -400,6 +406,9 @@ func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityDashboard:
 			payload, _ := protocol.DecodeDashboard(*body)
 			return i.processDashboard(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityAppRegistration:
+			payload, _ := protocol.DecodeAppRegistration(*body)
+			return i.processAppRegistration(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityViewUserIntent:
 			payload, _ := protocol.DecodeViewUserIntent(*body)
 			return i.processViewUserIntent(ctx, source, record, *body, payload, attempt)

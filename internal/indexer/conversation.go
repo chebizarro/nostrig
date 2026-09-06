@@ -96,6 +96,11 @@ func (i *Indexer) processConversationOrigins(ctx context.Context, source SourceE
 	if err := i.refreshRepositoryConversations(ctx, generation, event.Repository); err != nil {
 		return IngestResult{}, err
 	}
+	// App registrations are measured against a pinned allowlist revision too,
+	// and a registration may arrive before the allowlist that admits it.
+	if err := i.refreshRepositoryAppRegistrations(ctx, generation, event.Repository); err != nil {
+		return IngestResult{}, err
+	}
 	return IngestResult{Status: IngestApplied, EventID: event.EventID, RawDigest: event.RawDigest, Disposition: indexstore.DispositionApplied, ProjectionRevision: winner.ProjectionDigest}, nil
 }
 

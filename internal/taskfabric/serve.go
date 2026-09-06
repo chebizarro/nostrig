@@ -135,6 +135,11 @@ type Handler struct {
 	// are both taken against.
 	DashboardMutations DashboardPreparingLedger
 	Dashboards         DashboardStateRepository
+	// AppRegistrationMutations prepares caller-signed app registrations. There
+	// is no read counterpart on the handler: the app family publishes through
+	// the coordinator and is read from the local projection, exactly as the
+	// customer directory is.
+	AppRegistrationMutations AppRegistrationPreparingLedger
 	// NotificationStateMutations prepares owner-signed preference and inbox
 	// revisions.
 	NotificationStateMutations NotificationStatePreparingLedger
@@ -370,6 +375,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("saved view publication requires durable dual-write execution")
 	case handleDashboardPublish:
 		return nil, fmt.Errorf("dashboard publication requires durable dual-write execution")
+	case handleAppRegistrationPublish:
+		return nil, fmt.Errorf("app registration publication requires durable dual-write execution")
 	case handleDashboardQuery:
 		return h.dispatchDashboardQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleViewIntentPublish:

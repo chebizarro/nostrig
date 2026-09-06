@@ -62,6 +62,11 @@ const (
 	// the registry treats it as one resource and the scope check happens
 	// against the entity.
 	ResourceDashboard ResourceExpectation = "dashboard"
+	// ResourceAppRegistration covers the app family. The repository lives
+	// inside the signed identity, so the registry treats it as one resource and
+	// the scope check happens against the entity rather than against a second
+	// name.
+	ResourceAppRegistration ResourceExpectation = "app-registration"
 	// ResourceViewIntent is one principal's own favorite or subscription about a
 	// view. It is a separate resource because it answers to different authority:
 	// the owner's, and nobody else's.
@@ -175,6 +180,11 @@ const (
 	// basis is the projected current revision, which only exists at submission
 	// time, so it is never offline-queueable.
 	MutationDashboard MutationKind = "dashboard"
+	// MutationAppRegistration is the caller-signed app-registration
+	// publication. Its CAS basis is the projected current revision, and it is
+	// additionally measured against the projected origin allowlist, neither of
+	// which exists offline, so it is never offline-queueable.
+	MutationAppRegistration MutationKind = "app-registration"
 	// MutationProjectHealth is the caller-signed project-health publication.
 	// Its CAS basis is the projected health frontier, which only exists at
 	// submission time, so it is never offline-queueable.
@@ -252,6 +262,7 @@ const (
 	handleSavedViewQuery
 	handleDashboardPublish
 	handleDashboardQuery
+	handleAppRegistrationPublish
 	handleViewIntentPublish
 	handleCycleQuery
 	handleCycleMembership
@@ -784,6 +795,32 @@ var methodRegistry = []MethodDescriptor{
 		Name: "customer/unlink-request", CLIOperation: "customer-unlink-request", Handler: handleCustomerPublish, Mutation: MutationCustomer, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceCustomer, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "customer_event", "expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	// The app family: three mutations that each publish one caller-signed
+	// registration, and no reads. Registration is repository-root authority —
+	// the indexer authorizer admits the repository owner and nobody else — so
+	// the service role ceiling below is a ceiling, never a sufficient reason.
+	//
+	// The three methods are separate because a grant naming one must not admit
+	// the others: introducing an integration and retiring one are different
+	// acts with different consequences.
+	{
+		Name: "app/register", CLIOperation: "app-register", Handler: handleAppRegistrationPublish, Mutation: MutationAppRegistration, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceAppRegistration, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "app_event"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "app/update", CLIOperation: "app-update", Handler: handleAppRegistrationPublish, Mutation: MutationAppRegistration, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceAppRegistration, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "app_event", "expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "app/revoke", CLIOperation: "app-revoke", Handler: handleAppRegistrationPublish, Mutation: MutationAppRegistration, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceAppRegistration, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "app_event", "expected_event_id"}},
 		AllowedRoles: projectOwnerRoles(),
 	},
 	{

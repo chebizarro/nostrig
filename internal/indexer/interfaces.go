@@ -194,6 +194,14 @@ type DashboardAuthorizer interface {
 	DecideDashboard(context.Context, AuthorizedEvent, protocol.DashboardV1) (AuthorizationResult, error)
 }
 
+// AppRegistrationAuthorizer is the fail-closed extension for owner-signed app
+// registrations. Optional and separate like every typed entity authorizer, so
+// an Indexer configured with an authorizer that predates the app family keeps
+// compiling and leaves app registrations unresolved instead of admitting them.
+type AppRegistrationAuthorizer interface {
+	DecideAppRegistration(context.Context, AuthorizedEvent, protocol.AppRegistrationV1) (AuthorizationResult, error)
+}
+
 // ViewUserIntentAuthorizer is the fail-closed extension for owner-signed
 // favorite and subscription intent. It is separate from SavedViewAuthorizer
 // because the two answer different questions: one asks who may define what a

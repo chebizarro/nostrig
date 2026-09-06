@@ -26,6 +26,7 @@ type IndexedReadServices struct {
 	Cycles            IndexstoreCycleStateRepository
 	SavedViews        IndexstoreSavedViewStateRepository
 	Dashboards        IndexstoreDashboardStateRepository
+	AppRegistrations  IndexstoreAppRegistrationStateRepository
 	ViewIntents       IndexstoreViewUserIntentStateRepository
 	Intakes           IndexstoreIntakeStateRepository
 	Templates         IndexstoreTemplateStateRepository
@@ -53,6 +54,7 @@ func AttachIndexedReadServices(handler *Handler, store indexstore.Store) Indexed
 		Cycles:            IndexstoreCycleStateRepository{Store: store},
 		SavedViews:        IndexstoreSavedViewStateRepository{Store: store},
 		Dashboards:        IndexstoreDashboardStateRepository{Store: store},
+		AppRegistrations:  IndexstoreAppRegistrationStateRepository{Store: store},
 		ViewIntents:       IndexstoreViewUserIntentStateRepository{Store: store},
 		Intakes:           IndexstoreIntakeStateRepository{Store: store},
 		Templates:         IndexstoreTemplateStateRepository{Store: store},

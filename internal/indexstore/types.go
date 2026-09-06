@@ -197,6 +197,14 @@ const (
 	// their own names so an operator is told which family a refusal is about.
 	ReasonDashboardSuccessionInvalid ReasonCode = "dashboard_succession_invalid"
 	ReasonDashboardIdentityConflict  ReasonCode = "dashboard_identity_conflict"
+	// ReasonAppRegistrationSuccessionInvalid and
+	// ReasonAppRegistrationIdentityConflict are the app-registration family's
+	// equivalents, under their own names so an operator is told which family a
+	// refusal is about. ReasonAppRegistrationOriginDenied reports a homepage or
+	// redirect origin the pinned signed allowlist does not vouch for.
+	ReasonAppRegistrationSuccessionInvalid ReasonCode = "app_registration_succession_invalid"
+	ReasonAppRegistrationIdentityConflict  ReasonCode = "app_registration_identity_conflict"
+	ReasonAppRegistrationOriginDenied      ReasonCode = "app_registration_origin_denied"
 	// ReasonViewDeleted reports an answer refused because the view it names is a
 	// signed tombstone. Deletion is terminal, so this is a decided no.
 	ReasonViewDeleted ReasonCode = "view_deleted"
@@ -544,6 +552,10 @@ type RepositoryProjectionSnapshot struct {
 	// current revision — or dropped a tombstone — must not be able to compare
 	// equal to the generation it replaces.
 	Dashboards []DashboardRecord `json:"dashboards"`
+	// AppRegistrations join for the same reason, tombstones included: a rebuild
+	// that lost a revocation would resurrect an app every integrator had been
+	// told was spent, and would compare equal while doing it.
+	AppRegistrations []AppRegistrationRecord `json:"app_registrations"`
 }
 
 // CheckpointCandidate preserves every authorized, structurally valid checkpoint.

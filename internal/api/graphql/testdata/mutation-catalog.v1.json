@@ -2,6 +2,65 @@
   "Version": "manifest.api.mutation-catalog.v1",
   "Methods": [
     {
+      "Method": "app/register",
+      "Mutation": "app-registration",
+      "Resource": "app-registration",
+      "Revision": "none",
+      "CLIOperation": "app-register",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "app_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "app/revoke",
+      "Mutation": "app-registration",
+      "Resource": "app-registration",
+      "Revision": "none",
+      "CLIOperation": "app-revoke",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "app_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "app/update",
+      "Mutation": "app-registration",
+      "Resource": "app-registration",
+      "Revision": "none",
+      "CLIOperation": "app-update",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "app_event",
+        "expected_event_id",
+        "repo_addr"
+      ],
+      "OptionalParams": [],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
       "Method": "beads/import-apply",
       "Mutation": "import",
       "Resource": "import",

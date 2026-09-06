@@ -169,6 +169,10 @@ func RepositoryAnchoredEntities() []protocol.EntityType {
 		// repository dashboards are repository-anchored, team dashboards are
 		// fetched through the discovered-team round below.
 		protocol.EntityDashboard,
+		// An app registration is repository-wide owner-signed state about who
+		// may integrate, so it is always repository-anchored: there is no team
+		// or personal app.
+		protocol.EntityAppRegistration,
 		// A per-user intent is always repository-anchored, even when the view it
 		// names is a team view: the intent belongs to a principal, not to a team,
 		// and a reader that could see its own favorites only after discovering a

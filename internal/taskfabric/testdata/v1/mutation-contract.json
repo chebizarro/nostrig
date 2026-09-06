@@ -16,6 +16,41 @@
   },
   "methods": [
     {
+      "cli_operation": "app-register",
+      "method": "app/register",
+      "mutation": "app-registration",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "app_event"
+      ]
+    },
+    {
+      "cli_operation": "app-revoke",
+      "method": "app/revoke",
+      "mutation": "app-registration",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "app_event",
+        "expected_event_id"
+      ]
+    },
+    {
+      "cli_operation": "app-update",
+      "method": "app/update",
+      "mutation": "app-registration",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "app_event",
+        "expected_event_id"
+      ]
+    },
+    {
       "cli_operation": "beads-import-apply",
       "method": "beads/import-apply",
       "mutation": "import",

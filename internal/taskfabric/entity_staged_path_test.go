@@ -170,6 +170,19 @@ func TestOperationlessEntityFamiliesEnterTheStagedOutbox(t *testing.T) {
 		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
 	})
 
+	t.Run("app registration", func(t *testing.T) {
+		f := newAppFixture(t)
+		payload := f.payload(t, f.owner, protocol.AppRegistrationRegister, "")
+		event := f.sign(t, payload, f.ownerKey, f.at)
+		bundle, err := f.preparer.PrepareAppRegister(ctx, f.request(event, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		publisher := unreachablePublisher(t, filepath.Join(t.TempDir(), "outbox.json"))
+		defer publisher.Close()
+		enqueueStagedBundles(t, ctx, publisher, []*MutationBundle{bundle})
+	})
+
 	t.Run("grant operation and snapshot", func(t *testing.T) {
 		f := newTeamPolicyFixture(t)
 		f.withTeam(t, protocol.VisibilityPublic, 0, "")

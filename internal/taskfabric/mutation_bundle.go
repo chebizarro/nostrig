@@ -84,6 +84,10 @@ const (
 	// questions whose answers derive at render, following the saved-view
 	// publication shape.
 	ResourceKindDashboard MutationResourceKind = "dashboard"
+	// ResourceKindAppRegistration is a caller-signed app registration: bounded
+	// public integration metadata and the closed scope profiles an app may ask
+	// for. It confers nothing by itself.
+	ResourceKindAppRegistration MutationResourceKind = "app-registration"
 
 	// ResourceKindNotificationPreferences is one principal's own statement about
 	// what they want to be told, and ResourceKindInboxState what they have done

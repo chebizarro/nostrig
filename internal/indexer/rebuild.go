@@ -401,6 +401,12 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildDashboardProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}
+	// App registrations follow the conversation-origins rebuild above, because
+	// each one's admission is decided against the exact allowlist revision it
+	// pins and that revision must already be projected.
+	if err := i.rebuildAppRegistrationProjections(ctx, generation, corpus.inputs); err != nil {
+		return err
+	}
 	if err := i.rebuildViewUserIntentProjections(ctx, generation, corpus.inputs); err != nil {
 		return err
 	}

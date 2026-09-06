@@ -55,6 +55,9 @@ type Indexer struct {
 	// dashboards is keyed by the dashboard identity, like savedViews: nothing
 	// about one dashboard's revisions decides another's.
 	dashboards sync.Map // map[indexstore.DashboardKey]*dashboardOwner
+	// appRegistrations is keyed by the app identity, like dashboards: nothing
+	// about one app's revisions decides another's.
+	appRegistrations sync.Map // map[indexstore.AppRegistrationKey]*appRegistrationOwner
 	// viewIntents is keyed by (repository, owner, intent): every principal's
 	// intent about one view is its own replaceable identity.
 	viewIntents sync.Map // map[indexstore.ViewUserIntentKey]*viewUserIntentOwner
@@ -226,6 +229,37 @@ func (i *Indexer) savedViewOwner(key indexstore.SavedViewKey) *savedViewOwner {
 func (i *Indexer) dashboardOwner(key indexstore.DashboardKey) *dashboardOwner {
 	value, _ := i.dashboards.LoadOrStore(key, &dashboardOwner{})
 	return value.(*dashboardOwner)
+}
+
+// AppRegistration reads the current projection of one app registration from
+// the active generation.
+func (i *Indexer) AppRegistration(ctx context.Context, key indexstore.AppRegistrationKey) (indexstore.AppRegistrationRecord, bool, error) {
+	var record indexstore.AppRegistrationRecord
+	var found bool
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, key.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		record, found, e = tx.AppRegistration(ctx, key, generation)
+		return e
+	})
+	return record, found, err
+}
+
+// ListAppRegistrations reads projected app registrations from the active
+// generation.
+func (i *Indexer) ListAppRegistrations(ctx context.Context, query indexstore.AppRegistrationQuery) ([]indexstore.AppRegistrationRecord, error) {
+	var records []indexstore.AppRegistrationRecord
+	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		generation, ok, e := tx.ActiveGeneration(ctx, query.Repository)
+		if e != nil || !ok {
+			return e
+		}
+		records, e = tx.ListAppRegistrations(ctx, generation, query)
+		return e
+	})
+	return records, err
 }
 
 func (i *Indexer) viewUserIntentOwner(key indexstore.ViewUserIntentKey) *viewUserIntentOwner {

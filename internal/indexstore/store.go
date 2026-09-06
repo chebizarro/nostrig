@@ -125,6 +125,16 @@ type ReadTx interface {
 	// ordered by the same (created_at, event_id) total order replaceable
 	// resolution uses, so a fold sees one input set whatever the arrival order.
 	ListDashboardRevisions(context.Context, string, DashboardQuery) ([]DashboardRecord, error)
+	// AppRegistration returns the current projection for one app identity, and
+	// AppRegistrationRevision one exact retained revision by event ID — the
+	// revision an installation pins.
+	AppRegistration(context.Context, AppRegistrationKey, string) (AppRegistrationRecord, bool, error)
+	AppRegistrationRevision(context.Context, string, string, string) (AppRegistrationRecord, bool, error)
+	ListAppRegistrations(context.Context, string, AppRegistrationQuery) ([]AppRegistrationRecord, error)
+	// ListAppRegistrationRevisions returns every retained revision for a query,
+	// ordered by the same (created_at, event_id) total order replaceable
+	// resolution uses, so a fold sees one input set whatever the arrival order.
+	ListAppRegistrationRevisions(context.Context, string, AppRegistrationQuery) ([]AppRegistrationRecord, error)
 	// ViewUserIntent returns the current projection of one principal's intent
 	// about one view.
 	ViewUserIntent(context.Context, ViewUserIntentKey, string) (ViewUserIntentRecord, bool, error)
@@ -304,6 +314,11 @@ type WriteTx interface {
 	// completeness qualification the fold owns.
 	PutDashboardRevision(context.Context, DashboardRecord) error
 	ReplaceDashboardProjection(context.Context, DashboardRecord, uint64) (uint64, error)
+	// PutAppRegistrationRevision retains one authorized app-registration
+	// revision, keyed by its own event ID, so a repeated ingest of the same
+	// bytes updates only the completeness qualification the fold owns.
+	PutAppRegistrationRevision(context.Context, AppRegistrationRecord) error
+	ReplaceAppRegistrationProjection(context.Context, AppRegistrationRecord, uint64) (uint64, error)
 	// PutIntakeRequestRevision retains one authorized intake request revision,
 	// keyed by its own event ID, so a repeated ingest of the same bytes updates
 	// only the completeness qualification the fold owns.

@@ -1530,6 +1530,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		savedViewState := indexed.SavedViews
 		handler.SavedViewMutations = &SavedViewMutationPreparer{State: savedViewState}
 		handler.DashboardMutations = &DashboardMutationPreparer{State: indexed.Dashboards}
+		handler.AppRegistrationMutations = &AppRegistrationMutationPreparer{State: indexed.AppRegistrations}
 		viewIntentState := indexed.ViewIntents
 		handler.ViewIntentMutations = &ViewUserIntentMutationPreparer{State: viewIntentState}
 		// One notification reader serves the read surface and the publication

@@ -311,6 +311,18 @@ func BuildDashboardEntityEvent(payload protocol.DashboardV1, at time.Time) (*gon
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildAppRegistrationEntityEvent constructs an unsigned typed kind-30910 app
+// registration. The caller signs it, so an app's declared identity and scope
+// profiles are always the statement of the repository owner rather than of the
+// service.
+func BuildAppRegistrationEntityEvent(payload protocol.AppRegistrationV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildAppRegistrationEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build app registration entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildViewUserIntentEntityEvent constructs an unsigned typed kind-30910
 // per-user view intent. It is signed by its owner, so a favorite is one
 // principal's own statement rather than a row somebody wrote for them.

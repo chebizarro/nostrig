@@ -976,6 +976,32 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceAppRegistration:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationAppRegistration {
+			// The repository under authorization is the one the signed entity
+			// itself names, so a caller cannot have one repository authorized
+			// while registering an app into another.
+			event, err := decodeSignedEventParam(p, "app_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid app registration entity")
+			}
+			_, payload, err := validateAppRegistrationEntity(*event)
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid app registration entity")
+			}
+			if requestedRepo != payload.Repository {
+				return "", nil, fmt.Errorf("app registration repository mismatch")
+			}
+			// The command and the signed action must agree, so the three method
+			// scopes are not interchangeable at the wire.
+			if err := requireAppRegistrationMethodScope(descriptor.Name, payload); err != nil {
+				return "", nil, err
+			}
+		}
+		return requestedRepo, nil, nil
 	case ResourceIntake:
 		// The intake read commands are repository-scoped. What a caller
 		// actually sees inside that repository is decided by the visibility

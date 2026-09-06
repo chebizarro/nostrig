@@ -283,9 +283,9 @@ const (
 	// (customer, tier, intake source) to a triage queue and its owning team or
 	// triager principal. One replaceable "current" lineage per repository.
 	EntityRoutingRules EntityType = "routing-rules"
-	EntityInitiative          EntityType = "initiative"
-	EntityCycle               EntityType = "cycle"
-	EntitySavedView           EntityType = "saved-view"
+	EntityInitiative   EntityType = "initiative"
+	EntityCycle        EntityType = "cycle"
+	EntitySavedView    EntityType = "saved-view"
 	// EntityDashboard is a named, ordered widget composition following the
 	// saved-view scope/lineage model: per-dashboard replaceable lineage under a
 	// namespaced `d` value, never a repository singleton. It stores questions;
@@ -297,7 +297,15 @@ const (
 	// shared view has one signed revision and many readers: putting a favorite
 	// in it would make marking your own favorite a rewrite of everybody else's
 	// view.
-	EntityViewUserIntent    EntityType = "view-user-intent"
+	EntityViewUserIntent EntityType = "view-user-intent"
+	// EntityAppRegistration is one third-party application's signed
+	// registration: bounded public metadata (name, allowlisted homepage,
+	// https-only redirect patterns, contact key) plus the closed scope profiles
+	// it may ever ask for. It carries no client secret -- secrets stay local
+	// per the identity-authority precedent -- and it confers nothing by itself:
+	// authority arrives only when a principal signs an installation grant that
+	// references one of these profiles.
+	EntityAppRegistration   EntityType = "app-registration"
 	EntityOrganization      EntityType = "organization"
 	EntityTeam              EntityType = "team"
 	EntityRoleGrantSnapshot EntityType = "role-grant-snapshot"
@@ -330,7 +338,7 @@ var entityNamespaces = map[EntityType]string{
 	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityInitiative: "initiative",
 	EntityIdentityAuthority: "identity-authority", EntityIdentityBinding: "identity-binding",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
-	EntityDashboard: "dashboard",
+	EntityDashboard: "dashboard", EntityAppRegistration: "app",
 	EntityOrganization: "org",
 	EntityTeam:         "team", EntityRoleGrantSnapshot: "grant", EntityTemplate: "template",
 	EntityIntake: "intake", EntityIntakeConfiguration: "intake-config",

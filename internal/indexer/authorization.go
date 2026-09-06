@@ -199,6 +199,15 @@ func (i *Indexer) decideDashboard(ctx context.Context, event AuthorizedEvent, pa
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideAppRegistration(ctx context.Context, event AuthorizedEvent, payload protocol.AppRegistrationV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(AppRegistrationAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("app registration authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideAppRegistration(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideViewUserIntent(ctx context.Context, event AuthorizedEvent, payload protocol.ViewUserIntentV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(ViewUserIntentAuthorizer)
 	if !ok {
@@ -555,6 +564,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored dashboard %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processDashboard(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityAppRegistration:
+			payload, err := protocol.DecodeAppRegistration(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored app registration %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processAppRegistration(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityViewUserIntent:
 			payload, err := protocol.DecodeViewUserIntent(*body)
 			if err != nil {

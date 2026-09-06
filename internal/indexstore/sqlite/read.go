@@ -432,6 +432,12 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 	if result.Dashboards, err = r.ListDashboards(ctx, generationID, indexstore.DashboardQuery{Repository: repository, IncludeDeleted: true}); err != nil {
 		return indexstore.RepositoryProjectionSnapshot{}, err
 	}
+	// App registrations join with tombstones for the same reason: a rebuild
+	// that dropped a revocation would resurrect a revoked app and still compare
+	// equal to the generation it replaces.
+	if result.AppRegistrations, err = r.ListAppRegistrations(ctx, generationID, indexstore.AppRegistrationQuery{Repository: repository, IncludeRevoked: true}); err != nil {
+		return indexstore.RepositoryProjectionSnapshot{}, err
+	}
 	return result, nil
 }
 
