@@ -52,7 +52,7 @@ construction.
 | Substring search | `instr(h, n)` | `strpos(h, n)` |
 | Two-argument scalars | `MIN(a,b)` / `MAX(a,b)` | `LEAST(a,b)` / `GREATEST(a,b)` |
 | Ignore-on-conflict | `INSERT OR IGNORE` | `INSERT ... ON CONFLICT DO NOTHING` |
-| Full text | FTS5 when the build has it | none; deterministic lexical fallback |
+| Full text | FTS5 `MATCH`, when the build has it | `tsvector @@ tsquery` over a GIN index |
 | Post-migration check | `PRAGMA foreign_key_check` | none needed; FKs validate per statement |
 | Migration ledger | `INTEGER PRIMARY KEY` | `BIGINT` (`INTEGER` is 32-bit and a ns timestamp overflows it) |
 
@@ -97,14 +97,74 @@ Two defenses, because this one is silent:
 Note this hazard is *masked* on Alpine/musl images, whose `en_US.utf8` behaves
 like `C`. Testing only there would have hidden it.
 
-### Search is the deterministic fallback, deliberately
+### Search accelerates on both backends, and ranks on neither
 
-PostgreSQL serves the same lexical fallback SQLite uses when built without FTS5.
-It is pure SQL over the shared schema, which is what makes search results
-identical across backends today. Mapping search onto `tsvector` would be faster
-and would rank *differently*; the plan's "PostgreSQL FTS is the initial hosted
-engine" is therefore not yet done, and `require_fts5` is refused loudly rather
-than silently downgraded.
+**No backend ever ranks.** This is the fact the whole design rests on, and it is
+easy to miss because it is unusual. Relevance, matched fields, snippets, and
+tie-breaking are computed in Go by `internal/search.Score` over the canonical
+search document: an integer sum of per-field weights (title 8, description 4,
+design 3, notes 2, comments 1) counted per occurrence, with the task ID breaking
+ties. FTS5's `bm25()` and PostgreSQL's `ts_rank_cd()` are never called.
+
+That is why the usual cross-backend search problem does not arise here. BM25 and
+cover density genuinely disagree, and a store that delegated ranking to its
+engine would have to choose between a fast Postgres search and a portable one.
+This store delegates only **candidate selection** -- "which rows contain all of
+these hashed terms?" -- which is a question both engines answer identically
+because it has one right answer.
+
+So each backend's full-text engine is a filter in front of a shared ranker:
+
+| | Candidate filter | Ranking |
+| --- | --- | --- |
+| SQLite, FTS5 available | `hashed_tokens MATCH 'h1 AND h2'` | `internal/search.Score` |
+| SQLite, no FTS5 | `instr(hashed_tokens, ' h1 ') > 0` per term | `internal/search.Score` |
+| PostgreSQL, accelerated | `hashed_lexemes @@ 'h1 & h2'::tsquery` | `internal/search.Score` |
+| PostgreSQL, `force_fallback` | `strpos(hashed_tokens, ' h1 ') > 0` per term | `internal/search.Score` |
+
+All four rows return the same hits, in the same order, with the same scores and
+snippets. `TestSearchIsByteIdenticalAcrossBackendsAndSearchModes` compares all
+four fingerprints byte for byte, and a probe that widened the PostgreSQL
+predicate from `&` to `|` fails it.
+
+Because acceleration changes no answer, `require_fts5` is now **satisfiable on
+PostgreSQL** rather than refused. It asks "must this deployment have accelerated
+search?", and PostgreSQL can now say yes. `force_fallback` remains the way to
+turn the accelerator off, and it too returns identical results.
+
+#### The accelerator does not parse its tokens
+
+The GIN column is built with `array_to_tsvector(string_to_array(hashed_tokens, ' '))`,
+not the more obvious `to_tsvector('simple', hashed_tokens)`. Stored tokens are
+sha256 hex, and PostgreSQL's default text-search parser reads a hash whose head
+has scientific-notation shape as **two** lexemes -- `sha256("z9")` is
+`91154e3dc6d41b78...` and parses as `'91154e3'` + `'dc6d41b78...'`.
+
+Being precise about this, because the reason is not what it first looks like:
+**the parsing spelling still matches correctly**, since `to_tsquery` splits the
+same string the same way, and it passes every behavioral test in the suite. It
+is avoided for three reasons that cost nothing to avoid -- it makes correctness
+depend on PostgreSQL's number grammar and on two functions continuing to agree
+about it, it inflates a document to as many as 2N lexemes against `tsvector`'s
+size and position ceilings, and it erases token boundaries so a phrase query can
+straddle two different hashes. `array_to_tsvector` takes lexemes verbatim, the
+query side casts straight to `tsquery` which also does not parse, and both are
+`IMMUTABLE` so the column can be `GENERATED ... STORED` and indexed.
+
+Since every behavioral test passes either way, the choice is pinned
+structurally: `TestAcceleratorStoresOneLexemePerTerm` asserts one stored lexeme
+per hashed term, and fails under the parsing spelling.
+
+#### Where the table lives
+
+`task_search_fts` is created by `EnsureSearchIndex`, not by a migration file, for
+the same reason SQLite's virtual table is: whether the accelerator exists is a
+property of the running engine and the operator's `SearchMode`, not of the schema
+version. It also keeps the two migration sets equal in count, which
+`TestSchemaVersionParity` requires. Its four base columns are spelled exactly as
+SQLite's are, so every shared statement -- the projection write, the generation
+reset, and the FTS/document identity check in `integrity.go` -- runs verbatim on
+both backends.
 
 ## Migrations
 

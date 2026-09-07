@@ -41,8 +41,7 @@ var migrationFiles embed.FS
 // Store is a PostgreSQL-backed index store.
 type Store = sqlcore.Store
 
-// Features reports search capabilities. PostgreSQL serves the deterministic
-// lexical fallback; see Options.SearchMode.
+// Features reports search capabilities. See Options.SearchMode.
 type Features = sqlcore.Features
 
 // Options configures the PostgreSQL connection.
@@ -52,9 +51,14 @@ type Options struct {
 	// MaxOpenConnections bounds the pool. Reads are concurrent; writes are
 	// serialized by the store regardless.
 	MaxOpenConnections int
-	// SearchMode must be empty or force_fallback. PostgreSQL has no FTS5, and
-	// this store does not yet map the search path onto tsvector, so requiring
-	// FTS5 here is an error rather than a silently different ranking.
+	// SearchMode selects the tsvector candidate accelerator or the deterministic
+	// lexical fallback, with the same three values SQLite accepts.
+	//
+	// The name says FTS5 for one reason: it is one setting describing one
+	// question -- "must this deployment have accelerated search?" -- and an
+	// operator moving a workspace between backends should not have to rewrite
+	// their configuration to keep asking it. Both backends answer it, and
+	// because neither one ranks, both answer it without changing any result.
 	SearchMode sqlcore.SearchMode
 }
 
@@ -181,18 +185,81 @@ func (dialect) CheckPhysicalIntegrity(ctx context.Context, q sqlcore.Queryer) er
 	return rows.Err()
 }
 
-// EnsureSearchIndex reports that no accelerated engine is available, so the
-// store serves the deterministic lexical fallback.
+// EnsureSearchIndex builds PostgreSQL's candidate accelerator: a tsvector of
+// the document's hashed terms with a GIN index over it.
 //
-// That fallback is pure SQL over the shared schema and is the same code path
-// SQLite uses when built without FTS5, which is what makes search results
-// identical across backends today. Mapping search onto tsvector would be
-// faster and would rank differently, so it is deliberately not done here.
-func (dialect) EnsureSearchIndex(_ context.Context, _ sqlcore.Queryer, mode sqlcore.SearchMode) (bool, string, error) {
-	if mode == sqlcore.SearchRequireFTS5 {
-		return false, "", fmt.Errorf("%w: postgres has no FTS5 engine", indexstore.ErrSearchUnavailable)
+// It plays exactly the role SQLite's FTS5 virtual table plays, and no larger
+// one. Ranking, snippets, matched-field reporting, and tie-breaking are
+// computed in Go by internal/search over the canonical search document; this
+// index only narrows which rows that code has to look at. Neither backend's
+// own relevance score is ever consulted, which is why turning this on changes
+// how fast a search answers and not what it answers.
+//
+// THE TEXT-SEARCH PARSER IS DELIBERATELY BYPASSED, and it is worth being
+// precise about why, because the reason is not that the obvious spelling is
+// broken.
+//
+// Stored tokens are sha256 hex. PostgreSQL's default parser reads a hex string
+// whose head happens to have scientific-notation shape as TWO lexemes -- this
+// is measured, not feared, and ordinary short words produce it. sha256("z9")
+// is 91154e3dc6d41b78... and:
+//
+//	to_tsvector('simple', '91154e3dc6d41b78...') => '91154e3':1 'dc6d41b78...':2
+//
+// Matching still works when that happens: to_tsquery splits the same string the
+// same way, so an `&` conjunction of split hashes answers correctly. The naive
+// spelling would pass this package's tests today.
+//
+// It is not used anyway, for three reasons that all point the same way. It makes
+// correctness depend on PostgreSQL's number grammar and on to_tsvector and
+// to_tsquery continuing to agree about it, neither of which is a documented
+// contract. It inflates a document from N lexemes to as many as 2N against
+// tsvector's fixed size and position ceilings. And it erases token boundaries --
+// positions run continuously across the separating space, so a phrase query can
+// straddle two different hashes -- which is harmless under `&` and a trap for
+// anyone who later reaches for adjacency.
+//
+// The price of avoiding all three is nothing. array_to_tsvector takes its
+// lexemes verbatim with no parsing, the query side casts text straight to
+// tsquery whose input function likewise does not parse, and the result uses the
+// same @@ operator and the same GIN index with exactly N lexemes per document.
+// Both functions are IMMUTABLE, which is what lets the column be
+// GENERATED ... STORED and therefore indexable at all.
+func (dialect) EnsureSearchIndex(ctx context.Context, q sqlcore.Queryer, mode sqlcore.SearchMode) (bool, string, error) {
+	if mode == sqlcore.SearchForceFallback {
+		return false, "postgres: forced fallback", nil
 	}
-	return false, "postgres: deterministic lexical fallback", nil
+	// hashed_tokens mirrors SQLite's column exactly so every shared statement --
+	// the projection write, the reset, and the FTS/document identity check in
+	// integrity.go -- runs here verbatim rather than in a second spelling.
+	if _, err := q.ExecContext(ctx, `CREATE TABLE task_search_fts (
+		repository TEXT COLLATE "C" NOT NULL,
+		generation_id TEXT COLLATE "C" NOT NULL,
+		task_id TEXT COLLATE "C" NOT NULL,
+		hashed_tokens TEXT COLLATE "C" NOT NULL,
+		hashed_lexemes tsvector GENERATED ALWAYS AS (array_to_tsvector(string_to_array(hashed_tokens, ' '))) STORED,
+		PRIMARY KEY (repository, generation_id, task_id)
+	)`); err != nil {
+		if mode == sqlcore.SearchRequireFTS5 {
+			return false, "", fmt.Errorf("%w: create postgres search index: %v", indexstore.ErrSearchUnavailable, err)
+		}
+		return false, fmt.Sprintf("postgres: accelerator unavailable (%v); deterministic lexical fallback", err), nil
+	}
+	if _, err := q.ExecContext(ctx, `CREATE INDEX task_search_fts_lexemes_idx ON task_search_fts USING GIN (hashed_lexemes)`); err != nil {
+		return false, "", err
+	}
+	return true, "postgres: tsvector candidate accelerator over hashed terms", nil
+}
+
+// SearchCandidatePredicate narrows candidates with a tsquery containment test.
+//
+// The `&` conjunction is an all-terms-present test over verbatim lexemes, which
+// is the same question SQLite asks FTS5 with `AND`. ts_rank and ts_rank_cd are
+// deliberately never called: cover density would rank differently from the
+// shared Go ranker, and a backend that ranked for itself is precisely the
+// divergence this store refuses to have.
+func (dialect) SearchCandidatePredicate(termHashes []string) (string, []any) {
+	return `hashed_lexemes @@ ?::tsquery`, []any{strings.Join(termHashes, " & ")}
 }
 
 var _ sqlcore.Dialect = dialect{}
@@ -217,12 +284,8 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 	if strings.TrimSpace(options.DSN) == "" {
 		return nil, fmt.Errorf("postgres DSN is required")
 	}
-	switch options.SearchMode {
-	case sqlcore.SearchAuto, sqlcore.SearchForceFallback:
-	case sqlcore.SearchRequireFTS5:
-		return nil, fmt.Errorf("%w: postgres cannot satisfy require_fts5", indexstore.ErrSearchUnavailable)
-	default:
-		return nil, fmt.Errorf("unsupported search mode %q", options.SearchMode)
+	if err := sqlcore.ValidateSearchMode(options.SearchMode); err != nil {
+		return nil, err
 	}
 	if options.MaxOpenConnections <= 0 {
 		options.MaxOpenConnections = 8
@@ -255,7 +318,11 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return sqlcore.New(db, dialect{}, ftsAvailable, false), nil
+	if options.SearchMode == sqlcore.SearchRequireFTS5 && !ftsAvailable {
+		db.Close()
+		return nil, fmt.Errorf("%w: search acceleration required but unavailable", indexstore.ErrSearchUnavailable)
+	}
+	return sqlcore.New(db, dialect{}, ftsAvailable, options.SearchMode != sqlcore.SearchForceFallback), nil
 }
 
 // verifyByteOrdering refuses to serve an index whose text columns would not

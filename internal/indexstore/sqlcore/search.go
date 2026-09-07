@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	lexical "github.com/chebizarro/nostrig/internal/search"
@@ -60,8 +59,12 @@ func (r *readTx) SearchTasks(ctx context.Context, generationID string, query ind
 		for i, term := range terms {
 			hashes[i] = lexical.HashToken(term)
 		}
-		where += ` AND EXISTS (SELECT 1 FROM task_search_fts WHERE repository=p.repository AND generation_id=p.generation_id AND task_id=p.task_id AND hashed_tokens MATCH ?)`
-		args = append(args, strings.Join(hashes, " AND "))
+		// The accelerator narrows candidates and does nothing else. Which engine
+		// spells that narrowing which way is the dialect's business; that it
+		// never contributes to the ORDER BY below is this package's.
+		predicate, predicateArgs := r.d.SearchCandidatePredicate(hashes)
+		where += ` AND EXISTS (SELECT 1 FROM task_search_fts WHERE repository=p.repository AND generation_id=p.generation_id AND task_id=p.task_id AND ` + predicate + `)`
+		args = append(args, predicateArgs...)
 	} else {
 		for _, term := range terms {
 			where += ` AND instr(d.hashed_tokens, ?) > 0`

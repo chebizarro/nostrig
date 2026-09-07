@@ -458,7 +458,7 @@ acceptance-postgres:
 	MANIFEST_POSTGRES_DSN="postgres://manifest:manifest@127.0.0.1:$(POSTGRES_PORT)/manifest" \
 		$(GO_CMD) test -mod=readonly -count=1 \
 			./internal/indexstore/postgres/... \
-			-run 'TestStoreConformance|TestSchemaVersionParity|TestRefusesRequireFTS5|TestRejectsNonByteOrderedText'; \
+			-run 'TestStoreConformance|TestSchemaVersionParity|TestRequireFTS5IsSatisfiedByTheTsvectorAccelerator|TestForcedFallbackDisablesTheAccelerator|TestAcceleratorStoresOneLexemePerTerm|TestSearchIsByteIdenticalAcrossBackendsAndSearchModes|TestRejectsNonByteOrderedText'; \
 	MANIFEST_POSTGRES_DSN="postgres://manifest:manifest@127.0.0.1:$(POSTGRES_PORT)/manifest" \
 		$(GO_CMD) test -mod=readonly -count=1 \
 			./internal/indexer/ -run 'TestSQLiteAndPostgresProjectByteIdentically|TestStreamingRebuildIsByteIdenticalOnPostgres'

@@ -57,6 +57,23 @@ type Dialect interface {
 	// store serves the deterministic lexical fallback, which is pure SQL over
 	// the shared schema and therefore always available.
 	EnsureSearchIndex(context.Context, Queryer, SearchMode) (bool, string, error)
+	// SearchCandidatePredicate renders the accelerated candidate filter over
+	// task_search_fts for a set of already-hashed query terms, as a SQL fragment
+	// in this package's `?` idiom plus the values to bind.
+	//
+	// The fragment must select exactly the rows whose hashed_tokens contain
+	// EVERY given hash, and nothing else. "Nothing else" is not a nicety: a
+	// candidate that does not carry every literal term is treated by
+	// SearchTasks as an integrity violation and fails the query, because an
+	// accelerator that quietly widened the result set would make the accelerated
+	// and fallback paths disagree.
+	//
+	// It renders a FILTER and never an ordering. Ranking, snippets, and
+	// tie-breaking are computed in Go over the canonical search document by
+	// internal/search, identically on every backend, and no engine's own
+	// relevance score is ever consulted. That is what makes search results
+	// byte-identical across backends rather than approximately similar.
+	SearchCandidatePredicate(termHashes []string) (string, []any)
 }
 
 // placeholderPattern matches the `?` bind markers this package's SQL uses.

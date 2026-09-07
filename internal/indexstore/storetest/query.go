@@ -146,7 +146,7 @@ func runQueryContract(t *testing.T, factory Factory) {
 	})
 }
 
-func queryTaskRecord(t *testing.T, generationID string, state protocol.TaskStateV3, commentBody string) indexstore.TaskRecord {
+func queryTaskRecord(t testing.TB, generationID string, state protocol.TaskStateV3, commentBody string) indexstore.TaskRecord {
 	t.Helper()
 	checkpoint := protocol.TaskCheckpointV3{Schema: protocol.SchemaTaskCheckpointV3, Repository: state.Repository,
 		ProtocolVersion: "3", MaterializerVersion: "query-test", Task: state}

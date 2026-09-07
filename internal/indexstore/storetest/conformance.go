@@ -31,6 +31,7 @@ func Run(t *testing.T, factory Factory) {
 	runSavedViewContract(t, factory)
 	runNotificationContract(t, factory)
 	runQueryContract(t, factory)
+	runSearchContract(t, factory)
 	runHygieneContract(t, factory)
 	runImportContributionContract(t, factory)
 	runReplayOrderingContract(t, factory)

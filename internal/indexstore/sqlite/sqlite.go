@@ -181,6 +181,20 @@ func (dialect) EnsureSearchIndex(ctx context.Context, q sqlcore.Queryer, mode Se
 	return true, fmt.Sprintf("probe passed; compileoption=%d", compiled), nil
 }
 
+// SearchCandidatePredicate narrows candidates with FTS5's MATCH.
+//
+// The stored column holds sha256 hex token hashes separated by spaces, and the
+// unicode61 tokenizer splits exactly on that space, so each hash is one FTS5
+// token and an AND conjunction of them is an exact all-terms-present test.
+//
+// FTS5's own bm25() rank is deliberately never asked for. Ranking is
+// internal/search.Score, computed in Go over the canonical document, so the
+// accelerated and the fallback paths return not merely the same rows but the
+// same order.
+func (dialect) SearchCandidatePredicate(termHashes []string) (string, []any) {
+	return `hashed_tokens MATCH ?`, []any{strings.Join(termHashes, " AND ")}
+}
+
 var _ sqlcore.Dialect = dialect{}
 
 // compiledMigrations returns the embedded SQLite migration set.

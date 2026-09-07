@@ -113,7 +113,7 @@ func (s *Store) CheckIntegrity(ctx context.Context) error {
 			(SELECT count(*) FROM (
 				SELECT repository,generation_id,task_id FROM task_search_fts
 				GROUP BY repository,generation_id,task_id HAVING count(*) != 1
-			))`).Scan(&mismatches); err != nil {
+			) AS duplicated)`).Scan(&mismatches); err != nil {
 			return err
 		}
 		if mismatches != 0 {
