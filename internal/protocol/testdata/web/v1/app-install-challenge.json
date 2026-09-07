@@ -1,0 +1,1144 @@
+{
+  "schema": "manifest.web-app-install-corpus.v1",
+  "max_redirect_ttl_seconds": 300,
+  "max_challenge_ttl_seconds": 600,
+  "challenge_kind": 27235,
+  "scope_profile_methods": {
+    "comment:write": [
+      "task/comment-add",
+      "task/note-add"
+    ],
+    "notification:read": [
+      "inbox/list",
+      "notify-prefs/get"
+    ],
+    "project:read": [
+      "initiative/list",
+      "project/get",
+      "project/health-list",
+      "project/list",
+      "project/rollup",
+      "roadmap/list"
+    ],
+    "project:write": [
+      "initiative/create",
+      "initiative/update",
+      "project/add-task",
+      "project/archive",
+      "project/create",
+      "project/health-add",
+      "project/remove-task",
+      "project/update"
+    ],
+    "task:read": [
+      "task/get",
+      "task/graph",
+      "task/history",
+      "task/list",
+      "task/search"
+    ],
+    "task:write": [
+      "task/archive",
+      "task/assign",
+      "task/claim",
+      "task/close",
+      "task/create",
+      "task/defer",
+      "task/duplicate",
+      "task/duplicate-merge",
+      "task/hook",
+      "task/pin",
+      "task/release",
+      "task/reopen",
+      "task/supersede",
+      "task/unarchive",
+      "task/undefer",
+      "task/unhook",
+      "task/unpin",
+      "task/update"
+    ]
+  },
+  "challenges": [
+    {
+      "name": "canonical",
+      "about": "A canonical consent challenge round-trips unchanged and is the preimage every derived value is taken over.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.app-install-challenge.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet\",\"app_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk\",\"app_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"scope_profiles\":[\"comment:write\",\"task:read\"],\"installer_pubkey\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"target_pubkey\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"nonce\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"issued_at\":1700000000,\"expires_at\":1700000180}",
+      "already_canonical": true,
+      "digest": "a7bd93ce15b0f60bf161d15490fb225b82defe7d708ac04e49e46775173cf566",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "profiles-unsorted",
+      "about": "Scope profiles are a SET: an unsorted list canonicalizes, and is therefore refused as signed bytes.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "task:read",
+          "comment:write"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.app-install-challenge.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet\",\"app_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk\",\"app_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"scope_profiles\":[\"comment:write\",\"task:read\"],\"installer_pubkey\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"target_pubkey\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"nonce\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"issued_at\":1700000000,\"expires_at\":1700000180}",
+      "already_canonical": false,
+      "validate_error": "app install challenge is not canonical",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "profiles-duplicate",
+      "about": "A duplicated profile is a wider request written twice, not a narrower one.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "task:read",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "scope_profiles contains a duplicate",
+      "validate_error": "scope_profiles contains a duplicate",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "profiles-empty",
+      "about": "An installation naming no scope is an installation nobody could describe.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": null,
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "scope_profiles must name at least one of comment:write, notification:read, project:read, project:write, task:read, task:write",
+      "validate_error": "scope_profiles must name at least one of comment:write, notification:read, project:read, project:write, task:read, task:write",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "profile-unknown",
+      "about": "An unknown profile is refused by name with the whole accepted vocabulary listed.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "task:delete"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "scope profile \"task:delete\" is not one of comment:write, notification:read, project:read, project:write, task:read, task:write",
+      "validate_error": "scope profile \"task:delete\" is not one of comment:write, notification:read, project:read, project:write, task:read, task:write",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "schema-wrong",
+      "about": "Only the v1 challenge schema is a challenge.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v2",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "app install challenge schema must be manifest.app-install-challenge.v1",
+      "validate_error": "app install challenge schema must be manifest.app-install-challenge.v1",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "target-equals-installer",
+      "about": "Installing an app onto the installer's own key is the installer's whole identity, not a bounded delegation.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "target_pubkey must differ from installer_pubkey",
+      "validate_error": "target_pubkey must differ from installer_pubkey",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "nonce-short",
+      "about": "The nonce is what makes one challenge one use, so its length is exact.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "abcd",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "nonce must be 32 bytes of lowercase hex",
+      "validate_error": "nonce must be 32 bytes of lowercase hex",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "nonce-uppercase",
+      "about": "Hex is lowercase everywhere in this protocol; a mixed-case nonce is a different byte string.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "nonce must be 32 bytes of lowercase hex",
+      "validate_error": "nonce must be 32 bytes of lowercase hex",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "app-event-id-malformed",
+      "about": "The registration revision pin is an event ID or the consent pins nothing.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "revision-3",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "app_event_id must be a lowercase event ID",
+      "validate_error": "app_event_id must be a lowercase event ID",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "expires-before-issued",
+      "about": "A challenge that expired before it was issued has no lifetime at all.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1699999999
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "expires_at must be after a positive issued_at",
+      "validate_error": "expires_at must be after a positive issued_at",
+      "redirect_ttl_admitted": false,
+      "redirect_ttl_error": "expires_at must be after a positive issued_at"
+    },
+    {
+      "name": "ttl-over-protocol-ceiling",
+      "about": "Ten minutes is the wire ceiling; beyond it the challenge is not a challenge.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000601
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "app install challenge ttl must not exceed 600 seconds",
+      "validate_error": "app install challenge ttl must not exceed 600 seconds",
+      "redirect_ttl_admitted": false,
+      "redirect_ttl_error": "a redirect-flow consent challenge ttl must not exceed 300 seconds, got 601"
+    },
+    {
+      "name": "ttl-inside-protocol-outside-redirect",
+      "about": "A perfectly valid challenge can still be too long-lived to park in a URL: the redirect ceiling narrows and never widens.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000301
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.app-install-challenge.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet\",\"app_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk\",\"app_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"scope_profiles\":[\"comment:write\",\"task:read\"],\"installer_pubkey\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"target_pubkey\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"nonce\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"issued_at\":1700000000,\"expires_at\":1700000301}",
+      "already_canonical": true,
+      "digest": "f4e00296124c82cdfb8c039b248f9387a40066f77b1cc712de1a5413061075e0",
+      "redirect_ttl_admitted": false,
+      "redirect_ttl_error": "a redirect-flow consent challenge ttl must not exceed 300 seconds, got 301"
+    },
+    {
+      "name": "ttl-exactly-redirect-ceiling",
+      "about": "The narrowed ceiling is inclusive: exactly five minutes is admitted.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000300
+      },
+      "accepted": true,
+      "canonical": "{\"schema\":\"manifest.app-install-challenge.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet\",\"app_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk\",\"app_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"scope_profiles\":[\"comment:write\",\"task:read\"],\"installer_pubkey\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"target_pubkey\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"nonce\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"issued_at\":1700000000,\"expires_at\":1700000300}",
+      "already_canonical": true,
+      "digest": "f3f1bf553e1b8741c281a1c70185c010392c18b7b1f72683c4c4b6b10158dd3c",
+      "redirect_ttl_admitted": true
+    },
+    {
+      "name": "repository-not-a-repository",
+      "about": "The repository field is a repository coordinate and the refusal says which kind it must be.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:policy",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "accepted": false,
+      "already_canonical": false,
+      "error": "repository: repository coordinate must use kind 30617",
+      "validate_error": "repository: repository coordinate must use kind 30617",
+      "redirect_ttl_admitted": true
+    }
+  ],
+  "redirect_uris": [
+    {
+      "name": "canonical",
+      "about": "A bounded canonical absolute HTTPS URL with a literal lowercase host.",
+      "raw": "https://apps.example.com/callback",
+      "accepted": true,
+      "canonical": "https://apps.example.com/callback"
+    },
+    {
+      "name": "root-path",
+      "about": "An empty path canonicalizes to /, so the bare origin form is not canonical.",
+      "raw": "https://apps.example.com",
+      "accepted": false,
+      "error": "redirect_uri is not in canonical form"
+    },
+    {
+      "name": "root-path-explicit",
+      "about": "The explicit root path is the canonical spelling of the same place.",
+      "raw": "https://apps.example.com/",
+      "accepted": true,
+      "canonical": "https://apps.example.com/"
+    },
+    {
+      "name": "non-default-port",
+      "about": "A non-default port is part of the canonical host.",
+      "raw": "https://apps.example.com:8443/callback",
+      "accepted": true,
+      "canonical": "https://apps.example.com:8443/callback"
+    },
+    {
+      "name": "default-port",
+      "about": "The default HTTPS port must be omitted, or two spellings of one URL would digest differently.",
+      "raw": "https://apps.example.com:443/callback",
+      "accepted": false,
+      "error": "redirect_uri must omit the default HTTPS port"
+    },
+    {
+      "name": "http-scheme",
+      "about": "A redirect target is HTTPS or it is not a redirect target.",
+      "raw": "http://apps.example.com/callback",
+      "accepted": false,
+      "error": "redirect_uri must use HTTPS"
+    },
+    {
+      "name": "with-query",
+      "about": "A query is refused: the matcher ignores it, so two URLs it calls identical would derive different tokens.",
+      "raw": "https://apps.example.com/callback?installation=7",
+      "accepted": false,
+      "error": "redirect_uri must not contain a query or fragment"
+    },
+    {
+      "name": "with-fragment",
+      "about": "A fragment is refused for the same reason a query is.",
+      "raw": "https://apps.example.com/callback#done",
+      "accepted": false,
+      "error": "redirect_uri must not contain a query or fragment"
+    },
+    {
+      "name": "with-credentials",
+      "about": "Credentials in a return URL are a secret in a value that gets logged.",
+      "raw": "https://user:pass@apps.example.com/callback",
+      "accepted": false,
+      "error": "redirect_uri must not contain credentials"
+    },
+    {
+      "name": "uppercase-host",
+      "about": "A host that is not already lowercase is not canonical.",
+      "raw": "https://Apps.Example.COM/callback",
+      "accepted": false,
+      "error": "redirect_uri host is not canonical"
+    },
+    {
+      "name": "trailing-dot-host",
+      "about": "A rooted hostname is a second spelling of the same host.",
+      "raw": "https://apps.example.com./callback",
+      "accepted": false,
+      "error": "redirect_uri host is not canonical"
+    },
+    {
+      "name": "relative-segment",
+      "about": "A dot segment is a path the matcher and the browser would resolve differently.",
+      "raw": "https://apps.example.com/hooks/../callback",
+      "accepted": false,
+      "error": "redirect_uri path must not contain relative segments"
+    },
+    {
+      "name": "double-slash-path",
+      "about": "An empty path segment is not canonical.",
+      "raw": "https://apps.example.com/hooks//callback",
+      "accepted": false,
+      "error": "redirect_uri path is not canonical"
+    },
+    {
+      "name": "wildcard",
+      "about": "A concrete return URL is concrete: the wildcard belongs to the pattern grammar.",
+      "raw": "https://apps.example.com/hooks/*",
+      "accepted": false,
+      "error": "redirect_uri is a concrete URL and must not contain a wildcard"
+    },
+    {
+      "name": "with-space",
+      "about": "Whitespace in a URL is how one value becomes two.",
+      "raw": "https://apps.example.com/call back",
+      "accepted": false,
+      "error": "redirect_uri must be bounded canonical text"
+    },
+    {
+      "name": "empty",
+      "about": "The empty string is not a URL.",
+      "raw": "",
+      "accepted": false,
+      "error": "redirect_uri must be bounded canonical text"
+    },
+    {
+      "name": "relative",
+      "about": "A relative reference names no origin at all.",
+      "raw": "/callback",
+      "accepted": false,
+      "error": "redirect_uri must be an absolute HTTPS URL"
+    }
+  ],
+  "redirect_patterns": [
+    {
+      "name": "exact",
+      "about": "A pattern with no wildcard matches only itself.",
+      "raw": "https://apps.example.com/callback",
+      "accepted": true,
+      "canonical": "https://apps.example.com/callback"
+    },
+    {
+      "name": "wildcard",
+      "about": "One trailing /* matches any suffix under that path.",
+      "raw": "https://apps.example.com/hooks/*",
+      "accepted": true,
+      "canonical": "https://apps.example.com/hooks/*"
+    },
+    {
+      "name": "wildcard-root",
+      "about": "The whole site under a host is spelled with a rooted wildcard.",
+      "raw": "https://apps.example.com/*",
+      "accepted": true,
+      "canonical": "https://apps.example.com/*"
+    },
+    {
+      "name": "wildcard-mid-path",
+      "about": "A wildcard must follow a path separator; a suffix wildcard on a segment is a prefix match nobody agreed to.",
+      "raw": "https://apps.example.com/hook*",
+      "accepted": false,
+      "error": "a redirect pattern may contain at most one trailing /* wildcard"
+    },
+    {
+      "name": "wildcard-host",
+      "about": "A wildcard host is a redirect to whatever an attacker can register under the domain.",
+      "raw": "https://*.example.com/callback",
+      "accepted": false,
+      "error": "a redirect pattern may contain at most one trailing /* wildcard"
+    },
+    {
+      "name": "two-wildcards",
+      "about": "At most one trailing wildcard, so a pattern has one meaning.",
+      "raw": "https://apps.example.com/*/hooks/*",
+      "accepted": false,
+      "error": "a redirect pattern may contain at most one trailing /* wildcard"
+    },
+    {
+      "name": "http-scheme",
+      "about": "Patterns are HTTPS only.",
+      "raw": "http://apps.example.com/callback",
+      "accepted": false,
+      "error": "redirect_uri_patterns entries must use HTTPS"
+    },
+    {
+      "name": "with-query",
+      "about": "A pattern that constrained a query would invite matching rules nobody agrees on.",
+      "raw": "https://apps.example.com/callback?a=1",
+      "accepted": false,
+      "error": "redirect_uri_patterns entries must not contain a query or fragment"
+    },
+    {
+      "name": "empty",
+      "about": "The empty string declares nothing.",
+      "raw": "",
+      "accepted": false,
+      "error": "redirect_uri_patterns entries must be bounded canonical text"
+    }
+  ],
+  "admissions": [
+    {
+      "name": "exact-match",
+      "about": "The declared exact target is admitted.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": true,
+      "canonical": "https://apps.example.com/callback"
+    },
+    {
+      "name": "wildcard-prefix",
+      "about": "A wildcard pattern admits its prefix.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "redirect_uri": "https://apps.example.com/hooks/install",
+      "accepted": true,
+      "canonical": "https://apps.example.com/hooks/install"
+    },
+    {
+      "name": "wildcard-deep",
+      "about": "A wildcard admits any depth beneath it, which is what declaring one means.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "redirect_uri": "https://apps.example.com/hooks/install/done",
+      "accepted": true,
+      "canonical": "https://apps.example.com/hooks/install/done"
+    },
+    {
+      "name": "wildcard-boundary",
+      "about": "The wildcard's own path prefix ends at a separator, so the parent path is not admitted by it.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "redirect_uri": "https://apps.example.com/hooks",
+      "accepted": false,
+      "error": "redirect_uri \"https://apps.example.com/hooks\" is not admitted by the app registration's redirect patterns"
+    },
+    {
+      "name": "sibling-path",
+      "about": "A path the registration never declared is refused, and the refusal names the target rather than the patterns.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "redirect_uri": "https://apps.example.com/other",
+      "accepted": false,
+      "error": "redirect_uri \"https://apps.example.com/other\" is not admitted by the app registration's redirect patterns"
+    },
+    {
+      "name": "other-host",
+      "about": "Another host is another app's callback.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "redirect_uri": "https://evil.example.com/callback",
+      "accepted": false,
+      "error": "redirect_uri \"https://evil.example.com/callback\" is not admitted by the app registration's redirect patterns"
+    },
+    {
+      "name": "prefix-host",
+      "about": "A host that merely starts with the declared one is a different host.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "redirect_uri": "https://apps.example.com.evil.test/callback",
+      "accepted": false,
+      "error": "redirect_uri \"https://apps.example.com.evil.test/callback\" is not admitted by the app registration's redirect patterns"
+    },
+    {
+      "name": "no-patterns",
+      "about": "A registration declaring no return target admits none.",
+      "patterns": null,
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": false,
+      "error": "app registration declares no redirect_uri_patterns"
+    },
+    {
+      "name": "non-canonical-pattern",
+      "about": "Patterns are re-validated rather than trusted: the wildcard prefix rule is only safe on canonical input.",
+      "patterns": [
+        "https://Apps.Example.com/callback"
+      ],
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": false,
+      "error": "app registration redirect pattern is not canonical: redirect_uri_patterns host is not canonical"
+    },
+    {
+      "name": "non-canonical-uri",
+      "about": "The concrete URL is canonicalized before it is matched, so admission never runs on a spelling nobody checked.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "redirect_uri": "https://apps.example.com:443/callback",
+      "accepted": false,
+      "error": "redirect_uri must omit the default HTTPS port"
+    }
+  ],
+  "states": [
+    {
+      "name": "derived",
+      "about": "One challenge and one admitted return URL derive one token, in any process and any language.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": true,
+      "state": {
+        "state_token": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+        "redirect_uri": "https://apps.example.com/callback",
+        "challenge_digest": "a7bd93ce15b0f60bf161d15490fb225b82defe7d708ac04e49e46775173cf566",
+        "expires_at": 1700000180
+      },
+      "presented": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+      "verified": true
+    },
+    {
+      "name": "identical-replay-converges",
+      "about": "The same token presented twice matches twice. This is at-least-once delivery of one consent CONVERGING on one installation, not a replay barrier: nothing here burns a nonce.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": true,
+      "state": {
+        "state_token": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+        "redirect_uri": "https://apps.example.com/callback",
+        "challenge_digest": "a7bd93ce15b0f60bf161d15490fb225b82defe7d708ac04e49e46775173cf566",
+        "expires_at": 1700000180
+      },
+      "presented": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+      "verified": true
+    },
+    {
+      "name": "different-redirect-refuses",
+      "about": "A token minted for one return target does not verify at another, because the target is inside the preimage.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://apps.example.com/hooks/install",
+      "accepted": true,
+      "state": {
+        "state_token": "d58d95b21b070fc44286e280460dadd4f0b26addaf2b0349f10a3024fa6bb33e",
+        "redirect_uri": "https://apps.example.com/hooks/install",
+        "challenge_digest": "a7bd93ce15b0f60bf161d15490fb225b82defe7d708ac04e49e46775173cf566",
+        "expires_at": 1700000180
+      },
+      "presented": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+      "verified": false,
+      "verify_error": "state token does not match this consent challenge and redirect_uri"
+    },
+    {
+      "name": "different-nonce-refuses",
+      "about": "A different nonce is a different consent.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": true,
+      "state": {
+        "state_token": "e2d48116b3486e000fe53e1acf110d7d560cfc5decfd1594ddcebad3d299eb83",
+        "redirect_uri": "https://apps.example.com/callback",
+        "challenge_digest": "d8d8e4fe0b2c8a24bd5b5e02ab8ecc2248b0a72cf149d51eb641132a585f1a42",
+        "expires_at": 1700000180
+      },
+      "presented": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+      "verified": false,
+      "verify_error": "state token does not match this consent challenge and redirect_uri"
+    },
+    {
+      "name": "different-scopes-refuses",
+      "about": "A narrower or wider profile set is a different installation than the one a human approved.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": true,
+      "state": {
+        "state_token": "28c496699a117c8d0652ea29ca3ec987b54713218f0f7edc8feb0dfe5a7de81d",
+        "redirect_uri": "https://apps.example.com/callback",
+        "challenge_digest": "de3213bff3c7ce23a19e214d106d9fca67c027f9022a0df73d070c26662cdda3",
+        "expires_at": 1700000180
+      },
+      "presented": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+      "verified": false,
+      "verify_error": "state token does not match this consent challenge and redirect_uri"
+    },
+    {
+      "name": "different-installer-refuses",
+      "about": "Swapping installer and target is a different subject.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "target_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": true,
+      "state": {
+        "state_token": "58b1270236bdc37f7d5dde291d1165605d08bd29ade4f42a6240ef6e4f32687f",
+        "redirect_uri": "https://apps.example.com/callback",
+        "challenge_digest": "92fb5fea9212320ef9aa61664e5306c9a1c27c8d11250434f1e042508c4e6248",
+        "expires_at": 1700000180
+      },
+      "presented": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+      "verified": false,
+      "verify_error": "state token does not match this consent challenge and redirect_uri"
+    },
+    {
+      "name": "undeclared-redirect-refuses-before-minting",
+      "about": "Admission runs FIRST: a return target the app never declared produces no token at all, so there is nothing to leak.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://evil.example.com/callback",
+      "accepted": false,
+      "error": "redirect_uri \"https://evil.example.com/callback\" is not admitted by the app registration's redirect patterns",
+      "presented": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+      "verified": false,
+      "verify_error": "redirect_uri \"https://evil.example.com/callback\" is not admitted by the app registration's redirect patterns"
+    },
+    {
+      "name": "long-lived-challenge-refuses",
+      "about": "A challenge inside the wire ceiling but outside the redirect ceiling mints nothing.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000301
+      },
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": false,
+      "error": "a redirect-flow consent challenge ttl must not exceed 300 seconds, got 301",
+      "presented": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+      "verified": false,
+      "verify_error": "a redirect-flow consent challenge ttl must not exceed 300 seconds, got 301"
+    },
+    {
+      "name": "presented-not-a-digest",
+      "about": "A token that is not a lowercase SHA-256 digest is refused before anything is derived.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": true,
+      "state": {
+        "state_token": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+        "redirect_uri": "https://apps.example.com/callback",
+        "challenge_digest": "a7bd93ce15b0f60bf161d15490fb225b82defe7d708ac04e49e46775173cf566",
+        "expires_at": 1700000180
+      },
+      "presented": "not-a-token",
+      "verified": false,
+      "verify_error": "state token must be a lowercase SHA-256 digest"
+    },
+    {
+      "name": "presented-uppercase",
+      "about": "Hex is lowercase: an uppercase spelling of the right digest is still the wrong token.",
+      "patterns": [
+        "https://apps.example.com/callback",
+        "https://apps.example.com/hooks/*"
+      ],
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "redirect_uri": "https://apps.example.com/callback",
+      "accepted": true,
+      "state": {
+        "state_token": "2ecb963326304a335ed22076c10063e4b9cfb2a54ff0d0d946e5ce125437cc3f",
+        "redirect_uri": "https://apps.example.com/callback",
+        "challenge_digest": "a7bd93ce15b0f60bf161d15490fb225b82defe7d708ac04e49e46775173cf566",
+        "expires_at": 1700000180
+      },
+      "presented": "2ECB963326304A335ED22076C10063E4B9CFB2A54FF0D0D946E5CE125437CC3F",
+      "verified": false,
+      "verify_error": "state token must be a lowercase SHA-256 digest"
+    }
+  ],
+  "events": [
+    {
+      "name": "canonical-challenge-event",
+      "about": "The unsigned kind-27235 artifact an installing principal signs. It is never manifest state: not ingested, not projected, and it confers nothing.",
+      "challenge": {
+        "schema": "manifest.app-install-challenge.v1",
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest",
+        "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet",
+        "app_coordinate": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk",
+        "app_event_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_profiles": [
+          "comment:write",
+          "task:read"
+        ],
+        "installer_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "issued_at": 1700000000,
+        "expires_at": 1700000180
+      },
+      "created_at": 1700000000,
+      "kind": 27235,
+      "tags": [
+        [
+          "s",
+          "manifest.app-install-challenge.v1"
+        ],
+        [
+          "t",
+          "manifest:app-registration"
+        ],
+        [
+          "a",
+          "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk"
+        ],
+        [
+          "p",
+          "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.app-install-challenge.v1\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest\",\"team\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%3Acascadia:fleet\",\"app_coordinate\":\"30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:app:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest:helpdesk\",\"app_event_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"scope_profiles\":[\"comment:write\",\"task:read\"],\"installer_pubkey\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"target_pubkey\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"nonce\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"issued_at\":1700000000,\"expires_at\":1700000180}"
+    }
+  ],
+  "scope_messages": [
+    {
+      "name": "one-method",
+      "profile": "task:read",
+      "exceeding": [
+        "task/search"
+      ],
+      "message": "scope profile \"task:read\" exceeds the granting principal's own authority: the granting principal may not call task/search"
+    },
+    {
+      "name": "whole-profile",
+      "profile": "task:read",
+      "exceeding": [
+        "task/get",
+        "task/graph",
+        "task/history",
+        "task/list",
+        "task/search"
+      ],
+      "message": "scope profile \"task:read\" exceeds the granting principal's own authority: the granting principal may not call task/get, task/graph, task/history, task/list, task/search"
+    },
+    {
+      "name": "comment-write",
+      "profile": "comment:write",
+      "exceeding": [
+        "task/comment-add",
+        "task/note-add"
+      ],
+      "message": "scope profile \"comment:write\" exceeds the granting principal's own authority: the granting principal may not call task/comment-add, task/note-add"
+    }
+  ]
+}
