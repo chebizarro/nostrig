@@ -293,6 +293,137 @@ func (c *Client) Projects(ctx context.Context, input ProjectsInput) (*Response, 
 	})
 }
 
+// InitiativesInput bounds one initiative listing.
+type InitiativesInput struct {
+	Repository      string
+	Team            string
+	Limit           int32
+	AllowIncomplete bool
+}
+
+// Initiatives lists initiatives. Method: initiative/list.
+func (c *Client) Initiatives(ctx context.Context, input InitiativesInput) (*Response, error) {
+	return c.Do(ctx, Request{
+		Method: MethodInitiativeList,
+		Query:  Documents()[MethodInitiativeList],
+		Variables: map[string]any{
+			"repository": input.Repository, "team": input.Team,
+			"limit": defaultLimit(input.Limit), "allowIncomplete": input.AllowIncomplete,
+		},
+	})
+}
+
+// ProjectHealthInput names one project's health stream.
+type ProjectHealthInput struct {
+	Repository      string
+	Project         string
+	Limit           int32
+	AllowIncomplete bool
+}
+
+// ProjectHealth lists one project's retained health updates. Method:
+// project/health-list.
+func (c *Client) ProjectHealth(ctx context.Context, input ProjectHealthInput) (*Response, error) {
+	return c.Do(ctx, Request{
+		Method: MethodProjectHealthList,
+		Query:  Documents()[MethodProjectHealthList],
+		Variables: map[string]any{
+			"repository": input.Repository, "project": input.Project,
+			"limit": defaultLimit(input.Limit), "allowIncomplete": input.AllowIncomplete,
+		},
+	})
+}
+
+// ProjectRollupInput names one project to roll up.
+type ProjectRollupInput struct {
+	Repository      string
+	Project         string
+	AllowIncomplete bool
+}
+
+// ProjectRollup computes one project's progress. Method: project/rollup.
+func (c *Client) ProjectRollup(ctx context.Context, input ProjectRollupInput) (*Response, error) {
+	return c.Do(ctx, Request{
+		Method: MethodProjectRollup,
+		Query:  Documents()[MethodProjectRollup],
+		Variables: map[string]any{
+			"repository": input.Repository, "project": input.Project,
+			"allowIncomplete": input.AllowIncomplete,
+		},
+	})
+}
+
+// RoadmapInput bounds one roadmap listing.
+//
+// Team is worth setting. An unscoped roadmap asks about the repository as a
+// whole, so the coordinator requires repository-wide authority for it; a team
+// grant answers a team-scoped one.
+type RoadmapInput struct {
+	Repository      string
+	Team            string
+	IncludeRollup   bool
+	Limit           int32
+	AllowIncomplete bool
+}
+
+// Roadmap lists a repository's projects in roadmap order. Method: roadmap/list.
+func (c *Client) Roadmap(ctx context.Context, input RoadmapInput) (*Response, error) {
+	return c.Do(ctx, Request{
+		Method: MethodRoadmapList,
+		Query:  Documents()[MethodRoadmapList],
+		Variables: map[string]any{
+			"repository": input.Repository, "team": input.Team,
+			"includeRollup": input.IncludeRollup, "limit": defaultLimit(input.Limit),
+			"allowIncomplete": input.AllowIncomplete,
+		},
+	})
+}
+
+// InboxInput bounds one page of the authenticated principal's inbox.
+//
+// There is deliberately no Owner field. The owner is the principal this client
+// authenticates as, resolved by the coordinator from the grant chain; a field
+// here could only name the same principal or be refused, and offering it would
+// suggest otherwise.
+type InboxInput struct {
+	Repository      string
+	AfterCursor     string
+	IncludeRead     bool
+	Limit           int32
+	AllowIncomplete bool
+}
+
+// Inbox lists the authenticated principal's notifications. Method: inbox/list.
+func (c *Client) Inbox(ctx context.Context, input InboxInput) (*Response, error) {
+	return c.Do(ctx, Request{
+		Method: MethodInboxList,
+		Query:  Documents()[MethodInboxList],
+		Variables: map[string]any{
+			"repository": input.Repository, "afterCursor": input.AfterCursor,
+			"includeRead": input.IncludeRead, "limit": defaultLimit(input.Limit),
+			"allowIncomplete": input.AllowIncomplete,
+		},
+	})
+}
+
+// NotificationPreferencesInput names the repository whose preferences govern.
+type NotificationPreferencesInput struct {
+	Repository      string
+	AllowIncomplete bool
+}
+
+// NotificationPreferences reads the preference document governing the
+// authenticated principal. Method: notify-prefs/get.
+func (c *Client) NotificationPreferences(ctx context.Context, input NotificationPreferencesInput) (*Response, error) {
+	return c.Do(ctx, Request{
+		Method: MethodNotifyPrefsGet,
+		Query:  Documents()[MethodNotifyPrefsGet],
+		Variables: map[string]any{
+			"repository": input.Repository, "allowIncomplete": input.AllowIncomplete,
+		},
+	})
+}
+
 // --- Mutation flow ----------------------------------------------------------
 //
 // Writes are two steps, and that shape is the whole point: PrepareMutation

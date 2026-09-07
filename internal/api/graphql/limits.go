@@ -55,6 +55,10 @@ const (
 	costPerGraphNode   = 2
 	costCatalog        = 5
 	costViewRunPerItem = 2
+	// costRollupPerItem prices one project's rollup: a rollup walks the
+	// project's whole membership subtree, so a roadmap that asks for one per
+	// entry costs what it actually costs rather than what a bare listing costs.
+	costRollupPerItem = 4
 )
 
 // Config is the validated request-bound configuration of one API server.

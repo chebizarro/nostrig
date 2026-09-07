@@ -1,15 +1,15 @@
-// Command notifications demonstrates the notification:read scope profile — and
-// the honest gap it currently sits in.
+// Command notifications demonstrates the notification:read scope profile.
 //
-// notification:read admits inbox/list and notify-prefs/get. The coordinator
-// serves both. The v1 GraphQL API exposes NO field for either, so an app
-// installed with this profile authorizes perfectly and finds nothing to call
-// here.
+// notification:read admits inbox/list and notify-prefs/get, and this API now
+// serves both: `inbox` and `notificationPreferences`. Until nostrig-rvzz it
+// served NEITHER -- an app installed with this profile authorized perfectly and
+// found nothing to call, and this SDK is what made that visible, by reporting it
+// as *UnservedMethodError instead of sending a request that could not work.
 //
-// That is not a bug this program works around; it is a fact the published
-// contract now states, and the SDK reports it as its own error so an integrator
-// discovers it before shipping rather than after. Reaching these methods today
-// means a relay-direct client or the coordinator's own ContextVM surface.
+// Both fields answer about the principal this client authenticates AS. The owner
+// is resolved by the coordinator from the grant chain, never sent as an
+// argument, so an installed app reads the inbox of the person who installed it
+// and nobody else's.
 //
 //	go run ./sdk/go/manifest/examples/notifications --repository <coord> --grant <event-id>
 package main
@@ -42,18 +42,29 @@ func Run(args []string) error {
 	}
 	ctx := context.Background()
 
-	// The installation admits these; this API serves neither. The SDK says so
-	// without spending a signature or a round trip.
+	// Both methods the profile admits are reachable. The SDK says so from the
+	// generated contract, without spending a signature to find out.
 	for _, method := range []string{manifest.MethodInboxList, manifest.MethodNotifyPrefsGet} {
 		info, _ := manifest.Method(method)
-		fmt.Printf("%s: admitted=%v servedByThisAPI=%v\n", method, true, info.ServedByThisAPI())
-		_, err := client.Do(ctx, manifest.Request{Method: method, Query: `{ __typename }`})
-		if err := demo.Report(method, nil, err); err != nil {
-			return err
-		}
+		fmt.Printf("%s: admitted=%v servedByThisAPI=%v fields=%v\n",
+			method, true, info.ServedByThisAPI(), info.GraphQLFields)
 	}
+
+	preferences, err := client.NotificationPreferences(ctx, manifest.NotificationPreferencesInput{
+		Repository: options.Repository,
+	})
+	if err := demo.Report("notificationPreferences (notify-prefs/get)", dataOf(preferences), err); err != nil {
+		return err
+	}
+
+	inbox, err := client.Inbox(ctx, manifest.InboxInput{Repository: options.Repository, Limit: 25})
+	if err := demo.Report("inbox (inbox/list)", dataOf(inbox), err); err != nil {
+		return err
+	}
+
 	// And a method outside the profile refuses for the OTHER reason, which is
-	// the distinction this SDK keeps visible.
+	// the distinction this SDK keeps visible: widening the profile would fix
+	// this one, and no profile could have fixed an unserved method.
 	listed, err := client.Tasks(ctx, manifest.TasksInput{Repository: options.Repository})
 	return demo.Report("tasks (task/list)", dataOf(listed), err)
 }

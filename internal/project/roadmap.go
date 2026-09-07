@@ -20,6 +20,12 @@ type RoadmapQuery struct {
 	// for its order.
 	IncludeRollup bool `json:"include_rollup,omitempty"`
 	Limit         int  `json:"limit,omitempty"`
+	// Coordinates narrows the listing to an explicit project set, and is only
+	// consulted when VisibilityRestricted is set. The two travel together for the
+	// same reason they do on ListQuery: an empty coordinate set under a
+	// restriction must list NOTHING, and a nil slice alone cannot say that.
+	Coordinates          []string `json:"coordinates,omitempty"`
+	VisibilityRestricted bool     `json:"visibility_restricted,omitempty"`
 }
 
 // RoadmapEntry is one ordered roadmap row.
@@ -77,6 +83,13 @@ func ListRoadmap(snapshot GraphSnapshot, query RoadmapQuery) RoadmapResult {
 		if query.Team != "" && scope != query.Team {
 			continue
 		}
+		// A caller whose authority is narrowed to named projects sees those and
+		// nothing else. Without this the roadmap was the one project listing that
+		// ignored project-scope narrowing entirely: a grant scoped to one project
+		// could read every project's name, rank, and health from this ordering.
+		if query.VisibilityRestricted && !containsCoordinate(query.Coordinates, coordinate) {
+			continue
+		}
 		entry := RoadmapEntry{
 			Scope: scope, Coordinate: coordinate, Variant: node.Variant, Name: node.Project.Name,
 			Status: node.Project.Status, Health: node.Health, Priority: node.Project.Priority,
@@ -104,6 +117,15 @@ func ListRoadmap(snapshot GraphSnapshot, query RoadmapQuery) RoadmapResult {
 		result.Entries = result.Entries[:query.Limit]
 	}
 	return result
+}
+
+func containsCoordinate(coordinates []string, want string) bool {
+	for _, coordinate := range coordinates {
+		if coordinate == want {
+			return true
+		}
+	}
+	return false
 }
 
 // roadmapScope is the scope a project is planned under: its team when it names

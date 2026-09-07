@@ -62,6 +62,82 @@ const (
   }
 }`
 
+	// documentInitiatives lists initiatives. Method: initiative/list.
+	//
+	// It is a separate document from documentProjects because it is a separate
+	// METHOD, and the fast-fail scope check is per method: an installation that
+	// admits project/list and not initiative/list must be refused here, and a
+	// shared document could not express that.
+	documentInitiatives = `query Initiatives($repository:String!,$team:String,$limit:Int,$allowIncomplete:Boolean){
+  initiatives(repository:$repository,team:$team,limit:$limit,allowIncomplete:$allowIncomplete){
+    projects{ coordinate id name status health variant }
+    evidence{ generationId completeness authoritative }
+  }
+}`
+
+	// documentProjectHealth lists one project's health updates. Method:
+	// project/health-list.
+	documentProjectHealth = `query ProjectHealth($repository:String!,$project:String!,$limit:Int,$allowIncomplete:Boolean){
+  projectHealth(repository:$repository,project:$project,limit:$limit,allowIncomplete:$allowIncomplete){
+    project
+    updates{ eventId author recordedAt health narrative disposition completeness }
+    evidence{ generationId completeness authoritative }
+  }
+}`
+
+	// documentProjectRollup computes one project's progress. Method:
+	// project/rollup.
+	documentProjectRollup = `query ProjectRollup($repository:String!,$project:String!,$allowIncomplete:Boolean){
+  projectRollup(repository:$repository,project:$project,allowIncomplete:$allowIncomplete){
+    rollup{
+      coordinate
+      policy{ includeTasks subprojects }
+      tasks{ totalCount completedCount progressPpm }
+      subprojects{ totalCount completedCount progressPpm }
+      proof{ generation completeness authoritative }
+    }
+    evidence{ generationId completeness authoritative }
+  }
+}`
+
+	// documentRoadmap lists a repository's roadmap. Method: roadmap/list.
+	documentRoadmap = `query Roadmap($repository:String!,$team:String,$includeRollup:Boolean,$limit:Int,$allowIncomplete:Boolean){
+  roadmap(repository:$repository,team:$team,includeRollup:$includeRollup,limit:$limit,allowIncomplete:$allowIncomplete){
+    repository
+    entries{ scope coordinate variant name status health roadmapRank taskProgressPpm }
+    proof{ generation completeness authoritative }
+    evidence{ generationId completeness authoritative }
+  }
+}`
+
+	// documentInbox lists the authenticated principal's own notifications.
+	// Method: inbox/list.
+	//
+	// It asks for no owner argument by default. The owner is the principal this
+	// request authenticated as, resolved by the coordinator; naming one here
+	// could only ever name the same principal or be refused.
+	documentInbox = `query Inbox($repository:String!,$afterCursor:String,$includeRead:Boolean,$limit:Int,$allowIncomplete:Boolean){
+  inbox(repository:$repository,afterCursor:$afterCursor,includeRead:$includeRead,limit:$limit,allowIncomplete:$allowIncomplete){
+    owner
+    evaluatedAt
+    complete
+    nextCursor
+    entries{ idempotencyKey rule channel subjectType subject occurredAt presentation cursor readAt stateEventId }
+    evidence{ generationId completeness authoritative }
+  }
+}`
+
+	// documentNotificationPreferences reads the preference document governing the
+	// authenticated principal. Method: notify-prefs/get.
+	documentNotificationPreferences = `query NotificationPreferences($repository:String!,$allowIncomplete:Boolean){
+  notificationPreferences(repository:$repository,allowIncomplete:$allowIncomplete){
+    owner
+    found
+    preferences{ owner default digest eventId createdAt completeness preferences }
+    evidence{ generationId completeness authoritative }
+  }
+}`
+
 	// DocumentPrepareMutation asks for the unsigned command one write needs.
 	DocumentPrepareMutation = `mutation Prepare($repository:String!,$method:String!,$params:JSON!){
   prepareMutation(repository:$repository,method:$method,params:$params){
@@ -93,10 +169,16 @@ const (
 // returns the complete set for validation.
 func Documents() map[string]string {
 	return map[string]string{
-		MethodTaskList:    documentTasks,
-		MethodTaskGet:     documentTask,
-		MethodTaskSearch:  documentSearch,
-		MethodProjectList: documentProjects,
+		MethodTaskList:          documentTasks,
+		MethodTaskGet:           documentTask,
+		MethodTaskSearch:        documentSearch,
+		MethodProjectList:       documentProjects,
+		MethodInitiativeList:    documentInitiatives,
+		MethodProjectHealthList: documentProjectHealth,
+		MethodProjectRollup:     documentProjectRollup,
+		MethodRoadmapList:       documentRoadmap,
+		MethodInboxList:         documentInbox,
+		MethodNotifyPrefsGet:    documentNotificationPreferences,
 	}
 }
 
@@ -105,13 +187,19 @@ func Documents() map[string]string {
 // test/sdkcontract.
 func AllDocuments() map[string]string {
 	out := map[string]string{
-		"tasks":                documentTasks,
-		"task":                 documentTask,
-		"search":               documentSearch,
-		"comments":             documentCommentsRead,
-		"projects":             documentProjects,
-		"prepareMutation":      DocumentPrepareMutation,
-		"submitSignedMutation": DocumentSubmitSignedMutation,
+		"tasks":                   documentTasks,
+		"task":                    documentTask,
+		"search":                  documentSearch,
+		"comments":                documentCommentsRead,
+		"projects":                documentProjects,
+		"initiatives":             documentInitiatives,
+		"projectHealth":           documentProjectHealth,
+		"projectRollup":           documentProjectRollup,
+		"roadmap":                 documentRoadmap,
+		"inbox":                   documentInbox,
+		"notificationPreferences": documentNotificationPreferences,
+		"prepareMutation":         DocumentPrepareMutation,
+		"submitSignedMutation":    DocumentSubmitSignedMutation,
 	}
 	return out
 }

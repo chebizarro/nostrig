@@ -278,19 +278,34 @@ func TestScopeValidationMatrixMatchesTheContract(t *testing.T) {
 
 // A method the installation admits but the API serves no field for is its own
 // error, because widening a scope profile would not fix it.
+//
+// No v1 scope profile can reach that state any more -- nostrig-rvzz closed the
+// last gap, and TestEveryProfileMethodIsServedByThisAPI asserts the emptiness.
+// The TYPE still has to stay distinct: it is the guard for the next profile that
+// outruns the surface, and a guard nothing exercises is a guard that has already
+// rotted. So the two refusals are compared directly here.
 func TestAdmittedButUnservedMethodIsADistinctError(t *testing.T) {
-	installation := Installation{Repository: testRepository, Profiles: []ScopeProfile{ScopeNotificationRead}}
-	err := installation.CheckMethod(MethodInboxList)
-	var unserved *UnservedMethodError
-	if !errors.As(err, &unserved) {
-		t.Fatalf("err = %v, want an unserved-method error", err)
+	unserved := error(&UnservedMethodError{Method: MethodInboxList})
+	var typed *UnservedMethodError
+	if !errors.As(unserved, &typed) {
+		t.Fatalf("err = %v, want an unserved-method error", unserved)
 	}
 	var scopeErr *ScopeError
-	if errors.As(err, &scopeErr) {
+	if errors.As(unserved, &scopeErr) {
 		t.Fatal("an unserved method read as a scope refusal; widening a profile would not fix it")
 	}
-	if !strings.Contains(unserved.Error(), MethodInboxList) {
-		t.Fatalf("message = %q", unserved.Error())
+	if !strings.Contains(typed.Error(), MethodInboxList) {
+		t.Fatalf("message = %q", typed.Error())
+	}
+	// And the converse: a scope refusal is not an unserved-method error, so an
+	// integrator branching on one never silently catches the other.
+	installation := Installation{Repository: testRepository, Profiles: []ScopeProfile{ScopeNotificationRead}}
+	refused := installation.CheckMethod(MethodTaskList)
+	if !errors.As(refused, &scopeErr) {
+		t.Fatalf("err = %v, want a scope refusal", refused)
+	}
+	if errors.As(refused, &typed) {
+		t.Fatal("a scope refusal read as an unserved method; a wider profile WOULD fix it")
 	}
 }
 
@@ -434,9 +449,18 @@ func TestClientRefusesUnusableConfiguration(t *testing.T) {
 	}
 }
 
-// The set of methods an installation can admit and this API cannot serve is
-// pinned, so the gap cannot grow silently and closing it is a visible act.
-func TestUnservedProfileMethodsArePinned(t *testing.T) {
+// EVERY method a v1 scope profile admits must be one this API serves.
+//
+// This assertion used to be its own inverse: it PINNED a known gap, in which the
+// whole notification:read profile and four of project:read's six methods had no
+// GraphQL field, so an app installed with either authorized perfectly and found
+// nothing to call. That was nostrig-rvzz, and this SDK is how it was found --
+// which is exactly what the fast-fail check is for. The gap is closed, and the
+// test now forbids it rather than listing it.
+//
+// The check runs against the GENERATED contract, so it fails the build if the
+// coordinator ever adds a method to a profile without adding a field for it.
+func TestEveryProfileMethodIsServedByThisAPI(t *testing.T) {
 	unserved := map[ScopeProfile][]string{}
 	for _, profile := range AllScopeProfiles() {
 		methods, _ := profile.Methods()
@@ -450,23 +474,33 @@ func TestUnservedProfileMethodsArePinned(t *testing.T) {
 			}
 		}
 	}
-	want := map[ScopeProfile][]string{
-		ScopeNotificationRead: {"inbox/list", "notify-prefs/get"},
-		ScopeProjectRead:      {"initiative/list", "project/health-list", "project/rollup", "roadmap/list"},
+	if len(unserved) != 0 {
+		t.Fatalf("an installed app can hold these scopes and find nothing to call: %v", unserved)
 	}
-	if len(unserved) != len(want) {
-		t.Fatalf("the unserved set changed: %v", unserved)
-	}
-	for profile, methods := range want {
-		if strings.Join(unserved[profile], ",") != strings.Join(methods, ",") {
-			t.Errorf("profile %q unserved = %v, pinned %v", profile, unserved[profile], methods)
+	// A read profile is served by a query field and a write profile by
+	// prepareMutation. Both routes are asserted rather than assumed, because
+	// "served" collapsing into "is a mutation" would let a read method pass this
+	// test by being misdeclared.
+	for _, profile := range []ScopeProfile{ScopeTaskRead, ScopeProjectRead, ScopeNotificationRead} {
+		methods, _ := profile.Methods()
+		for _, method := range methods {
+			info, _ := Method(method)
+			if len(info.GraphQLFields) == 0 {
+				t.Errorf("read method %s in profile %q has no query field", method, profile)
+			}
 		}
 	}
-	// Every write profile is fully served, because writes travel through
-	// prepareMutation whatever the method is called.
 	for _, profile := range []ScopeProfile{ScopeTaskWrite, ScopeProjectWrite, ScopeCommentWrite} {
-		if len(unserved[profile]) != 0 {
-			t.Errorf("profile %q has unserved writes: %v", profile, unserved[profile])
+		methods, _ := profile.Methods()
+		for _, method := range methods {
+			info, _ := Method(method)
+			if info.Mutation == "" {
+				t.Errorf("write method %s in profile %q declares no mutation", method, profile)
+			}
+			if len(info.GraphQLFields) != 0 {
+				t.Errorf("write method %s in profile %q grew a query field; writes go through prepareMutation",
+					method, profile)
+			}
 		}
 	}
 }

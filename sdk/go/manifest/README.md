@@ -82,9 +82,16 @@ for.
 | `*UnservedMethodError` | your installation admits it; **this API exposes no way to reach it** | use a relay-direct client or the coordinator's ContextVM surface |
 
 Keeping them apart matters: widening a scope profile would never fix the second.
-The methods currently in the second category are pinned by a test —
-`notification:read` entirely, and `project:read`'s rollup/health/roadmap/initiative
-reads.
+
+**As of `nostrig-rvzz` the second category is EMPTY for every v1 scope profile.**
+`TestEveryProfileMethodIsServedByThisAPI` asserts that, and it is a build gate:
+if the coordinator ever adds a method to a profile without adding a Query field
+for it, the SDK fails to test rather than shipping a client that authorizes and
+finds nothing to call. That is exactly how the previous gap was found —
+`notification:read` had no field at all, and `project:read` had none for
+initiatives, health, rollups, or the roadmap.
+
+The `*UnservedMethodError` type stays, because it is the guard for the next time.
 
 ## Usage
 

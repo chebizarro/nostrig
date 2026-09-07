@@ -36,6 +36,20 @@ func NewHermeticService() *httptest.Server {
 			_, _ = writer.Write([]byte(`{"data":{"search":{"nextCursor":"","results":[]}}}`))
 		case strings.Contains(document.Query, "comments("):
 			_, _ = writer.Write([]byte(`{"data":{"comments":{"comments":[]}}}`))
+		case strings.Contains(document.Query, "initiatives("):
+			_, _ = writer.Write([]byte(`{"data":{"initiatives":{"projects":[]}}}`))
+		case strings.Contains(document.Query, "projectHealth("):
+			_, _ = writer.Write([]byte(`{"data":{"projectHealth":{"project":"p","updates":[]}}}`))
+		case strings.Contains(document.Query, "projectRollup("):
+			_, _ = writer.Write([]byte(`{"data":{"projectRollup":{"rollup":{"coordinate":"p","tasks":{"totalCount":0,"completedCount":0,"progressPpm":0}}}}}`))
+		case strings.Contains(document.Query, "roadmap("):
+			_, _ = writer.Write([]byte(`{"data":{"roadmap":{"repository":"r","entries":[]}}}`))
+		case strings.Contains(document.Query, "notificationPreferences("):
+			_, _ = writer.Write([]byte(`{"data":{"notificationPreferences":{"owner":"","found":false,"preferences":null}}}`))
+		case strings.Contains(document.Query, "inbox("):
+			_, _ = writer.Write([]byte(`{"data":{"inbox":{"owner":"","evaluatedAt":1,"complete":true,"nextCursor":"","entries":[]}}}`))
+		case strings.Contains(document.Query, "projects("):
+			_, _ = writer.Write([]byte(`{"data":{"projects":{"projects":[]}}}`))
 		default:
 			_, _ = writer.Write([]byte(`{"data":{"tasks":{"nextCursor":"","tasks":[]}}}`))
 		}

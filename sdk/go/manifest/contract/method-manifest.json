@@ -1000,7 +1000,7 @@
     {
       "method": "inbox/list",
       "resource": "inbox",
-      "read": false,
+      "read": true,
       "allowed_roles": [
         "admin",
         "dispatcher",
@@ -1026,6 +1026,9 @@
       ],
       "scope_profiles": [
         "notification:read"
+      ],
+      "graphql_fields": [
+        "inbox"
       ]
     },
     {
@@ -1115,6 +1118,9 @@
       ],
       "scope_profiles": [
         "project:read"
+      ],
+      "graphql_fields": [
+        "initiatives"
       ]
     },
     {
@@ -1409,7 +1415,7 @@
     {
       "method": "notify-prefs/get",
       "resource": "notification-preferences",
-      "read": false,
+      "read": true,
       "allowed_roles": [
         "admin",
         "dispatcher",
@@ -1432,6 +1438,9 @@
       ],
       "scope_profiles": [
         "notification:read"
+      ],
+      "graphql_fields": [
+        "notificationPreferences"
       ]
     },
     {
@@ -1656,6 +1665,9 @@
       ],
       "scope_profiles": [
         "project:read"
+      ],
+      "graphql_fields": [
+        "projectHealth"
       ]
     },
     {
@@ -1740,6 +1752,9 @@
       ],
       "scope_profiles": [
         "project:read"
+      ],
+      "graphql_fields": [
+        "projectRollup"
       ]
     },
     {
@@ -1852,6 +1867,9 @@
       ],
       "scope_profiles": [
         "project:read"
+      ],
+      "graphql_fields": [
+        "roadmap"
       ]
     },
     {

@@ -98,7 +98,14 @@ func Report(label string, data json.RawMessage, err error) error {
 		// Refused locally, before anything was signed or sent.
 		fmt.Printf("%s: refused before the wire: %v\n", label, typed)
 	case *manifest.UnservedMethodError:
-		fmt.Printf("%s: %v\n", label, typed)
+		// Returned rather than printed, so every example FAILS on it.
+		//
+		// It used to be printed: the whole notification:read profile and most of
+		// project:read had no GraphQL field, and an example that refused to run
+		// would have been an example of nothing. nostrig-rvzz closed that, and an
+		// unserved profile method is now a contract defect rather than a fact to
+		// report -- so the examples are the thing that says so if it reopens.
+		return fmt.Errorf("%s: %w", label, typed)
 	case *manifest.RateLimitError:
 		fmt.Printf("%s: %v (retry after %s; this SDK does not retry for you)\n", label, typed, typed.RetryAfter)
 	case *manifest.APIError:

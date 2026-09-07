@@ -85,7 +85,15 @@ func (s ProjectedReadService) Execute(ctx context.Context, request ProjectedRead
 	case handleProjectQuery:
 		return s.Handler.dispatchProjectQuery(ctx, descriptor, params, request.Visibility)
 	case handleRoadmapQuery:
-		return s.Handler.dispatchRoadmapQuery(ctx, params)
+		return s.Handler.dispatchRoadmapQuery(ctx, params, request.Visibility)
+	case handleNotificationPreferencesQuery:
+		// One principal's own notification state. The caller is the resolved root
+		// principal and never a parameter, and the dispatcher refuses an `owner`
+		// naming anybody else -- which is what keeps this gateway from becoming a
+		// way to read somebody else's inbox through a facade.
+		return s.Handler.dispatchNotificationPreferencesQuery(ctx, params, caller)
+	case handleInboxQuery:
+		return s.Handler.dispatchInboxQuery(ctx, params, caller, at)
 	case handleCycleQuery:
 		return s.Handler.dispatchCycleQuery(ctx, descriptor, params, at)
 	case handleSavedViewQuery:
@@ -143,6 +151,7 @@ func ProjectedReadMethods() []string {
 	answered := map[methodHandler]bool{
 		handleTaskQuery: true, handleProjectQuery: true, handleRoadmapQuery: true,
 		handleCycleQuery: true, handleSavedViewQuery: true, handleIntakeQuery: true,
+		handleNotificationPreferencesQuery: true, handleInboxQuery: true,
 	}
 	out := make([]string, 0, 24)
 	for _, descriptor := range methodRegistry {

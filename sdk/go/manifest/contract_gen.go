@@ -13,7 +13,7 @@ package manifest
 // ContractSchemaID is the published v1 schema identity this SDK was generated
 // against. A client may report it so a mismatch with a deployment is a fact
 // somebody can see rather than a puzzle.
-const ContractSchemaID = "fccb4db74317f7847074264dea56141daa34e3dcf2f107efa36836432865d22d"
+const ContractSchemaID = "77f9d5ff1c2ed90e91cf8e7c20e910c6db7bd5c91f8da0b867cd3f57c0307e5b"
 
 // ContractVersion names the published contract generation.
 const ContractVersion = "manifest.api.schema-contract.v1"
@@ -612,13 +612,14 @@ var methodInfo = map[string]MethodInfo{
 	"inbox/list": {
 		Method:         "inbox/list",
 		Resource:       "inbox",
-		Read:           false,
+		Read:           true,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator", "read-only", "reviewer", "worker"},
 		RequiredParams: []string{"repo_addr"},
 		OptionalParams: []string{"after_cursor", "allow_incomplete", "evaluated_at", "include_dismissed", "include_read", "include_snoozed", "limit", "owner"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeNotificationRead,
 		},
+		GraphQLFields: []string{"inbox"},
 	},
 	"inbox/read": {
 		Method:         "inbox/read",
@@ -659,6 +660,7 @@ var methodInfo = map[string]MethodInfo{
 		ScopeProfiles: []ScopeProfile{
 			ScopeProjectRead,
 		},
+		GraphQLFields: []string{"initiatives"},
 	},
 	"initiative/update": {
 		Method:         "initiative/update",
@@ -773,13 +775,14 @@ var methodInfo = map[string]MethodInfo{
 	"notify-prefs/get": {
 		Method:         "notify-prefs/get",
 		Resource:       "notification-preferences",
-		Read:           false,
+		Read:           true,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator", "read-only", "reviewer", "worker"},
 		RequiredParams: []string{"repo_addr"},
 		OptionalParams: []string{"allow_incomplete", "event_id", "owner", "policy", "policy_event_id"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeNotificationRead,
 		},
+		GraphQLFields: []string{"notificationPreferences"},
 	},
 	"notify-prefs/set": {
 		Method:         "notify-prefs/set",
@@ -883,6 +886,7 @@ var methodInfo = map[string]MethodInfo{
 		ScopeProfiles: []ScopeProfile{
 			ScopeProjectRead,
 		},
+		GraphQLFields: []string{"projectHealth"},
 	},
 	"project/list": {
 		Method:         "project/list",
@@ -918,6 +922,7 @@ var methodInfo = map[string]MethodInfo{
 		ScopeProfiles: []ScopeProfile{
 			ScopeProjectRead,
 		},
+		GraphQLFields: []string{"projectRollup"},
 	},
 	"project/update": {
 		Method:         "project/update",
@@ -966,6 +971,7 @@ var methodInfo = map[string]MethodInfo{
 		ScopeProfiles: []ScopeProfile{
 			ScopeProjectRead,
 		},
+		GraphQLFields: []string{"roadmap"},
 	},
 	"routing/rules-get": {
 		Method:         "routing/rules-get",

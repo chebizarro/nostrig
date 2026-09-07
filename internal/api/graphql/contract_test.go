@@ -309,22 +309,28 @@ func cloneSurface(in SchemaSurfaceV1) SchemaSurfaceV1 {
 // resolver is ever repointed at a different method.
 func TestEveryPublishedQueryFieldAuthorizesAgainstItsDeclaredMethod(t *testing.T) {
 	documents := map[string]string{
-		"task":          `{ task(repository:"r", task:"t") { found } }`,
-		"tasks":         `{ tasks(repository:"r") { nextCursor } }`,
-		"comments":      `{ comments(repository:"r", task:"t") { comments { id } } }`,
-		"search":        `{ search(repository:"r", text:"x") { nextCursor } }`,
-		"taskHistory":   `{ taskHistory(repository:"r", task:"t") { nextCursor } }`,
-		"taskConflicts": `{ taskConflicts(repository:"r", task:"t") { conflicts { field } } }`,
-		"taskGraph":     `{ taskGraph(repository:"r", task:"t") { nextCursor } }`,
-		"project":       `{ project(repository:"r", project:"p") { found } }`,
-		"projects":      `{ projects(repository:"r") { projects { id } } }`,
-		"cycle":         `{ cycle(repository:"r", cycle:"c") { found } }`,
-		"cycles":        `{ cycles(repository:"r") { cycles { id } } }`,
-		"view":          `{ view(repository:"r", view:"v") { found } }`,
-		"views":         `{ views(repository:"r") { views { id } } }`,
-		"viewRun":       `{ viewRun(repository:"r", view:"v") { resultDigest } }`,
-		"intake":        `{ intake(repository:"r", intake:"i") { found } }`,
-		"intakes":       `{ intakes(repository:"r") { intakes { intakeId } } }`,
+		"task":                    `{ task(repository:"r", task:"t") { found } }`,
+		"tasks":                   `{ tasks(repository:"r") { nextCursor } }`,
+		"comments":                `{ comments(repository:"r", task:"t") { comments { id } } }`,
+		"search":                  `{ search(repository:"r", text:"x") { nextCursor } }`,
+		"taskHistory":             `{ taskHistory(repository:"r", task:"t") { nextCursor } }`,
+		"taskConflicts":           `{ taskConflicts(repository:"r", task:"t") { conflicts { field } } }`,
+		"taskGraph":               `{ taskGraph(repository:"r", task:"t") { nextCursor } }`,
+		"project":                 `{ project(repository:"r", project:"p") { found } }`,
+		"projects":                `{ projects(repository:"r") { projects { id } } }`,
+		"initiatives":             `{ initiatives(repository:"r") { projects { id } } }`,
+		"projectHealth":           `{ projectHealth(repository:"r", project:"p") { updates { eventId } } }`,
+		"projectRollup":           `{ projectRollup(repository:"r", project:"p") { rollup { coordinate } } }`,
+		"roadmap":                 `{ roadmap(repository:"r") { entries { coordinate } } }`,
+		"inbox":                   `{ inbox(repository:"r") { entries { subject } } }`,
+		"notificationPreferences": `{ notificationPreferences(repository:"r") { found } }`,
+		"cycle":                   `{ cycle(repository:"r", cycle:"c") { found } }`,
+		"cycles":                  `{ cycles(repository:"r") { cycles { id } } }`,
+		"view":                    `{ view(repository:"r", view:"v") { found } }`,
+		"views":                   `{ views(repository:"r") { views { id } } }`,
+		"viewRun":                 `{ viewRun(repository:"r", view:"v") { resultDigest } }`,
+		"intake":                  `{ intake(repository:"r", intake:"i") { found } }`,
+		"intakes":                 `{ intakes(repository:"r") { intakes { intakeId } } }`,
 	}
 	declared := QueryFieldMethods()
 	if len(documents) != len(declared) {
@@ -365,14 +371,19 @@ func TestEveryPublishedQueryFieldAuthorizesAgainstItsDeclaredMethod(t *testing.T
 	}
 }
 
-// The honest gap this map makes visible: several methods that the v1 scope
-// profiles admit have no GraphQL field at all. An app installed with such a
-// profile authorizes perfectly and finds nothing to call here.
+// EVERY read a v1 scope profile admits must have a GraphQL field.
 //
-// The test does not forbid that -- the profiles are a coordinator vocabulary and
-// this API is one surface over it -- it pins the CURRENT set so the gap cannot
-// grow silently, and so closing it is a visible, deliberate act.
-func TestProfileMethodsWithNoGraphQLFieldArePinned(t *testing.T) {
+// This assertion used to be its own inverse. It pinned a KNOWN GAP: the whole
+// notification:read profile and four of project:read's six methods had no field
+// at all, so an app installed with either profile authorized perfectly and found
+// nothing to call (nostrig-rvzz, found by the itjl SDK build). The gap is closed,
+// and the test now says so in the only way that stays true -- by forbidding the
+// gap rather than by listing it.
+//
+// Writes are still legitimately absent, and that is asserted rather than assumed:
+// they travel through prepareMutation/submitSignedMutation, never through a
+// query field, so a write method that grew one would be a second write path.
+func TestEveryReadMethodAProfileAdmitsHasAGraphQLField(t *testing.T) {
 	unreachable := map[string][]string{}
 	for _, profile := range protocol.AppScopeProfiles() {
 		methods, _ := protocol.AppScopeProfileMethods(profile)
@@ -382,27 +393,22 @@ func TestProfileMethodsWithNoGraphQLFieldArePinned(t *testing.T) {
 			}
 		}
 	}
-	// Every write method is legitimately absent: writes travel through
-	// prepareMutation/submitSignedMutation, never through a query field.
 	for _, profile := range []string{"task:write", "project:write", "comment:write"} {
-		if len(unreachable[profile]) == 0 {
-			t.Errorf("profile %q unexpectedly has a query field; writes go through prepareMutation", profile)
+		methods, _ := protocol.AppScopeProfileMethods(protocol.AppScopeProfile(profile))
+		if len(unreachable[profile]) != len(methods) {
+			t.Errorf("profile %q has a query field for %d of its %d methods; writes go through prepareMutation",
+				profile, len(methods)-len(unreachable[profile]), len(methods))
 		}
 		delete(unreachable, profile)
 	}
-	// What remains is the READ gap, and it is pinned exactly.
-	want := map[string][]string{
-		"notification:read": {"inbox/list", "notify-prefs/get"},
-		"project:read":      {"initiative/list", "project/health-list", "project/rollup", "roadmap/list"},
-	}
-	if len(unreachable) != len(want) {
-		t.Fatalf("the set of read methods with no GraphQL field changed: %v", unreachable)
-	}
-	for profile, methods := range want {
-		got := unreachable[profile]
-		sort.Strings(got)
-		if strings.Join(got, ",") != strings.Join(methods, ",") {
-			t.Errorf("profile %q unreachable reads = %v, pinned %v", profile, got, methods)
+	if len(unreachable) != 0 {
+		rendered := make([]string, 0, len(unreachable))
+		for profile, methods := range unreachable {
+			sort.Strings(methods)
+			rendered = append(rendered, profile+": "+strings.Join(methods, ","))
 		}
+		sort.Strings(rendered)
+		t.Fatalf("an installed app can hold these read scopes and find nothing to call:\n  %s",
+			strings.Join(rendered, "\n  "))
 	}
 }

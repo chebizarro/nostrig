@@ -418,7 +418,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	case handleProjectQuery:
 		return h.dispatchProjectQuery(ctx, descriptor, p, projectionVisibility)
 	case handleRoadmapQuery:
-		return h.dispatchRoadmapQuery(ctx, p)
+		return h.dispatchRoadmapQuery(ctx, p, projectionVisibility)
 	case handleProjectHealthPublish:
 		return nil, fmt.Errorf("project health publication requires durable dual-write execution")
 	case handleMemoryQuery:

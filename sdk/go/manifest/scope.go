@@ -179,9 +179,11 @@ func containsString(values []string, want string) bool {
 // that is neither is one an installation can admit and this API cannot serve.
 //
 // Note that the manifest's Read flag is NOT the test. It means "in the
-// coordinator's projected read catalog", which is a different question: inbox
-// reads, for instance, are reads the coordinator serves and that catalog does
-// not list.
+// coordinator's projected read catalog", which is a different question: being
+// answerable by the coordinator and being reachable through this API are two
+// separate facts, and only the second one decides whether sending a request is
+// worth a signature. Deriving this from the Read flag was the first cut and was
+// wrong; it is derived from the published fields instead.
 func (m MethodInfo) ServedByThisAPI() bool {
 	return m.Mutation != "" || len(m.GraphQLFields) != 0
 }

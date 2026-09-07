@@ -726,16 +726,38 @@ field against a recording authorizer and asserts the method it actually asked
 about. That is stronger than parsing resolver source — it proves what the running
 server does, and fails if a resolver is ever repointed.
 
-**The gap it makes visible, now pinned by tests on both sides:**
+**The gap it made visible — found here, and now CLOSED (`nostrig-rvzz`):**
 
-| Profile | Methods with no way to reach them on this API |
-|---|---|
-| `notification:read` | `inbox/list`, `notify-prefs/get` — **the entire profile** |
-| `project:read` | `initiative/list`, `project/health-list`, `project/rollup`, `roadmap/list` |
+| Profile | Methods that had no way to be reached on this API | Field added |
+|---|---|---|
+| `notification:read` | `inbox/list`, `notify-prefs/get` — **the entire profile** | `inbox`, `notificationPreferences` |
+| `project:read` | `initiative/list`, `project/health-list`, `project/rollup`, `roadmap/list` | `initiatives`, `projectHealth`, `projectRollup`, `roadmap` |
 
-An app installed with `notification:read` authorizes perfectly and finds nothing
-to call. That is not introduced here; it is *revealed* here, and the SDK reports
-it as its own error type rather than sending a request that cannot work.
+An app installed with `notification:read` authorized perfectly and found nothing
+to call. That was not introduced by the map; it was *revealed* by it, and the SDK
+reported it as its own error type rather than sending a request that could not
+work. The itjl SDK build is what surfaced it.
+
+The assertion is now its own inverse on both sides. `TestEveryReadMethodAProfileAdmitsHasAGraphQLField`
+(service) and `TestEveryProfileMethodIsServedByThisAPI` (SDK) forbid the gap
+rather than pinning it, so a profile that outruns the surface fails the build.
+
+Two notes on how the new fields carry authority, because reachability must not
+cost containment:
+
+- **`inbox` and `notificationPreferences` require repository-wide authority.** A
+  notification stream is one person's whole stream across the repository, not a
+  team's or a project's, and no filter could narrow it faithfully — so a grant
+  naming only a team or a project is refused rather than answered with a page
+  nothing narrowed. The owner is resolved from the root principal the request
+  authorized as; an `owner` argument naming anybody else is refused by the landed
+  dispatcher, unchanged.
+- **`roadmap` now honours project-scope narrowing.** It did not before: the
+  roadmap dispatcher was the one project listing that ignored
+  `ProjectionVisibility` entirely, so a grant scoped to one project could have
+  read every project's name, rank, and health out of the ordering. The narrowing
+  was added to `project.ListRoadmap` and applied on the relay path as well as the
+  API path, so closing the reachability gap tightened the relay surface too.
 
 ### 4.4 Two refusals, kept apart
 
@@ -750,8 +772,12 @@ alone: **a mutation is reachable through `prepareMutation` whatever its name;
 everything else needs a root Query field.**
 
 *(First implementation used the manifest's `read` flag and was wrong: that flag
-means "in the coordinator's projected read catalog", which `inbox/list` is not.
-Caught by the test that asserted the distinction.)*
+means "in the coordinator's projected read catalog", which at the time
+`inbox/list` was not. Caught by the test that asserted the distinction. The rule
+stays derived from fields rather than from that flag even now that `inbox/list`
+and `notify-prefs/get` ARE in the catalog — being answerable by the coordinator
+and being reachable through this API are two different facts, and the SDK must
+keep answering the second one.)*
 
 ### 4.5 Client-side scope validation is convenience, not authority
 
@@ -796,12 +822,17 @@ duration rather than a guess.
 
 ### 4.7 Examples
 
-Three programs — `tasks` (task:read + task:write), `comments` (comment:write),
-`notifications` (notification:read) — runnable against any coordinator including
-a local harness. Each has a test that **runs** it against a hermetic stand-in,
-because a program that compiles and panics on its first call is not an example of
-anything. The `notifications` example demonstrates the §4.3 gap honestly rather
-than working around it.
+Four programs — `tasks` (task:read + task:write), `comments` (comment:write),
+`notifications` (notification:read), `projects` (project:read) — runnable against
+any coordinator including a local harness. Each has a test that **runs** it
+against a hermetic stand-in, because a program that compiles and panics on its
+first call is not an example of anything.
+
+`demo.Report` RETURNS an `*UnservedMethodError` rather than printing it, so every
+example fails on one. It used to print: while the §4.3 gap was open, an example
+that refused to run would have been an example of nothing. Now that no profile
+method is unserved, an unserved one is a contract defect, and the examples are
+what says so.
 
 ### 4.8 TypeScript SDK: deliberately deferred
 
@@ -832,11 +863,12 @@ Filed as a named follow-up bead by the operator.
 | Message byte-identical to the coordinator, over every profile subset | `TestScopeMessageIsByteIdenticalToTheCoordinator` |
 | Full scope matrix | `TestScopeValidationMatrixMatchesTheContract` |
 | Rate limit is a typed error and is not retried | `TestRateLimitedResponseIsATypedErrorAndIsNotRetried` |
-| Admitted-but-unserved is a distinct error; the set is pinned | `TestAdmittedButUnservedMethodIsADistinctError`, `TestUnservedProfileMethodsArePinned` |
+| Admitted-but-unserved stays a distinct error type, and no profile method is in that state | `TestAdmittedButUnservedMethodIsADistinctError`, `TestEveryProfileMethodIsServedByThisAPI` |
+| Every read a profile admits has a Query field | `TestEveryReadMethodAProfileAdmitsHasAGraphQLField` (service) |
 | Mutation flow never signs for the caller | `TestMutationFlowIsPrepareThenSubmitAndNeverSignsForTheCaller` |
 | SDK stays publishable on its own | `TestSDKDependsOnNothingInternal` |
 | Published query fields authorize against their declared methods | `TestEveryPublishedQueryFieldAuthorizesAgainstItsDeclaredMethod` |
-| Every example program runs | `TestExampleRunsAgainstAHermeticService` ×3 |
+| Every example program runs, and fails on an unserved method | `TestExampleRunsAgainstAHermeticService` ×4 |
 
 ---
 
@@ -1004,7 +1036,7 @@ be mistaken for the other, asserted rather than argued.
 |---|---|---|
 | Browser redirect/callback UX for install | `nostrig-qdnq` | v1 install is CLI-driven; adding an HTTP origin, session, and callback URL is its own change. Registered redirect patterns exist for it; nothing in v1 resolves them |
 | TypeScript SDK | `nostrig-firt` | §4.8 / §5.6 |
-| Query fields for `notification:read` and `project:read`'s rollup/health/roadmap/initiative reads | `nostrig-rvzz` | An installation can admit these and this API serves none of them. Pinned by tests on both sides so the gap cannot grow silently |
+| ~~Query fields for `notification:read` and `project:read`'s rollup/health/roadmap/initiative reads~~ | `nostrig-rvzz` | **LANDED.** Six additive Query fields; the floor fixture was untouched and the bytes fixture regenerated. Both pinning tests inverted into prohibitions — see §4.3 |
 | Streaming / subscriptions | — | Stays on Nostr per the directive. Relays are the event bus; the SSE generation stream is a cursor-recovery aid for integrations, not a second one |
 | Abuse budgets for unauthenticated traffic | — | Operational hardening; this API has no anonymous path |
 

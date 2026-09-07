@@ -282,6 +282,227 @@ type ProjectPageV1 {
   projects: [ProjectV1!]!
 }
 
+# ProjectHealthUpdateV1 is one retained project-health update.
+type ProjectHealthUpdateV1 {
+  eventId: String!
+  project: String!
+  projectEventId: String!
+  author: String!
+  recordedAt: Long!
+  health: String!
+  narrative: String!
+  parents: [String!]!
+  disposition: String!
+  completeness: String!
+  reason: String!
+}
+
+# ProjectHealthPageV1 is one project's retained health stream and the fold over
+# it. The fold travels because the newest update is not necessarily the winner:
+# a stream with missing causal parents has no authoritative one.
+type ProjectHealthPageV1 {
+  evidence: IndexEvidenceV1!
+  project: String!
+  updates: [ProjectHealthUpdateV1!]!
+  fold: JSON!
+}
+
+# ProjectGraphProofV1 is the evidence one project-graph answer rests on.
+type ProjectGraphProofV1 {
+  generation: String!
+  nodeCount: Int!
+  taskCount: Int!
+  maximumDepth: Int!
+  completeness: String!
+  reason: String!
+  # authoritative is true only when the graph, its health folds, and the relay
+  # coverage the membership rests on are all settled.
+  authoritative: Boolean!
+}
+
+# ProjectGraphGapV1 is one open gap in the project graph.
+type ProjectGraphGapV1 {
+  kind: String!
+  coordinate: String!
+  reference: String!
+  reason: String!
+  detail: String!
+}
+
+# TaskRollupV1 counts the tasks one project's policy includes.
+type TaskRollupV1 {
+  totalCount: Int!
+  triageCount: Int!
+  backlogCount: Int!
+  unstartedCount: Int!
+  startedCount: Int!
+  completedCount: Int!
+  canceledCount: Int!
+  deletedCount: Int!
+  archivedCount: Int!
+  # actionableDenominator excludes deleted, archived, and canceled tasks: none
+  # of them is work anyone can still do, so counting them would make a project
+  # look less finished the more work it abandoned.
+  actionableDenominator: Int!
+  completedNumerator: Int!
+  progressPpm: Int!
+}
+
+# SubprojectRollupV1 counts the projects beneath a root under its policy.
+type SubprojectRollupV1 {
+  totalCount: Int!
+  directCount: Int!
+  backlogCount: Int!
+  unstartedCount: Int!
+  startedCount: Int!
+  completedCount: Int!
+  canceledCount: Int!
+  archivedCount: Int!
+  actionableDenominator: Int!
+  completedNumerator: Int!
+  progressPpm: Int!
+}
+
+# ProjectRollupPolicyV1 is the signed policy a rollup was computed under. It
+# travels with the numbers because the numbers are only comparable against it:
+# two projects with different subproject policies are not counting the same
+# thing, and a reader that could not see which policy applied would not know.
+type ProjectRollupPolicyV1 {
+  includeTasks: Boolean!
+  # subprojects is one of none, direct, or recursive.
+  subprojects: String!
+  includeArchivedSubprojects: Boolean!
+}
+
+# ProjectRollupDetailV1 is one project's computed progress.
+#
+# Task and subproject progress are reported separately and never combined. A
+# single blended percentage would count the same finished work twice -- once as
+# a completed task and once inside a completed subproject -- and no reader could
+# unpick which.
+type ProjectRollupDetailV1 {
+  repository: String!
+  coordinate: String!
+  policy: ProjectRollupPolicyV1!
+  tasks: TaskRollupV1!
+  subprojects: SubprojectRollupV1!
+  includedTaskIds: [String!]!
+  includedProjects: [String!]!
+  proof: ProjectGraphProofV1!
+  gaps: [ProjectGraphGapV1!]!
+}
+
+type ProjectRollupV1 {
+  evidence: IndexEvidenceV1!
+  rollup: ProjectRollupDetailV1!
+}
+
+# RoadmapEntryV1 is one ordered roadmap row.
+type RoadmapEntryV1 {
+  # scope is the team a project is planned under, or its repository.
+  scope: String!
+  coordinate: String!
+  variant: String!
+  name: String!
+  status: String!
+  health: String!
+  priority: Int!
+  roadmapRank: Long!
+  parent: String!
+  archived: Boolean!
+  completeness: String!
+  reason: String!
+  # taskProgressPpm is meaningful only when the query asked for rollups; rollup
+  # itself is null otherwise rather than zero-valued, so "not asked for" and
+  # "nothing done" stay distinguishable.
+  taskProgressPpm: Int!
+  rollup: ProjectRollupDetailV1
+}
+
+# RoadmapV1 is one deterministically ordered roadmap.
+#
+# The order is (scope, roadmapRank, coordinate). Rank collisions are legal --
+# ranks are chosen by callers, not allocated -- so the coordinate is the final
+# tiebreak, which makes two readers of one generation agree with no allocator.
+type RoadmapV1 {
+  evidence: IndexEvidenceV1!
+  repository: String!
+  entries: [RoadmapEntryV1!]!
+  proof: ProjectGraphProofV1!
+  gaps: [ProjectGraphGapV1!]!
+}
+
+# InboxEntryV1 is one coalesced notification with the state its owner put it in.
+type InboxEntryV1 {
+  idempotencyKey: String!
+  rule: String!
+  channel: String!
+  subjectType: String!
+  subject: String!
+  team: String!
+  sourceType: String!
+  sourceEventId: String!
+  occurredAt: Long!
+  presentation: String!
+  # cursor is rendered in the exact wire form the coordinator parses back, so a
+  # caller pages by echoing what it was given.
+  cursor: String!
+  readAt: Long
+  snoozedUntil: Long
+  dismissedAt: Long
+  # stateEventId is the owner's own signed revision for this notification, and
+  # what a following inbox mutation must name as its expected event.
+  stateEventId: String!
+  completeness: String!
+  reason: String!
+}
+
+# InboxPageV1 is one bounded page of one principal's inbox.
+type InboxPageV1 {
+  evidence: IndexEvidenceV1!
+  owner: String!
+  # evaluatedAt is the instant snooze expiry was decided against. It travels
+  # because the same inbox answers differently a second later.
+  evaluatedAt: Long!
+  entries: [InboxEntryV1!]!
+  lastSeen: String!
+  nextCursor: String!
+  # complete is the landed service's own qualification of the page. A short
+  # inbox and a complete one look identical to a reader that cannot see it.
+  complete: Boolean!
+  reasons: [String!]!
+}
+
+# NotificationPreferencesV1 is the preference document governing a principal.
+#
+# default marks the virtual document that applies when nothing has been
+# published. It is reported rather than hidden because "enabled by default" and
+# "explicitly enabled" are different facts: the first changes when the
+# contract's defaults change, the second cannot.
+type NotificationPreferencesV1 {
+  repository: String!
+  owner: String!
+  default: Boolean!
+  digest: String!
+  eventId: String!
+  previousEventId: String!
+  author: String!
+  createdAt: Long!
+  generation: String!
+  completeness: String!
+  reason: String!
+  # preferences is the complete document. A client needs the routes and mutes
+  # themselves, not a rendering of them.
+  preferences: JSON!
+}
+
+type NotificationPreferencesResultV1 {
+  evidence: IndexEvidenceV1!
+  owner: String!
+  found: Boolean!
+  preferences: NotificationPreferencesV1
+}
+
 type CycleV1 {
   coordinate: String!
   id: String!
@@ -499,6 +720,23 @@ type Query {
 
   project(repository: String!, project: String!, allowIncomplete: Boolean = false): ProjectResultV1!
   projects(repository: String!, team: String = "", parent: String = "", variant: String = "", includeArchived: Boolean = false, limit: Int = 100, allowIncomplete: Boolean = false): ProjectPageV1!
+  # initiatives is a separate field rather than projects(variant:"initiative")
+  # because the coordinator registers a separate method and a grant scope names
+  # methods: folding the two together would make "may list projects" and "may
+  # list initiatives" indistinguishable in a scope while looking like a filter.
+  initiatives(repository: String!, team: String = "", parent: String = "", includeArchived: Boolean = false, limit: Int = 100, allowIncomplete: Boolean = false): ProjectPageV1!
+  projectHealth(repository: String!, project: String!, limit: Int = 100, allowIncomplete: Boolean = false): ProjectHealthPageV1!
+  projectRollup(repository: String!, project: String!, allowIncomplete: Boolean = false): ProjectRollupV1!
+  roadmap(repository: String!, team: String = "", variant: String = "", includeArchived: Boolean = false, includeRollup: Boolean = false, limit: Int = 100, allowIncomplete: Boolean = false): RoadmapV1!
+
+  # Both notification fields answer about the AUTHENTICATED PRINCIPAL'S OWN
+  # state. The owner is resolved from the root principal this request
+  # authorized as; an owner argument naming anybody else is refused rather than
+  # answered. Both require repository-wide authority: a notification stream is
+  # one person's whole stream across the repository, not a team's or a
+  # project's, and no filter exists that could narrow it faithfully.
+  inbox(repository: String!, owner: String = "", afterCursor: String = "", includeRead: Boolean = false, includeSnoozed: Boolean = false, includeDismissed: Boolean = false, limit: Int = 100, evaluatedAt: String = "", allowIncomplete: Boolean = false): InboxPageV1!
+  notificationPreferences(repository: String!, owner: String = "", eventId: String = "", allowIncomplete: Boolean = false): NotificationPreferencesResultV1!
 
   cycle(repository: String!, cycle: String!, at: String = "", allowIncomplete: Boolean = false): CycleResultV1!
   cycles(repository: String!, team: String = "", phase: String = "", at: String = "", includeClosed: Boolean = false, limit: Int = 100, allowIncomplete: Boolean = false): CyclePageV1!

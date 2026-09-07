@@ -31,13 +31,21 @@ func QueryFieldMethods() map[string]string {
 		"taskGraph":     "task/graph",
 		"project":       "project/get",
 		"projects":      "project/list",
-		"cycle":         "cycle/get",
-		"cycles":        "cycle/list",
-		"view":          "view/get",
-		"views":         "view/list",
-		"viewRun":       "view/run",
-		"intake":        "intake/show",
-		"intakes":       "intake/list",
+		"initiatives":   "initiative/list",
+		"projectHealth": "project/health-list",
+		"projectRollup": "project/rollup",
+		"roadmap":       "roadmap/list",
+
+		"inbox":                   "inbox/list",
+		"notificationPreferences": "notify-prefs/get",
+
+		"cycle":   "cycle/get",
+		"cycles":  "cycle/list",
+		"view":    "view/get",
+		"views":   "view/list",
+		"viewRun": "view/run",
+		"intake":  "intake/show",
+		"intakes": "intake/list",
 	}
 }
 

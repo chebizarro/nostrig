@@ -8,6 +8,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/history"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/project"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 )
@@ -685,6 +686,364 @@ type IntakePageV1 struct {
 	Evidence  IndexEvidenceV1
 	Authority string
 	Intakes   []IntakeV1
+}
+
+// ------------------------------------------------------- notification reads
+//
+// The notification:read profile's two methods are one principal's OWN state.
+// Every type below therefore names the owner it answered for: an inbox page
+// that did not say whose inbox it is would be a page a caller could mistake for
+// somebody else's.
+
+// InboxEntryV1 is one coalesced notification with the state its owner put it in.
+type InboxEntryV1 struct {
+	IdempotencyKey string
+	Rule           string
+	Channel        string
+	SubjectType    string
+	Subject        string
+	Team           string
+	SourceType     string
+	SourceEventID  string
+	OccurredAt     Long
+	Presentation   string
+	// Cursor is rendered in the exact wire form the coordinator parses back, so
+	// a caller pages by echoing what it was given rather than by reassembling a
+	// tuple this API would then have to agree with.
+	Cursor       string
+	ReadAt       *Long
+	SnoozedUntil *Long
+	DismissedAt  *Long
+	// StateEventID is the owner's own signed revision for this notification, and
+	// what a following inbox mutation must name as its expected event.
+	StateEventID string
+	Completeness string
+	Reason       string
+}
+
+func inboxEntryFrom(view taskfabric.InboxEntryView) InboxEntryV1 {
+	entry := InboxEntryV1{
+		IdempotencyKey: view.IdempotencyKey, Rule: string(view.Rule), Channel: string(view.Channel),
+		SubjectType: string(view.SubjectType), Subject: view.Subject, Team: view.Team,
+		SourceType: string(view.SourceType), SourceEventID: view.SourceEventID,
+		OccurredAt: Long(view.OccurredAt), Presentation: string(view.Presentation),
+		Cursor: taskfabric.FormatInboxCursor(view.Cursor), StateEventID: view.StateEventID,
+		Completeness: string(view.Completeness), Reason: string(view.Reason),
+	}
+	entry.ReadAt = optionalLong(view.ReadAt)
+	entry.SnoozedUntil = optionalLong(view.SnoozedUntil)
+	entry.DismissedAt = optionalLong(view.DismissedAt)
+	return entry
+}
+
+// InboxPageV1 is one bounded page of one principal's inbox.
+type InboxPageV1 struct {
+	Evidence IndexEvidenceV1
+	Owner    string
+	// EvaluatedAt is the instant snooze expiry was decided against. It travels
+	// because the same inbox answers differently a second later.
+	EvaluatedAt Long
+	Entries     []InboxEntryV1
+	LastSeen    string
+	NextCursor  string
+	// Complete is the landed service's own qualification of the page. It is
+	// reported rather than folded into evidence: a short inbox and a complete one
+	// look identical to a reader that cannot see it.
+	Complete bool
+	Reasons  []string
+}
+
+// NotificationPreferencesV1 is the preference document that governs a principal.
+//
+// Default marks the virtual document that applies when nothing has been
+// published. It is reported rather than hidden because "enabled by default" and
+// "explicitly enabled" are different facts: the first changes when the
+// contract's defaults change, the second cannot.
+type NotificationPreferencesV1 struct {
+	Repository      string
+	Owner           string
+	Default         bool
+	Digest          string
+	EventID         string
+	PreviousEventID string
+	Author          string
+	CreatedAt       Long
+	Generation      string
+	Completeness    string
+	Reason          string
+	// Preferences is the complete document. A client needs the routes and mutes
+	// themselves, not a rendering of them.
+	Preferences JSON
+}
+
+func notificationPreferencesFrom(view taskfabric.NotificationPreferencesView) (NotificationPreferencesV1, error) {
+	preferences, err := newJSON(view.Preferences)
+	if err != nil {
+		return NotificationPreferencesV1{}, err
+	}
+	return NotificationPreferencesV1{
+		Repository: view.Repository, Owner: view.Owner, Default: view.Default, Digest: view.Digest,
+		EventID: view.EventID, PreviousEventID: view.PreviousEventID, Author: view.Author,
+		CreatedAt: Long(view.CreatedAt), Generation: view.Generation,
+		Completeness: string(view.Completeness), Reason: string(view.Reason), Preferences: preferences,
+	}, nil
+}
+
+// NotificationPreferencesResultV1 is one preference read.
+type NotificationPreferencesResultV1 struct {
+	Evidence    IndexEvidenceV1
+	Owner       string
+	Found       bool
+	Preferences *NotificationPreferencesV1
+}
+
+// ------------------------------------------------------------ project reads
+
+// ProjectHealthUpdateV1 is one retained project-health update.
+type ProjectHealthUpdateV1 struct {
+	EventID        string
+	Project        string
+	ProjectEventID string
+	Author         string
+	RecordedAt     Long
+	Health         string
+	Narrative      string
+	Parents        []string
+	Disposition    string
+	Completeness   string
+	Reason         string
+}
+
+func projectHealthUpdateFrom(view taskfabric.ProjectHealthUpdateView) ProjectHealthUpdateV1 {
+	return ProjectHealthUpdateV1{
+		EventID: view.EventID, Project: view.Project, ProjectEventID: view.ProjectEventID,
+		Author: view.Author, RecordedAt: Long(view.RecordedAt), Health: string(view.Health),
+		Narrative: view.Narrative, Parents: nonNilStrings(view.Parents),
+		Disposition: string(view.Disposition), Completeness: string(view.Completeness),
+		Reason: string(view.Reason),
+	}
+}
+
+// ProjectHealthPageV1 is one project's retained health stream and the fold over
+// it. The fold travels because the newest update is not necessarily the winner:
+// a stream with missing causal parents has no authoritative one.
+type ProjectHealthPageV1 struct {
+	Evidence IndexEvidenceV1
+	Project  string
+	Updates  []ProjectHealthUpdateV1
+	Fold     JSON
+}
+
+// ProjectGraphProofV1 is the evidence one project-graph answer rests on.
+type ProjectGraphProofV1 struct {
+	Generation   string
+	NodeCount    int32
+	TaskCount    int32
+	MaximumDepth int32
+	Completeness string
+	Reason       string
+	// Authoritative is true only when the graph, its health folds, and the relay
+	// coverage the membership rests on are all settled.
+	Authoritative bool
+}
+
+func projectGraphProofFrom(proof project.GraphProof) ProjectGraphProofV1 {
+	return ProjectGraphProofV1{
+		Generation: proof.Generation, NodeCount: int32(proof.NodeCount),
+		TaskCount: int32(proof.TaskCount), MaximumDepth: int32(proof.MaximumDepth),
+		Completeness: string(proof.Completeness), Reason: string(proof.Reason),
+		Authoritative: proof.Authoritative,
+	}
+}
+
+// ProjectGraphGapV1 is one open gap in the project graph.
+type ProjectGraphGapV1 struct {
+	Kind       string
+	Coordinate string
+	Reference  string
+	Reason     string
+	Detail     string
+}
+
+func projectGraphGapsFrom(gaps []project.GraphGap) []ProjectGraphGapV1 {
+	out := make([]ProjectGraphGapV1, 0, len(gaps))
+	for _, gap := range gaps {
+		out = append(out, ProjectGraphGapV1{
+			Kind: string(gap.Kind), Coordinate: gap.Coordinate, Reference: gap.Reference,
+			Reason: string(gap.Reason), Detail: gap.Detail,
+		})
+	}
+	return out
+}
+
+// TaskRollupV1 counts the tasks one project's policy includes.
+type TaskRollupV1 struct {
+	TotalCount     int32
+	TriageCount    int32
+	BacklogCount   int32
+	UnstartedCount int32
+	StartedCount   int32
+	CompletedCount int32
+	CanceledCount  int32
+	DeletedCount   int32
+	ArchivedCount  int32
+	// ActionableDenominator excludes deleted, archived, and canceled tasks: none
+	// of them is work anyone can still do, so counting them would make a project
+	// look less finished the more work it abandoned.
+	ActionableDenominator int32
+	CompletedNumerator    int32
+	ProgressPpm           int32
+}
+
+// SubprojectRollupV1 counts the projects beneath a root under its policy.
+type SubprojectRollupV1 struct {
+	TotalCount            int32
+	DirectCount           int32
+	BacklogCount          int32
+	UnstartedCount        int32
+	StartedCount          int32
+	CompletedCount        int32
+	CanceledCount         int32
+	ArchivedCount         int32
+	ActionableDenominator int32
+	CompletedNumerator    int32
+	ProgressPpm           int32
+}
+
+// ProjectRollupPolicyV1 is the signed policy a rollup was computed under.
+//
+// It travels with the numbers because the numbers are only comparable against
+// it: two projects with different subproject policies are not counting the same
+// thing, and a reader that could not see which policy applied would have no way
+// to know that.
+type ProjectRollupPolicyV1 struct {
+	IncludeTasks bool
+	// Subprojects is one of none, direct, or recursive.
+	Subprojects                string
+	IncludeArchivedSubprojects bool
+}
+
+// ProjectRollupDetailV1 is one project's computed progress.
+//
+// Task and subproject progress are reported separately and never combined: a
+// single blended percentage would count the same finished work twice -- once as
+// a completed task and once inside a completed subproject -- and no reader could
+// unpick which.
+type ProjectRollupDetailV1 struct {
+	Repository       string
+	Coordinate       string
+	Policy           ProjectRollupPolicyV1
+	Tasks            TaskRollupV1
+	Subprojects      SubprojectRollupV1
+	IncludedTaskIds  []string
+	IncludedProjects []string
+	Proof            ProjectGraphProofV1
+	Gaps             []ProjectGraphGapV1
+}
+
+func projectRollupDetailFrom(result project.RollupResult) ProjectRollupDetailV1 {
+	return ProjectRollupDetailV1{
+		Repository: result.Repository, Coordinate: result.Coordinate,
+		Policy: ProjectRollupPolicyV1{
+			IncludeTasks: result.Policy.IncludeTasks, Subprojects: string(result.Policy.Subprojects),
+			IncludeArchivedSubprojects: result.Policy.IncludeArchivedSubprojects,
+		},
+		Tasks: TaskRollupV1{
+			TotalCount: int32(result.Tasks.TotalCount), TriageCount: int32(result.Tasks.TriageCount),
+			BacklogCount: int32(result.Tasks.BacklogCount), UnstartedCount: int32(result.Tasks.UnstartedCount),
+			StartedCount: int32(result.Tasks.StartedCount), CompletedCount: int32(result.Tasks.CompletedCount),
+			CanceledCount: int32(result.Tasks.CanceledCount), DeletedCount: int32(result.Tasks.DeletedCount),
+			ArchivedCount:         int32(result.Tasks.ArchivedCount),
+			ActionableDenominator: int32(result.Tasks.ActionableDenominator),
+			CompletedNumerator:    int32(result.Tasks.CompletedNumerator),
+			ProgressPpm:           result.Tasks.ProgressPPM,
+		},
+		Subprojects: SubprojectRollupV1{
+			TotalCount: int32(result.Subprojects.TotalCount), DirectCount: int32(result.Subprojects.DirectCount),
+			BacklogCount: int32(result.Subprojects.BacklogCount), UnstartedCount: int32(result.Subprojects.UnstartedCount),
+			StartedCount: int32(result.Subprojects.StartedCount), CompletedCount: int32(result.Subprojects.CompletedCount),
+			CanceledCount: int32(result.Subprojects.CanceledCount), ArchivedCount: int32(result.Subprojects.ArchivedCount),
+			ActionableDenominator: int32(result.Subprojects.ActionableDenominator),
+			CompletedNumerator:    int32(result.Subprojects.CompletedNumerator),
+			ProgressPpm:           result.Subprojects.ProgressPPM,
+		},
+		IncludedTaskIds: nonNilStrings(result.IncludedTaskIDs), IncludedProjects: nonNilStrings(result.IncludedProjects),
+		Proof: projectGraphProofFrom(result.Proof), Gaps: projectGraphGapsFrom(result.Gaps),
+	}
+}
+
+// ProjectRollupV1 is one project/rollup answer.
+type ProjectRollupV1 struct {
+	Evidence IndexEvidenceV1
+	Rollup   ProjectRollupDetailV1
+}
+
+// RoadmapEntryV1 is one ordered roadmap row.
+type RoadmapEntryV1 struct {
+	// Scope is the team a project is planned under, or its repository.
+	Scope        string
+	Coordinate   string
+	Variant      string
+	Name         string
+	Status       string
+	Health       string
+	Priority     int32
+	RoadmapRank  Long
+	Parent       string
+	Archived     bool
+	Completeness string
+	Reason       string
+	// TaskProgressPpm is meaningful only when the query asked for rollups; the
+	// rollup itself is null otherwise rather than zero-valued, so "not asked for"
+	// and "nothing done" stay distinguishable.
+	TaskProgressPpm int32
+	Rollup          *ProjectRollupDetailV1
+}
+
+// RoadmapV1 is one deterministically ordered roadmap.
+//
+// The order is (scope, roadmapRank, coordinate). Rank collisions are legal --
+// ranks are chosen by callers, not allocated -- so the coordinate is the final
+// tiebreak, which makes two readers of one generation agree with no allocator.
+type RoadmapV1 struct {
+	Evidence   IndexEvidenceV1
+	Repository string
+	Entries    []RoadmapEntryV1
+	Proof      ProjectGraphProofV1
+	Gaps       []ProjectGraphGapV1
+}
+
+func roadmapFrom(result project.RoadmapResult, evidence IndexEvidenceV1) RoadmapV1 {
+	page := RoadmapV1{
+		Evidence: evidence, Repository: result.Repository,
+		Entries: make([]RoadmapEntryV1, 0, len(result.Entries)),
+		Proof:   projectGraphProofFrom(result.Proof), Gaps: projectGraphGapsFrom(result.Gaps),
+	}
+	for _, entry := range result.Entries {
+		row := RoadmapEntryV1{
+			Scope: entry.Scope, Coordinate: entry.Coordinate, Variant: string(entry.Variant),
+			Name: entry.Name, Status: string(entry.Status), Health: string(entry.Health),
+			Priority: entry.Priority, RoadmapRank: Long(entry.RoadmapRank), Parent: entry.Parent,
+			Archived: entry.Archived, Completeness: string(entry.Completeness),
+			Reason: string(entry.Reason), TaskProgressPpm: entry.TaskProgressPPM,
+		}
+		if entry.Rollup != nil {
+			rollup := projectRollupDetailFrom(*entry.Rollup)
+			row.Rollup = &rollup
+		}
+		page.Entries = append(page.Entries, row)
+	}
+	return page
+}
+
+// optionalLong keeps an absent timestamp absent. Collapsing a nil to zero would
+// report "never read" and "read at the epoch" as the same fact.
+func optionalLong(value *int64) *Long {
+	if value == nil {
+		return nil
+	}
+	converted := Long(*value)
+	return &converted
 }
 
 // nonNilStrings keeps every list field a non-null array on the wire. A GraphQL

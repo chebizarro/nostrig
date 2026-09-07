@@ -268,7 +268,12 @@ func (h *Handler) dispatchProjectQuery(ctx context.Context, descriptor MethodDes
 }
 
 // dispatchRoadmapQuery answers a roadmap listing from the project graph.
-func (h *Handler) dispatchRoadmapQuery(ctx context.Context, params map[string]any) (any, error) {
+//
+// It takes the caller's projection visibility for the same reason
+// dispatchProjectQuery does: a roadmap is a project listing in rank order, and
+// a listing that ignored project-scope narrowing would be a way to read every
+// project through a grant that names one.
+func (h *Handler) dispatchRoadmapQuery(ctx context.Context, params map[string]any, visibility ProjectionVisibility) (any, error) {
 	repository := stringParam(params, "repo_addr")
 	if repository == "" {
 		return nil, fmt.Errorf("repo_addr is required")
@@ -295,6 +300,10 @@ func (h *Handler) dispatchRoadmapQuery(ctx context.Context, params map[string]an
 			return nil, fmt.Errorf("limit must be a positive integer")
 		}
 		query.Limit = limit
+	}
+	if visibility.ProjectRestricted {
+		query.VisibilityRestricted = true
+		query.Coordinates = append([]string(nil), visibility.ProjectIDs...)
 	}
 	result := RoadmapListResult{
 		Schema: RoadmapListSchema, Repository: repository,

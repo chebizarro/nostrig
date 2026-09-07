@@ -652,6 +652,307 @@ func (r *queryResolver) Projects(ctx context.Context, args projectsArgs) (Projec
 	return page, nil
 }
 
+type initiativesArgs struct {
+	Repository      string
+	Team            string
+	Parent          string
+	IncludeArchived bool
+	Limit           int32
+	AllowIncomplete bool
+}
+
+// Initiatives lists the repository's initiatives. Method: initiative/list.
+//
+// It is a separate field rather than `projects(variant: "initiative")` because
+// the coordinator registers a separate method, and a grant scope names methods:
+// folding the two into one field would have made "may list projects" and "may
+// list initiatives" indistinguishable in a scope while looking like a filter.
+func (r *queryResolver) Initiatives(ctx context.Context, args initiativesArgs) (ProjectPageV1, error) {
+	limit, err := pageSize(args.Limit, MaxBoundedListSize, "limit")
+	if err != nil {
+		return ProjectPageV1{}, err
+	}
+	params := map[string]any{"limit": strconv.Itoa(limit), "include_archived": args.IncludeArchived,
+		"allow_incomplete": args.AllowIncomplete}
+	putIfSet(params, "team", args.Team)
+	putIfSet(params, "parent", args.Parent)
+	raw, snapshot, err := r.read(ctx, readCall{
+		Method: "initiative/list", Repository: args.Repository, Params: params,
+		Cost: costRootField + limit*costPerPageItem, RequireRepositoryWide: strings.TrimSpace(args.Team) == "",
+	})
+	if err != nil {
+		return ProjectPageV1{}, err
+	}
+	result, ok := raw.(taskfabric.ProjectListResult)
+	if !ok {
+		return ProjectPageV1{}, mistyped("initiative/list", raw)
+	}
+	evidence, err := r.finish(ctx, snapshot, ResultEvidence{})
+	if err != nil {
+		return ProjectPageV1{}, err
+	}
+	page := ProjectPageV1{Evidence: evidence, Projects: make([]ProjectV1, 0, len(result.Projects))}
+	for _, view := range result.Projects {
+		project, err := projectFrom(view)
+		if err != nil {
+			return ProjectPageV1{}, err
+		}
+		page.Projects = append(page.Projects, project)
+	}
+	return page, nil
+}
+
+type projectHealthArgs struct {
+	Repository      string
+	Project         string
+	Limit           int32
+	AllowIncomplete bool
+}
+
+// ProjectHealth lists one project's retained health updates and the fold over
+// them. Method: project/health-list.
+//
+// The project is named, so a grant narrowed to that project satisfies this
+// field exactly as it satisfies `project`. No repository-wide authority is
+// required and none is implied.
+func (r *queryResolver) ProjectHealth(ctx context.Context, args projectHealthArgs) (ProjectHealthPageV1, error) {
+	limit, err := pageSize(args.Limit, MaxBoundedListSize, "limit")
+	if err != nil {
+		return ProjectHealthPageV1{}, err
+	}
+	params := map[string]any{
+		"project": strings.TrimSpace(args.Project), "limit": strconv.Itoa(limit),
+		"allow_incomplete": args.AllowIncomplete,
+	}
+	raw, snapshot, err := r.read(ctx, readCall{
+		Method: "project/health-list", Repository: args.Repository, Params: params,
+		Cost: costRootField + limit*costPerPageItem,
+	})
+	if err != nil {
+		return ProjectHealthPageV1{}, err
+	}
+	result, ok := raw.(taskfabric.ProjectHealthListResult)
+	if !ok {
+		return ProjectHealthPageV1{}, mistyped("project/health-list", raw)
+	}
+	evidence, err := r.finish(ctx, snapshot, ResultEvidence{})
+	if err != nil {
+		return ProjectHealthPageV1{}, err
+	}
+	fold, err := newJSON(result.Fold)
+	if err != nil {
+		return ProjectHealthPageV1{}, err
+	}
+	page := ProjectHealthPageV1{
+		Evidence: evidence, Project: result.Project, Fold: fold,
+		Updates: make([]ProjectHealthUpdateV1, 0, len(result.Updates)),
+	}
+	for _, update := range result.Updates {
+		page.Updates = append(page.Updates, projectHealthUpdateFrom(update))
+	}
+	return page, nil
+}
+
+type projectRollupArgs struct {
+	Repository      string
+	Project         string
+	AllowIncomplete bool
+}
+
+// ProjectRollup computes one project's progress under its own signed policy.
+// Method: project/rollup.
+func (r *queryResolver) ProjectRollup(ctx context.Context, args projectRollupArgs) (ProjectRollupV1, error) {
+	params := map[string]any{
+		"project": strings.TrimSpace(args.Project), "allow_incomplete": args.AllowIncomplete,
+	}
+	// A rollup walks the project's whole membership subtree, so it is charged as
+	// a full bounded page rather than as a single object read.
+	raw, snapshot, err := r.read(ctx, readCall{
+		Method: "project/rollup", Repository: args.Repository, Params: params,
+		Cost: costRootField + MaxBoundedListSize*costPerPageItem,
+	})
+	if err != nil {
+		return ProjectRollupV1{}, err
+	}
+	result, ok := raw.(taskfabric.ProjectRollupResult)
+	if !ok {
+		return ProjectRollupV1{}, mistyped("project/rollup", raw)
+	}
+	evidence, err := r.finish(ctx, snapshot, ResultEvidence{})
+	if err != nil {
+		return ProjectRollupV1{}, err
+	}
+	return ProjectRollupV1{Evidence: evidence, Rollup: projectRollupDetailFrom(result.Rollup)}, nil
+}
+
+type roadmapArgs struct {
+	Repository      string
+	Team            string
+	Variant         string
+	IncludeArchived bool
+	IncludeRollup   bool
+	Limit           int32
+	AllowIncomplete bool
+}
+
+// Roadmap lists a repository's projects in deterministic roadmap order.
+// Method: roadmap/list.
+//
+// An unscoped roadmap answers about the repository as a whole, so it requires
+// repository-wide authority exactly as `projects` does; a team-scoped one is
+// answered under a team grant. Project-scope narrowing is applied by the landed
+// dispatcher, so a grant naming one project sees one row.
+func (r *queryResolver) Roadmap(ctx context.Context, args roadmapArgs) (RoadmapV1, error) {
+	limit, err := pageSize(args.Limit, MaxBoundedListSize, "limit")
+	if err != nil {
+		return RoadmapV1{}, err
+	}
+	params := map[string]any{"limit": strconv.Itoa(limit), "include_archived": args.IncludeArchived,
+		"include_rollup": args.IncludeRollup, "allow_incomplete": args.AllowIncomplete}
+	putIfSet(params, "team", args.Team)
+	putIfSet(params, "variant", args.Variant)
+	// A rollup per entry is a subtree walk per entry, so asking for them costs
+	// what it actually costs rather than what a bare listing costs.
+	cost := costRootField + limit*costPerPageItem
+	if args.IncludeRollup {
+		cost = costRootField + limit*costRollupPerItem
+	}
+	raw, snapshot, err := r.read(ctx, readCall{
+		Method: "roadmap/list", Repository: args.Repository, Params: params,
+		Cost: cost, RequireRepositoryWide: strings.TrimSpace(args.Team) == "",
+	})
+	if err != nil {
+		return RoadmapV1{}, err
+	}
+	result, ok := raw.(taskfabric.RoadmapListResult)
+	if !ok {
+		return RoadmapV1{}, mistyped("roadmap/list", raw)
+	}
+	evidence, err := r.finish(ctx, snapshot, ResultEvidence{})
+	if err != nil {
+		return RoadmapV1{}, err
+	}
+	return roadmapFrom(result.Roadmap, evidence), nil
+}
+
+// ----------------------------------------------------------- notifications
+//
+// Both fields answer about the AUTHENTICATED PRINCIPAL'S OWN state. The owner
+// is never taken from the request: the landed dispatcher resolves it from the
+// root principal this request authorized as, and refuses an `owner` argument
+// naming anybody else. An installed app therefore reads the inbox of the person
+// who installed it, and no one else's.
+//
+// Both require repository-wide authority. A notification stream is not scoped to
+// a team or a project -- it is one person's whole stream across the repository,
+// and no filter exists that could narrow it faithfully -- so a grant that names
+// only a team or a project cannot describe authority over it, and is refused
+// rather than answered with a page nothing narrowed.
+
+type inboxArgs struct {
+	Repository       string
+	Owner            string
+	AfterCursor      string
+	IncludeRead      bool
+	IncludeSnoozed   bool
+	IncludeDismissed bool
+	Limit            int32
+	EvaluatedAt      string
+	AllowIncomplete  bool
+}
+
+// Inbox lists the authenticated principal's notifications. Method: inbox/list.
+func (r *queryResolver) Inbox(ctx context.Context, args inboxArgs) (InboxPageV1, error) {
+	limit, err := pageSize(args.Limit, MaxBoundedListSize, "limit")
+	if err != nil {
+		return InboxPageV1{}, err
+	}
+	params := map[string]any{
+		"limit": strconv.Itoa(limit), "include_read": args.IncludeRead,
+		"include_snoozed": args.IncludeSnoozed, "include_dismissed": args.IncludeDismissed,
+		"allow_incomplete": args.AllowIncomplete,
+	}
+	putIfSet(params, "owner", args.Owner)
+	putIfSet(params, "after_cursor", args.AfterCursor)
+	putIfSet(params, "evaluated_at", args.EvaluatedAt)
+	raw, snapshot, err := r.read(ctx, readCall{
+		Method: "inbox/list", Repository: args.Repository, Params: params,
+		Cost: costRootField + limit*costPerPageItem, RequireRepositoryWide: true,
+	})
+	if err != nil {
+		return InboxPageV1{}, err
+	}
+	result, ok := raw.(taskfabric.InboxListResult)
+	if !ok {
+		return InboxPageV1{}, mistyped("inbox/list", raw)
+	}
+	evidence, err := r.finish(ctx, snapshot, ResultEvidence{})
+	if err != nil {
+		return InboxPageV1{}, err
+	}
+	page := InboxPageV1{
+		Evidence: evidence, Owner: result.Owner, EvaluatedAt: Long(result.EvaluatedAt),
+		Entries:  make([]InboxEntryV1, 0, len(result.Entries)),
+		Complete: result.Complete, Reasons: nonNilStrings(result.Reasons),
+	}
+	if result.LastSeen != nil {
+		page.LastSeen = taskfabric.FormatInboxCursor(*result.LastSeen)
+	}
+	if result.NextCursor != nil {
+		page.NextCursor = taskfabric.FormatInboxCursor(*result.NextCursor)
+	}
+	for _, entry := range result.Entries {
+		page.Entries = append(page.Entries, inboxEntryFrom(entry))
+	}
+	return page, nil
+}
+
+type notificationPreferencesArgs struct {
+	Repository      string
+	Owner           string
+	EventID         string
+	AllowIncomplete bool
+}
+
+// NotificationPreferences reads the preference document governing the
+// authenticated principal. Method: notify-prefs/get.
+//
+// The method's `policy` and `policy_event_id` pins are deliberately NOT
+// arguments here. They choose the repository-policy revision the virtual
+// default is derived under, and that is a fact the coordinator owns: letting a
+// third-party integration pick it would let the integration choose which
+// defaults it is told about.
+func (r *queryResolver) NotificationPreferences(ctx context.Context, args notificationPreferencesArgs) (NotificationPreferencesResultV1, error) {
+	params := map[string]any{"allow_incomplete": args.AllowIncomplete}
+	putIfSet(params, "owner", args.Owner)
+	putIfSet(params, "event_id", args.EventID)
+	raw, snapshot, err := r.read(ctx, readCall{
+		Method: "notify-prefs/get", Repository: args.Repository, Params: params,
+		Cost: costRootField, RequireRepositoryWide: true,
+	})
+	if err != nil {
+		return NotificationPreferencesResultV1{}, err
+	}
+	result, ok := raw.(taskfabric.NotificationPreferencesReadResult)
+	if !ok {
+		return NotificationPreferencesResultV1{}, mistyped("notify-prefs/get", raw)
+	}
+	evidence, err := r.finish(ctx, snapshot, ResultEvidence{})
+	if err != nil {
+		return NotificationPreferencesResultV1{}, err
+	}
+	answer := NotificationPreferencesResultV1{Evidence: evidence, Owner: result.Owner, Found: result.Found}
+	if result.Preferences == nil {
+		return answer, nil
+	}
+	preferences, err := notificationPreferencesFrom(*result.Preferences)
+	if err != nil {
+		return NotificationPreferencesResultV1{}, err
+	}
+	answer.Preferences = &preferences
+	return answer, nil
+}
+
 // ------------------------------------------------------------------ cycles
 
 type cycleArgs struct {
