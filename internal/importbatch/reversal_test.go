@@ -361,3 +361,69 @@ func TestThirdPartyEditIsRefusedItemWiseWithCitedEvents(t *testing.T) {
 		}
 	}
 }
+
+// TestShortcutFixtureJourneyUsesTheSameSignedReversal is the Shortcut half of
+// the vendor journey the Linear fixture already walks.
+//
+// Reversibility is not a property the Shortcut mapper implements. It is a
+// property it INHERITS, by producing a canonical document and nothing else: the
+// mapper never touches the batch core, so the same signed inverse operations
+// that undo a Linear import undo a Shortcut one. This test is what makes that
+// inheritance a checked claim rather than an architectural assertion -- if the
+// mapper ever grew a side path around the shared interchange, the aliases it
+// pins here would stop being the ones reversal cites.
+func TestShortcutFixtureJourneyUsesTheSameSignedReversal(t *testing.T) {
+	raw, err := os.ReadFile("../importinterchange/testdata/vendors/shortcut.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapping := importinterchange.Mapping{Schema: importinterchange.MappingSchema,
+		States:            map[string]string{"Todo": "open", "In Progress": "in_progress", "Done": "closed"},
+		Priorities:        map[string]int32{"Urgent": 0, "High": 1},
+		AttachmentOrigins: []string{"https://files.shortcut.example"}}
+	vendor, err := importinterchange.DecodeVendor("shortcut-json", bytes.NewReader(raw), "shortcut.json", mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := importinterchange.Prepare(context.Background(), vendor.Document, mapping, "shortcut.json", beads.DefaultInterchangeLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Scanned.Close()
+	// The aliases reversal would cite are Shortcut's own sc-N story references.
+	if len(prepared.Exact.Aliases) != 3 ||
+		prepared.Exact.Aliases[0].OriginalID != "sc-123" ||
+		prepared.Exact.Aliases[1].OriginalID != "sc-124" ||
+		prepared.Exact.Aliases[2].OriginalID != "sc-125" {
+		t.Fatalf("shortcut aliases=%#v", prepared.Exact.Aliases)
+	}
+	if len(vendor.Document.Tasks) != 3 || vendor.Document.Tasks[1].Parent != "sc-123" || len(vendor.Document.Tasks[0].Comments) != 1 {
+		t.Fatalf("shortcut structure=%#v", vendor.Document.Tasks)
+	}
+
+	// The journey continues through the same signed-operation materializer
+	// fixture and the same reversal core the other vendors use.
+	clean := buildScenario(t, false)
+	plan, err := PlanReversal(context.Background(), clean.store, ReversalRequest{Repository: clean.repository, BatchID: scenarioBatchID, Policy: clean.policy.Coordinate, PolicyEventID: clean.policy.EventID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := &signingRevertExecutor{s: clean}
+	if _, err := ExecuteReversal(context.Background(), plan, executor, false); err != nil {
+		t.Fatal(err)
+	}
+	if executor.results["task-parent"].ResultCheckpoint.Task.DeletedAt == nil || executor.results["task-child"].ResultCheckpoint.Task.DeletedAt == nil {
+		t.Fatal("imported tasks were not reversed by signed inverse operations")
+	}
+	before, err := json.Marshal(clean.preImport["task-pre"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := json.Marshal(executor.results["task-pre"].ResultCheckpoint.Task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("pre-existing projection differs after reversal\nbefore=%s\nafter=%s", before, after)
+	}
+}

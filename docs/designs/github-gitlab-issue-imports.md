@@ -46,10 +46,37 @@ tags become labels; assignees become placeholders; and comment stories become
 notes. Non-comment activity stories are skipped. Completed/open are source
 states and still require explicit mapping.
 
-Shortcut is the named follow-up `nostrig-h0sa`. Its workspace
-export is a collection that must join stories, epics, iterations, members, and
-comment files. A `DecodeShortcutJSON` skeleton refuses with that follow-up name;
-the CLI does not advertise a misleading partial `shortcut-json` format.
+`shortcut-json` is implemented under `nostrig-h0sa`, and the join the deferral
+named is the mapper's substance. A Shortcut export is one JSON document whose
+top-level keys are the REST v3 resource collections; a story names its state,
+epic, iteration, owner, and comment authors only by opaque id, so
+`workflow_state_id` means nothing without `workflows[].states[]` and an owner is
+a bare UUID. Every reference is resolved against the export and an unresolvable
+one is a **named refusal**, not a dropped field — which is precisely what
+"treating one file as complete would silently lose references" was protecting.
+
+Stories become tasks under Shortcut's own `sc-N` reference (the identifier the
+product puts in branch names, so the imported alias stays useful to a human);
+`parent_story_id` becomes the task parent; epics become projects and iterations
+become cycles; the legacy per-story project is the project fallback only where
+there is no epic. Stories, epics, iterations, and projects are numbered on four
+independent integer sequences, so each is namespaced — an unprefixed mapper
+would bind a story's cycle to an epic that merely shared its number. States and
+priorities both go through the mapping config; Shortcut has no native priority
+column, so a priority is read from the workspace's own `Priority` custom field,
+joined through the custom-field catalog because a story's entry names only a
+`field_id`. Comments become imported notes with asserted author and time, and a
+deleted comment — which keeps its row and loses its text — is skipped rather
+than imported as an empty note attributed to its author. A story link is written
+from the subject's side only, because Shortcut stores the same link on both
+stories. Uploaded files and external links are attachment URLs held to the same
+signed conversation-origin allowlist as every other vendor.
+
+One correction to the record: Shortcut's first-party admin export is **CSV**,
+and there is no documented first-party JSON data-export endpoint. The entities
+are documented in REST API v3 and the fixture matches them field for field; the
+JSON container is the API-collection convention. The source is therefore named
+`shortcut.workspace-export.v1` rather than anything implying a data-export API.
 
 ## Security and reversibility
 

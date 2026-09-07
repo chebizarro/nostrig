@@ -157,10 +157,25 @@ func TestAsanaJSONAcceptsGzippedResourceExport(t *testing.T) {
 	}
 }
 
-func TestShortcutSkeletonNamesFollowUp(t *testing.T) {
-	_, err := DecodeShortcutJSON(strings.NewReader(`{}`), "shortcut.json", snapshotMapping())
-	if err == nil || err.Error() != "shortcut-json is deferred to follow-up nostrig-5109-shortcut-export: a complete workspace export join is required" {
-		t.Fatalf("err=%v", err)
+// TestShortcutIsNoLongerDeferred replaces the skeleton's fails-if-improved
+// assertion, which was a tripwire: it pinned the refusal wording so that
+// implementing the format could not land without the acceptance ledger being
+// updated in the same change. The format landed, so the tripwire is spent and
+// this is what stands in its place -- an empty export is now a valid empty
+// document rather than a refusal naming a follow-up.
+func TestShortcutIsNoLongerDeferred(t *testing.T) {
+	result, err := DecodeShortcutJSON(strings.NewReader(`{}`), "shortcut.json", snapshotMapping())
+	if err != nil {
+		t.Fatalf("an empty Shortcut export is empty, not an error: %v", err)
+	}
+	if result.Document.Source != ShortcutSource {
+		t.Fatalf("document=%+v", result.Document)
+	}
+	if len(result.Document.Tasks) != 0 || len(result.Document.Projects) != 0 || len(result.Document.Cycles) != 0 {
+		t.Fatalf("an empty export must produce empty catalogs: %+v", result.Document)
+	}
+	if _, err := DecodeVendor("shortcut-json", strings.NewReader(`{}`), "shortcut.json", snapshotMapping()); err != nil {
+		t.Fatalf("shortcut-json is not reachable through the shared dispatch: %v", err)
 	}
 }
 

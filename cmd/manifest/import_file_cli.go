@@ -92,7 +92,7 @@ func newFileImportCmd() *cobra.Command {
 			doc, err = importinterchange.Decode(strings.NewReader(string(raw)))
 		case "csv":
 			doc, err = importinterchange.DecodeCSV(strings.NewReader(string(raw)), args[0], mapping)
-		case "linear-csv", "linear-json", "jira-json", "asana-json":
+		case "linear-csv", "linear-json", "jira-json", "asana-json", "shortcut-json":
 			result, decodeErr := importinterchange.DecodeVendor(strings.ToLower(strings.TrimSpace(format)), strings.NewReader(string(raw)), args[0], mapping)
 			err = decodeErr
 			if decodeErr == nil {
@@ -100,14 +100,14 @@ func newFileImportCmd() *cobra.Command {
 				doc = result.Document
 			}
 		default:
-			return exitError(exitUsage, fmt.Errorf("--format must be interchange, csv, linear-csv, linear-json, jira-json, or asana-json"))
+			return exitError(exitUsage, fmt.Errorf("--format must be interchange, csv, linear-csv, linear-json, jira-json, asana-json, or shortcut-json"))
 		}
 		if err != nil {
 			return err
 		}
 		return executeInterchangeDocument(cmd, &indexed, mutation, doc, mapping, args[0], journalPath, policy, policyEventID, owner, vendor, "manifest.import-file.v1")
 	}}
-	cmd.Flags().StringVar(&format, "format", "", "Input format: interchange, csv, linear-csv, linear-json, jira-json, or asana-json")
+	cmd.Flags().StringVar(&format, "format", "", "Input format: interchange, csv, linear-csv, linear-json, jira-json, asana-json, or shortcut-json")
 	cmd.Flags().StringVar(&mappingPath, "mapping", "", "State mapping and optional CSV column mapping JSON (required)")
 	cmd.Flags().StringVar(&journalPath, "journal", "", "Operational resume journal path")
 	cmd.Flags().StringVar(&indexed.repoAddr, "repo-addr", indexed.repoAddr, "Canonical repository selector; defaults to MANIFEST_REPO_ADDR")

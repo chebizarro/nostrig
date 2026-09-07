@@ -1,0 +1,131 @@
+{
+  "workflows": [
+    {
+      "id": 500000001,
+      "name": "Engineering",
+      "states": [
+        {"id": 500000010, "name": "Todo", "type": "Unstarted", "position": 0},
+        {"id": 500000011, "name": "In Progress", "type": "Started", "position": 1},
+        {"id": 500000012, "name": "Done", "type": "Finished", "position": 2}
+      ]
+    }
+  ],
+  "custom_fields": [
+    {"id": "c47e6fa5-2b1b-4c4a-9a1a-0b2f2a1d3e4f", "name": "Priority", "field_type": "enum",
+     "enum_values": [
+       {"id": "4b0f0c7e-1111-4d1a-9aaa-0b2f2a1d3e01", "value": "Urgent"},
+       {"id": "4b0f0c7e-2222-4d1a-9aaa-0b2f2a1d3e02", "value": "High"}
+     ]},
+    {"id": "d58f7fb6-3c2c-5d5b-8b2b-1c3f3b2e4f5a", "name": "Severity", "field_type": "enum", "enum_values": []}
+  ],
+  "members": [
+    {"id": "aaaaaaaa-1111-2222-3333-444444444444", "role": "member", "disabled": false,
+     "profile": {"name": "Alice Example", "mention_name": "alice", "email_address": "alice@example.com"}},
+    {"id": "bbbbbbbb-5555-6666-7777-888888888888", "role": "member", "disabled": false,
+     "profile": {"name": "Bob Example", "mention_name": "bob", "email_address": "bob@example.com"}}
+  ],
+  "epics": [
+    {"id": 91, "name": "Checkout rewrite", "description": "Replace the legacy checkout", "epic_state_id": 500000020, "deadline": null}
+  ],
+  "projects": [
+    {"id": 12, "name": "Legacy Platform", "description": "Pre-epic project"}
+  ],
+  "iterations": [
+    {"id": 44, "name": "Sprint 7", "start_date": "2026-01-05", "end_date": "2026-01-19", "status": "done"}
+  ],
+  "stories": [
+    {
+      "id": 123,
+      "name": "Parent story",
+      "description": "Body of the parent story",
+      "story_type": "feature",
+      "workflow_state_id": 500000010,
+      "workflow_id": 500000001,
+      "epic_id": 91,
+      "iteration_id": 44,
+      "project_id": null,
+      "parent_story_id": null,
+      "sub_task_story_ids": [124],
+      "estimate": 3,
+      "owner_ids": ["aaaaaaaa-1111-2222-3333-444444444444"],
+      "requested_by_id": "bbbbbbbb-5555-6666-7777-888888888888",
+      "labels": [{"id": 7, "name": "bug"}, {"id": 8, "name": "backend"}],
+      "custom_fields": [
+        {"field_id": "c47e6fa5-2b1b-4c4a-9a1a-0b2f2a1d3e4f", "value_id": "4b0f0c7e-2222-4d1a-9aaa-0b2f2a1d3e02", "value": "High"},
+        {"field_id": "d58f7fb6-3c2c-5d5b-8b2b-1c3f3b2e4f5a", "value_id": "9c1f1d8f-3333-4e2b-8bbb-1c3f3b2e4f03", "value": "Major"}
+      ],
+      "comments": [
+        {"id": 9001, "text": "First note", "author_id": "aaaaaaaa-1111-2222-3333-444444444444",
+         "created_at": "2026-01-06T10:00:00Z", "updated_at": "2026-01-06T10:00:00Z", "deleted": false, "story_id": 123},
+        {"id": 9002, "text": null, "author_id": "bbbbbbbb-5555-6666-7777-888888888888",
+         "created_at": "2026-01-06T11:00:00Z", "deleted": true, "story_id": 123}
+      ],
+      "story_links": [
+        {"id": 7001, "subject_id": 123, "object_id": 125, "verb": "blocks"}
+      ],
+      "files": [
+        {"id": 301, "name": "design.pdf", "url": "https://files.shortcut.example/design.pdf"}
+      ],
+      "external_links": ["https://untrusted.example/spec"],
+      "archived": false,
+      "app_url": "https://app.shortcut.com/acme/story/123",
+      "created_at": "2026-01-05T09:00:00Z",
+      "updated_at": "2026-01-07T09:00:00Z"
+    },
+    {
+      "id": 124,
+      "name": "Sub-task story",
+      "description": "A sub-task of the parent",
+      "story_type": "chore",
+      "workflow_state_id": 500000012,
+      "workflow_id": 500000001,
+      "epic_id": 91,
+      "iteration_id": null,
+      "project_id": null,
+      "parent_story_id": 123,
+      "estimate": null,
+      "owner_ids": [],
+      "labels": [],
+      "custom_fields": [],
+      "comments": [],
+      "story_links": [],
+      "files": [],
+      "external_links": [],
+      "archived": false,
+      "app_url": "https://app.shortcut.com/acme/story/124",
+      "created_at": "2026-01-05T09:30:00Z",
+      "updated_at": "2026-01-08T09:30:00Z"
+    },
+    {
+      "id": 125,
+      "name": "Legacy project story",
+      "description": "Filed under the legacy project, not an epic",
+      "story_type": "bug",
+      "workflow_state_id": 500000011,
+      "workflow_id": 500000001,
+      "epic_id": null,
+      "iteration_id": 44,
+      "project_id": 12,
+      "parent_story_id": null,
+      "estimate": 1,
+      "owner_ids": ["bbbbbbbb-5555-6666-7777-888888888888"],
+      "labels": [{"id": 7, "name": "bug"}],
+      "custom_fields": [
+        {"field_id": "c47e6fa5-2b1b-4c4a-9a1a-0b2f2a1d3e4f", "value_id": "4b0f0c7e-1111-4d1a-9aaa-0b2f2a1d3e01", "value": "Urgent"}
+      ],
+      "comments": [
+        {"id": 9003, "text": "Second note", "author_id": "bbbbbbbb-5555-6666-7777-888888888888",
+         "created_at": "2026-01-09T12:00:00Z", "deleted": false, "story_id": 125}
+      ],
+      "story_links": [
+        {"id": 7001, "subject_id": 123, "object_id": 125, "verb": "blocks"}
+      ],
+      "files": [],
+      "external_links": [],
+      "archived": false,
+      "app_url": "https://app.shortcut.com/acme/story/125",
+      "created_at": "2026-01-06T09:00:00Z",
+      "updated_at": "2026-01-09T09:00:00Z"
+    }
+  ]
+}

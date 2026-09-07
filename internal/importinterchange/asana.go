@@ -197,11 +197,3 @@ func addAsanaPlaceholder(principals map[string]Principal, gid, label string) {
 		principals[key] = Principal{Placeholder: "asana-user:" + firstVendor(label, gid)}
 	}
 }
-
-// DecodeShortcutJSON is the named follow-up skeleton for
-// nostrig-5109-shortcut-export. Shortcut workspace exports require a separate
-// join across stories, epics, iterations, members, and comment files; treating
-// one file as complete would silently lose references.
-func DecodeShortcutJSON(io.Reader, string, Mapping) (VendorResult, error) {
-	return VendorResult{}, fmt.Errorf("shortcut-json is deferred to follow-up nostrig-5109-shortcut-export: a complete workspace export join is required")
-}

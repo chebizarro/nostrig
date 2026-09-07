@@ -1423,7 +1423,7 @@
     },
     {
       "category": "imports-and-exports",
-      "title": "Imports and exports \u2014 reversible signed batches, canonical interchange, CSV, Linear/Jira/GitHub/GitLab/Asana, projected export",
+      "title": "Imports and exports \u2014 reversible signed batches, canonical interchange, CSV, Linear/Jira/GitHub/GitLab/Asana/Shortcut, projected export",
       "origin": "linear",
       "plan_section": "Imports/exports \u2014 complete",
       "delivered_by": [
@@ -1434,7 +1434,8 @@
             "nostrig-c4m",
             "nostrig-17n",
             "nostrig-5109",
-            "nostrig-c3od"
+            "nostrig-c3od",
+            "nostrig-h0sa"
           ]
         }
       ],
@@ -1465,6 +1466,30 @@
         },
         {
           "kind": "go",
+          "package": "internal/importinterchange",
+          "test": "TestShortcutJSONJoinsWorkflowEpicIterationMembersAliasesAndNotes",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/importinterchange",
+          "test": "TestShortcutJSONRefusesEveryUnresolvableReference",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/importinterchange",
+          "test": "TestShortcutIdentifierNamespacesDoNotCollide",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/importbatch",
+          "test": "TestShortcutFixtureJourneyUsesTheSameSignedReversal",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
           "package": "test/acceptance/team",
           "test": "TestTeamExportsItsStateWithNoHostedProvider",
           "gate": "acceptance-team"
@@ -1491,7 +1516,6 @@
       "state": "PARTIAL",
       "partial_scope": {
         "declared_limits": [
-          "The Shortcut importer is explicitly deferred; only a skeleton that names its follow-up exists.",
           "The projected export carries the cheap current entity families and declares five omitted ones \u2014 team_policies, notifications, intake, analytics_results, project_health \u2014 as bounded_incomplete rather than implying emptiness."
         ],
         "fail_if_improved": [
@@ -1500,19 +1524,11 @@
             "package": "test/acceptance/team",
             "test": "TestTeamExportsItsStateWithNoHostedProvider",
             "gate": "acceptance-team"
-          },
-          {
-            "kind": "go",
-            "package": "internal/importinterchange",
-            "test": "TestShortcutSkeletonNamesFollowUp",
-            "gate": "test"
           }
         ]
       },
-      "deferral_beads": [
-        "nostrig-h0sa"
-      ],
-      "notes": "This row is the Phase 2 projected-export inheritance, and it improved rather than stalled: the export now carries projects, cycles, saved views, and templates, and the acceptance assertion was rewritten to fail on the five families still omitted. Canonical state has no provider to lose."
+      "deferral_beads": [],
+      "notes": "This row is the Phase 2 projected-export inheritance, and it improved rather than stalled: the export now carries projects, cycles, saved views, and templates, and the acceptance assertion was rewritten to fail on the five families still omitted. Canonical state has no provider to lose. Shortcut landed under nostrig-h0sa and is no longer deferred: the workspace export joins stories, epics, iterations, members, and workflows, refuses an unresolvable reference by name rather than dropping it, and inherits reversal unchanged from the shared interchange. Shortcut's own first-party admin export is CSV; the JSON container read here is the REST v3 resource-collection convention, with entities matching the documented v3 shapes. This row stays PARTIAL for the projected-export limit alone."
     },
     {
       "category": "organization-teams-roles-and-permissions",

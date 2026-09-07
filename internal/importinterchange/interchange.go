@@ -24,14 +24,18 @@ import (
 )
 
 const (
-	Schema                  = "manifest.import-interchange.v1"
-	MappingSchema           = "manifest.import-mapping.v1"
-	Source                  = "manifest.import-interchange.v1"
-	LinearSource            = "linear.export-file.v1"
-	JiraSource              = "jira.json-export.v1"
-	GitHubSource            = "github.issue-snapshot.v1"
-	GitLabSource            = "gitlab.issue-snapshot.v1"
-	AsanaSource             = "asana.json-export.v1"
+	Schema        = "manifest.import-interchange.v1"
+	MappingSchema = "manifest.import-mapping.v1"
+	Source        = "manifest.import-interchange.v1"
+	LinearSource  = "linear.export-file.v1"
+	JiraSource    = "jira.json-export.v1"
+	GitHubSource  = "github.issue-snapshot.v1"
+	GitLabSource  = "gitlab.issue-snapshot.v1"
+	AsanaSource   = "asana.json-export.v1"
+	// ShortcutSource names the workspace export rather than a data export:
+	// Shortcut's first-party admin export is CSV, so the JSON document this
+	// reads is the REST v3 resource collections gathered into one file.
+	ShortcutSource          = "shortcut.workspace-export.v1"
 	metadataContext         = "manifest.import_interchange_context"
 	metadataOriginalCreated = "manifest.import_original_created_at"
 	metadataOriginalUpdated = "manifest.import_original_updated_at"

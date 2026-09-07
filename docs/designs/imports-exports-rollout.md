@@ -31,7 +31,7 @@ Linear import -> export -> fresh import preserves task structure and imported al
 | Jira JSON | complete | `nostrig-17n`; Jira XML deferred because JSON is the stable, fixture-proven export surface |
 | GitHub / GitLab | complete | `nostrig-5109`; read-only snapshot clients, not synchronization |
 | Asana JSONL / gzip | complete | `nostrig-5109` |
-| Shortcut export | deferred | `nostrig-h0sa`; multi-file workspace joins require a dedicated mapper |
+| Shortcut workspace export JSON | complete | `nostrig-h0sa`; joins stories/epics/iterations/members/workflows, and refuses an unresolvable reference by name rather than dropping it |
 | Provider API synchronization | deferred | integrations-platform boundary `nostrig-gt7`; imports remain snapshots |
 | Attachment blobs | deferred | `nostrig-17n` / `nostrig-5109`; allowlisted reference URLs only, never fetched or fabricated |
 
