@@ -279,16 +279,23 @@
    ],
    "state": "PARTIAL",
    "partial_scope": {
-    "declared_limits": [
-     "Semantic/embedding duplicate detection is deferred by the plan; only exact and lexical `lexical-duplicate-v1` scoring is implemented."
-    ],
-    "fail_if_improved": []
+     "declared_limits": [
+       "Semantic/embedding duplicate detection is the declared limit; `lexical-duplicate-v1` is the shipped scorer. Detection is exact-title and lexical only, over a sparse term-weight vector, which is classical information retrieval and not a learned representation."
+     ],
+     "fail_if_improved": [
+       {
+         "kind": "go",
+         "package": "internal/search",
+         "test": "TestDuplicateDetectionRemainsLexicalWithoutEmbeddings",
+         "gate": "test"
+       }
+     ]
    },
    "deferral_beads": [
-    "nostrig-cs2r"
+     "nostrig-cs2r"
    ],
-   "notes": "No executable fail-if-improved assertion exists for the semantic deferral: nothing today asserts that embeddings are absent. Tracked as a gap by nostrig-cs2r rather than claimed as covered."
-  },
+   "notes": "The absence is asserted, not merely deferred: the fail-if-improved rule pins the scoring version and classification vocabulary, requires the scorer package to reach nothing but the standard library, admits no embedding/vector dependency into the module graph, refuses a learned-representation symbol anywhere on the duplicate path, and confines embedding columns to the memories migration in both the SQLite and PostgreSQL schemas. Embeddings landing deliberately fails that rule, and the fix is to retire it together with this declared limit in the same change."
+ },
   {
    "category": "memory",
    "title": "Persistent memory \u2014 remember/recall/forget/prime, scopes, Beads interchange",
