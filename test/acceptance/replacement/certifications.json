@@ -259,7 +259,8 @@
       ],
       "landed_by": [
         "nostrig-tew",
-        "nostrig-05u"
+        "nostrig-05u",
+        "nostrig-50k"
       ],
       "agreement": "bi",
       "reproducibility": {
@@ -268,7 +269,7 @@
         "test": "TestAnalyticsSeriesVectorsAreReproducibleFromTheCorpusOwnEvents",
         "gate": "acceptance-cross-language"
       },
-      "notes": "The only corpus that ships its own signed events -- 29 of them -- rather than a derivation fixture, which makes it the one corpus whose vectors can be re-derived from its own bytes. The CLI is NOT a third implementation: it calls the Go library. Saying so keeps the agreement two-way and honest."
+      "notes": "The only corpus that ships its own signed events -- 42 of them -- rather than a derivation fixture, which makes it the one corpus whose vectors can be re-derived from its own bytes. nostrig-50k extended it additively for the customer_tier dimension: it now carries the intake requests, customer revisions, and triage/accept decisions the attribution reads, and every vector that existed before that change derives byte-identically. The tier is read at the intake's ADMISSION CUT, not from the current customer revision, and the fixture is built so a port that reads the current tier -- or that ignores an archived link -- produces a different answer and fails. The CLI is NOT a third implementation: it calls the Go library. Saying so keeps the agreement two-way and honest."
     },
     {
       "id": "analytics-burnup",

@@ -2,7 +2,7 @@ import type { IntakeRevision, IntakeRequest } from '../entities/intake-types';
 import { firstTagValue, type NostrEvent } from '../wire/nostr-event';
 import { parseStrictJson } from '../wire/canonical-json';
 import { WireError } from '../wire/types';
-import { assertPolicyCoordinate, parseDValue } from '../protocol/coordinates';
+import { assertPolicyCoordinate, parseDValue } from './coordinates';
 
 function fail(message: string): never { throw new WireError('intake', message); }
 

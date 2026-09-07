@@ -122,11 +122,32 @@ number.
    dominance filter, letting a backdated ancestor outrank the descendant that
    overwrote it. The published checkpoint of a purged task now redacts to the
    purge tombstone and drops its conflicts, as Go's does.
-3. **The `customer_tier` dimension in the browser.** Its attribution needs
-   the intake and customer revision projections; a browser question naming it
-   is refused with a stated CLI-only boundary. Follow-up: **"browser
-   customer-tier attribution"**, dependent on the web intake surface carrying
-   revision histories.
+3. ~~**The `customer_tier` dimension in the browser.**~~ **CLOSED by
+   `nostrig-50k`.** The dimension admits in the browser and derives
+   byte-identically. It attributes through APPLIED triage/accept decisions —
+   taken from the certified intake fold, not a local guess — and reads the
+   customer's tier from the revision in force at the intake's **admission
+   cut**, which is the `nostrig-4k5.5` rule the customer report uses.
+
+   The corpus was extended **additively**: `analytics-series.json` grew from
+   29 to 42 carried events (intake requests, customer revisions, triage
+   decisions) and from 7 to 9 vectors, and every pre-existing vector is
+   byte-identical — verified by diffing the regenerated corpus against the
+   committed one, not assumed. The generator previously filtered its carried
+   events down to task operations; that filter would have made the new
+   vectors unreachable for the browser, so it now carries the attribution
+   evidence too and the corpus stays self-contained.
+
+   The fixture is built to **discriminate**: `acme` is created `standard`,
+   becomes `strategic` before its intake is submitted, and becomes
+   `enterprise` long after, while an archived `aardvark` links the same
+   intake and sorts first by coordinate. A port that read the current tier,
+   or that took the first link without checking archived, lands on
+   `enterprise` and fails. `enterprise` appearing in no group is the single
+   assertion that proves both halves of the rule.
+
+   Customer attainment **reports** remain Go-only by the documented 4k5.6
+   boundary; this closed the analytics dimension, not that surface.
 4. **Open-cycle live velocity points in the browser** carry task counts only
    (points require the estimate fold at the open tip); the widget labels them
    `open (live count)` against the signed closed points. This is unchanged by

@@ -33,8 +33,8 @@ import {
 } from '../protocol/coordinates'
 import type { NostrEvent } from '../wire/nostr-event'
 import type { OperationAuthorizationResolver } from '../materializer'
-import { validateIntakeRequestEvent } from './intake-events'
-import { validateTriageDecisionEvent } from './triage-events'
+import { validateIntakeRequestEvent } from '../protocol/intake-events'
+import { validateTriageDecisionEvent } from '../protocol/triage-events'
 import { firstTagValue } from '../wire/nostr-event'
 
 /**

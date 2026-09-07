@@ -180,27 +180,162 @@ func buildWebSeriesCorpus(t *testing.T) *seriesCorpus {
 	project("task-d", 920, c.projB)
 	cycleMember("task-d", 930)
 	lifecycle("task-d", day+600, "in_progress", protocol.StatusStarted)
+
+	addWebCustomerTierEvidence(t, c, at, sign)
 	return c
+}
+
+// addWebCustomerTierEvidence is the ADDITIVE item-3 extension (nostrig-50k):
+// the intake requests, customer revisions, and applied triage/accept
+// decisions the customer_tier dimension attributes through. It adds events
+// and adds nothing to the task history, so every vector that existed before
+// it derives byte-identically — verified by the corpus diff, not assumed.
+//
+// The fixture is built to DISCRIMINATE. Its whole purpose is that reading the
+// customer's CURRENT tier gives a different answer from reading the tier in
+// force at the intake's admission cut, so a port that resolved the wrong
+// revision cannot pass:
+//
+//   - acme is created "standard", becomes "strategic" BEFORE its intake is
+//     submitted, and becomes "enterprise" long AFTER. The attributed tier is
+//     "strategic"; a port reading the current revision would say "enterprise".
+//   - aardvark is archived and also links the same intake. It sorts before
+//     acme by coordinate, so a port that took the first link without checking
+//     archived would attribute the wrong customer entirely.
+func addWebCustomerTierEvidence(t *testing.T, c *seriesCorpus,
+	at func(int64) time.Time, sign func(*gonostr.Event) *gonostr.Event) {
+	t.Helper()
+	owner := c.owner.Public().Hex()
+	c.requester[31] = 75
+	requester := c.requester.Public().Hex()
+
+	customer := func(id, tier, previous string, links []string, offset int64,
+		action protocol.CustomerAction, archivedAt *int64) *gonostr.Event {
+		t.Helper()
+		coordinate, err := protocol.CustomerCoordinate(owner, c.repository, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := protocol.CustomerV1{
+			Schema: protocol.SchemaCustomerV1, ID: id, CustomerCoordinate: coordinate,
+			Repository: c.repository, Policy: c.policy, PolicyEventID: c.policyEvent,
+			Action: action, PreviousEventID: previous,
+			Name: strings.ToUpper(id[:1]) + id[1:], Tier: tier, ArchivedAt: archivedAt,
+		}
+		for _, ref := range links {
+			payload.RequestLinks = append(payload.RequestLinks, protocol.CustomerRequestLinkV1{
+				Kind: protocol.CustomerRequestIntake, Ref: ref,
+			})
+		}
+		event, err := nostrig.BuildCustomerEntityEvent(payload, at(offset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sign(event)
+	}
+	intake := func(title string, offset int64) (string, string) {
+		t.Helper()
+		payload, err := protocol.CanonicalIntakeRequestV1(protocol.IntakeRequestV1{
+			Schema: protocol.SchemaIntakeRequestV1, Repository: c.repository,
+			Policy: c.policy, PolicyEventID: c.policyEvent,
+			Source:    protocol.IntakeSourceSelfService,
+			Requester: protocol.IntakeRequesterV1{Type: protocol.IntakeRequesterPrincipal, PubKey: requester},
+			Title:     title,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		event, err := nostrig.BuildIntakeRequestEntityEvent(payload, requester, at(offset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := event.Sign(c.requester); err != nil {
+			t.Fatal(err)
+		}
+		c.events = append(c.events, event)
+		coordinate, err := protocol.IntakeRequestCoordinate(requester, c.repository, payload.IntakeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return coordinate, event.ID.Hex()
+	}
+	accept := func(coordinate, intakeEventID, task string, offset int64) {
+		t.Helper()
+		event, err := nostrig.BuildIntakeDecisionEvent(protocol.OpTriageAccept, protocol.IntakeDecisionV1{
+			Intake: coordinate, IntakeEventID: intakeEventID,
+			Reason: protocol.IntakeReasonActionable, LinkedTask: task,
+		}, c.policy, c.policyEvent, "", nil, at(offset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sign(event)
+	}
+
+	alphaIntake, alphaEvent := intake("A request", 50)
+	c.intake = alphaIntake
+	gammaIntake, gammaEvent := intake("C request", 60)
+
+	// A revision may change only one thing at a time (link-request touches
+	// only links, update may not touch them, archive may touch only
+	// archived_at), so the tier walk and the link are separate revisions.
+	//
+	// acme: standard at creation, strategic in force at the admission cut,
+	// enterprise long afterwards.
+	acmeCreate := customer("acme", "standard", "", nil, -90, protocol.CustomerActionCreate, nil)
+	acmeStrategic := customer("acme", "strategic", acmeCreate.ID.Hex(), nil, 10, protocol.CustomerActionUpdate, nil)
+	acmeLink := customer("acme", "strategic", acmeStrategic.ID.Hex(), []string{alphaIntake}, 20, protocol.CustomerActionLinkRequest, nil)
+	customer("acme", "enterprise", acmeLink.ID.Hex(), []string{alphaIntake}, 2*day, protocol.CustomerActionUpdate, nil)
+
+	// aardvark sorts first by coordinate and is archived: the rule skips it.
+	// Its tier is deliberately the one acme ends on, so a port that took the
+	// first link without checking archived would land on "enterprise" twice
+	// over and still look plausible.
+	archivedAt := c.t0 + 30
+	aardvarkCreate := customer("aardvark", "enterprise", "", nil, -80, protocol.CustomerActionCreate, nil)
+	aardvarkLink := customer("aardvark", "enterprise", aardvarkCreate.ID.Hex(), []string{alphaIntake}, 22, protocol.CustomerActionLinkRequest, nil)
+	customer("aardvark", "enterprise", aardvarkLink.ID.Hex(), []string{alphaIntake}, 30, protocol.CustomerActionArchive, &archivedAt)
+
+	zenithCreate := customer("zenith", "standard", "", nil, -70, protocol.CustomerActionCreate, nil)
+	customer("zenith", "standard", zenithCreate.ID.Hex(), []string{gammaIntake}, 25, protocol.CustomerActionLinkRequest, nil)
+
+	accept(alphaIntake, alphaEvent, "task-a", 150)
+	accept(gammaIntake, gammaEvent, "task-c", 160)
 }
 
 // TestWebAnalyticsSeriesGoldenVectors certifies the browser series derivation:
 // the same signed task operations, the same closed measure/dimension
-// vocabulary, and byte-identical facts digests. The subset is deliberate: the
-// customer_tier dimension needs intake and customer projections the browser
-// derives through a different surface, so it stays CLI-derived in v1 (see
-// docs/designs/analytics-rollout.md).
+// vocabulary, and byte-identical facts digests.
+//
+// customer_tier was a stated CLI-only boundary in v1 and is no longer one
+// (nostrig-50k). The corpus now carries the intake requests, customer
+// revisions, and applied triage/accept decisions the attribution reads, so
+// the browser derives the dimension from the same signed evidence rather than
+// refusing it.
 func TestWebAnalyticsSeriesGoldenVectors(t *testing.T) {
 	ctx := context.Background()
 	c := buildWebSeriesCorpus(t)
 	store := c.open(t, filepath.Join(t.TempDir(), "vectors.db"), c.events)
 
-	taskEvents := make([]gonostr.Event, 0, len(c.events))
+	// The corpus must be SELF-CONTAINED: the browser has only these bytes.
+	// Task operations answer the five task-shaped dimensions; customer_tier
+	// additionally needs the kind-30910 intake request and customer revisions
+	// and the signed triage/accept decisions it attributes through, so those
+	// are carried too. Filtering them out would certify the browser against a
+	// vector it could never reach (nostrig-50k).
+	carried := make([]gonostr.Event, 0, len(c.events))
 	for _, event := range c.events {
-		operation, err := protocol.ValidateOperationEvent(event)
-		if err != nil || operation.Domain != protocol.DomainTask {
+		if event.Kind == protocol.KindCollaborationEntity {
+			carried = append(carried, *event)
 			continue
 		}
-		taskEvents = append(taskEvents, *event)
+		operation, err := protocol.ValidateOperationEvent(event)
+		if err != nil {
+			continue
+		}
+		switch operation.Domain {
+		case protocol.DomainTask, protocol.DomainTriage:
+			carried = append(carried, *event)
+		}
 	}
 
 	questions := []struct {
@@ -221,10 +356,14 @@ func TestWebAnalyticsSeriesGoldenVectors(t *testing.T) {
 			Request{Measure: MeasureScopeChange, Dimension: DimensionProject, Bucket: BucketDay}},
 		{"wip-cycle-window", "started work per cycle at the window boundary",
 			Request{Measure: MeasureWIP, Dimension: DimensionCycle, Bucket: BucketWindow}},
+		{"throughput-customer-tier-window", "completions grouped by the tier the attributed customer held AT ITS INTAKE'S ADMISSION CUT, not the tier it holds now",
+			Request{Measure: MeasureThroughput, Dimension: DimensionCustomerTier, Bucket: BucketWindow}},
+		{"points-customer-tier-day", "estimate points delivered per customer tier per day, over the same admission-cut attribution",
+			Request{Measure: MeasurePoints, Dimension: DimensionCustomerTier, Bucket: BucketDay}},
 	}
 
 	corpus := webSeriesCorpus{
-		Schema: "manifest.web-analytics-series.v1", Repository: c.repository, Events: taskEvents,
+		Schema: "manifest.web-analytics-series.v1", Repository: c.repository, Events: carried,
 	}
 	for _, question := range questions {
 		request := question.request

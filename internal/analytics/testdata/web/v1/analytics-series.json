@@ -895,6 +895,360 @@
       ],
       "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"task_id\":\"task-d\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"parents\":[\"1d738d00a2056d3e4f51fe78250fa10485e5c85038bc9eede3603171a29f26e6\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
       "sig": "5d5096b9c7a602e67f5d6eee8366c2c00732908f3065c2d848e1243044992eb90c4dfb6f6dca89c0ef596896a67285da9ca849fefbb7f79ebb93794024e45586"
+    },
+    {
+      "kind": 30910,
+      "id": "739e2a1ace3560874ba63cd1df5b76cc3e42894d9f3837f1a3cab4045e9c3cdc",
+      "pubkey": "766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a",
+      "created_at": 1700000050,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe"
+        ],
+        [
+          "t",
+          "manifest:intake"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"intake\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe\",\"data\":{\"form\":{},\"intake_id\":\"dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"requester\":{\"pubkey\":\"766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a\",\"type\":\"principal\"},\"schema\":\"manifest.intake-request.v1\",\"source\":\"self-service\",\"title\":\"A request\"}}",
+      "sig": "fc95c13fc33654135eb9b9b4520200d4c88e5aca24e78e7c2a576ab3ecb0330dcd532b150658fa35f133021aaa512fe52cdebd3ebf1d70a4614b29814f50c9dd"
+    },
+    {
+      "kind": 30910,
+      "id": "6e5e71daca5de444fb0ecf4537810500de7859ec4bb4e78e01d8472d4622833d",
+      "pubkey": "766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a",
+      "created_at": 1700000060,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c50341d4e8fd09a3cc898e5a3bb647b14a4bbde3b7a9884343cd347cd872a1a2"
+        ],
+        [
+          "t",
+          "manifest:intake"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"intake\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"c50341d4e8fd09a3cc898e5a3bb647b14a4bbde3b7a9884343cd347cd872a1a2\",\"data\":{\"form\":{},\"intake_id\":\"c50341d4e8fd09a3cc898e5a3bb647b14a4bbde3b7a9884343cd347cd872a1a2\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"requester\":{\"pubkey\":\"766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a\",\"type\":\"principal\"},\"schema\":\"manifest.intake-request.v1\",\"source\":\"self-service\",\"title\":\"C request\"}}",
+      "sig": "3da1eff8c87cf98fe01d6ad89126d35a2df6ae42859f86ab65946a0c7626a55f544e25d7e12ba018cae3d64e7ba48cdce152da84d7824b51687b79aeb4dcd84d"
+    },
+    {
+      "kind": 30910,
+      "id": "0aaf3a8b4c8ff4077c7f075ef29cc40b23bdefa583e36472d9683dc70b650915",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1699999910,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:acme"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"acme\",\"data\":{\"action\":\"create\",\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:acme\",\"id\":\"acme\",\"name\":\"Acme\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"schema\":\"manifest.customer.v1\",\"tier\":\"standard\"}}",
+      "sig": "b464c0476a4a94139a2b1bd8768c84a5609b03aa4ed66d2df6907753b0b8ad908b53c995a7a844e056c12a517158f95064c8ed699ec266f38d6dcbe918d00b32"
+    },
+    {
+      "kind": 30910,
+      "id": "7ffa338ea21b70b6f05714f54193d940381eeebda75f6b74932354828ab90d63",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000010,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:acme"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"acme\",\"data\":{\"action\":\"update\",\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:acme\",\"id\":\"acme\",\"name\":\"Acme\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"previous_event_id\":\"0aaf3a8b4c8ff4077c7f075ef29cc40b23bdefa583e36472d9683dc70b650915\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"schema\":\"manifest.customer.v1\",\"tier\":\"strategic\"}}",
+      "sig": "7f2cc5925460b631ed07fe5a1e42a4c9d9ca14b0192caeee13f34a826d275e0c5a05438059c6b1ed8a92551167c7f23034c090c1627a5017de617ecf8d60a8aa"
+    },
+    {
+      "kind": 30910,
+      "id": "6428e583ec92112da8ec9c997d7e8a61fc4ccc41f3e67d46915ba4ef09df8d95",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000020,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:acme"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"acme\",\"data\":{\"action\":\"link-request\",\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:acme\",\"id\":\"acme\",\"name\":\"Acme\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"previous_event_id\":\"7ffa338ea21b70b6f05714f54193d940381eeebda75f6b74932354828ab90d63\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"request_links\":[{\"kind\":\"intake\",\"ref\":\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe\"}],\"schema\":\"manifest.customer.v1\",\"tier\":\"strategic\"}}",
+      "sig": "f1ed94b2295b5a1b687c79fd82b8f5283550a25ed3ef2e5f55d7ed630c6912015de568823fc2eed5acd617c66d22c6d4eeffe01652a25ea34ba648306e4d9f94"
+    },
+    {
+      "kind": 30910,
+      "id": "3cc05f41c718c3880cf7ab950c25e34668054f7e55769c28881b7ea68837c56a",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700172800,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:acme"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"acme\",\"data\":{\"action\":\"update\",\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:acme\",\"id\":\"acme\",\"name\":\"Acme\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"previous_event_id\":\"6428e583ec92112da8ec9c997d7e8a61fc4ccc41f3e67d46915ba4ef09df8d95\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"request_links\":[{\"kind\":\"intake\",\"ref\":\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe\"}],\"schema\":\"manifest.customer.v1\",\"tier\":\"enterprise\"}}",
+      "sig": "56c0a255fe4c5046f44b46419efc8b404c8a0382152145a4aa43656289ce06f5a793b542dbec661e1c9c1bb7cc8ab955bc54624952fcae3382aee0d54796273f"
+    },
+    {
+      "kind": 30910,
+      "id": "d57afacbb3eddd0e8cf0eaa3e7323d8acb2243de11e9935255b6dcf34d6f42c1",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1699999920,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:aardvark"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"aardvark\",\"data\":{\"action\":\"create\",\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:aardvark\",\"id\":\"aardvark\",\"name\":\"Aardvark\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"schema\":\"manifest.customer.v1\",\"tier\":\"enterprise\"}}",
+      "sig": "0f22d71feceef4ff4e06c79d019aab917050742d94ee2864db74e5b352a88ad1a6e360910b74ffe6176056221f9c0fb07ea7eff375cee3ef84f10dfcf325b222"
+    },
+    {
+      "kind": 30910,
+      "id": "18eea2081bb2bd76224a198e1f547b66305b2811d502b589300752fc0039a829",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000022,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:aardvark"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"aardvark\",\"data\":{\"action\":\"link-request\",\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:aardvark\",\"id\":\"aardvark\",\"name\":\"Aardvark\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"previous_event_id\":\"d57afacbb3eddd0e8cf0eaa3e7323d8acb2243de11e9935255b6dcf34d6f42c1\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"request_links\":[{\"kind\":\"intake\",\"ref\":\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe\"}],\"schema\":\"manifest.customer.v1\",\"tier\":\"enterprise\"}}",
+      "sig": "f19fe23bce8a3c99f939141c4bf93f8a56449a5c674219427409d43439e5ff7502126d7fb1ae8a1e8a1a174f21235cd39101a66c982b550c59cfe04a7de252b7"
+    },
+    {
+      "kind": 30910,
+      "id": "fae22131f2943a2795f14eca4e36a2a40b0230fe4faeaad97d69b653785e209a",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000030,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:aardvark"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"aardvark\",\"data\":{\"action\":\"archive\",\"archived_at\":1700000030,\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:aardvark\",\"id\":\"aardvark\",\"name\":\"Aardvark\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"previous_event_id\":\"18eea2081bb2bd76224a198e1f547b66305b2811d502b589300752fc0039a829\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"request_links\":[{\"kind\":\"intake\",\"ref\":\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe\"}],\"schema\":\"manifest.customer.v1\",\"tier\":\"enterprise\"}}",
+      "sig": "07649940f79ea1c154cc94d39db29f4b59463ab04cb72726a6f5b06b7eb5750092ad032b802b29e4d9ddc73b8456e46fe79aaa16cc8ab11b540f3601a41ef30a"
+    },
+    {
+      "kind": 30910,
+      "id": "e97e45c21913e57b0241ee957a26d8a15fb1226d58a0f15117c3bdc78cf22952",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1699999930,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:zenith"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"zenith\",\"data\":{\"action\":\"create\",\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:zenith\",\"id\":\"zenith\",\"name\":\"Zenith\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"schema\":\"manifest.customer.v1\",\"tier\":\"standard\"}}",
+      "sig": "c980064c01e12965731d2b9dbaa891f2ca8bdd35183a4302eb2a2720f77c422425658e5d2f7b327b166c0cc5cb104fda4a2c4cfb7950addb9d855db12e544beb"
+    },
+    {
+      "kind": 30910,
+      "id": "010603d47f1cdeea0d32315f629950c5e829e096215fec608257c9b61b05d3fd",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000025,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:zenith"
+        ],
+        [
+          "t",
+          "manifest:customer"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"customer\",\"scope\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"id\":\"zenith\",\"data\":{\"action\":\"link-request\",\"customer_coordinate\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:customer:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:zenith\",\"id\":\"zenith\",\"name\":\"Zenith\",\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"previous_event_id\":\"e97e45c21913e57b0241ee957a26d8a15fb1226d58a0f15117c3bdc78cf22952\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"request_links\":[{\"kind\":\"intake\",\"ref\":\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c50341d4e8fd09a3cc898e5a3bb647b14a4bbde3b7a9884343cd347cd872a1a2\"}],\"schema\":\"manifest.customer.v1\",\"tier\":\"standard\"}}",
+      "sig": "5f4be124c6a4dfe625600a176732a8c146e38b519bdbb957d295f470a61a91eab03232f5c1d6e05077f80846cdc8a5616e8277d9e1f915692c929051275cb8fe"
+    },
+    {
+      "kind": 1900,
+      "id": "0720e69ec0af6e22ee139a22dd8d2267f92839649ef907011b243e89cdcae645",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000150,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:triage"
+        ],
+        [
+          "o",
+          "triage/accept"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"triage\",\"op\":\"triage/accept\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"targets\":[\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe\"],\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"value\":{\"intake\":\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:dd55e5c9243331ad8a8a685170f903d7e2f065b88a9ce41888f64fd22db6dcfe\",\"intake_event_id\":\"739e2a1ace3560874ba63cd1df5b76cc3e42894d9f3837f1a3cab4045e9c3cdc\",\"linked_task\":\"task-a\",\"previous_frontier_digest\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"reason\":\"actionable\",\"schema\":\"manifest.intake-decision.v1\"}}",
+      "sig": "875ede15091ce589b2cd6961ed65e21ade8a181283873eff595fffd463529f2dfb615a33bd028cdafb1a701f0608448192ef07f7ea5beb74874da0d7b7d1cc12"
+    },
+    {
+      "kind": 1900,
+      "id": "861c2c45bc72fe25b50bedf0299addad47f055b1d904df93309167ce22637e46",
+      "pubkey": "af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45",
+      "created_at": 1700000160,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:triage"
+        ],
+        [
+          "o",
+          "triage/accept"
+        ],
+        [
+          "a",
+          "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest"
+        ],
+        [
+          "a",
+          "30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c50341d4e8fd09a3cc898e5a3bb647b14a4bbde3b7a9884343cd347cd872a1a2"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"triage\",\"op\":\"triage/accept\",\"repository\":\"30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest\",\"targets\":[\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c50341d4e8fd09a3cc898e5a3bb647b14a4bbde3b7a9884343cd347cd872a1a2\"],\"policy\":\"30910:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:policy:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:current\",\"policy_event_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"value\":{\"intake\":\"30910:766dbb24d134e745cccaa28c99bf274906bb66b26dcf98df8d2fed50d884249a:intake:30617%3Aaf3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45%3Amanifest:c50341d4e8fd09a3cc898e5a3bb647b14a4bbde3b7a9884343cd347cd872a1a2\",\"intake_event_id\":\"6e5e71daca5de444fb0ecf4537810500de7859ec4bb4e78e01d8472d4622833d\",\"linked_task\":\"task-c\",\"previous_frontier_digest\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"reason\":\"actionable\",\"schema\":\"manifest.intake-decision.v1\"}}",
+      "sig": "c716ed6bc4851fd1d3b31b4d746acff0fb1506cbec7744673c88602273100c7fe19a6292f3c55526254f40336c0bfd7d7bf1a54a630e8f1ecdefc94502c1e5ea"
     }
   ],
   "vectors": [
@@ -2380,6 +2734,450 @@
         ],
         "evidence_frontier_digest": "b49b6d87c6c7bc426c7bcddeb645eea23f6817fa950c16902f5b9f92456097d2",
         "facts_digest": "d090ff4e48da7fe4493e20432b60af58fb5c07930d9cf4a708ff9093b9d3fdd8"
+      }
+    },
+    {
+      "name": "throughput-customer-tier-window",
+      "about": "completions grouped by the tier the attributed customer held AT ITS INTAKE'S ADMISSION CUT, not the tier it holds now",
+      "request": {
+        "measure": "throughput",
+        "dimension": "customer_tier",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "window"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "throughput",
+        "dimension": "customer_tier",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "window",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "standard",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-c"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 1,
+              "estimated_tasks": 1,
+              "points": 0,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          },
+          {
+            "value": "strategic",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700259200,
+                "task_ids": [
+                  "task-a"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 1,
+              "estimated_tasks": 1,
+              "points": 0,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700259200,
+              "task_ids": [
+                "task-a",
+                "task-b",
+                "task-c"
+              ],
+              "aggregate": {
+                "tasks": 3,
+                "estimated_tasks": 3,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 3,
+            "estimated_tasks": 3,
+            "points": 0,
+            "samples": 0,
+            "sum_seconds": 0,
+            "points_added": 0,
+            "points_removed": 0
+          }
+        },
+        "evidence_frontier": [
+          "010603d47f1cdeea0d32315f629950c5e829e096215fec608257c9b61b05d3fd",
+          "0720e69ec0af6e22ee139a22dd8d2267f92839649ef907011b243e89cdcae645",
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "6428e583ec92112da8ec9c997d7e8a61fc4ccc41f3e67d46915ba4ef09df8d95",
+          "6e5e71daca5de444fb0ecf4537810500de7859ec4bb4e78e01d8472d4622833d",
+          "739e2a1ace3560874ba63cd1df5b76cc3e42894d9f3837f1a3cab4045e9c3cdc",
+          "861c2c45bc72fe25b50bedf0299addad47f055b1d904df93309167ce22637e46",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "67ae7febb9af8b94bb5616e191e28b8ca3580f76fd83506b6a8d0a21f28397a6",
+        "facts_digest": "0abab1d016df7fad850f0a1b1cc0a9e58aa9549728d53018384a16bc23de9397"
+      }
+    },
+    {
+      "name": "points-customer-tier-day",
+      "about": "estimate points delivered per customer tier per day, over the same admission-cut attribution",
+      "request": {
+        "measure": "points",
+        "dimension": "customer_tier",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day"
+      },
+      "series": {
+        "schema": "manifest.analytics-series.v1",
+        "repository": "30617:af3c423a95d9f5b3054754efa150ac39cd29552fe360257362dfdecef4053b45:manifest",
+        "measure": "points",
+        "dimension": "customer_tier",
+        "window_from": 1700000000,
+        "window_to": 1700259200,
+        "bucket": "day",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "created_at": 1700000100,
+            "created_event_id": "9274e54fab052777ceeda227c32b4a9f2457ab19ea74f5a4316d04d412b0aad8",
+            "first_started_at": 1700000200,
+            "first_started_event_id": "904844c7828560e0697b174f01f224f8d4eb9f1ba0e9e925d758f0d752785592",
+            "last_completed_at": 1700086900,
+            "last_completed_event_id": "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "estimate_at_completion": 3,
+            "frontier_digest": "60db3258bad3aa8da0e809b62e4656f3ffa23bdedad0168ab71fc01b7e404c03"
+          },
+          {
+            "task_id": "task-b",
+            "created_at": 1700000300,
+            "created_event_id": "a689c2949024392731c9c14124ef5d9837742627889d565b275b2a229f275ea2",
+            "first_started_at": 1700000500,
+            "first_started_event_id": "8a6673dc2c2cc5b3cf18614a51257b929c0099c258f8208215005c9121f1e6f0",
+            "last_completed_at": 1700173000,
+            "last_completed_event_id": "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "c05ae5ec063b6cd66c1555cb659322ddf858af55062bf7d63ed7bd57938dcb9d"
+          },
+          {
+            "task_id": "task-c",
+            "created_at": 1700000700,
+            "created_event_id": "07dd9164ccd1b15fe695e89fa9ccbdfb773e09137ec6e1b3e5d3810eeafc45b7",
+            "first_started_at": 1700086700,
+            "first_started_event_id": "86eb207b8d7045986d84962dbde10189e25242f566f8ec9242e23741a0159623",
+            "last_completed_at": 1700086800,
+            "last_completed_event_id": "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8",
+            "completions": 1,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "estimate_at_completion": 2,
+            "frontier_digest": "5244775a5e542960a09d02b7d0148cb8b2fecd96ac691b7c191d13b828ed0ef2"
+          },
+          {
+            "task_id": "task-d",
+            "created_at": 1700000900,
+            "created_event_id": "93b31592293afe2f3dc18036359317d3401e9a71d9c773a8d16dafab4b7c2d6e",
+            "first_started_at": 1700087000,
+            "first_started_event_id": "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+            "final_category": "started",
+            "frontier_digest": "9ae3cda1c76f083364ef1f0029f37252d9dee915934596c03e9dd53c8f89a697"
+          }
+        ],
+        "groups": [
+          {
+            "value": "standard",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-c"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 2,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 1,
+              "estimated_tasks": 1,
+              "points": 2,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          },
+          {
+            "value": "strategic",
+            "buckets": [
+              {
+                "from": 1700000000,
+                "to": 1700086400,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700086400,
+                "to": 1700172800,
+                "task_ids": [
+                  "task-a"
+                ],
+                "aggregate": {
+                  "tasks": 1,
+                  "estimated_tasks": 1,
+                  "points": 3,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              },
+              {
+                "from": 1700172800,
+                "to": 1700259200,
+                "aggregate": {
+                  "tasks": 0,
+                  "estimated_tasks": 0,
+                  "points": 0,
+                  "samples": 0,
+                  "sum_seconds": 0,
+                  "points_added": 0,
+                  "points_removed": 0
+                }
+              }
+            ],
+            "aggregate": {
+              "tasks": 1,
+              "estimated_tasks": 1,
+              "points": 3,
+              "samples": 0,
+              "sum_seconds": 0,
+              "points_added": 0,
+              "points_removed": 0
+            }
+          }
+        ],
+        "totals": {
+          "value": "",
+          "buckets": [
+            {
+              "from": 1700000000,
+              "to": 1700086400,
+              "aggregate": {
+                "tasks": 0,
+                "estimated_tasks": 0,
+                "points": 0,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700086400,
+              "to": 1700172800,
+              "task_ids": [
+                "task-a",
+                "task-c"
+              ],
+              "aggregate": {
+                "tasks": 2,
+                "estimated_tasks": 2,
+                "points": 5,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            },
+            {
+              "from": 1700172800,
+              "to": 1700259200,
+              "task_ids": [
+                "task-b"
+              ],
+              "aggregate": {
+                "tasks": 1,
+                "estimated_tasks": 1,
+                "points": 2,
+                "samples": 0,
+                "sum_seconds": 0,
+                "points_added": 0,
+                "points_removed": 0
+              }
+            }
+          ],
+          "aggregate": {
+            "tasks": 3,
+            "estimated_tasks": 3,
+            "points": 7,
+            "samples": 0,
+            "sum_seconds": 0,
+            "points_added": 0,
+            "points_removed": 0
+          }
+        },
+        "evidence_frontier": [
+          "010603d47f1cdeea0d32315f629950c5e829e096215fec608257c9b61b05d3fd",
+          "0720e69ec0af6e22ee139a22dd8d2267f92839649ef907011b243e89cdcae645",
+          "0b3e79ac31f1e53e952f4c075af2533eae726a88d16495b7fcf6923c535808d7",
+          "132ed0cbd7ec594bb974dd55984ae4b3844c56995cdd6e5a4e9b5a08c51ee13b",
+          "6428e583ec92112da8ec9c997d7e8a61fc4ccc41f3e67d46915ba4ef09df8d95",
+          "6e5e71daca5de444fb0ecf4537810500de7859ec4bb4e78e01d8472d4622833d",
+          "739e2a1ace3560874ba63cd1df5b76cc3e42894d9f3837f1a3cab4045e9c3cdc",
+          "861c2c45bc72fe25b50bedf0299addad47f055b1d904df93309167ce22637e46",
+          "8fcde1648b4004bdc141a34bcc2141b1491d1aedb50bf548018db1295bcfde0a",
+          "ed7412a2af240dacc03dbe5761cf0030dc9d5d3f8e418420a1d34a918dddd2c8"
+        ],
+        "evidence_frontier_digest": "67ae7febb9af8b94bb5616e191e28b8ca3580f76fd83506b6a8d0a21f28397a6",
+        "facts_digest": "b6eeda20dab7f6beba84e2ceb75405af50cfa8072f4340ebcd93ad28fbd5e9f1"
       }
     }
   ]

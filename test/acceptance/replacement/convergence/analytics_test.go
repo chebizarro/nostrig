@@ -151,29 +151,70 @@ func TestAnalyticsSeriesVectorsAreReproducibleFromTheCorpusOwnEvents(t *testing.
 //
 // The published vectors agree with a CLI derivation "only because both sides
 // hold this identical corpus and therefore stand at an equal frontier". That is
-// a claim about the corpus, and it is asserted here: every vector pins the same
-// evidence frontier, and that frontier is the one a real index reaches from the
-// corpus's events. Two workspaces at different frontiers legitimately derive
-// different digests -- so a corpus whose vectors pinned different frontiers
-// would be certifying the browser against a moving target.
+// a claim about the corpus, and it is asserted here.
+//
+// Until nostrig-50k every vector pinned an identical frontier, because every
+// dimension read exactly the task events. customer_tier changed that premise
+// honestly: it additionally cites the intake revision, the applied
+// triage/accept decision, and the customer revision its attribution was read
+// at, so its frontier is LARGER. Relaxing this to "frontiers may differ" would
+// have thrown away the property; instead the invariant is sharpened to what it
+// always meant:
+//
+//   - every task-shaped vector pins one identical frontier, and it is the one
+//     a real index reaches from the corpus's events;
+//   - an attributing vector's frontier is a strict SUPERSET of it, so a
+//     customer_tier vector that silently dropped task evidence fails here
+//     rather than looking like a legitimate difference.
 func TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt(t *testing.T) {
 	ctx := context.Background()
 	corpus := loadAnalyticsCorpus(t)
 	store := replayIntoRealIndex(t, ctx, corpus)
 
-	frontier := ""
+	shared := ""
+	var sharedFrontier []string
 	for _, vector := range corpus.Vectors {
 		if vector.Series.EvidenceFrontierDigest == "" {
 			t.Fatalf("vector %s pins no evidence frontier", vector.Name)
 		}
-		if frontier == "" {
-			frontier = vector.Series.EvidenceFrontierDigest
+		if vector.Request.Dimension == string(analytics.DimensionCustomerTier) {
 			continue
 		}
-		if vector.Series.EvidenceFrontierDigest != frontier {
-			t.Fatalf("vector %s stands at a different frontier (%s) than its corpus siblings (%s)",
-				vector.Name, vector.Series.EvidenceFrontierDigest, frontier)
+		if shared == "" {
+			shared, sharedFrontier = vector.Series.EvidenceFrontierDigest, vector.Series.EvidenceFrontier
+			continue
 		}
+		if vector.Series.EvidenceFrontierDigest != shared {
+			t.Fatalf("vector %s stands at a different frontier (%s) than its corpus siblings (%s)",
+				vector.Name, vector.Series.EvidenceFrontierDigest, shared)
+		}
+	}
+	if shared == "" {
+		t.Fatal("the corpus carries no task-shaped vector to fix the shared frontier")
+	}
+
+	attributing := 0
+	for _, vector := range corpus.Vectors {
+		if vector.Request.Dimension != string(analytics.DimensionCustomerTier) {
+			continue
+		}
+		attributing++
+		carried := map[string]struct{}{}
+		for _, id := range vector.Series.EvidenceFrontier {
+			carried[id] = struct{}{}
+		}
+		for _, id := range sharedFrontier {
+			if _, ok := carried[id]; !ok {
+				t.Fatalf("vector %s dropped task evidence %s that every sibling cites", vector.Name, id)
+			}
+		}
+		if len(vector.Series.EvidenceFrontier) <= len(sharedFrontier) {
+			t.Fatalf("vector %s attributes customers but cites no attribution evidence beyond the shared task frontier",
+				vector.Name)
+		}
+	}
+	if attributing == 0 {
+		t.Fatal("the corpus carries no customer_tier vector; the attribution leg is uncertified")
 	}
 
 	live, err := analytics.Derive(ctx, store, analytics.Request{
@@ -187,9 +228,9 @@ func TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if live.EvidenceFrontierDigest != frontier {
+	if live.EvidenceFrontierDigest != shared {
 		t.Fatalf("a real index built from the corpus reaches frontier %s, the vectors pin %s",
-			live.EvidenceFrontierDigest, frontier)
+			live.EvidenceFrontierDigest, shared)
 	}
 }
 
@@ -227,7 +268,7 @@ func replayIntoRealIndex(t *testing.T, ctx context.Context, corpus analyticsCorp
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	index, err := indexer.New(store, corpusAuthorizer{}, nil, indexer.Options{
+	index, err := indexer.New(store, authorizerFor(t, corpus), nil, indexer.Options{
 		Materializer: materializer.Config{ProtocolVersion: "v3", MaterializerVersion: "series"},
 	})
 	if err != nil {
@@ -306,7 +347,17 @@ func recordCompleteCoverage(t *testing.T, ctx context.Context, store indexstore.
 }
 
 // corpusAuthorizer admits the derivation corpus. See replayIntoRealIndex.
-type corpusAuthorizer struct{}
+//
+// It grew with the corpus: nostrig-50k added the intake requests, customer
+// revisions, and triage decisions the customer_tier dimension attributes
+// through, and an authorizer that could not decide those families would
+// quarantine them — which would prove the corpus irreproducible for a reason
+// that is about this test's scaffolding rather than about the corpus.
+type corpusAuthorizer struct {
+	repository  string
+	policy      string
+	policyEvent string
+}
 
 func (corpusAuthorizer) decide() (indexer.AuthorizationResult, error) {
 	return indexer.AuthorizationResult{
@@ -325,6 +376,57 @@ func (a corpusAuthorizer) DecideOperation(context.Context, indexer.AuthorizedEve
 
 func (a corpusAuthorizer) DecideCheckpoint(context.Context, indexer.AuthorizedEvent, protocol.TaskCheckpointV3) (indexer.AuthorizationResult, error) {
 	return a.decide()
+}
+
+func (a corpusAuthorizer) DecideCustomer(context.Context, indexer.AuthorizedEvent, protocol.CustomerV1) (indexer.AuthorizationResult, error) {
+	return a.decide()
+}
+
+func (a corpusAuthorizer) DecideIntakeRequest(context.Context, indexer.AuthorizedEvent, protocol.IntakeRequestV1) (indexer.AuthorizationResult, error) {
+	return a.decide()
+}
+
+func (a corpusAuthorizer) DecideIntakeConfiguration(context.Context, indexer.AuthorizedEvent, protocol.IntakeConfigurationV1) (indexer.AuthorizationResult, error) {
+	return a.decide()
+}
+
+func (a corpusAuthorizer) DecideTriageDecision(context.Context, indexer.AuthorizedEvent, protocol.Operation, protocol.IntakeDecisionV1) (indexer.AuthorizationResult, error) {
+	return a.decide()
+}
+
+// ResolveIntakePolicy states the admission policy the corpus was signed
+// under. It is read from the corpus's own operations rather than hardcoded,
+// so a corpus regenerated under a different policy cannot silently keep
+// passing against a stale one.
+func (a corpusAuthorizer) ResolveIntakePolicy(context.Context, string) (protocol.AppliedRepositoryPolicyV1, error) {
+	return protocol.AppliedRepositoryPolicyV1{
+		Repository: a.repository, Policy: a.policy, PolicyEventID: a.policyEvent,
+		Settings: protocol.RepositoryPolicy{
+			Schema: protocol.SchemaRepositoryPolicyV1, Writers: []string{}, CheckpointPublishers: []string{},
+			Coordination: protocol.RepositoryCoordinationPolicy{
+				Mode: protocol.CoordinationEventual, Authorities: []string{},
+				DefaultLeaseSeconds: 60, MaxLeaseSeconds: 600,
+			},
+			Intake: &protocol.RepositoryIntakeSettingsV1{Mode: protocol.IntakeModeAnyone},
+		},
+	}, nil
+}
+
+// authorizerFor reads the policy pins the corpus's own operations carry.
+func authorizerFor(t *testing.T, corpus analyticsCorpus) corpusAuthorizer {
+	t.Helper()
+	for position := range corpus.Events {
+		event := corpus.Events[position]
+		operation, err := protocol.ValidateOperationEvent(&event)
+		if err != nil {
+			continue
+		}
+		return corpusAuthorizer{
+			repository: corpus.Repository, policy: operation.Policy, policyEvent: operation.PolicyEventID,
+		}
+	}
+	t.Fatal("the corpus carries no operation to read its policy pins from")
+	return corpusAuthorizer{}
 }
 
 // canonicalWithoutGeneration encodes derived facts with the generation-scoped
@@ -409,7 +511,7 @@ func replayWithoutCoverage(t *testing.T, ctx context.Context, corpus analyticsCo
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	index, err := indexer.New(store, corpusAuthorizer{}, nil, indexer.Options{
+	index, err := indexer.New(store, authorizerFor(t, corpus), nil, indexer.Options{
 		Materializer: materializer.Config{ProtocolVersion: "v3", MaterializerVersion: "series"},
 	})
 	if err != nil {

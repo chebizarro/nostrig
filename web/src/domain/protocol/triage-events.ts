@@ -1,6 +1,6 @@
 import { INTAKE_DECISION_OPERATIONS, type IntakeDecision, type IntakeDecisionOperation, type IntakeDecisionPayload } from '../entities/intake-types'
-import { decodeOperationEnvelope } from '../protocol/operation-envelope'
-import { frontierDigest } from '../protocol/validate'
+import { decodeOperationEnvelope } from './operation-envelope'
+import { frontierDigest } from './validate'
 import { encodeGoJson } from '../wire/canonical-json'
 import { firstTagValue, type NostrEvent } from '../wire/nostr-event'
 import { WireError } from '../wire/types'

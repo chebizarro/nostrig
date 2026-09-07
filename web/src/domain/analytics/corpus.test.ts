@@ -101,13 +101,56 @@ describe('certified analytics series derivation', () => {
       .toThrowError('is not a v1 analytics measure; the vocabulary is closed and an extension is a new schema name')
   })
 
-  it('refuses the customer_tier dimension with a stated CLI-only boundary', () => {
-    const request: SeriesRequest = {
-      repository: corpus.repository, measure: 'throughput',
-      dimension: 'customer_tier', windowFrom: 1, windowTo: 2, bucket: 'window',
-    }
-    expect(() => deriveSeries(corpus.events, request))
-      .toThrowError('the customer_tier dimension derives in the CLI only in v1')
+  /**
+   * FAIL-IF-IMPROVED: customer_tier was refused here with a stated CLI-only
+   * boundary ("the customer_tier dimension derives in the CLI only in v1;
+   * the browser does not hold its attribution evidence"). nostrig-50k moved
+   * that boundary, so these assert the dimension is LIVE and that it
+   * attributes by the admission-cut rule rather than any easier one. If the
+   * refusal ever returns, or the attribution silently starts reading current
+   * tiers, this fails rather than accepting the regression.
+   */
+  const tierVector = (): Corpus['vectors'][number] =>
+    corpus.vectors.find((candidate) => candidate.name === 'throughput-customer-tier-window') as Corpus['vectors'][number]
+  const tierRequest = (): SeriesRequest => ({
+    repository: corpus.repository, measure: 'throughput', dimension: 'customer_tier',
+    windowFrom: tierVector().request.window_from, windowTo: tierVector().request.window_to,
+    bucket: 'window',
+  })
+
+  it('admits the customer_tier dimension the browser used to refuse', () => {
+    expect(tierVector(), 'the corpus must carry a customer_tier vector').toBeDefined()
+    const derived = deriveSeries(corpus.events, tierRequest())
+    expect(derived.facts_digest).toBe(tierVector().series.facts_digest)
+    expect(JSON.stringify(derived)).not.toContain('derives in the CLI only in v1')
+  })
+
+  it('attributes the tier in force at the intake admission cut, not the current tier', () => {
+    const derived = deriveSeries(corpus.events, tierRequest())
+    const groups = (derived.groups ?? []).map((group) => group.value)
+    // acme was "standard", became "strategic" before its intake was
+    // submitted, and became "enterprise" long after. The attributed tier is
+    // the one in force at the cut.
+    expect(groups).toEqual(['standard', 'strategic'])
+    // "enterprise" is BOTH acme's current tier AND the archived aardvark's
+    // tier, so its absence proves two rules at once: the cut is read from
+    // history, and an archived customer never wins a link.
+    expect(groups).not.toContain('enterprise')
+    // The attribution's evidence is cited, so the reading can be checked
+    // against the events it rests on.
+    expect(derived.evidence_frontier?.length).toBeGreaterThan(
+      (deriveSeries(corpus.events, { ...tierRequest(), dimension: 'team' }).evidence_frontier ?? []).length,
+    )
+  })
+
+  it('leaves an unattributed task out of every tier group but inside the totals', () => {
+    const derived = deriveSeries(corpus.events, tierRequest())
+    const grouped = (derived.groups ?? []).reduce((sum, group) => sum + group.aggregate.tasks, 0)
+    // Three tasks completed; only two are attributed to a customer. The
+    // third is not silently dropped from the total, and not silently given
+    // an empty-string tier group either.
+    expect(derived.totals.aggregate.tasks).toBe(3)
+    expect(grouped).toBe(2)
   })
 
   it('exports a digest helper that agrees with its own derivations', () => {

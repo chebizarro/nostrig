@@ -11,12 +11,14 @@
  * digests; that is the evidence frontier doing its job, not a port defect.
  * (docs/designs/analytics-rollout.md states this boundary.)
  *
- * The customer_tier dimension is deliberately not derivable here in v1: it
- * needs the intake and customer revision projections, which the browser
- * consumes through a different surface. A customer_tier question is refused
- * with a stated message rather than answered wrongly.
+ * The customer_tier dimension was a stated CLI-only boundary in v1 and is no
+ * longer one (nostrig-50k). It attributes through applied triage/accept
+ * decisions at each intake's admission cut, exactly as the customer report
+ * does, from the intake and customer revisions the corpus carries as signed
+ * events.
  */
 import { frontierDigest } from '../protocol/validate'
+import { deriveTierAttributions, type TierAttribution } from './customer-tier'
 import { encodeGoJson } from '../wire/canonical-json'
 import { sha256HexOfString } from '../wire/digest'
 import type { NostrEvent } from '../wire/nostr-event'
@@ -188,7 +190,9 @@ function completedAtCut(fact: TaskFact): boolean {
     (fact.last_completed_at ?? 0) > 0
 }
 
-function dimensionValues(dimension: SeriesDimension, entry: TimelineEntry | undefined): readonly string[] {
+function dimensionValues(
+  dimension: SeriesDimension, entry: TimelineEntry | undefined, tier: string,
+): readonly string[] {
   if (entry === undefined) return []
   switch (dimension) {
     case 'team': return [entry.team]
@@ -196,7 +200,10 @@ function dimensionValues(dimension: SeriesDimension, entry: TimelineEntry | unde
     case 'cycle': return [entry.cycleId]
     case 'state_category': return [entry.category]
     case 'assignee': return [entry.assignee]
-    case 'customer_tier': return []
+    // The tier is a property of the TASK's attribution, not of the timeline
+    // entry: it is read once at the intake's admission cut and does not move
+    // with the task's own state.
+    case 'customer_tier': return [tier]
   }
 }
 
@@ -208,14 +215,14 @@ function estimateDelta(before: number | undefined, after: number | undefined): {
   return { added: 0, removed: 0 }
 }
 
-function measureSamples(request: SeriesRequest, gridLength: number, derivation: TaskDerivation): Sample[] {
+function measureSamples(request: SeriesRequest, gridLength: number, derivation: TaskDerivation, tier: string): Sample[] {
   const { fact, timeline } = derivation
   const out: Sample[] = []
   const completionEntry = entryByEvent(timeline, fact.last_completed_event_id)
   const instantSample = (at: number, aggregate: BucketAggregate): void => {
     const bucket = bucketIndex(request, at)
     if (bucket < 0) return
-    out.push({ taskId: fact.task_id, bucket, values: dimensionValues(request.dimension, completionEntry), aggregate })
+    out.push({ taskId: fact.task_id, bucket, values: dimensionValues(request.dimension, completionEntry, tier), aggregate })
   }
   switch (request.measure) {
     case 'throughput': {
@@ -266,7 +273,7 @@ function measureSamples(request: SeriesRequest, gridLength: number, derivation: 
           aggregate.estimated_tasks = 1
           aggregate.points = entry.estimate
         }
-        out.push({ taskId: fact.task_id, bucket: index, values: dimensionValues(request.dimension, entry), aggregate })
+        out.push({ taskId: fact.task_id, bucket: index, values: dimensionValues(request.dimension, entry, tier), aggregate })
       }
       return out
     }
@@ -289,7 +296,7 @@ function measureSamples(request: SeriesRequest, gridLength: number, derivation: 
         }
         slot.aggregate.points_added += added
         slot.aggregate.points_removed += removed
-        slot.values = dimensionValues(request.dimension, entry)
+        slot.values = dimensionValues(request.dimension, entry, tier)
       }
       for (const bucket of [...perBucket.keys()].sort((a, b) => a - b)) {
         const slot = perBucket.get(bucket) as { aggregate: BucketAggregate; values: readonly string[] }
@@ -366,15 +373,15 @@ export function deriveSeries(events: readonly NostrEvent[], request: SeriesReque
   if (!SERIES_DIMENSIONS.includes(request.dimension)) {
     throw new Error(`"${request.dimension}" is not a v1 analytics dimension; the vocabulary is closed and an extension is a new schema name`)
   }
-  if (request.dimension === 'customer_tier') {
-    throw new Error('the customer_tier dimension derives in the CLI only in v1; the browser does not hold its attribution evidence')
-  }
   if (request.windowFrom <= 0 || request.windowTo <= request.windowFrom) {
     throw new Error('an analytics series requires a from..to window')
   }
   const grid = bucketGrid(request.windowFrom, request.windowTo, request.bucket)
 
   const byTask = taskEventsByTask(events)
+  const tiers = request.dimension === 'customer_tier'
+    ? deriveTierAttributions(events, request.repository, request.windowTo)
+    : new Map<string, TierAttribution>()
 
   const reasons: string[] = []
   let completeness: SeriesFacts['completeness'] = 'complete'
@@ -390,7 +397,14 @@ export function deriveSeries(events: readonly NostrEvent[], request: SeriesReque
     }
     facts.push(derivation.fact)
     frontier.push(...derivation.frontier)
-    samples.push(...measureSamples(request, grid.length, derivation))
+    const attribution = tiers.get(taskId)
+    // The attribution's own evidence joins the frontier only when the
+    // question asked for it, so a team series never cites intake events it
+    // did not read.
+    if (request.dimension === 'customer_tier' && attribution !== undefined && attribution.tier !== '') {
+      frontier.push(...attribution.evidence)
+    }
+    samples.push(...measureSamples(request, grid.length, derivation, attribution?.tier ?? ''))
   }
   facts.sort((left, right) => (left.task_id < right.task_id ? -1 : 1))
 

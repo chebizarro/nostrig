@@ -205,13 +205,12 @@ export async function assembleDashboardRender(
     id: event.id, kind: event.kind, pubkey: event.pubkey, created_at: event.created_at,
     tags: event.tags.map((tag) => [...tag]), content: event.content, sig: event.sig,
   })
-  const operationEvents: NostrEvent[] = rawEvents
-    .filter((event: StoredEvent) => event.kind === 1900)
-    .map(asNostrEvent)
-  // Burnup and the project trend read the cycle's and the projects' own
-  // signed revisions, and the trend needs the retained HISTORY of them: the
+  // Every widget derivation reads the same set. The task operations answer
+  // the task-shaped questions; the kind-30910 revisions answer the ones that
+  // need an entity's own signed history — a cycle's dates, a project's
+  // definition at a past instant, a customer's tier at an admission cut. The
   // projection store keeps only the revision in force now, which cannot
-  // answer what a roadmap looked like at a past instant.
+  // answer any of the three.
   const derivationEvents: NostrEvent[] = rawEvents
     .filter((event: StoredEvent) => event.kind === 1900 || event.kind === 30910)
     .map(asNostrEvent)
@@ -228,7 +227,7 @@ export async function assembleDashboardRender(
   const widgets: DashboardWidgetModel[] = []
   for (const widget of dashboard.widgets ?? []) {
     widgets.push(renderWidget(widget, {
-      repository, entities, operationEvents, derivationEvents, taskCounts, tasks, evidence, params,
+      repository, entities, derivationEvents, taskCounts, tasks, evidence, params,
     }))
   }
   return {
@@ -240,7 +239,6 @@ export async function assembleDashboardRender(
 interface WidgetContext {
   readonly repository: string
   readonly entities: readonly EntityProjection[]
-  readonly operationEvents: readonly NostrEvent[]
   readonly derivationEvents: readonly NostrEvent[]
   readonly taskCounts: ReadonlyMap<string, { total: number; completed: number }>
   readonly tasks: readonly TaskProjection[]
@@ -264,7 +262,11 @@ function renderWidget(widget: DashboardWidget, context: WidgetContext): Dashboar
         return refuse(`widget "${widget.id}" stores no window; render it with an explicit window override`)
       }
       try {
-        const series = deriveSeries(context.operationEvents, {
+        // The full derivation set, not just the task operations: a
+        // customer_tier question attributes through kind-30910 intake and
+        // customer revisions. Handing it only operations would produce a
+        // series with no tiers and no complaint (nostrig-50k).
+        const series = deriveSeries(context.derivationEvents, {
           repository: context.repository,
           measure: widget.question.measure as SeriesMeasure,
           dimension: widget.question.dimension as SeriesDimension,

@@ -1,7 +1,7 @@
 import { foldIntakeHistory } from '../entities/intake-fold';
 import { visibleIntakeRows, type IntakeDecision, type IntakeFoldInput, type IntakePolicy, type IntakeQueueItem, type TriageQueueModel } from '../entities/intake-types';
-import { validateIntakeRequestEvent } from '../ingest/intake-events';
-import { validateTriageDecisionEvent } from '../ingest/triage-events';
+import { validateIntakeRequestEvent } from '../protocol/intake-events';
+import { validateTriageDecisionEvent } from '../protocol/triage-events';
 import {
   conversationEventsFromRaw, intakeConversationReferences, intakeSlaBadge,
   repositoryConversationOrigins, repositorySlaPolicy, validCustomers,
