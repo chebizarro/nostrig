@@ -19,7 +19,7 @@ func TestTeamPolicyTablesHoldNoSecretColumns(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	forbidden := []string{"secret", "private_key", "epoch_key", "group_key", "ciphertext", "plaintext", "nsec", "bunker"}
 	for _, table := range []string{"organization_projections", "team_projections", "role_grant_projections", "team_security_projections"} {
-		rows, err := store.db.QueryContext(ctx, `SELECT name FROM pragma_table_info(?)`, table)
+		rows, err := store.DB().QueryContext(ctx, `SELECT name FROM pragma_table_info(?)`, table)
 		if err != nil {
 			t.Fatal(err)
 		}

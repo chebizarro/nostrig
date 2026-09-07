@@ -56,7 +56,7 @@ func TestCommentReadAndIntegrityDetectFlattenedRowCorruption(t *testing.T) {
 	if err := store.CheckIntegrity(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE task_comments SET mode='note' WHERE comment_id=?`, id); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE task_comments SET mode='note' WHERE comment_id=?`, id); err != nil {
 		t.Fatal(err)
 	}
 	err = store.View(ctx, func(tx indexstore.ReadTx) error {

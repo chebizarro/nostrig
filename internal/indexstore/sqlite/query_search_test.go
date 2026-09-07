@@ -101,10 +101,10 @@ func TestFTSAndFallbackSearchHaveIdenticalSemantics(t *testing.T) {
 	}
 	defer fallback.Close()
 
-	if !auto.ftsAvailable || !auto.useFTS {
+	if !auto.Features().FTS5Available || !auto.Features().FTS5Enabled {
 		t.Fatal("modernc.org/sqlite build does not expose the expected FTS5 module")
 	}
-	if fallback.ftsAvailable || fallback.useFTS {
+	if fallback.Features().FTS5Available || fallback.Features().FTS5Enabled {
 		t.Fatal("forced fallback unexpectedly enabled FTS")
 	}
 	stateA := protocol.TaskStateV3{ID: "a", Repository: "repo", Title: "titleword common common", Description: "descriptionword", Design: "designword", Notes: "notesword", Status: "open", Labels: []string{"old"}, DuplicateOf: "b"}
@@ -192,7 +192,7 @@ func TestDuplicateReadRejectsFlattenedProjectionCorruption(t *testing.T) {
 	if err := writeQuerySearchRecords(ctx, store, []indexstore.TaskRecord{record, target}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE task_projections SET duplicate_of='b' WHERE repository='repo' AND generation_id='generation' AND task_id='a'`); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE task_projections SET duplicate_of='b' WHERE repository='repo' AND generation_id='generation' AND task_id='a'`); err != nil {
 		t.Fatal(err)
 	}
 	err = store.View(ctx, func(tx indexstore.ReadTx) error {
@@ -264,12 +264,12 @@ func TestReplaceAndResetRefreshDerivedQuerySearchState(t *testing.T) {
 	}
 	for _, table := range []string{"task_projection_labels", "task_search_documents", "task_search_fts"} {
 		var count int
-		if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil || count != 0 {
+		if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s count=%d err=%v", table, count, err)
 		}
 	}
 	var duplicateRows int
-	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM task_projections WHERE duplicate_of<>''`).Scan(&duplicateRows); err != nil || duplicateRows != 0 {
+	if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM task_projections WHERE duplicate_of<>''`).Scan(&duplicateRows); err != nil || duplicateRows != 0 {
 		t.Fatalf("duplicate projection rows=%d err=%v", duplicateRows, err)
 	}
 }
@@ -283,11 +283,11 @@ func TestSearchMigrationFeatureDecision(t *testing.T) {
 	defer auto.Close()
 	var enabled int
 	var detail string
-	if err := auto.db.QueryRowContext(ctx, `SELECT enabled,detail FROM index_features WHERE name='fts5'`).Scan(&enabled, &detail); err != nil {
+	if err := auto.DB().QueryRowContext(ctx, `SELECT enabled,detail FROM index_features WHERE name='fts5'`).Scan(&enabled, &detail); err != nil {
 		t.Fatal(err)
 	}
-	if enabled != 1 || !auto.ftsAvailable || !strings.Contains(detail, "probe") {
-		t.Fatalf("auto feature enabled=%d available=%v detail=%q", enabled, auto.ftsAvailable, detail)
+	if enabled != 1 || !auto.Features().FTS5Available || !strings.Contains(detail, "probe") {
+		t.Fatalf("auto feature enabled=%d available=%v detail=%q", enabled, auto.Features().FTS5Available, detail)
 	}
 	required, err := Open(ctx, t.TempDir()+"/required.db", Options{SearchMode: SearchRequireFTS5})
 	if err != nil {
@@ -300,15 +300,15 @@ func TestSearchMigrationFeatureDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fallback.db.QueryRowContext(ctx, `SELECT enabled FROM index_features WHERE name='fts5'`).Scan(&enabled); err != nil {
+	if err := fallback.DB().QueryRowContext(ctx, `SELECT enabled FROM index_features WHERE name='fts5'`).Scan(&enabled); err != nil {
 		t.Fatal(err)
 	}
 	var tableCount int
-	if err := fallback.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='task_search_fts'`).Scan(&tableCount); err != nil {
+	if err := fallback.DB().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='task_search_fts'`).Scan(&tableCount); err != nil {
 		t.Fatal(err)
 	}
-	if enabled != 0 || fallback.ftsAvailable || tableCount != 0 {
-		t.Fatalf("fallback enabled=%d available=%v table_count=%d", enabled, fallback.ftsAvailable, tableCount)
+	if enabled != 0 || fallback.Features().FTS5Available || tableCount != 0 {
+		t.Fatalf("fallback enabled=%d available=%v table_count=%d", enabled, fallback.Features().FTS5Available, tableCount)
 	}
 	if err := fallback.Close(); err != nil {
 		t.Fatal(err)

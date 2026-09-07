@@ -33,7 +33,7 @@ func mutateFixture(t *testing.T, path, statement string, args ...any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(context.Background(), statement, args...); err != nil {
+	if _, err := store.DB().ExecContext(context.Background(), statement, args...); err != nil {
 		store.Close()
 		t.Fatal(err)
 	}

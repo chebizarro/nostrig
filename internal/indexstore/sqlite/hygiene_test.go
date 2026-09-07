@@ -99,7 +99,7 @@ func TestListTaskActivityReadsAppliedOperationMaximum(t *testing.T) {
 func TestListTaskActivityRejectsProjectionRevisionDrift(t *testing.T) {
 	ctx := context.Background()
 	store, generation := seedHygieneActivityStore(t)
-	if _, err := store.db.ExecContext(ctx, `UPDATE task_projections SET projection_revision=? WHERE task_id=?`,
+	if _, err := store.DB().ExecContext(ctx, `UPDATE task_projections SET projection_revision=? WHERE task_id=?`,
 		strings.Repeat("0", 64), "task-a"); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestListTaskActivityRejectsFlattenedIdentityDrift(t *testing.T) {
 	ctx := context.Background()
 	store, generation := seedHygieneActivityStore(t)
 	var body []byte
-	if err := store.db.QueryRowContext(ctx, `SELECT record_json FROM task_projections WHERE task_id=?`, "task-a").Scan(&body); err != nil {
+	if err := store.DB().QueryRowContext(ctx, `SELECT record_json FROM task_projections WHERE task_id=?`, "task-a").Scan(&body); err != nil {
 		t.Fatal(err)
 	}
 	var record map[string]any
@@ -128,7 +128,7 @@ func TestListTaskActivityRejectsFlattenedIdentityDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE task_projections SET record_json=? WHERE task_id=?`, forged, "task-a"); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE task_projections SET record_json=? WHERE task_id=?`, forged, "task-a"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
@@ -142,7 +142,7 @@ func TestListTaskActivityRejectsFlattenedIdentityDrift(t *testing.T) {
 func TestListTaskActivityRejectsCorruptCanonicalRecord(t *testing.T) {
 	ctx := context.Background()
 	store, generation := seedHygieneActivityStore(t)
-	if _, err := store.db.ExecContext(ctx, `UPDATE task_projections SET record_json=? WHERE task_id=?`,
+	if _, err := store.DB().ExecContext(ctx, `UPDATE task_projections SET record_json=? WHERE task_id=?`,
 		[]byte(`{"key":`), "task-a"); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestListTaskActivityRejectsCorruptCanonicalRecord(t *testing.T) {
 func TestListTaskActivityIgnoresNonOperationKinds(t *testing.T) {
 	ctx := context.Background()
 	store, generation := seedHygieneActivityStore(t)
-	if _, err := store.db.ExecContext(ctx, `UPDATE valid_events SET kind=?`, protocol.KindTaskCheckpoint); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE valid_events SET kind=?`, protocol.KindTaskCheckpoint); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.View(ctx, func(tx indexstore.ReadTx) error {

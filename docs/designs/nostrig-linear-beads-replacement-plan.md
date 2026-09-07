@@ -1122,7 +1122,7 @@ should be able to tell them apart without reading eleven rollout documents.
 | defect | `allowedRole` omits `RoleNotificationWorker` | Pre-existing, discovered in `nostrig-l4mh` | `nostrig-yj2a` | Fold into the next authorization pass; same file as the `RoleTriager` fix |
 | defect | Flaky `TestGrantRotateKeyDryRunNeverPrintsKeyMaterial` | Pre-existing nsec-substring collision in ciphertext | `nostrig-mb1p` | Make the assertion structural rather than substring-based |
 | inheritance | Content encryption for task, memory, attachment and search bodies | Phase 2 shipped the epoch key as plumbing; no consumer workstream adopted it | `nostrig-4tlr` | Pick one consumer (task content) and upgrade the Phase 2 plaintext assertion in the same change |
-| scope | Hosted PostgreSQL index store and standalone indexer service | Committed in §8 and never built; only SQLite exists | `nostrig-2e0h` | Decide whether the hosted path is still wanted; the store conformance suite a Postgres backend must pass already exists |
+| scope | Hosted PostgreSQL index store and standalone indexer service | Built. `internal/indexstore/postgres` and `cmd/manifest-indexer` exist; one shared SQL corpus in `internal/indexstore/sqlcore` serves both backends. See `docs/designs/hosted-postgres-index-store.md` | `nostrig-2e0h` | Closed. Conformance passes on Postgres and both backends fold one canonical stream to byte-identical projections. Postgres FTS (§8) is still deliberately unbuilt: the deterministic lexical fallback is served so search ranks identically across backends |
 | scope | Relay-history GC and index compaction | Declared N/A to hygiene and never picked up by indexer/storage | `nostrig-jifg` | Implement bounded retention, or declare it permanently out of scope like the Dolt clone and move the `bd` stubs to N/A wording |
 | scope | Semantic duplicate detection | Deferred by the Phase 1 duplicate-detection row; only exact and lexical landed | `nostrig-cs2r` | Implement with embeddings as a derived index property, or assert the absence so the inventory row stops resting on a bead alone |
 | scope | Swarm run execution, patrol scheduling, automatic dispatch | Named outstanding by the Phase 1 hierarchy/swarm row; validation is read-only | `nostrig-xjlj` | If built, dispatch must travel the ordinary signed create/claim path under the caller's own authority, as recurrence did |
@@ -1286,8 +1286,8 @@ The eventual implementation affects the following files and components.
 | `cmd/manifest-api` | API/subscription service |
 | `web/` | TypeScript PWA and IndexedDB client |
 | `api/schema.graphql` | Public GraphQL contract |
-| `migrations/sqlite/` | Local index schema |
-| `migrations/postgres/` | Hosted index schema |
+| `internal/indexstore/sqlite/migrations/` | Local index schema (package-embedded; `go:embed` cannot reach a repo-root path) |
+| `internal/indexstore/postgres/migrations/` | Hosted index schema (package-embedded, mirrors the SQLite set version for version) |
 | `test/compat/beads/` | Frozen `bd` golden compatibility corpus |
 | `test/convergence/` | Permutation, partition, missing-parent, and conflict tests |
 | `test/acceptance/team/` | Multi-user/private-team scenarios |

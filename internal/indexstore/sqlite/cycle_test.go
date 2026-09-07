@@ -55,7 +55,7 @@ func TestMigrationTwelveToThirteenCreatesEmptyCycleTables(t *testing.T) {
 	}
 	for _, table := range []string{"cycle_revisions", "cycle_projections"} {
 		var count int
-		if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil {
+		if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil {
 			t.Fatalf("query %s: %v", table, err)
 		}
 		if count != 0 {
@@ -212,7 +212,7 @@ func TestCorruptCycleRowIsRefusedOnRead(t *testing.T) {
 
 	// Rewrite the stored payload behind the store's back, leaving the digest
 	// describing bytes that are no longer there.
-	if _, err := store.db.ExecContext(ctx,
+	if _, err := store.DB().ExecContext(ctx,
 		`UPDATE cycle_projections SET record_json=replace(CAST(record_json AS TEXT),'"Cycle 1"','"Cycle 9"')`); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestEveryGenerationScopedTableIsReset(t *testing.T) {
 			continue
 		}
 		var count int
-		if err := store.db.QueryRowContext(ctx,
+		if err := store.DB().QueryRowContext(ctx,
 			`SELECT count(*) FROM pragma_table_info(?) WHERE name IN ('generation_id','staging_generation')`, table).Scan(&count); err != nil {
 			t.Fatalf("inspect %s: %v", table, err)
 		}
@@ -304,7 +304,7 @@ func TestEveryGenerationScopedTableIsReset(t *testing.T) {
 
 func sqliteTableNames(t *testing.T, store *Store) []string {
 	t.Helper()
-	rows, err := store.db.QueryContext(context.Background(),
+	rows, err := store.DB().QueryContext(context.Background(),
 		`SELECT name FROM sqlite_master WHERE type IN ('table') AND name NOT LIKE 'sqlite_%'`)
 	if err != nil {
 		t.Fatal(err)
@@ -326,7 +326,7 @@ func sqliteTableNames(t *testing.T, store *Store) []string {
 
 func sqliteParentTables(t *testing.T, store *Store, table string) []string {
 	t.Helper()
-	rows, err := store.db.QueryContext(context.Background(),
+	rows, err := store.DB().QueryContext(context.Background(),
 		`SELECT DISTINCT "table" FROM pragma_foreign_key_list(?)`, table)
 	if err != nil {
 		t.Fatalf("foreign keys of %s: %v", table, err)

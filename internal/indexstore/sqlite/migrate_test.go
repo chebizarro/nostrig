@@ -28,7 +28,7 @@ func latestSchemaVersion(t *testing.T) int {
 	if len(migrations) == 0 {
 		t.Fatal("no migrations are compiled in")
 	}
-	return migrations[len(migrations)-1].version
+	return migrations[len(migrations)-1].Version
 }
 
 func TestFreshMigrationReachesTheLatestSchemaVersion(t *testing.T) {
@@ -116,12 +116,12 @@ func TestMigrationVersionThreeToEightPreservesPopulatedStreams(t *testing.T) {
 	defer store.Close()
 	for _, table := range []string{"event_relay_observations", "rejected_relay_observations", "relay_cursors", "coverage", "coverage_gaps"} {
 		var count int
-		if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&count); err != nil || count != 1 {
+		if err := store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("%s count=%d err=%v", table, count, err)
 		}
 	}
 	var violations int
-	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&violations); err != nil || violations != 0 {
+	if err := store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&violations); err != nil || violations != 0 {
 		t.Fatalf("foreign-key violations=%d err=%v", violations, err)
 	}
 }
@@ -197,13 +197,13 @@ func TestMigrationVersionTwoBackfillsPopulatedTaskProjection(t *testing.T) {
 	}
 	var searchDigest string
 	var searchRows, labelRows int
-	if err := store.db.QueryRowContext(ctx, `SELECT query_digest FROM task_search_documents WHERE repository='repo' AND generation_id='v2' AND task_id='task-1'`).Scan(&searchDigest); err != nil {
+	if err := store.DB().QueryRowContext(ctx, `SELECT query_digest FROM task_search_documents WHERE repository='repo' AND generation_id='v2' AND task_id='task-1'`).Scan(&searchDigest); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM task_search_documents WHERE repository='repo' AND generation_id='v2'`).Scan(&searchRows); err != nil {
+	if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM task_search_documents WHERE repository='repo' AND generation_id='v2'`).Scan(&searchRows); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM task_projection_labels WHERE repository='repo' AND generation_id='v2'`).Scan(&labelRows); err != nil {
+	if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM task_projection_labels WHERE repository='repo' AND generation_id='v2'`).Scan(&labelRows); err != nil {
 		t.Fatal(err)
 	}
 	if searchDigest != backfilledQueryDigest || searchRows != 1 || labelRows != 0 {
@@ -267,21 +267,21 @@ func TestMigrationVersionFiveToSixBackfillsDuplicateProjection(t *testing.T) {
 			defer store.Close()
 			var upgradedEnabled bool
 			var upgradedDetail string
-			if err := store.db.QueryRowContext(ctx, `SELECT enabled,detail FROM index_features WHERE name='fts5'`).Scan(&upgradedEnabled, &upgradedDetail); err != nil {
+			if err := store.DB().QueryRowContext(ctx, `SELECT enabled,detail FROM index_features WHERE name='fts5'`).Scan(&upgradedEnabled, &upgradedDetail); err != nil {
 				t.Fatal(err)
 			}
 			if upgradedEnabled != featureEnabled || upgradedDetail != featureDetail {
 				t.Fatalf("FTS decision changed during v6: before=%v/%q after=%v/%q", featureEnabled, featureDetail, upgradedEnabled, upgradedDetail)
 			}
 			var duplicateOf string
-			if err := store.db.QueryRowContext(ctx, `SELECT duplicate_of FROM task_projections WHERE repository='repo' AND generation_id='generation' AND task_id='linked'`).Scan(&duplicateOf); err != nil {
+			if err := store.DB().QueryRowContext(ctx, `SELECT duplicate_of FROM task_projections WHERE repository='repo' AND generation_id='generation' AND task_id='linked'`).Scan(&duplicateOf); err != nil {
 				t.Fatal(err)
 			}
 			if duplicateOf != "target" {
 				t.Fatalf("backfilled duplicate_of=%q", duplicateOf)
 			}
 			var indexCount int
-			if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='index' AND name='task_projections_duplicate_of_query_idx'`).Scan(&indexCount); err != nil || indexCount != 1 {
+			if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='index' AND name='task_projections_duplicate_of_query_idx'`).Scan(&indexCount); err != nil || indexCount != 1 {
 				t.Fatalf("duplicate index count=%d err=%v", indexCount, err)
 			}
 			if err := store.View(ctx, func(tx indexstore.ReadTx) error {
@@ -420,7 +420,7 @@ func TestFailedMigrationRollsBackDDLAndMetadata(t *testing.T) {
 	body := `CREATE TABLE rollback_probe(id INTEGER PRIMARY KEY); THIS IS NOT SQL;`
 	digest := sha256.Sum256([]byte(body))
 	err := applyMigrations(ctx, db, []migration{{
-		version: 1, name: "0001_failure.sql", checksum: hex.EncodeToString(digest[:]), sql: body,
+		Version: 1, Name: "0001_failure.SQL", Checksum: hex.EncodeToString(digest[:]), SQL: body,
 	}})
 	if err == nil {
 		t.Fatal("expected migration failure")
@@ -467,7 +467,7 @@ func TestNewerSchemaRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO schema_migrations(version, checksum, applied_at_ns) VALUES (999, 'future', 0)`); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `INSERT INTO schema_migrations(version, checksum, applied_at_ns) VALUES (999, 'future', 0)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
@@ -486,7 +486,7 @@ func TestAppliedMigrationChecksumMismatchRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE schema_migrations SET checksum='modified' WHERE version=1`); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE schema_migrations SET checksum='modified' WHERE version=1`); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
@@ -507,7 +507,7 @@ func TestForeignKeysEnabledOnPooledConnections(t *testing.T) {
 	ctx := context.Background()
 	connections := make([]*sql.Conn, 0, 4)
 	for range 4 {
-		conn, err := store.db.Conn(ctx)
+		conn, err := store.DB().Conn(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}

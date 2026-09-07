@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/indexstore/sqlcore"
 )
 
 // SchemaState is the closed diagnostic classification of an index database's
@@ -142,9 +143,9 @@ func (d *DiagnosticStore) InspectSchema(ctx context.Context) (SchemaInspection, 
 		return SchemaInspection{}, err
 	}
 
-	known := make(map[int]migration, len(migrations))
+	known := make(map[int]sqlcore.Migration, len(migrations))
 	for _, candidate := range migrations {
-		known[candidate.version] = candidate
+		known[candidate.Version] = candidate
 	}
 	// A ledger is only current when every supported version is recorded exactly
 	// once with a matching checksum. Trusting the maximum version alone would
@@ -156,7 +157,7 @@ func (d *DiagnosticStore) InspectSchema(ctx context.Context) (SchemaInspection, 
 			missing = append(missing, version)
 			continue
 		}
-		if checksum != known[version].checksum {
+		if checksum != known[version].Checksum {
 			inspection.DriftedVersions = append(inspection.DriftedVersions, version)
 		}
 	}

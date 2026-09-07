@@ -102,7 +102,7 @@ func TestRepositoryProjectionSnapshotRejectsMismatchedEdgeJSON(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE task_dependencies SET edge_json=? WHERE edge_id=?`, []byte(`{"edge_id":"edge-1","source":"task-1","target":"other","type":"tracks"}`), edge.EdgeID); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE task_dependencies SET edge_json=? WHERE edge_id=?`, []byte(`{"edge_id":"edge-1","source":"task-1","target":"other","type":"tracks"}`), edge.EdgeID); err != nil {
 		t.Fatal(err)
 	}
 	err = store.View(ctx, func(tx indexstore.ReadTx) error {

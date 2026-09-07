@@ -8,9 +8,15 @@ COMPAT_BINARY_NAME := bd
 # separate trust surface: it holds no signing key, reads a read-only projection,
 # and serves nobody the coordinator serves. The web client never talks to it.
 API_BINARY_NAME := manifest-api
+# The standalone indexer service. It is a separate binary because a hosted
+# deployment separates the process that folds relay events into a projection
+# from the processes that read it; the CLI embeds an indexer because a single
+# operator's workspace is both.
+INDEXER_BINARY_NAME := manifest-indexer
 CMD_DIR := ./cmd/manifest
 COMPAT_CMD_DIR := ./cmd/bd
 API_CMD_DIR := ./cmd/manifest-api
+INDEXER_CMD_DIR := ./cmd/manifest-indexer
 NAME_REVIEW_DOC := docs/legal/bd-binary-name-review.md
 BIN_DIR := ./bin
 BUILD_DIR ?= ./build
@@ -61,12 +67,14 @@ build:
 	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(BINARY_NAME) $(CMD_DIR)
 	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(COMPAT_BINARY_NAME) $(COMPAT_CMD_DIR)
 	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(API_BINARY_NAME) $(API_CMD_DIR)
+	$(GO_CMD) build -mod=readonly -trimpath -o $(BIN_DIR)/$(INDEXER_BINARY_NAME) $(INDEXER_CMD_DIR)
 	@ln -sfn $(BINARY_NAME) $(BIN_DIR)/$(LEGACY_BINARY_NAME)
 
 install:
 	$(GO_CMD) install -mod=readonly $(CMD_DIR)
 	$(GO_CMD) install -mod=readonly $(COMPAT_CMD_DIR)
 	$(GO_CMD) install -mod=readonly $(API_CMD_DIR)
+	$(GO_CMD) install -mod=readonly $(INDEXER_CMD_DIR)
 	@bin_dir="$$(GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) env GOBIN)"; \
 	if [ -z "$$bin_dir" ]; then bin_dir="$$(GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) env GOPATH)/bin"; fi; \
 	ln -sfn $(BINARY_NAME) "$$bin_dir/$(LEGACY_BINARY_NAME)"
@@ -395,13 +403,19 @@ test-binaries: build
 	  echo "manifest-api accepted an empty configuration" >&2; \
 	  exit 1; \
 	fi
+	# The indexer binary must refuse one too, for the same reason: an indexer
+	# following no repository would report itself healthy while indexing nothing.
+	@if $(BIN_DIR)/$(INDEXER_BINARY_NAME) -check >/dev/null 2>&1; then \
+	  echo "manifest-indexer accepted an empty configuration" >&2; \
+	  exit 1; \
+	fi
 	@$(BIN_DIR)/$(COMPAT_BINARY_NAME) dolt >/dev/null 2>&1; \
 	  status=$$?; \
 	  if [ "$$status" -ne 9 ]; then \
 	    echo "bd dolt exited $$status, want the documented not-implemented code 9" >&2; \
 	    exit 1; \
 	  fi
-	@printf 'built %s, %s, %s, and %s\n' "$(BINARY_NAME)" "$(LEGACY_BINARY_NAME)" "$(COMPAT_BINARY_NAME)" "$(API_BINARY_NAME)"
+	@printf 'built %s, %s, %s, %s, and %s\n' "$(BINARY_NAME)" "$(LEGACY_BINARY_NAME)" "$(COMPAT_BINARY_NAME)" "$(API_BINARY_NAME)" "$(INDEXER_BINARY_NAME)"
 
 # Release packaging is blocked until the bd naming/trademark review is
 # externally approved. Approving it is a legal and product decision, not an
@@ -409,7 +423,46 @@ test-binaries: build
 bd-name-review-gate:
 	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
 
-check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement
+# --- Hosted PostgreSQL index store -----------------------------------------
+# Provisions a disposable PostgreSQL and runs the coverage that needs a real
+# one: the backend-neutral store conformance suite, and the cross-backend proof
+# that SQLite and PostgreSQL fold one canonical event stream to byte-identical
+# projections.
+#
+# It is a separate target rather than part of `test` because it needs Docker,
+# and `go test ./...` must stay runnable on a machine without it -- the tests
+# skip when MANIFEST_POSTGRES_DSN is unset rather than failing.
+POSTGRES_IMAGE ?= postgres:16-alpine
+POSTGRES_CONTAINER ?= manifest-acceptance-postgres
+POSTGRES_PORT ?= 55433
+# The database is created with C collation. This store's projections are
+# ordered data and SQLite compares text bytewise; a glibc locale would order the
+# same columns differently. The migrations pin COLLATE "C" per column so this is
+# belt and braces, and it keeps the acceptance database honest about it.
+acceptance-postgres:
+	@set -eu; \
+	cleanup() { docker rm -f $(POSTGRES_CONTAINER) >/dev/null 2>&1 || true; }; \
+	trap cleanup EXIT INT TERM; \
+	cleanup; \
+	docker run -d --name $(POSTGRES_CONTAINER) \
+		-e POSTGRES_PASSWORD=manifest -e POSTGRES_USER=manifest -e POSTGRES_DB=manifest \
+		-e POSTGRES_INITDB_ARGS="--lc-collate=C --lc-ctype=C" \
+		-p $(POSTGRES_PORT):5432 $(POSTGRES_IMAGE) >/dev/null; \
+	ready=0; \
+	for attempt in $$(seq 1 60); do \
+		if docker exec $(POSTGRES_CONTAINER) pg_isready -U manifest >/dev/null 2>&1; then ready=1; break; fi; \
+		sleep 2; \
+	done; \
+	if [ "$$ready" -ne 1 ]; then echo "postgres did not become ready" >&2; docker logs $(POSTGRES_CONTAINER) >&2; exit 1; fi; \
+	MANIFEST_POSTGRES_DSN="postgres://manifest:manifest@127.0.0.1:$(POSTGRES_PORT)/manifest" \
+		$(GO_CMD) test -mod=readonly -count=1 \
+			./internal/indexstore/postgres/... \
+			-run 'TestStoreConformance|TestSchemaVersionParity|TestRefusesRequireFTS5|TestRejectsNonByteOrderedText'; \
+	MANIFEST_POSTGRES_DSN="postgres://manifest:manifest@127.0.0.1:$(POSTGRES_PORT)/manifest" \
+		$(GO_CMD) test -mod=readonly -count=1 \
+			./internal/indexer/ -run 'TestSQLiteAndPostgresProjectByteIdentically'
+
+check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-postgres
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 

@@ -39,7 +39,7 @@ func TestListTaskAuditInputsRejectsFlattenedIdentityDrift(t *testing.T) {
 	corrupt := record
 	corrupt.TaskID = "other-task"
 	body, _ := json.Marshal(corrupt)
-	if _, err := store.db.ExecContext(ctx, `UPDATE valid_events SET record_json=? WHERE event_id=?`, body, eventID); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE valid_events SET record_json=? WHERE event_id=?`, body, eventID); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.View(ctx, func(tx indexstore.ReadTx) error {

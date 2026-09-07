@@ -151,7 +151,7 @@ func TestMigrationThirteenToFourteenCreatesEmptyViewTables(t *testing.T) {
 	}
 	for _, table := range tables {
 		var count int
-		if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil {
+		if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil {
 			t.Fatalf("query %s: %v", table, err)
 		}
 		if count != 0 {
@@ -159,7 +159,7 @@ func TestMigrationThirteenToFourteenCreatesEmptyViewTables(t *testing.T) {
 		}
 	}
 	var upgradedColumns int
-	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('task_query_documents')`).Scan(&upgradedColumns); err != nil {
+	if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('task_query_documents')`).Scan(&upgradedColumns); err != nil {
 		t.Fatal(err)
 	}
 	if upgradedColumns != taskColumns {
@@ -367,7 +367,7 @@ func TestSavedViewTombstonesAndCorruptRowsAreHandledHonestly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.db.ExecContext(ctx, `UPDATE saved_view_projections SET record_json=replace(CAST(record_json AS TEXT), '"View live"', '"Tampered"') WHERE view_id='live'`); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE saved_view_projections SET record_json=replace(CAST(record_json AS TEXT), '"View live"', '"Tampered"') WHERE view_id='live'`); err != nil {
 		t.Fatal(err)
 	}
 	err = store.View(ctx, func(tx indexstore.ReadTx) error {
