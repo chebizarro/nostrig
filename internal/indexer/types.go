@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
@@ -54,15 +55,20 @@ type Options struct {
 	MaxRejectedAuditBytes  int64 `json:"max_rejected_audit_bytes"`
 	SubscriptionBufferSize int   `json:"subscription_buffer_size"`
 	MaxBackfillEvents      int   `json:"max_backfill_events"`
-	// MaxRebuildEvents and MaxRebuildBytes bound the corpus one rebuild will
-	// fold. They are LOCAL resource bounds -- this host's memory -- and are
-	// deliberately not signed state: two coordinators on different hardware must
-	// be allowed different answers, and a ceiling that can only refuse grants
-	// nothing for a verifier to check. The per-repository ceiling an owner sets
-	// on how OFTEN a rebuild may run is the abuse budget, which is signed.
+	// MaxRebuildEvents and MaxRebuildBytes are LOCAL advisory ceilings on the
+	// size of a corpus. They are deliberately not signed state: two
+	// coordinators on different hardware must be allowed different answers, and
+	// a ceiling that can only refuse grants nothing for a verifier to check.
+	//
+	// They no longer refuse. They bounded memory when the fold materialized the
+	// corpus; the fold streams now, so passing one is reported on the rebuild
+	// result and logged, and the rebuild proceeds. The ceiling that still
+	// REFUSES a high-cost operation is the signed abuse budget, which bounds how
+	// OFTEN a rebuild may run rather than how large one may be -- a different
+	// question, answered by signed state because a verifier can check it.
 	//
 	// Zero means unbounded. An operator who configured no ceiling has not asked
-	// for their rebuilds to start failing.
+	// to be warned.
 	MaxRebuildEvents int64               `json:"max_rebuild_events"`
 	MaxRebuildBytes  int64               `json:"max_rebuild_bytes"`
 	Materializer     materializer.Config `json:"materializer"`
@@ -71,6 +77,14 @@ type Options struct {
 	// breach must be reproducible in a test rather than depending on when the
 	// test ran.
 	Now func() time.Time `json:"-"`
+	// Logger receives the advisory line when a corpus passes a local ceiling.
+	// A nil logger discards it; the same fact is always on the rebuild result,
+	// so nothing is only ever observable through a log.
+	Logger *slog.Logger `json:"-"`
+	// ReplayPageSize overrides how many replay inputs one streaming scan page
+	// holds. Zero uses the default. It is configurable so a test can force many
+	// page boundaries, which is where a streaming fold breaks if it is wrong.
+	ReplayPageSize int `json:"replay_page_size,omitempty"`
 }
 
 // RebuildOptions controls one caller-owned crash-safe repository rebuild.
@@ -92,5 +106,16 @@ type RebuildResult struct {
 	MemoryComparisons  []MemoryRebuildComparison `json:"memory_comparisons"`
 	IntakeComparisons  []IntakeRebuildComparison `json:"intake_comparisons,omitempty"`
 	Scans              []ScanResult              `json:"scans,omitempty"`
-	Activated          bool                      `json:"activated"`
+	// CeilingAdvisories names every local advisory ceiling this corpus passed.
+	// It is reported rather than enforced: the fold streams, so a large corpus
+	// is a fact an operator should see, not a reason to refuse the operation
+	// that repairs their index.
+	CeilingAdvisories []CeilingAdvisory `json:"ceiling_advisories,omitempty"`
+	// PeakEntityInputs and RetainedEntityInputs are what the fold actually held.
+	// They state the memory bound rather than leaving it to a comment: a
+	// streaming rebuild holds the largest single entity's history plus the
+	// inputs no per-entity fold consumes, never the corpus.
+	PeakEntityInputs     int  `json:"peak_entity_inputs"`
+	RetainedEntityInputs int  `json:"retained_entity_inputs"`
+	Activated            bool `json:"activated"`
 }

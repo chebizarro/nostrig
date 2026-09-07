@@ -112,7 +112,7 @@ func (i *Indexer) verifyRepository(ctx context.Context, repository string) (Deep
 		return report, err
 	}
 	report.InputSetDigest = corpus.digest
-	report.EventCount = len(corpus.inputs)
+	report.EventCount = corpus.eventCount
 	report.TaskCount = len(corpus.keys)
 	report.MemoryCount = len(corpus.memoryKeys)
 
@@ -130,7 +130,7 @@ func (i *Indexer) verifyRepository(ctx context.Context, repository string) (Deep
 	// behind for a later rebuild comparison to trip over.
 	defer i.discardShadowGeneration(ctx, repository, shadow)
 
-	if err := i.buildGeneration(ctx, shadow, indexstore.RebuildFullHistory, corpus); err != nil {
+	if _, err := i.buildGeneration(ctx, shadow, indexstore.RebuildFullHistory, corpus); err != nil {
 		return report, err
 	}
 

@@ -545,7 +545,31 @@ func (r *readTx) ListReplayInputs(ctx context.Context, query indexstore.ReplayQu
 		statement += ` AND v.input_sequence<=?`
 		args = append(args, query.ThroughInputSequence)
 	}
-	statement += ` ORDER BY v.created_at, v.event_id`
+	if !query.Order.Valid() {
+		return nil, fmt.Errorf("unsupported replay order %q", query.Order)
+	}
+	group, grouped := query.Order.GroupColumn()
+	// The cursor is one position in the requested order, not three filters. A
+	// page boundary that fell inside a group resumes inside that group, so a
+	// streaming fold never sees a group split across two pages it treats as two
+	// groups.
+	if grouped {
+		if query.AfterGroup != "" || query.AfterCreatedAt != 0 || query.AfterEventID != "" {
+			statement += ` AND (v.` + group + `>? OR (v.` + group + `=? AND (v.created_at>? OR (v.created_at=? AND v.event_id>?))))`
+			args = append(args, query.AfterGroup, query.AfterGroup, query.AfterCreatedAt, query.AfterCreatedAt, query.AfterEventID)
+		}
+		statement += ` ORDER BY v.` + group + `, v.created_at, v.event_id`
+	} else {
+		if query.AfterCreatedAt != 0 || query.AfterEventID != "" {
+			statement += ` AND (v.created_at>? OR (v.created_at=? AND v.event_id>?))`
+			args = append(args, query.AfterCreatedAt, query.AfterCreatedAt, query.AfterEventID)
+		}
+		statement += ` ORDER BY v.created_at, v.event_id`
+	}
+	if query.Limit > 0 {
+		statement += ` LIMIT ?`
+		args = append(args, query.Limit)
+	}
 	rows, err := r.q.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err

@@ -425,9 +425,10 @@ bd-name-review-gate:
 
 # --- Hosted PostgreSQL index store -----------------------------------------
 # Provisions a disposable PostgreSQL and runs the coverage that needs a real
-# one: the backend-neutral store conformance suite, and the cross-backend proof
+# one: the backend-neutral store conformance suite, and the cross-backend proofs
 # that SQLite and PostgreSQL fold one canonical event stream to byte-identical
-# projections.
+# projections -- including a streaming rebuild of a corpus an order of magnitude
+# above the local advisory ceiling, paged differently on each backend.
 #
 # It is a separate target rather than part of `test` because it needs Docker,
 # and `go test ./...` must stay runnable on a machine without it -- the tests
@@ -460,7 +461,7 @@ acceptance-postgres:
 			-run 'TestStoreConformance|TestSchemaVersionParity|TestRefusesRequireFTS5|TestRejectsNonByteOrderedText'; \
 	MANIFEST_POSTGRES_DSN="postgres://manifest:manifest@127.0.0.1:$(POSTGRES_PORT)/manifest" \
 		$(GO_CMD) test -mod=readonly -count=1 \
-			./internal/indexer/ -run 'TestSQLiteAndPostgresProjectByteIdentically'
+			./internal/indexer/ -run 'TestSQLiteAndPostgresProjectByteIdentically|TestStreamingRebuildIsByteIdenticalOnPostgres'
 
 check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-postgres
 

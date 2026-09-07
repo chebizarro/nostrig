@@ -162,7 +162,7 @@ operator deployment choice rather than something this code can assert.
 
 ## 4. Resource ceilings
 
-`Options.MaxRebuildEvents` and `Options.MaxRebuildBytes` bound the corpus one
+`Options.MaxRebuildEvents` and `Options.MaxRebuildBytes` describe the corpus one
 rebuild will fold. They are **local** resource bounds — this host's memory — and
 are deliberately not signed: two coordinators on different hardware must be
 allowed different answers, and a bound that can only refuse grants nothing for a
@@ -171,29 +171,37 @@ the abuse budget from nostrig-9s6k, which *is* signed for exactly the opposite
 reason.
 
 The ceiling is measured by a **paged scan that never materializes the corpus**,
-and checked before the staging generation is created. So a refusal leaves the
-index in exactly one documented state: **unchanged**, with the previous
-generation still serving. There is no half-rebuilt state to describe because the
-refusal happens before there is any state to leave. The refusal names the
-ceiling, the limit, and the measurement, so an operator can tell "raise the
-ceiling" from "this repository has outgrown this host".
+before the staging generation is created. Since `nostrig-gcxv` it does not
+refuse: the measurement is reported as a `CeilingAdvisory` naming the ceiling,
+the limit, and the measurement, so an operator can still tell "raise the
+ceiling" from "this repository has outgrown this host" — and the rebuild
+proceeds regardless, because the fold streams.
 
 Zero means unbounded: an operator who configured no ceiling has not asked for
 their rebuilds to start failing.
 
-### Honest limitation: the fold itself is not yet streaming
+### Resolved: the fold streams (`nostrig-gcxv`)
 
-`loadRebuildCorpus` still materializes the replay input set. The ceiling is
-what bounds memory today, not streaming. Making the fold itself streaming is a
-real refactor with two specific blockers, and it is filed rather than hand-waved:
+This section previously recorded an honest limitation: `loadRebuildCorpus`
+materialized the replay set, so the ceiling was what bounded memory rather than
+streaming, and the two named blockers were the sorted digest tokens and the
+in-memory task grouping.
 
-1. `rebuildInputDigest` sorts its tokens, so the input-set digest currently
-   requires holding every token.
-2. `buildGeneration` groups inputs by task key in memory; a streaming fold needs
-   a task-ordered scan so each task can be folded and released.
+Both are fixed, and both had the same answer: the sort the fold needed already
+existed on disk as a `valid_events` index, so the store serves a grouped total
+order and the fold reads it a page at a time. See
+[streaming-rebuild.md](streaming-rebuild.md).
 
-Claiming streaming that was not implemented would be exactly the kind of silent
-gap this workstream exists to remove.
+The consequence for this section is that the ceilings described above are now
+**advisory**. They report and the rebuild proceeds; they no longer refuse,
+because they bounded a cost that no longer exists and refusing would deny an
+operator the operation that repairs a corrupt projection. The signed abuse
+budget from `nostrig-9s6k` still refuses, and remains the ceiling that bounds
+how *often* a high-cost operation may run.
+
+What a rebuild still holds is its largest single entity plus the inputs no
+per-entity fold consumes, and `RebuildResult.PeakEntityInputs` reports it. That
+is a real residual bound, stated rather than rounded down to "streaming".
 
 ## 5. Multi-region replication is DEFERRED
 

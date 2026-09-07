@@ -667,6 +667,52 @@ type ValidEventQuery struct {
 	Limit                int    `json:"limit,omitempty"`
 }
 
+// ReplayOrder is the total order a replay scan returns rows in.
+//
+// It exists so a rebuild can stream. Folding one entity requires every input
+// for that entity together, and the alternative to asking the store for a
+// grouped order is to materialize the corpus and group it in memory -- which is
+// exactly what bounded the size of a repository this host could rebuild. The
+// orders below are each backed by an index, so the grouping is the B-tree's
+// work rather than a sort this process has to hold.
+type ReplayOrder string
+
+const (
+	// ReplayOrderArrival is (created_at, event_id): the order events happened
+	// in, and the order a causal fold reads.
+	ReplayOrderArrival ReplayOrder = ""
+	// ReplayOrderTaskGrouped is (task_id, created_at, event_id). Within a task
+	// it is still arrival order, so a grouped scan and a per-task scan present
+	// one fold the same inputs in the same sequence.
+	ReplayOrderTaskGrouped ReplayOrder = "task_grouped"
+	// ReplayOrderMemoryGrouped is (memory_id, created_at, event_id), for the
+	// same reason.
+	ReplayOrderMemoryGrouped ReplayOrder = "memory_grouped"
+)
+
+// GroupColumn returns the column a grouped order groups on, and whether the
+// order groups at all.
+func (o ReplayOrder) GroupColumn() (string, bool) {
+	switch o {
+	case ReplayOrderTaskGrouped:
+		return "task_id", true
+	case ReplayOrderMemoryGrouped:
+		return "memory_id", true
+	default:
+		return "", false
+	}
+}
+
+// Valid reports whether the order is one this store implements.
+func (o ReplayOrder) Valid() bool {
+	switch o {
+	case ReplayOrderArrival, ReplayOrderTaskGrouped, ReplayOrderMemoryGrouped:
+		return true
+	default:
+		return false
+	}
+}
+
 // ReplayQuery describes a store ordering request, never causal semantics.
 type ReplayQuery struct {
 	Repository             string     `json:"repository"`
@@ -676,6 +722,19 @@ type ReplayQuery struct {
 	OrganizationCoordinate string     `json:"organization_coordinate,omitempty"`
 	AfterInputSequence     uint64     `json:"after_input_sequence,omitempty"`
 	ThroughInputSequence   uint64     `json:"through_input_sequence,omitempty"`
+	// Order selects the total order the page is returned in. The zero value is
+	// arrival order, which is what every non-streaming caller wants.
+	Order ReplayOrder `json:"order,omitempty"`
+	// Limit bounds one page. Zero returns the whole result set, which is what
+	// callers that legitimately want the corpus in memory ask for.
+	Limit int `json:"limit,omitempty"`
+	// AfterGroup, AfterCreatedAt, and AfterEventID resume a paged scan after an
+	// exact position in the requested order. They are one cursor rather than
+	// three independent filters: a page boundary that fell inside a group must
+	// resume inside that group, or the group would be folded twice.
+	AfterGroup     string `json:"after_group,omitempty"`
+	AfterCreatedAt int64  `json:"after_created_at,omitempty"`
+	AfterEventID   string `json:"after_event_id,omitempty"`
 	// OperationSelectors narrows a repository-wide replay to the operation
 	// names a caller can act on.
 	//

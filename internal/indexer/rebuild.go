@@ -16,14 +16,29 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
+// rebuildCorpus is what a rebuild holds about a repository while it folds.
+//
+// Everything in it is bounded by how many *entities* the repository has, never
+// by how many events. The per-entity inputs -- the task and comment operations,
+// which are the volume in any real repository -- are not here: they are
+// streamed from the store one entity at a time. See docs/designs/streaming-rebuild.md
+// for what remains bounded by what.
 type rebuildCorpus struct {
-	inputs           []indexstore.ReplayInput
+	repository string
+	// entityInputs are the inputs no per-entity fold consumes: the owner-signed
+	// configuration documents and the entity families. They are held because
+	// each family rebuilder still takes a slice, and they are a small fraction
+	// of a repository's events -- a policy is published rarely, a comment often.
+	entityInputs     []indexstore.ReplayInput
 	candidates       map[indexstore.TaskKey][]indexstore.CheckpointCandidate
 	keys             []indexstore.TaskKey
 	memoryCandidates map[indexstore.MemoryKey][]indexstore.MemorySnapshotCandidate
 	memoryKeys       []indexstore.MemoryKey
 	watermark        uint64
 	digest           string
+	// eventCount is how many retained events the plan scan saw. It is counted
+	// rather than measured with len() because the events are no longer held.
+	eventCount int
 }
 
 // RebuildRepository builds disposable projections in a staging generation and
@@ -70,12 +85,22 @@ func (i *Indexer) rebuildRepository(ctx context.Context, repository string, opti
 		result.Scans = append(result.Scans, scan)
 		scanErr = errors.Join(scanErr, err)
 	}
-	// The ceiling is checked before the corpus is loaded and before any
-	// generation exists, so a refusal leaves the index unchanged with the
-	// previous generation still serving. There is deliberately no half-rebuilt
-	// state to document: the refusal happens before there is state to leave.
-	if _, err := i.checkRebuildCeilings(ctx, repository); err != nil {
+	// Local ceilings are advisory. They bounded memory when the fold
+	// materialized the corpus; it streams now, so a corpus above one is a fact
+	// the operator is told rather than a reason to refuse the operation that
+	// repairs their index. The measurement still runs as a paged scan before
+	// any generation exists, so it costs a scan and commits nothing.
+	advisories, err := i.assessRebuildCeilings(ctx, repository)
+	if err != nil {
 		return result, errors.Join(scanErr, err)
+	}
+	result.CeilingAdvisories = advisories
+	for _, advisory := range advisories {
+		if i.options.Logger != nil {
+			i.options.Logger.Info("rebuild corpus above advisory ceiling",
+				"repository", advisory.Repository, "ceiling", advisory.Ceiling,
+				"limit", advisory.Limit, "measured", advisory.Measured, "mode", "streaming")
+		}
 	}
 	oldActive, err := i.ensureActiveGeneration(ctx, repository)
 	if err != nil {
@@ -97,10 +122,13 @@ func (i *Indexer) rebuildRepository(ctx context.Context, repository string, opti
 	if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error { return tx.CreateGeneration(ctx, generationRecord) }); err != nil {
 		return result, errors.Join(scanErr, err)
 	}
-	if err := i.buildGeneration(ctx, generation, options.Mode, corpus); err != nil {
+	stats, err := i.buildGeneration(ctx, generation, options.Mode, corpus)
+	if err != nil {
 		i.failGeneration(ctx, repository, generation, err)
 		return result, errors.Join(scanErr, err)
 	}
+	result.PeakEntityInputs = stats.PeakEntityInputs
+	result.RetainedEntityInputs = len(corpus.entityInputs)
 	if options.BeforeActivation != nil {
 		if err := options.BeforeActivation(ctx, generation); err != nil {
 			// Deliberately retain staging state: this models cancellation or a kill
@@ -122,10 +150,13 @@ func (i *Indexer) rebuildRepository(ctx context.Context, repository string, opti
 			i.failGeneration(ctx, repository, generation, err)
 			return result, errors.Join(scanErr, err)
 		}
-		if err := i.buildGeneration(ctx, generation, options.Mode, finalCorpus); err != nil {
+		finalStats, err := i.buildGeneration(ctx, generation, options.Mode, finalCorpus)
+		if err != nil {
 			i.failGeneration(ctx, repository, generation, err)
 			return result, errors.Join(scanErr, err)
 		}
+		result.PeakEntityInputs = finalStats.PeakEntityInputs
+		result.RetainedEntityInputs = len(finalCorpus.entityInputs)
 	}
 	result.InputWatermark, result.InputSetDigest = finalCorpus.watermark, finalCorpus.digest
 	comparisons, activeInputDigest, err := i.compareGenerations(ctx, repository, oldActive, generation, finalCorpus.keys)
@@ -217,248 +248,297 @@ func validRebuildMode(mode indexstore.RebuildMode) bool {
 	}
 }
 
+// loadRebuildCorpus plans a rebuild by streaming the retained corpus.
+//
+// It reads every event exactly once, in a task-grouped total order the store
+// serves from an index, and retains only what is bounded by entity count: the
+// task and memory keys, their seed candidates, and the inputs no per-entity
+// fold consumes. The input-set digest is accumulated as the scan runs rather
+// than assembled from a token set afterwards.
 func (i *Indexer) loadRebuildCorpus(ctx context.Context, repository string) (rebuildCorpus, error) {
-	corpus := rebuildCorpus{candidates: make(map[indexstore.TaskKey][]indexstore.CheckpointCandidate), memoryCandidates: make(map[indexstore.MemoryKey][]indexstore.MemorySnapshotCandidate)}
-	err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
-		var err error
-		corpus.inputs, err = tx.ListReplayInputs(ctx, indexstore.ReplayQuery{Repository: repository})
-		if err != nil {
-			return err
+	corpus := rebuildCorpus{
+		repository:       repository,
+		candidates:       make(map[indexstore.TaskKey][]indexstore.CheckpointCandidate),
+		memoryCandidates: make(map[indexstore.MemoryKey][]indexstore.MemorySnapshotCandidate),
+	}
+	digest := newRebuildDigest(i.options.Materializer)
+	taskSeen := make(map[indexstore.TaskKey]struct{})
+	memorySeen := make(map[indexstore.MemoryKey]struct{})
+
+	// The task-grouped order visits every retained event exactly once -- events
+	// belonging to no task simply sort together under the empty group -- so one
+	// scan serves the digest, the key sets, the watermark, and the
+	// entity-family inputs.
+	if err := i.streamReplayInputs(ctx, repository, indexstore.ReplayOrderTaskGrouped, func(input indexstore.ReplayInput) error {
+		digest.writeEvent(input)
+		corpus.eventCount++
+		if input.Event.TaskID != "" {
+			key := indexstore.TaskKey{Repository: repository, TaskID: input.Event.TaskID}
+			if _, seen := taskSeen[key]; !seen {
+				taskSeen[key] = struct{}{}
+				corpus.keys = append(corpus.keys, key)
+			}
 		}
-		keySet := make(map[indexstore.TaskKey]struct{})
-		memoryKeySet := make(map[indexstore.MemoryKey]struct{})
-		for _, input := range corpus.inputs {
-			if input.Event.TaskID != "" {
-				keySet[indexstore.TaskKey{Repository: repository, TaskID: input.Event.TaskID}] = struct{}{}
-			}
-			if input.Event.MemoryID != "" {
-				memoryKeySet[indexstore.MemoryKey{Repository: repository, MemoryID: input.Event.MemoryID}] = struct{}{}
-			}
-			if input.Event.InputSequence > corpus.watermark {
-				corpus.watermark = input.Event.InputSequence
+		if input.Event.MemoryID != "" {
+			key := indexstore.MemoryKey{Repository: repository, MemoryID: input.Event.MemoryID}
+			if _, seen := memorySeen[key]; !seen {
+				memorySeen[key] = struct{}{}
+				corpus.memoryKeys = append(corpus.memoryKeys, key)
 			}
 		}
-		for key := range keySet {
+		if input.Event.InputSequence > corpus.watermark {
+			corpus.watermark = input.Event.InputSequence
+		}
+		if routeReplayInput(input) == bucketEntity {
+			corpus.entityInputs = append(corpus.entityInputs, input)
+		}
+		return nil
+	}); err != nil {
+		return rebuildCorpus{}, err
+	}
+
+	sort.Slice(corpus.keys, func(left, right int) bool { return corpus.keys[left].TaskID < corpus.keys[right].TaskID })
+	sort.Slice(corpus.memoryKeys, func(left, right int) bool {
+		return corpus.memoryKeys[left].MemoryID < corpus.memoryKeys[right].MemoryID
+	})
+
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		for _, key := range corpus.keys {
 			candidates, err := tx.ListCheckpointCandidates(ctx, key)
 			if err != nil {
 				return err
 			}
 			corpus.candidates[key] = candidates
-			corpus.keys = append(corpus.keys, key)
 		}
-		for key := range memoryKeySet {
+		for _, key := range corpus.memoryKeys {
 			candidates, err := tx.ListMemorySnapshotCandidates(ctx, key)
 			if err != nil {
 				return err
 			}
 			corpus.memoryCandidates[key] = candidates
-			corpus.memoryKeys = append(corpus.memoryKeys, key)
 		}
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		return rebuildCorpus{}, err
 	}
-	sort.Slice(corpus.keys, func(left, right int) bool { return corpus.keys[left].TaskID < corpus.keys[right].TaskID })
-	sort.Slice(corpus.memoryKeys, func(left, right int) bool {
-		return corpus.memoryKeys[left].MemoryID < corpus.memoryKeys[right].MemoryID
-	})
-	corpus.digest = rebuildInputDigest(corpus, i.options.Materializer)
-	return corpus, nil
-}
 
-func rebuildInputDigest(corpus rebuildCorpus, config materializer.Config) string {
-	tokens := []string{"protocol=" + config.ProtocolVersion, "materializer=" + config.MaterializerVersion}
-	for _, input := range corpus.inputs {
-		tokens = append(tokens, fmt.Sprintf("event=%s:%s:%s:%s", input.Event.EventID, input.Event.RawDigest, input.Authorization.Resolution, input.Authorization.DecisionDigest))
-	}
+	// Seed tokens follow the events, in sorted key order, so the token sequence
+	// is a total order without needing to be sorted as a whole.
 	for _, key := range corpus.keys {
 		winner := selectCheckpointCandidate(corpus.candidates[key])
 		if winner == "" {
 			continue
 		}
 		candidate := checkpointCandidateByID(corpus.candidates[key], winner)
-		tokens = append(tokens, fmt.Sprintf("seed=%s:%s:%s:%s", winner, candidate.SeedQuality, candidate.CheckpointDigest, candidate.ReplayBasisDigest))
+		digest.writeToken(fmt.Sprintf("seed=%s:%s:%s:%s", winner, candidate.SeedQuality, candidate.CheckpointDigest, candidate.ReplayBasisDigest))
 	}
 	for _, key := range corpus.memoryKeys {
 		winner := selectMemorySnapshotCandidate(corpus.memoryCandidates[key])
 		if winner.EventID == "" {
 			continue
 		}
-		tokens = append(tokens, fmt.Sprintf("memory-seed=%s:%s:%s:%s", winner.EventID, winner.SeedQuality, winner.SnapshotDigest, winner.ReplayBasisDigest))
+		digest.writeToken(fmt.Sprintf("memory-seed=%s:%s:%s:%s", winner.EventID, winner.SeedQuality, winner.SnapshotDigest, winner.ReplayBasisDigest))
 	}
-	sort.Strings(tokens)
-	raw, _ := json.Marshal(tokens)
-	return indexstore.DigestBytes(raw)
+	corpus.digest = digest.sum()
+	return corpus, nil
 }
 
-func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode indexstore.RebuildMode, corpus rebuildCorpus) error {
-	operations := make(map[indexstore.TaskKey][]indexstore.ReplayInput)
-	memoryOperations := make(map[indexstore.MemoryKey][]indexstore.ReplayInput)
-	for _, input := range corpus.inputs {
-		if input.Event.Kind != protocol.KindOperation || input.Authorization.Resolution != indexstore.AuthorizationAllowed || input.Authorization.Decision.Outcome != materializer.AuthorizationAllow {
-			continue
-		}
-		if input.Event.MemoryID != "" {
-			key := indexstore.MemoryKey{Repository: input.Event.Repository, MemoryID: input.Event.MemoryID}
-			memoryOperations[key] = append(memoryOperations[key], input)
-		} else if input.Event.TaskID != "" && (input.Event.OperationDomain == protocol.DomainTask || input.Event.OperationDomain == protocol.DomainComment) {
-			key := indexstore.TaskKey{Repository: input.Event.Repository, TaskID: input.Event.TaskID}
-			operations[key] = append(operations[key], input)
-		}
+// buildStats is what one generation build actually held in memory, so the
+// bound is reported rather than asserted in a comment.
+type buildStats struct {
+	// PeakEntityInputs is the most inputs held for any single task or memory.
+	// It is the bound that replaced "the whole corpus": a streaming rebuild's
+	// footprint is the largest one entity's history.
+	PeakEntityInputs int
+}
+
+func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode indexstore.RebuildMode, corpus rebuildCorpus) (buildStats, error) {
+	var stats buildStats
+	taskPeak, err := i.foldTaskGroups(ctx, generation, mode, corpus)
+	if err != nil {
+		return stats, err
 	}
-	for _, key := range corpus.keys {
-		record, available, dispositions, err := i.rebuildTask(key, generation, mode, operations[key], corpus.candidates[key])
-		if err != nil {
-			return err
-		}
-		if !available {
-			continue
-		}
-		err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-			if _, err := tx.ReplaceTaskProjection(ctx, record, 0); err != nil {
-				return err
-			}
-			for eventID, disposition := range dispositions {
-				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{
-					Repository: key.Repository, GenerationID: generation, EventID: eventID,
-					Task: key, Disposition: disposition.Disposition, Reason: disposition.Reason, AppliedAt: time.Now().UTC(),
-				}); err != nil {
-					return err
-				}
-			}
-			winner := selectCheckpointCandidate(corpus.candidates[key])
-			for _, candidate := range corpus.candidates[key] {
-				disposition, reason := indexstore.DispositionCheckpointRetained, candidate.SelectionReason
-				if candidate.EventID == winner && checkpointCandidateEligible(candidate) {
-					disposition, reason = indexstore.DispositionCheckpointSelected, ""
-				}
-				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{
-					Repository: key.Repository, GenerationID: generation, EventID: candidate.EventID,
-					Task: key, Disposition: disposition, Reason: reason, AppliedAt: time.Now().UTC(),
-				}); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
+	memoryPeak, err := i.foldMemoryGroups(ctx, generation, mode, corpus)
+	if err != nil {
+		return stats, err
 	}
-	for _, key := range corpus.memoryKeys {
-		record, available, dispositions, err := i.rebuildMemory(key, generation, mode, memoryOperations[key], corpus.memoryCandidates[key])
-		if err != nil {
-			return err
-		}
-		if !available {
-			continue
-		}
-		err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
-			if _, err := tx.ReplaceMemoryProjection(ctx, record, 0); err != nil {
-				return err
-			}
-			for eventID, disposition := range dispositions {
-				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{Repository: key.Repository, GenerationID: generation, EventID: eventID, Memory: key, Disposition: disposition.Disposition, Reason: disposition.Reason, AppliedAt: time.Now().UTC()}); err != nil {
-					return err
-				}
-			}
-			winner := selectMemorySnapshotCandidate(corpus.memoryCandidates[key])
-			for _, candidate := range corpus.memoryCandidates[key] {
-				disposition := indexstore.DispositionCheckpointRetained
-				if candidate.EventID == winner.EventID {
-					disposition = indexstore.DispositionCheckpointSelected
-				}
-				if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{Repository: key.Repository, GenerationID: generation, EventID: candidate.EventID, Memory: key, Disposition: disposition, AppliedAt: time.Now().UTC()}); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
+	stats.PeakEntityInputs = max(taskPeak, memoryPeak)
+	if err := i.rebuildFormulaMoleculeGateProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildFormulaMoleculeGateProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildTeamPolicyProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildTeamPolicyProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
-	}
-	if err := i.rebuildWorkflowConfigurationProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildWorkflowConfigurationProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
 	// Templates rebuild before intake because an intake fold resolves the exact
 	// form definition each request pinned. Folding intake first would evaluate
 	// conformance against a projection this rebuild has not written yet, and
 	// every pinned request would come back `incomplete` -- a live-versus-rebuild
 	// divergence produced entirely by ordering.
-	if err := i.rebuildTemplateProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildTemplateProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
 	// Projects rebuild before health because a health fold's seed is the winning
 	// project revision's immutable initial health. Folding health first would
 	// seed it from a projection this rebuild has not written yet.
-	if err := i.rebuildConversationOriginsProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildConversationOriginsProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildSLAPolicyProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildSLAPolicyProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildAbuseBudgetProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildAbuseBudgetProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildIdentityProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildIdentityProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildRoutingRulesProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildRoutingRulesProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildProjectProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildProjectProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildCustomerProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildCustomerProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildProjectHealthProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildProjectHealthProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildCycleProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildCycleProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildSavedViewProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildSavedViewProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildDashboardProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildDashboardProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
 	// App registrations follow the conversation-origins rebuild above, because
 	// each one's admission is decided against the exact allowlist revision it
 	// pins and that revision must already be projected.
-	if err := i.rebuildAppRegistrationProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildAppRegistrationProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildViewUserIntentProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildViewUserIntentProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildNotificationPreferencesProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildNotificationPreferencesProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildInboxStateProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildInboxStateProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
-	if err := i.rebuildNotificationItemProjections(ctx, generation, corpus.inputs); err != nil {
-		return err
+	if err := i.rebuildNotificationItemProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
 	}
 	// Intake precedes conversation links because intake targets must exist before
 	// their independent conversation stream can settle.
-	if err := i.rebuildIntakeProjections(ctx, generation, corpus.inputs); err != nil {
+	if err := i.rebuildIntakeProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
+	}
+	// An empty corpus has no conversations to refresh. The guard is on the
+	// event count rather than on the retained slice, which no longer exists.
+	if corpus.eventCount == 0 {
+		return stats, nil
+	}
+	return stats, i.refreshRepositoryConversations(ctx, generation, corpus.repository)
+}
+
+// foldTaskGroups folds every task, one at a time, from a task-grouped scan.
+//
+// Only one task's operations are held at any moment. That is the bound that
+// replaced the old one: a rebuild's footprint is the largest single task's
+// history rather than the whole corpus.
+func (i *Indexer) foldTaskGroups(ctx context.Context, generation string, mode indexstore.RebuildMode, corpus rebuildCorpus) (int, error) {
+	return i.streamGroups(ctx, corpus.repository, indexstore.ReplayOrderTaskGrouped, bucketTask,
+		func(input indexstore.ReplayInput) string { return input.Event.TaskID },
+		func(group string, operations []indexstore.ReplayInput) error {
+			key := indexstore.TaskKey{Repository: corpus.repository, TaskID: group}
+			return i.foldOneTask(ctx, generation, mode, key, operations, corpus.candidates[key])
+		})
+}
+
+func (i *Indexer) foldOneTask(ctx context.Context, generation string, mode indexstore.RebuildMode, key indexstore.TaskKey, operations []indexstore.ReplayInput, candidates []indexstore.CheckpointCandidate) error {
+	record, available, dispositions, err := i.rebuildTask(key, generation, mode, operations, candidates)
+	if err != nil {
 		return err
 	}
-	if len(corpus.inputs) == 0 {
+	if !available {
 		return nil
 	}
-	return i.refreshRepositoryConversations(ctx, generation, corpus.inputs[0].Event.Repository)
+	return i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		if _, err := tx.ReplaceTaskProjection(ctx, record, 0); err != nil {
+			return err
+		}
+		for eventID, disposition := range dispositions {
+			if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{
+				Repository: key.Repository, GenerationID: generation, EventID: eventID,
+				Task: key, Disposition: disposition.Disposition, Reason: disposition.Reason, AppliedAt: time.Now().UTC(),
+			}); err != nil {
+				return err
+			}
+		}
+		winner := selectCheckpointCandidate(candidates)
+		for _, candidate := range candidates {
+			disposition, reason := indexstore.DispositionCheckpointRetained, candidate.SelectionReason
+			if candidate.EventID == winner && checkpointCandidateEligible(candidate) {
+				disposition, reason = indexstore.DispositionCheckpointSelected, ""
+			}
+			if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{
+				Repository: key.Repository, GenerationID: generation, EventID: candidate.EventID,
+				Task: key, Disposition: disposition, Reason: reason, AppliedAt: time.Now().UTC(),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// foldMemoryGroups folds every memory, one at a time, from a memory-grouped
+// scan. Memory operations group by memory rather than by task, so they need
+// their own order; the store has an index for it.
+func (i *Indexer) foldMemoryGroups(ctx context.Context, generation string, mode indexstore.RebuildMode, corpus rebuildCorpus) (int, error) {
+	return i.streamGroups(ctx, corpus.repository, indexstore.ReplayOrderMemoryGrouped, bucketMemory,
+		func(input indexstore.ReplayInput) string { return input.Event.MemoryID },
+		func(group string, operations []indexstore.ReplayInput) error {
+			key := indexstore.MemoryKey{Repository: corpus.repository, MemoryID: group}
+			return i.foldOneMemory(ctx, generation, mode, key, operations, corpus.memoryCandidates[key])
+		})
+}
+
+func (i *Indexer) foldOneMemory(ctx context.Context, generation string, mode indexstore.RebuildMode, key indexstore.MemoryKey, operations []indexstore.ReplayInput, candidates []indexstore.MemorySnapshotCandidate) error {
+	record, available, dispositions, err := i.rebuildMemory(key, generation, mode, operations, candidates)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return nil
+	}
+	return i.store.Write(ctx, func(tx indexstore.WriteTx) error {
+		if _, err := tx.ReplaceMemoryProjection(ctx, record, 0); err != nil {
+			return err
+		}
+		for eventID, disposition := range dispositions {
+			if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{Repository: key.Repository, GenerationID: generation, EventID: eventID, Memory: key, Disposition: disposition.Disposition, Reason: disposition.Reason, AppliedAt: time.Now().UTC()}); err != nil {
+				return err
+			}
+		}
+		winner := selectMemorySnapshotCandidate(candidates)
+		for _, candidate := range candidates {
+			disposition := indexstore.DispositionCheckpointRetained
+			if candidate.EventID == winner.EventID {
+				disposition = indexstore.DispositionCheckpointSelected
+			}
+			if err := tx.SetDisposition(ctx, indexstore.DispositionRecord{Repository: key.Repository, GenerationID: generation, EventID: candidate.EventID, Memory: key, Disposition: disposition, AppliedAt: time.Now().UTC()}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // rebuildNotificationPreferencesProjections re-derives every principal's

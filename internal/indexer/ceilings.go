@@ -2,36 +2,32 @@ package indexer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 )
 
-// ErrRebuildCeilingExceeded reports a rebuild refused before it started.
-var ErrRebuildCeilingExceeded = errors.New("rebuild resource ceiling exceeded")
-
-// CeilingError states the ceiling that refused a rebuild and what the corpus
-// measured, so an operator can tell "raise the ceiling" from "this repository
-// has grown past what this host can fold".
-type CeilingError struct {
-	Repository string
-	// Ceiling names which bound was hit: "events" or "bytes".
-	Ceiling  string
-	Limit    int64
-	Measured int64
+// CeilingAdvisory reports that a repository's corpus is above a local advisory
+// ceiling, and that the rebuild streamed it anyway.
+//
+// It is evidence rather than an error. The ceilings used to refuse, because the
+// fold materialized the corpus and a rebuild above them would have exhausted
+// this host's memory. The fold now streams, so the honest answer to "this
+// repository is bigger than you expected" is to say so and do the work --
+// refusing would deny an operator the one operation that repairs a projection,
+// on the grounds of a bound that no longer binds.
+type CeilingAdvisory struct {
+	Repository string `json:"repository"`
+	// Ceiling names which bound was passed: "events" or "bytes".
+	Ceiling  string `json:"ceiling"`
+	Limit    int64  `json:"limit"`
+	Measured int64  `json:"measured"`
 }
 
-func (e *CeilingError) Error() string {
-	return fmt.Sprintf("%s: repository %s has %d retained %s, above the configured ceiling of %d; the index is unchanged",
-		ErrRebuildCeilingExceeded, e.Repository, e.Measured, e.Ceiling, e.Limit)
-}
-
-func (e *CeilingError) Unwrap() error { return ErrRebuildCeilingExceeded }
-
-// IsRebuildCeilingExceeded reports whether err is a pre-flight ceiling refusal.
-func IsRebuildCeilingExceeded(err error) bool {
-	return errors.Is(err, ErrRebuildCeilingExceeded)
+// Statement is the line an operator reads.
+func (a CeilingAdvisory) Statement() string {
+	return fmt.Sprintf("repository %s has %d retained %s, above the advisory ceiling of %d; rebuilding in streaming mode",
+		a.Repository, a.Measured, a.Ceiling, a.Limit)
 }
 
 // CorpusMeasurement is what a pre-flight scan measured.
@@ -82,34 +78,32 @@ func (i *Indexer) measureCorpus(ctx context.Context, repository string) (CorpusM
 	return measurement, nil
 }
 
-// checkRebuildCeilings refuses a rebuild whose corpus exceeds the configured
-// bounds.
+// assessRebuildCeilings reports which local advisory ceilings a corpus passes.
 //
-// The refusal happens before the staging generation is created, so a refused
-// rebuild leaves the index in exactly one documented state: unchanged, with the
-// previous generation still serving. There is no half-rebuilt state to
-// describe because there is no state to clean up.
+// Nothing is refused. The measurement is still a paged scan that never
+// materializes the corpus, because an advisory that had to load the corpus to
+// report on it would cost more than the bound it is advising about.
 //
-// A zero ceiling means unbounded, which is the correct default for a local
-// resource bound: an operator who never configured one has not asked for their
-// rebuilds to start failing.
-func (i *Indexer) checkRebuildCeilings(ctx context.Context, repository string) (CorpusMeasurement, error) {
+// A zero ceiling means unbounded, which remains the correct default: an
+// operator who configured no ceiling has not asked to be warned.
+func (i *Indexer) assessRebuildCeilings(ctx context.Context, repository string) ([]CeilingAdvisory, error) {
 	if i.options.MaxRebuildEvents <= 0 && i.options.MaxRebuildBytes <= 0 {
-		return CorpusMeasurement{Repository: repository}, nil
+		return nil, nil
 	}
 	measurement, err := i.measureCorpus(ctx, repository)
 	if err != nil {
-		return CorpusMeasurement{}, err
+		return nil, err
 	}
+	var advisories []CeilingAdvisory
 	if limit := i.options.MaxRebuildEvents; limit > 0 && measurement.EventCount > limit {
-		return measurement, &CeilingError{
+		advisories = append(advisories, CeilingAdvisory{
 			Repository: repository, Ceiling: "events", Limit: limit, Measured: measurement.EventCount,
-		}
+		})
 	}
 	if limit := i.options.MaxRebuildBytes; limit > 0 && measurement.RawBytes > limit {
-		return measurement, &CeilingError{
+		advisories = append(advisories, CeilingAdvisory{
 			Repository: repository, Ceiling: "bytes", Limit: limit, Measured: measurement.RawBytes,
-		}
+		})
 	}
-	return measurement, nil
+	return advisories, nil
 }

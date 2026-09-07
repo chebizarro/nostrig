@@ -46,7 +46,9 @@ Design index: [operational-hardening-rollout.md](../designs/operational-hardenin
 | Concurrent budget guards cannot double-spend one token | `internal/abusebudget.TestConcurrentGuardsCannotDoubleSpendOneToken` |
 | The abuse budget is owner-only, with no grant path | `internal/coordination.TestAbuseBudgetIsOwnerOnly` |
 | A withheld scan records the same coverage gap an outage would | `internal/indexer.TestWithheldScanRecordsTheSameGapAnOutageWould` |
-| A rebuild exceeding its ceiling refuses and leaves no half-index | `internal/indexer.TestRebuildExceedingItsCeilingRefusesAndLeavesNoHalfIndex` |
+| A rebuild streams a corpus far above its ceiling in bounded memory | `internal/indexer.TestRebuildStreamsCorpusFarAboveItsCeilingInBoundedMemory` |
+| A streaming rebuild's answer does not depend on where pages break | `internal/indexer.TestStreamingRebuildIsIndependentOfPageSize` |
+| A corpus above a local ceiling is reported, not refused | `internal/indexer.TestRebuildAboveItsCeilingStreamsAndReportsTheAdvisory` |
 | Breaker state survives restart | `internal/nostr.TestBreakerStateSurvivesRestart` |
 
 ## What this ledger does not claim
@@ -62,8 +64,12 @@ where it is work rather than a boundary, a bead.
   SQLite file; logical isolation is proven, and a corrupt file or full disk
   affects every tenant on that index. One index per tenant is a deployment
   choice.
-- **The rebuild fold is not streaming** (`nostrig-gcxv`). The pre-flight
-  resource ceiling is what bounds memory today.
+- **A streaming rebuild is still bounded by its largest single entity**
+  (`nostrig-gcxv` closed the corpus-sized bound). The fold holds one entity's
+  history at a time plus the inputs no per-entity fold consumes; it does not
+  hold the corpus. A single entity with a pathological history is therefore
+  still the bound, and `RebuildResult.PeakEntityInputs` reports it rather than
+  leaving it to be inferred.
 - **Multi-region replication is not built** (`nostrig-ntu1`), because who wins a
   divergence is a signed coordination-authority question.
 - **Deep verification does not compare every family record by record.**

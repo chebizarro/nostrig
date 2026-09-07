@@ -2217,26 +2217,34 @@
      "package": "test/acceptance/opshardening",
      "test": "TestJourney1TamperedArchiveIsRefused",
      "gate": "acceptance-ops-hardening"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestRebuildStreamsCorpusFarAboveItsCeilingInBoundedMemory",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestStreamingRebuildIsIndependentOfPageSize",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestRebuildAboveItsCeilingStreamsAndReportsTheAdvisory",
+     "gate": "test"
     }
    ],
    "state": "PARTIAL",
    "partial_scope": {
     "declared_limits": [
-     "Multi-region coordinator replication is deferred (nostrig-ntu1) because who wins when two regions diverge is a signed coordination-authority question, not an infrastructure one.",
-     "Streaming indexer rebuild is deferred (nostrig-gcxv): a rebuild is bounded by pre-flight ceilings that refuse rather than leave a half-index."
-    ],
-    "fail_if_improved": [
-     {
-      "kind": "go",
-      "package": "internal/indexer",
-      "test": "TestRebuildExceedingItsCeilingRefusesAndLeavesNoHalfIndex",
-      "gate": "test"
-     }
+     "Multi-region coordinator replication is deferred (nostrig-ntu1) because who wins when two regions diverge is a signed coordination-authority question, not an infrastructure one."
     ]
    },
    "deferral_beads": [
-    "nostrig-ntu1",
-    "nostrig-gcxv"
+    "nostrig-ntu1"
    ],
    "notes": "Ledger: docs/acceptance/phase3-operational-hardening.md. Publish reach is reported as at-least-one-ACK separately from the configured quorum, with acknowledging and pending relays both named."
   },
