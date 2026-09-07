@@ -468,6 +468,48 @@ browser test that reimplemented that ceremony would prove less while breaking
 more. Without a relay the tier skips loudly — a skipped live tier reported as a
 pass is worse than no live tier at all.
 
+### A redirect hand-off does not make this a client of anything
+
+Recorded ahead of the browser half of `nostrig-qdnq`, so that work builds
+against a decision rather than an assumption.
+
+An OAuth-style app installation sends the installer's browser to a third-party
+service's `redirect_uri` and accepts them back. The question is whether that
+breaks the relay-only directive. It does not, for two reasons that must both
+hold:
+
+1. **A top-level navigation is not a fetch.** The directive's rule bans HTTP
+   *clients* — `fetch`, `XMLHttpRequest`, `EventSource` — because a view that
+   could ask a server a question would have a backend dependency. Handing the
+   user's browser to another origin asks nobody anything: the app makes no
+   request, receives no response, and parses no reply. It ends its own session
+   and a different site begins one. Nothing in the app's data path changes,
+   because the app has no data path to that origin.
+2. **The destination comes from signed state, never from source.** The
+   `redirect_uri` is admitted against the registration's own
+   `redirect_uri_patterns` — signed, owner-authored, origin-allowlisted — by
+   `protocol.ValidateAppInstallRedirectURI`. No origin literal enters
+   application source, so the `https?://` ban in `no-server-dependency.test.ts`
+   is untouched and stays exactly as strict as it is today. A redirect target
+   this client will navigate to is a fact the repository owner signed, which is
+   a stronger provenance than a constant in a bundle.
+
+Two constraints follow for the browser half, and they are not optional:
+
+- The `https?://` source ban stands. A redirect URI is a **runtime value**
+  resolved from a registration; hardcoding one, including in a fixture that
+  application source can reach, re-introduces exactly what the rule forbids.
+- The e2e fixture that stands up a target service on a second origin belongs to
+  the install spec alone. `relay-only.spec.ts` blocks every non-application
+  origin and **must keep blocking them** — it is the proof that ordinary
+  operation reaches nothing, and widening it to accommodate a redirect test
+  would retire the assertion rather than extend it.
+
+What the browser does *not* acquire here is worth stating plainly: it gains no
+ability to derive a grant. The state token it round-trips is a correlation
+binding derived from the consent challenge and confers nothing (rollout §2.7);
+the authority is the caller-signed grant, exactly as for every other mutation.
+
 ## nostrig-820: what the foundation proves, and what it does not
 
 **Proven, and gated in CI.**

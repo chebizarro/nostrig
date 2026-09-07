@@ -10,7 +10,7 @@ import (
 
 func TestAppCommandsMapToExactRegistryMethods(t *testing.T) {
 	app := findCommand(t, "app")
-	for _, name := range []string{"register", "update", "revoke", "install", "list", "show"} {
+	for _, name := range []string{"register", "update", "revoke", "install", "list", "show", "redirect-validate"} {
 		if findSubcommand(app, name) == nil {
 			t.Fatalf("app %s is missing", name)
 		}
@@ -32,9 +32,13 @@ func TestAppCommandsMapToExactRegistryMethods(t *testing.T) {
 			t.Fatalf("%s resolves to %s ok=%v, want %s", operation, method, ok, want)
 		}
 	}
-	// list and show are local projection reads, exactly as `customer list` and
-	// `customer get` are: they publish nothing, so they address no method.
-	for _, operation := range []string{"app-list", "app-show", "app-get"} {
+	// list, show, and redirect-validate are local projection reads, exactly as
+	// `customer list` and `customer get` are: they publish nothing, so they
+	// address no method. redirect-validate belongs here rather than above
+	// because checking a callback URL against signed state is a read: the
+	// browser install handshake derives its state token instead of having a
+	// coordinator mint one, so there is no mutation for it to be scoped to.
+	for _, operation := range []string{"app-list", "app-show", "app-get", "app-redirect-validate"} {
 		if method, ok := taskfabric.MethodNameForCLIOperation(operation); ok {
 			t.Fatalf("read command %s addresses mutation method %s", operation, method)
 		}

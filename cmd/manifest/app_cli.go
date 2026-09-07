@@ -43,7 +43,113 @@ func newAppCmd() *cobra.Command {
 		newAppPublishCmd("register", protocol.AppRegistrationRegister, false),
 		newAppPublishCmd("update", protocol.AppRegistrationUpdate, true),
 		newAppRevokeCmd(), newAppInstallCmd(), newAppListCmd(), newAppShowCmd(),
+		newAppRedirectValidateCmd(),
 	)
+	return cmd
+}
+
+// newAppRedirectValidateCmd answers one question a browser install flow must
+// answer before it does anything else: is this return URL one this app
+// declared?
+//
+// It is READ-ONLY and signs nothing. That is the whole point -- it is the
+// refuse-before-mint check made scriptable, so an operator or an integration
+// can verify a callback URL against signed state without first building a
+// consent challenge, and certainly without publishing one. It resolves the
+// registration from the index and validates through the same
+// protocol.ValidateAppInstallRedirectURI the derivation path uses, so a URL
+// this command admits is exactly a URL a state token may be bound to.
+func newAppRedirectValidateCmd() *cobra.Command {
+	opts := defaultTeamPolicyIndexOptions()
+	var redirectURI, eventID string
+	cmd := &cobra.Command{
+		Use: "redirect-validate <app-coordinate>", Args: cobra.ExactArgs(1),
+		Short: "Check a concrete redirect URI against an app registration's declared patterns",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(redirectURI) == "" {
+				return exitError(exitUsage, fmt.Errorf("--redirect-uri is required"))
+			}
+			store, repo, generation, err := openAppIndex(cmd, &opts)
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			var record indexstore.AppRegistrationRecord
+			var found bool
+			err = store.View(cmd.Context(), func(tx indexstore.ReadTx) error {
+				var e error
+				if eventID != "" {
+					record, found, e = tx.AppRegistrationRevision(cmd.Context(), repo, generation, eventID)
+					if e == nil && found && record.Coordinate != args[0] {
+						return fmt.Errorf("revision %s does not belong to app %s", eventID, args[0])
+					}
+					return e
+				}
+				key, keyErr := indexstore.AppRegistrationKeyForCoordinate(args[0])
+				if keyErr != nil {
+					return keyErr
+				}
+				record, found, e = tx.AppRegistration(cmd.Context(), key, generation)
+				return e
+			})
+			if err != nil {
+				return exitError(exitUsage, err)
+			}
+			if !found {
+				if agentJSON(cmd) {
+					return writeJSON(cmd.OutOrStdout(), map[string]any{
+						"schema": "manifest.app-redirect-validate.v1", "repository": repo,
+						"coordinate": args[0], "found": false, "admitted": false,
+					})
+				}
+				return exitError(exitNotFound, fmt.Errorf("app registration not found"))
+			}
+			// A revoked app admits nothing: its installations are inert, so a
+			// callback URL against it is a callback to an app that is spent.
+			if record.App.Revoked() {
+				if agentJSON(cmd) {
+					return writeJSON(cmd.OutOrStdout(), map[string]any{
+						"schema": "manifest.app-redirect-validate.v1", "repository": repo,
+						"coordinate": args[0], "found": true, "admitted": false,
+						"event_id": record.EventID, "reason": "app registration is revoked",
+					})
+				}
+				return exitError(exitUsage, fmt.Errorf("app registration is revoked"))
+			}
+			canonical, admitErr := protocol.ValidateAppInstallRedirectURI(record.App.RedirectURIPatterns, strings.TrimSpace(redirectURI))
+			result := map[string]any{
+				"schema": "manifest.app-redirect-validate.v1", "repository": repo,
+				"coordinate": args[0], "found": true, "event_id": record.EventID,
+				"admitted": admitErr == nil,
+				// The narrowed lifetime is reported because it is the other
+				// thing a redirect flow must respect and cannot discover from
+				// the registration.
+				"max_consent_ttl_seconds": protocol.MaxAppInstallRedirectTTLSeconds,
+			}
+			if admitErr != nil {
+				result["reason"] = admitErr.Error()
+			} else {
+				result["redirect_uri"] = canonical
+			}
+			if agentJSON(cmd) {
+				if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
+					return err
+				}
+				if admitErr != nil {
+					return exitError(exitUsage, admitErr)
+				}
+				return nil
+			}
+			if admitErr != nil {
+				return exitError(exitUsage, admitErr)
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "admitted\t%s\t%s\n", args[0], canonical)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&redirectURI, "redirect-uri", "", "Concrete HTTPS return URL to check")
+	cmd.Flags().StringVar(&eventID, "event-id", "", "Validate against one exact registration revision")
+	addTeamPolicyIndexFlags(cmd, &opts)
 	return cmd
 }
 
@@ -400,11 +506,16 @@ func appTextRow(payload protocol.AppRegistrationV1, eventID, completeness string
 
 // newAppInstallCmd installs one registered app onto a service public key.
 //
-// The flow is CLI-driven in v1 and deliberately so: everything it does is
-// signed Nostr, and a browser redirect/callback surface would add an HTTP
-// origin, a session, and a callback URL to a path that currently has none. The
-// redirect URI patterns an app registers exist for that follow-up; nothing here
-// resolves or contacts them.
+// The flow is CLI-driven and deliberately so: everything it does is signed
+// Nostr, and this command reaches no HTTP origin and holds no session.
+//
+// The browser redirect handshake (nostrig-qdnq) orchestrates these same two
+// signatures rather than replacing them. Its state token is DERIVED from the
+// consent challenge below rather than minted by a coordinator, so it adds no
+// endpoint, no credential, and no kind -- see protocol.MintAppInstallState and
+// docs/designs/api-ecosystem-rollout.md §2.7. Nothing here or there ever
+// contacts a redirect URI; `manifest app redirect-validate` resolves the
+// registered patterns to check one, and that is the whole of it.
 //
 // Two signatures are produced, and they say different things. The consent
 // challenge says "I, this principal, approve this exact installation, now". The

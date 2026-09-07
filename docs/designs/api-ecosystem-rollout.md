@@ -411,17 +411,102 @@ updates must not break every installation. This costs two projection reads per
 authorized request, which is the price of a revocation that takes effect without
 rewriting a grant.
 
-### 2.7 Browser redirect UX: deferred, by decision
+### 2.7 Browser redirect UX: derived state, no minted credential
 
 The v1 flow is **CLI-driven**: `manifest app install --app … --scope-profile …
 --target … --team …` produces two signatures (consent, then grant) and submits
 them together. Everything it does is signed Nostr.
 
-The browser redirect/callback UX is a **follow-up**, not an oversight. It adds an
-HTTP origin, a session, and a callback URL to a path that currently has none of
-them, and the redirect URI patterns registered in §1.3 exist precisely for it —
-nothing in v1 resolves or contacts them. A named follow-up bead is filed by the
-operator.
+The browser redirect/callback handshake (`nostrig-qdnq`) lands in two halves.
+**The Go half is complete**: the state-token derivation, the narrowed consent
+lifetime, and the refuse-before-mint redirect validation. The browser half — the
+app registrations panel, the TypeScript challenge port, NIP-07/NIP-46 signing,
+and the Playwright walkthrough — is a separately scoped follow-up, because the
+web client never received the registrations panel §1 describes and building one
+is not the same change as deciding what a state token is.
+
+#### The state token is derived, never minted
+
+An OAuth-style handshake needs one value the CLI flow never did: something tying
+the browser that left to the browser that came back. The obvious design — a
+coordinator endpoint that issues and burns single-use state tokens — is refused
+here for the same reason §2 refuses refresh tokens. It would be a second
+credential with its own lifetime, its own storage, and its own way of outliving
+the grant it was minted from, and it would put a backend endpoint on a path
+whose entire claim is that it has none.
+
+So the token is **derived** from the consent that already exists:
+
+```
+state = SHA-256( framing ‖ challenge_digest ‖ redirect_uri )
+```
+
+The consent challenge already carries every property a state token needs, and
+the token inherits all of them rather than restating any:
+
+| Property | Inherited from |
+|---|---|
+| Single use | the challenge's 32-byte nonce |
+| Bounded lifetime | `issued_at`/`expires_at` |
+| Fixed subject | `installer_pubkey`, which the coordinator refuses a challenge from any other signer for |
+| Fixed installation | `app_coordinate`, `app_event_id`, `scope_profiles`, `repository`, `team` |
+| Fixed return target | the canonical `redirect_uri` in the preimage |
+
+**A state token confers nothing.** Holding one authorizes no installation; the
+authority is the signed grant and only ever the signed grant. It is a
+correlation binding, and `TestRedirectStateTokenConfersNoScopeAuthority` pins
+that by proving a valid token does not admit one method past the installer's own
+ceiling — the refusal is still `ScopeExceedingMessage`'s exact words.
+
+#### Refuse before mint
+
+`MintAppInstallState` admits the return URL against the registration's patterns
+**first**, and only then derives. A token that exists is a token that can leak,
+be logged, or be handed to the wrong service, so none exists until the check that
+would have refused it has run. The ordering is a tested property, not a comment:
+a request malformed in both ways reports the redirect, which only redirect-first
+ordering produces.
+
+A concrete return URL is validated by the §1.3 grammar minus the wildcard, and
+**query strings and fragments are refused**. `AppRedirectURIAllowed` ignores
+query and fragment when matching, so two URLs the matcher calls identical would
+digest differently; binding a token to a value with that ambiguity would make it
+verify at one return URL and not another that admission considers the same
+place. Per-installation correlation data belongs in the state token, which is
+what it is for.
+
+#### The lifetime narrows to five minutes
+
+`MaxAppInstallRedirectTTLSeconds` is 300, against the protocol ceiling of 600.
+This is the "a deployment may only narrow" pattern the NIP-98 freshness ceilings
+use. The reason is specific: a CLI consent is signed and submitted by one
+process in one step, while a redirect consent is parked in a URL across a
+hand-off to a third-party service and back — a strictly larger window with
+strictly more places to be logged. An over-limit challenge remains a perfectly
+valid challenge on the wire; it is simply not admitted into this flow.
+
+#### Replay converges, and does not refuse
+
+Stated exactly, because the difference matters. A state token presented for a
+different installer, target, app revision, scope set, nonce, validity window, or
+redirect URI **is refused** — every one of those is inside the preimage.
+
+An **identical** replay **converges**. Nothing burns the nonce, so presenting the
+same consent twice is at-least-once delivery of one approval, and it resolves to
+the one installation the installer approved rather than a second one — the same
+property recurrence and the offline queue claim, in the same words and no
+stronger ones. A true replay barrier would require issued-token storage, which
+is the minted-credential design above, deliberately not built.
+`TestRedirectInstallReplayConvergesOnOneInstallation` proves the convergence and
+its bound: outside the consent window the same bytes are refused by the
+unchanged freshness rule.
+
+#### Scriptable validation
+
+`manifest app redirect-validate <app-coordinate> --redirect-uri …` resolves the
+registration from signed state and runs the same admission check, read-only and
+signing nothing. A revoked registration admits no return URL, because its
+installations are already inert.
 
 ### 2.8 Acceptance evidence
 
@@ -630,9 +715,12 @@ decode as a consent challenge (its content is not the challenge schema).
   The existing SSE `indexGeneration` stream stays a cursor-recovery aid for
   integrations and is explicitly **not** a second event bus; GraphQL
   subscriptions over this API are not planned for v1.
-- **Browser redirect/callback UX for installation** is `nostrig-qdnq`. v1 install
-  is CLI-driven; the registered redirect URI patterns exist for that follow-up
-  and nothing in v1 resolves or contacts them.
+- **Browser redirect/callback UX for installation** is `nostrig-qdnq`, and its Go
+  half has landed (§2.7): derived state tokens, the narrowed five-minute consent
+  lifetime, and refuse-before-mint redirect validation. The registered redirect
+  URI patterns are now resolved by `manifest app redirect-validate` and by the
+  derivation path; nothing anywhere **contacts** them, which was always the
+  actual constraint. The browser half is separately scoped.
 - **TypeScript SDK** is item 4 territory. The catalog manifest published here is
   the input it will generate from.
 - **Anonymous/unauthenticated abuse budgets** belong to operational hardening,
@@ -1107,7 +1195,7 @@ be mistaken for the other, asserted rather than argued.
 
 | Item | Bead | Why |
 |---|---|---|
-| Browser redirect/callback UX for install | `nostrig-qdnq` | v1 install is CLI-driven; adding an HTTP origin, session, and callback URL is its own change. Registered redirect patterns exist for it; nothing in v1 resolves them |
+| Browser install UI (panel, TS challenge port, NIP-07/NIP-46, Playwright) | `nostrig-qdnq` follow-up | The Go half landed in §2.7. The web client never received the §1 registrations panel, so the browser half is its own change: it needs the panel, a byte-exact TypeScript port of the challenge canonicalization, and a second-origin e2e fixture |
 | ~~TypeScript SDK~~ | `nostrig-firt` | **LANDED.** Built once the certification story existed, which was the condition of the deferral. Certified against a coordinator-generated corpus both SDKs are held to; registered as the `sdk-contract` row in x7v.4's ledger — see §4.8 |
 | ~~Query fields for `notification:read` and `project:read`'s rollup/health/roadmap/initiative reads~~ | `nostrig-rvzz` | **LANDED.** Six additive Query fields; the floor fixture was untouched and the bytes fixture regenerated. Both pinning tests inverted into prohibitions — see §4.3 |
 | Streaming / subscriptions | — | Stays on Nostr per the directive. Relays are the event bus; the SSE generation stream is a cursor-recovery aid for integrations, not a second one |
