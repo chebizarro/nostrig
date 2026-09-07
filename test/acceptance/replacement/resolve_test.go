@@ -331,6 +331,28 @@ func webSuiteConfig(t *testing.T, root string) (includes []string, e2eDir string
 	return includes, match[1]
 }
 
+// sdkTsSuiteConfig mirrors the TypeScript SDK's own vitest suite definition.
+//
+// It is read from that project's configuration rather than hardcoded, and it is
+// read from a DIFFERENT config than the browser's on purpose: the SDK is a
+// separate pnpm project, and resolving its citations against web/'s includes
+// would report a file as covered by a suite that never runs it.
+func sdkTsSuiteConfig(t *testing.T, root string) []string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(root, "sdk", "ts", "manifest", "vitest.config.ts"))
+	if err != nil {
+		t.Fatalf("read the TypeScript SDK vitest config: %v", err)
+	}
+	var includes []string
+	for _, match := range regexp.MustCompile(`'([^']*\*[^']*)'`).FindAllStringSubmatch(string(body), -1) {
+		includes = append(includes, match[1])
+	}
+	if len(includes) == 0 {
+		t.Fatal("the TypeScript SDK vitest config declares no include globs; the sdk-ts citation rule cannot resolve anything")
+	}
+	return includes
+}
+
 func matchesGlob(t *testing.T, globs []string, rel string) bool {
 	t.Helper()
 	for _, glob := range globs {

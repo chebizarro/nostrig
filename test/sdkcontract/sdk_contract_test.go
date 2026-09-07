@@ -170,25 +170,7 @@ func TestEverySDKDocumentIsValidAgainstThePublishedSchema(t *testing.T) {
 	}
 	// Representative variables, because the validator checks variable VALUES as
 	// well as document shape. They are the shapes the SDK actually sends.
-	variables := map[string]map[string]any{
-		"tasks":         {"repository": "r", "limit": 5, "cursor": "", "allowIncomplete": false},
-		"task":          {"repository": "r", "task": "t", "allowIncomplete": false},
-		"search":        {"repository": "r", "text": "x", "limit": 5, "cursor": "", "allowIncomplete": false},
-		"comments":      {"repository": "r", "task": "t", "limit": 5, "allowIncomplete": false},
-		"projects":      {"repository": "r", "limit": 5, "allowIncomplete": false},
-		"initiatives":   {"repository": "r", "team": "", "limit": 5, "allowIncomplete": false},
-		"projectHealth": {"repository": "r", "project": "p", "limit": 5, "allowIncomplete": false},
-		"projectRollup": {"repository": "r", "project": "p", "allowIncomplete": false},
-		"roadmap": {"repository": "r", "team": "", "includeRollup": false,
-			"limit": 5, "allowIncomplete": false},
-		"inbox": {"repository": "r", "afterCursor": "", "includeRead": false,
-			"limit": 5, "allowIncomplete": false},
-		"notificationPreferences": {"repository": "r", "allowIncomplete": false},
-		"prepareMutation": {"repository": "r", "method": "task/create",
-			"params": map[string]any{"title": "t"}},
-		"submitSignedMutation": {"repository": "r", "preparationToken": "tok",
-			"signedEvent": map[string]any{"kind": 1900}},
-	}
+	variables := documentVariables()
 	for name, document := range documents {
 		values, described := variables[name]
 		if !described {
@@ -209,5 +191,33 @@ func TestEverySDKDocumentIsValidAgainstThePublishedSchema(t *testing.T) {
 		if strings.TrimSpace(document) == "" {
 			t.Errorf("method %q has an empty document", method)
 		}
+	}
+}
+
+// documentVariables is the representative variable set every SDK document is
+// validated with.
+//
+// It is shared rather than duplicated because two copies of it would let one
+// test validate a document the other does not, and the certified corpus rests
+// on the claim that EVERY document it carries was validated against the schema.
+func documentVariables() map[string]map[string]any {
+	return map[string]map[string]any{
+		"tasks":         {"repository": "r", "limit": 5, "cursor": "", "allowIncomplete": false},
+		"task":          {"repository": "r", "task": "t", "allowIncomplete": false},
+		"search":        {"repository": "r", "text": "x", "limit": 5, "cursor": "", "allowIncomplete": false},
+		"comments":      {"repository": "r", "task": "t", "limit": 5, "allowIncomplete": false},
+		"projects":      {"repository": "r", "limit": 5, "allowIncomplete": false},
+		"initiatives":   {"repository": "r", "team": "", "limit": 5, "allowIncomplete": false},
+		"projectHealth": {"repository": "r", "project": "p", "limit": 5, "allowIncomplete": false},
+		"projectRollup": {"repository": "r", "project": "p", "allowIncomplete": false},
+		"roadmap": {"repository": "r", "team": "", "includeRollup": false,
+			"limit": 5, "allowIncomplete": false},
+		"inbox": {"repository": "r", "afterCursor": "", "includeRead": false,
+			"limit": 5, "allowIncomplete": false},
+		"notificationPreferences": {"repository": "r", "allowIncomplete": false},
+		"prepareMutation": {"repository": "r", "method": "task/create",
+			"params": map[string]any{"title": "t"}},
+		"submitSignedMutation": {"repository": "r", "preparationToken": "tok",
+			"signedEvent": map[string]any{"kind": 1900}},
 	}
 }

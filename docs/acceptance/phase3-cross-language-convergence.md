@@ -12,6 +12,17 @@ authoritative; the browser is a peer that must reach the same answers from the
 same signed events, because it talks to relays directly and there is no server
 to arbitrate between them. Thirteen frozen corpora hold the two together.
 
+A fourteenth arrangement of the same shape, added by `nostrig-firt`, holds two
+CLIENTS together instead of two peers: the Go SDK and the TypeScript SDK are
+both clients of one published API contract, and the `sdk-contract` corpus is
+what makes "they share a contract" a checked statement. It is listed in the same
+table because the mechanism is identical -- Go owns the artifact, TypeScript
+reads it in place -- but what it certifies is different, and the difference is
+worth stating: the browser corpora certify that two implementations of the same
+semantics agree, while this one certifies that two clients of the same authority
+speak to it identically. Neither SDK is a Manifest peer and neither is on any
+authority path.
+
 This is the audit of that arrangement: what is certified, how strongly, and
 where the boundary between the languages deliberately is.
 
@@ -24,6 +35,10 @@ while three things stay true, and none of them is self-enforcing:
 - the corpus exists and is not empty;
 - the Go generator still runs;
 - the TypeScript side still reads **that path**, not a copy of it.
+
+The third rule now covers both TypeScript consumers — the browser peer under
+`web/` and the SDK under `sdk/ts/` — because the failure it prevents does not
+care which project made the copy.
 
 A corpus nobody consumes is a file. A consumer reading a stale copy is worse
 than no certification at all, because it reports an agreement nobody is
@@ -60,7 +75,7 @@ surface, so it is stated per surface rather than averaged into a headline:
 
 _Generated from [`test/acceptance/replacement/certifications.json`](../../test/acceptance/replacement/certifications.json). Do not edit this region by hand; run `go test ./test/acceptance/replacement -update`._
 
-**15 certified contracts: 2 three-way, 13 two-way. 1 Go-only surface. 3 invariants.** Group target: `make acceptance-cross-language` (in `make check`).
+**16 certified contracts: 2 three-way, 14 two-way. 1 Go-only surface. 3 invariants.** Group target: `make acceptance-cross-language` (in `make check`).
 
 | Contract | Subject | Go corpus | Go owner | TypeScript consumers | Agreement |
 | --- | --- | --- | --- | --- | --- |
@@ -79,6 +94,7 @@ _Generated from [`test/acceptance/replacement/certifications.json`](../../test/a
 | **conversation-fold**<br>`nostrig-9am` | Conversation origins: allowlisted references, observed-remove unlink fold | `internal/protocol/testdata/web/v1/conversation-fold.json`<br>1 file(s) | `internal/protocol.TestWebConversationGoldenVectors · make test` | `web/src/domain/entities/conversation-fold.test.ts` | BI |
 | **roadmap**<br>`nostrig-ecy` `nostrig-23w` | Roadmap ordering and project rollups over the bounded project graph | `internal/project/testdata/web/v1/roadmap.json`<br>1 file(s) | `internal/project.TestWebRoadmapGoldenVectors · make test` | `web/src/domain/entities/roadmap-corpus.test.ts` | BI |
 | **intake-fold**<br>`nostrig-n75` `nostrig-dfn` | Intake triage fold: state and disposition as independent dimensions, quarantine | `internal/intake/testdata/web/v1/intake-fold.json`<br>1 file(s) | `internal/intake.TestWebIntakeGoldenVectors · make test` | `web/src/domain/entities/intake-fold.test.ts`<br>`web/src/domain/entities/intake-visibility.test.ts` | BI |
+| **sdk-contract**<br>`nostrig-itjl` `nostrig-firt` | The published API contract both SDKs are clients of: scope-profile table, the coordinator's exact refusal wording, error codes, NIP-98 constants, rate-limit wording, method reachability, and the GraphQL documents | `test/sdkcontract/testdata/v1`<br>1 file(s) | `test/sdkcontract.TestSDKContractCorpusIsCurrent · make acceptance-cross-language` | `sdk/ts/manifest/src/contract-corpus.test.ts` | BI |
 
 ### Deliberately Go-only
 
@@ -90,7 +106,7 @@ _Generated from [`test/acceptance/replacement/certifications.json`](../../test/a
 
 | Invariant | Statement | Proof |
 | --- | --- | --- |
-| **corpora-read-in-place** | Every certified corpus is read from the Go package that owns it, never copied under web/. A copy is a second source of truth, and the drift would be invisible on both sides. | `test/acceptance/replacement/convergence.TestTheCertifiedCorporaAreReadInPlaceRatherThanCopied · make acceptance-cross-language` |
+| **corpora-read-in-place** | Every certified corpus is read from the Go package that owns it, never copied under a TypeScript consumer. Both consumers are covered: the browser peer under web/ and the TypeScript SDK under sdk/ts/. A copy is a second source of truth, and the drift would be invisible on both sides. | `test/acceptance/replacement/convergence.TestTheCertifiedCorporaAreReadInPlaceRatherThanCopied · make acceptance-cross-language` |
 | **analytics-corpus-self-containment** | The analytics corpus is self-contained for everything its derivation computes -- facts digest, evidence frontier, every bucket and total reproduce from its own signed events -- but NOT for its completeness qualifier, which is a statement about a workspace and not about the events. The browser reaches the same verdict for an unrelated reason: its port has no coverage notion in this derivation. The two sides agree on that one field by coincidence rather than by certification. | `test/acceptance/replacement/convergence.TestTheAnalyticsCorpusIsSelfContainedExceptForItsCoverageQualifier · make acceptance-cross-language` |
 | **analytics-corpus-single-frontier** | Every vector in the analytics corpus stands at one evidence frontier, and it is the frontier a real index reaches from the corpus's own events. Digests agree across languages only at equal frontiers, so a corpus whose vectors straddled two would certify the browser against a moving target. | `test/acceptance/replacement/convergence.TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt · make acceptance-cross-language` |
 

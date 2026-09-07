@@ -262,6 +262,25 @@ func TestEveryCertifiedCorpusInTheTreeIsInTheManifest(t *testing.T) {
 	}
 
 	found := []string{}
+	// A certified corpus can also be owned by a test package rather than by an
+	// implementation package. The SDK contract corpus is: it is generated from
+	// several coordinator packages at once, so no single internal/ package owns
+	// it, and it lives with the certification that emits it. Scanning here too
+	// is what keeps the reverse direction closed for those.
+	testEntries, err := os.ReadDir(filepath.Join(root, "test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range testEntries {
+		if !entry.IsDir() {
+			continue
+		}
+		shared := filepath.Join("test", entry.Name(), "testdata", "v1")
+		if matches, _ := filepath.Glob(filepath.Join(root, shared, "*.json")); len(matches) > 0 {
+			found = append(found, filepath.ToSlash(shared))
+		}
+	}
+
 	entries, err := os.ReadDir(filepath.Join(root, "internal"))
 	if err != nil {
 		t.Fatal(err)
@@ -292,6 +311,56 @@ func TestEveryCertifiedCorpusInTheTreeIsInTheManifest(t *testing.T) {
 			t.Errorf("certified corpus %s is in the tree and not in the manifest; "+
 				"it is generated and consumed and invisible to this audit", corpus)
 		}
+	}
+}
+
+// Every gate a certification names must be one CI runs on an ordinary push.
+//
+// Without this the manifest could cite a make target nobody runs and read
+// exactly like a manifest citing targets everybody runs -- which is the same
+// class of rot the resolver rules exist to remove, applied to the gate rather
+// than to the test. It matters most for the TypeScript ends: they cannot run in
+// the Go gate, so the ONLY thing making them continuous proof is a CI job, and
+// a job that was renamed or dropped would otherwise leave a certified contract
+// silently unchecked on one side.
+func TestEveryCertificationGateIsRunByCIOnAPush(t *testing.T) {
+	doc := loadCertifications(t)
+	root := repoRoot(t)
+	mk := parseMakefile(t, root)
+	ci := ciTargets(t, root)
+	if len(ci) == 0 {
+		t.Fatal("no make targets were found in the CI workflow; this rule would pass vacuously")
+	}
+	covered := map[string]bool{}
+	for target := range ci {
+		for name := range mk.closure(target) {
+			covered[name] = true
+		}
+	}
+
+	check := func(owner, label string, c citation) {
+		if !covered[c.Gate] {
+			t.Errorf("%s/%s: gate %q is not run by CI on a push, so this end of the certification "+
+				"is not continuously checked", owner, label, c.Gate)
+		}
+	}
+	for _, contract := range doc.Contracts {
+		check(contract.ID, "go_owner", contract.GoOwner)
+		for index, consumer := range contract.TSConsumers {
+			check(contract.ID, fmt.Sprintf("ts_consumers[%d]", index), consumer)
+		}
+		if contract.ThirdImplementation != nil {
+			check(contract.ID, "third_implementation", *contract.ThirdImplementation)
+		}
+		if contract.Reproducibility != nil {
+			check(contract.ID, "reproducibility", *contract.Reproducibility)
+		}
+	}
+	for _, surface := range doc.GoOnly {
+		check(surface.ID, "boundary_test", surface.BoundaryTest)
+	}
+	for _, invariant := range doc.Invariants {
+		check(invariant.ID, "citation", invariant.Citation)
 	}
 }
 

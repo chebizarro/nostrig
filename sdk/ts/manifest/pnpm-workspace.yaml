@@ -1,0 +1,6 @@
+# The TypeScript SDK is its own pnpm project, deliberately not part of web/.
+#
+# It must be publishable as a standalone npm package, and it must never become a
+# dependency the browser peer could acquire by sharing a workspace with it.
+packages:
+  - .

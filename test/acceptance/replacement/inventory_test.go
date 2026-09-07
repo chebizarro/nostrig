@@ -104,7 +104,11 @@ var (
 	beadPattern = regexp.MustCompile(`^nostrig-[a-z0-9]+$`)
 	validStates = map[string]bool{"PASS": true, "PARTIAL": true, "GAP": true}
 	validOrigin = map[string]bool{"linear": true, "beads": true, "both": true}
-	validKinds  = map[string]bool{"go": true, "web": true, "web-e2e": true, "make": true}
+	// "sdk-ts" is the TypeScript SDK's vitest suite. It is a separate kind from
+	// "web" because it is a separate pnpm project with its own suite definition:
+	// resolving an sdk-ts citation against the browser's vitest config would
+	// silently pass for a file the browser never runs.
+	validKinds = map[string]bool{"go": true, "web": true, "web-e2e": true, "sdk-ts": true, "make": true}
 )
 
 func load(t *testing.T) inventory {

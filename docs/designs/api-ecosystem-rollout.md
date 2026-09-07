@@ -834,23 +834,96 @@ that refused to run would have been an example of nothing. Now that no profile
 method is unserved, an unserved one is a contract defect, and the examples are
 what says so.
 
-### 4.8 TypeScript SDK: deliberately deferred
+### 4.8 TypeScript SDK: LANDED (`nostrig-firt`)
 
-Not built, and the reasoning is worth recording rather than re-litigating:
+Deferred here originally, and the deferral's reasoning held: it was built only
+once the certification story existed. All three original points survive intact
+and are now enforced rather than intended.
 
-- **The browser peer does not need it.** The web client is a certified Nostr peer
-  with six certified cores and a relay-only operation stream. It reads relays and
-  signs events; a GraphQL client would be a second, weaker path to data it
-  already has — and the Nostr-first directive forbids depending on this API.
-- **A TS SDK is only useful for non-browser Node integrations**, which is a real
-  but much smaller audience than "we need a TypeScript SDK" suggests.
-- **A second language surface needs a certification story before it needs code.**
-  The Go SDK's correctness rests on `test/sdkcontract` proving byte-identical
-  wording and tables against the coordinator. A TypeScript SDK would need an
-  equivalent, and shipping one without it would paint us into a two-language
-  surface where one language's client is proven and the other is hoped-for.
+- **The browser peer does not need it, and must not have it.** The web client is
+  a certified Nostr peer. It reads relays and signs events; a GraphQL client
+  would be a second, weaker path to data it already has. The SDK is therefore a
+  SEPARATE pnpm project with its own lockfile rather than a member of the web
+  workspace — sharing a workspace is how a browser bundle acquires a dependency
+  nobody decided to add.
+- **The audience is non-browser Node integrations**, and the package says so in
+  its own doc comment rather than only in a design document.
+- **The certification story came first.** See §4.8.1.
 
-Filed as a named follow-up bead by the operator.
+#### 4.8.1 The certification: extend `test/sdkcontract`, not a parallel package
+
+The item asked for an honest decision between extending `test/sdkcontract` and
+standing up a parallel `test/tssdkcontract`. **Extending won**, for one reason
+that outweighs the tidiness of a separate directory: *the refusal-wording matrix
+must exist exactly once.*
+
+`test/sdkcontract` is the only package in the tree permitted to import both
+`internal/...` and the published SDK — that is its stated reason to exist. A
+parallel package would need precisely the same imports and would rebuild
+precisely the same matrix, and the two copies would then be free to drift apart
+while both reported agreement. Recreating the exact failure the certification
+exists to prevent, inside the certification, would have been self-defeating.
+
+The cost is stated rather than hidden: that package now has two jobs. They are
+separated by file, and the corpus is generated from the **coordinator** rather
+than from the Go SDK — a corpus derived from the Go SDK would certify the
+TypeScript SDK against the Go SDK's opinion, so a Go SDK defect would propagate
+silently into the second client and both would agree on the wrong answer.
+
+The mechanism is the one the repository already uses thirteen times for the
+browser peer: Go emits a frozen corpus, TypeScript reads **that path** and must
+reproduce it. Registered as the `sdk-contract` row in x7v.4's ledger, with the
+Go end in `make acceptance-cross-language` and the TypeScript end in a new
+required CI job.
+
+#### 4.8.2 What the corpus carries, and why each part
+
+| Section | Why a client that got it wrong would fail undiagnosably |
+|---|---|
+| scope table + refusal wording over **every non-empty profile subset** × 5 methods | a client explaining the rule in its own words explains it differently from the authority; the rendering of a SET is what gets got wrong |
+| admitted union, carried once per set | a client handed the union on every row never has to compute it, so wrong union logic would still reproduce every message |
+| error codes | a client branches on them |
+| NIP-98 constants | a header built to different constants is rejected as unauthenticated with no hint why |
+| rate-limit wording | the retry hint is parsed out of it |
+| method reachability | it is what tells a client a call cannot work before it spends a signature |
+| GraphQL documents | see below |
+
+The `documents` section is the one part sourced from the reference Go SDK rather
+than from the coordinator, and it is called out in the artifact rather than left
+to be noticed. It is admissible for a specific reason: every document in it is
+parsed against the real published SDL by
+`TestEverySDKDocumentIsValidAgainstThePublishedSchema`, in the same package and
+with the same representative variables. So the corpus carries documents that are
+PROVEN valid against the schema, and a second-language client reproducing them
+byte-for-byte inherits that proof — which is how this package gets SDL
+validation without shipping a GraphQL parser to re-derive it.
+
+#### 4.8.3 Fail-build on drift, without Node
+
+The generator is a **Go** package living beside the TypeScript it emits. That
+placement is the point: a contract change made by somebody with no Node
+installed still regenerates and still fails `go test ./...` if the result was
+not committed. Three of the four gates need no Node at all:
+
+| Property | Gate |
+|---|---|
+| `src/contract.gen.ts` is generated from the current published contract | `go test ./sdk/ts/manifest/...` |
+| `contract/*.json` match the published `docs/api/v1` artifacts | `go test ./sdk/ts/manifest/...` |
+| No source imports anything outside the package | `go test ./sdk/ts/manifest/...` |
+| Every certified fact is reproduced exactly | `make sdk-ts-test` (required CI job) |
+
+The zero-internal-coupling rule is asserted from Go for the same reason. Its
+one exemption — the corpus loader, which must reach into the Go tree to read the
+corpus in place — is named explicitly in the rule, so it stays a decision rather
+than a hole.
+
+#### 4.8.4 Zero runtime dependencies
+
+Not a Nostr library, not an HTTP client. Signing is a caller-supplied function
+and the transport is the platform's own `fetch`; the only non-Node import in the
+package is its own generated contract. Choosing a Nostr library would have been
+choosing a signer on the caller's behalf, which is exactly what the `Signer`
+seam exists to avoid.
 
 ### 4.9 Acceptance evidence
 
@@ -1006,7 +1079,7 @@ install; there is no refresh surface.
 | Language | Status |
 |---|---|
 | **Go** | **Landed** — `sdk/go/manifest`, generated from `docs/api/v1`, publishable as its own module, cross-checked byte-for-byte against the coordinator in `test/sdkcontract` |
-| TypeScript | **Deferred** — `nostrig-firt`. The browser peer is a certified Nostr peer that must not depend on this API; a TS SDK serves only non-browser Node integrations; and a second language surface needs a certification story before it needs code (§4.8) |
+| **TypeScript** | **Landed** — `sdk/ts/manifest`, for non-browser Node integrations only. Generated from `docs/api/v1` by a **Go** generator so drift fails the Go gate with no Node installed; zero runtime dependencies; publishable as its own npm package; certified against the coordinator-generated `sdk-contract` corpus that the Go SDK is also held to (§4.8). Deliberately NOT in the web pnpm workspace: the browser peer must not be able to acquire it by sharing one |
 
 ### 5.7 Rate-limit model
 
@@ -1035,7 +1108,7 @@ be mistaken for the other, asserted rather than argued.
 | Item | Bead | Why |
 |---|---|---|
 | Browser redirect/callback UX for install | `nostrig-qdnq` | v1 install is CLI-driven; adding an HTTP origin, session, and callback URL is its own change. Registered redirect patterns exist for it; nothing in v1 resolves them |
-| TypeScript SDK | `nostrig-firt` | §4.8 / §5.6 |
+| ~~TypeScript SDK~~ | `nostrig-firt` | **LANDED.** Built once the certification story existed, which was the condition of the deferral. Certified against a coordinator-generated corpus both SDKs are held to; registered as the `sdk-contract` row in x7v.4's ledger — see §4.8 |
 | ~~Query fields for `notification:read` and `project:read`'s rollup/health/roadmap/initiative reads~~ | `nostrig-rvzz` | **LANDED.** Six additive Query fields; the floor fixture was untouched and the bytes fixture regenerated. Both pinning tests inverted into prohibitions — see §4.3 |
 | Streaming / subscriptions | — | Stays on Nostr per the directive. Relays are the event bus; the SSE generation stream is a cursor-recovery aid for integrations, not a second one |
 | Abuse budgets for unauthenticated traffic | — | Operational hardening; this API has no anonymous path |

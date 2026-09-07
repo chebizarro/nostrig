@@ -416,6 +416,30 @@ func resolveCitation(t *testing.T, mk *makefile, root string, includes []string,
 		if fn.constrained && !mk.passesBuildTag(t, root, c.Gate) {
 			t.Errorf("%s/%s: %s is build-constrained but make %s passes no build tag", row, label, fn.file, c.Gate)
 		}
+	case "sdk-ts":
+		rel := c.File
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("%s/%s: %s does not exist", row, label, rel)
+			return
+		}
+		const prefix = "sdk/ts/manifest/"
+		if !strings.HasPrefix(rel, prefix) {
+			t.Errorf("%s/%s: %s is not inside the TypeScript SDK", row, label, rel)
+			return
+		}
+		if !matchesGlob(t, sdkTsSuiteConfig(t, root), strings.TrimPrefix(rel, prefix)) {
+			t.Errorf("%s/%s: %s is not matched by the TypeScript SDK's vitest includes", row, label, rel)
+		}
+		if c.Test != "" {
+			body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+			if err != nil {
+				t.Errorf("%s/%s: read %s: %v", row, label, rel, err)
+				return
+			}
+			if !strings.Contains(string(body), c.Test) {
+				t.Errorf("%s/%s: %s no longer contains the cited case %q", row, label, rel, c.Test)
+			}
+		}
 	case "web", "web-e2e":
 		rel := c.File
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {

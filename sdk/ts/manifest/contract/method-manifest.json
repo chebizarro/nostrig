@@ -1,0 +1,3449 @@
+{
+  "version": "manifest.api.method-manifest.v1",
+  "scope_profiles": [
+    {
+      "profile": "comment:write",
+      "methods": [
+        "task/comment-add",
+        "task/note-add"
+      ]
+    },
+    {
+      "profile": "notification:read",
+      "methods": [
+        "inbox/list",
+        "notify-prefs/get"
+      ]
+    },
+    {
+      "profile": "project:read",
+      "methods": [
+        "initiative/list",
+        "project/get",
+        "project/health-list",
+        "project/list",
+        "project/rollup",
+        "roadmap/list"
+      ]
+    },
+    {
+      "profile": "project:write",
+      "methods": [
+        "initiative/create",
+        "initiative/update",
+        "project/add-task",
+        "project/archive",
+        "project/create",
+        "project/health-add",
+        "project/remove-task",
+        "project/update"
+      ]
+    },
+    {
+      "profile": "task:read",
+      "methods": [
+        "task/get",
+        "task/graph",
+        "task/history",
+        "task/list",
+        "task/search"
+      ]
+    },
+    {
+      "profile": "task:write",
+      "methods": [
+        "task/archive",
+        "task/assign",
+        "task/claim",
+        "task/close",
+        "task/create",
+        "task/defer",
+        "task/duplicate",
+        "task/duplicate-merge",
+        "task/hook",
+        "task/pin",
+        "task/release",
+        "task/reopen",
+        "task/supersede",
+        "task/unarchive",
+        "task/undefer",
+        "task/unhook",
+        "task/unpin",
+        "task/update"
+      ]
+    }
+  ],
+  "methods": [
+    {
+      "method": "abuse-budget/get",
+      "resource": "abuse-budget",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "abuse-budget/set",
+      "mutation": "abuse-budget",
+      "resource": "abuse-budget",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "abuse_budget_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "app/install",
+      "mutation": "team-policy",
+      "resource": "role-grant",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "operator"
+      ],
+      "required_params": [
+        "challenge_event",
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "optional_params": [
+        "distribution_events",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event"
+      ]
+    },
+    {
+      "method": "app/register",
+      "mutation": "app-registration",
+      "resource": "app-registration",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "app_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "app/revoke",
+      "mutation": "app-registration",
+      "resource": "app-registration",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "app_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "app/update",
+      "mutation": "app-registration",
+      "resource": "app-registration",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "app_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "beads/import-apply",
+      "mutation": "import",
+      "resource": "import",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "at",
+        "command_id",
+        "generation_token",
+        "import",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource"
+      ],
+      "optional_params": [
+        "base_event_id",
+        "comment",
+        "desired",
+        "operation_event",
+        "task_id"
+      ]
+    },
+    {
+      "method": "beads/import-plan",
+      "resource": "import",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "at",
+        "command_id",
+        "generation_token",
+        "import",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource"
+      ],
+      "optional_params": [
+        "base_event_id",
+        "comment",
+        "desired",
+        "operation_event",
+        "task_id"
+      ]
+    },
+    {
+      "method": "beads/revert-apply",
+      "mutation": "import",
+      "resource": "import",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "at",
+        "command_id",
+        "generation_token",
+        "original_batch_id",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource",
+        "resource_id",
+        "revert_batch_id"
+      ],
+      "optional_params": [
+        "base_event_id",
+        "operation_event",
+        "original_event_id",
+        "projection_digest"
+      ]
+    },
+    {
+      "method": "beads/revert-plan",
+      "resource": "import",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "at",
+        "command_id",
+        "generation_token",
+        "original_batch_id",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "resource",
+        "resource_id",
+        "revert_batch_id"
+      ],
+      "optional_params": [
+        "base_event_id",
+        "operation_event",
+        "original_event_id",
+        "projection_digest"
+      ]
+    },
+    {
+      "method": "conversation/link",
+      "mutation": "conversation",
+      "resource": "conversation",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "triager"
+      ],
+      "required_params": [
+        "conversation_event",
+        "expected_frontier_digest",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "conversation/list",
+      "resource": "conversation",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "target",
+        "target_kind"
+      ]
+    },
+    {
+      "method": "conversation/origins-set",
+      "mutation": "conversation-origins",
+      "resource": "conversation-origins",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "origins_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "conversation/unlink",
+      "mutation": "conversation",
+      "resource": "conversation",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "triager"
+      ],
+      "required_params": [
+        "conversation_event",
+        "expected_frontier_digest",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "customer/archive",
+      "mutation": "customer",
+      "resource": "customer",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "customer/create",
+      "mutation": "customer",
+      "resource": "customer",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "customer_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "customer/link-request",
+      "mutation": "customer",
+      "resource": "customer",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "customer/unlink-request",
+      "mutation": "customer",
+      "resource": "customer",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "customer/update",
+      "mutation": "customer",
+      "resource": "customer",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "customer_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "cycle/add-task",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "cycle",
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "expected_current_cycle",
+        "expected_cycle_event_id"
+      ]
+    },
+    {
+      "method": "cycle/close",
+      "mutation": "cycle",
+      "resource": "cycle",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "cycle_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "cycle/create",
+      "mutation": "cycle",
+      "resource": "cycle",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "cycle_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "cycle/get",
+      "resource": "cycle",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "cycle",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "at",
+        "event_id"
+      ],
+      "graphql_fields": [
+        "cycle"
+      ]
+    },
+    {
+      "method": "cycle/list",
+      "resource": "cycle",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "at",
+        "include_closed",
+        "limit",
+        "phase",
+        "team"
+      ],
+      "graphql_fields": [
+        "cycles"
+      ]
+    },
+    {
+      "method": "cycle/remove-task",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "cycle",
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "expected_current_cycle",
+        "expected_cycle_event_id"
+      ]
+    },
+    {
+      "method": "cycle/rollover",
+      "mutation": "cycle-rollover",
+      "resource": "cycle",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "close_event",
+        "expected_event_id",
+        "repo_addr",
+        "successor_event"
+      ]
+    },
+    {
+      "method": "cycle/update",
+      "mutation": "cycle",
+      "resource": "cycle",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "cycle_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "dashboard/create",
+      "mutation": "dashboard",
+      "resource": "dashboard",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "dashboard_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "dashboard/delete",
+      "mutation": "dashboard",
+      "resource": "dashboard",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "dashboard_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "dashboard/get",
+      "resource": "dashboard",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "dashboard",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "event_id",
+        "include_deleted"
+      ]
+    },
+    {
+      "method": "dashboard/list",
+      "resource": "dashboard",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "include_deleted",
+        "limit",
+        "owner",
+        "scope",
+        "team"
+      ]
+    },
+    {
+      "method": "dashboard/update",
+      "mutation": "dashboard",
+      "resource": "dashboard",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "dashboard_event",
+        "expected_event_id",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "epic/close-eligible",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "epic_task_id",
+        "expected_generation",
+        "expected_hierarchy_digest",
+        "expected_projection_revision",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "acceptance_evidence_ids",
+        "close_reason"
+      ]
+    },
+    {
+      "method": "formula/publish",
+      "mutation": "formula",
+      "resource": "formula",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "formula_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "grant/check",
+      "resource": "role-grant",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "signer"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "at",
+        "grant",
+        "method",
+        "project",
+        "reviewer_identity",
+        "team",
+        "worker_identity"
+      ]
+    },
+    {
+      "method": "grant/delegate",
+      "mutation": "team-policy",
+      "resource": "role-grant",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "optional_params": [
+        "distribution_events",
+        "grant_event",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event"
+      ]
+    },
+    {
+      "method": "grant/issue",
+      "mutation": "team-policy",
+      "resource": "role-grant",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "optional_params": [
+        "distribution_events",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event"
+      ]
+    },
+    {
+      "method": "grant/list",
+      "resource": "role-grant",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "delegated_key",
+        "principal",
+        "state",
+        "team"
+      ]
+    },
+    {
+      "method": "grant/revoke",
+      "mutation": "team-policy",
+      "resource": "role-grant",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "optional_params": [
+        "distribution_events",
+        "grant_snapshot_event",
+        "rotation_event",
+        "team_snapshot_event"
+      ]
+    },
+    {
+      "method": "grant/rotate-key",
+      "mutation": "team-policy",
+      "resource": "role-grant",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "security_event",
+        "team"
+      ],
+      "optional_params": [
+        "distribution_events",
+        "team_snapshot_event"
+      ]
+    },
+    {
+      "method": "identity/authority-set",
+      "mutation": "identity-authority",
+      "resource": "identity-authority",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "identity_authority_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "identity/bind",
+      "mutation": "identity-binding",
+      "resource": "identity-binding",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "identity_binding_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "identity/rotate",
+      "mutation": "identity-binding",
+      "resource": "identity-binding",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "identity_binding_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "identity/unbind",
+      "mutation": "identity-binding",
+      "resource": "identity-binding",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "identity_binding_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "inbox/advance",
+      "mutation": "inbox-state",
+      "resource": "inbox",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "inbox_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "inbox/dismiss",
+      "mutation": "inbox-state",
+      "resource": "inbox",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "inbox_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "inbox/list",
+      "resource": "inbox",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "after_cursor",
+        "allow_incomplete",
+        "evaluated_at",
+        "include_dismissed",
+        "include_read",
+        "include_snoozed",
+        "limit",
+        "owner"
+      ],
+      "scope_profiles": [
+        "notification:read"
+      ],
+      "graphql_fields": [
+        "inbox"
+      ]
+    },
+    {
+      "method": "inbox/read",
+      "mutation": "inbox-state",
+      "resource": "inbox",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "inbox_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "inbox/snooze",
+      "mutation": "inbox-state",
+      "resource": "inbox",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "inbox_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "initiative/create",
+      "mutation": "project",
+      "resource": "project",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "project_event",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "project:write"
+      ]
+    },
+    {
+      "method": "initiative/list",
+      "resource": "project",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "include_archived",
+        "limit",
+        "parent",
+        "team"
+      ],
+      "scope_profiles": [
+        "project:read"
+      ],
+      "graphql_fields": [
+        "initiatives"
+      ]
+    },
+    {
+      "method": "initiative/update",
+      "mutation": "project",
+      "resource": "project",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "project:write"
+      ]
+    },
+    {
+      "method": "intake/list",
+      "resource": "intake",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "disposition",
+        "limit",
+        "linked_task",
+        "state",
+        "submitter"
+      ],
+      "graphql_fields": [
+        "intakes"
+      ]
+    },
+    {
+      "method": "intake/show",
+      "resource": "intake",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "intake",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete"
+      ],
+      "graphql_fields": [
+        "intake"
+      ]
+    },
+    {
+      "method": "memory/forget",
+      "mutation": "memory",
+      "resource": "memory",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "operation_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "memory/list",
+      "resource": "memory",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "owner",
+        "scope",
+        "scope_ref",
+        "search",
+        "tags"
+      ]
+    },
+    {
+      "method": "memory/prime",
+      "resource": "memory",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "max_bytes",
+        "max_tokens",
+        "owner",
+        "query",
+        "scope",
+        "scope_ref",
+        "tags"
+      ]
+    },
+    {
+      "method": "memory/recall",
+      "resource": "memory",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "identifier",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "owner",
+        "scope",
+        "scope_ref"
+      ]
+    },
+    {
+      "method": "memory/remember",
+      "mutation": "memory",
+      "resource": "memory",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "operation_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "molecule/burn",
+      "mutation": "molecule",
+      "resource": "molecule",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "evaluation_time",
+        "expected_generation",
+        "expected_run_event_id",
+        "expected_run_revision",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "run_id",
+        "task_base_revisions"
+      ]
+    },
+    {
+      "method": "molecule/gate-respond",
+      "mutation": "gate",
+      "resource": "gate",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "reviewer"
+      ],
+      "required_params": [
+        "operation_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "molecule/pour",
+      "mutation": "molecule",
+      "resource": "molecule",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "bindings",
+        "category",
+        "evaluation_time",
+        "instance_key",
+        "mode",
+        "policy",
+        "policy_event_id",
+        "proto",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allocate_display_ids",
+        "display_prefix",
+        "expected_generation",
+        "root_alias",
+        "team_id",
+        "ttl_seconds"
+      ]
+    },
+    {
+      "method": "molecule/promote",
+      "mutation": "molecule",
+      "resource": "molecule",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "evaluation_time",
+        "expected_generation",
+        "expected_run_event_id",
+        "expected_run_revision",
+        "plan_digest",
+        "policy",
+        "policy_event_id",
+        "repo_addr",
+        "run_id",
+        "task_base_revisions"
+      ]
+    },
+    {
+      "method": "notification/deliver",
+      "mutation": "notification-delivery",
+      "resource": "notification-delivery",
+      "read": false,
+      "allowed_roles": [
+        "notification-worker"
+      ],
+      "required_params": [
+        "delivery_event",
+        "gift_wrap",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "notify-prefs/get",
+      "resource": "notification-preferences",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "event_id",
+        "owner",
+        "policy",
+        "policy_event_id"
+      ],
+      "scope_profiles": [
+        "notification:read"
+      ],
+      "graphql_fields": [
+        "notificationPreferences"
+      ]
+    },
+    {
+      "method": "notify-prefs/set",
+      "mutation": "notification-preferences",
+      "resource": "notification-preferences",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "preference_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "org/get",
+      "resource": "organization",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "organization",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete"
+      ]
+    },
+    {
+      "method": "org/list",
+      "resource": "organization",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete"
+      ]
+    },
+    {
+      "method": "org/publish",
+      "mutation": "team-policy",
+      "resource": "organization",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "operator"
+      ],
+      "required_params": [
+        "organization_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "project/add-task",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "project",
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "expected_project_event_id"
+      ],
+      "scope_profiles": [
+        "project:write"
+      ]
+    },
+    {
+      "method": "project/archive",
+      "mutation": "project",
+      "resource": "project",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "project:write"
+      ]
+    },
+    {
+      "method": "project/create",
+      "mutation": "project",
+      "resource": "project",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "project_event",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "project:write"
+      ]
+    },
+    {
+      "method": "project/get",
+      "resource": "project",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "guest",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "project",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "event_id"
+      ],
+      "scope_profiles": [
+        "project:read"
+      ],
+      "graphql_fields": [
+        "project"
+      ]
+    },
+    {
+      "method": "project/health-add",
+      "mutation": "project-health",
+      "resource": "project",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "health_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_frontier_digest"
+      ],
+      "scope_profiles": [
+        "project:write"
+      ]
+    },
+    {
+      "method": "project/health-list",
+      "resource": "project",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "project",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "limit"
+      ],
+      "scope_profiles": [
+        "project:read"
+      ],
+      "graphql_fields": [
+        "projectHealth"
+      ]
+    },
+    {
+      "method": "project/list",
+      "resource": "project",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "guest",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "include_archived",
+        "limit",
+        "parent",
+        "team",
+        "variant"
+      ],
+      "scope_profiles": [
+        "project:read"
+      ],
+      "graphql_fields": [
+        "projects"
+      ]
+    },
+    {
+      "method": "project/remove-task",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "project",
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "expected_project_event_id"
+      ],
+      "scope_profiles": [
+        "project:write"
+      ]
+    },
+    {
+      "method": "project/rollup",
+      "resource": "project",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "project",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete"
+      ],
+      "scope_profiles": [
+        "project:read"
+      ],
+      "graphql_fields": [
+        "projectRollup"
+      ]
+    },
+    {
+      "method": "project/update",
+      "mutation": "project",
+      "resource": "project",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "project_event",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "project:write"
+      ]
+    },
+    {
+      "method": "queue/claim-next",
+      "mutation": "task",
+      "resource": "queue",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "lease_seconds",
+        "queue"
+      ]
+    },
+    {
+      "method": "queue/enqueue",
+      "mutation": "queue",
+      "resource": "queue-task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "queue"
+      ]
+    },
+    {
+      "method": "queue/list",
+      "resource": "queue",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "queue"
+      ]
+    },
+    {
+      "method": "roadmap/list",
+      "resource": "project",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "include_archived",
+        "include_rollup",
+        "limit",
+        "team",
+        "variant"
+      ],
+      "scope_profiles": [
+        "project:read"
+      ],
+      "graphql_fields": [
+        "roadmap"
+      ]
+    },
+    {
+      "method": "routing/rules-get",
+      "resource": "routing-rules",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "routing/rules-set",
+      "mutation": "routing-rules",
+      "resource": "routing-rules",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "routing_rules_event"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "sla/policy-get",
+      "resource": "sla-policy",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "sla/policy-set",
+      "mutation": "sla-policy",
+      "resource": "sla-policy",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "sla_policy_event"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "task/archive",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/assign",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "assignee",
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "agent_session_id",
+        "branch",
+        "execution_attempt_id",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/claim",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "agent_session_id",
+        "branch",
+        "claimer",
+        "dispatch",
+        "execution_attempt_id",
+        "lease_seconds",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/close",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "acceptance_evidence_ids",
+        "close_reason",
+        "repo_addr",
+        "workflow_state_id"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/comment-add",
+      "mutation": "comment",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "guest",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "body",
+        "task_id"
+      ],
+      "optional_params": [
+        "evidence_ids",
+        "format",
+        "parent_id",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "comment:write"
+      ]
+    },
+    {
+      "method": "task/comment-delete",
+      "mutation": "comment",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "comment_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "task/comment-edit",
+      "mutation": "comment",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "body",
+        "comment_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "evidence_ids",
+        "format",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "task/create",
+      "mutation": "task",
+      "resource": "task-create",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "acceptance_criteria",
+        "add_edges",
+        "alias",
+        "allocate_display_id",
+        "allocation_id",
+        "assignee",
+        "dependencies",
+        "depends_on",
+        "description",
+        "design",
+        "display_prefix",
+        "due_at",
+        "epic",
+        "estimate_points",
+        "expected_generation",
+        "expires_at",
+        "feature_id",
+        "issue_type",
+        "labels",
+        "nip34_event_id",
+        "nip34_kind",
+        "notes",
+        "occurrence_index",
+        "occurrence_utc",
+        "owner",
+        "parent",
+        "priority",
+        "project",
+        "provisional_alias",
+        "quality_required",
+        "queue",
+        "remove_edge_ids",
+        "review_required",
+        "review_requirements",
+        "set_intake_refs",
+        "set_label_ids",
+        "set_skills",
+        "set_spec_ids",
+        "status",
+        "team_id",
+        "template_event_id",
+        "template_ref",
+        "title",
+        "workflow_state_id"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/defer",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "defer_until",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/delete",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "recover_until",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "task/duplicate",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "duplicate_of",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/duplicate-merge",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "duplicate_of",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/get",
+      "resource": "task",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "guest",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "include_deleted_comments"
+      ],
+      "scope_profiles": [
+        "task:read"
+      ],
+      "graphql_fields": [
+        "comments",
+        "task",
+        "taskConflicts"
+      ]
+    },
+    {
+      "method": "task/graph",
+      "resource": "task",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "cursor",
+        "direction",
+        "include_deleted",
+        "limit",
+        "max_depth"
+      ],
+      "scope_profiles": [
+        "task:read"
+      ],
+      "graphql_fields": [
+        "taskGraph"
+      ]
+    },
+    {
+      "method": "task/history",
+      "resource": "task",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "task_id"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "cursor",
+        "include_payload",
+        "limit"
+      ],
+      "scope_profiles": [
+        "task:read"
+      ],
+      "graphql_fields": [
+        "taskHistory"
+      ]
+    },
+    {
+      "method": "task/hook",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/list",
+      "resource": "task-set",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "guest",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "assignee",
+        "cursor",
+        "cycle",
+        "direction",
+        "include_deleted",
+        "issue_type",
+        "label",
+        "limit",
+        "parent",
+        "priority",
+        "project",
+        "queue",
+        "root_only",
+        "sort",
+        "status",
+        "status_category",
+        "task_id",
+        "team"
+      ],
+      "scope_profiles": [
+        "task:read"
+      ],
+      "graphql_fields": [
+        "tasks"
+      ]
+    },
+    {
+      "method": "task/note-add",
+      "mutation": "comment",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "body",
+        "task_id"
+      ],
+      "optional_params": [
+        "evidence_ids",
+        "format",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "comment:write"
+      ]
+    },
+    {
+      "method": "task/pin",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/purge",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer"
+      ],
+      "required_params": [
+        "base_event_id",
+        "reason",
+        "task_id"
+      ],
+      "optional_params": [
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "task/quality-status",
+      "resource": "task-set",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "queue",
+        "task_id",
+        "task_ids"
+      ]
+    },
+    {
+      "method": "task/release",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "lease_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "queue",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/reopen",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr",
+        "status"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/restore",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "task/search",
+      "resource": "task-set",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "guest",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "text"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "assignee",
+        "cursor",
+        "cycle",
+        "include_deleted",
+        "issue_type",
+        "label",
+        "limit",
+        "parent",
+        "priority",
+        "project",
+        "queue",
+        "root_only",
+        "status",
+        "status_category",
+        "task_id",
+        "team"
+      ],
+      "scope_profiles": [
+        "task:read"
+      ],
+      "graphql_fields": [
+        "search"
+      ]
+    },
+    {
+      "method": "task/supersede",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "replacement_base_event_id",
+        "replacement_task_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/unarchive",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/undefer",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "status",
+        "task_id"
+      ],
+      "optional_params": [
+        "reason",
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/unhook",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/unpin",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "repo_addr"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "task/update",
+      "mutation": "task",
+      "resource": "task",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "integration-bot",
+        "maintainer",
+        "operator",
+        "worker"
+      ],
+      "required_params": [
+        "base_event_id",
+        "task_id"
+      ],
+      "optional_params": [
+        "acceptance_criteria",
+        "add_dependencies",
+        "add_edges",
+        "add_intake_refs",
+        "add_label_ids",
+        "add_labels",
+        "add_skills",
+        "add_spec_ids",
+        "add_typed_dependencies",
+        "agent_session_status",
+        "assignee",
+        "attempt_branch",
+        "attempt_commits",
+        "attempt_evidence_ids",
+        "attempt_pull_requests",
+        "attempt_status",
+        "attempt_status_reason",
+        "blocker_description",
+        "checkpoint_evidence_ids",
+        "checkpoint_id",
+        "checkpoint_status",
+        "checkpoint_summary",
+        "clear_fields",
+        "description",
+        "design",
+        "due_at",
+        "epic",
+        "estimate_points",
+        "evidence_ids",
+        "execution_attempt_id",
+        "expires_at",
+        "feature_id",
+        "issue_type",
+        "nip34_event_id",
+        "nip34_kind",
+        "notes",
+        "parent",
+        "priority",
+        "remove_dependencies",
+        "remove_edge_ids",
+        "remove_intake_refs",
+        "remove_label_ids",
+        "remove_labels",
+        "remove_skills",
+        "remove_spec_ids",
+        "remove_typed_dependencies",
+        "repo_addr",
+        "request_validation",
+        "review_requirements",
+        "reviewer",
+        "set_intake_refs",
+        "set_label_ids",
+        "set_labels",
+        "set_skills",
+        "set_spec_ids",
+        "status",
+        "status_reason",
+        "title",
+        "workflow_state_id"
+      ],
+      "scope_profiles": [
+        "task:write"
+      ]
+    },
+    {
+      "method": "team/get",
+      "resource": "team",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "team"
+      ],
+      "optional_params": [
+        "allow_incomplete"
+      ]
+    },
+    {
+      "method": "team/list",
+      "resource": "team",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "organization",
+        "parent"
+      ]
+    },
+    {
+      "method": "team/publish",
+      "mutation": "team-policy",
+      "resource": "team",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "team_event"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "template/get",
+      "resource": "template",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "event_id",
+        "scope",
+        "team",
+        "template_id"
+      ]
+    },
+    {
+      "method": "template/list",
+      "resource": "template",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "limit",
+        "recurring",
+        "scope",
+        "team",
+        "variant"
+      ]
+    },
+    {
+      "method": "template/publish",
+      "mutation": "template",
+      "resource": "template",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "template_event"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "triage/accept",
+      "mutation": "triage-accept",
+      "resource": "triage",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "triager"
+      ],
+      "required_params": [
+        "accept_event",
+        "repo_addr",
+        "task_id",
+        "title"
+      ],
+      "optional_params": [
+        "acceptance_criteria",
+        "alias",
+        "assignee",
+        "description",
+        "design",
+        "due_at",
+        "estimate_points",
+        "expected_frontier_digest",
+        "issue_type",
+        "labels",
+        "notes",
+        "owner",
+        "parent",
+        "priority",
+        "project",
+        "queue",
+        "status",
+        "team_id"
+      ]
+    },
+    {
+      "method": "triage/decline",
+      "mutation": "triage",
+      "resource": "triage",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "triager"
+      ],
+      "required_params": [
+        "decision_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "method": "triage/merge",
+      "mutation": "triage",
+      "resource": "triage",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "triager"
+      ],
+      "required_params": [
+        "decision_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "method": "triage/route",
+      "mutation": "triage",
+      "resource": "triage",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "triager"
+      ],
+      "required_params": [
+        "decision_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "method": "triage/snooze",
+      "mutation": "triage",
+      "resource": "triage",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator",
+        "triager"
+      ],
+      "required_params": [
+        "decision_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "method": "view/create",
+      "mutation": "saved-view",
+      "resource": "saved-view",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "method": "view/delete",
+      "mutation": "saved-view",
+      "resource": "saved-view",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "method": "view/favorite",
+      "mutation": "view-intent",
+      "resource": "view-intent",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "intent_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "view/get",
+      "resource": "saved-view",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "view"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "event_id",
+        "include_deleted"
+      ],
+      "graphql_fields": [
+        "view"
+      ]
+    },
+    {
+      "method": "view/list",
+      "resource": "saved-view",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "include_deleted",
+        "limit",
+        "owner",
+        "scope",
+        "team"
+      ],
+      "graphql_fields": [
+        "views"
+      ]
+    },
+    {
+      "method": "view/membership-delta",
+      "resource": "saved-view",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "from_generation",
+        "repo_addr",
+        "to_generation",
+        "view"
+      ],
+      "optional_params": [
+        "event_id",
+        "from_at",
+        "to_at"
+      ]
+    },
+    {
+      "method": "view/run",
+      "resource": "saved-view",
+      "read": true,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "view"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "evaluation_at",
+        "event_id",
+        "limit",
+        "reference"
+      ],
+      "graphql_fields": [
+        "viewRun"
+      ]
+    },
+    {
+      "method": "view/share",
+      "mutation": "saved-view",
+      "resource": "saved-view",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "method": "view/subscribe",
+      "mutation": "view-intent",
+      "resource": "view-intent",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "intent_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "view/unfavorite",
+      "mutation": "view-intent",
+      "resource": "view-intent",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "intent_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "view/unsubscribe",
+      "mutation": "view-intent",
+      "resource": "view-intent",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "intent_event",
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "view/update",
+      "mutation": "saved-view",
+      "resource": "saved-view",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "expected_event_id",
+        "repo_addr",
+        "view_event"
+      ]
+    },
+    {
+      "method": "workflow/check-transition",
+      "resource": "workflow",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr",
+        "task_id",
+        "to_state_id"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "from_state_id",
+        "team"
+      ]
+    },
+    {
+      "method": "workflow/get",
+      "resource": "workflow",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "scope",
+        "team"
+      ]
+    },
+    {
+      "method": "workflow/list",
+      "resource": "workflow",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ],
+      "optional_params": [
+        "allow_incomplete",
+        "limit",
+        "team"
+      ]
+    },
+    {
+      "method": "workflow/publish",
+      "mutation": "workflow-configuration",
+      "resource": "workflow",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "workflow_event"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    }
+  ]
+}

@@ -177,6 +177,43 @@ jobs:
   # in internal/*/testdata: if the browser and the reference implementation
   # disagree about what a task is, that is a build failure, not a follow-up.
   # It does not run any Go gate and changes none of them.
+  # The TypeScript SDK's certification.
+  #
+  # It is a separate job from `web` because it is a separate pnpm project with a
+  # separate lockfile, and folding it into the browser's job would make the two
+  # share a dependency resolution neither reviewed. The Go half of this SDK's
+  # certification -- the generated contract is current, the embedded artifacts
+  # match the published ones, the sources import nothing outside the package,
+  # and the corpus is current -- already ran in `quality`; this job runs the one
+  # part that genuinely needs Node, which is the corpus REPRODUCTION.
+  sdk-ts:
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.14.0
+
+      - name: Install Node
+        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        with:
+          node-version-file: sdk/ts/manifest/.node-version
+          cache: pnpm
+          cache-dependency-path: sdk/ts/manifest/pnpm-lock.yaml
+
+      # --frozen-lockfile: a job that could resolve a different dependency tree
+      # than the one reviewed would not be certifying the same code.
+      - name: Install dependencies
+        run: make sdk-ts-install
+
+      - name: Typecheck and certify against the Go SDK contract corpus
+        run: make sdk-ts-test
+
   web:
     needs: quality
     runs-on: ubuntu-24.04

@@ -30,6 +30,13 @@ WEB_DIR ?= web
 NODE ?= node
 PNPM ?= pnpm
 PNPM_RUN := $(PNPM) --dir $(WEB_DIR)
+# The TypeScript SDK is its own pnpm project, deliberately NOT part of the web
+# workspace: it must be publishable as a standalone npm package, and it must
+# never become a dependency the browser peer could acquire by sharing a
+# workspace with it. The browser is a certified Nostr peer and may not depend on
+# this API at all.
+SDK_TS_DIR ?= sdk/ts/manifest
+PNPM_SDK_TS := $(PNPM) --dir $(SDK_TS_DIR)
 WEB_E2E_RELAY_IMAGE ?= scsibug/nostr-rs-relay:0.9.0
 WEB_E2E_RELAY_NAME ?= manifest-web-e2e-relay
 WEB_E2E_RELAY_PORT ?= 18080
@@ -44,7 +51,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract api-schema sdk-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet race api-contract api-schema sdk-contract sdk-ts-contract sdk-contract-corpus sdk-ts-install sdk-ts-typecheck sdk-ts-test sdk-ts-check fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -108,6 +115,35 @@ sdk-contract:
 	cp -f docs/api/v1/method-manifest.json $(SDK_GO_DIR)/contract/method-manifest.json
 	cp -f docs/api/v1/schema-contract.json $(SDK_GO_DIR)/contract/schema-contract.json
 	$(GO_CMD) generate ./$(SDK_GO_DIR)/...
+
+# Refresh the published TypeScript SDK's generated contract. Local-only for the
+# same reason sdk-contract is: a job that rewrote the contract it verifies would
+# prove nothing.
+#
+# It is a GO command because the generator is Go. That is the point: a contract
+# change made by somebody with no Node installed still regenerates and still
+# fails `go test ./...` if it is not committed, so the TypeScript client cannot
+# go stale in the gap between two toolchains.
+sdk-ts-contract:
+	@if [ -n "$$CI" ]; then \
+	  echo "sdk-ts-contract is local-only: CI must never rewrite the contract it verifies" >&2; \
+	  exit 1; \
+	fi
+	cp -f docs/api/v1/method-manifest.json $(SDK_TS_DIR)/contract/method-manifest.json
+	cp -f docs/api/v1/schema-contract.json $(SDK_TS_DIR)/contract/schema-contract.json
+	$(GO_CMD) run -mod=readonly ./$(SDK_TS_DIR)/internal/gen/cmd/gents $(SDK_TS_DIR)
+
+# Refresh the certified SDK contract corpus: the frozen artifact BOTH SDKs are
+# held to. Local-only for the same reason.
+#
+# Regenerating it without re-running `make sdk-ts-test` is exactly the drift the
+# corpus exists to prevent, which is why the failure message says so.
+sdk-contract-corpus:
+	@if [ -n "$$CI" ]; then \
+	  echo "sdk-contract-corpus is local-only: CI must never rewrite the corpus it verifies" >&2; \
+	  exit 1; \
+	fi
+	$(GO_CMD) test -mod=readonly -count=1 -run '^TestSDKContractCorpusIsCurrent$$' ./test/sdkcontract -update-corpus
 
 fuzz-smoke:
 	$(GO_CMD) test -mod=readonly -run='^$$' -fuzz='^FuzzContextVMIntentEventJSON$$' -fuzztime=$(FUZZ_SMOKE_COUNT) -parallel=1 ./internal/taskfabric
@@ -212,7 +248,7 @@ acceptance-phase3-criteria:
 # required CI web job (make web-test) and recorded in the ledger with that
 # gate, rather than folded in and quietly not run.
 acceptance-cross-language:
-	$(GO_CMD) test -mod=readonly -count=1 -run '^(TestAnalyticsSeriesVectorsAreReproducibleFromTheCorpusOwnEvents|TestBurnupVectorsAreReproducibleFromTheCorpusOwnEvents|TestCompiledQueryAgreesWithTheReferenceEvaluator|TestCustomerReportDerivesRevisionPinnedAttainment|TestCustomerReportIsPermutationIndependent|TestCustomerReportsAreDeliberatelyGoOnly|TestMaterializerGoldenVectors|TestMutationContractExport|TestNamingMagicCorpus|TestNotificationEndToEnd|TestNotificationGoldenVectors|TestProjectTrendVectorsAreReproducibleFromTheCorpusOwnEvents|TestSavedViewGoldenVectors|TestTaskTemplateGoldenVectors|TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt|TestTheAnalyticsCorpusIsSelfContainedExceptForItsCoverageQualifier|TestTheCertifiedCorporaAreReadInPlaceRatherThanCopied|TestVerifyCustomerReportFactsRefusesTampering|TestWebAnalyticsBurnupGoldenVectors|TestWebAnalyticsProjectTrendGoldenVectors|TestWebAnalyticsSeriesGoldenVectors|TestWebConversationGoldenVectors|TestWebCustomerEntityGoldenVectors|TestWebDashboardEntityGoldenVectors|TestWebIntakeGoldenVectors|TestWebPresenceGoldenVectors|TestWebRoadmapGoldenVectors)$$' \
+	$(GO_CMD) test -mod=readonly -count=1 -run '^(TestAnalyticsSeriesVectorsAreReproducibleFromTheCorpusOwnEvents|TestBurnupVectorsAreReproducibleFromTheCorpusOwnEvents|TestCompiledQueryAgreesWithTheReferenceEvaluator|TestCustomerReportDerivesRevisionPinnedAttainment|TestCustomerReportIsPermutationIndependent|TestCustomerReportsAreDeliberatelyGoOnly|TestMaterializerGoldenVectors|TestMutationContractExport|TestNamingMagicCorpus|TestNotificationEndToEnd|TestNotificationGoldenVectors|TestProjectTrendVectorsAreReproducibleFromTheCorpusOwnEvents|TestSDKContractCorpusIsCurrent|TestSavedViewGoldenVectors|TestTaskTemplateGoldenVectors|TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt|TestTheAnalyticsCorpusIsSelfContainedExceptForItsCoverageQualifier|TestTheCertifiedCorporaAreReadInPlaceRatherThanCopied|TestVerifyCustomerReportFactsRefusesTampering|TestWebAnalyticsBurnupGoldenVectors|TestWebAnalyticsProjectTrendGoldenVectors|TestWebAnalyticsSeriesGoldenVectors|TestWebConversationGoldenVectors|TestWebCustomerEntityGoldenVectors|TestWebDashboardEntityGoldenVectors|TestWebIntakeGoldenVectors|TestWebPresenceGoldenVectors|TestWebRoadmapGoldenVectors)$$' \
 	  ./internal/analytics \
 	  ./internal/customerreport \
 	  ./internal/developmentautomation \
@@ -226,7 +262,8 @@ acceptance-cross-language:
 	  ./internal/taskfabric \
 	  ./internal/tasktemplate \
 	  ./internal/viewquery \
-	  ./test/acceptance/replacement/convergence
+	  ./test/acceptance/replacement/convergence \
+	  ./test/sdkcontract
 
 # The same walk against disposable Docker relays. It is deliberately outside
 # check and test-full, exactly like compat-live: it fails rather than skips, and
@@ -402,6 +439,31 @@ web-e2e-live:
 	@MANIFEST_WEB_E2E_LIVE=1 $(PNPM_RUN) exec playwright test live-relay; 	  status=$$?; 	  docker stop $(WEB_E2E_RELAY_NAME) >/dev/null 2>&1 || true; 	  exit $$status
 
 web-check: web-test web-build
+
+# --- TypeScript SDK ---------------------------------------------------------
+#
+# Additive, exactly like the web targets: they do not appear in `check`, `test`,
+# `race`, `api-contract`, `compat`, or `test-binaries`. The Go gates keep
+# meaning what they meant.
+#
+# The Go half of this SDK's certification -- the generated contract is current,
+# the embedded artifacts match the published ones, the sources import nothing
+# outside the package, and the corpus is current -- runs in the ordinary Go
+# gate with no Node at all. Only the corpus REPRODUCTION needs pnpm.
+
+sdk-ts-install:
+	$(PNPM_SDK_TS) install --frozen-lockfile
+
+sdk-ts-typecheck: sdk-ts-install
+	$(PNPM_SDK_TS) run typecheck
+
+# The certification. It reads the Go-owned corpus in
+# test/sdkcontract/testdata/v1 directly -- never a copy -- so regenerating the
+# corpus without updating this port fails here.
+sdk-ts-test: sdk-ts-typecheck
+	$(PNPM_SDK_TS) run test
+
+sdk-ts-check: sdk-ts-test
 
 image:
 	docker build --pull --tag $(IMAGE_NAME) .
