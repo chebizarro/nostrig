@@ -51,7 +51,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract api-schema sdk-contract sdk-ts-contract sdk-contract-corpus sdk-ts-install sdk-ts-typecheck sdk-ts-test sdk-ts-check fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet race api-contract api-schema sdk-contract sdk-ts-contract sdk-contract-corpus sdk-ts-install sdk-ts-typecheck sdk-ts-test sdk-ts-check fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -197,6 +197,20 @@ acceptance-ops-hardening:
 # convergence walk, and the compressed week -- as one gate.
 acceptance-replacement: acceptance-phase3-criteria acceptance-cross-language
 	$(GO_CMD) test -mod=readonly -count=1 ./test/acceptance/replacement/...
+
+# The enterprise identity lifecycle journey.
+#
+# It is its own target rather than folded into acceptance-replacement because it
+# answers a different question: not "do the two languages agree" nor "do the
+# eight criteria hold", but "does one employee's whole lifecycle -- provisioned,
+# proven, granted, admitted, revoked, excluded -- compose end to end through the
+# real indexer and the real coordinator".
+#
+# Every claim it makes is asserted against PROJECTED state. The sub-journeys are
+# proven at unit level in internal/identitydaemon; this is the tie-together, and
+# the thing it adds is that nothing in it is answered by a hand-built snapshot.
+acceptance-identity:
+	$(GO_CMD) test -mod=readonly -count=1 ./test/acceptance/identity
 
 # The Phase 3 acceptance criteria, run as one group.
 #
@@ -395,7 +409,7 @@ test-binaries: build
 bd-name-review-gate:
 	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
 
-check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement
+check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 
