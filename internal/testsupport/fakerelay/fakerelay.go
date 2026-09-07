@@ -32,17 +32,23 @@ const (
 	// BehaviorDropBeforeEOSE sends the scripted events and then severs the
 	// connection without acknowledging anything.
 	//
-	// The drop is already synchronized as far as a relay can synchronize it: it
-	// happens only after the REQ has been read, so the subscription it kills was
-	// provably established. What it cannot control is what a client does with
-	// the *next* subscription: a pool learns that a cached connection died
-	// asynchronously, so a caller that opens several subscriptions in a row may
-	// write one onto a socket that is already gone and classify that as never
-	// having connected. Both are true statements about what happened, and a
-	// test that needs one exact classification must either open a single
-	// subscription against a fresh client or assert the withheld-coverage
-	// guarantee rather than the label. Making this behaviour wait longer does
-	// not fix that; it only makes the race rarer.
+	// The drop is synchronized as far as a relay can synchronize it: it happens
+	// only after the REQ has been read. That is NOT the same as the client
+	// having finished subscribing, and the difference is the whole hazard here.
+	// CloseNow aborts the connection, and it can land inside the client's own
+	// still-returning write of that REQ -- so the relay has provably received a
+	// subscription the client believes it never sent. The next subscription on a
+	// pooled connection has the same shape for a different reason: the pool
+	// learns the socket died asynchronously.
+	//
+	// A test must therefore never assert "connect failed" versus "stream died"
+	// as separate outcomes of this behaviour, because which one a run produces
+	// is scheduling. It can assert that neither is mistaken for an ANSWER, and
+	// it can assert that both read as "reached, then lost" -- which they do,
+	// because internal/nostr classifies a post-connection failure by the fact
+	// that a connection existed rather than by which call noticed it die
+	// (nostrig-totc). Adding a pause here narrows that race without closing it
+	// and must not be mistaken for a fix.
 	BehaviorDropBeforeEOSE Behavior = "drop_before_eose"
 	// BehaviorClosed answers with a CLOSED message instead of an
 	// acknowledgement.

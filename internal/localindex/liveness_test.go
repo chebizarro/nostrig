@@ -91,24 +91,25 @@ func TestRefreshAgainstAReachableEmptyRelayRecordsCompleteCoverage(t *testing.T)
 // unreachable host.
 //
 // One refresh runs several scans -- operations, checkpoints, and each entity
-// query -- over one pooled connection, and this relay drops that connection on
-// every subscription it is asked for. The first scan's subscription is provably
-// established before the drop, because the relay does not close until it has
-// read the REQ, so its failure is a lost stream and is asserted exactly. A later
-// scan can honestly reach a different verdict: the pool learns its cached
-// connection died asynchronously, so a scan that starts before it has noticed
-// writes its subscription onto a socket that is already gone and reports, truly,
-// that it never established one.
+// query -- and this relay drops the connection on every subscription it is
+// asked for. Every scan therefore fails, and every failure happens AFTER this
+// client reached the relay: the first scan dials a fresh connection, and later
+// scans either reuse a pooled one or redial. So every gap must say the stream
+// was lost, not that the relay was never there.
 //
-// That ambiguity is not something the fake can synchronize away -- it lives in
-// the client's connection pool between scans, not in the relay's script -- and
-// it does not weaken anything: both labels withhold coverage, which is the
-// guarantee. What the labels must never become is a truncation, because that
-// would claim the relay answered and the client stopped early.
+// This assertion used to be flaky, and the reason is worth keeping written down
+// (nostrig-totc). The relay aborts the connection the instant it has read a
+// REQ, which can land inside the client's own still-returning write of that
+// same REQ. Whether the write returns first or the abort does is pure
+// scheduling, so the identical outage surfaced either as a stream that died or
+// as a subscription that was never established -- and the latter used to be
+// classified as "never connected", which is false about a relay we completed a
+// WebSocket handshake with. The classification now keys on whether a connection
+// ever existed rather than on which call happened to notice it die, so both
+// orderings report the one fact that was always true.
 //
-// The per-failure distinction itself is proved deterministically one layer down,
-// on a single scan against a fresh pool, by
-// internal/nostr.TestFetchReportsAStreamThatDiesBeforeEndOfStoredEvents.
+// The fake cannot synchronize this away; only the classification can, and it is
+// pinned directly by internal/nostr.TestASubscribeFailureIsNotAnUnreachableRelay.
 func TestRefreshAgainstARelayThatDiesMidStreamWithholdsCoverage(t *testing.T) {
 	ctx := context.Background()
 	relay := fakerelay.Start(t, fakerelay.Script{Behavior: fakerelay.BehaviorDropBeforeEOSE})

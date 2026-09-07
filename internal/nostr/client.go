@@ -168,6 +168,12 @@ func IsPartialFetch(err error) bool {
 // provable. The distinction is evidence: a relay that was never reached said
 // nothing at all, while a relay that dropped a live stream said part of
 // something.
+//
+// The boundary between those two facts is CONNECT, not SUBSCRIBE. Reaching the
+// subscribe stage means ensureRelay already returned a live connection, so the
+// TCP and WebSocket handshakes completed and this client demonstrably reached
+// the relay. A REQ that then fails to write is a connection that died under it,
+// which is the same fact as a stream that died -- see NeverConnected.
 type RelayFailureStage string
 
 const (
@@ -228,15 +234,30 @@ func (e *RelayUnreachableError) Unwrap() []error {
 	return causes
 }
 
-// NeverConnected reports whether every relay failed before a subscription was
-// ever established, which is the difference between an outage and a stream that
+// NeverConnected reports whether every relay failed without this client ever
+// reaching it, which is the difference between an outage and a connection that
 // died partway through.
+//
+// Only RelayStageConnect counts. Subscribe used to count too, and that was
+// wrong in a way that only showed up under load (nostrig-totc): a subscribe
+// failure happens AFTER ensureRelay handed back a live connection, so the relay
+// was reached by definition. Writing the REQ onto a socket the peer is
+// simultaneously tearing down fails there, and reporting "never reached" for a
+// relay we completed a WebSocket handshake with tells an operator something
+// false about their own network.
+//
+// It also made the classification a coin flip. A relay that drops the stream
+// the instant it has read a REQ puts the client's write and the peer's close in
+// a race with no ordering between them: the write returning first is a stream
+// failure, the close landing first is a subscribe failure, and the same outage
+// was reported two different ways depending on scheduling. Both are now the one
+// fact they always were -- we got there, and then we lost it.
 func (e *RelayUnreachableError) NeverConnected() bool {
 	if e == nil || len(e.Failures) == 0 {
 		return false
 	}
 	for _, failure := range e.Failures {
-		if failure.Stage != RelayStageConnect && failure.Stage != RelayStageSubscribe {
+		if failure.Stage != RelayStageConnect {
 			return false
 		}
 	}

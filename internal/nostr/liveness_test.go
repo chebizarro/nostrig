@@ -69,6 +69,53 @@ func TestFetchReportsAStreamThatDiesBeforeEndOfStoredEvents(t *testing.T) {
 	}
 }
 
+// TestASubscribeFailureIsNotAnUnreachableRelay pins the classification
+// nostrig-totc turned from a coin flip into a fact.
+//
+// Reaching the subscribe stage means the pool already handed back a live
+// connection: the TCP and WebSocket handshakes completed and this client
+// demonstrably reached the relay. A REQ that then fails to write is a
+// connection that died under it, which is the same fact as a stream that died
+// -- not the fact that the relay was never there.
+//
+// It matters beyond tidiness because it is what makes the outage classification
+// independent of scheduling. A relay that aborts the connection the instant it
+// has read a REQ races that abort against the client's own still-returning
+// write, so the same outage arrives at either stage depending on which one wins.
+// Grouping subscribe with connect made that race observable as two different
+// answers about one event; keying on "did a connection ever exist" makes both
+// orderings agree.
+//
+// The assertion is written against a synthesized error rather than a live race,
+// because a test that had to win a race to check the fix would have inherited
+// the flake it exists to close.
+func TestASubscribeFailureIsNotAnUnreachableRelay(t *testing.T) {
+	relay := "wss://relay.example"
+	for _, test := range []struct {
+		name           string
+		stages         []RelayFailureStage
+		neverConnected bool
+	}{
+		{"connect alone is never reached", []RelayFailureStage{RelayStageConnect}, true},
+		{"subscribe means we got there first", []RelayFailureStage{RelayStageSubscribe}, false},
+		{"stream means we got there first", []RelayFailureStage{RelayStageStream}, false},
+		{"closed means we got there first", []RelayFailureStage{RelayStageClosed}, false},
+		{"one reached relay is enough", []RelayFailureStage{RelayStageConnect, RelayStageSubscribe}, false},
+		{"all unreached", []RelayFailureStage{RelayStageConnect, RelayStageConnect}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			failures := make([]*RelayQueryFailure, len(test.stages))
+			for i, stage := range test.stages {
+				failures[i] = &RelayQueryFailure{Relay: relay, Stage: stage, Cause: errors.New("boom")}
+			}
+			err := &RelayUnreachableError{Relays: []string{relay}, Failures: failures}
+			if got := err.NeverConnected(); got != test.neverConnected {
+				t.Fatalf("NeverConnected() = %t, want %t for stages %v", got, test.neverConnected, test.stages)
+			}
+		})
+	}
+}
+
 // A relay that refuses the subscription outright says why, and that is still
 // not an answer to the query.
 func TestFetchReportsAClosedSubscription(t *testing.T) {
