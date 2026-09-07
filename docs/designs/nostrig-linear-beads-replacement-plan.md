@@ -1005,18 +1005,104 @@ citations, is in
 | **Enterprise identity bridge — complete** | XL | Salted-PII identity bindings, allowlisted OIDC code+PKCE bridge, lazy SCIM-to-signed-grant provisioning, guest visibility, and private-team administration; native SAML deferred as `nostrig-tsq1` | Organization policy — [`enterprise-identity-rollout.md`](enterprise-identity-rollout.md) |
 | **API ecosystem — complete** | L | App registrations as signed state with per-app tombstones and an allowlisted-origin rule (`manifest.app-registration.v1`, migration 25); a closed, partitioned v1 scope-profile vocabulary whose registry ceiling is derived from it; OAuth-style delegated installation as an ordinary signed grant carrying an app block (`manifest.security-grant.v3`) consented to by a signed kind-27235 challenge, with revocation cascading from the app tombstone and rotation as revoke-plus-install; the v1 GraphQL surface frozen as a public contract (immutable floor + acknowledged bytes fixture) and published machine-readably at [`docs/api/v1/`](../api/v1/) via `manifest-api export-schema`; per-installation rate limiting as operational configuration; and the reference Go SDK at [`sdk/go/manifest`](../../sdk/go/manifest/README.md), generated from the published contract and cross-checked byte-for-byte against the coordinator. Closure, decisions, and deferrals in [api-ecosystem-rollout.md](api-ecosystem-rollout.md) | API/security grants |
 | **Operational hardening — complete** | XL | Canonical-history backup archives (`manifest-backup-archive.v1`) whose restore re-derives byte-identical projections through the ordinary verification path, carrying the signed policy that authorizes their own replay so reconstruction needs no network; a per-relay state machine with a closed `connected/degraded/failed` vocabulary, time-decayed reasons, durable jittered circuit breakers, and publish reach reported honestly (`Published` — at-least-one-ACK — separately from the configured quorum, with acknowledging and pending relays both named); bounded-cardinality Prometheus telemetry that is never authority, alongside per-repository abuse budgets that are signed precisely because raising a ceiling grants capacity (`manifest.abuse-budget.v1`, migration 26, owner-only); and an indexer crash-recovery contract proven by a real mid-fold process kill, `manifest index verify --deep` for drift, contained per-repository fold failures, and pre-flight rebuild ceilings that leave no half-index. Multi-region replication is deferred as `nostrig-ntu1` because "who wins when two regions diverge" is a signed coordination-authority question, not an infrastructure one; streaming rebuild as `nostrig-gcxv`. Workstream table of contents, defect log, and deferrals in [operational-hardening-rollout.md](operational-hardening-rollout.md) | All services |
-| Replacement acceptance | XL | End-to-end scenarios for every frozen Linear inventory category | All Phase 3 work |
+| **Replacement acceptance — complete** | XL | Frozen inventory of every replaced category (36, rule-locked to live evidence), a compressed week one team could have had (95 signed events converging to one projection digest), an audit of all eight acceptance criteria, and a cross-language convergence audit of the thirteen certified Go↔TypeScript corpora. Ledger: [`../acceptance/phase3-replacement-acceptance.md`](../acceptance/phase3-replacement-acceptance.md) | All Phase 3 work |
 
 ### Phase 3 acceptance criteria
 
-- A team can operate daily without Linear for issues, projects, cycles, views, triage, notifications, integrations, analytics, and administration.
-- Web and CLI clients converge after offline changes and display unresolved conflicts.
+- A team can operate daily without Linear for issues, projects, cycles, views, triage, notifications, integrations, analytics, and administration. **PASS** (`nostrig-x7v`) — proven end to end by [`test/acceptance/replacement/dailyjourney`](../../test/acceptance/replacement/dailyjourney): one team, one repository, one compressed week run in order against one corpus — administration, three surfaces filing work, an outsider's request routed and breached, work moved and closed by a merge and by green CI, the cycle closed with velocity facts the coordinator re-derives, and an import reversed — converging to one projection digest from a rebuild and from a reader holding only the signed events.
+- Web and CLI clients converge after offline changes and display unresolved conflicts. **PARTIAL** (`nostrig-y1wj`) — each surface is proven on its own side against one shared certified artifact (`internal/taskfabric/testdata/v1/mutation-contract.json`), and convergence is proven at the materializer over partitions and every arrival permutation; no single scenario runs a browser and a Go process together. Tracked by `nostrig-b32c`.
 - Imports preserve original identifiers and can be reversed through signed inverse operations. **PASS** (`nostrig-1pd`) — [`imports-exports-rollout.md`](imports-exports-rollout.md).
 - API applications cannot exceed their referenced grant scopes. **PASS** (`nostrig-8h5`) — proven end to end by [`test/acceptance/apiecosystem`](../../test/acceptance/apiecosystem): an installed app is admitted for exactly the 7 methods `task:read ∪ comment:write` enumerates and refused for all 136 others, with the coordinator's exact scope-exceeding wording; declaring a profile is not consent to it; rotation retires the old grant without widening; app revocation renders existing installations inert; and the answers survive restart and rebuild. Enforcement is doubled at install time (a principal may delegate only authority it holds) and at request time (every authorization re-reads the app projection, which is what makes revocation cascade). See [api-ecosystem-rollout.md §5.1](api-ecosystem-rollout.md).
-- Git integration avoids update loops through revision and origin tracking.
-- Analytics can be rebuilt from canonical history and declares incomplete relay coverage.
+- Git integration avoids update loops through revision and origin tracking. **PASS** (`nostrig-9hb`/`nostrig-gt7`) — origin markers a source suppresses plus revision-keyed observation, per provider, closed end to end in [`test/acceptance/developmentautomation`](../../test/acceptance/developmentautomation).
+- Analytics can be rebuilt from canonical history and declares incomplete relay coverage. **PASS** (`nostrig-5t7`) — a fresh index built from the same signed events in permuted arrival orders derives byte-identical series, velocity, burnup and project trends, and every derivation declares a coverage gap as `bounded_incomplete` with the gap named.
 - Hosted service loss does not prevent reconstruction from team-selected relays and backups. **PASS** (`nostrig-3j4`) — proven end to end by [`test/acceptance/opshardening`](../../test/acceptance/opshardening): a coordinator and two relays serve a signed corpus, then the loss is made total (coordinator handles discarded, both relays stopped, both index directories deleted and asserted gone), and the workspace is reconstructed from one backup archive **with no network at all** — the archive carries the signed repository policy its own history was authorized under. The rebuilt projections are byte-identical to the ones the destroyed coordinator served, at the same evidence frontier, with every signature re-verified on the way in; a revived relay then converges rather than moving the projection, and a deep verification of the reconstruction finds no drift. A tampered archive byte is refused with the chunk-chain break stated. The same walk proves relay failover keeps every write (materialized elsewhere or byte-identically queued), signed abuse budgets refuse with the exact ceiling and no half-state, injected corruption is named and recovered byte-identically, and one tenant's catastrophe leaves another serving byte-identically. See [operational-hardening-rollout.md](operational-hardening-rollout.md).
-- Accessibility, keyboard navigation, and responsive PWA behavior meet the documented product baseline.
+- Accessibility, keyboard navigation, and responsive PWA behavior meet the documented product baseline. **PARTIAL** (`nostrig-y1wj`) — the behaviour is proven broadly (23 product routes axe-clean at 1280px and 360px, a keyboard-only journey that skips, restores focus and announces without reload, reduced motion, an installable manifest and service worker); the *documented baseline* it is measured against does not exist. Tracked by `nostrig-7a3f`.
+
+### Phase 3 status
+
+**Phase 3 is complete.** Eleven workstreams landed the phase and a twelfth gates
+it: complete web product (`nostrig-e54`), realtime collaboration
+(`nostrig-cuo`), development automation (`nostrig-9hb`), integrations platform
+(`nostrig-gt7`), customer requests/SLA (`nostrig-4k5`), analytics/insights
+(`nostrig-5t7`), imports/exports (`nostrig-1pd`), enterprise identity
+(`nostrig-cu2`), API ecosystem (`nostrig-8h5`), operational hardening
+(`nostrig-3j4`), and the replacement acceptance suite (`nostrig-x7v`) that
+gates them all.
+
+All eight acceptance criteria are audited with cited executable evidence: six
+PASS, two PARTIAL, none unproven. Evidence ledger:
+[`../acceptance/phase3-replacement-acceptance.md`](../acceptance/phase3-replacement-acceptance.md),
+with three sub-ledgers — the
+[replacement inventory](../acceptance/phase3-replacement-inventory.md) (36
+categories), the [criteria audit](../acceptance/phase3-criteria-audit.md), and
+the [cross-language convergence audit](../acceptance/phase3-cross-language-convergence.md)
+(13 certified corpora). One gate runs the lot: `make acceptance-replacement`,
+inside `make check`.
+
+The gate earned its place. It found three defects on shipped paths, two of them
+in the class the Phase 2 gate established — two authorities that had to agree
+and nobody had made them: the signed `triager` role authorized no triage method
+at all, so only a repository owner could complete a triage; and five resolver
+seams on the read-side authorizer were attached only by unit tests, so a
+workflow-pinned operation could never be folded on a real deployment. Both are
+fixed with regression tests. The third is carried forward, below.
+
+> ### ⚠ Carried into Phase 4: `nostrig-sx5v` (P1)
+>
+> **A fresh reader cannot sync a repository older than five minutes.** Ingest
+> re-authorizes grant-resolved families with `CommandAt = event.CreatedAt` and
+> then applies an unconditional 300-second skew bound against the wall clock, so
+> a new workspace syncing from relays refuses every triage decision, non-owner
+> cycle, shared saved view, notification delivery, template, project,
+> conversation link and delegated-key operation older than the window. A
+> repository's history cannot be reproduced by a reader that was not already
+> running.
+>
+> Rebuild is unaffected — it replays stored decisions — which is why no existing
+> suite caught it. It is filed rather than patched because the fix separates
+> ingest-time authorization ("was this allowed when it was signed") from
+> dispatch-time authorization ("is this allowed now"), and the skew bound is
+> load-bearing for live dispatch. **This is the first thing to settle after the
+> phase, ahead of any deferred scope.**
+
+### Consolidated deferrals
+
+Every deliberately deferred item, open defect and owed document from Phase 3, in
+one table. The four kinds are named rather than blended: **scope** was decided
+not to build, **inheritance** came from an earlier phase, **document** is owed
+prose, and **defect** is something broken. A reader deciding what to do next
+should be able to tell them apart without reading eleven rollout documents.
+
+| Kind | Item | Reason it was deferred | Bead | Proposed disposition |
+|---|---|---|---|---|
+| **defect** | Fresh reader cannot sync a repository older than the skew window | Found by the daily journey; the fix separates ingest-time from dispatch-time authorization and the bound is load-bearing for live dispatch | `nostrig-sx5v` **(P1)** | **Do first.** Add an explicit historical/replay mode set only by the ingest path; dispatch keeps the bound unchanged |
+| defect | GraphQL Query fields missing for `notification:read` and `project:read` profiles | Discovered in `nostrig-itjl`; the profiles install but cannot be fully exercised over GraphQL | `nostrig-rvzz` | Add the missing read fields, or narrow the published profiles to what the schema answers |
+| defect | `allowedRole` omits `RoleNotificationWorker` | Pre-existing, discovered in `nostrig-l4mh` | `nostrig-yj2a` | Fold into the next authorization pass; same file as the `RoleTriager` fix |
+| defect | Flaky `TestGrantRotateKeyDryRunNeverPrintsKeyMaterial` | Pre-existing nsec-substring collision in ciphertext | `nostrig-mb1p` | Make the assertion structural rather than substring-based |
+| inheritance | Content encryption for task, memory, attachment and search bodies | Phase 2 shipped the epoch key as plumbing; no consumer workstream adopted it | `nostrig-4tlr` | Pick one consumer (task content) and upgrade the Phase 2 plaintext assertion in the same change |
+| scope | Hosted PostgreSQL index store and standalone indexer service | Committed in §8 and never built; only SQLite exists | `nostrig-2e0h` | Decide whether the hosted path is still wanted; the store conformance suite a Postgres backend must pass already exists |
+| scope | Relay-history GC and index compaction | Declared N/A to hygiene and never picked up by indexer/storage | `nostrig-jifg` | Implement bounded retention, or declare it permanently out of scope like the Dolt clone and move the `bd` stubs to N/A wording |
+| scope | Semantic duplicate detection | Deferred by the Phase 1 duplicate-detection row; only exact and lexical landed | `nostrig-cs2r` | Implement with embeddings as a derived index property, or assert the absence so the inventory row stops resting on a bead alone |
+| scope | Swarm run execution, patrol scheduling, automatic dispatch | Named outstanding by the Phase 1 hierarchy/swarm row; validation is read-only | `nostrig-xjlj` | If built, dispatch must travel the ordinary signed create/claim path under the caller's own authority, as recurrence did |
+| scope | Sentry, support-desk intake and two-way Jira sync adapters | Named in §11 and unbuilt; §"What not to build" also declines integrations-as-core-code | `nostrig-m58j` | Decide explicitly: schedule them, or declare the adapter-SDK-only boundary and amend §11 |
+| scope | Multi-region coordinator replication | "Who wins when two regions diverge" is a signed coordination-authority question, not an infrastructure one | `nostrig-ntu1` | Design the coordination-authority answer first; infrastructure follows |
+| scope | Streaming indexer rebuild | Rebuild is bounded by pre-flight ceilings that refuse rather than leave a half-index | `nostrig-gcxv` | Only worth doing when a corpus outgrows the ceiling |
+| scope | Shortcut export importer | Explicitly deferred by `nostrig-5109`; a skeleton names the follow-up | `nostrig-h0sa` | Implement against the canonical interchange like the other vendors |
+| scope | SAML assertion bridge | OIDC code+PKCE shipped; SAML is a separate protocol surface | `nostrig-tsq1` | Only on demonstrated enterprise demand |
+| scope | TypeScript SDK for non-browser Node integrations | The Go SDK is the reference; the browser is a peer, not an SDK consumer | `nostrig-firt` | Generate from the same published contract the Go SDK is generated from |
+| scope | Browser redirect UX for delegated app installations | Installation is a signed grant; the redirect is presentation | `nostrig-qdnq` | Fold into a web installation-flow item |
+| scope | Burnup and project-trend TypeScript derivation ports | The browser derives series and dashboards; these two remain Go-only | `nostrig-3uc` | Port against the existing certified-corpus pattern |
+| scope | Browser customer-tier attribution for analytics | Named follow-up from `nostrig-05u` | `nostrig-50k` | Port with the burnup/project-trend work |
+| scope | TypeScript materializer lifecycle subset (reopen/delete family) | The web materializer folds the plain subset; protected lifecycle actions are an item-2 boundary | `nostrig-93l` | Port when a browser surface needs the reopen/delete family |
+| document | Accessibility product baseline | The behaviour is proven; the baseline it is measured against was never written | `nostrig-7a3f` | Write what the product promises — WCAG level, route and viewport coverage, and a rule that a new route joins the axe sweep |
+| document | Cross-language offline convergence acceptance | Each surface is proven alone; the conjunction needs a browser and a Go process in one scenario | `nostrig-b32c` | A Playwright run driving the browser against a relay a Go process also queues into |
+| document | Hermetic identity lifecycle acceptance journey | Named follow-up from `nostrig-5zf9` | `nostrig-gnpu` | Extend the identity daemon suite with the full bind→provision→deprovision walk |
+| external | GRASP access and `ngit` upgrade on operators | Human/infrastructure item, not agent-actionable | `nostrig-5ms` | Operator |
+
+Two inventory categories remain **GAP** rather than deferred scope, and both are
+in the table above: relay-history GC/compaction (`nostrig-jifg`) and the hosted
+index backend (`nostrig-2e0h`). Neither is claimed as delivered anywhere.
+
 
 # Hard problems and chosen approaches
 

@@ -153,7 +153,13 @@ acceptance-ops-hardening:
 #
 # It runs inside `make check` for the reason the Phase 2 gate does: a gate that
 # only ran on demand would not be a gate.
-acceptance-replacement:
+# It depends on the two narrower groups rather than repeating them: the criteria
+# audit runs the union of the tests the plan's eight acceptance criteria rest on,
+# and the cross-language group runs every Go end of the thirteen certified
+# corpora. Running this one target therefore runs the whole x7v suite -- the
+# inventory and certification rules, the criteria audit, the cross-language
+# convergence walk, and the compressed week -- as one gate.
+acceptance-replacement: acceptance-phase3-criteria acceptance-cross-language
 	$(GO_CMD) test -mod=readonly -count=1 ./test/acceptance/replacement/...
 
 # The Phase 3 acceptance criteria, run as one group.
@@ -352,7 +358,7 @@ test-binaries: build
 bd-name-review-gate:
 	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
 
-check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria acceptance-cross-language
+check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 
