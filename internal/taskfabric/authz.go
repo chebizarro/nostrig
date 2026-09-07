@@ -1392,9 +1392,12 @@ type beadIssue struct {
 }
 
 func allowedRole(roles []Role, method string) (Role, bool) {
-	// integration-bot is last: an installed app never borrows a human role, so
-	// it is only chosen when nothing else in the authority matches.
-	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleTriager, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleIntegrationBot} {
+	// This list is the whole gate: a role absent from it can reach no method,
+	// however many descriptors name it. The two service roles come after the
+	// human ones and inherit nothing, so they are only chosen when nothing
+	// broader in the authority matches -- integration-bot last, because an
+	// installed app never borrows a human role.
+	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleTriager, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker, RoleIntegrationBot} {
 		if containsRole(roles, role) && roleAllows(role, method) {
 			return role, true
 		}
