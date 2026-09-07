@@ -146,6 +146,15 @@ func (i *Indexer) decideAbuseBudget(ctx context.Context, event AuthorizedEvent, 
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideRetentionPolicy(ctx context.Context, event AuthorizedEvent, payload protocol.RetentionPolicyV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(RetentionPolicyAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("retention policy authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideRetentionPolicy(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideIdentityAuthority(ctx context.Context, event AuthorizedEvent, payload protocol.IdentityAuthorityV1) AuthorizationResult {
 	a, ok := i.authorizer.(IdentityAuthorizer)
 	if !ok {

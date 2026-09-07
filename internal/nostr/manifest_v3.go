@@ -251,6 +251,16 @@ func BuildAbuseBudgetEntityEvent(payload protocol.AbuseBudgetV1, at time.Time) (
 	return BuildManifestCollaborationEntityEvent(entity, at)
 }
 
+// BuildRetentionPolicyEntityEvent constructs the owner-authored retention
+// window table under the existing kind 30910.
+func BuildRetentionPolicyEntityEvent(payload protocol.RetentionPolicyV1, at time.Time) (*gonostr.Event, error) {
+	entity, err := protocol.BuildRetentionPolicyEntity(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build retention policy entity: %w", err)
+	}
+	return BuildManifestCollaborationEntityEvent(entity, at)
+}
+
 // BuildIdentityAuthorityEntityEvent constructs owner-authored repository
 // identity authority state under the existing kind 30910.
 func BuildIdentityAuthorityEntityEvent(payload protocol.IdentityAuthorityV1, at time.Time) (*gonostr.Event, error) {

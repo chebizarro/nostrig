@@ -70,6 +70,12 @@ where it is work rather than a boundary, a bead.
   hold the corpus. A single entity with a pathological history is therefore
   still the bound, and `RebuildResult.PeakEntityInputs` reports it rather than
   leaving it to be inferred.
+- **Index compaction publishes no signed record yet** (`nostrig-jifg`). A
+  compaction proves the projection unchanged before deleting anything and
+  refuses otherwise, but it does not yet emit the retained operation naming what
+  it removed, so a deletion is not independently auditable from history and an
+  archive cannot reproduce a pruning. Designed in
+  `docs/designs/relay-history-gc.md` section 7.
 - **Multi-region replication is not built** (`nostrig-ntu1`), because who wins a
   divergence is a signed coordination-authority question.
 - **Deep verification does not compare every family record by record.**

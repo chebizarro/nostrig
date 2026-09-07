@@ -34,6 +34,7 @@ func Run(t *testing.T, factory Factory) {
 	runHygieneContract(t, factory)
 	runImportContributionContract(t, factory)
 	runReplayOrderingContract(t, factory)
+	runCompactionDeletionContract(t, factory)
 	t.Run("schema-version", func(t *testing.T) {
 		store := fresh(t, factory)
 		version, err := store.SchemaVersion(context.Background())

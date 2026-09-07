@@ -166,6 +166,17 @@ type AbuseBudgetAuthorizer interface {
 	DecideAbuseBudget(context.Context, AuthorizedEvent, protocol.AbuseBudgetV1) (AuthorizationResult, error)
 }
 
+// RetentionPolicyAuthorizer independently authorizes the repository's retention
+// window table during live ingest and replay.
+//
+// Owner-only, and narrower than every other config family for the reason
+// deletion is different from configuration: a retention window is the sole
+// authority under which retained signed history may be destroyed, and nothing
+// downstream can undo a destruction that should not have happened.
+type RetentionPolicyAuthorizer interface {
+	DecideRetentionPolicy(context.Context, AuthorizedEvent, protocol.RetentionPolicyV1) (AuthorizationResult, error)
+}
+
 // Identity authorizers are deliberately separate from all grant resolution:
 // bindings identify principals but are never authorization evidence.
 type IdentityAuthorizer interface {

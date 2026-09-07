@@ -36,6 +36,10 @@ type rebuildCorpus struct {
 	memoryKeys       []indexstore.MemoryKey
 	watermark        uint64
 	digest           string
+	// excluded is the event set this plan pretends is already deleted. It is
+	// empty for every ordinary rebuild; a compaction simulation sets it to the
+	// events it proposes to remove.
+	excluded map[string]struct{}
 	// eventCount is how many retained events the plan scan saw. It is counted
 	// rather than measured with len() because the events are no longer held.
 	eventCount int
@@ -256,7 +260,18 @@ func validRebuildMode(mode indexstore.RebuildMode) bool {
 // fold consumes. The input-set digest is accumulated as the scan runs rather
 // than assembled from a token set afterwards.
 func (i *Indexer) loadRebuildCorpus(ctx context.Context, repository string) (rebuildCorpus, error) {
+	return i.loadRebuildCorpusExcluding(ctx, repository, nil)
+}
+
+// loadRebuildCorpusExcluding plans a rebuild over the corpus minus a set.
+//
+// The exclusion exists for compaction: the only honest way to answer "would
+// deleting these events change any projection" is to fold the corpus without
+// them and compare, and folding it without them must use the same fold that
+// serves everything else.
+func (i *Indexer) loadRebuildCorpusExcluding(ctx context.Context, repository string, excluded map[string]struct{}) (rebuildCorpus, error) {
 	corpus := rebuildCorpus{
+		excluded:         excluded,
 		repository:       repository,
 		candidates:       make(map[indexstore.TaskKey][]indexstore.CheckpointCandidate),
 		memoryCandidates: make(map[indexstore.MemoryKey][]indexstore.MemorySnapshotCandidate),
@@ -269,7 +284,7 @@ func (i *Indexer) loadRebuildCorpus(ctx context.Context, repository string) (reb
 	// belonging to no task simply sort together under the empty group -- so one
 	// scan serves the digest, the key sets, the watermark, and the
 	// entity-family inputs.
-	if err := i.streamReplayInputs(ctx, repository, indexstore.ReplayOrderTaskGrouped, func(input indexstore.ReplayInput) error {
+	if err := i.streamReplayInputs(ctx, repository, indexstore.ReplayOrderTaskGrouped, excluded, func(input indexstore.ReplayInput) error {
 		digest.writeEvent(input)
 		corpus.eventCount++
 		if input.Event.TaskID != "" {
@@ -392,6 +407,9 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildAbuseBudgetProjections(ctx, generation, corpus.entityInputs); err != nil {
 		return stats, err
 	}
+	if err := i.rebuildRetentionPolicyProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
+	}
 	if err := i.rebuildIdentityProjections(ctx, generation, corpus.entityInputs); err != nil {
 		return stats, err
 	}
@@ -453,7 +471,7 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 // replaced the old one: a rebuild's footprint is the largest single task's
 // history rather than the whole corpus.
 func (i *Indexer) foldTaskGroups(ctx context.Context, generation string, mode indexstore.RebuildMode, corpus rebuildCorpus) (int, error) {
-	return i.streamGroups(ctx, corpus.repository, indexstore.ReplayOrderTaskGrouped, bucketTask,
+	return i.streamGroups(ctx, corpus.repository, indexstore.ReplayOrderTaskGrouped, bucketTask, corpus.excluded,
 		func(input indexstore.ReplayInput) string { return input.Event.TaskID },
 		func(group string, operations []indexstore.ReplayInput) error {
 			key := indexstore.TaskKey{Repository: corpus.repository, TaskID: group}
@@ -502,7 +520,7 @@ func (i *Indexer) foldOneTask(ctx context.Context, generation string, mode index
 // scan. Memory operations group by memory rather than by task, so they need
 // their own order; the store has an index for it.
 func (i *Indexer) foldMemoryGroups(ctx context.Context, generation string, mode indexstore.RebuildMode, corpus rebuildCorpus) (int, error) {
-	return i.streamGroups(ctx, corpus.repository, indexstore.ReplayOrderMemoryGrouped, bucketMemory,
+	return i.streamGroups(ctx, corpus.repository, indexstore.ReplayOrderMemoryGrouped, bucketMemory, corpus.excluded,
 		func(input indexstore.ReplayInput) string { return input.Event.MemoryID },
 		func(group string, operations []indexstore.ReplayInput) error {
 			key := indexstore.MemoryKey{Repository: corpus.repository, MemoryID: group}

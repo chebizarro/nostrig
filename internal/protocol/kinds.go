@@ -306,9 +306,18 @@ const (
 	// per-installation API rate limit in internal/api/graphql is deliberately the
 	// other case and stays operator configuration; see its DECISION comment.
 	EntityAbuseBudget EntityType = "abuse-budget"
-	EntityInitiative  EntityType = "initiative"
-	EntityCycle        EntityType = "cycle"
-	EntitySavedView    EntityType = "saved-view"
+	// EntityRetentionPolicy is the repository-wide, owner-signed retention
+	// window table that authorizes index compaction. One replaceable "current"
+	// lineage per repository, exactly as abuse-budget is.
+	//
+	// It is owner-signed and cannot be granted, because it is the only
+	// authority under which retained signed history may be deleted, and
+	// deletion is the one operation in this system that no later correction can
+	// undo. An absent policy keeps everything forever.
+	EntityRetentionPolicy EntityType = "retention-policy"
+	EntityInitiative      EntityType = "initiative"
+	EntityCycle           EntityType = "cycle"
+	EntitySavedView       EntityType = "saved-view"
 	// EntityDashboard is a named, ordered widget composition following the
 	// saved-view scope/lineage model: per-dashboard replaceable lineage under a
 	// namespaced `d` value, never a repository singleton. It stores questions;
@@ -358,7 +367,7 @@ const (
 )
 
 var entityNamespaces = map[EntityType]string{
-	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityAbuseBudget: "abuse-budget", EntityInitiative: "initiative",
+	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityAbuseBudget: "abuse-budget", EntityRetentionPolicy: "retention-policy", EntityInitiative: "initiative",
 	EntityIdentityAuthority: "identity-authority", EntityIdentityBinding: "identity-binding",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
 	EntityDashboard: "dashboard", EntityAppRegistration: "app",

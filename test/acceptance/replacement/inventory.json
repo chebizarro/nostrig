@@ -489,7 +489,14 @@
    "title": "Compaction and cleanup \u2014 semantic compaction, squash, gc, prune, relay-history retention",
    "origin": "beads",
    "plan_section": "Relay-history GC and semantic compaction are N/A to this row.",
-   "delivered_by": [],
+   "delivered_by": [
+    {
+     "workstream": "Phase 3 \u2014 Relay-history GC and index compaction",
+     "beads": [
+      "nostrig-jifg"
+     ]
+    }
+   ],
    "acceptance_tests": [
     {
      "kind": "go",
@@ -502,13 +509,49 @@
      "package": "cmd/bd",
      "test": "TestEveryCatalogedStubFailsIdenticallyFromAPoisonedWorkspace",
      "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/coordination",
+     "test": "TestRetentionPolicyIsOwnerOnly",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/coordination",
+     "test": "TestRetentionPolicyRefusesUnsafeWindows",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestCompactionRefusesToDeleteALoadBearingEvent",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestCompactionRemovesCheckpointedHistoryAndPreservesProjections",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestCompactionRefusesWithoutASignedRetentionPolicy",
+     "gate": "test"
     }
    ],
-   "state": "GAP",
+   "state": "PARTIAL",
    "deferral_beads": [
     "nostrig-jifg"
    ],
-   "notes": "Nothing landed. `bd compact|squash|gc|prune` are cataloged stubs that refuse with exit 9 and name a native alternative, because the compatibility shell must not delete durable signed evidence. Relay-history GC and index compaction remain indexer/storage concerns with no owner; filed as nostrig-jifg. The refusal is proven; the capability is not claimed."
+   "notes": "Ledger: docs/designs/relay-history-gc.md. Signed owner-only retention policy, checkpoint-anchored candidate planning, and a simulate-then-delete safety engine are landed: a compaction folds the corpus without its candidates and refuses unless the repository projection is byte-identical. `bd compact|squash|gc|prune` remain cataloged stubs that refuse with exit 9; the compatibility shell must not delete durable signed evidence.",
+   "partial_scope": {
+    "declared_limits": [
+     "The signed compaction record is designed but not built (nostrig-jifg): a compaction deletes and proves, but publishes no retained operation naming what it removed, so the deletion is not yet independently auditable from history.",
+     "The archive does not yet carry compaction effects, so a restore cannot reproduce a pruning deterministically when a relay still serves pruned events. Designed in docs/designs/relay-history-gc.md section 7."
+    ]
+   }
   },
   {
    "category": "beads-interchange",

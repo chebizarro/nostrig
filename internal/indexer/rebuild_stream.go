@@ -70,7 +70,7 @@ func (i *Indexer) replayPageSizeFor() int {
 // whole point -- the corpus is read in bounded memory whatever its size, and
 // what a rebuild holds is a function of how many entities it has rather than
 // how many events.
-func (i *Indexer) streamReplayInputs(ctx context.Context, repository string, order indexstore.ReplayOrder, visit func(indexstore.ReplayInput) error) error {
+func (i *Indexer) streamReplayInputs(ctx context.Context, repository string, order indexstore.ReplayOrder, excluded map[string]struct{}, visit func(indexstore.ReplayInput) error) error {
 	pageSize := i.replayPageSizeFor()
 	query := indexstore.ReplayQuery{Repository: repository, Order: order, Limit: pageSize}
 	for {
@@ -89,6 +89,14 @@ func (i *Indexer) streamReplayInputs(ctx context.Context, repository string, ord
 			return nil
 		}
 		for _, input := range page {
+			// An excluded event is invisible to the fold, exactly as it would be
+			// if it had already been deleted. Simulating a compaction by
+			// filtering the same scan the real fold uses is what makes the
+			// simulation's answer the answer -- a separate "what if" code path
+			// could only ever prove that two code paths agree.
+			if _, skip := excluded[input.Event.EventID]; skip {
+				continue
+			}
 			if err := visit(input); err != nil {
 				return err
 			}
@@ -118,6 +126,7 @@ func (i *Indexer) streamGroups(
 	repository string,
 	order indexstore.ReplayOrder,
 	bucket replayBucket,
+	excluded map[string]struct{},
 	groupOf func(indexstore.ReplayInput) string,
 	fold func(group string, inputs []indexstore.ReplayInput) error,
 ) (int, error) {
@@ -133,7 +142,7 @@ func (i *Indexer) streamGroups(
 		pending = nil
 		return err
 	}
-	err := i.streamReplayInputs(ctx, repository, order, func(input indexstore.ReplayInput) error {
+	err := i.streamReplayInputs(ctx, repository, order, excluded, func(input indexstore.ReplayInput) error {
 		group := groupOf(input)
 		if !started || group != current {
 			if err := flush(); err != nil {

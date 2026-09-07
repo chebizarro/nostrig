@@ -196,6 +196,9 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 	if body.Type == EntityAbuseBudget && body.ID != AbuseBudgetEntityID {
 		return nil, invalid("abuse budget entity id must be %s", AbuseBudgetEntityID)
 	}
+	if body.Type == EntityRetentionPolicy && body.ID != RetentionPolicyEntityID {
+		return nil, invalid("retention policy entity id must be %s", RetentionPolicyEntityID)
+	}
 	if body.Type == EntitySLAPolicy && body.ID != SLAPolicyEntityID {
 		return nil, invalid("sla policy entity id must be %s", SLAPolicyEntityID)
 	}
@@ -290,6 +293,13 @@ func ValidateCollaborationEntityEvent(event *gonostr.Event) (*CollaborationEntit
 		// forged budget is refused there rather than being made unparseable here.
 		if _, err := DecodeAbuseBudget(body); err != nil {
 			return nil, invalid("abuse budget data: %v", err)
+		}
+	case EntityRetentionPolicy:
+		// Structural validity only, on the same terms as the abuse budget. That
+		// the signer is the repository owner is what makes a retention policy
+		// authoritative, and it is answered by the authorizers.
+		if _, err := DecodeRetentionPolicy(body); err != nil {
+			return nil, invalid("retention policy data: %v", err)
 		}
 	case EntityCycle:
 		if _, err := DecodeCycle(body); err != nil {

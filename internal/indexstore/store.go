@@ -85,6 +85,13 @@ type ReadTx interface {
 	AbuseBudget(context.Context, string, string) (AbuseBudgetRecord, bool, error)
 	AbuseBudgetRevision(context.Context, string, string, string) (AbuseBudgetRecord, bool, error)
 	ListAbuseBudgetRevisions(context.Context, string, AbuseBudgetQuery) ([]AbuseBudgetRecord, error)
+	// RetentionPolicy returns the current owner-signed retention window table,
+	// and RetentionPolicyRevision one exact retained revision. An absent row
+	// means the repository declared no retention policy, which means keep
+	// everything forever -- never a default window.
+	RetentionPolicy(context.Context, string, string) (RetentionPolicyRecord, bool, error)
+	RetentionPolicyRevision(context.Context, string, string, string) (RetentionPolicyRecord, bool, error)
+	ListRetentionPolicyRevisions(context.Context, string, RetentionPolicyQuery) ([]RetentionPolicyRecord, error)
 	IdentityAuthority(context.Context, string, string) (IdentityAuthorityRecord, bool, error)
 	IdentityAuthorityRevision(context.Context, string, string, string) (IdentityAuthorityRecord, bool, error)
 	ListIdentityAuthorityRevisions(context.Context, string, IdentityAuthorityQuery) ([]IdentityAuthorityRecord, error)
@@ -311,6 +318,8 @@ type WriteTx interface {
 	ReplaceSLAPolicyProjection(context.Context, SLAPolicyRecord, uint64) (uint64, error)
 	PutAbuseBudgetRevision(context.Context, AbuseBudgetRecord) error
 	ReplaceAbuseBudgetProjection(context.Context, AbuseBudgetRecord, uint64) (uint64, error)
+	PutRetentionPolicyRevision(context.Context, RetentionPolicyRecord) error
+	ReplaceRetentionPolicyProjection(context.Context, RetentionPolicyRecord, uint64) (uint64, error)
 	PutIdentityAuthorityRevision(context.Context, IdentityAuthorityRecord) error
 	ReplaceIdentityAuthorityProjection(context.Context, IdentityAuthorityRecord, uint64) (uint64, error)
 	PutIdentityBindingRevision(context.Context, IdentityBindingRecord) error
@@ -402,6 +411,17 @@ type WriteTx interface {
 	OpenGap(context.Context, CoverageGap) error
 	CloseGap(context.Context, string, time.Time) error
 	PutCursor(context.Context, RelayCursor) error
+
+	// DeleteRetainedEvents removes retained history and the evidence keyed to
+	// it. It is the ONLY write that destroys durable inputs, and it exists for
+	// index compaction alone.
+	//
+	// Every other write in this interface treats retained events as permanent,
+	// which is what lets a rebuild be a pure function of them. A caller reaching
+	// for this one is asserting that it has already proved the events are not
+	// needed by any current projection; the store enforces only that they are
+	// not checkpoint seeds and not another repository's.
+	DeleteRetainedEvents(context.Context, string, []string) (int, error)
 
 	CreateGeneration(context.Context, GenerationRecord) error
 	// ResetGeneration clears only disposable staging projections. Durable raw,
