@@ -14,9 +14,17 @@ const snapshot: AdminSnapshot = {
   grants: { rows: [{ coordinate: 'grant', team, principal: key('c'), grantId: key('e'), state: 'active', roles: ['team-member'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy: 'policy', policyEventId: event, frontier: [key('e')], sourceEventId: event }], count: 1 },
   workflows: { rows: [{ coordinate: 'workflow', scope: repository, repository, team: null, policy: 'policy', policyEventId: event, sourceEventId: event, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { priorities: [0,1,2,3,4] } }], count: 1 },
   templates: { rows: [{ coordinate: 'template', scope: repository, sourceEventId: event, template: { schema: 'manifest.template.v1', repository, template_id: 'bug', variant: 'issue', policy: 'policy', policy_event_id: event, name: 'Bug', issue: { title_pattern: 'Bug' } } }], count: 1 },
+  apps: { rows: [{
+    coordinate: `30910:${key('a')}:app`, id: 'helpdesk', repository, name: 'Helpdesk Bridge',
+    homepageUrl: `${'http'}s://apps.example.com/helpdesk`,
+    redirectUriPatterns: [`${'http'}s://apps.example.com/callback`],
+    scopeProfiles: ['comment:write', 'task:read'], contactPubkey: key('c'),
+    action: 'register', state: 'active', revokedAt: null, originsEventId: event,
+    previousEventId: null, sourceEventId: event,
+  }], count: 1 },
   customerOps: { routingRules: null, slaPolicy: null, conversationOrigins: null },
   identity: { authority: { authorityPubkey: key('b'), issuerCount: 1, scimConfigured: true, sourceEventId: key('8') }, bindings: { rows: [{ pubkey: key('c'), issuer: 'https://idp.example', state: 'active', action: 'bind', sourceEventId: key('9') }], count: 1 } },
-  viewer: { level: 'owner', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, canViewIdentity: true, grantId: null, policy: 'policy', policyEventId: event, coordinator: key('b'), evidenceEventIds: [event], complete: true, reason: null },
+  viewer: { level: 'owner', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, canManageApps: true, canViewIdentity: true, grantId: null, methodScopes: null, policy: 'policy', policyEventId: event, coordinator: key('b'), evidenceEventIds: [event], complete: true, reason: null },
   evidence: { coverage: 'complete', offline: false, reasons: [], relays: ['wss://relay'], relaysAnswering: ['wss://relay'], filterDigests: ['f'], lastSuccessAt: 1, highWaterCreatedAt: 1 },
 }
 
@@ -71,5 +79,48 @@ describe('accessible administration', () => {
   it('renders no signing controls for an unauthorized snapshot', () => {
     render(<AdminScreen snapshot={{ ...snapshot, organizations: { rows: [], count: 0 }, teams: { rows: [], count: 0 }, grants: { rows: [], count: 0 }, workflows: { rows: [], count: 0 }, templates: { rows: [], count: 0 }, viewer: { ...snapshot.viewer, level: 'none', canGrant: false, canRevoke: false, canPublishWorkflow: false, canPublishTemplate: false } }} evidence={snapshot.evidence} busy={false} onNavigate={vi.fn()} onAction={vi.fn()} />)
     expect(screen.getByText(/not authorized/i)).toBeInTheDocument(); expect(screen.queryByText(/sign and publish/i)).not.toBeInTheDocument()
+  })
+})
+
+describe('the app registrations panel', () => {
+  it('shows what an operator must know before installing, and only visible counts', () => {
+    render(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} onInstall={vi.fn()} />)
+    // Visibility decided the rows; the count reports the rows it is showing.
+    expect(screen.getByTestId('app-registrations')).toHaveTextContent('1 visible app registrations')
+    expect(screen.getByTestId('app-state-helpdesk')).toHaveTextContent('active')
+    expect(screen.getByTestId('app-patterns-helpdesk')).toHaveTextContent('/callback')
+    expect(screen.getByTestId('app-profiles-helpdesk')).toHaveTextContent('comment:write, task:read')
+  })
+
+  it('hands the install request up rather than acting on it, and refuses a spent app', () => {
+    const onInstall = vi.fn()
+    const { rerender } = render(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} onInstall={onInstall} />)
+    fireEvent.input(screen.getByTestId('app-install-target-helpdesk'), { target: { value: key('7') } })
+    fireEvent.input(screen.getByTestId('app-install-redirect-helpdesk'), { target: { value: `${'http'}s://apps.example.com/callback` } })
+    fireEvent.submit(screen.getByTestId('app-install-helpdesk'))
+    expect(onInstall).toHaveBeenCalledWith(expect.objectContaining({ targetPubkey: key('7'), scopeProfiles: ['comment:write', 'task:read'] }))
+
+    const spent = { ...snapshot, apps: { rows: [{ ...snapshot.apps.rows[0]!, state: 'revoked' as const, revokedAt: 1700000000, action: 'revoke' as const }], count: 1 } }
+    rerender(<AdminScreen snapshot={spent} evidence={snapshot.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} onInstall={onInstall} />)
+    expect(screen.getByTestId('app-tombstone-helpdesk')).toHaveTextContent('spent')
+    expect(screen.queryByTestId('app-install-submit-helpdesk')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('app-revoke-helpdesk')).not.toBeInTheDocument()
+  })
+
+  it('shows registrations but no publishing form to a non-owner manager', () => {
+    const granted = { ...snapshot, viewer: { ...snapshot.viewer, level: 'grant' as const } }
+    render(<AdminScreen snapshot={granted} evidence={snapshot.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} onInstall={vi.fn()} />)
+    expect(screen.getByTestId('apps-owner-only')).toBeVisible()
+    expect(screen.queryByTestId('app-register-form')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('app-revoke-helpdesk')).not.toBeInTheDocument()
+    // Installing is still offered: consenting to an installation is a grant the
+    // installer signs, not a change to repository-wide registration state.
+    expect(screen.getByTestId('app-install-submit-helpdesk')).toBeVisible()
+  })
+
+  it('passes axe with the registration and consent forms rendered', async () => {
+    const { container } = render(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} onInstall={vi.fn()} />)
+    const results = await runAxe(container)
+    expect(results.violations, formatAxeViolations(results)).toEqual([])
   })
 })

@@ -1,5 +1,9 @@
 import type { Signer, UnsignedEvent } from '../auth/signer'
-import type { AdminRole, AdminSnapshot, GrantAdminRow, TemplateAdminRow, WorkflowAdminRow } from '../entities/admin-types'
+import type { AdminRole, AdminSnapshot, AppRegistrationAdminRow, GrantAdminRow, TemplateAdminRow, WorkflowAdminRow } from '../entities/admin-types'
+import {
+  appRegistrationEntityData, canonicalPublishableAppRegistration, firstUnallowlistedOrigin,
+  type AppRegistrationV1,
+} from '../entities/app-registration'
 import { buildDValue, isLowerHex, isTeamPolicyIdentifier, teamAnchorRepository } from '../protocol/coordinates'
 import { canonicalTemplate, decodeWorkflowConfiguration, type TemplateV1 } from '../tasktemplate'
 import { validateConversationOriginsData, validateRoutingRulesData, validateSLAPolicyData } from '../entities/customer-entities'
@@ -23,6 +27,19 @@ export type AdminAction =
   | { readonly type: 'set-routing-rules'; readonly data: Readonly<Record<string, unknown>>; readonly expectedEventId: string | null }
   | { readonly type: 'set-sla-policy'; readonly data: Readonly<Record<string, unknown>>; readonly expectedEventId: string | null }
   | { readonly type: 'set-conversation-origins'; readonly data: Readonly<Record<string, unknown>>; readonly expectedEventId: string | null }
+  | { readonly type: 'register-app'; readonly draft: AppRegistrationDraft }
+  | { readonly type: 'update-app'; readonly app: AppRegistrationAdminRow; readonly draft: AppRegistrationDraft }
+  | { readonly type: 'revoke-app'; readonly app: AppRegistrationAdminRow }
+
+/** What an operator actually fills in; everything else is read from signed state. */
+export interface AppRegistrationDraft {
+  readonly id: string
+  readonly name: string
+  readonly homepageUrl: string
+  readonly redirectUriPatterns: readonly string[]
+  readonly scopeProfiles: readonly string[]
+  readonly contactPubkey: string
+}
 
 export interface AdminPlanningContext {
   readonly online: boolean
@@ -35,10 +52,10 @@ export type AdminPlan =
   | { readonly kind: 'refused'; readonly reason: string }
   | {
       readonly kind: 'mutation'
-      readonly cliOperation: 'grant-issue' | 'grant-revoke' | 'workflow-publish' | 'template-publish' | 'routing-rules-set' | 'sla-policy-set' | 'conversation-origins-set'
+      readonly cliOperation: 'grant-issue' | 'grant-revoke' | 'workflow-publish' | 'template-publish' | 'routing-rules-set' | 'sla-policy-set' | 'conversation-origins-set' | 'app-register' | 'app-update' | 'app-revoke'
       readonly unsignedEvent: UnsignedEvent
       readonly params: Readonly<Record<string, JsonValue>>
-      readonly eventParameter: 'security_event' | 'workflow_event' | 'template_event' | 'routing_rules_event' | 'sla_policy_event' | 'origins_event'
+      readonly eventParameter: 'security_event' | 'workflow_event' | 'template_event' | 'routing_rules_event' | 'sla_policy_event' | 'origins_event' | 'app_event'
       readonly expectedEventId: string | null
     }
 
@@ -56,6 +73,7 @@ function allowed(snapshot: AdminSnapshot, action: AdminAction['type']): boolean 
   if (action === 'revoke') return snapshot.viewer.canRevoke
   if (action === 'publish-workflow') return snapshot.viewer.canPublishWorkflow
   if (action === 'set-routing-rules' || action === 'set-sla-policy' || action === 'set-conversation-origins') return snapshot.viewer.canConfigureCustomerOps
+  if (action === 'register-app' || action === 'update-app' || action === 'revoke-app') return snapshot.viewer.canManageApps
   return snapshot.viewer.canPublishTemplate
 }
 
@@ -131,6 +149,10 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
       return entityPlan(snapshot, 'conversation-origins-set', 'origins_event', 'conversation-origins', 'conversation-origins', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
     }
 
+    if (action.type === 'register-app' || action.type === 'update-app' || action.type === 'revoke-app') {
+      return planAppRegistration(snapshot, action, context)
+    }
+
     if (action.type === 'publish-workflow') {
       const row = action.workflow
       if (!snapshot.workflows.rows.some((candidate) => candidate.coordinate === row.coordinate && candidate.sourceEventId === row.sourceEventId)) return refuse('the workflow revision is not in this snapshot')
@@ -156,6 +178,116 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
     return entityPlan(snapshot, 'template-publish', 'template_event', 'template', 'template', row.scope, data.template_id, row.sourceEventId, data as unknown as Record<string, unknown>, context.createdAt)
   } catch (error) {
     return refuse((error as Error).message)
+  }
+}
+
+/**
+ * Plans one app-registration revision.
+ *
+ * Three things this refuses locally rather than letting a relay carry them:
+ *
+ *   - a signer who is not the repository owner. An app registration is
+ *     repository-wide state about who may integrate, so the protocol admits one
+ *     signer and this says so in the protocol's own words.
+ *   - a registration committing to an origin the signed allowlist does not
+ *     carry, naming the origin. "Some origin is not allowlisted" is a refusal
+ *     nobody can act on.
+ *   - a redirect pattern or scope profile outside the frozen grammar, through
+ *     the certified port -- so what this client will publish is exactly what the
+ *     certified admission check would later admit.
+ *
+ * A revocation deliberately carries its predecessor's payload UNCHANGED apart
+ * from the tombstone. Letting it also move the redirect targets or widen the
+ * profiles would make revocation a way to publish a final unreviewed
+ * registration.
+ */
+function planAppRegistration(
+  snapshot: AdminSnapshot,
+  action: Extract<AdminAction, { type: 'register-app' | 'update-app' | 'revoke-app' }>,
+  context: AdminPlanningContext,
+): AdminPlan {
+  const owner = snapshot.repository.split(':')[1] ?? ''
+  if (context.signerPubkey !== owner) return refuse('app registration signer is not repository owner')
+  const origins = snapshot.customerOps.conversationOrigins
+  if (origins === null) {
+    return refuse('a signed conversation-origins allowlist must be observed before an app registration can pin one')
+  }
+  const allowlist = Array.isArray(origins.data['origins']) ? origins.data['origins'] as string[] : []
+
+  let payload: AppRegistrationV1
+  let cliOperation: 'app-register' | 'app-update' | 'app-revoke'
+  let expectedEventId: string
+  if (action.type === 'revoke-app') {
+    const current = snapshot.apps.rows.find((row) => row.coordinate === action.app.coordinate && row.sourceEventId === action.app.sourceEventId)
+    if (current === undefined) return refuse('the app registration revision is not in this snapshot')
+    if (current.state === 'revoked') return refuse('the app registration is already revoked and accepts no further revisions')
+    payload = {
+      schema: 'manifest.app-registration.v1', id: current.id, app_coordinate: current.coordinate,
+      repository: snapshot.repository, policy: snapshot.viewer.policy!, policy_event_id: snapshot.viewer.policyEventId!,
+      previous_event_id: current.sourceEventId, action: 'revoke', name: current.name,
+      homepage_url: current.homepageUrl, redirect_uri_patterns: current.redirectUriPatterns,
+      contact_pubkey: current.contactPubkey, scope_profiles: current.scopeProfiles,
+      origins_event_id: current.originsEventId, revoked_at: context.createdAt,
+    }
+    cliOperation = 'app-revoke'
+    expectedEventId = current.sourceEventId
+  } else {
+    const draft = action.draft
+    if (!isTeamPolicyIdentifier(draft.id)) return refuse('app id must be a canonical lowercase identifier')
+    if (!isLowerHex(draft.contactPubkey, 32)) return refuse('contact_pubkey must be a lowercase public key')
+    let previous: AppRegistrationAdminRow | undefined
+    if (action.type === 'update-app') {
+      previous = snapshot.apps.rows.find((row) => row.coordinate === action.app.coordinate && row.sourceEventId === action.app.sourceEventId)
+      if (previous === undefined) return refuse('the app registration revision is not in this snapshot')
+      if (previous.state === 'revoked') return refuse('the app registration is revoked and accepts no further revisions')
+      if (previous.id !== draft.id) return refuse('an app registration revision may not change its identity')
+    } else if (snapshot.apps.rows.some((row) => row.id === draft.id)) {
+      // A spent or live id is claimed. Re-registering one would create a new
+      // app that inherits the old one's installations.
+      return refuse('that app id is already registered in this repository')
+    }
+    payload = {
+      schema: 'manifest.app-registration.v1', id: draft.id,
+      app_coordinate: `30910:${owner}:${buildDValue('app', snapshot.repository, draft.id)}`,
+      repository: snapshot.repository, policy: snapshot.viewer.policy!, policy_event_id: snapshot.viewer.policyEventId!,
+      ...(previous === undefined ? {} : { previous_event_id: previous.sourceEventId }),
+      action: previous === undefined ? 'register' : 'update', name: draft.name.trim(),
+      homepage_url: draft.homepageUrl.trim(),
+      redirect_uri_patterns: draft.redirectUriPatterns.map((pattern) => pattern.trim()).filter((pattern) => pattern.length !== 0),
+      contact_pubkey: draft.contactPubkey, scope_profiles: sortedUnique(draft.scopeProfiles),
+      origins_event_id: origins.sourceEventId,
+    }
+    cliOperation = previous === undefined ? 'app-register' : 'app-update'
+    expectedEventId = previous?.sourceEventId ?? ''
+  }
+
+  const canonical = canonicalPublishableAppRegistration(payload)
+  const unallowlisted = firstUnallowlistedOrigin(allowlist, canonical)
+  if (unallowlisted !== null) {
+    return refuse(`origin ${unallowlisted} is not in the signed conversation-origins allowlist`)
+  }
+  descriptorFor(cliOperation)
+  const content = {
+    schema: 'manifest.collaboration-entity.v1', type: 'app-registration',
+    scope: canonical.repository, id: canonical.id, data: appRegistrationEntityData(canonical),
+  }
+  const unsignedEvent: UnsignedEvent = {
+    kind: 30910, created_at: context.createdAt,
+    tags: [
+      ['s', 'manifest.collaboration-entity.v1'],
+      ['d', buildDValue('app', canonical.repository, canonical.id)],
+      ['t', 'manifest:app-registration'],
+      ['a', canonical.repository],
+    ],
+    content: encodeGoJson(content as never),
+  }
+  return {
+    kind: 'mutation', cliOperation, unsignedEvent, eventParameter: 'app_event',
+    expectedEventId: expectedEventId === '' ? null : expectedEventId,
+    params: {
+      repo_addr: snapshot.repository, app_event: null,
+      ...(expectedEventId === '' ? {} : { expected_event_id: expectedEventId }),
+    },
   }
 }
 

@@ -34,6 +34,8 @@ import type { RoadmapResult } from '../domain/entities/roadmap-types'
 import type { IntakeQueueItem, TriageQueueModel } from '../domain/entities/intake-types'
 import type { AdminSnapshot } from '../domain/entities/admin-types'
 import { planAdminAction, signAdminPlan, withSignedAdminEvent, type AdminAction } from '../domain/mutation/admin-planner'
+import { CONSENT_TTL_SECONDS, appInstallReturnUrl, planAppInstall, signAppInstallChallenge, type AppInstallRequest } from '../domain/mutation/app-install-planner'
+import { consentNonce, handOffToInstallTarget } from './install-client'
 import type { ResolutionAvailability, WorkspaceConflict } from '../ui/task/conflict-resolution-dialog'
 import { QualifiedView } from '../ui/components/qualified-view'
 import { CommentForm, CreateTaskForm, MutationOutcomeNotice, QueueView, TransitionControl } from '../ui/mutations'
@@ -539,6 +541,50 @@ export function App() {
     }).catch((error) => setOutcome((error as Error).message)).finally(async () => { setMutating(false); await refresh() })
   }, [admin, mutations, online, refresh, settings.coordinator, signer])
 
+  /**
+   * Delegated app installation, from consent to hand-off.
+   *
+   * NIP-07 is the primary signer because it needs no configuration. When the
+   * extension declines or is gone mid-session and a remote signer is
+   * configured, NIP-46 is the fallback -- and the consent is REPLANNED against
+   * the remote key rather than re-signed with the old plan, because
+   * `installer_pubkey` is inside the challenge and therefore inside the state
+   * token's preimage. Signing an old plan with a new key would derive a token
+   * for a consent nobody gave.
+   *
+   * Nothing is handed to another origin unless a signature succeeded. A refusal
+   * ends here, in this app, with the coordinator's own words.
+   */
+  const runAppInstall = useCallback((request: AppInstallRequest) => {
+    const snapshot = admin.payload
+    if (snapshot === null) return
+    if (signer === null) { setOutcome('Connect a signer before acting.'); return }
+    const attempt = async (active: Signer): Promise<boolean> => {
+      const plan = planAppInstall(snapshot, request, {
+        online, signerPubkey: active.pubkey, createdAt: Math.floor(Date.now() / 1000),
+        nonce: consentNonce(), ttlSeconds: CONSENT_TTL_SECONDS,
+      })
+      if (plan.kind === 'refused') { setOutcome(plan.reason); return false }
+      const event = await signAppInstallChallenge(plan, active)
+      handOffToInstallTarget(appInstallReturnUrl(plan, event))
+      return true
+    }
+    setMutating(true)
+    void (async () => {
+      try {
+        await attempt(signer)
+      } catch (error) {
+        const bunker = settings.nip46BunkerUrl
+        if (signer.kind !== 'nip07' || bunker === null || bunker.trim() === '') throw error
+        const remote = await connectNip46FromWindow(window as never, bunker)
+        setSigner(remote)
+        await attempt(remote)
+      }
+    })()
+      .catch((error) => setOutcome(`${(error as Error).message} — the consent challenge was not signed, so nothing was handed to another origin.`))
+      .finally(() => setMutating(false))
+  }, [admin, online, settings.nip46BunkerUrl, signer])
+
   useEffect(() => {
     if (intake.payload === null) return
     setIntentReceipts((current) => current.filter((receipt) =>
@@ -631,7 +677,7 @@ export function App() {
     }
     switch (route.name) {
       case 'admin':
-        return <><AdminScreen snapshot={admin.payload} evidence={evidenceOf(admin)} section={route.section} busy={mutating} intents={intentOverlays} onNavigate={(section) => navigate({ name: 'admin', section })} onAction={runAdminAction} /><MutationOutcomeNotice outcome={outcome} /></>
+        return <><AdminScreen snapshot={admin.payload} evidence={evidenceOf(admin)} section={route.section} busy={mutating} intents={intentOverlays} onNavigate={(section) => navigate({ name: 'admin', section })} onAction={runAdminAction} onInstall={runAppInstall} /><MutationOutcomeNotice outcome={outcome} /></>
       case 'tasks':
         return (
           <TaskListView

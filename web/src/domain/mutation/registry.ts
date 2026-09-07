@@ -113,6 +113,23 @@ export const MUTATIONS: readonly MutationDescriptor[] = [
     cliOperation: 'conversation-origins-set', method: 'conversation/origins-set', revision: 'none', offlineQueue: 'never',
     required: ['repo_addr', 'origins_event'], optional: ['expected_event_id'],
   },
+  // The app-registration lineage: open one, revise one, and spend one. Three
+  // distinct methods on purpose -- a grant scoped to `app/update` must not
+  // thereby admit introducing a new integration, and revoking is the terminal
+  // act it names. None is queueable: an installation an operator was told had
+  // been revoked, and which had not, is the worst possible lie for this surface.
+  {
+    cliOperation: 'app-register', method: 'app/register', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'app_event'], optional: [],
+  },
+  {
+    cliOperation: 'app-update', method: 'app/update', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'app_event', 'expected_event_id'], optional: [],
+  },
+  {
+    cliOperation: 'app-revoke', method: 'app/revoke', revision: 'none', offlineQueue: 'never',
+    required: ['repo_addr', 'app_event', 'expected_event_id'], optional: [],
+  },
 ]
 
 const BY_OPERATION = new Map(MUTATIONS.map((descriptor) => [descriptor.cliOperation, descriptor]))

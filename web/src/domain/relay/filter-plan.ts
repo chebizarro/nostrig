@@ -61,6 +61,22 @@ export function repositoryAnchoredEntities(): EntityType[] {
   ]
 }
 
+/**
+ * App registrations, asked for in their own filter set.
+ *
+ * They are repository-anchored like the families above, and they are
+ * deliberately NOT folded in with them: that set's digest is pinned to the Go
+ * coordinator's own entity query plan, and a filter set's digest is its cursor
+ * and coverage identity. Adding a family to it would change the identity under
+ * which every one of those families' coverage was already proven, discarding
+ * resumption evidence and stranding a superseded digest's coverage row as a
+ * permanently open incompleteness -- for no reason other than that a new family
+ * happens to share an anchor.
+ */
+export function appRegistrationRepositoryAnchoredEntities(): EntityType[] {
+  return ['app-registration']
+}
+
 /** Owner-keyed notification state: a principal's own preferences and buckets. */
 export function policyRepositoryAnchoredEntities(): EntityType[] {
   return ['policy']
@@ -247,6 +263,7 @@ export function entityQueryPlan(
     collaborationEntityFilters(repository, repositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, policyRepositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, identityRepositoryAnchoredEntities(), bounds),
+    collaborationEntityFilters(repository, appRegistrationRepositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, notificationStateRepositoryAnchoredEntities(), bounds),
     collaborationEntityFilters(repository, intakeRepositoryAnchoredEntities(), bounds),
     intakeDecisionFilters(repository, bounds),

@@ -32,6 +32,7 @@ export type EntityType =
   | 'dashboard'
   | 'identity-authority'
   | 'identity-binding'
+  | 'app-registration'
 
 export const ENTITY_NAMESPACES: Readonly<Record<EntityType, string>> = {
   policy: 'policy',
@@ -59,6 +60,7 @@ export const ENTITY_NAMESPACES: Readonly<Record<EntityType, string>> = {
   'routing-rules': 'routing-rules',
   'identity-authority': 'identity-authority',
   'identity-binding': 'identity-binding',
+  'app-registration': 'app',
 }
 
 export function isEntityType(value: string): value is EntityType {

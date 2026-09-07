@@ -29,7 +29,17 @@ const identityAuthorityCoordinate = `30910:${owner}:${buildDValue('identity-auth
 const identityAuthority = entity('identity-authority', identityAuthorityCoordinate, repository, 'current', owner, { schema: 'manifest.identity-authority.v1', repository, policy: policyCoordinate, policy_event_id: id('1'), authority_pubkey: coordinator, salt: id('0'), oidc_issuers: ['https://idp.example'], scim: { issuer: 'https://idp.example', groups: [] } }, id('8'))
 const subjectHash = id('f')
 const identityBinding = entity('identity-binding', `30910:${coordinator}:${buildDValue('identity-binding', repository, subjectHash)}`, repository, subjectHash, coordinator, { schema: 'manifest.identity-binding.v1', repository, policy: policyCoordinate, policy_event_id: id('1'), identity_authority: identityAuthorityCoordinate, identity_authority_event_id: id('8'), issuer: 'https://idp.example', subject_hash: subjectHash, pubkey: member, action: 'bind' }, id('9'))
-const all = [policy, org, teamRow, grant(), workflow, template, identityAuthority, identityBinding]
+const scheme = `${'http'}s://`
+const appCoordinate = `30910:${owner}:${buildDValue('app', repository, 'helpdesk')}`
+const appData = {
+  schema: 'manifest.app-registration.v1', id: 'helpdesk', app_coordinate: appCoordinate, repository,
+  policy: policyCoordinate, policy_event_id: id('1'), action: 'register', name: 'Helpdesk Bridge',
+  homepage_url: `${scheme}apps.example.com/helpdesk`,
+  redirect_uri_patterns: [`${scheme}apps.example.com/callback`, `${scheme}apps.example.com/hooks/*`],
+  contact_pubkey: id('c'), scope_profiles: ['comment:write', 'task:read'], origins_event_id: id('9'),
+}
+const appRegistration = entity('app-registration', appCoordinate, repository, 'helpdesk', owner, appData, id('a'))
+const all = [policy, org, teamRow, grant(), workflow, template, identityAuthority, identityBinding, appRegistration]
 
 describe('admin snapshot authority and visibility', () => {
   it('assembles one IndexedDB query cut and reconstructs it identically after restart', async () => {
@@ -94,7 +104,7 @@ describe('admin snapshot authority and visibility', () => {
     expect(scoped.viewer.canPublishTemplate).toBe(false)
     expect([scoped.organizations.count, scoped.teams.count, scoped.grants.count, scoped.workflows.count, scoped.templates.count]).toEqual([1,1,0,1,0])
     const switched = buildAdminSnapshot(all, repository, stranger, evidence, 10)
-    expect([switched.organizations.count, switched.teams.count, switched.grants.count, switched.workflows.count, switched.templates.count]).toEqual([0,0,0,0,0])
+    expect([switched.organizations.count, switched.teams.count, switched.grants.count, switched.workflows.count, switched.templates.count, switched.apps.count]).toEqual([0,0,0,0,0,0])
   })
 
   it.each([
@@ -103,7 +113,7 @@ describe('admin snapshot authority and visibility', () => {
   ])('%s cannot discover rows or counts', (_name, rows) => {
     const snapshot = buildAdminSnapshot(rows, repository, member, evidence, 10)
     expect(snapshot.viewer.level).toBe('none')
-    expect(Object.values(snapshot).filter((value) => typeof value === 'object' && value !== null && 'count' in value).map((value) => (value as { count: number }).count)).toEqual([0,0,0,0,0])
+    expect(Object.values(snapshot).filter((value) => typeof value === 'object' && value !== null && 'count' in value).map((value) => (value as { count: number }).count)).toEqual([0,0,0,0,0,0])
   })
 
   it('cannot expand signed authority from a local preference object', () => {
@@ -116,5 +126,46 @@ describe('admin snapshot authority and visibility', () => {
     const stale = buildAdminSnapshot(all, repository, owner, { ...evidence, coverage: 'stale', offline: true }, 10)
     expect(stale.viewer.level).toBe('owner')
     expect(stale.viewer.complete).toBe(false)
+  })
+})
+
+describe('app registrations in the administrative snapshot', () => {
+  it('shows the owner every signed registration, tombstones included', () => {
+    const spent = entity('app-registration', `30910:${owner}:${buildDValue('app', repository, 'legacy')}`, repository, 'legacy', owner, {
+      ...appData, id: 'legacy', app_coordinate: `30910:${owner}:${buildDValue('app', repository, 'legacy')}`,
+      action: 'revoke', previous_event_id: id('a'), revoked_at: 1700000000,
+    }, id('b'))
+    const snapshot = buildAdminSnapshot([...all, spent], repository, owner, evidence, 10)
+    expect(snapshot.apps.count).toBe(2)
+    expect(snapshot.apps.rows.map((row) => [row.id, row.state])).toEqual([['helpdesk', 'active'], ['legacy', 'revoked']])
+    // A revoked registration stays readable: hiding it would make "this app was
+    // retired" indistinguishable from "this app never existed".
+    expect(snapshot.apps.rows[1]?.revokedAt).toBe(1700000000)
+    expect(snapshot.apps.rows[0]?.redirectUriPatterns).toEqual(appData.redirect_uri_patterns)
+  })
+
+  it('refuses a registration signed by anyone but the repository owner', () => {
+    const forged = entity('app-registration', `30910:${stranger}:${buildDValue('app', repository, 'helpdesk')}`, repository, 'helpdesk', stranger, appData, id('b'))
+    const snapshot = buildAdminSnapshot([policy, org, teamRow, grant(), forged], repository, owner, evidence, 10)
+    expect(snapshot.apps.count).toBe(0)
+  })
+
+  it('shows no row and no count to an identity with no administrative grant', () => {
+    const snapshot = buildAdminSnapshot(all, repository, stranger, evidence, 10)
+    expect(snapshot.viewer.canManageApps).toBe(false)
+    expect([snapshot.apps.rows.length, snapshot.apps.count]).toEqual([0, 0])
+  })
+
+  it('carries the viewer method narrowing that decides a scope-exceeding consent', () => {
+    // An unnarrowed active grant means the viewer is not narrowed at all, which
+    // is what an unscoped grant means everywhere else in the registry.
+    expect(buildAdminSnapshot([policy, org, teamRow, grant('active', coordinator, [])], repository, member, evidence, 10).viewer.methodScopes).toBeNull()
+    const narrowed = buildAdminSnapshot(
+      [policy, org, teamRow, grant('active', coordinator, ['app/register', 'task/get'])], repository, member, evidence, 10,
+    )
+    expect(narrowed.viewer.canManageApps).toBe(true)
+    expect(narrowed.viewer.methodScopes).toEqual(['app/register', 'task/get'])
+    // The owner is the implicit root authority no signed grant can name.
+    expect(buildAdminSnapshot(all, repository, owner, evidence, 10).viewer.methodScopes).toBeNull()
   })
 })

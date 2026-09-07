@@ -50,6 +50,7 @@ type Runtime struct {
 	factory       ClientFactory
 	publisher     Publisher
 	scim          *SCIMService
+	saml          *SAMLService
 	now           func() time.Time
 	mu            sync.Mutex
 }
@@ -252,6 +253,10 @@ func OpenStore(path string) (*Store, error) {
 	}
 	store := &Store{db: db}
 	if err = store.initSCIM(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err = store.initSAML(); err != nil {
 		db.Close()
 		return nil, err
 	}

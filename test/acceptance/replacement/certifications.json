@@ -235,6 +235,31 @@
    "notes": "Presence is kind-20900 and never canonical, so this corpus certifies a DISPLAY decision rather than state. It still has to agree: two clients showing different people on the same task is the visible failure."
   },
   {
+   "id": "app-install",
+   "subject": "Delegated app installation: the canonical consent challenge, the redirect-target grammar that admits a return URL, and the derived state token that correlates the hand-off",
+   "corpus": "internal/protocol/testdata/web/v1/app-install-challenge.json",
+   "corpus_files": 1,
+   "go_owner": {
+    "kind": "go",
+    "package": "internal/protocol",
+    "test": "TestWebAppInstallGoldenVectors",
+    "gate": "test"
+   },
+   "ts_consumers": [
+    {
+     "kind": "web",
+     "file": "web/src/domain/protocol/app-install.test.ts",
+     "gate": "web-test"
+    }
+   ],
+   "landed_by": [
+    "nostrig-qdnq",
+    "nostrig-zwd4"
+   ],
+   "agreement": "bi",
+   "notes": "The one contract where byte-identity is not a nicety but the mechanism. The state token a browser parks in a redirect URL is SHA-256 over a framing, the canonical challenge digest, and the exact return URL; the coordinator recomputes it from its own bytes. Equivalent semantics would not be enough -- one differing byte anywhere in that chain and the hand-off cannot be correlated at all. So the corpus carries the canonical challenge JSON, its digest, the concrete redirect-URI and pattern grammars with every refusal's exact words, admission against a registration's declared patterns, the derived tokens themselves, and the unsigned kind-27235 artifact. It also carries the convergence semantics out loud: an identical replay verifies twice (one consent converging on one installation), while a different installer, nonce, scope set, or return target REFUSES. The scope-exceeding refusal wording travels here too, because a browser refusing an install in words the coordinator does not use would tell a user a sentence no operator could find in a log; internal/taskfabric owns those words and TestTheAppInstallCorpusWordsAreTheCoordinatorsOwn holds the corpus to them."
+  },
+  {
    "id": "analytics-series",
    "subject": "Analytics series: closed measure/dimension vocabulary, bucketing, facts digest",
    "corpus": "internal/analytics/testdata/web/v1/analytics-series.json",
@@ -556,6 +581,16 @@
     "package": "test/acceptance/replacement/convergence",
     "test": "TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt",
     "gate": "acceptance-cross-language"
+   }
+  },
+  {
+   "id": "app-install-words-are-the-coordinators",
+   "statement": "The scope-exceeding refusal the browser shows is the coordinator's own sentence, not a second spelling of it. internal/protocol generates the app-install corpus and cannot import internal/taskfabric, which owns the words, so the corpus formats them and internal/taskfabric proves the formatting is ScopeExceedingMessage's -- along with the scope-profile method table the browser needs to decide WHICH methods exceed an authority. A drifted table would produce the right sentence about the wrong methods.",
+   "citation": {
+    "kind": "go",
+    "package": "internal/taskfabric",
+    "test": "TestTheAppInstallCorpusWordsAreTheCoordinatorsOwn",
+    "gate": "test"
    }
   }
  ],

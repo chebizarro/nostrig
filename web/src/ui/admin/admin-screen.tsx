@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks'
 import type { AdminSnapshot } from '../../domain/entities/admin-types'
 import type { AdminAction } from '../../domain/mutation/admin-planner'
+import type { AppInstallRequest } from '../../domain/mutation/app-install-planner'
 import type { FreshnessEvidence } from '../../app/view-models'
 import type { PendingIntentOverlay } from '../../app/pending-intents'
 import { PendingIntentReceipt } from '../pending-intent'
@@ -8,6 +9,7 @@ import { ADMIN_SECTIONS, type AdminSection } from '../../app/routes'
 import { QualifiedView, qualifiedEmptyState } from '../components/qualified-view'
 import { EvidencePanel } from '../Evidence'
 import { AdminConfirmationDialog } from './confirmation-dialog'
+import { AppRegistrationPanel } from './app-registration-panel'
 import { CustomerOpsPanel } from './customer-ops-panel'
 import { GrantPanel } from './grant-panel'
 import { HierarchyPanel } from './hierarchy-panel'
@@ -16,16 +18,17 @@ import { PrivateTeamPanel } from './private-team-panel'
 import { TemplateEditor } from './template-editor'
 import { WorkflowEditor } from './workflow-editor'
 
-const LABELS: Readonly<Record<AdminSection, string>> = { hierarchy: 'Organization and teams', identity: 'Identity', grants: 'Grants', workflows: 'Workflows', templates: 'Templates', 'customer-ops': 'Customer operations' }
+const LABELS: Readonly<Record<AdminSection, string>> = { hierarchy: 'Organization and teams', identity: 'Identity', grants: 'Grants', workflows: 'Workflows', templates: 'Templates', apps: 'Applications', 'customer-ops': 'Customer operations' }
 const sectionOf = (value: string | undefined): AdminSection => ADMIN_SECTIONS.includes(value as AdminSection) ? value as AdminSection : 'hierarchy'
 
-export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onAction, intents = [] }: {
+export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onAction, onInstall, intents = [] }: {
   snapshot: AdminSnapshot | null
   evidence: FreshnessEvidence
   section?: string
   busy: boolean
   onNavigate: (section: AdminSection) => void
   onAction: (action: AdminAction) => void
+  onInstall?: (request: AppInstallRequest) => void
   intents?: readonly PendingIntentOverlay[]
 }) {
   const [pending, setPending] = useState<{ action: AdminAction; label: string } | null>(null)
@@ -51,6 +54,7 @@ export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onA
       {active === 'grants' && <><GrantPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} /><PrivateTeamPanel snapshot={snapshot} /></>}
       {active === 'workflows' && <section aria-labelledby="workflows-heading"><h3 id="workflows-heading">Workflow configuration</h3><p><strong>{snapshot.workflows.count}</strong> visible workflows</p>{snapshot.workflows.rows.map((row) => <WorkflowEditor key={row.coordinate} workflow={row} disabled={busy} onConfirm={confirm} />)}</section>}
       {active === 'templates' && <section aria-labelledby="templates-heading"><h3 id="templates-heading">Task templates</h3><p><strong>{snapshot.templates.count}</strong> visible templates</p>{snapshot.templates.rows.map((row) => <TemplateEditor key={row.coordinate} row={row} disabled={busy} onConfirm={confirm} />)}</section>}
+      {active === 'apps' && (snapshot.viewer.canManageApps ? <AppRegistrationPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} onInstall={onInstall ?? (() => undefined)} /> : <p>Application registrations require an administrative grant admitting the app/register, app/update, or app/revoke registry methods.</p>)}
       {active === 'customer-ops' && (snapshot.viewer.canConfigureCustomerOps ? <CustomerOpsPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} /> : <p>Customer operations configuration requires an administrative grant admitting the routing, SLA, or origins registry methods.</p>)}
     </div>
     {pending !== null && <AdminConfirmationDialog label={pending.label} onClose={() => setPending(null)} onConfirm={() => { const action = pending.action; setPending(null); onAction(action) }} />}

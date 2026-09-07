@@ -18,9 +18,10 @@ const snapshot: AdminSnapshot = {
   grants: { rows: [{ coordinate: `30910:${coordinator}:${buildDValue('grant', team, coordinator)}`, team, principal: coordinator, grantId: 'e'.repeat(64), state: 'active', roles: ['admin'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy, policyEventId: eventId, frontier: ['e'.repeat(64)], sourceEventId: 'f'.repeat(64) }], count: 1 },
   workflows: { rows: [{ coordinate: workflowCoordinate, scope: team, repository, team, policy, policyEventId: eventId, sourceEventId: eventId, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { schema: 'manifest.workflow-configuration.v1', repository, team, policy, policy_event_id: eventId, initial_state_id: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted' }], priorities: [0,1,2,3,4].map((value) => ({ value, name: `P${value}` })) } }], count: 1 },
   templates: { rows: [{ coordinate: `30910:${owner}:${buildDValue('template', team, 'bug')}`, scope: team, sourceEventId: eventId, template }], count: 1 },
+  apps: { rows: [], count: 0 },
   customerOps: { routingRules: null, slaPolicy: null, conversationOrigins: null },
   identity: { authority: null, bindings: { rows: [], count: 0 } },
-  viewer: { level: 'grant', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, canViewIdentity: false, grantId: 'e'.repeat(64), policy, policyEventId: eventId, coordinator, evidenceEventIds: [eventId], complete: true, reason: null },
+  viewer: { level: 'grant', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, canManageApps: true, canViewIdentity: false, grantId: 'e'.repeat(64), methodScopes: null, policy, policyEventId: eventId, coordinator, evidenceEventIds: [eventId], complete: true, reason: null },
   evidence: { coverage: 'complete', offline: false, reasons: [], relays: ['wss://relay'], relaysAnswering: ['wss://relay'], filterDigests: ['f'], lastSuccessAt: 1, highWaterCreatedAt: 1 },
 }
 const context = { online: true, signerPubkey: coordinator, configuredCoordinator: coordinator, createdAt: 100 }
@@ -78,5 +79,105 @@ describe('typed administration planner', () => {
     expect(plan.kind).toBe('mutation'); if (plan.kind !== 'mutation') return
     const event = { id: '1'.repeat(64), pubkey: coordinator, created_at: 100, kind: 30910, tags: [], content: '', sig: '2'.repeat(128) } satisfies NostrEvent
     expect(withSignedAdminEvent(plan, event)).toMatchObject({ template_event: event, expected_event_id: eventId })
+  })
+})
+
+/**
+ * App registrations: the one admin family whose signer the protocol names.
+ *
+ * A registration is repository-wide state about who may integrate, so only the
+ * repository owner signs one -- and the origin allowlist it pins is checked
+ * here rather than discovered at the coordinator, because "some origin is not
+ * allowlisted" is a refusal nobody can act on.
+ */
+describe('app registration planning', () => {
+  const scheme = `${'http'}s://`
+  const originsRow = {
+    sourceEventId: '9'.repeat(64),
+    data: { schema: 'manifest.conversation-origins.v1', repository, policy, policy_event_id: eventId, origins: [`${scheme}apps.example.com`] },
+  }
+  const appCoordinate = `30910:${owner}:${buildDValue('app', repository, 'helpdesk')}`
+  const appRow = {
+    coordinate: appCoordinate, id: 'helpdesk', repository, name: 'Helpdesk Bridge',
+    homepageUrl: `${scheme}apps.example.com/helpdesk`,
+    redirectUriPatterns: [`${scheme}apps.example.com/callback`],
+    scopeProfiles: ['comment:write', 'task:read'], contactPubkey: principal,
+    action: 'register' as const, state: 'active' as const, revokedAt: null,
+    originsEventId: originsRow.sourceEventId, previousEventId: null, sourceEventId: '7'.repeat(64),
+  }
+  const ownerSnapshot: AdminSnapshot = {
+    ...snapshot,
+    apps: { rows: [appRow], count: 1 },
+    customerOps: { ...snapshot.customerOps, conversationOrigins: originsRow },
+    viewer: { ...snapshot.viewer, level: 'owner', canManageApps: true },
+  }
+  const ownerContext = { ...context, signerPubkey: owner }
+  const draft = {
+    id: 'helpdesk2', name: 'Helpdesk Bridge', homepageUrl: `${scheme}apps.example.com/helpdesk`,
+    redirectUriPatterns: [`${scheme}apps.example.com/callback`], scopeProfiles: ['task:read', 'comment:write'],
+    contactPubkey: principal,
+  }
+
+  it('plans a registration as a typed app/register entity publication', () => {
+    const plan = planAdminAction(ownerSnapshot, { type: 'register-app', draft }, ownerContext)
+    expect(plan.kind).toBe('mutation'); if (plan.kind !== 'mutation') return
+    expect(plan.cliOperation).toBe('app-register')
+    expect(plan.eventParameter).toBe('app_event')
+    // A root revision pins nothing: compare-and-set is meaningless against a
+    // lineage that does not exist yet.
+    expect(plan.expectedEventId).toBeNull()
+    expect(plan.params).not.toHaveProperty('expected_event_id')
+    expect(plan.unsignedEvent.kind).toBe(30910)
+    expect(plan.unsignedEvent.tags).toContainEqual(['t', 'manifest:app-registration'])
+    expect(plan.unsignedEvent.content).toContain('"scope_profiles":["comment:write","task:read"]')
+    expect(plan.unsignedEvent.content).toContain(`"origins_event_id":"${originsRow.sourceEventId}"`)
+  })
+
+  it('revokes under compare-and-set and changes nothing else about the app', () => {
+    const plan = planAdminAction(ownerSnapshot, { type: 'revoke-app', app: appRow }, ownerContext)
+    expect(plan.kind).toBe('mutation'); if (plan.kind !== 'mutation') return
+    expect(plan.cliOperation).toBe('app-revoke')
+    expect(plan.expectedEventId).toBe(appRow.sourceEventId)
+    const body = JSON.parse(plan.unsignedEvent.content) as { data: Record<string, unknown> }
+    expect(body.data['action']).toBe('revoke')
+    expect(body.data['revoked_at']).toBe(ownerContext.createdAt)
+    // A tombstone states one fact. It may not also move the return targets or
+    // widen the profiles, which would make revocation a way to publish a final
+    // unreviewed registration.
+    expect(body.data['redirect_uri_patterns']).toEqual(appRow.redirectUriPatterns)
+    expect(body.data['scope_profiles']).toEqual(appRow.scopeProfiles)
+  })
+
+  it('refuses a signer who is not the repository owner, in the protocol’s words', () => {
+    expect(planAdminAction(ownerSnapshot, { type: 'register-app', draft }, { ...ownerContext, signerPubkey: coordinator }))
+      .toEqual({ kind: 'refused', reason: 'app registration signer is not repository owner' })
+  })
+
+  it('names the origin the signed allowlist does not carry', () => {
+    const wider = { ...draft, redirectUriPatterns: [`${scheme}other.example.net/callback`] }
+    expect(planAdminAction(ownerSnapshot, { type: 'register-app', draft: wider }, ownerContext))
+      .toEqual({ kind: 'refused', reason: `origin ${scheme}other.example.net is not in the signed conversation-origins allowlist` })
+  })
+
+  it('refuses to pin an allowlist nobody has observed', () => {
+    const unpinned = { ...ownerSnapshot, customerOps: { ...ownerSnapshot.customerOps, conversationOrigins: null } }
+    expect(planAdminAction(unpinned, { type: 'register-app', draft }, ownerContext))
+      .toMatchObject({ kind: 'refused', reason: expect.stringContaining('conversation-origins allowlist') })
+  })
+
+  it('refuses to reclaim a live or spent app id and to revise a spent lineage', () => {
+    expect(planAdminAction(ownerSnapshot, { type: 'register-app', draft: { ...draft, id: 'helpdesk' } }, ownerContext))
+      .toEqual({ kind: 'refused', reason: 'that app id is already registered in this repository' })
+    const spent = { ...appRow, state: 'revoked' as const, revokedAt: 1, action: 'revoke' as const }
+    const spentSnapshot = { ...ownerSnapshot, apps: { rows: [spent], count: 1 } }
+    expect(planAdminAction(spentSnapshot, { type: 'revoke-app', app: spent }, ownerContext))
+      .toMatchObject({ kind: 'refused', reason: expect.stringContaining('already revoked') })
+    expect(planAdminAction(spentSnapshot, { type: 'update-app', app: spent, draft: { ...draft, id: 'helpdesk' } }, ownerContext))
+      .toMatchObject({ kind: 'refused', reason: expect.stringContaining('revoked') })
+  })
+
+  it('refuses a redirect pattern outside the frozen grammar', () => {
+    expect(planAdminAction(ownerSnapshot, { type: 'register-app', draft: { ...draft, redirectUriPatterns: [`${scheme}*.example.com/callback`] } }, ownerContext))
+      .toMatchObject({ kind: 'refused', reason: expect.stringContaining('trailing /* wildcard') })
   })
 })

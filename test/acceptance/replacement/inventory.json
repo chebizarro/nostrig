@@ -279,23 +279,23 @@
    ],
    "state": "PARTIAL",
    "partial_scope": {
-     "declared_limits": [
-       "Semantic/embedding duplicate detection is the declared limit; `lexical-duplicate-v1` is the shipped scorer. Detection is exact-title and lexical only, over a sparse term-weight vector, which is classical information retrieval and not a learned representation."
-     ],
-     "fail_if_improved": [
-       {
-         "kind": "go",
-         "package": "internal/search",
-         "test": "TestDuplicateDetectionRemainsLexicalWithoutEmbeddings",
-         "gate": "test"
-       }
-     ]
+    "declared_limits": [
+     "Semantic/embedding duplicate detection is the declared limit; `lexical-duplicate-v1` is the shipped scorer. Detection is exact-title and lexical only, over a sparse term-weight vector, which is classical information retrieval and not a learned representation."
+    ],
+    "fail_if_improved": [
+     {
+      "kind": "go",
+      "package": "internal/search",
+      "test": "TestDuplicateDetectionRemainsLexicalWithoutEmbeddings",
+      "gate": "test"
+     }
+    ]
    },
    "deferral_beads": [
-     "nostrig-cs2r"
+    "nostrig-cs2r"
    ],
    "notes": "The absence is asserted, not merely deferred: the fail-if-improved rule pins the scoring version and classification vocabulary, requires the scorer package to reach nothing but the standard library, admits no embedding/vector dependency into the module graph, refuses a learned-representation symbol anywhere on the duplicate path, and confines embedding columns to the memories migration in both the SQLite and PostgreSQL schemas. Embeddings landing deliberately fails that rule, and the fix is to retire it together with this declared limit in the same change."
- },
+  },
   {
    "category": "memory",
    "title": "Persistent memory \u2014 remember/recall/forget/prime, scopes, Beads interchange",
@@ -500,7 +500,8 @@
     {
      "workstream": "Phase 3 \u2014 Relay-history GC and index compaction",
      "beads": [
-      "nostrig-jifg"
+      "nostrig-jifg",
+      "nostrig-v4zf"
      ]
     }
    ],
@@ -538,7 +539,7 @@
     {
      "kind": "go",
      "package": "internal/indexer",
-     "test": "TestCompactionRemovesCheckpointedHistoryAndPreservesProjections",
+     "test": "TestCompactionProvesCheckpointedHistoryIsPrunable",
      "gate": "test"
     },
     {
@@ -546,16 +547,39 @@
      "package": "internal/indexer",
      "test": "TestCompactionRefusesWithoutASignedRetentionPolicy",
      "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestCompactionDeletesOnlyWhatASignedRecordAuthorizes",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestASignedRecordCannotAuthorizeDeletingALoadBearingEvent",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestAnUnauthorizedCompactionRecordIsNotHonoured",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestCompactionRecordsAreNeverThemselvesPrunable",
+     "gate": "test"
     }
    ],
    "state": "PARTIAL",
    "deferral_beads": [
     "nostrig-jifg"
    ],
-   "notes": "Ledger: docs/designs/relay-history-gc.md. Signed owner-only retention policy, checkpoint-anchored candidate planning, and a simulate-then-delete safety engine are landed: a compaction folds the corpus without its candidates and refuses unless the repository projection is byte-identical. `bd compact|squash|gc|prune` remain cataloged stubs that refuse with exit 9; the compatibility shell must not delete durable signed evidence.",
+   "notes": "Ledger: docs/designs/relay-history-gc.md. Signed owner-only retention policy, checkpoint-anchored candidate planning, and a simulate-then-delete safety engine are landed: a compaction folds the corpus without its candidates and refuses unless the repository projection is byte-identical. nostrig-v4zf added the signed compaction record: deletion is authorized by an owner-signed retention/compact operation every reader folds, planning and deleting are separate calls, and an accepted record is re-proved against the local corpus before a byte is removed. `bd compact|squash|gc|prune` remain cataloged stubs that refuse with exit 9; the compatibility shell must not delete durable signed evidence.",
    "partial_scope": {
     "declared_limits": [
-     "The signed compaction record is designed but not built (nostrig-jifg): a compaction deletes and proves, but publishes no retained operation naming what it removed, so the deletion is not yet independently auditable from history.",
      "The archive does not yet carry compaction effects, so a restore cannot reproduce a pruning deterministically when a relay still serves pruned events. Designed in docs/designs/relay-history-gc.md section 7."
     ]
    }

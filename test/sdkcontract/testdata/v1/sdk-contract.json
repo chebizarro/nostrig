@@ -2,7 +2,7 @@
   "schema": "manifest.sdk-contract-corpus.v1",
   "note": "Generated from the coordinator by test/sdkcontract. Read in place by sdk/ts/manifest; never copied. Regenerate with `make sdk-contract-corpus`.",
   "contract_version": "manifest.api.schema-contract.v1",
-  "contract_schema_id": "77f9d5ff1c2ed90e91cf8e7c20e910c6db7bd5c91f8da0b867cd3f57c0307e5b",
+  "contract_schema_id": "6aecc1a5baeaa2bc1fd32468482bc7e53f752f3fa112707fdf3795592bde46ea",
   "method_manifest_version": "manifest.api.method-manifest.v1",
   "scope_profiles": [
     {
@@ -4076,6 +4076,27 @@
       "graphql_fields": [],
       "scope_profiles": [],
       "served_by_this_api": false
+    },
+    {
+      "method": "retention-policy/get",
+      "mutation": "",
+      "graphql_fields": [],
+      "scope_profiles": [],
+      "served_by_this_api": false
+    },
+    {
+      "method": "retention-policy/set",
+      "mutation": "retention-policy",
+      "graphql_fields": [],
+      "scope_profiles": [],
+      "served_by_this_api": true
+    },
+    {
+      "method": "retention/compact",
+      "mutation": "compaction",
+      "graphql_fields": [],
+      "scope_profiles": [],
+      "served_by_this_api": true
     },
     {
       "method": "roadmap/list",
