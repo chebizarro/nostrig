@@ -62,6 +62,12 @@ const CORPUS = [
   'comments-and-streams',
   'lifecycle-coordination-gates',
   'v2-compatibility',
+  'lifecycle-reopen-regression',
+  'lifecycle-protected-family',
+  'delete-live-task',
+  'delete-completed-purge',
+  'reopen-then-delete',
+  'delete-refusals',
 ] as const
 
 function reify(value: JsonValue): unknown {
@@ -126,7 +132,7 @@ describe('complete materializer corpus certification', () => {
     expectObservation(candidate, state, name)
   })
 
-  it('converges for all 285 frozen alternative arrival orders, including all 120 general orders', () => {
+  it('converges for all 330 frozen alternative arrival orders, including all 120 general orders', () => {
     let permutations = 0
     for (const name of CORPUS) {
       const candidate = fixture(name)
@@ -138,7 +144,7 @@ describe('complete materializer corpus certification', () => {
       }
     }
     expect(fixture('arrival-permutations').permutations).toHaveLength(120)
-    expect(permutations).toBe(285)
+    expect(permutations).toBe(330)
   })
 
   it('rejects replay-basis integrity tampering and refuses checkpoint-only basis export', () => {

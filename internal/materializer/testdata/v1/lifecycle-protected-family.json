@@ -1,0 +1,899 @@
+{
+  "name": "lifecycle-protected-family",
+  "about": "The whole protected lifecycle vocabulary in one causal chain: defer parks a task with a future deadline, undefer requires the causally current deferred state, archive and unarchive move only archived_at and forbid a destination, and duplicate-merge and supersede each pin their related task. Every action's effects and its exact refusal wording are part of the fold.",
+  "coordinate": {
+    "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+    "task_id": "task-1"
+  },
+  "config": {
+    "protocol_version": "3",
+    "materializer_version": "work-item-1"
+  },
+  "steps": [
+    {
+      "event": {
+        "kind": 1900,
+        "id": "f407f02abbacaad398fc58a8a58f4c99615e97686b0d3b032cff631c2ef0bc5e",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 10,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "field/set"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"field\":\"title\",\"value\":\"protected family\"}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation"
+        ]
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "f407f02abbacaad398fc58a8a58f4c99615e97686b0d3b032cff631c2ef0bc5e",
+        "frontier": [
+          "f407f02abbacaad398fc58a8a58f4c99615e97686b0d3b032cff631c2ef0bc5e"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "8ca958074dd62b436733e2f10a2f0463587f4c3015fd38e11c81aad947ef1934",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 20,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "lifecycle/transition"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"f407f02abbacaad398fc58a8a58f4c99615e97686b0d3b032cff631c2ef0bc5e\"],\"value\":{\"status\":\"open\",\"status_category\":\"unstarted\"}}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation",
+          "protected-transition"
+        ],
+        "protected_transition": true
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "8ca958074dd62b436733e2f10a2f0463587f4c3015fd38e11c81aad947ef1934",
+        "frontier": [
+          "8ca958074dd62b436733e2f10a2f0463587f4c3015fd38e11c81aad947ef1934"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "5984a831d2efe1e62979e51944915effe65c069e2429d54c023f8e12b00c4867",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 30,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "lifecycle/transition"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"8ca958074dd62b436733e2f10a2f0463587f4c3015fd38e11c81aad947ef1934\"],\"value\":{\"action\":\"defer\",\"status\":\"deferred\",\"status_category\":\"backlog\",\"defer_until\":900}}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation",
+          "protected-transition"
+        ],
+        "protected_transition": true
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "5984a831d2efe1e62979e51944915effe65c069e2429d54c023f8e12b00c4867",
+        "frontier": [
+          "5984a831d2efe1e62979e51944915effe65c069e2429d54c023f8e12b00c4867"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "f225e24f90d4d5fe0112ee6e58c6bde3e635d024f4788a0da558461c33685b8b",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 40,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "lifecycle/transition"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"5984a831d2efe1e62979e51944915effe65c069e2429d54c023f8e12b00c4867\"],\"value\":{\"action\":\"undefer\",\"status\":\"open\",\"status_category\":\"unstarted\"}}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation",
+          "protected-transition"
+        ],
+        "protected_transition": true
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "f225e24f90d4d5fe0112ee6e58c6bde3e635d024f4788a0da558461c33685b8b",
+        "frontier": [
+          "f225e24f90d4d5fe0112ee6e58c6bde3e635d024f4788a0da558461c33685b8b"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "bba73544e171f952954166292f2e20ae3b32546a61b6ab167ddf74f94e69653f",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 50,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "lifecycle/transition"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"f225e24f90d4d5fe0112ee6e58c6bde3e635d024f4788a0da558461c33685b8b\"],\"value\":{\"action\":\"archive\"}}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation",
+          "protected-transition"
+        ],
+        "protected_transition": true
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "bba73544e171f952954166292f2e20ae3b32546a61b6ab167ddf74f94e69653f",
+        "frontier": [
+          "bba73544e171f952954166292f2e20ae3b32546a61b6ab167ddf74f94e69653f"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "5e6b52ec0f3cc7178c484fabc9fd8dad05645ecf3bd7dd64ba45ebc65519eb9e",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 60,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "lifecycle/transition"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"bba73544e171f952954166292f2e20ae3b32546a61b6ab167ddf74f94e69653f\"],\"value\":{\"action\":\"unarchive\"}}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation",
+          "protected-transition"
+        ],
+        "protected_transition": true
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "5e6b52ec0f3cc7178c484fabc9fd8dad05645ecf3bd7dd64ba45ebc65519eb9e",
+        "frontier": [
+          "5e6b52ec0f3cc7178c484fabc9fd8dad05645ecf3bd7dd64ba45ebc65519eb9e"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "15867f5fc4cc9454f7e760113a661958e679f1be50fd2921ec4991f35dfbca7d",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 70,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "lifecycle/transition"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"5e6b52ec0f3cc7178c484fabc9fd8dad05645ecf3bd7dd64ba45ebc65519eb9e\"],\"value\":{\"action\":\"duplicate-merge\",\"status\":\"duplicate\",\"status_category\":\"canceled\",\"related_task_id\":\"task-9\"}}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation",
+          "protected-transition"
+        ],
+        "protected_transition": true
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "15867f5fc4cc9454f7e760113a661958e679f1be50fd2921ec4991f35dfbca7d",
+        "frontier": [
+          "15867f5fc4cc9454f7e760113a661958e679f1be50fd2921ec4991f35dfbca7d"
+        ]
+      }
+    },
+    {
+      "event": {
+        "kind": 1900,
+        "id": "a4a58f979517d619db046ea25e066d62de35f199b128bb56d59b972753b23641",
+        "pubkey": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+        "created_at": 80,
+        "tags": [
+          [
+            "s",
+            "manifest.operation.v1"
+          ],
+          [
+            "t",
+            "manifest:task"
+          ],
+          [
+            "o",
+            "lifecycle/transition"
+          ],
+          [
+            "a",
+            "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
+          ],
+          [
+            "a",
+            "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current"
+          ]
+        ],
+        "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo\",\"task_id\":\"task-1\",\"policy\":\"30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current\",\"policy_event_id\":\"2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197\",\"parents\":[\"15867f5fc4cc9454f7e760113a661958e679f1be50fd2921ec4991f35dfbca7d\"],\"value\":{\"action\":\"supersede\",\"status\":\"superseded\",\"status_category\":\"canceled\",\"related_task_id\":\"task-8\"}}"
+      },
+      "authorization": {
+        "outcome": "allow",
+        "capabilities": [
+          "mutation",
+          "protected-transition"
+        ],
+        "protected_transition": true
+      },
+      "result": {
+        "status": "applied",
+        "event_id": "a4a58f979517d619db046ea25e066d62de35f199b128bb56d59b972753b23641",
+        "frontier": [
+          "a4a58f979517d619db046ea25e066d62de35f199b128bb56d59b972753b23641"
+        ]
+      }
+    }
+  ],
+  "permutations": [
+    {
+      "about": "strict reverse delivery",
+      "order": [
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "about": "rotated delivery",
+      "order": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        0
+      ]
+    },
+    {
+      "about": "rotated delivery",
+      "order": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        0,
+        1
+      ]
+    },
+    {
+      "about": "rotated delivery",
+      "order": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "about": "rotated delivery",
+      "order": [
+        4,
+        5,
+        6,
+        7,
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "about": "rotated delivery",
+      "order": [
+        5,
+        6,
+        7,
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "about": "rotated delivery",
+      "order": [
+        6,
+        7,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "about": "rotated delivery",
+      "order": [
+        7,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    }
+  ],
+  "observation": {
+    "state": {
+      "id": "task-1",
+      "title": "protected family",
+      "status": "superseded",
+      "status_category": "canceled",
+      "closed_at": 80,
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "duplicate_of": "task-9",
+      "superseded_by": "task-8"
+    },
+    "snapshot": {
+      "schema": "manifest.task-checkpoint.v3",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+      "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+      "protocol_version": "3",
+      "materializer_version": "work-item-1",
+      "frontier": [
+        "a4a58f979517d619db046ea25e066d62de35f199b128bb56d59b972753b23641"
+      ],
+      "frontier_digest": "843387dc53145cdede960616b10043826b0b7153c485a25b3aa2f5b996a2bb16",
+      "compatibility_revision": "b38c7d36e45d415a4ddb8824579cdd4d9a7811d78d5d1468a74e2b76a10f3ba3",
+      "task": {
+        "id": "task-1",
+        "title": "protected family",
+        "status": "superseded",
+        "status_category": "canceled",
+        "closed_at": 80,
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+        "duplicate_of": "task-9",
+        "superseded_by": "task-8"
+      }
+    },
+    "replay_basis": {
+      "version": "manifest.replay-basis.v1",
+      "coordinate": {
+        "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+        "task_id": "task-1"
+      },
+      "checkpoint_frontier": [
+        "a4a58f979517d619db046ea25e066d62de35f199b128bb56d59b972753b23641"
+      ],
+      "checkpoint_digest": "843387dc53145cdede960616b10043826b0b7153c485a25b3aa2f5b996a2bb16",
+      "compatibility_revision": "b38c7d36e45d415a4ddb8824579cdd4d9a7811d78d5d1468a74e2b76a10f3ba3",
+      "nodes": [
+        {
+          "context": {
+            "event_id": "f407f02abbacaad398fc58a8a58f4c99615e97686b0d3b032cff631c2ef0bc5e",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 10,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "field/set",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "field": "title",
+              "value": "protected family"
+            }
+          },
+          "fingerprint": "0525c84f4d37be071921b9010ebcd7e0ea724c2cc1a039bc37cc0b7d0ab819ad"
+        },
+        {
+          "context": {
+            "event_id": "8ca958074dd62b436733e2f10a2f0463587f4c3015fd38e11c81aad947ef1934",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 20,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "lifecycle/transition",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "f407f02abbacaad398fc58a8a58f4c99615e97686b0d3b032cff631c2ef0bc5e"
+              ],
+              "value": {
+                "status": "open",
+                "status_category": "unstarted"
+              }
+            }
+          },
+          "fingerprint": "6f36a6dd1be3b686b1b4cd5ff572d5261eb125fb3a8604ccfbef7d2f9228e489"
+        },
+        {
+          "context": {
+            "event_id": "5984a831d2efe1e62979e51944915effe65c069e2429d54c023f8e12b00c4867",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 30,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "lifecycle/transition",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "8ca958074dd62b436733e2f10a2f0463587f4c3015fd38e11c81aad947ef1934"
+              ],
+              "value": {
+                "action": "defer",
+                "status": "deferred",
+                "status_category": "backlog",
+                "defer_until": 900
+              }
+            }
+          },
+          "fingerprint": "7883b6970165206588a70a0c43a024f1c7bc7ca5ae6e60053835ddae31dfec95"
+        },
+        {
+          "context": {
+            "event_id": "f225e24f90d4d5fe0112ee6e58c6bde3e635d024f4788a0da558461c33685b8b",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 40,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "lifecycle/transition",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "5984a831d2efe1e62979e51944915effe65c069e2429d54c023f8e12b00c4867"
+              ],
+              "value": {
+                "action": "undefer",
+                "status": "open",
+                "status_category": "unstarted"
+              }
+            }
+          },
+          "fingerprint": "0a1bd3b80db47aed185826b641f5a8886595c7c098c1c57ca999922f3ec10758"
+        },
+        {
+          "context": {
+            "event_id": "bba73544e171f952954166292f2e20ae3b32546a61b6ab167ddf74f94e69653f",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 50,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "lifecycle/transition",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "f225e24f90d4d5fe0112ee6e58c6bde3e635d024f4788a0da558461c33685b8b"
+              ],
+              "value": {
+                "action": "archive"
+              }
+            }
+          },
+          "fingerprint": "07957b18f291d39870df326636e3806d6da6c97a37f77f7d1bdf8012baed32ab"
+        },
+        {
+          "context": {
+            "event_id": "5e6b52ec0f3cc7178c484fabc9fd8dad05645ecf3bd7dd64ba45ebc65519eb9e",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 60,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "lifecycle/transition",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "bba73544e171f952954166292f2e20ae3b32546a61b6ab167ddf74f94e69653f"
+              ],
+              "value": {
+                "action": "unarchive"
+              }
+            }
+          },
+          "fingerprint": "a82d167b2d296f554b9cf2b8a197832fdc758a4827dcf72c9ece00694327b117"
+        },
+        {
+          "context": {
+            "event_id": "15867f5fc4cc9454f7e760113a661958e679f1be50fd2921ec4991f35dfbca7d",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 70,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "lifecycle/transition",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "5e6b52ec0f3cc7178c484fabc9fd8dad05645ecf3bd7dd64ba45ebc65519eb9e"
+              ],
+              "value": {
+                "action": "duplicate-merge",
+                "status": "duplicate",
+                "status_category": "canceled",
+                "related_task_id": "task-9"
+              }
+            }
+          },
+          "fingerprint": "ad64de8b684245cff9398294473780c779477f486fb73ff8819b8ee5d0e2e775"
+        },
+        {
+          "context": {
+            "event_id": "a4a58f979517d619db046ea25e066d62de35f199b128bb56d59b972753b23641",
+            "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+            "created_at": 80,
+            "operation": {
+              "schema": "manifest.operation.v1",
+              "domain": "task",
+              "op": "lifecycle/transition",
+              "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+              "task_id": "task-1",
+              "policy": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:policy:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:current",
+              "policy_event_id": "2bac90a62403623020178e2e26ca708152da1ef70a5c892183ea7436cd285197",
+              "parents": [
+                "15867f5fc4cc9454f7e760113a661958e679f1be50fd2921ec4991f35dfbca7d"
+              ],
+              "value": {
+                "action": "supersede",
+                "status": "superseded",
+                "status_category": "canceled",
+                "related_task_id": "task-8"
+              }
+            }
+          },
+          "fingerprint": "6033b9466109234cdee12b39d6860effb649deafbf33bae72277cd1135c34212"
+        }
+      ],
+      "digest": "cfa4fbcf88e4daca42bf96dc6118195e1184cecd61757f3d113ecc5d82f41abe"
+    },
+    "conflicts": [],
+    "streams": [
+      {
+        "kind": "checkpoint"
+      },
+      {
+        "kind": "comment"
+      },
+      {
+        "kind": "note"
+      },
+      {
+        "kind": "lifecycle",
+        "entries": [
+          {
+            "stream": "lifecycle",
+            "version": {
+              "event_id": "8ca958074dd62b436733e2f10a2f0463587f4c3015fd38e11c81aad947ef1934",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 20,
+              "operation": "lifecycle/transition"
+            },
+            "parents": [
+              "f407f02abbacaad398fc58a8a58f4c99615e97686b0d3b032cff631c2ef0bc5e"
+            ],
+            "value": {
+              "status": "open",
+              "status_category": "unstarted"
+            }
+          },
+          {
+            "stream": "lifecycle",
+            "version": {
+              "event_id": "5984a831d2efe1e62979e51944915effe65c069e2429d54c023f8e12b00c4867",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 30,
+              "operation": "lifecycle/transition"
+            },
+            "parents": [
+              "8ca958074dd62b436733e2f10a2f0463587f4c3015fd38e11c81aad947ef1934"
+            ],
+            "value": {
+              "action": "defer",
+              "status": "deferred",
+              "status_category": "backlog",
+              "defer_until": 900
+            }
+          },
+          {
+            "stream": "lifecycle",
+            "version": {
+              "event_id": "f225e24f90d4d5fe0112ee6e58c6bde3e635d024f4788a0da558461c33685b8b",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 40,
+              "operation": "lifecycle/transition"
+            },
+            "parents": [
+              "5984a831d2efe1e62979e51944915effe65c069e2429d54c023f8e12b00c4867"
+            ],
+            "value": {
+              "action": "undefer",
+              "status": "open",
+              "status_category": "unstarted"
+            }
+          },
+          {
+            "stream": "lifecycle",
+            "version": {
+              "event_id": "bba73544e171f952954166292f2e20ae3b32546a61b6ab167ddf74f94e69653f",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 50,
+              "operation": "lifecycle/transition"
+            },
+            "parents": [
+              "f225e24f90d4d5fe0112ee6e58c6bde3e635d024f4788a0da558461c33685b8b"
+            ],
+            "value": {
+              "action": "archive"
+            }
+          },
+          {
+            "stream": "lifecycle",
+            "version": {
+              "event_id": "5e6b52ec0f3cc7178c484fabc9fd8dad05645ecf3bd7dd64ba45ebc65519eb9e",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 60,
+              "operation": "lifecycle/transition"
+            },
+            "parents": [
+              "bba73544e171f952954166292f2e20ae3b32546a61b6ab167ddf74f94e69653f"
+            ],
+            "value": {
+              "action": "unarchive"
+            }
+          },
+          {
+            "stream": "lifecycle",
+            "version": {
+              "event_id": "15867f5fc4cc9454f7e760113a661958e679f1be50fd2921ec4991f35dfbca7d",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 70,
+              "operation": "lifecycle/transition"
+            },
+            "parents": [
+              "5e6b52ec0f3cc7178c484fabc9fd8dad05645ecf3bd7dd64ba45ebc65519eb9e"
+            ],
+            "value": {
+              "action": "duplicate-merge",
+              "status": "duplicate",
+              "status_category": "canceled",
+              "related_task_id": "task-9"
+            }
+          },
+          {
+            "stream": "lifecycle",
+            "version": {
+              "event_id": "a4a58f979517d619db046ea25e066d62de35f199b128bb56d59b972753b23641",
+              "signer": "e39843da385ccb900177523403ccb56b60e39bcec65455fe45727c83e1495245",
+              "created_at": 80,
+              "operation": "lifecycle/transition"
+            },
+            "parents": [
+              "15867f5fc4cc9454f7e760113a661958e679f1be50fd2921ec4991f35dfbca7d"
+            ],
+            "value": {
+              "action": "supersede",
+              "status": "superseded",
+              "status_category": "canceled",
+              "related_task_id": "task-8"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "claim"
+      },
+      {
+        "kind": "review"
+      },
+      {
+        "kind": "evidence"
+      },
+      {
+        "kind": "execution"
+      },
+      {
+        "kind": "session"
+      },
+      {
+        "kind": "quality"
+      },
+      {
+        "kind": "delete"
+      },
+      {
+        "kind": "gate"
+      }
+    ],
+    "comments": [],
+    "comment_histories": [],
+    "pending": [],
+    "frontier": [
+      "a4a58f979517d619db046ea25e066d62de35f199b128bb56d59b972753b23641"
+    ],
+    "state_info": {
+      "completeness": "complete",
+      "applied_count": 8,
+      "pending_count": 0,
+      "rejected_count": 0
+    },
+    "v2_compatibility_revision": "b38c7d36e45d415a4ddb8824579cdd4d9a7811d78d5d1468a74e2b76a10f3ba3"
+  }
+}

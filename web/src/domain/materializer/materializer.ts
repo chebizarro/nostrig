@@ -781,50 +781,428 @@ function decodedRegisterString(version: ScalarVersion | undefined): string {
   return typeof value === 'string' ? value : ''
 }
 
-function addLifecycleEffects(data: StateData, node: Node, payload: JsonObject): Rejection | undefined {
-  const action = (payload['action'] as string | undefined) ?? 'transition'
-  if (!['transition', 'defer', 'undefer', 'reopen', 'archive', 'unarchive', 'duplicate-merge', 'supersede'].includes(action)) {
-    return rejection('invalid_value', `lifecycle/transition payload: invalid lifecycle transition: unknown lifecycle action ${JSON.stringify(action)}`)
+const LIFECYCLE_ACTIONS: readonly string[] = [
+  'transition', 'defer', 'undefer', 'reopen', 'archive', 'unarchive', 'duplicate-merge', 'supersede',
+]
+const RESERVED_TERMINAL_STATUSES: readonly string[] = ['duplicate', 'superseded', 'purged']
+const PURGED_STATUS = 'purged'
+
+interface RegisterEffect {
+  field: string
+  value: string
+  clear: boolean
+}
+
+function setEffect(field: string, value: string): RegisterEffect {
+  return { field, value, clear: false }
+}
+
+function clearRegisterEffect(field: string): RegisterEffect {
+  return { field, value: 'null', clear: true }
+}
+
+function applyRegisterEffects(data: StateData, node: Node, effects: readonly RegisterEffect[]): void {
+  for (const effect of effects) addRegisterVersion(data.registers, effect.field, node, effect.value, effect.clear)
+}
+
+// The causal lifecycle state a guard or a validation reads. It mirrors Go's
+// causalLifecycleState: seeded from the restored checkpoint's task, then
+// overwritten by the causally visible register writes, with purge recorded as
+// an operation that was witnessed rather than as a status a later write could
+// overwrite.
+interface CausalLifecycleState {
+  status: string
+  statusCategory: string
+  deferUntil?: number
+  archivedAt?: number
+  deletedAt?: number
+  recoverUntil?: number
+  duplicateOf: string
+  supersededBy: string
+  purged: boolean
+}
+
+const LIFECYCLE_SCALAR_FIELDS: readonly string[] = [
+  'defer_until', 'archived_at', 'recover_until', 'duplicate_of', 'superseded_by',
+]
+
+interface CausalWrite {
+  effect: RegisterEffect
+  node: Node
+}
+
+// Mirrors Go causalWriteWinner. Deliberately stricter than
+// causalRegisterWinner: a write that another visible write causally dominates
+// is not a candidate at all. Go draws the same distinction (causalWriteWinner
+// for the lifecycle state, causalRegisterWinner for the claim/review/session
+// registers), and it is not cosmetic — created_at is signer-chosen, so a
+// backdated ancestor would otherwise outrank the descendant that overwrote it.
+function causalWriteWinner(writes: readonly CausalWrite[]): CausalWrite {
+  const candidates = writes.filter((candidate) => !writes.some((other) =>
+    other !== candidate && other.node.ancestors.has(candidate.node.context.event_id)))
+  return [...candidates].sort((left, right) =>
+    compareVersion(versionRef(right.node.context), versionRef(left.node.context)))[0] as CausalWrite
+}
+
+// Mirrors Go lifecycleHistoryEffects. This re-derives an ancestor's lifecycle
+// effects from the operation itself rather than reading them out of the
+// registers, and that distinction is load-bearing: addRegisterVersion prunes a
+// version as soon as a causal descendant overwrites the field, so a restore
+// erases the soft delete's register entry that a concurrent sibling still has
+// to see. Only the operation stream remembers what every branch witnessed.
+function lifecycleHistoryEffects(node: Node): RegisterEffect[] {
+  const operation = node.context.operation
+  switch (operation.op) {
+    case 'lifecycle/transition': {
+      const decoded = lifecyclePayload(operation)
+      if (decoded.payload === undefined) return []
+      const action = (decoded.payload['action'] as string | undefined) ?? 'transition'
+      if (!LIFECYCLE_ACTIONS.includes(action)) return []
+      return lifecycleEffects(decoded.payload, action, node.context.created_at)
+    }
+    case 'delete/soft': {
+      const decoded = deletePayload(operation)
+      if (decoded.error !== undefined) return []
+      return [
+        setEffect('deleted_at', String(node.context.created_at)),
+        decoded.recoverUntil === undefined
+          ? clearRegisterEffect('recover_until')
+          : setEffect('recover_until', String(decoded.recoverUntil)),
+      ]
+    }
+    case 'delete/restore':
+      return [clearRegisterEffect('deleted_at'), clearRegisterEffect('recover_until')]
+    case 'delete/purge-marker':
+      return purgeEffects(node.context.created_at)
+    case 'field/set':
+    case 'field/clear': {
+      const field = operation.field ?? ''
+      if (!LIFECYCLE_SCALAR_FIELDS.includes(field)) return []
+      const normalized = normalizeScalar(field, operation.value, operation.op === 'field/clear')
+      // Unreachable for an applied ancestor: an invalid scalar never became
+      // one. Go raises it as a derivation error for the same reason.
+      if (normalized.error !== undefined) return []
+      return [{ field, value: normalized.value as string, clear: normalized.clear === true }]
+    }
+    default:
+      return []
   }
+}
+
+function causalEffectNumber(effect: RegisterEffect | undefined, fallback: number | undefined): number | undefined {
+  if (effect === undefined) return fallback
+  if (effect.clear) return undefined
+  const value = parseJsonPreservingNumbers(effect.value)
+  const numeric = value instanceof JsonNumber ? Number(value.literal) : value
+  return typeof numeric === 'number' ? numeric : undefined
+}
+
+function causalEffectText(effect: RegisterEffect | undefined, fallback: string): string {
+  if (effect === undefined) return fallback
+  if (effect.clear) return ''
+  const value = parseJsonPreservingNumbers(effect.value)
+  return typeof value === 'string' ? value : ''
+}
+
+function causalLifecycleState(data: StateData, node: Node): CausalLifecycleState {
+  const base = data.baseTask
+  const writes = new Map<string, CausalWrite[]>()
+  let purged = (base?.status ?? '').toLowerCase() === PURGED_STATUS
+  for (const eventId of sortStrings(node.ancestors)) {
+    const ancestor = data.nodes.get(eventId)
+    if (ancestor === undefined) continue
+    for (const effect of lifecycleHistoryEffects(ancestor)) {
+      const list = writes.get(effect.field)
+      if (list === undefined) writes.set(effect.field, [{ effect, node: ancestor }])
+      else list.push({ effect, node: ancestor })
+    }
+    if (ancestor.context.operation.op === 'delete/purge-marker') purged = true
+  }
+  const winner = (field: string): RegisterEffect | undefined => {
+    const list = writes.get(field)
+    return list === undefined ? undefined : causalWriteWinner(list).effect
+  }
+  return {
+    status: causalEffectText(winner('status'), base?.status ?? ''),
+    statusCategory: causalEffectText(winner('status_category'), base?.status_category ?? ''),
+    deferUntil: causalEffectNumber(winner('defer_until'), base?.defer_until),
+    archivedAt: causalEffectNumber(winner('archived_at'), base?.archived_at),
+    deletedAt: causalEffectNumber(winner('deleted_at'), base?.deleted_at),
+    recoverUntil: causalEffectNumber(winner('recover_until'), base?.recover_until),
+    duplicateOf: causalEffectText(winner('duplicate_of'), base?.duplicate_of ?? ''),
+    supersededBy: causalEffectText(winner('superseded_by'), base?.superseded_by ?? ''),
+    purged,
+  }
+}
+
+function isReservedTerminalStatus(status: string): boolean {
+  return RESERVED_TERMINAL_STATUSES.includes(status.trim().toLowerCase())
+}
+
+function nonTerminalDestination(status: string, category: string): boolean {
+  return status.trim() !== '' && STATUS_CATEGORIES.includes(category as StatusCategory) &&
+    category !== 'completed' && category !== 'canceled' && !isReservedTerminalStatus(status)
+}
+
+// Mirrors Go validateLifecycleTransition, message for message: the refusal
+// wording is part of the contract a port has to reproduce, not an
+// implementation detail.
+function validateLifecycleTransition(
+  current: CausalLifecycleState, payload: JsonObject, action: string, createdAt: number,
+): string | undefined {
+  if (current.purged) return 'purged task is terminal'
   const status = (payload['status'] as string | undefined) ?? ''
   const category = (payload['status_category'] as string | undefined) ?? ''
   const workflow = (payload['workflow_state_id'] as string | undefined) ?? ''
-  const currentStatus = decodedRegisterString(causalRegisterWinner(data.registers.get('status'), node))
-  const currentArchived = causalRegisterWinner(data.registers.get('archived_at'), node)
-  if (currentStatus === 'purged') return rejection('illegal_transition', 'purged task is terminal')
-  if (action === 'archive') {
-    if (status !== '' || category !== '' || workflow !== '') {
-      return rejection('illegal_transition', 'lifecycle/transition payload: status, status_category, and workflow_state_id are not valid for archive')
-    }
-    if (currentArchived !== undefined && !currentArchived.clear) {
-      return rejection('illegal_transition', 'lifecycle/transition payload: task is already archived')
-    }
-    addRegisterVersion(data.registers, 'archived_at', node, String(node.context.created_at), false)
+  const deferUntil = payload['defer_until'] as number | undefined
+  const related = (payload['related_task_id'] as string | undefined) ?? ''
+
+  const requireDestination = (): string | undefined =>
+    status.trim() === '' || !STATUS_CATEGORIES.includes(category as StatusCategory)
+      ? 'status and valid status_category are required'
+      : undefined
+  const forbidDestination = (): string | undefined =>
+    status !== '' || category !== '' || workflow !== ''
+      ? `status, status_category, and workflow_state_id are not valid for ${action}`
+      : undefined
+  const forbidAuxiliary = (allowDefer: boolean, allowRelated: boolean): string | undefined => {
+    if (!allowDefer && deferUntil !== undefined) return `defer_until is not valid for ${action}`
+    if (!allowRelated && related !== '') return `related_task_id is not valid for ${action}`
     return undefined
   }
-  if (action !== 'transition') {
-    return rejection('illegal_transition', `lifecycle/transition payload: unsupported item-2 lifecycle action ${action}`)
+
+  switch (action) {
+    case 'transition':
+      return requireDestination() ?? forbidAuxiliary(false, false) ??
+        (isReservedTerminalStatus(current.status)
+          ? `reserved terminal status ${JSON.stringify(current.status)} cannot transition`
+          : undefined)
+    case 'defer': {
+      const destination = requireDestination()
+      if (destination !== undefined) return destination
+      if (status !== 'deferred' || category !== 'backlog') {
+        return 'defer requires status deferred and status_category backlog'
+      }
+      if (deferUntil === undefined || deferUntil <= createdAt) {
+        return 'defer_until must be after the operation timestamp'
+      }
+      if (current.statusCategory === 'completed' || current.statusCategory === 'canceled' ||
+        isReservedTerminalStatus(current.status)) {
+        return 'terminal task cannot be deferred'
+      }
+      return forbidAuxiliary(true, false)
+    }
+    case 'undefer': {
+      const destination = requireDestination()
+      if (destination !== undefined) return destination
+      if (current.status !== 'deferred') return 'undefer requires a causally current deferred state'
+      if (!nonTerminalDestination(status, category) || status === 'deferred') {
+        return 'undefer destination must be a non-terminal, non-deferred state'
+      }
+      return forbidAuxiliary(false, false)
+    }
+    case 'reopen': {
+      const destination = requireDestination()
+      if (destination !== undefined) return destination
+      if (current.statusCategory !== 'completed' && current.statusCategory !== 'canceled') {
+        return 'reopen requires a causally current completed or canceled state'
+      }
+      if (isReservedTerminalStatus(current.status)) {
+        return `reserved terminal status ${JSON.stringify(current.status)} cannot be reopened`
+      }
+      if (!nonTerminalDestination(status, category) || status === 'deferred') {
+        return 'reopen destination must be a non-terminal, non-deferred state'
+      }
+      return forbidAuxiliary(false, false)
+    }
+    case 'archive':
+      return forbidDestination() ?? forbidAuxiliary(false, false) ??
+        (current.archivedAt !== undefined ? 'task is already archived' : undefined)
+    case 'unarchive':
+      return forbidDestination() ?? forbidAuxiliary(false, false) ??
+        (current.archivedAt === undefined ? 'task is not archived' : undefined)
+    case 'duplicate-merge': {
+      const destination = requireDestination()
+      if (destination !== undefined) return destination
+      if (status !== 'duplicate' || category !== 'canceled' || !validIdentifier(related)) {
+        return 'duplicate-merge requires duplicate/canceled and related_task_id'
+      }
+      if (current.duplicateOf !== '' && current.duplicateOf !== related) {
+        return 'task is already linked to a different duplicate target'
+      }
+      return forbidAuxiliary(false, true)
+    }
+    case 'supersede': {
+      const destination = requireDestination()
+      if (destination !== undefined) return destination
+      if (status !== 'superseded' || category !== 'canceled' || !validIdentifier(related)) {
+        return 'supersede requires superseded/canceled and related_task_id'
+      }
+      if (current.supersededBy !== '' && current.supersededBy !== related) {
+        return 'task is already linked to a different superseding target'
+      }
+      return forbidAuxiliary(false, true)
+    }
+    default:
+      return undefined
   }
-  if (status.trim() === '' || !STATUS_CATEGORIES.includes(category as StatusCategory)) {
-    return rejection('illegal_transition', 'lifecycle/transition payload: status and valid status_category are required')
-  }
-  if (['duplicate', 'superseded', 'purged'].includes(currentStatus.trim().toLowerCase())) {
-    return rejection('illegal_transition', `lifecycle/transition payload: reserved terminal status ${JSON.stringify(currentStatus)} cannot transition`)
-  }
-  addRegisterVersion(data.registers, 'status', node, encodeGoJson(status), false)
-  addRegisterVersion(data.registers, 'status_category', node, encodeGoJson(category), false)
-  addRegisterVersion(data.registers, 'workflow_state_id', node, encodeGoJson(workflow), false)
-  addRegisterVersion(data.registers, 'status_reason', node, encodeGoJson((payload['reason'] as string | undefined) ?? ''), false)
-  if (category === 'started') addRegisterVersion(data.registers, 'started_at', node, String(node.context.created_at), false)
-  if (category === 'completed' || category === 'canceled') {
-    addRegisterVersion(data.registers, 'closed_at', node, String(node.context.created_at), false)
-    const reason = (payload['close_reason'] as string | undefined) ?? (payload['reason'] as string | undefined) ?? ''
-    addRegisterVersion(data.registers, 'close_reason', node, encodeGoJson(reason), false)
+}
+
+// Mirrors Go transitionEffects. The category switch is exhaustive on purpose:
+// a started destination leaves an existing close where it is, and only a
+// destination that is neither started nor terminal clears it. Reopen clears
+// the close explicitly, which is what makes it a reversal rather than a
+// relabelling.
+function transitionEffects(payload: JsonObject, createdAt: number): RegisterEffect[] {
+  const status = (payload['status'] as string | undefined) ?? ''
+  const category = (payload['status_category'] as string | undefined) ?? ''
+  const reason = (payload['reason'] as string | undefined) ?? ''
+  const effects: RegisterEffect[] = [
+    setEffect('status', encodeGoJson(status)),
+    setEffect('status_category', encodeGoJson(category)),
+    setEffect('workflow_state_id', encodeGoJson((payload['workflow_state_id'] as string | undefined) ?? '')),
+    setEffect('status_reason', encodeGoJson(reason)),
+  ]
+  if (category === 'started') {
+    effects.push(setEffect('started_at', String(createdAt)))
+  } else if (category === 'completed' || category === 'canceled') {
+    const closeReason = (payload['close_reason'] as string | undefined) ?? ''
+    effects.push(
+      setEffect('closed_at', String(createdAt)),
+      setEffect('close_reason', encodeGoJson(closeReason === '' ? reason : closeReason)),
+    )
   } else {
-    addRegisterVersion(data.registers, 'closed_at', node, 'null', true)
-    addRegisterVersion(data.registers, 'close_reason', node, 'null', true)
+    effects.push(clearRegisterEffect('closed_at'), clearRegisterEffect('close_reason'))
   }
-  if (status.toLowerCase() === 'blocked') addRegisterVersion(data.registers, 'blocked_at', node, String(node.context.created_at), false)
+  if (status.toLowerCase() === 'blocked') effects.push(setEffect('blocked_at', String(createdAt)))
+  return effects
+}
+
+// Mirrors Go lifecycleEffects.
+function lifecycleEffects(payload: JsonObject, action: string, createdAt: number): RegisterEffect[] {
+  if (action === 'archive') return [setEffect('archived_at', String(createdAt))]
+  if (action === 'unarchive') return [clearRegisterEffect('archived_at')]
+
+  const effects = transitionEffects(payload, createdAt)
+  switch (action) {
+    case 'defer':
+      effects.push(setEffect('defer_until', String(payload['defer_until'] as number)))
+      break
+    case 'undefer':
+      effects.push(clearRegisterEffect('defer_until'))
+      break
+    case 'reopen':
+      effects.push(
+        clearRegisterEffect('defer_until'), clearRegisterEffect('closed_at'), clearRegisterEffect('close_reason'),
+      )
+      break
+    case 'duplicate-merge':
+      effects.push(setEffect('duplicate_of', encodeGoJson(payload['related_task_id'] as string)))
+      break
+    case 'supersede':
+      effects.push(setEffect('superseded_by', encodeGoJson(payload['related_task_id'] as string)))
+      break
+    default:
+      break
+  }
+  return effects
+}
+
+function purgeEffects(createdAt: number): RegisterEffect[] {
+  return transitionEffects(
+    { status: PURGED_STATUS, status_category: 'canceled', reason: PURGED_STATUS }, createdAt,
+  )
+}
+
+function addLifecycleEffects(data: StateData, node: Node, payload: JsonObject): Rejection | undefined {
+  const action = (payload['action'] as string | undefined) ?? 'transition'
+  if (!LIFECYCLE_ACTIONS.includes(action)) {
+    return rejection('invalid_value', `lifecycle/transition payload: invalid lifecycle transition: unknown lifecycle action ${JSON.stringify(action)}`)
+  }
+  const current = causalLifecycleState(data, node)
+  const invalid = validateLifecycleTransition(current, payload, action, node.context.created_at)
+  if (invalid !== undefined) return rejection('illegal_transition', `lifecycle/transition payload: ${invalid}`)
+  applyRegisterEffects(data, node, lifecycleEffects(payload, action, node.context.created_at))
+  return undefined
+}
+
+function deletePayload(operation: Operation): { canonical?: string; recoverUntil?: number; reason?: string; error?: Rejection } {
+  const message = operation.op === 'delete/soft'
+    ? 'delete recovery deadline must be in the future'
+    : operation.op === 'delete/restore' ? 'invalid delete restore payload' : 'purge marker requires reason'
+  const allowed = operation.op === 'delete/soft' ? ['reason', 'recover_until'] : ['reason']
+  const decoded = payloadObject(operation, allowed, message)
+  if (decoded.error !== undefined) return { error: decoded.error }
+  const source = decoded.source as JsonObject
+  const reason = optionalString(source['reason']) ?? ''
+  // Go reports the decoder's own wording here. The port states the same
+  // refusal in the same shape the lifecycle payload port already uses rather
+  // than fabricating a Go decoder string it cannot reproduce faithfully.
+  if (source['reason'] !== undefined && source['reason'] !== null && typeof source['reason'] !== 'string') {
+    return { error: rejection('invalid_value', `${operation.op} payload: ${message}: reason must be a string`) }
+  }
+  if (operation.op === 'delete/purge-marker') {
+    // Reason has no omitempty in Go, so the canonical body always carries it.
+    return { canonical: encodeGoJson({ reason }), reason }
+  }
+  if (operation.op === 'delete/restore') return { canonical: encodeGoJson({ reason: reason === '' ? undefined : reason }), reason }
+  const raw = source['recover_until']
+  const recoverUntil = raw === undefined || raw === null ? undefined : integerValue(raw as JsonValue)
+  if (raw !== undefined && raw !== null && recoverUntil === undefined) {
+    return { error: rejection('invalid_value', `${operation.op} payload: ${message}: recover_until must be an integer`) }
+  }
+  return {
+    canonical: encodeGoJson({ reason: reason === '' ? undefined : reason, recover_until: recoverUntil }),
+    recoverUntil,
+    reason,
+  }
+}
+
+// Mirrors Go reduceDelete. The delete family is the reason a browser can agree
+// with the CLI about a task that no longer exists: soft delete is a recoverable
+// door, restore is only legal inside the window the delete named, and a purge
+// marker past that window is terminal.
+function reduceDelete(data: StateData, node: Node): Rejection | undefined {
+  const operation = node.context.operation
+  const decoded = deletePayload(operation)
+  if (decoded.error !== undefined) return decoded.error
+  const current = causalLifecycleState(data, node)
+  const createdAt = node.context.created_at
+
+  if (operation.op === 'delete/soft') {
+    if (decoded.recoverUntil !== undefined && decoded.recoverUntil <= createdAt) {
+      return rejection('invalid_value', 'delete/soft payload: delete recovery deadline must be in the future')
+    }
+    applyRegisterEffects(data, node, [
+      setEffect('deleted_at', String(createdAt)),
+      decoded.recoverUntil === undefined
+        ? clearRegisterEffect('recover_until')
+        : setEffect('recover_until', String(decoded.recoverUntil)),
+    ])
+  } else if (operation.op === 'delete/restore') {
+    if (current.deletedAt === undefined) {
+      return rejection('illegal_transition', 'delete/restore requires an active causal delete/soft')
+    }
+    if (current.recoverUntil !== undefined && createdAt >= current.recoverUntil) {
+      return rejection('illegal_transition', 'delete recovery deadline has elapsed')
+    }
+    applyRegisterEffects(data, node, [clearRegisterEffect('deleted_at'), clearRegisterEffect('recover_until')])
+  } else {
+    if ((decoded.reason ?? '').trim() === '') {
+      return rejection('invalid_value', 'delete/purge-marker payload: purge marker requires reason')
+    }
+    if (current.deletedAt === undefined) {
+      return rejection('illegal_transition', 'purge marker requires an active causal delete/soft')
+    }
+    if (current.recoverUntil === undefined) {
+      return rejection('illegal_transition', 'purge marker requires a recovery deadline')
+    }
+    if (createdAt < current.recoverUntil) {
+      return rejection('illegal_transition', 'purge marker recovery period has not elapsed')
+    }
+    applyRegisterEffects(data, node, purgeEffects(createdAt))
+  }
+  addStream(data, 'delete', node, decoded.canonical as string)
   return undefined
 }
 
@@ -1103,6 +1481,15 @@ function reduceComment(data: StateData, node: Node): Rejection | undefined {
 
 function reduceOperation(data: StateData, node: Node): Rejection | undefined {
   const operation = node.context.operation
+  // Both guards precede the dispatch exactly as they do in Go: they are
+  // properties of the task, not of the operation being folded, so a comment
+  // or a gate response on a purged or soft-deleted task is refused in the same
+  // words as a field write.
+  const lifecycle = causalLifecycleState(data, node)
+  if (lifecycle.purged) return rejection('illegal_transition', 'purged task is terminal')
+  if (lifecycle.deletedAt !== undefined && operation.op !== 'delete/restore' && operation.op !== 'delete/purge-marker') {
+    return rejection('illegal_transition', 'deleted task only accepts restore or purge-marker operations')
+  }
   switch (operation.op) {
     case 'field/set':
     case 'field/clear': {
@@ -1151,6 +1538,10 @@ function reduceOperation(data: StateData, node: Node): Rejection | undefined {
       return reduceQuality(data, node)
     case 'gate/respond':
       return reduceGate(data, node)
+    case 'delete/soft':
+    case 'delete/restore':
+    case 'delete/purge-marker':
+      return reduceDelete(data, node)
     case 'comment/append':
       return reduceComment(data, node)
     default:
@@ -1662,7 +2053,8 @@ function projectArtifact(artifact: TaskArtifact): ArtifactDocument {
   }
 }
 
-function v2Document(task: TaskStateV3): IssueDocument {
+function v2Document(input: TaskStateV3): IssueDocument {
+  const task = isPurgedTask(input) ? redactPurgedTask(input) : input
   const parent = task.parent_id ?? task.epic
   const doc: IssueDocument = {
     id: task.id,
@@ -1779,9 +2171,33 @@ function policyReference(data: StateData): { policy: string; policyEventId: stri
     : { policy: selected.context.operation.policy, policyEventId: selected.context.operation.policy_event_id }
 }
 
+// A purged task keeps its retained live state but must not publish it: the
+// checkpoint is the thing that leaves this client, so it carries the purge
+// tombstone and none of the content the purge was ordered to remove. Conflicts
+// go with it, because a conflict names field values.
+function isPurgedTask(task: TaskStateV3): boolean {
+  return task.status.trim().toLowerCase() === PURGED_STATUS
+}
+
+function redactPurgedTask(task: TaskStateV3): TaskStateV3 {
+  return {
+    id: task.id,
+    title: '[purged]',
+    repository: task.repository,
+    status: PURGED_STATUS,
+    status_category: 'canceled',
+    ...(task.closed_at === undefined ? {} : { closed_at: task.closed_at }),
+    close_reason: PURGED_STATUS,
+    ...(task.deleted_at === undefined ? {} : { deleted_at: task.deleted_at }),
+    ...(task.recover_until === undefined ? {} : { recover_until: task.recover_until }),
+  } as TaskStateV3
+}
+
 export function snapshot(state: MaterializerState): TaskCheckpointV3 {
   const data = state[STATE]
-  const task = materializedTask(state)
+  const materialized = materializedTask(state)
+  const purged = isPurgedTask(materialized)
+  const task = purged ? redactPurgedTask(materialized) : materialized
   if (task.title.trim() === '' || task.status.trim() === '' || !STATUS_CATEGORIES.includes(task.status_category)) {
     throw new MaterializerError('invalid_value', 'task title, status, and status_category are required')
   }
@@ -1798,7 +2214,7 @@ export function snapshot(state: MaterializerState): TaskCheckpointV3 {
     frontier_digest: frontierDigest(currentFrontier),
     compatibility_revision: v2CompatibilityRevision(state),
     task,
-    ...(checkpointConflicts(state).length === 0 ? {} : { conflicts: checkpointConflicts(state) }),
+    ...(purged || checkpointConflicts(state).length === 0 ? {} : { conflicts: checkpointConflicts(state) }),
   }
   const tags: string[][] = [
     ['s', checkpoint.schema],

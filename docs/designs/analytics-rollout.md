@@ -72,18 +72,35 @@ number.
    render`); the dashboard widget states the deferral verbatim. Porting them
    is bounded by follow-up **"analytics TS ports: burnup + project-trend"**
    and follows the series-port template (Go-owned vectors first).
-2. **Protected lifecycle actions and the delete family in the TS
-   materializer.** The certified materializer port folds the item-2 operation
-   subset (field/set-clear, set add/remove, plain lifecycle transitions);
-   `reopen`, `archive`, `unarchive`, `duplicate-merge`, `supersede`, and
-   `delete/*` are rejected. A repository using them derives at a reduced
-   frontier in the browser — a pre-existing port boundary that now also
-   bounds browser-side series over such corpora. Follow-up: **"TS
-   materializer: protected lifecycle + delete family"** (Go materializer
-   corpus vectors first, then the port). The web series certification corpus
-   deliberately exercises only the supported subset; regression
-   (`completed→reopened→completed`) and deletion-exclusion semantics remain
-   CLI-certified by `internal/analytics`'s own tests.
+2. ~~**Protected lifecycle actions and the delete family in the TS
+   materializer.**~~ **CLOSED by `nostrig-93l`.** The port previously folded
+   only the item-2 subset (field/set-clear, set add/remove, plain lifecycle
+   transitions, `archive`); `defer`, `undefer`, `reopen`, `unarchive`,
+   `duplicate-merge`, `supersede`, and `delete/*` were rejected, so a
+   repository using them derived at a reduced frontier in the browser. The TS
+   materializer now folds the whole lifecycle action vocabulary and the whole
+   delete family, certified byte-identical against five new Go-owned vectors
+   (`lifecycle-reopen-regression`, `lifecycle-protected-family`,
+   `delete-live-task`, `delete-completed-purge`, `reopen-then-delete`,
+   `delete-refusals`) over 45 additional frozen arrival orders — the last of
+   those pinning every refusal the delete family owns, so the browser says
+   them in the coordinator's exact words rather than merely declining. Regression
+   (`completed→reopened→completed`) and deletion-exclusion are consequently
+   derivable in the browser: `series.ts` already folded `deleted_at`,
+   `archived_at`, and the re-completion count, but `deleted_at` could never be
+   set because the delete ops never applied. Closing the port boundary closed
+   the analytics disagreement without touching the series derivation.
+
+   Certifying it surfaced three real divergences the previous corpus could not
+   see, all fixed in the port: a plain transition to a `started` destination
+   wrongly cleared `closed_at`/`close_reason` (Go retains them; only a
+   non-terminal, non-started destination clears); the causal lifecycle state
+   was read from the compacted registers rather than re-derived from the
+   ancestor operations, so a restore erased the soft delete a concurrent
+   sibling still had to witness; and the causal read lacked Go's
+   dominance filter, letting a backdated ancestor outrank the descendant that
+   overwrote it. The published checkpoint of a purged task now redacts to the
+   purge tombstone and drops its conflicts, as Go's does.
 3. **The `customer_tier` dimension in the browser.** Its attribution needs
    the intake and customer revision projections; a browser question naming it
    is refused with a stated CLI-only boundary. Follow-up: **"browser

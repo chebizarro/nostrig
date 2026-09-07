@@ -10,7 +10,7 @@
       "id": "materializer",
       "subject": "Task materialization: causal fold, conflicts, checkpoints, replay basis, V2 projection",
       "corpus": "internal/materializer/testdata/v1",
-      "corpus_files": 12,
+      "corpus_files": 18,
       "go_owner": {
         "kind": "go",
         "package": "internal/materializer",
@@ -51,10 +51,11 @@
       ],
       "landed_by": [
         "nostrig-4zz",
-        "nostrig-7ul"
+        "nostrig-7ul",
+        "nostrig-93l"
       ],
       "agreement": "bi",
-      "notes": "The largest corpus and the one everything else stands on: 12 vectors over 285 frozen arrival orders, checkpoint-only restore, duplicate and ID collision, authorization outcomes, scalar LWW, observed-remove sets, dependency edges, comment streams, lifecycle and coordination gates, and the V2 compatibility projection."
+      "notes": "The largest corpus and the one everything else stands on: 18 vectors over 330 frozen arrival orders, checkpoint-only restore, duplicate and ID collision, authorization outcomes, scalar LWW, observed-remove sets, dependency edges, comment streams, lifecycle and coordination gates, and the V2 compatibility projection. nostrig-93l added the six protected-lifecycle and delete-family vectors (reopen regression, the full protected action vocabulary, soft delete of a live task, purge of a completed task, reopen-then-delete, and every refusal the delete family owns) that removed the browser's reopen/delete port boundary."
     },
     {
       "id": "saved-view",

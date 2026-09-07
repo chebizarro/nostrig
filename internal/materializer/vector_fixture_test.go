@@ -103,7 +103,160 @@ func materializerVectorCorpus(t *testing.T) []materializerVector {
 		vectorCheckpointExactReplay(t, base),
 		vectorCheckpointOnlyCompleteness(t, base),
 		vectorV2Compatibility(t, base),
+		vectorReopenRegression(t, base),
+		vectorProtectedLifecycleFamily(t, base),
+		vectorDeleteLiveTask(t, base),
+		vectorDeleteCompletedPurge(t, base),
+		vectorReopenThenDelete(t, base),
+		vectorDeleteRefusals(t, base),
 	}
+}
+
+// lifecycleEvent is the protected-lifecycle and delete-family fixture helper.
+// The five vectors below exist because the browser materializer originally
+// folded only plain transitions and archive: a repository that regressed or
+// deleted a task derived a different history in the browser than at the CLI,
+// and no corpus said so. These vectors are the statement of the fold that both
+// implementations now have to agree on.
+func lifecycleEvent(t *testing.T, name string, createdAt int64, payload LifecycleTransitionPayload, parents ...string) *gonostr.Event {
+	t.Helper()
+	return payloadEvent(t, name, createdAt, protocol.DomainTask, protocol.OpLifecycleTransition, payload, parents...)
+}
+
+func vectorReopenRegression(t *testing.T, base vectorBase) materializerVector {
+	t.Helper()
+	title := scalarSetEvent(t, "vec-reopen-title", 10, "title", `"regressed task"`)
+	open := lifecycleEvent(t, "vec-reopen-open", 20, openLifecyclePayload(), title.ID.Hex())
+	started := lifecycleEvent(t, "vec-reopen-started", 30,
+		LifecycleTransitionPayload{Status: "in_progress", StatusCategory: protocol.StatusStarted}, open.ID.Hex())
+	completed := lifecycleEvent(t, "vec-reopen-completed", 40,
+		LifecycleTransitionPayload{Status: "done", StatusCategory: protocol.StatusCompleted, Reason: "merged", CloseReason: "shipped"},
+		started.ID.Hex())
+	reopened := lifecycleEvent(t, "vec-reopen-reopen", 50,
+		LifecycleTransitionPayload{
+			Action: LifecycleActionReopen, Status: "open", StatusCategory: protocol.StatusUnstarted,
+			Reason: "regressed in production",
+		}, completed.ID.Hex())
+	reclosed := lifecycleEvent(t, "vec-reopen-reclose", 60,
+		LifecycleTransitionPayload{Status: "done", StatusCategory: protocol.StatusCompleted, CloseReason: "fixed again"},
+		reopened.ID.Hex())
+	// A plain transition out of a completed state is NOT a reopen, and the
+	// difference is observable: reopen clears the close, an ordinary
+	// transition to a started category leaves closed_at and close_reason
+	// exactly where they were. Only a non-terminal, non-started destination
+	// clears them. Freezing this distinction is the point of the vector.
+	restarted := lifecycleEvent(t, "vec-reopen-restart", 70,
+		LifecycleTransitionPayload{Status: "in_progress", StatusCategory: protocol.StatusStarted},
+		reclosed.ID.Hex())
+
+	events := []*gonostr.Event{title, open, started, completed, reopened, reclosed, restarted}
+	vector := base("lifecycle-reopen-regression",
+		"Reopen is a real state reversal, not a relabelling: a completed task that reopens clears closed_at, close_reason, and defer_until, becomes countable as open work again, and closes a second time with its own close reason. A plain transition out of the same completed state does not clear the close. Analytics that cannot fold this counts a regressed task as permanently done.",
+		vectorSteps(t, events))
+	vector.Permutations = reverseAndRotations(len(events))
+	return vector
+}
+
+func vectorProtectedLifecycleFamily(t *testing.T, base vectorBase) materializerVector {
+	t.Helper()
+	deferUntil := int64(900)
+	title := scalarSetEvent(t, "vec-protected-title", 10, "title", `"protected family"`)
+	open := lifecycleEvent(t, "vec-protected-open", 20, openLifecyclePayload(), title.ID.Hex())
+	deferred := lifecycleEvent(t, "vec-protected-defer", 30,
+		LifecycleTransitionPayload{
+			Action: LifecycleActionDefer, Status: "deferred", StatusCategory: protocol.StatusBacklog,
+			DeferUntil: &deferUntil,
+		}, open.ID.Hex())
+	undeferred := lifecycleEvent(t, "vec-protected-undefer", 40,
+		LifecycleTransitionPayload{Action: LifecycleActionUndefer, Status: "open", StatusCategory: protocol.StatusUnstarted},
+		deferred.ID.Hex())
+	archived := lifecycleEvent(t, "vec-protected-archive", 50,
+		LifecycleTransitionPayload{Action: LifecycleActionArchive}, undeferred.ID.Hex())
+	unarchived := lifecycleEvent(t, "vec-protected-unarchive", 60,
+		LifecycleTransitionPayload{Action: LifecycleActionUnarchive}, archived.ID.Hex())
+	duplicate := lifecycleEvent(t, "vec-protected-duplicate", 70,
+		LifecycleTransitionPayload{
+			Action: LifecycleActionDuplicateMerge, Status: "duplicate", StatusCategory: protocol.StatusCanceled,
+			RelatedTaskID: "task-9",
+		}, unarchived.ID.Hex())
+	superseded := lifecycleEvent(t, "vec-protected-supersede", 80,
+		LifecycleTransitionPayload{
+			Action: LifecycleActionSupersede, Status: "superseded", StatusCategory: protocol.StatusCanceled,
+			RelatedTaskID: "task-8",
+		}, duplicate.ID.Hex())
+
+	events := []*gonostr.Event{title, open, deferred, undeferred, archived, unarchived, duplicate, superseded}
+	vector := base("lifecycle-protected-family",
+		"The whole protected lifecycle vocabulary in one causal chain: defer parks a task with a future deadline, undefer requires the causally current deferred state, archive and unarchive move only archived_at and forbid a destination, and duplicate-merge and supersede each pin their related task. Every action's effects and its exact refusal wording are part of the fold.",
+		vectorSteps(t, events))
+	vector.Permutations = reverseAndRotations(len(events))
+	return vector
+}
+
+func vectorDeleteLiveTask(t *testing.T, base vectorBase) materializerVector {
+	t.Helper()
+	recoverUntil := int64(1000)
+	title := scalarSetEvent(t, "vec-delete-live-title", 10, "title", `"deleted while live"`)
+	open := lifecycleEvent(t, "vec-delete-live-open", 20, openLifecyclePayload(), title.ID.Hex())
+	description := scalarSetEvent(t, "vec-delete-live-description", 30, "description", `"still in flight"`, open.ID.Hex())
+	soft := payloadEvent(t, "vec-delete-live-soft", 40, protocol.DomainTask, protocol.OpDeleteSoft,
+		DeleteSoftPayload{Reason: "requested by the reporter", RecoverUntil: &recoverUntil}, description.ID.Hex())
+	blocked := scalarSetEvent(t, "vec-delete-live-blocked", 50, "owner", `"nobody"`, soft.ID.Hex())
+	restore := payloadEvent(t, "vec-delete-live-restore", 60, protocol.DomainTask, protocol.OpDeleteRestore,
+		DeleteRestorePayload{Reason: "deleted in error"}, soft.ID.Hex())
+	afterRestore := scalarSetEvent(t, "vec-delete-live-owner", 70, "owner", `"alice"`, restore.ID.Hex())
+
+	events := []*gonostr.Event{title, open, description, soft, blocked, restore, afterRestore}
+	vector := base("delete-live-task",
+		"A soft-deleted live task is a closed door, not a tombstone: deleted_at and recover_until are set, every operation other than restore and purge-marker is refused in those exact words, restore inside the recovery window clears both fields, and ordinary mutation resumes afterwards.",
+		vectorSteps(t, events))
+	vector.Permutations = reverseAndRotations(len(events))
+	return vector
+}
+
+func vectorDeleteCompletedPurge(t *testing.T, base vectorBase) materializerVector {
+	t.Helper()
+	recoverUntil := int64(100)
+	title := scalarSetEvent(t, "vec-purge-title", 10, "title", `"completed then purged"`)
+	open := lifecycleEvent(t, "vec-purge-open", 20, openLifecyclePayload(), title.ID.Hex())
+	completed := lifecycleEvent(t, "vec-purge-completed", 30,
+		LifecycleTransitionPayload{Status: "done", StatusCategory: protocol.StatusCompleted, CloseReason: "shipped"},
+		open.ID.Hex())
+	soft := payloadEvent(t, "vec-purge-soft", 40, protocol.DomainTask, protocol.OpDeleteSoft,
+		DeleteSoftPayload{Reason: "retention", RecoverUntil: &recoverUntil}, completed.ID.Hex())
+	purge := payloadEvent(t, "vec-purge-marker", 120, protocol.DomainTask, protocol.OpDeletePurgeMarker,
+		PurgeMarkerPayload{Reason: "retention window elapsed"}, soft.ID.Hex())
+
+	events := []*gonostr.Event{title, open, completed, soft, purge}
+	vector := base("delete-completed-purge",
+		"Deleting a completed task keeps its close, and a purge marker past the elapsed recovery deadline makes the task terminal: the live state still carries what was retained, while the publishable checkpoint redacts to the purged title and drops every conflict. Analytics that folds neither counts a purged task as a completion forever.",
+		vectorSteps(t, events))
+	vector.Permutations = reverseAndRotations(len(events))
+	return vector
+}
+
+func vectorReopenThenDelete(t *testing.T, base vectorBase) materializerVector {
+	t.Helper()
+	recoverUntil := int64(500)
+	title := scalarSetEvent(t, "vec-reopen-delete-title", 10, "title", `"reopened then deleted"`)
+	open := lifecycleEvent(t, "vec-reopen-delete-open", 20, openLifecyclePayload(), title.ID.Hex())
+	completed := lifecycleEvent(t, "vec-reopen-delete-completed", 30,
+		LifecycleTransitionPayload{Status: "done", StatusCategory: protocol.StatusCompleted, CloseReason: "shipped"},
+		open.ID.Hex())
+	reopened := lifecycleEvent(t, "vec-reopen-delete-reopen", 40,
+		LifecycleTransitionPayload{Action: LifecycleActionReopen, Status: "open", StatusCategory: protocol.StatusUnstarted},
+		completed.ID.Hex())
+	soft := payloadEvent(t, "vec-reopen-delete-soft", 50, protocol.DomainTask, protocol.OpDeleteSoft,
+		DeleteSoftPayload{Reason: "duplicate report", RecoverUntil: &recoverUntil}, reopened.ID.Hex())
+	restore := payloadEvent(t, "vec-reopen-delete-restore", 60, protocol.DomainTask, protocol.OpDeleteRestore,
+		DeleteRestorePayload{}, soft.ID.Hex())
+
+	events := []*gonostr.Event{title, open, completed, reopened, soft, restore}
+	vector := base("reopen-then-delete",
+		"The two families compose: a reopened task carries no close when it is soft-deleted, and restoring it returns it to the open state the reopen produced rather than to the completion the reopen reversed.",
+		vectorSteps(t, events))
+	vector.Permutations = reverseAndRotations(len(events))
+	return vector
 }
 
 type vectorBase func(name, about string, steps []vectorStep) materializerVector
@@ -455,6 +608,55 @@ func vectorV2Compatibility(t *testing.T, base vectorBase) materializerVector {
 	}
 	vector := base("v2-compatibility",
 		"The lossy V2 compatibility projection is part of the observable contract: the status vocabulary maps, unrepresentable relations and cross-repository targets are dropped, and the compatibility revision is stable across arrival order.",
+		vectorSteps(t, events))
+	vector.Permutations = reverseAndRotations(len(events))
+	return vector
+}
+
+// vectorDeleteRefusals exists because a port that reproduces only the happy
+// path has reproduced half a contract. Every refusal below is a sentence the
+// browser has to say in the same words as the CLI, and none of them is
+// reachable from the four vectors above.
+func vectorDeleteRefusals(t *testing.T, base vectorBase) materializerVector {
+	t.Helper()
+	early := int64(5)
+	bounded := int64(200)
+	title := scalarSetEvent(t, "vec-refuse-title", 10, "title", `"refusals"`)
+	open := lifecycleEvent(t, "vec-refuse-open", 20, openLifecyclePayload(), title.ID.Hex())
+	// A soft delete may name no deadline at all. A purge then has nothing to
+	// wait for and is refused, while restore stays unbounded.
+	softOpen := payloadEvent(t, "vec-refuse-soft-open", 30, protocol.DomainTask, protocol.OpDeleteSoft,
+		DeleteSoftPayload{Reason: "no deadline"}, open.ID.Hex())
+	purgeNoDeadline := payloadEvent(t, "vec-refuse-purge-no-deadline", 40, protocol.DomainTask, protocol.OpDeletePurgeMarker,
+		PurgeMarkerPayload{Reason: "cannot purge without a deadline"}, softOpen.ID.Hex())
+	// The deleted-task guard is a property of the task, not of the operation:
+	// a comment is refused in exactly the words a field write is.
+	comment := payloadEvent(t, "vec-refuse-comment", 45, protocol.DomainComment, protocol.OpCommentAppend,
+		protocol.CommentAppendPayload{Action: protocol.CommentActionCreate, Mode: protocol.CommentModeComment, Body: "can I still talk?"},
+		softOpen.ID.Hex())
+	restore := payloadEvent(t, "vec-refuse-restore", 50, protocol.DomainTask, protocol.OpDeleteRestore,
+		DeleteRestorePayload{}, softOpen.ID.Hex())
+	softBounded := payloadEvent(t, "vec-refuse-soft-bounded", 60, protocol.DomainTask, protocol.OpDeleteSoft,
+		DeleteSoftPayload{Reason: "bounded", RecoverUntil: &bounded}, restore.ID.Hex())
+	purgeEarly := payloadEvent(t, "vec-refuse-purge-early", 70, protocol.DomainTask, protocol.OpDeletePurgeMarker,
+		PurgeMarkerPayload{Reason: "too soon"}, softBounded.ID.Hex())
+	purgeNoReason := payloadEvent(t, "vec-refuse-purge-no-reason", 210, protocol.DomainTask, protocol.OpDeletePurgeMarker,
+		PurgeMarkerPayload{}, softBounded.ID.Hex())
+	restoreLate := payloadEvent(t, "vec-refuse-restore-late", 250, protocol.DomainTask, protocol.OpDeleteRestore,
+		DeleteRestorePayload{Reason: "too late"}, softBounded.ID.Hex())
+	// Concurrent with every delete above: a deadline already in the past, and
+	// a restore of a task that was never deleted.
+	softBackdated := payloadEvent(t, "vec-refuse-soft-backdated", 35, protocol.DomainTask, protocol.OpDeleteSoft,
+		DeleteSoftPayload{Reason: "backdated", RecoverUntil: &early}, open.ID.Hex())
+	restoreLive := payloadEvent(t, "vec-refuse-restore-live", 36, protocol.DomainTask, protocol.OpDeleteRestore,
+		DeleteRestorePayload{Reason: "nothing to restore"}, open.ID.Hex())
+
+	events := []*gonostr.Event{
+		title, open, softOpen, purgeNoDeadline, comment, restore, softBounded,
+		purgeEarly, purgeNoReason, restoreLate, softBackdated, restoreLive,
+	}
+	vector := base("delete-refusals",
+		"Every refusal the delete family owns, in the coordinator's exact words: a purge with no recovery deadline, a purge before the deadline elapses, a purge with no reason, a restore after the deadline elapses, a restore of a task that was never deleted, a recovery deadline already in the past, and the deleted-task guard refusing a comment exactly as it refuses a field write.",
 		vectorSteps(t, events))
 	vector.Permutations = reverseAndRotations(len(events))
 	return vector

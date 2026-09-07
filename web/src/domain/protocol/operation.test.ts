@@ -80,7 +80,7 @@ describe('kind-1900 operation validation certified against the Go materializer c
       }
       arrivals += 1
     }
-    expect(arrivals).toBe(85)
+    expect(arrivals).toBe(130)
     expect(compared).toBeGreaterThan(60)
   })
 
