@@ -1104,6 +1104,12 @@
           "package": "test/acceptance/replacement/dailyjourney",
           "test": "TestATeamOperatesAWholeWeekWithoutLinear",
           "gate": "acceptance-replacement"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/convergence",
+          "test": "TestCustomerReportsAreDeliberatelyGoOnly",
+          "gate": "acceptance-cross-language"
         }
       ],
       "state": "PARTIAL",
@@ -1373,6 +1379,24 @@
           "package": "internal/analytics",
           "test": "TestVerifyAnalyticsSeriesRefusesTampering",
           "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/convergence",
+          "test": "TestAnalyticsSeriesVectorsAreReproducibleFromTheCorpusOwnEvents",
+          "gate": "acceptance-cross-language"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/convergence",
+          "test": "TestTheAnalyticsCorpusIsSelfContainedExceptForItsCoverageQualifier",
+          "gate": "acceptance-cross-language"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/convergence",
+          "test": "TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt",
+          "gate": "acceptance-cross-language"
         }
       ],
       "state": "PARTIAL",
@@ -1955,6 +1979,12 @@
           "file": "web/e2e/product-shell.spec.ts",
           "test": "keyboard navigation skips, restores focus, and announces without reload",
           "gate": "web-e2e"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/convergence",
+          "test": "TestTheCertifiedCorporaAreReadInPlaceRatherThanCopied",
+          "gate": "acceptance-cross-language"
         }
       ],
       "state": "PARTIAL",

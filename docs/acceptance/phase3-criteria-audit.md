@@ -4,7 +4,7 @@ Workstream `nostrig-x7v` (Replacement acceptance), item 3 `nostrig-y1wj`.
 Manifest: [`test/acceptance/replacement/criteria.json`](../../test/acceptance/replacement/criteria.json).
 Rule tests: [`test/acceptance/replacement`](../../test/acceptance/replacement) — run by `make test`, and therefore by `make check` and by CI on every push.
 Group target: `make acceptance-phase3-criteria`, also in `make check`.
-Companion ledger: [`phase3-replacement-inventory.md`](phase3-replacement-inventory.md) — the same repository by replacement category.
+Companion ledgers: [`phase3-replacement-inventory.md`](phase3-replacement-inventory.md) — the same repository by replacement category — and [`phase3-cross-language-convergence.md`](phase3-cross-language-convergence.md), which carries the certified Go↔TypeScript corpora the analytics, notification, saved-view and offline-convergence rows rest on. `TestTheCriteriaAuditCitesTheCertifications` requires every browser test a criterion leans on to be a consumer that ledger names.
 
 The plan states eight acceptance criteria for Phase 3. Each was proved by the
 workstream designed to prove it, and after eleven workstreams nobody had asked

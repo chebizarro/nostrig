@@ -1,0 +1,475 @@
+{
+  "schema": "manifest.cross-language-certifications.v1",
+  "workstream": "nostrig-x7v",
+  "item": "nostrig-udpj",
+  "ledger": "docs/acceptance/phase3-cross-language-convergence.md",
+  "criteria": "test/acceptance/replacement/criteria.json",
+  "group_target": "acceptance-cross-language",
+  "contracts": [
+    {
+      "id": "materializer",
+      "subject": "Task materialization: causal fold, conflicts, checkpoints, replay basis, V2 projection",
+      "corpus": "internal/materializer/testdata/v1",
+      "corpus_files": 12,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/materializer",
+        "test": "TestMaterializerGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/materializer/corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/protocol/operation.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/protocol/validate.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/protocol/task-state.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/taskmodel/model.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/wire/canonical-json.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-4zz",
+        "nostrig-7ul"
+      ],
+      "agreement": "bi",
+      "notes": "The largest corpus and the one everything else stands on: 12 vectors over 285 frozen arrival orders, checkpoint-only restore, duplicate and ID collision, authorization outcomes, scalar LWW, observed-remove sets, dependency edges, comment streams, lifecycle and coordination gates, and the V2 compatibility projection."
+    },
+    {
+      "id": "saved-view",
+      "subject": "Saved-view filter AST: three-valued boolean composition, ordering, grouping, graph traversal, relative dates",
+      "corpus": "internal/savedview/testdata/v1",
+      "corpus_files": 8,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/savedview",
+        "test": "TestSavedViewGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/savedview/corpus.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-r2y",
+        "nostrig-3u1"
+      ],
+      "agreement": "tri",
+      "third_implementation": {
+        "kind": "go",
+        "package": "internal/viewquery",
+        "test": "TestCompiledQueryAgreesWithTheReferenceEvaluator",
+        "gate": "test"
+      },
+      "notes": "The one surface with three genuinely independent implementations of the same semantics: the pure Go reference evaluator, the SQL compiler in internal/viewquery, and the TypeScript port. The compiler is held to the evaluator over 240 randomly generated filters, and the evaluator is held to the corpus the browser reads -- so all three answer alike, and SQL may only ever produce candidates."
+    },
+    {
+      "id": "notification",
+      "subject": "Notification derivation: the six closed rules, preference precedence, idempotency keys",
+      "corpus": "internal/notification/testdata/v1",
+      "corpus_files": 9,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/notification",
+        "test": "TestNotificationGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/notification/corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/notification/purity.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-8pq",
+        "nostrig-nu8",
+        "nostrig-c33"
+      ],
+      "agreement": "tri",
+      "third_implementation": {
+        "kind": "go",
+        "package": "internal/notificationworker",
+        "test": "TestNotificationEndToEnd",
+        "gate": "test"
+      },
+      "notes": "Three paths reach the same notification: the pure evaluator over the frozen corpus, the TypeScript port over the same corpus, and the WORKER deriving from a real index and publishing a sealed delivery. The third is what makes the agreement load-bearing -- a worker-derived and a client-derived notification coalesce by idempotency key into one inbox entry, so the two derivations must agree or a recipient is told twice."
+    },
+    {
+      "id": "task-template",
+      "subject": "Templates and recurrence: prefill resolution, revision-pinned conformance, calendar recurrence",
+      "corpus": "internal/tasktemplate/testdata/v1",
+      "corpus_files": 12,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/tasktemplate",
+        "test": "TestTaskTemplateGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/tasktemplate/corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/tasktemplate/evaluator.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-bhx",
+        "nostrig-k6d"
+      ],
+      "agreement": "bi",
+      "notes": "Includes the two civil-time cases every calendar library leaves undefined -- a nonexistent local time shifts forward by the zone's exact gap, an ambiguous one takes the earlier UTC instant -- which is exactly the kind of decision two independent implementations drift on unless it is frozen in bytes."
+    },
+    {
+      "id": "mutation-contract",
+      "subject": "Registry mutation contract: which operations exist, which may be queued offline, gift-wrap timestamp window",
+      "corpus": "internal/taskfabric/testdata/v1",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/taskfabric",
+        "test": "TestMutationContractExport",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/mutation/registry.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-dj3",
+        "nostrig-820"
+      ],
+      "agreement": "bi",
+      "notes": "Not a derivation but a vocabulary, and the one that stops the browser signing commands the coordinator refuses. It is also the bridge under the offline-convergence criterion: both queues derive eligibility from this file, so the two surfaces cannot disagree about what may be queued at all."
+    },
+    {
+      "id": "naming-magic",
+      "subject": "Deterministic branch names and the frozen magic-word grammar",
+      "corpus": "internal/developmentautomation/testdata/v1",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/developmentautomation",
+        "test": "TestNamingMagicCorpus",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/automation/naming-corpus.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-bv2",
+        "nostrig-xt1"
+      ],
+      "agreement": "bi",
+      "notes": "A branch name is an identity: the association between a merged pull request and a task is derived from it, so a browser that generated a different name from the same task would be proposing work nothing could ever associate back."
+    },
+    {
+      "id": "presence",
+      "subject": "Ephemeral presence: device collapse, typing precedence, future-skew refusal",
+      "corpus": "internal/protocol/testdata/web/v1/presence.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/protocol",
+        "test": "TestWebPresenceGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/protocol/presence.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/relay/presence-registry.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-q9r"
+      ],
+      "agreement": "bi",
+      "notes": "Presence is kind-20900 and never canonical, so this corpus certifies a DISPLAY decision rather than state. It still has to agree: two clients showing different people on the same task is the visible failure."
+    },
+    {
+      "id": "analytics-series",
+      "subject": "Analytics series: closed measure/dimension vocabulary, bucketing, facts digest",
+      "corpus": "internal/analytics/testdata/web/v1/analytics-series.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/analytics",
+        "test": "TestWebAnalyticsSeriesGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/analytics/corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/worker/dashboards.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-tew",
+        "nostrig-05u"
+      ],
+      "agreement": "bi",
+      "reproducibility": {
+        "kind": "go",
+        "package": "test/acceptance/replacement/convergence",
+        "test": "TestAnalyticsSeriesVectorsAreReproducibleFromTheCorpusOwnEvents",
+        "gate": "acceptance-cross-language"
+      },
+      "notes": "The only corpus that ships its own signed events -- 29 of them -- rather than a derivation fixture, which makes it the one corpus whose vectors can be re-derived from its own bytes. The CLI is NOT a third implementation: it calls the Go library. Saying so keeps the agreement two-way and honest."
+    },
+    {
+      "id": "dashboard-entities",
+      "subject": "Dashboard entities: revision succession, tombstones, widget bounds",
+      "corpus": "internal/protocol/testdata/web/v1/dashboard-entities.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/protocol",
+        "test": "TestWebDashboardEntityGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/dashboard-entities.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-j3a",
+        "nostrig-05u"
+      ],
+      "agreement": "bi",
+      "notes": "A dashboard is a stored question whose answer derives at render, so this corpus certifies the question's identity and lifecycle rather than any number."
+    },
+    {
+      "id": "customer-entities",
+      "subject": "Customer directory entities: succession, tier, request links, archive",
+      "corpus": "internal/protocol/testdata/web/v1/customer-entities.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/protocol",
+        "test": "TestWebCustomerEntityGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/customer-entities.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-81q",
+        "nostrig-gag"
+      ],
+      "agreement": "bi",
+      "notes": "The directory crosses the boundary; the REPORTS derived from it deliberately do not. See the Go-only boundary below."
+    },
+    {
+      "id": "conversation-fold",
+      "subject": "Conversation origins: allowlisted references, observed-remove unlink fold",
+      "corpus": "internal/protocol/testdata/web/v1/conversation-fold.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/protocol",
+        "test": "TestWebConversationGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/conversation-fold.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-9am"
+      ],
+      "agreement": "bi",
+      "notes": "Manifest records where a conversation lives and never fetches it, so both sides must agree on a reference's normalized identity without either resolving it."
+    },
+    {
+      "id": "roadmap",
+      "subject": "Roadmap ordering and project rollups over the bounded project graph",
+      "corpus": "internal/project/testdata/web/v1/roadmap.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/project",
+        "test": "TestWebRoadmapGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/roadmap-corpus.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-ecy",
+        "nostrig-23w"
+      ],
+      "agreement": "bi",
+      "notes": "Roadmap order is deterministic by rank then coordinate, and rollups deduplicate tasks shared across nesting: two clients showing a different plan order would be showing a different plan."
+    },
+    {
+      "id": "intake-fold",
+      "subject": "Intake triage fold: state and disposition as independent dimensions, quarantine",
+      "corpus": "internal/intake/testdata/web/v1/intake-fold.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/intake",
+        "test": "TestWebIntakeGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/intake-fold.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/intake-visibility.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-n75",
+        "nostrig-dfn"
+      ],
+      "agreement": "bi",
+      "notes": "Admission is derived from the policy in force rather than authored, so a browser that folded admission differently would show a triager a different inbox than the coordinator has."
+    }
+  ],
+  "go_only": [
+    {
+      "id": "customer-report",
+      "subject": "Customer and SLA attainment reports derived from canonical history",
+      "go_package": "internal/customerreport",
+      "reason": "Documented 4k5.6 boundary: reports are a CLI derivation. The web surface shows the directory, triage badges, clocks and admin panels, and states the reports boundary rather than recomputing them.",
+      "boundary_test": {
+        "kind": "go",
+        "package": "test/acceptance/replacement/convergence",
+        "test": "TestCustomerReportsAreDeliberatelyGoOnly",
+        "gate": "acceptance-cross-language"
+      },
+      "go_evidence": [
+        {
+          "kind": "go",
+          "package": "internal/customerreport",
+          "test": "TestCustomerReportDerivesRevisionPinnedAttainment",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/customerreport",
+          "test": "TestCustomerReportIsPermutationIndependent",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/customerreport",
+          "test": "TestVerifyCustomerReportFactsRefusesTampering",
+          "gate": "test"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "corpora-read-in-place",
+      "statement": "Every certified corpus is read from the Go package that owns it, never copied under web/. A copy is a second source of truth, and the drift would be invisible on both sides.",
+      "citation": {
+        "kind": "go",
+        "package": "test/acceptance/replacement/convergence",
+        "test": "TestTheCertifiedCorporaAreReadInPlaceRatherThanCopied",
+        "gate": "acceptance-cross-language"
+      }
+    },
+    {
+      "id": "analytics-corpus-self-containment",
+      "statement": "The analytics corpus is self-contained for everything its derivation computes -- facts digest, evidence frontier, every bucket and total reproduce from its own signed events -- but NOT for its completeness qualifier, which is a statement about a workspace and not about the events. The browser reaches the same verdict for an unrelated reason: its port has no coverage notion in this derivation. The two sides agree on that one field by coincidence rather than by certification.",
+      "citation": {
+        "kind": "go",
+        "package": "test/acceptance/replacement/convergence",
+        "test": "TestTheAnalyticsCorpusIsSelfContainedExceptForItsCoverageQualifier",
+        "gate": "acceptance-cross-language"
+      }
+    },
+    {
+      "id": "analytics-corpus-single-frontier",
+      "statement": "Every vector in the analytics corpus stands at one evidence frontier, and it is the frontier a real index reaches from the corpus's own events. Digests agree across languages only at equal frontiers, so a corpus whose vectors straddled two would certify the browser against a moving target.",
+      "citation": {
+        "kind": "go",
+        "package": "test/acceptance/replacement/convergence",
+        "test": "TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt",
+        "gate": "acceptance-cross-language"
+      }
+    }
+  ],
+  "uncertified_browser_evidence": [
+    {
+      "file": "web/src/domain/mutation/service.test.ts",
+      "why": "Browser-only behaviour rather than a shared semantic core: how the client builds and seals a ContextVM command, and how it refuses a conflict resolution whose observed checkpoint has moved. There is no Go counterpart to agree with -- the coordinator receives the result, it does not build it -- so there is nothing to certify a corpus against. The VOCABULARY the client may use is certified, by the mutation-contract corpus.",
+      "cited_by_criterion": "offline-convergence"
+    }
+  ]
+}

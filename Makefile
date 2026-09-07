@@ -44,7 +44,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract api-schema sdk-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet race api-contract api-schema sdk-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -190,6 +190,38 @@ acceptance-phase3-criteria:
 	  ./test/acceptance/replacement/dailyjourney \
 	  ./test/acceptance/team
 
+# The cross-language certification group.
+#
+# Thirteen corpora hold the Go and TypeScript semantic cores together, and
+# each has two ends: the Go generator that owns the semantics and the browser
+# port that reads the corpus in place. This target runs every Go end at once,
+# plus the convergence walk that checks the corpora are self-contained and the
+# Go-only boundaries are still boundaries.
+#
+# The union is derived, not hand-kept: TestTheCrossLanguageGroupTargetRunsEveryCitedGoTest
+# parses this recipe in both directions -- nothing cited is missing, nothing
+# uncited is run.
+#
+# The TypeScript ends cannot run here; they need pnpm. They are gated by the
+# required CI web job (make web-test) and recorded in the ledger with that
+# gate, rather than folded in and quietly not run.
+acceptance-cross-language:
+	$(GO_CMD) test -mod=readonly -count=1 -run '^(TestAnalyticsSeriesVectorsAreReproducibleFromTheCorpusOwnEvents|TestCompiledQueryAgreesWithTheReferenceEvaluator|TestCustomerReportDerivesRevisionPinnedAttainment|TestCustomerReportIsPermutationIndependent|TestCustomerReportsAreDeliberatelyGoOnly|TestMaterializerGoldenVectors|TestMutationContractExport|TestNamingMagicCorpus|TestNotificationEndToEnd|TestNotificationGoldenVectors|TestSavedViewGoldenVectors|TestTaskTemplateGoldenVectors|TestTheAnalyticsCorpusCarriesTheFrontierItsVectorsWereTakenAt|TestTheAnalyticsCorpusIsSelfContainedExceptForItsCoverageQualifier|TestTheCertifiedCorporaAreReadInPlaceRatherThanCopied|TestVerifyCustomerReportFactsRefusesTampering|TestWebAnalyticsSeriesGoldenVectors|TestWebConversationGoldenVectors|TestWebCustomerEntityGoldenVectors|TestWebDashboardEntityGoldenVectors|TestWebIntakeGoldenVectors|TestWebPresenceGoldenVectors|TestWebRoadmapGoldenVectors)$$' \
+	  ./internal/analytics \
+	  ./internal/customerreport \
+	  ./internal/developmentautomation \
+	  ./internal/intake \
+	  ./internal/materializer \
+	  ./internal/notification \
+	  ./internal/notificationworker \
+	  ./internal/project \
+	  ./internal/protocol \
+	  ./internal/savedview \
+	  ./internal/taskfabric \
+	  ./internal/tasktemplate \
+	  ./internal/viewquery \
+	  ./test/acceptance/replacement/convergence
+
 # The same walk against disposable Docker relays. It is deliberately outside
 # check and test-full, exactly like compat-live: it fails rather than skips, and
 # a gate that required Docker would stop being runnable on a laptop.
@@ -320,7 +352,7 @@ test-binaries: build
 bd-name-review-gate:
 	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
 
-check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria
+check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria acceptance-cross-language
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 
