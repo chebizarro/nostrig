@@ -148,6 +148,13 @@ func (i *Indexer) rebuildRepository(ctx context.Context, repository string, opti
 	result.IntakeComparisons = intakeComparisons
 	if activeInputDigest == finalCorpus.digest {
 		for _, comparison := range comparisons {
+			if comparison.ActiveUnreadable {
+				// The served row could not be read, so nothing can be concluded
+				// about determinism from it. Refusing here would make a corrupt
+				// projection permanently unrepairable by the very operation whose
+				// job is to repair it.
+				continue
+			}
 			if !comparison.Equivalent {
 				err := fmt.Errorf("%w: identical input set produced different projection for %s", indexstore.ErrIntegrityViolation, comparison.Task.TaskID)
 				i.failGeneration(ctx, repository, generation, err)
@@ -1807,15 +1814,38 @@ func (i *Indexer) compareGenerations(ctx context.Context, repository, active, st
 			activeDigest = activeRecord.InputSetDigest
 		}
 		for _, key := range keys {
-			left, leftFound, err := tx.Task(ctx, key, active)
-			if err != nil {
-				return err
+			// The ACTIVE side is read tolerantly, and this is what makes a corrupt
+			// projection recoverable.
+			//
+			// A row that cannot be read canonically used to fail the whole rebuild,
+			// which meant corruption blocked the one operation that repairs it: the
+			// contract says projections are disposable and rebuild re-derives them,
+			// and that contract was void precisely when it was needed. An unreadable
+			// served row is now treated as not-comparable -- the staging side is
+			// still built and still activated -- so recovery works.
+			//
+			// It also cannot weaken the nondeterminism guard below: that guard only
+			// fires on a comparison where both sides were readable, and refusing to
+			// claim "identical inputs produced different projections" when one side
+			// could not be read is the honest reading, not a relaxation.
+			left, leftFound, leftErr := tx.Task(ctx, key, active)
+			if leftErr != nil {
+				left, leftFound = indexstore.TaskRecord{}, false
 			}
 			right, rightFound, err := tx.Task(ctx, key, staging)
 			if err != nil {
+				// The staging side was just built by this process. A failure there is
+				// a bug in the rebuild, not a finding about the served index.
 				return err
 			}
-			comparisons = append(comparisons, compareTaskProjection(key, left, leftFound, right, rightFound))
+			comparison := compareTaskProjection(key, left, leftFound, right, rightFound)
+			if leftErr != nil {
+				// Marked non-equivalent and non-comparable, so the comparison record
+				// says the served row was unreadable rather than absent.
+				comparison.Equivalent = false
+				comparison.ActiveUnreadable = true
+			}
+			comparisons = append(comparisons, comparison)
 		}
 		return nil
 	})

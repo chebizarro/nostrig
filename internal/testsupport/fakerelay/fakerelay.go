@@ -63,14 +63,21 @@ type Script struct {
 	// termination, so a test that asserts on partially delivered events is
 	// asserting on delivery rather than on a race with the teardown.
 	PauseBeforeTermination time.Duration
+	// RefusePublishReason makes every published EVENT answer OK:false with this
+	// reason. Empty accepts. It exists so "the relay said no" can be told apart
+	// from "the relay was not there", which are different facts about a write.
+	RefusePublishReason string
 }
 
 // Relay is a running in-process relay.
 type Relay struct {
-	server   *httptest.Server
-	script   Script
-	requests atomic.Int64
-	mu       sync.Mutex
+	server       *httptest.Server
+	script       Script
+	requests     atomic.Int64
+	publications atomic.Int64
+	mu           sync.Mutex
+	live         []*websocket.Conn
+	killed       bool
 }
 
 // Start runs a relay for the lifetime of the test.
@@ -93,6 +100,47 @@ func (r *Relay) Requests() int { return int(r.requests.Load()) }
 // Close stops the relay early; Start already registers cleanup.
 func (r *Relay) Close() { r.server.Close() }
 
+// Kill severs every live connection and stops accepting new ones.
+//
+// It exists because Close is not a kill. httptest.Server.Close stops the
+// listener and waits for outstanding HTTP requests, but a WebSocket connection
+// has been hijacked out of net/http's bookkeeping, so an already-connected
+// client keeps talking to a handler goroutine on a server that is notionally
+// shut down. A test that "killed" a relay that way was still being answered by
+// it, which is the opposite of the fact it meant to establish.
+func (r *Relay) Kill() {
+	r.mu.Lock()
+	r.killed = true
+	live := append([]*websocket.Conn(nil), r.live...)
+	r.live = nil
+	r.mu.Unlock()
+	for _, connection := range live {
+		_ = connection.CloseNow()
+	}
+	r.server.Close()
+}
+
+func (r *Relay) track(connection *websocket.Conn) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.killed {
+		return false
+	}
+	r.live = append(r.live, connection)
+	return true
+}
+
+func (r *Relay) untrack(connection *websocket.Conn) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for index, candidate := range r.live {
+		if candidate == connection {
+			r.live = append(r.live[:index], r.live[index+1:]...)
+			return
+		}
+	}
+}
+
 // Recover changes the termination behaviour every later subscription gets.
 //
 // It exists because a subscription gap is recorded against the relay it was
@@ -113,6 +161,11 @@ func (r *Relay) handle(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	defer connection.CloseNow()
+	if !r.track(connection) {
+		// Killed between accept and here: answer nothing.
+		return
+	}
+	defer r.untrack(connection)
 	ctx := request.Context()
 	for {
 		_, data, readErr := connection.Read(ctx)
@@ -124,7 +177,20 @@ func (r *Relay) handle(writer http.ResponseWriter, request *http.Request) {
 			continue
 		}
 		var label string
-		if json.Unmarshal(frame[0], &label) != nil || label != "REQ" {
+		if json.Unmarshal(frame[0], &label) != nil {
+			continue
+		}
+		if label == "EVENT" {
+			// A published EVENT is acknowledged so a publish path can be tested
+			// over a real socket. Without this a relay silently swallowed every
+			// publication, which made "the write landed on a relay" impossible to
+			// assert against anything but a stubbed transport.
+			if !r.acknowledge(ctx, connection, frame[1]) {
+				return
+			}
+			continue
+		}
+		if label != "REQ" {
 			continue
 		}
 		var subscriptionID string
@@ -137,6 +203,36 @@ func (r *Relay) handle(writer http.ResponseWriter, request *http.Request) {
 		}
 	}
 }
+
+// acknowledge replies to one published EVENT.
+//
+// Publications are accepted unless the script refuses them. A refusal is a real
+// NIP-01 OK:false with a machine-readable prefix, which is a different fact from
+// an unreachable relay and has to be assertable as such.
+func (r *Relay) acknowledge(ctx context.Context, connection *websocket.Conn, raw json.RawMessage) bool {
+	var event struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(raw, &event) != nil {
+		return true
+	}
+	r.publications.Add(1)
+	r.mu.Lock()
+	reason := r.script.RefusePublishReason
+	r.mu.Unlock()
+	accepted := reason == ""
+	if !accepted && !strings.Contains(reason, ":") {
+		reason = "invalid: " + reason
+	}
+	payload, err := json.Marshal([]any{"OK", event.ID, accepted, reason})
+	if err != nil {
+		return false
+	}
+	return connection.Write(ctx, websocket.MessageText, payload) == nil
+}
+
+// Publications is how many EVENT frames this relay has been sent.
+func (r *Relay) Publications() int { return int(r.publications.Load()) }
 
 // answer plays the script for one subscription and reports whether the
 // connection should stay open.

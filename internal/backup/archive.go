@@ -99,11 +99,26 @@ type ChainBreak struct {
 }
 
 func (e *ChainBreak) Error() string {
+	// The digests are printed in FULL.
+	//
+	// They were truncated to a 16-character prefix, and the acceptance walk
+	// caught what that costs: a real break printed "states 2f09edae364457b0...,
+	// recomputed 2f09edae364457b0..." -- two values that differ somewhere past
+	// the truncation and therefore read as identical. A refusal an operator
+	// cannot tell apart from a no-op is not a refusal they can act on.
 	return fmt.Sprintf("backup archive integrity violation: chunk chain break at %s %d: archive states %s, recomputed %s",
-		e.Frame, e.Index, shortDigest(e.Expected), shortDigest(e.Actual))
+		e.Frame, e.Index, describeDigest(e.Expected), describeDigest(e.Actual))
 }
 
 func (e *ChainBreak) Unwrap() error { return ErrArchiveIntegrity }
+
+// describeDigest renders a digest for an operator comparing two of them.
+func describeDigest(value string) string {
+	if value == "" {
+		return "(absent)"
+	}
+	return value
+}
 
 func shortDigest(value string) string {
 	if len(value) <= 16 {

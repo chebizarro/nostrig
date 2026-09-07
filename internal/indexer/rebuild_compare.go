@@ -25,10 +25,16 @@ type ProjectionComparison struct {
 }
 
 type TaskRebuildComparison struct {
-	Task       indexstore.TaskKey   `json:"task"`
-	Active     ProjectionComparison `json:"active"`
-	Staging    ProjectionComparison `json:"staging"`
-	Equivalent bool                 `json:"equivalent"`
+	Task    indexstore.TaskKey   `json:"task"`
+	Active  ProjectionComparison `json:"active"`
+	Staging ProjectionComparison `json:"staging"`
+	// ActiveUnreadable records that the SERVED row could not be read as
+	// canonical, which is a different fact from it being absent or different.
+	// A rebuild proceeds anyway -- that is how a corrupt projection is repaired
+	// -- and the nondeterminism guard cannot fire on a comparison where one side
+	// was never readable.
+	ActiveUnreadable bool `json:"active_unreadable,omitempty"`
+	Equivalent       bool `json:"equivalent"`
 }
 
 type MemoryProjectionComparison struct {

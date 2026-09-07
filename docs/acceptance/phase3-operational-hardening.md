@@ -1,0 +1,73 @@
+# Phase 3 acceptance ledger — Operational hardening
+
+Workstream `nostrig-3j4`, closed by `nostrig-cok7`.
+Suite: [`test/acceptance/opshardening`](../../test/acceptance/opshardening) —
+`make acceptance-ops-hardening`, included in `make check`.
+Design index: [operational-hardening-rollout.md](../designs/operational-hardening-rollout.md).
+
+## Criterion
+
+| Criterion | Result | Evidence |
+| --- | --- | --- |
+| Hosted service loss does not prevent reconstruction from team-selected relays and backups | **PASS** | `TestJourney1ReconstructionAfterTotalHostedServiceLoss` |
+
+## Journeys
+
+| # | Assertion | Result | Test |
+| --- | --- | --- | --- |
+| 1 | Total loss (coordinator handles discarded, both relays stopped, both index directories deleted and asserted gone) then reconstruction from one archive with no network: projections byte-identical at the same evidence frontier | **PASS** | `TestJourney1ReconstructionAfterTotalHostedServiceLoss` |
+| 1 | A revived relay converges rather than moving the reconstructed projection | **PASS** | same |
+| 1 | Deep verification of the reconstruction finds no drift | **PASS** | same |
+| 1 | Multi-relay contribution evidence records the second relay's exclusive events | **PASS** | same |
+| 1 | A single flipped archive byte is refused with the chunk-chain break stated | **PASS** | `TestJourney1TamperedArchiveIsRefused` |
+| 2 | A relay killed mid-publish leaves the write acknowledged by a surviving relay **and** byte-identically retained in the durable outbox | **PASS** | `TestJourney2RelayFailoverKeepsEveryWrite` |
+| 2 | The report names acknowledging and pending relays rather than implying pool-wide reach; the quorum error states the write landed | **PASS** | same |
+| 2 | The outbox survives a publisher restart with the event still byte-identical | **PASS** | same |
+| 2 | Reads under partial pool availability withhold completeness and open an attributed gap for the dead relay | **PASS** | `TestJourney2PartialPoolReadsDeclareTheirGaps` |
+| 2 | A relay that answers `OK:false` is recorded distinctly from a relay that is gone | **PASS** | `TestJourney2RelayRefusalIsNotAnOutage` |
+| 3 | A signed owner-published budget refuses a high-cost operation with the exact ceiling, the budget revision, and a retry-after | **PASS** | `TestJourney3SignedAbuseBudgetRefusesAHighCostOperation` |
+| 3 | The refused operation leaves no half-state (no archive written) | **PASS** | same |
+| 3 | The budget replenishes after its stated retry-after | **PASS** | same |
+| 3 | A repository with no signed budget is unlimited, not refused | **PASS** | `TestJourney3AbsentBudgetIsNotAZeroCeiling` |
+| 4 | Injected drift is detected and named; a clean corpus verifies clean | **PASS** | `TestJourney4CorruptionIsNamedThenRecovered` |
+| 4 | Rebuild recovers byte-identically, and byte-identically to a fresh build of the same corpus | **PASS** | same |
+| 4 | Retained events are untouched by projection corruption | **PASS** | same |
+| 5 | One tenant's fold panic is contained and attributed to that repository | **PASS** | `TestJourney5OneTenantsCatastropheDoesNotTouchAnother` |
+| 5 | The other tenant serves byte-identically, keeps its generation, accepts new writes, and verifies clean | **PASS** | same |
+| 5 | The broken tenant then recovers by rebuild from its own retained events | **PASS** | same |
+
+## Supporting unit-level proofs
+
+| Property | Test |
+| --- | --- |
+| Restore reconstructs byte-identical projections after the source index is deleted | `internal/backup.TestReconstructionFromArchiveProducesByteIdenticalProjections` |
+| A real mid-fold process kill recovers without drift | `internal/indexer.TestProcessKilledMidFoldRecoversWithoutDrift` |
+| A rogue metric label cannot explode series | `internal/metrics.TestRogueLabelCannotExplodeSeries` |
+| Concurrent budget guards cannot double-spend one token | `internal/abusebudget.TestConcurrentGuardsCannotDoubleSpendOneToken` |
+| The abuse budget is owner-only, with no grant path | `internal/coordination.TestAbuseBudgetIsOwnerOnly` |
+| A withheld scan records the same coverage gap an outage would | `internal/indexer.TestWithheldScanRecordsTheSameGapAnOutageWould` |
+| A rebuild exceeding its ceiling refuses and leaves no half-index | `internal/indexer.TestRebuildExceedingItsCeilingRefusesAndLeavesNoHalfIndex` |
+| Breaker state survives restart | `internal/nostr.TestBreakerStateSurvivesRestart` |
+
+## What this ledger does not claim
+
+Stated so a reader does not infer more than was tested. Each has a reason and,
+where it is work rather than a boundary, a bead.
+
+- **No coordinator HTTP process** is started by this walk. "Kill the
+  coordinator" discards in-process handles and reopens from disk, which is what
+  a restart does to this subsystem. The coordinator's serving surface is covered
+  by `test/acceptance/team`.
+- **Physical multi-tenant isolation is not claimed.** Repositories share one
+  SQLite file; logical isolation is proven, and a corrupt file or full disk
+  affects every tenant on that index. One index per tenant is a deployment
+  choice.
+- **The rebuild fold is not streaming** (`nostrig-gcxv`). The pre-flight
+  resource ceiling is what bounds memory today.
+- **Multi-region replication is not built** (`nostrig-ntu1`), because who wins a
+  divergence is a signed coordination-authority question.
+- **Deep verification does not compare every family record by record.**
+  `DeepVerifyUncoveredFamilies` names the owner-signed singletons it re-derives
+  without per-record comparison; a rule test fails if that list drifts.
+- **Relay-state durations are sampled**, not exact, to keep telemetry out of the
+  path that decides whether to attempt a relay.
