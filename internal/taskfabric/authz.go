@@ -50,14 +50,34 @@ const (
 	// by that ceiling, then by its own profile, then by its grant's method
 	// scopes -- three narrowings, all fail-closed.
 	RoleIntegrationBot Role = "integration-bot"
+	// RoleTriager is the service role the signed triager role narrows onto, and
+	// it exists for the same reason RoleNotificationWorker and RoleIntegrationBot
+	// do: it inherits from nothing.
+	//
+	// It was missing, and its absence was a real contradiction rather than a
+	// gap. The indexer admits a triage decision only from the repository owner
+	// or from a signer holding the triager role (coordination.triagerGrant),
+	// while the registry admitted triage/* to admin, operator, and maintainer
+	// alone. Since the signed triager role narrowed onto RoleDispatcher, a
+	// triager was refused method_denied by the coordinator, and an administrator
+	// who was not also a triager passed the coordinator only to have every
+	// indexer refuse the event it signed. The single principal who could
+	// complete a triage end to end was the repository owner.
+	//
+	// Mapping the signed triager role onto an existing service role would not
+	// have fixed it: widening RoleDispatcher would hand triage to every agent
+	// that dispatches work, which is exactly the authority the triager role was
+	// introduced to keep separate.
+	RoleTriager Role = "triager"
 )
 
 // serviceRoles is the closed set a method descriptor may list. Phase 3 adds
-// exactly one member, integration-bot, and it is added because an installed app
-// inherits from no human role: a signed role narrows onto one of these, and no
+// integration-bot, because an installed app inherits from no human role, and
+// triager, because deciding whose requests become work is not something a
+// dispatcher implicitly may do: a signed role narrows onto one of these, and no
 // descriptor grows a new role by adding one to the signed vocabulary.
 func serviceRoles() []Role {
-	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker, RoleIntegrationBot}
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker, RoleIntegrationBot, RoleTriager}
 }
 
 // AuthorizationMode is the closed operating mode of the service ACL.
@@ -1374,7 +1394,7 @@ type beadIssue struct {
 func allowedRole(roles []Role, method string) (Role, bool) {
 	// integration-bot is last: an installed app never borrows a human role, so
 	// it is only chosen when nothing else in the authority matches.
-	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleIntegrationBot} {
+	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleTriager, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleIntegrationBot} {
 		if containsRole(roles, role) && roleAllows(role, method) {
 			return role, true
 		}

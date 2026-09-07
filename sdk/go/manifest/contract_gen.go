@@ -13,7 +13,7 @@ package manifest
 // ContractSchemaID is the published v1 schema identity this SDK was generated
 // against. A client may report it so a mismatch with a deployment is a fact
 // somebody can see rather than a puzzle.
-const ContractSchemaID = "eecab8c0a900f47c66ad9dda7dc7cfb56218d4cc50b83d5aa30c0fa0ed9635d0"
+const ContractSchemaID = "fccb4db74317f7847074264dea56141daa34e3dcf2f107efa36836432865d22d"
 
 // ContractVersion names the published contract generation.
 const ContractVersion = "manifest.api.schema-contract.v1"
@@ -312,7 +312,7 @@ var methodInfo = map[string]MethodInfo{
 		Mutation:       "conversation",
 		Resource:       "conversation",
 		Read:           false,
-		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		AllowedRoles:   []string{"admin", "maintainer", "operator", "triager"},
 		RequiredParams: []string{"conversation_event", "expected_frontier_digest", "repo_addr"},
 	},
 	"conversation/list": {
@@ -336,7 +336,7 @@ var methodInfo = map[string]MethodInfo{
 		Mutation:       "conversation",
 		Resource:       "conversation",
 		Read:           false,
-		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		AllowedRoles:   []string{"admin", "maintainer", "operator", "triager"},
 		RequiredParams: []string{"conversation_event", "expected_frontier_digest", "repo_addr"},
 	},
 	"customer/archive": {
@@ -1407,7 +1407,7 @@ var methodInfo = map[string]MethodInfo{
 		Mutation:       "triage-accept",
 		Resource:       "triage",
 		Read:           false,
-		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		AllowedRoles:   []string{"admin", "maintainer", "operator", "triager"},
 		RequiredParams: []string{"accept_event", "repo_addr", "task_id", "title"},
 		OptionalParams: []string{"acceptance_criteria", "alias", "assignee", "description", "design", "due_at", "estimate_points", "expected_frontier_digest", "issue_type", "labels", "notes", "owner", "parent", "priority", "project", "queue", "status", "team_id"},
 	},
@@ -1416,7 +1416,7 @@ var methodInfo = map[string]MethodInfo{
 		Mutation:       "triage",
 		Resource:       "triage",
 		Read:           false,
-		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		AllowedRoles:   []string{"admin", "maintainer", "operator", "triager"},
 		RequiredParams: []string{"decision_event", "repo_addr"},
 		OptionalParams: []string{"expected_frontier_digest"},
 	},
@@ -1425,7 +1425,7 @@ var methodInfo = map[string]MethodInfo{
 		Mutation:       "triage",
 		Resource:       "triage",
 		Read:           false,
-		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		AllowedRoles:   []string{"admin", "maintainer", "operator", "triager"},
 		RequiredParams: []string{"decision_event", "repo_addr"},
 		OptionalParams: []string{"expected_frontier_digest"},
 	},
@@ -1434,7 +1434,7 @@ var methodInfo = map[string]MethodInfo{
 		Mutation:       "triage",
 		Resource:       "triage",
 		Read:           false,
-		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		AllowedRoles:   []string{"admin", "maintainer", "operator", "triager"},
 		RequiredParams: []string{"decision_event", "repo_addr"},
 		OptionalParams: []string{"expected_frontier_digest"},
 	},
@@ -1443,7 +1443,7 @@ var methodInfo = map[string]MethodInfo{
 		Mutation:       "triage",
 		Resource:       "triage",
 		Read:           false,
-		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		AllowedRoles:   []string{"admin", "maintainer", "operator", "triager"},
 		RequiredParams: []string{"decision_event", "repo_addr"},
 		OptionalParams: []string{"expected_frontier_digest"},
 	},

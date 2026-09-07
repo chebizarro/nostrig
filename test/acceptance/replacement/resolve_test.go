@@ -217,6 +217,19 @@ func (m *makefile) runsPackage(t *testing.T, root, target, pkg string) bool {
 		if strings.Contains(line, needle) || strings.Contains(line, "./...") {
 			return true
 		}
+		// A recursive pattern runs everything beneath it, which is how a
+		// workstream's suites are gathered under one target. `./a/b/...` runs
+		// `./a/b/c`, and a rule that did not know that would force every suite
+		// to be named twice.
+		for _, field := range strings.Fields(line) {
+			field = strings.Trim(field, "\"'")
+			if !strings.HasSuffix(field, "/...") {
+				continue
+			}
+			if strings.HasPrefix(needle+"/", strings.TrimSuffix(field, "...")) {
+				return true
+			}
+		}
 	}
 	return false
 }

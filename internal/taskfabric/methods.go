@@ -1461,8 +1461,15 @@ func teamPolicyDelegationRoles() []Role {
 // triager role narrows onto it. Holding the service role is necessary and never
 // sufficient: the coordination layer independently requires the signed triager
 // role or repository ownership, so a maintainer without one decides nothing.
+// triageRoles gates the five triage decisions and the two conversation-link
+// mutations a triager makes while taking them.
+//
+// RoleTriager is listed because the indexer requires the signed triager role for
+// exactly these operations; without it the coordinator and the indexer stated
+// different rules about the same role, and the only principal who satisfied both
+// was the repository owner.
 func triageRoles() []Role {
-	return []Role{RoleAdmin, RoleOperator, RoleMaintainer}
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleTriager}
 }
 
 // intakeReadRoles gates the intake read commands. Every role that may read at
@@ -1525,8 +1532,15 @@ func ServiceRolesForGrantRoles(roles []protocol.GrantRole) []Role {
 			mapped[RoleOperator] = struct{}{}
 		case protocol.GrantRoleMaintainer, protocol.GrantRoleTeamLead:
 			mapped[RoleMaintainer] = struct{}{}
-		case protocol.GrantRoleDispatcher, protocol.GrantRoleTriager:
+		case protocol.GrantRoleDispatcher:
 			mapped[RoleDispatcher] = struct{}{}
+		case protocol.GrantRoleTriager:
+			// A triager narrows onto BOTH roles, and needs both. RoleTriager is
+			// what the triage descriptors list; RoleDispatcher is what accepting
+			// a request needs, because acceptance converts through the ordinary
+			// task/create path rather than through a triage-only side door.
+			mapped[RoleDispatcher] = struct{}{}
+			mapped[RoleTriager] = struct{}{}
 		case protocol.GrantRoleWorker, protocol.GrantRoleTeamMember:
 			mapped[RoleWorker] = struct{}{}
 		case protocol.GrantRoleReviewer:

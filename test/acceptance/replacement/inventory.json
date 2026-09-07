@@ -7,18 +7,55 @@
   "categories": [
     {
       "category": "issues-and-fields",
-      "title": "Issues — model, typed fields, states, priorities, claim and close",
+      "title": "Issues \u2014 model, typed fields, states, priorities, claim and close",
       "origin": "both",
       "plan_section": "Rich issue fields/lifecycle",
       "delivered_by": [
-        {"workstream": "Phase 1 — Rich issue fields/lifecycle", "beads": ["nostrig-39q", "nostrig-2mv"]},
-        {"workstream": "Phase 0 — V3 operation/materializer", "beads": ["nostrig-4zz"]}
+        {
+          "workstream": "Phase 1 \u2014 Rich issue fields/lifecycle",
+          "beads": [
+            "nostrig-39q",
+            "nostrig-2mv"
+          ]
+        },
+        {
+          "workstream": "Phase 0 \u2014 V3 operation/materializer",
+          "beads": [
+            "nostrig-4zz"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "cmd/bd", "test": "TestBDCompatibilityCorpus", "gate": "test"},
-        {"kind": "go", "package": "test/compat/beads", "test": "TestBDCompatibilityProcessCorpus", "gate": "compat"},
-        {"kind": "go", "package": "internal/materializer", "test": "TestNewTaskValidatesImmutableConfiguration", "gate": "test"},
-        {"kind": "go", "package": "internal/taskfabric", "test": "TestDueDateIsAcceptedInTheFormBDSends", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "cmd/bd",
+          "test": "TestBDCompatibilityCorpus",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/compat/beads",
+          "test": "TestBDCompatibilityProcessCorpus",
+          "gate": "compat"
+        },
+        {
+          "kind": "go",
+          "package": "internal/materializer",
+          "test": "TestNewTaskValidatesImmutableConfiguration",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/taskfabric",
+          "test": "TestDueDateIsAcceptedInTheFormBDSends",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -26,16 +63,44 @@
     },
     {
       "category": "issue-lifecycle-operations",
-      "title": "Lifecycle — defer/undefer, reopen, supersede, duplicate, pin/hook, archive, delete/restore, purge marker, TTL",
+      "title": "Lifecycle \u2014 defer/undefer, reopen, supersede, duplicate, pin/hook, archive, delete/restore, purge marker, TTL",
       "origin": "both",
       "plan_section": "Defer/undefer with dates.",
       "delivered_by": [
-        {"workstream": "Phase 1 — Rich issue fields/lifecycle", "beads": ["nostrig-39q", "nostrig-cbm", "nostrig-j1c"]}
+        {
+          "workstream": "Phase 1 \u2014 Rich issue fields/lifecycle",
+          "beads": [
+            "nostrig-39q",
+            "nostrig-cbm",
+            "nostrig-j1c"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/materializer", "test": "TestDeferUndeferReopenAndArchiveSemantics", "gate": "test"},
-        {"kind": "go", "package": "internal/materializer", "test": "TestDeleteRestoreAndPurgeMarkerAreAuditPreserving", "gate": "test"},
-        {"kind": "go", "package": "internal/taskfabric", "test": "TestBDLifecyclePairsBothResolve", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/materializer",
+          "test": "TestDeferUndeferReopenAndArchiveSemantics",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/materializer",
+          "test": "TestDeleteRestoreAndPurgeMarkerAreAuditPreserving",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/taskfabric",
+          "test": "TestBDLifecyclePairsBothResolve",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -43,17 +108,42 @@
     },
     {
       "category": "dependency-graph-and-readiness",
-      "title": "Dependencies — full relation vocabulary, cycles, gates, external capabilities, ready --explain",
+      "title": "Dependencies \u2014 full relation vocabulary, cycles, gates, external capabilities, ready --explain",
       "origin": "both",
       "plan_section": "Dependency engine",
       "delivered_by": [
-        {"workstream": "Phase 1 — Dependency engine", "beads": ["nostrig-khp"]}
+        {
+          "workstream": "Phase 1 \u2014 Dependency engine",
+          "beads": [
+            "nostrig-khp"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/dependency", "test": "TestReadinessConvergesAcrossInputPermutationsAndRepeatedEvaluation", "gate": "test"},
-        {"kind": "go", "package": "internal/dependency", "test": "TestCheckHygieneFindsAllCyclesInStableOrder", "gate": "test"},
-        {"kind": "go", "package": "internal/dependency", "test": "TestChildGatesUseAllAndAnyFanOutSemantics", "gate": "test"},
-        {"kind": "go", "package": "cmd/bd", "test": "TestReadyExplainJSONFixture", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/dependency",
+          "test": "TestReadinessConvergesAcrossInputPermutationsAndRepeatedEvaluation",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/dependency",
+          "test": "TestCheckHygieneFindsAllCyclesInStableOrder",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/dependency",
+          "test": "TestChildGatesUseAllAndAnyFanOutSemantics",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/bd",
+          "test": "TestReadyExplainJSONFixture",
+          "gate": "test"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -61,7 +151,12 @@
           "External capability coordinates are supported as blocking or advisory targets; Beads' `bd ship` (cross-project capability shipment) has no backend and is a cataloged stub."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "cmd/bd", "test": "TestDispositionsRemainConsistent", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "cmd/bd",
+            "test": "TestDispositionsRemainConsistent",
+            "gate": "test"
+          }
         ]
       },
       "deferral_beads": [],
@@ -69,16 +164,43 @@
     },
     {
       "category": "comments-and-notes",
-      "title": "Comments and append-only notes — threading, edit history, deletion provenance, JSONL projection",
+      "title": "Comments and append-only notes \u2014 threading, edit history, deletion provenance, JSONL projection",
       "origin": "both",
       "plan_section": "Comments and notes",
       "delivered_by": [
-        {"workstream": "Phase 1 — Comments and notes", "beads": ["nostrig-ehx", "nostrig-kjq"]}
+        {
+          "workstream": "Phase 1 \u2014 Comments and notes",
+          "beads": [
+            "nostrig-ehx",
+            "nostrig-kjq"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance", "test": "TestCommentsMigrationExportAndRebuildAcceptance", "gate": "test"},
-        {"kind": "go", "package": "internal/materializer", "test": "TestCommentCreateThreadNoteAndOuterIdentity", "gate": "test"},
-        {"kind": "go", "package": "internal/materializer", "test": "TestConcurrentCommentEditsAndDeleteConverge", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance",
+          "test": "TestCommentsMigrationExportAndRebuildAcceptance",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/materializer",
+          "test": "TestCommentCreateThreadNoteAndOuterIdentity",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/materializer",
+          "test": "TestConcurrentCommentEditsAndDeleteConverge",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -90,12 +212,32 @@
       "origin": "both",
       "plan_section": "History/query/diff",
       "delivered_by": [
-        {"workstream": "Phase 1 — History/query/diff", "beads": ["nostrig-cge"]}
+        {
+          "workstream": "Phase 1 \u2014 History/query/diff",
+          "beads": [
+            "nostrig-cge"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/history", "test": "TestTimelineDeterministicConflictAuditAttributionAndPagination", "gate": "test"},
-        {"kind": "go", "package": "internal/history", "test": "TestDiffActiveWithRelayIsolatedAuthoritativeAndIncompleteModes", "gate": "test"},
-        {"kind": "go", "package": "internal/search", "test": "TestNormalizeScoreAndSnippetDeterministic", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/history",
+          "test": "TestTimelineDeterministicConflictAuditAttributionAndPagination",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/history",
+          "test": "TestDiffActiveWithRelayIsolatedAuthoritativeAndIncompleteModes",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/search",
+          "test": "TestNormalizeScoreAndSnippetDeterministic",
+          "gate": "test"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -103,16 +245,37 @@
     },
     {
       "category": "duplicate-detection",
-      "title": "Duplicate detection — deterministic exact/lexical scoring, reverse links, mark and merge",
+      "title": "Duplicate detection \u2014 deterministic exact/lexical scoring, reverse links, mark and merge",
       "origin": "beads",
       "plan_section": "Duplicate detection",
       "delivered_by": [
-        {"workstream": "Phase 1 — Duplicate detection", "beads": ["nostrig-ux2", "nostrig-mbx"]}
+        {
+          "workstream": "Phase 1 \u2014 Duplicate detection",
+          "beads": [
+            "nostrig-ux2",
+            "nostrig-mbx"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/search", "test": "TestCompareDuplicateDocumentsLexicalWeightingAndRounding", "gate": "test"},
-        {"kind": "go", "package": "internal/indexer", "test": "TestDuplicateReadServicesClassifyScorePaginateAndQualify", "gate": "test"},
-        {"kind": "go", "package": "internal/indexer", "test": "TestDuplicateScanLimitsFailWithoutPartialResults", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/search",
+          "test": "TestCompareDuplicateDocumentsLexicalWeightingAndRounding",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/indexer",
+          "test": "TestDuplicateReadServicesClassifyScorePaginateAndQualify",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/indexer",
+          "test": "TestDuplicateScanLimitsFailWithoutPartialResults",
+          "gate": "test"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -121,21 +284,43 @@
         ],
         "fail_if_improved": []
       },
-      "deferral_beads": ["nostrig-cs2r"],
+      "deferral_beads": [
+        "nostrig-cs2r"
+      ],
       "notes": "No executable fail-if-improved assertion exists for the semantic deferral: nothing today asserts that embeddings are absent. Tracked as a gap by nostrig-cs2r rather than claimed as covered."
     },
     {
       "category": "memory",
-      "title": "Persistent memory — remember/recall/forget/prime, scopes, Beads interchange",
+      "title": "Persistent memory \u2014 remember/recall/forget/prime, scopes, Beads interchange",
       "origin": "beads",
       "plan_section": "Memory",
       "delivered_by": [
-        {"workstream": "Phase 1 — Memory", "beads": ["nostrig-ica"]}
+        {
+          "workstream": "Phase 1 \u2014 Memory",
+          "beads": [
+            "nostrig-ica"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/memory", "test": "TestPackPrimeDeterministicAndAtomicBudgets", "gate": "test"},
-        {"kind": "go", "package": "internal/memory", "test": "TestReducerConvergesAcrossArrivalPermutations", "gate": "test"},
-        {"kind": "go", "package": "cmd/bd", "test": "TestPrimeGuidanceFixture", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/memory",
+          "test": "TestPackPrimeDeterministicAndAtomicBudgets",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/memory",
+          "test": "TestReducerConvergesAcrossArrivalPermutations",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/bd",
+          "test": "TestPrimeGuidanceFixture",
+          "gate": "test"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -143,24 +328,54 @@
           "Only plaintext `public` and `internal` sensitivity is supported; encrypted/private memory was deferred to Phase 2 and has not landed in Phase 3."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "internal/memory", "test": "TestPackPrimeFailsClosed", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "internal/memory",
+            "test": "TestPackPrimeFailsClosed",
+            "gate": "test"
+          }
         ]
       },
-      "deferral_beads": ["nostrig-4tlr"],
+      "deferral_beads": [
+        "nostrig-4tlr"
+      ],
       "notes": "Prime fails closed on unsupported sensitivity rather than silently downgrading, which is the assertion that must change on the day encrypted memory lands. Encryption itself is the shared content-encryption deferral, nostrig-4tlr."
     },
     {
       "category": "formulas-molecules-and-wisps",
-      "title": "Formulas, molecules, wisps and gates — declarative runs, human/timer/adapter gates, TTL promotion",
+      "title": "Formulas, molecules, wisps and gates \u2014 declarative runs, human/timer/adapter gates, TTL promotion",
       "origin": "beads",
       "plan_section": "Formulas/molecules/wisps",
       "delivered_by": [
-        {"workstream": "Phase 1 — Formulas/molecules/wisps", "beads": ["nostrig-49t", "nostrig-e3l", "nostrig-z47", "nostrig-03q"]}
+        {
+          "workstream": "Phase 1 \u2014 Formulas/molecules/wisps",
+          "beads": [
+            "nostrig-49t",
+            "nostrig-e3l",
+            "nostrig-z47",
+            "nostrig-03q"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance", "test": "TestFormulaMoleculePourGateProgressAndWispExpiry", "gate": "test"},
-        {"kind": "go", "package": "internal/formula", "test": "TestInstantiateIsDeterministicAndBuildsRealTaskIdentities", "gate": "test"},
-        {"kind": "go", "package": "internal/dependency", "test": "TestAdapterGateResolversAreClosedProofBackedAndCalledOncePerGroup", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance",
+          "test": "TestFormulaMoleculePourGateProgressAndWispExpiry",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/formula",
+          "test": "TestInstantiateIsDeterministicAndBuildsRealTaskIdentities",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/dependency",
+          "test": "TestAdapterGateResolversAreClosedProofBackedAndCalledOncePerGroup",
+          "gate": "test"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -170,8 +385,18 @@
           "`bd mol bond` and `bd mol distill` are cataloged stubs: composition is not invented on the compatibility surface."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "internal/bdcompat", "test": "TestBondAndDistillAreStubsNotInventedComposition", "gate": "test"},
-          {"kind": "go", "package": "internal/dependency", "test": "TestMissingGateResolverNeverDefaultsToSuccess", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "internal/bdcompat",
+            "test": "TestBondAndDistillAreStubsNotInventedComposition",
+            "gate": "test"
+          },
+          {
+            "kind": "go",
+            "package": "internal/dependency",
+            "test": "TestMissingGateResolverNeverDefaultsToSuccess",
+            "gate": "test"
+          }
         ]
       },
       "deferral_beads": [],
@@ -179,16 +404,36 @@
     },
     {
       "category": "hierarchy-and-swarm",
-      "title": "Hierarchy — display aliases, rollups, close eligibility — and swarm validation",
+      "title": "Hierarchy \u2014 display aliases, rollups, close eligibility \u2014 and swarm validation",
       "origin": "beads",
       "plan_section": "Hierarchy/swarm",
       "delivered_by": [
-        {"workstream": "Phase 1 — Hierarchy/swarm", "beads": ["nostrig-36r"]}
+        {
+          "workstream": "Phase 1 \u2014 Hierarchy/swarm",
+          "beads": [
+            "nostrig-36r"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/indexer", "test": "TestHierarchyServicesDirectRecursiveRollupAndEligibility", "gate": "test"},
-        {"kind": "go", "package": "internal/dependency", "test": "TestSwarmAnalyzerHierarchyBlocksReadinessAndWaves", "gate": "test"},
-        {"kind": "go", "package": "cmd/manifest", "test": "TestSwarmValidateCLIStableJSONAndText", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/indexer",
+          "test": "TestHierarchyServicesDirectRecursiveRollupAndEligibility",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/dependency",
+          "test": "TestSwarmAnalyzerHierarchyBlocksReadinessAndWaves",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/manifest",
+          "test": "TestSwarmValidateCLIStableJSONAndText",
+          "gate": "test"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -197,21 +442,43 @@
         ],
         "fail_if_improved": []
       },
-      "deferral_beads": ["nostrig-xjlj"],
+      "deferral_beads": [
+        "nostrig-xjlj"
+      ],
       "notes": "The validator composes hierarchy, blocks edges, SCC cycles and dispatch waves without mutating anything. No assertion pins the absence of dispatch; tracked by nostrig-xjlj."
     },
     {
       "category": "hygiene",
-      "title": "Hygiene reports — stale, orphans, lint, doctor, stats, preflight",
+      "title": "Hygiene reports \u2014 stale, orphans, lint, doctor, stats, preflight",
       "origin": "beads",
       "plan_section": "Hygiene",
       "delivered_by": [
-        {"workstream": "Phase 1 — Hygiene", "beads": ["nostrig-4r5"]}
+        {
+          "workstream": "Phase 1 \u2014 Hygiene",
+          "beads": [
+            "nostrig-4r5"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/hygiene", "test": "TestDoctorPassesAHealthyRepositoryAndOrdersDiagnostics", "gate": "test"},
-        {"kind": "go", "package": "internal/hygiene", "test": "TestStaleAppliesFrozenCutoffStatusAndActivityRules", "gate": "test"},
-        {"kind": "go", "package": "cmd/bd", "test": "TestHygieneReportsProduceContractedExits", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/hygiene",
+          "test": "TestDoctorPassesAHealthyRepositoryAndOrdersDiagnostics",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/hygiene",
+          "test": "TestStaleAppliesFrozenCutoffStatusAndActivityRules",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/bd",
+          "test": "TestHygieneReportsProduceContractedExits",
+          "gate": "test"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -219,31 +486,69 @@
     },
     {
       "category": "history-retention-compaction-and-cleanup",
-      "title": "Compaction and cleanup — semantic compaction, squash, gc, prune, relay-history retention",
+      "title": "Compaction and cleanup \u2014 semantic compaction, squash, gc, prune, relay-history retention",
       "origin": "beads",
       "plan_section": "Relay-history GC and semantic compaction are N/A to this row.",
       "delivered_by": [],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/bdcompat", "test": "TestStubsAreDeterministicAndLandWithTheContractItem", "gate": "test"},
-        {"kind": "go", "package": "cmd/bd", "test": "TestEveryCatalogedStubFailsIdenticallyFromAPoisonedWorkspace", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/bdcompat",
+          "test": "TestStubsAreDeterministicAndLandWithTheContractItem",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/bd",
+          "test": "TestEveryCatalogedStubFailsIdenticallyFromAPoisonedWorkspace",
+          "gate": "test"
+        }
       ],
       "state": "GAP",
-      "deferral_beads": ["nostrig-jifg"],
+      "deferral_beads": [
+        "nostrig-jifg"
+      ],
       "notes": "Nothing landed. `bd compact|squash|gc|prune` are cataloged stubs that refuse with exit 9 and name a native alternative, because the compatibility shell must not delete durable signed evidence. Relay-history GC and index compaction remain indexer/storage concerns with no owner; filed as nostrig-jifg. The refusal is proven; the capability is not claimed."
     },
     {
       "category": "beads-interchange",
-      "title": "Beads interchange — JSONL export/import of issues, dependencies, labels, comments, memories, batches",
+      "title": "Beads interchange \u2014 JSONL export/import of issues, dependencies, labels, comments, memories, batches",
       "origin": "beads",
       "plan_section": "Interchange",
       "delivered_by": [
-        {"workstream": "Phase 1 — Interchange", "beads": ["nostrig-4po", "nostrig-9ki"]}
+        {
+          "workstream": "Phase 1 \u2014 Interchange",
+          "beads": [
+            "nostrig-4po",
+            "nostrig-9ki"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "cmd/bd", "test": "TestExportStreamsJSONLWithReportOnStderr", "gate": "test"},
-        {"kind": "go", "package": "test/compat/beads", "test": "TestBDCompatibilityProcessCorpus", "gate": "compat"},
-        {"kind": "go", "package": "test/acceptance", "test": "TestCommentsMigrationExportAndRebuildAcceptance", "gate": "test"},
-        {"kind": "go", "package": "test/compat/beads", "test": "TestBDCompatibilityLiveCorpus", "gate": "compat-live"}
+        {
+          "kind": "go",
+          "package": "cmd/bd",
+          "test": "TestExportStreamsJSONLWithReportOnStderr",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/compat/beads",
+          "test": "TestBDCompatibilityProcessCorpus",
+          "gate": "compat"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance",
+          "test": "TestCommentsMigrationExportAndRebuildAcceptance",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/compat/beads",
+          "test": "TestBDCompatibilityLiveCorpus",
+          "gate": "compat-live"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -251,17 +556,46 @@
     },
     {
       "category": "bd-cli-compatibility",
-      "title": "`bd` command compatibility — parsing, output, exit codes, config discovery, catalog coverage",
+      "title": "`bd` command compatibility \u2014 parsing, output, exit codes, config discovery, catalog coverage",
       "origin": "beads",
       "plan_section": "`bd` compatibility binary",
       "delivered_by": [
-        {"workstream": "Phase 1 — bd compatibility binary", "beads": ["nostrig-4ye", "nostrig-bbt", "nostrig-9h7", "nostrig-kzp", "nostrig-7tm"]}
+        {
+          "workstream": "Phase 1 \u2014 bd compatibility binary",
+          "beads": [
+            "nostrig-4ye",
+            "nostrig-bbt",
+            "nostrig-9h7",
+            "nostrig-kzp",
+            "nostrig-7tm"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "cmd/bd", "test": "TestBDCompatibilityCatalogCoverage", "gate": "test"},
-        {"kind": "go", "package": "cmd/bd", "test": "TestTheContractTableMatchesTheCatalog", "gate": "test"},
-        {"kind": "go", "package": "test/compat/beads", "test": "TestBDCompatibilityProcessCorpus", "gate": "compat"},
-        {"kind": "go", "package": "test/compat/beads", "test": "TestBDCompatibilityLiveCorpus", "gate": "compat-live"}
+        {
+          "kind": "go",
+          "package": "cmd/bd",
+          "test": "TestBDCompatibilityCatalogCoverage",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/bd",
+          "test": "TestTheContractTableMatchesTheCatalog",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/compat/beads",
+          "test": "TestBDCompatibilityProcessCorpus",
+          "gate": "compat"
+        },
+        {
+          "kind": "go",
+          "package": "test/compat/beads",
+          "test": "TestBDCompatibilityLiveCorpus",
+          "gate": "compat-live"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -270,8 +604,18 @@
           "Distributing a binary named `bd` remains gated on legal review (`make bd-name-review-gate`)."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "cmd/bd", "test": "TestDispositionsRemainConsistent", "gate": "test"},
-          {"kind": "go", "package": "internal/bdcompat", "test": "TestDoltIsNotApplicableRatherThanUnimplementedDatabase", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "cmd/bd",
+            "test": "TestDispositionsRemainConsistent",
+            "gate": "test"
+          },
+          {
+            "kind": "go",
+            "package": "internal/bdcompat",
+            "test": "TestDoltIsNotApplicableRatherThanUnimplementedDatabase",
+            "gate": "test"
+          }
         ]
       },
       "deferral_beads": [],
@@ -279,17 +623,45 @@
     },
     {
       "category": "multi-agent-coordination-and-claims",
-      "title": "Multi-agent coordination — atomic claim grants, queue+claim bundles, collision-free IDs, actor attribution",
+      "title": "Multi-agent coordination \u2014 atomic claim grants, queue+claim bundles, collision-free IDs, actor attribution",
       "origin": "both",
       "plan_section": "Coordination authority",
       "delivered_by": [
-        {"workstream": "Phase 0 — Coordination authority", "beads": ["nostrig-3pq", "nostrig-ncz", "nostrig-uh7", "nostrig-afb"]}
+        {
+          "workstream": "Phase 0 \u2014 Coordination authority",
+          "beads": [
+            "nostrig-3pq",
+            "nostrig-ncz",
+            "nostrig-uh7",
+            "nostrig-afb"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance", "test": "TestThreeAgentAcceptanceContract", "gate": "acceptance-contract"},
-        {"kind": "go", "package": "internal/coordination", "test": "TestClaimGrantLeaseBoundaries", "gate": "test"},
-        {"kind": "go", "package": "internal/coordination", "test": "TestEventualWinnerIsDeterministicAndUnsafe", "gate": "test"},
-        {"kind": "go", "package": "test/acceptance", "test": "TestFinalThreeAgentLiveAcceptance", "gate": "acceptance-three-agent"}
+        {
+          "kind": "go",
+          "package": "test/acceptance",
+          "test": "TestThreeAgentAcceptanceContract",
+          "gate": "acceptance-contract"
+        },
+        {
+          "kind": "go",
+          "package": "internal/coordination",
+          "test": "TestClaimGrantLeaseBoundaries",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/coordination",
+          "test": "TestEventualWinnerIsDeterministicAndUnsafe",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance",
+          "test": "TestFinalThreeAgentLiveAcceptance",
+          "gate": "acceptance-three-agent"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -297,16 +669,42 @@
     },
     {
       "category": "workflows-states-and-label-groups",
-      "title": "Configurable workflows — states and categories, priorities, label groups, transition policy",
+      "title": "Configurable workflows \u2014 states and categories, priorities, label groups, transition policy",
       "origin": "linear",
       "plan_section": "Configurable workflows",
       "delivered_by": [
-        {"workstream": "Phase 2 — Configurable workflows", "beads": ["nostrig-a93"]}
+        {
+          "workstream": "Phase 2 \u2014 Configurable workflows",
+          "beads": [
+            "nostrig-a93"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/workflow", "test": "TestEnforcementTransitionGraph", "gate": "test"},
-        {"kind": "go", "package": "internal/workflow", "test": "TestEnforcementLabelGroups", "gate": "test"},
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestTeamConfiguresItselfEntirelyThroughSignedState", "gate": "acceptance-team"}
+        {
+          "kind": "go",
+          "package": "internal/workflow",
+          "test": "TestEnforcementTransitionGraph",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/workflow",
+          "test": "TestEnforcementLabelGroups",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestTeamConfiguresItselfEntirelyThroughSignedState",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -314,7 +712,12 @@
           "Label groups ship inside workflow configuration and are enforced there; label propagation (a Beads feature) is implemented nowhere and is a cataloged bd stub, because propagation would create unsigned derived state."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "cmd/bd", "test": "TestDispositionsRemainConsistent", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "cmd/bd",
+            "test": "TestDispositionsRemainConsistent",
+            "gate": "test"
+          }
         ]
       },
       "deferral_beads": [],
@@ -326,15 +729,56 @@
       "origin": "linear",
       "plan_section": "Projects/initiatives/milestones",
       "delivered_by": [
-        {"workstream": "Phase 2 — Projects/initiatives/milestones", "beads": ["nostrig-ecy", "nostrig-0ww"]},
-        {"workstream": "Phase 3 — Complete web product (certified roadmap)", "beads": ["nostrig-23w"]}
+        {
+          "workstream": "Phase 2 \u2014 Projects/initiatives/milestones",
+          "beads": [
+            "nostrig-ecy",
+            "nostrig-0ww"
+          ]
+        },
+        {
+          "workstream": "Phase 3 \u2014 Complete web product (certified roadmap)",
+          "beads": [
+            "nostrig-23w"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance", "test": "TestProjectsAcceptanceContract", "gate": "test"},
-        {"kind": "go", "package": "internal/project", "test": "TestListRoadmapOrdersByScopeRankThenCoordinate", "gate": "test"},
-        {"kind": "go", "package": "internal/project", "test": "TestRollupDeduplicatesSharedTasksAcrossNesting", "gate": "test"},
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestRolloverAndRollupsAreDeterministicAndReproducible", "gate": "acceptance-team"},
-        {"kind": "web", "file": "web/src/domain/entities/roadmap-corpus.test.ts", "gate": "web-test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance",
+          "test": "TestProjectsAcceptanceContract",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/project",
+          "test": "TestListRoadmapOrdersByScopeRankThenCoordinate",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/project",
+          "test": "TestRollupDeduplicatesSharedTasksAcrossNesting",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestRolloverAndRollupsAreDeterministicAndReproducible",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/roadmap-corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -342,18 +786,55 @@
     },
     {
       "category": "cycles",
-      "title": "Cycles — timeboxes, capacity and scope, cooldown, rollover, velocity source facts",
+      "title": "Cycles \u2014 timeboxes, capacity and scope, cooldown, rollover, velocity source facts",
       "origin": "linear",
       "plan_section": "Cycles",
       "delivered_by": [
-        {"workstream": "Phase 2 — Cycles", "beads": ["nostrig-zx0", "nostrig-mui"]},
-        {"workstream": "Phase 3 — Analytics (cycle insights)", "beads": ["nostrig-1gf"]}
+        {
+          "workstream": "Phase 2 \u2014 Cycles",
+          "beads": [
+            "nostrig-zx0",
+            "nostrig-mui"
+          ]
+        },
+        {
+          "workstream": "Phase 3 \u2014 Analytics (cycle insights)",
+          "beads": [
+            "nostrig-1gf"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/cycle", "test": "TestCloseSnapshotMeasuresVelocityFromEvidence", "gate": "test"},
-        {"kind": "go", "package": "internal/cycle", "test": "TestRolloverIsReconstructibleFromSignedEventsAlone", "gate": "test"},
-        {"kind": "go", "package": "internal/cycle", "test": "TestStartScopeKeepsWorkThatWasDescopedMidCycle", "gate": "test"},
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestRolloverAndRollupsAreDeterministicAndReproducible", "gate": "acceptance-team"}
+        {
+          "kind": "go",
+          "package": "internal/cycle",
+          "test": "TestCloseSnapshotMeasuresVelocityFromEvidence",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/cycle",
+          "test": "TestRolloverIsReconstructibleFromSignedEventsAlone",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/cycle",
+          "test": "TestStartScopeKeepsWorkThatWasDescopedMidCycle",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestRolloverAndRollupsAreDeterministicAndReproducible",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -365,16 +846,60 @@
       "origin": "linear",
       "plan_section": "Saved views/search",
       "delivered_by": [
-        {"workstream": "Phase 2 — Saved views/search", "beads": ["nostrig-r2y"]},
-        {"workstream": "Phase 2/3 — TypeScript evaluator port", "beads": ["nostrig-3u1"]},
-        {"workstream": "Phase 3 — Accessible workflow and saved-view boards", "beads": ["nostrig-f39"]}
+        {
+          "workstream": "Phase 2 \u2014 Saved views/search",
+          "beads": [
+            "nostrig-r2y"
+          ]
+        },
+        {
+          "workstream": "Phase 2/3 \u2014 TypeScript evaluator port",
+          "beads": [
+            "nostrig-3u1"
+          ]
+        },
+        {
+          "workstream": "Phase 3 \u2014 Accessible workflow and saved-view boards",
+          "beads": [
+            "nostrig-f39"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/savedview", "test": "TestSavedViewGoldenVectors", "gate": "test"},
-        {"kind": "go", "package": "internal/savedview", "test": "TestBooleanCompositionIsThreeValued", "gate": "test"},
-        {"kind": "go", "package": "internal/viewquery", "test": "TestCompiledQueryAgreesWithTheReferenceEvaluator", "gate": "test"},
-        {"kind": "web", "file": "web/src/domain/savedview/corpus.test.ts", "gate": "web-test"},
-        {"kind": "web", "file": "web/src/domain/mutation/board-move-planner.test.ts", "gate": "web-test"}
+        {
+          "kind": "go",
+          "package": "internal/savedview",
+          "test": "TestSavedViewGoldenVectors",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/savedview",
+          "test": "TestBooleanCompositionIsThreeValued",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/viewquery",
+          "test": "TestCompiledQueryAgreesWithTheReferenceEvaluator",
+          "gate": "test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/savedview/corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/mutation/board-move-planner.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -382,19 +907,61 @@
     },
     {
       "category": "triage-and-intake",
-      "title": "Triage and intake — outside submission, quarantine, accept/decline/merge/snooze/route, forms",
+      "title": "Triage and intake \u2014 outside submission, quarantine, accept/decline/merge/snooze/route, forms",
       "origin": "linear",
       "plan_section": "Triage and intake",
       "delivered_by": [
-        {"workstream": "Phase 2 — Triage and intake", "beads": ["nostrig-n75", "nostrig-wjd", "nostrig-re1", "nostrig-pxu"]},
-        {"workstream": "Phase 3 — Certified relay-direct triage console", "beads": ["nostrig-dfn"]}
+        {
+          "workstream": "Phase 2 \u2014 Triage and intake",
+          "beads": [
+            "nostrig-n75",
+            "nostrig-wjd",
+            "nostrig-re1",
+            "nostrig-pxu"
+          ]
+        },
+        {
+          "workstream": "Phase 3 \u2014 Certified relay-direct triage console",
+          "beads": [
+            "nostrig-dfn"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestEveryTriageDecisionFoldsToItsOwnObservableOutcome", "gate": "acceptance-team"},
-        {"kind": "go", "package": "internal/intake", "test": "TestTriageFoldIsPermutationIndependent", "gate": "test"},
-        {"kind": "go", "package": "internal/taskfabric", "test": "TestIntakeStoryAcceptanceCreatesALinkedTask", "gate": "test"},
-        {"kind": "web", "file": "web/src/domain/entities/intake-fold.test.ts", "gate": "web-test"},
-        {"kind": "web-e2e", "file": "web/e2e/triage.spec.ts", "gate": "web-e2e"}
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestEveryTriageDecisionFoldsToItsOwnObservableOutcome",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "internal/intake",
+          "test": "TestTriageFoldIsPermutationIndependent",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/taskfabric",
+          "test": "TestIntakeStoryAcceptanceCreatesALinkedTask",
+          "gate": "test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/intake-fold.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/triage.spec.ts",
+          "gate": "web-e2e"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -402,29 +969,76 @@
     },
     {
       "category": "notifications-and-inbox",
-      "title": "Notifications and inbox — derived deliveries, preferences, read/snooze/dismiss, delivery adapters",
+      "title": "Notifications and inbox \u2014 derived deliveries, preferences, read/snooze/dismiss, delivery adapters",
       "origin": "linear",
       "plan_section": "Notification/inbox service",
       "delivered_by": [
-        {"workstream": "Phase 2 — Notification/inbox service", "beads": ["nostrig-8pq", "nostrig-c33", "nostrig-i0z"]},
-        {"workstream": "Phase 2/3 — TypeScript derivation port", "beads": ["nostrig-nu8"]}
+        {
+          "workstream": "Phase 2 \u2014 Notification/inbox service",
+          "beads": [
+            "nostrig-8pq",
+            "nostrig-c33",
+            "nostrig-i0z"
+          ]
+        },
+        {
+          "workstream": "Phase 2/3 \u2014 TypeScript derivation port",
+          "beads": [
+            "nostrig-nu8"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestNotificationRetriesNeverDuplicateAnInboxEntry", "gate": "acceptance-team"},
-        {"kind": "go", "package": "internal/notificationworker", "test": "TestNotificationEndToEnd", "gate": "test"},
-        {"kind": "go", "package": "internal/notification", "test": "TestNotificationGoldenVectors", "gate": "test"},
-        {"kind": "web", "file": "web/src/domain/notification/corpus.test.ts", "gate": "web-test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestNotificationRetriesNeverDuplicateAnInboxEntry",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "internal/notificationworker",
+          "test": "TestNotificationEndToEnd",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/notification",
+          "test": "TestNotificationGoldenVectors",
+          "gate": "test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/notification/corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
         "declared_limits": [
           "Mentions are structurally deferred: no rule derives a notification from an @mention.",
           "Slack channel subscription is a declared omission; Slack delivery is per-recipient preference routing only.",
-          "Shipped adapters are stdout, HTTPS webhook, and Slack. Push and email gateways — optional in the plan — are not built."
+          "Shipped adapters are stdout, HTTPS webhook, and Slack. Push and email gateways \u2014 optional in the plan \u2014 are not built."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "internal/notification", "test": "TestMentionsAreDeferredStructurally", "gate": "test"},
-          {"kind": "go", "package": "internal/notification", "test": "TestSlackChannelSubscriptionIsAnOmission", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "internal/notification",
+            "test": "TestMentionsAreDeferredStructurally",
+            "gate": "test"
+          },
+          {
+            "kind": "go",
+            "package": "internal/notification",
+            "test": "TestSlackChannelSubscriptionIsAnOmission",
+            "gate": "test"
+          }
         ]
       },
       "deferral_beads": [],
@@ -432,19 +1046,65 @@
     },
     {
       "category": "customer-requests-and-sla",
-      "title": "Customer requests and SLA — directory, conversation links, tiered SLA policies, routing, reports",
+      "title": "Customer requests and SLA \u2014 directory, conversation links, tiered SLA policies, routing, reports",
       "origin": "linear",
-      "plan_section": "Customer requests/SLA — complete",
+      "plan_section": "Customer requests/SLA \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 3 — Customer requests/SLA", "beads": ["nostrig-81q", "nostrig-9am", "nostrig-bd7", "nostrig-5v1", "nostrig-s8i", "nostrig-gag", "nostrig-2ms"]}
+        {
+          "workstream": "Phase 3 \u2014 Customer requests/SLA",
+          "beads": [
+            "nostrig-81q",
+            "nostrig-9am",
+            "nostrig-bd7",
+            "nostrig-5v1",
+            "nostrig-s8i",
+            "nostrig-gag",
+            "nostrig-2ms"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/notification", "test": "TestCustomerSLABreachRuleIsStrictAndLateAnswerStillBreaches", "gate": "test"},
-        {"kind": "go", "package": "internal/notificationworker", "test": "TestCustomerSLABreachSchedulingEndToEnd", "gate": "test"},
-        {"kind": "go", "package": "internal/customerreport", "test": "TestCustomerReportDerivesRevisionPinnedAttainment", "gate": "test"},
-        {"kind": "go", "package": "internal/coordination", "test": "TestCustomerAuthorizationUsesSignedActionGrantAndRefusesUnauthorizedPrincipal", "gate": "test"},
-        {"kind": "web", "file": "web/src/domain/entities/customer-entities.test.ts", "gate": "web-test"},
-        {"kind": "web-e2e", "file": "web/e2e/product-shell.spec.ts", "test": "the customer directory route is reachable", "gate": "web-e2e"}
+        {
+          "kind": "go",
+          "package": "internal/notification",
+          "test": "TestCustomerSLABreachRuleIsStrictAndLateAnswerStillBreaches",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/notificationworker",
+          "test": "TestCustomerSLABreachSchedulingEndToEnd",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/customerreport",
+          "test": "TestCustomerReportDerivesRevisionPinnedAttainment",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/coordination",
+          "test": "TestCustomerAuthorizationUsesSignedActionGrantAndRefusesUnauthorizedPrincipal",
+          "gate": "test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/entities/customer-entities.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/product-shell.spec.ts",
+          "test": "the customer directory route is reachable",
+          "gate": "web-e2e"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -453,7 +1113,12 @@
           "Customer/SLA reports are derived by the CLI from canonical history; the web surface states that boundary rather than deriving reports in the browser."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "internal/protocol", "test": "TestConversationReferenceAcceptedAndNormalizedWithoutFetching", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "internal/protocol",
+            "test": "TestConversationReferenceAcceptedAndNormalizedWithoutFetching",
+            "gate": "test"
+          }
         ]
       },
       "deferral_beads": [],
@@ -461,17 +1126,52 @@
     },
     {
       "category": "development-workflow-automation",
-      "title": "Development automation — branch names, PR magic words, CI-driven transitions, parent suggestions",
+      "title": "Development automation \u2014 branch names, PR magic words, CI-driven transitions, parent suggestions",
       "origin": "linear",
-      "plan_section": "Development automation — complete",
+      "plan_section": "Development automation \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 3 — Development automation", "beads": ["nostrig-3if", "nostrig-bv2", "nostrig-1g4", "nostrig-xt1", "nostrig-hbg", "nostrig-gal"]}
+        {
+          "workstream": "Phase 3 \u2014 Development automation",
+          "beads": [
+            "nostrig-3if",
+            "nostrig-bv2",
+            "nostrig-1g4",
+            "nostrig-xt1",
+            "nostrig-hbg",
+            "nostrig-gal"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestRelayOnlyDevelopmentAutomationJourneyEndsInOneParentSuggestion", "gate": "acceptance-development-automation"},
-        {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestMergedMagicWordRemainsNonAuthoritativeUntilExactOperationArrives", "gate": "acceptance-development-automation"},
-        {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestCompleteCIRemainsNonAuthoritativeUntilExactOperationArrives", "gate": "acceptance-development-automation"},
-        {"kind": "web", "file": "web/src/domain/automation/naming-corpus.test.ts", "gate": "web-test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance/developmentautomation",
+          "test": "TestRelayOnlyDevelopmentAutomationJourneyEndsInOneParentSuggestion",
+          "gate": "acceptance-development-automation"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/developmentautomation",
+          "test": "TestMergedMagicWordRemainsNonAuthoritativeUntilExactOperationArrives",
+          "gate": "acceptance-development-automation"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/developmentautomation",
+          "test": "TestCompleteCIRemainsNonAuthoritativeUntilExactOperationArrives",
+          "gate": "acceptance-development-automation"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/automation/naming-corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -479,48 +1179,135 @@
     },
     {
       "category": "integrations-adapters-webhooks-and-forge-writes",
-      "title": "Integrations — adapter SDK, Gitea/GitHub/GitLab/NIP-34 sources, loop-safe writers, webhooks, Slack",
+      "title": "Integrations \u2014 adapter SDK, Gitea/GitHub/GitLab/NIP-34 sources, loop-safe writers, webhooks, Slack",
       "origin": "linear",
-      "plan_section": "Integrations platform — complete",
+      "plan_section": "Integrations platform \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 3 — Integrations platform", "beads": ["nostrig-vfs", "nostrig-soe", "nostrig-v87", "nostrig-gnd", "nostrig-1c2", "nostrig-pkr", "nostrig-i0z"]}
+        {
+          "workstream": "Phase 3 \u2014 Integrations platform",
+          "beads": [
+            "nostrig-vfs",
+            "nostrig-soe",
+            "nostrig-v87",
+            "nostrig-gnd",
+            "nostrig-1c2",
+            "nostrig-pkr",
+            "nostrig-i0z"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestForgeWriteEchoDoesNotCreateUpdateLoop", "gate": "acceptance-development-automation"},
-        {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestGitHubWebhookMergeLifecycleAndEchoSuppressionJourney", "gate": "acceptance-development-automation"},
-        {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestVerifiedWebhookAcceleratesOrdinaryPollWithoutPayloadAuthority", "gate": "acceptance-development-automation"},
-        {"kind": "go", "package": "internal/forgewriter", "test": "TestProviderForgeWritersConformance", "gate": "test"},
-        {"kind": "go", "package": "internal/notificationworker", "test": "TestSlackNotificationFactDeliveryAcceptance", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance/developmentautomation",
+          "test": "TestForgeWriteEchoDoesNotCreateUpdateLoop",
+          "gate": "acceptance-development-automation"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/developmentautomation",
+          "test": "TestGitHubWebhookMergeLifecycleAndEchoSuppressionJourney",
+          "gate": "acceptance-development-automation"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/developmentautomation",
+          "test": "TestVerifiedWebhookAcceleratesOrdinaryPollWithoutPayloadAuthority",
+          "gate": "acceptance-development-automation"
+        },
+        {
+          "kind": "go",
+          "package": "internal/forgewriter",
+          "test": "TestProviderForgeWritersConformance",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/notificationworker",
+          "test": "TestSlackNotificationFactDeliveryAcceptance",
+          "gate": "test"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
         "declared_limits": [
           "An inbound webhook is a polling accelerator and never payload authority: a forged delivery can neither wake a poller into believing it nor leak.",
-          "Reference adapters are Gitea, GitHub, GitLab, NIP-34, and Slack. The plan's other named adapter targets — Sentry, Zendesk/Intercom/Front-style intake, and two-way Jira synchronisation — are not built; the versioned adapter SDK is the extension point.",
+          "Reference adapters are Gitea, GitHub, GitLab, NIP-34, and Slack. The plan's other named adapter targets \u2014 Sentry, Zendesk/Intercom/Front-style intake, and two-way Jira synchronisation \u2014 are not built; the versioned adapter SDK is the extension point.",
           "Outbound webhook subscriptions have retry, backoff and dead-lettering but no replay command."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestVerifiedWebhookAcceleratesOrdinaryPollWithoutPayloadAuthority", "gate": "acceptance-development-automation"}
+          {
+            "kind": "go",
+            "package": "test/acceptance/developmentautomation",
+            "test": "TestVerifiedWebhookAcceleratesOrdinaryPollWithoutPayloadAuthority",
+            "gate": "acceptance-development-automation"
+          }
         ]
       },
-      "deferral_beads": ["nostrig-m58j"],
+      "deferral_beads": [
+        "nostrig-m58j"
+      ],
       "notes": "The plan also lists 'every integration as core code' under what not to build, so the SDK plus reference adapters may be the right permanent boundary; nostrig-m58j exists to decide that explicitly rather than let three named adapters quietly disappear."
     },
     {
       "category": "analytics-insights-and-dashboards",
-      "title": "Analytics — measure/dimension series, velocity, burnup, project trends, dashboards as signed state",
+      "title": "Analytics \u2014 measure/dimension series, velocity, burnup, project trends, dashboards as signed state",
       "origin": "linear",
-      "plan_section": "Analytics/insights — complete",
+      "plan_section": "Analytics/insights \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 3 — Analytics/insights", "beads": ["nostrig-tew", "nostrig-1gf", "nostrig-xcf", "nostrig-j3a", "nostrig-05u"]}
+        {
+          "workstream": "Phase 3 \u2014 Analytics/insights",
+          "beads": [
+            "nostrig-tew",
+            "nostrig-1gf",
+            "nostrig-xcf",
+            "nostrig-j3a",
+            "nostrig-05u"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/analytics", "test": "TestAnalyticsSeriesDerivesThroughputByTeamWithRegression", "gate": "test"},
-        {"kind": "go", "package": "internal/analytics", "test": "TestDashboardRenderDerivesEveryWidgetAtOneFrontier", "gate": "test"},
-        {"kind": "go", "package": "internal/analytics", "test": "TestVelocityTrendIgnoresLiveTamperingAfterClose", "gate": "test"},
-        {"kind": "go", "package": "internal/analytics", "test": "TestAnalyticsSeriesCoverageGapIsBoundedIncompleteAndNamed", "gate": "test"},
-        {"kind": "web", "file": "web/src/domain/analytics/corpus.test.ts", "gate": "web-test"},
-        {"kind": "web", "file": "web/src/worker/dashboards.test.ts", "test": "rebuilds an identical render from relays after a full local wipe", "gate": "web-test"}
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestAnalyticsSeriesDerivesThroughputByTeamWithRegression",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestDashboardRenderDerivesEveryWidgetAtOneFrontier",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestVelocityTrendIgnoresLiveTamperingAfterClose",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestAnalyticsSeriesCoverageGapIsBoundedIncompleteAndNamed",
+          "gate": "test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/analytics/corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/worker/dashboards.test.ts",
+          "test": "rebuilds an identical render from relays after a full local wipe",
+          "gate": "web-test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -530,39 +1317,99 @@
           "Browser customer-tier attribution for analytics is not implemented (nostrig-50k)."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "internal/analytics", "test": "TestDashboardVocabulariesMatchTheFrozenAnalyticsVocabularies", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "internal/analytics",
+            "test": "TestDashboardVocabulariesMatchTheFrozenAnalyticsVocabularies",
+            "gate": "test"
+          }
         ]
       },
-      "deferral_beads": ["nostrig-3uc", "nostrig-50k"],
+      "deferral_beads": [
+        "nostrig-3uc",
+        "nostrig-50k"
+      ],
       "notes": "Analytics rebuild from canonical history is proven both in Go and in the browser after a full local wipe, which is the Phase 3 criterion's own wording."
     },
     {
       "category": "imports-and-exports",
-      "title": "Imports and exports — reversible signed batches, canonical interchange, CSV, Linear/Jira/GitHub/GitLab/Asana, projected export",
+      "title": "Imports and exports \u2014 reversible signed batches, canonical interchange, CSV, Linear/Jira/GitHub/GitLab/Asana, projected export",
       "origin": "linear",
-      "plan_section": "Imports/exports — complete",
+      "plan_section": "Imports/exports \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 3 — Imports/exports", "beads": ["nostrig-8ix", "nostrig-c4m", "nostrig-17n", "nostrig-5109", "nostrig-c3od"]}
+        {
+          "workstream": "Phase 3 \u2014 Imports/exports",
+          "beads": [
+            "nostrig-8ix",
+            "nostrig-c4m",
+            "nostrig-17n",
+            "nostrig-5109",
+            "nostrig-c3od"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/importbatch", "test": "TestLinearFixtureJourneyUsesSignedReversalAndNamesInterference", "gate": "test"},
-        {"kind": "go", "package": "internal/importbatch", "test": "TestReversalTombstonesInReverseDependencyOrder", "gate": "test"},
-        {"kind": "go", "package": "internal/importinterchange", "test": "TestLinearJSONFixtureMapsNestedCatalogsNotesAliasesAndAttachments", "gate": "test"},
-        {"kind": "go", "package": "internal/importinterchange", "test": "TestJiraJSONFixtureMapsEpicSprintSubtaskADFNotesAndOmission", "gate": "test"},
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestTeamExportsItsStateWithNoHostedProvider", "gate": "acceptance-team"}
+        {
+          "kind": "go",
+          "package": "internal/importbatch",
+          "test": "TestLinearFixtureJourneyUsesSignedReversalAndNamesInterference",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/importbatch",
+          "test": "TestReversalTombstonesInReverseDependencyOrder",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/importinterchange",
+          "test": "TestLinearJSONFixtureMapsNestedCatalogsNotesAliasesAndAttachments",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/importinterchange",
+          "test": "TestJiraJSONFixtureMapsEpicSprintSubtaskADFNotesAndOmission",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestTeamExportsItsStateWithNoHostedProvider",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
         "declared_limits": [
           "The Shortcut importer is explicitly deferred; only a skeleton that names its follow-up exists.",
-          "The projected export carries the cheap current entity families and declares five omitted ones — team_policies, notifications, intake, analytics_results, project_health — as bounded_incomplete rather than implying emptiness."
+          "The projected export carries the cheap current entity families and declares five omitted ones \u2014 team_policies, notifications, intake, analytics_results, project_health \u2014 as bounded_incomplete rather than implying emptiness."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "test/acceptance/team", "test": "TestTeamExportsItsStateWithNoHostedProvider", "gate": "acceptance-team"},
-          {"kind": "go", "package": "internal/importinterchange", "test": "TestShortcutSkeletonNamesFollowUp", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "test/acceptance/team",
+            "test": "TestTeamExportsItsStateWithNoHostedProvider",
+            "gate": "acceptance-team"
+          },
+          {
+            "kind": "go",
+            "package": "internal/importinterchange",
+            "test": "TestShortcutSkeletonNamesFollowUp",
+            "gate": "test"
+          }
         ]
       },
-      "deferral_beads": ["nostrig-h0sa"],
+      "deferral_beads": [
+        "nostrig-h0sa"
+      ],
       "notes": "This row is the Phase 2 projected-export inheritance, and it improved rather than stalled: the export now carries projects, cycles, saved views, and templates, and the acceptance assertion was rewritten to fail on the five families still omitted. Canonical state has no provider to lose."
     },
     {
@@ -571,13 +1418,46 @@
       "origin": "linear",
       "plan_section": "Organization/team policy",
       "delivered_by": [
-        {"workstream": "Phase 2 — Organization/team policy", "beads": ["nostrig-2xg", "nostrig-xuf", "nostrig-cog"]}
+        {
+          "workstream": "Phase 2 \u2014 Organization/team policy",
+          "beads": [
+            "nostrig-2xg",
+            "nostrig-xuf",
+            "nostrig-cog"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/teampolicy", "test": "TestDelegationChainNarrowsAndNeverBroadens", "gate": "test"},
-        {"kind": "go", "package": "internal/teampolicy", "test": "TestRevocationIsTerminalAndRegrantNeedsANewGrantID", "gate": "test"},
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestLocalOverlayCannotExpandOnNostrAuthorization", "gate": "acceptance-team"},
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestLiveTeamConfigurationSurvivesRealRelays", "gate": "acceptance-team-live"}
+        {
+          "kind": "go",
+          "package": "internal/teampolicy",
+          "test": "TestDelegationChainNarrowsAndNeverBroadens",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/teampolicy",
+          "test": "TestRevocationIsTerminalAndRegrantNeedsANewGrantID",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestLocalOverlayCannotExpandOnNostrAuthorization",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestLiveTeamConfigurationSurvivesRealRelays",
+          "gate": "acceptance-team-live"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -585,18 +1465,51 @@
     },
     {
       "category": "enterprise-identity-oidc-scim-guests-and-private-teams",
-      "title": "Enterprise identity — identity bindings, OIDC code+PKCE, SCIM provisioning, guests, private-team administration",
+      "title": "Enterprise identity \u2014 identity bindings, OIDC code+PKCE, SCIM provisioning, guests, private-team administration",
       "origin": "linear",
-      "plan_section": "Enterprise identity bridge — complete",
+      "plan_section": "Enterprise identity bridge \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 3 — Enterprise identity bridge", "beads": ["nostrig-trrt", "nostrig-01jd", "nostrig-jiwq", "nostrig-nsdz", "nostrig-5zf9"]}
+        {
+          "workstream": "Phase 3 \u2014 Enterprise identity bridge",
+          "beads": [
+            "nostrig-trrt",
+            "nostrig-01jd",
+            "nostrig-jiwq",
+            "nostrig-nsdz",
+            "nostrig-5zf9"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/identitydaemon", "test": "TestSCIMLazyGrantJourneyAndDeprovision", "gate": "test"},
-        {"kind": "go", "package": "internal/identitydaemon", "test": "TestHermeticCodePKCEBindingAndJournalRestart", "gate": "test"},
-        {"kind": "go", "package": "internal/identitydaemon", "test": "TestEnterpriseIdentityLifecycleAcceptance", "gate": "test"},
-        {"kind": "go", "package": "internal/teampolicy", "test": "TestGuestRequiresAnExplicitTaskOrProjectScope", "gate": "test"},
-        {"kind": "web-e2e", "file": "web/e2e/guest-visibility.spec.ts", "gate": "web-e2e"}
+        {
+          "kind": "go",
+          "package": "internal/identitydaemon",
+          "test": "TestSCIMLazyGrantJourneyAndDeprovision",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/identitydaemon",
+          "test": "TestHermeticCodePKCEBindingAndJournalRestart",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/identitydaemon",
+          "test": "TestEnterpriseIdentityLifecycleAcceptance",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/teampolicy",
+          "test": "TestGuestRequiresAnExplicitTaskOrProjectScope",
+          "gate": "test"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/guest-visibility.spec.ts",
+          "gate": "web-e2e"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -607,56 +1520,147 @@
         ],
         "fail_if_improved": []
       },
-      "deferral_beads": ["nostrig-tsq1", "nostrig-gnpu"],
+      "deferral_beads": [
+        "nostrig-tsq1",
+        "nostrig-gnpu"
+      ],
       "notes": "A guest sees exactly the tasks or projects its grant names and no unrelated surface counts, proven in the browser as well as in Go."
     },
     {
       "category": "api-graphql-sdk-and-app-ecosystem",
-      "title": "API and SDK — GraphQL contract, NIP-98, prepared/delegated mutations, app registrations and scoped installations",
+      "title": "API and SDK \u2014 GraphQL contract, NIP-98, prepared/delegated mutations, app registrations and scoped installations",
       "origin": "linear",
-      "plan_section": "API ecosystem — complete",
+      "plan_section": "API ecosystem \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 2 — Collaboration API", "beads": ["nostrig-4e9"]},
-        {"workstream": "Phase 3 — API ecosystem", "beads": ["nostrig-29zn", "nostrig-l4mh", "nostrig-6d9m", "nostrig-itjl", "nostrig-cunn"]}
+        {
+          "workstream": "Phase 2 \u2014 Collaboration API",
+          "beads": [
+            "nostrig-4e9"
+          ]
+        },
+        {
+          "workstream": "Phase 3 \u2014 API ecosystem",
+          "beads": [
+            "nostrig-29zn",
+            "nostrig-l4mh",
+            "nostrig-6d9m",
+            "nostrig-itjl",
+            "nostrig-cunn"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance/apiecosystem", "test": "TestInstalledAppIsAdmittedForExactlyItsProfileMethods", "gate": "acceptance-api-ecosystem"},
-        {"kind": "go", "package": "test/acceptance/apiecosystem", "test": "TestAppRevocationRendersTheInstallationInert", "gate": "acceptance-api-ecosystem"},
-        {"kind": "go", "package": "test/acceptance/apiecosystem", "test": "TestTheGoSDKReachesTheCoordinatorOverNIP98", "gate": "acceptance-api-ecosystem"},
-        {"kind": "go", "package": "test/sdkcontract", "test": "TestSDKWasGeneratedAgainstThisBuildsContract", "gate": "test"},
-        {"kind": "go", "package": "internal/api/graphql", "test": "TestSchemaContractBytesAreFrozen", "gate": "api-contract"},
-        {"kind": "go", "package": "internal/api/graphql", "test": "TestIntegrationQueryPrepareSubmitThenObserveTheGenerationAdvance", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance/apiecosystem",
+          "test": "TestInstalledAppIsAdmittedForExactlyItsProfileMethods",
+          "gate": "acceptance-api-ecosystem"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/apiecosystem",
+          "test": "TestAppRevocationRendersTheInstallationInert",
+          "gate": "acceptance-api-ecosystem"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/apiecosystem",
+          "test": "TestTheGoSDKReachesTheCoordinatorOverNIP98",
+          "gate": "acceptance-api-ecosystem"
+        },
+        {
+          "kind": "go",
+          "package": "test/sdkcontract",
+          "test": "TestSDKWasGeneratedAgainstThisBuildsContract",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/api/graphql",
+          "test": "TestSchemaContractBytesAreFrozen",
+          "gate": "api-contract"
+        },
+        {
+          "kind": "go",
+          "package": "internal/api/graphql",
+          "test": "TestIntegrationQueryPrepareSubmitThenObserveTheGenerationAdvance",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
         "declared_limits": [
           "The API serves third-party integrations only; the web client is a Nostr peer and depends on nothing here.",
-          "Subscriptions are SSE only — WebSocket is deliberately not offered — and recovery always precedes current.",
+          "Subscriptions are SSE only \u2014 WebSocket is deliberately not offered \u2014 and recovery always precedes current.",
           "There is no OAuth token issuance endpoint: an installation is an ordinary signed grant carrying an app block.",
           "Query fields are missing for the notification:read and project:read scope-profile methods (nostrig-rvzz), so those profiles can be installed but not fully exercised over GraphQL.",
           "A TypeScript SDK for non-browser Node integrations is deferred (nostrig-firt)."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "internal/api/graphql", "test": "TestReadCatalogPublishesOnlyAnsweredMethods", "gate": "api-contract"}
+          {
+            "kind": "go",
+            "package": "internal/api/graphql",
+            "test": "TestReadCatalogPublishesOnlyAnsweredMethods",
+            "gate": "api-contract"
+          }
         ]
       },
-      "deferral_beads": ["nostrig-rvzz", "nostrig-firt", "nostrig-qdnq"],
+      "deferral_beads": [
+        "nostrig-rvzz",
+        "nostrig-firt",
+        "nostrig-qdnq"
+      ],
       "notes": "The read catalog publishes only methods the schema actually answers, which is exactly why nostrig-rvzz is visible as a gap rather than as a silently broken profile."
     },
     {
       "category": "realtime-collaboration-and-presence",
-      "title": "Realtime — ephemeral presence, digest-continuous recovery, relay health, optimistic intent overlays",
+      "title": "Realtime \u2014 ephemeral presence, digest-continuous recovery, relay health, optimistic intent overlays",
       "origin": "linear",
-      "plan_section": "Realtime collaboration — complete",
+      "plan_section": "Realtime collaboration \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 3 — Realtime collaboration", "beads": ["nostrig-q9r", "nostrig-2st", "nostrig-9hr", "nostrig-95q"]}
+        {
+          "workstream": "Phase 3 \u2014 Realtime collaboration",
+          "beads": [
+            "nostrig-q9r",
+            "nostrig-2st",
+            "nostrig-9hr",
+            "nostrig-95q"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/protocol", "test": "TestWebPresenceGoldenVectors", "gate": "test"},
-        {"kind": "web", "file": "web/src/domain/relay/presence-registry.test.ts", "gate": "web-test"},
-        {"kind": "web", "file": "web/src/app/presence-client.test.ts", "gate": "web-test"},
-        {"kind": "web", "file": "web/src/domain/ingest/relay-recovery.test.ts", "gate": "web-test"},
-        {"kind": "web-e2e", "file": "web/e2e/realtime-collaboration.spec.ts", "gate": "web-e2e"}
+        {
+          "kind": "go",
+          "package": "internal/protocol",
+          "test": "TestWebPresenceGoldenVectors",
+          "gate": "test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/relay/presence-registry.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/app/presence-client.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/ingest/relay-recovery.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/realtime-collaboration.spec.ts",
+          "gate": "web-e2e"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -664,7 +1668,11 @@
           "Optimistic intent overlays are PARTIAL by design: a pending intent is displayed as pending and never as confirmed state, and an ephemeral presence hint is never treated as confirmation."
         ],
         "fail_if_improved": [
-          {"kind": "web", "file": "web/src/app/pending-intents.test.ts", "gate": "web-test"}
+          {
+            "kind": "web",
+            "file": "web/src/app/pending-intents.test.ts",
+            "gate": "web-test"
+          }
         ]
       },
       "deferral_beads": [],
@@ -672,21 +1680,64 @@
     },
     {
       "category": "offline-operation-and-convergence",
-      "title": "Offline operation — queued signed mutations, refusal of coordinated work, conflict display, convergence",
+      "title": "Offline operation \u2014 queued signed mutations, refusal of coordinated work, conflict display, convergence",
       "origin": "both",
       "plan_section": "### Offline mutation rules",
       "delivered_by": [
-        {"workstream": "Phase 1/2 — Offline queued mutations", "beads": ["nostrig-dj3"]},
-        {"workstream": "Phase 2 — Local-first web foundation", "beads": ["nostrig-820"]},
-        {"workstream": "Phase 0 — V3 operation/materializer", "beads": ["nostrig-4zz"]}
+        {
+          "workstream": "Phase 1/2 \u2014 Offline queued mutations",
+          "beads": [
+            "nostrig-dj3"
+          ]
+        },
+        {
+          "workstream": "Phase 2 \u2014 Local-first web foundation",
+          "beads": [
+            "nostrig-820"
+          ]
+        },
+        {
+          "workstream": "Phase 0 \u2014 V3 operation/materializer",
+          "beads": [
+            "nostrig-4zz"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/mutationqueue", "test": "TestOnlineOnlyOperationsAreRefusedBeforeStorage", "gate": "test"},
-        {"kind": "go", "package": "internal/mutationqueue", "test": "TestFlushLifecycleEndsInMaterialized", "gate": "test"},
-        {"kind": "go", "package": "internal/materializer", "test": "TestExhaustiveSmallDAGPermutationConvergence", "gate": "test"},
-        {"kind": "go", "package": "internal/materializer", "test": "TestPartitionMergeConvergence", "gate": "test"},
-        {"kind": "web-e2e", "file": "web/e2e/offline-shell.spec.ts", "gate": "web-e2e"},
-        {"kind": "web-e2e", "file": "web/e2e/task-workspace.spec.ts", "gate": "web-e2e"}
+        {
+          "kind": "go",
+          "package": "internal/mutationqueue",
+          "test": "TestOnlineOnlyOperationsAreRefusedBeforeStorage",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/mutationqueue",
+          "test": "TestFlushLifecycleEndsInMaterialized",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/materializer",
+          "test": "TestExhaustiveSmallDAGPermutationConvergence",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/materializer",
+          "test": "TestPartitionMergeConvergence",
+          "gate": "test"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/offline-shell.spec.ts",
+          "gate": "web-e2e"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/task-workspace.spec.ts",
+          "gate": "web-e2e"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -694,21 +1745,73 @@
     },
     {
       "category": "web-client-product-and-accessibility",
-      "title": "Web client — relay-only shell, task workspace and conflicts, boards, roadmap, triage, administration, accessibility, PWA",
+      "title": "Web client \u2014 relay-only shell, task workspace and conflicts, boards, roadmap, triage, administration, accessibility, PWA",
       "origin": "linear",
-      "plan_section": "Complete web product — complete",
+      "plan_section": "Complete web product \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 2 — Local-first web foundation", "beads": ["nostrig-820"]},
-        {"workstream": "Phase 3 — Complete web product", "beads": ["nostrig-10i", "nostrig-v6q", "nostrig-f39", "nostrig-23w", "nostrig-dfn", "nostrig-l03", "nostrig-btr"]},
-        {"workstream": "TypeScript core ports", "beads": ["nostrig-7ul", "nostrig-3u1", "nostrig-nu8", "nostrig-k6d", "nostrig-cjz"]}
+        {
+          "workstream": "Phase 2 \u2014 Local-first web foundation",
+          "beads": [
+            "nostrig-820"
+          ]
+        },
+        {
+          "workstream": "Phase 3 \u2014 Complete web product",
+          "beads": [
+            "nostrig-10i",
+            "nostrig-v6q",
+            "nostrig-f39",
+            "nostrig-23w",
+            "nostrig-dfn",
+            "nostrig-l03",
+            "nostrig-btr"
+          ]
+        },
+        {
+          "workstream": "TypeScript core ports",
+          "beads": [
+            "nostrig-7ul",
+            "nostrig-3u1",
+            "nostrig-nu8",
+            "nostrig-k6d",
+            "nostrig-cjz"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "web", "file": "web/src/domain/no-server-dependency.test.ts", "gate": "web-test"},
-        {"kind": "web", "file": "web/src/domain/materializer/corpus.test.ts", "gate": "web-test"},
-        {"kind": "web-e2e", "file": "web/e2e/relay-only.spec.ts", "test": "boots and renders with no backend, API, or daemon reachable", "gate": "web-e2e"},
-        {"kind": "web-e2e", "file": "web/e2e/complete-product.spec.ts", "gate": "web-e2e"},
-        {"kind": "web-e2e", "file": "web/e2e/accessibility.spec.ts", "test": "keyboard-only shell journey and explicit reduced motion", "gate": "web-e2e"},
-        {"kind": "web-e2e", "file": "web/e2e/product-shell.spec.ts", "test": "keyboard navigation skips, restores focus, and announces without reload", "gate": "web-e2e"}
+        {
+          "kind": "web",
+          "file": "web/src/domain/no-server-dependency.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/materializer/corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/relay-only.spec.ts",
+          "test": "boots and renders with no backend, API, or daemon reachable",
+          "gate": "web-e2e"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/complete-product.spec.ts",
+          "gate": "web-e2e"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/accessibility.spec.ts",
+          "test": "keyboard-only shell journey and explicit reduced motion",
+          "gate": "web-e2e"
+        },
+        {
+          "kind": "web-e2e",
+          "file": "web/e2e/product-shell.spec.ts",
+          "test": "keyboard navigation skips, restores focus, and announces without reload",
+          "gate": "web-e2e"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -717,26 +1820,61 @@
           "The TypeScript materializer does not implement the reopen/delete lifecycle subset (nostrig-93l)."
         ],
         "fail_if_improved": [
-          {"kind": "web", "file": "web/src/domain/no-server-dependency.test.ts", "gate": "web-test"}
+          {
+            "kind": "web",
+            "file": "web/src/domain/no-server-dependency.test.ts",
+            "gate": "web-test"
+          }
         ]
       },
-      "deferral_beads": ["nostrig-93l"],
+      "deferral_beads": [
+        "nostrig-93l"
+      ],
       "notes": "The Nostr-first directive is enforced by a source-level rule banning HTTP clients, API paths, and loopback origins in application source, and again by an end-to-end run with every non-application origin blocked."
     },
     {
       "category": "templates-and-recurrence",
-      "title": "Templates and recurring issues — issue/project/intake-form variants, revision-pinned provenance, recurrence",
+      "title": "Templates and recurring issues \u2014 issue/project/intake-form variants, revision-pinned provenance, recurrence",
       "origin": "linear",
       "plan_section": "Templates/recurrence",
       "delivered_by": [
-        {"workstream": "Phase 2 — Templates/recurrence", "beads": ["nostrig-bhx"]},
-        {"workstream": "TypeScript core port", "beads": ["nostrig-k6d"]}
+        {
+          "workstream": "Phase 2 \u2014 Templates/recurrence",
+          "beads": [
+            "nostrig-bhx"
+          ]
+        },
+        {
+          "workstream": "TypeScript core port",
+          "beads": [
+            "nostrig-k6d"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/tasktemplate", "test": "TestTaskTemplateGoldenVectors", "gate": "test"},
-        {"kind": "go", "package": "internal/tasktemplate", "test": "TestEvaluateRecurrenceCatchUpIsOrderedAndIdentified", "gate": "test"},
-        {"kind": "go", "package": "internal/tasktemplate", "test": "TestEvaluateRecurrenceCrossesADaylightSavingBoundary", "gate": "test"},
-        {"kind": "web", "file": "web/src/domain/tasktemplate/corpus.test.ts", "gate": "web-test"}
+        {
+          "kind": "go",
+          "package": "internal/tasktemplate",
+          "test": "TestTaskTemplateGoldenVectors",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/tasktemplate",
+          "test": "TestEvaluateRecurrenceCatchUpIsOrderedAndIdentified",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/tasktemplate",
+          "test": "TestEvaluateRecurrenceCrossesADaylightSavingBoundary",
+          "gate": "test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/tasktemplate/corpus.test.ts",
+          "gate": "web-test"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -744,48 +1882,124 @@
     },
     {
       "category": "private-team-data-and-encryption",
-      "title": "Private team data — epoch keys, gift-wrapped delivery, private tags, content encryption",
+      "title": "Private team data \u2014 epoch keys, gift-wrapped delivery, private tags, content encryption",
       "origin": "linear",
       "plan_section": "## Private team data",
       "delivered_by": [
-        {"workstream": "Phase 2 — Organization/team policy", "beads": ["nostrig-2xg"]},
-        {"workstream": "Phase 2 — Team acceptance suite", "beads": ["nostrig-jfn"]}
+        {
+          "workstream": "Phase 2 \u2014 Organization/team policy",
+          "beads": [
+            "nostrig-2xg"
+          ]
+        },
+        {
+          "workstream": "Phase 2 \u2014 Team acceptance suite",
+          "beads": [
+            "nostrig-jfn"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestRemovedMemberIsExcludedFromTheNextEpoch", "gate": "acceptance-team"},
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted", "gate": "acceptance-team"},
-        {"kind": "go", "package": "internal/teampolicy", "test": "TestMembershipChangeRequiresRotation", "gate": "test"},
-        {"kind": "go", "package": "internal/notificationworker", "test": "TestDeliveryPrivacyBoundaries", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestRemovedMemberIsExcludedFromTheNextEpoch",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "internal/teampolicy",
+          "test": "TestMembershipChangeRequiresRotation",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/notificationworker",
+          "test": "TestDeliveryPrivacyBoundaries",
+          "gate": "test"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
         "declared_limits": [
           "Task, memory, attachment, and search CONTENT is not encrypted. 'Removed members cannot decrypt future private events' means the epoch key itself, plus notification delivery and epoch-key distribution, which really are sealed.",
-          "Private task titles and labels are absent from public relay tags on the native V3 path — literally true and not confidentiality, because content is plaintext. On the bd compatibility path labels are public `t` tags by design.",
+          "Private task titles and labels are absent from public relay tags on the native V3 path \u2014 literally true and not confidentiality, because content is plaintext. On the bd compatibility path labels are public `t` tags by design.",
           "Private search is client-side after decryption; no server-side encrypted search is offered, and none is claimed to have plaintext semantics."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "test/acceptance/team", "test": "TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted", "gate": "acceptance-team"}
+          {
+            "kind": "go",
+            "package": "test/acceptance/team",
+            "test": "TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted",
+            "gate": "acceptance-team"
+          }
         ]
       },
-      "deferral_beads": ["nostrig-4tlr"],
+      "deferral_beads": [
+        "nostrig-4tlr"
+      ],
       "notes": "This is the Phase 2 content-encryption inheritance, carried into Phase 3 unchanged. The assertion fails the day task content encryption lands, which is when this row must be rewritten. No consumer workstream adopted the epoch key; filed as nostrig-4tlr."
     },
     {
       "category": "operational-hardening",
-      "title": "Operations — canonical-history backup and restore, relay failover, signed abuse budgets, telemetry, indexer resilience",
+      "title": "Operations \u2014 canonical-history backup and restore, relay failover, signed abuse budgets, telemetry, indexer resilience",
       "origin": "linear",
-      "plan_section": "Operational hardening — complete",
+      "plan_section": "Operational hardening \u2014 complete",
       "delivered_by": [
-        {"workstream": "Phase 3 — Operational hardening", "beads": ["nostrig-qwd8", "nostrig-yvad", "nostrig-9s6k", "nostrig-s34o", "nostrig-cok7"]}
+        {
+          "workstream": "Phase 3 \u2014 Operational hardening",
+          "beads": [
+            "nostrig-qwd8",
+            "nostrig-yvad",
+            "nostrig-9s6k",
+            "nostrig-s34o",
+            "nostrig-cok7"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "test/acceptance/opshardening", "test": "TestJourney1ReconstructionAfterTotalHostedServiceLoss", "gate": "acceptance-ops-hardening"},
-        {"kind": "go", "package": "test/acceptance/opshardening", "test": "TestJourney2RelayFailoverKeepsEveryWrite", "gate": "acceptance-ops-hardening"},
-        {"kind": "go", "package": "test/acceptance/opshardening", "test": "TestJourney3SignedAbuseBudgetRefusesAHighCostOperation", "gate": "acceptance-ops-hardening"},
-        {"kind": "go", "package": "test/acceptance/opshardening", "test": "TestJourney5OneTenantsCatastropheDoesNotTouchAnother", "gate": "acceptance-ops-hardening"},
-        {"kind": "go", "package": "internal/backup", "test": "TestReconstructionFromArchiveProducesByteIdenticalProjections", "gate": "test"},
-        {"kind": "go", "package": "internal/indexer", "test": "TestProcessKilledMidFoldRecoversWithoutDrift", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "test/acceptance/opshardening",
+          "test": "TestJourney1ReconstructionAfterTotalHostedServiceLoss",
+          "gate": "acceptance-ops-hardening"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/opshardening",
+          "test": "TestJourney2RelayFailoverKeepsEveryWrite",
+          "gate": "acceptance-ops-hardening"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/opshardening",
+          "test": "TestJourney3SignedAbuseBudgetRefusesAHighCostOperation",
+          "gate": "acceptance-ops-hardening"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/opshardening",
+          "test": "TestJourney5OneTenantsCatastropheDoesNotTouchAnother",
+          "gate": "acceptance-ops-hardening"
+        },
+        {
+          "kind": "go",
+          "package": "internal/backup",
+          "test": "TestReconstructionFromArchiveProducesByteIdenticalProjections",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/indexer",
+          "test": "TestProcessKilledMidFoldRecoversWithoutDrift",
+          "gate": "test"
+        }
       ],
       "state": "PARTIAL",
       "partial_scope": {
@@ -794,26 +2008,72 @@
           "Streaming indexer rebuild is deferred (nostrig-gcxv): a rebuild is bounded by pre-flight ceilings that refuse rather than leave a half-index."
         ],
         "fail_if_improved": [
-          {"kind": "go", "package": "internal/indexer", "test": "TestRebuildExceedingItsCeilingRefusesAndLeavesNoHalfIndex", "gate": "test"}
+          {
+            "kind": "go",
+            "package": "internal/indexer",
+            "test": "TestRebuildExceedingItsCeilingRefusesAndLeavesNoHalfIndex",
+            "gate": "test"
+          }
         ]
       },
-      "deferral_beads": ["nostrig-ntu1", "nostrig-gcxv"],
+      "deferral_beads": [
+        "nostrig-ntu1",
+        "nostrig-gcxv"
+      ],
       "notes": "Ledger: docs/acceptance/phase3-operational-hardening.md. Publish reach is reported as at-least-one-ACK separately from the configured quorum, with acknowledging and pending relays both named."
     },
     {
       "category": "indexer-storage-and-completeness",
-      "title": "Indexer and storage — signature-verified ingestion, relay cursors, completeness evidence, deterministic rebuild",
+      "title": "Indexer and storage \u2014 signature-verified ingestion, relay cursors, completeness evidence, deterministic rebuild",
       "origin": "both",
       "plan_section": "Indexer/storage",
       "delivered_by": [
-        {"workstream": "Phase 0 — Indexer/storage", "beads": ["nostrig-jot", "nostrig-ao2", "nostrig-91k"]},
-        {"workstream": "Phase 3 — Indexer resilience", "beads": ["nostrig-s34o"]}
+        {
+          "workstream": "Phase 0 \u2014 Indexer/storage",
+          "beads": [
+            "nostrig-jot",
+            "nostrig-ao2",
+            "nostrig-91k"
+          ]
+        },
+        {
+          "workstream": "Phase 3 \u2014 Indexer resilience",
+          "beads": [
+            "nostrig-s34o"
+          ]
+        }
       ],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/indexer", "test": "TestConcurrentSameTaskMatchesSequentialReplay", "gate": "test"},
-        {"kind": "go", "package": "internal/indexer", "test": "TestFailureBeforeActivationLeavesThePreviousGenerationServing", "gate": "test"},
-        {"kind": "go", "package": "internal/indexer", "test": "TestWithheldScanRecordsTheSameGapAnOutageWould", "gate": "test"},
-        {"kind": "go", "package": "test/acceptance/team", "test": "TestClientsRecoverSubscriptionGapsBeforeClaimingFreshness", "gate": "acceptance-team"}
+        {
+          "kind": "go",
+          "package": "internal/indexer",
+          "test": "TestConcurrentSameTaskMatchesSequentialReplay",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/indexer",
+          "test": "TestFailureBeforeActivationLeavesThePreviousGenerationServing",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/indexer",
+          "test": "TestWithheldScanRecordsTheSameGapAnOutageWould",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/team",
+          "test": "TestClientsRecoverSubscriptionGapsBeforeClaimingFreshness",
+          "gate": "acceptance-team"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/replacement/dailyjourney",
+          "test": "TestATeamOperatesAWholeWeekWithoutLinear",
+          "gate": "acceptance-replacement"
+        }
       ],
       "state": "PASS",
       "deferral_beads": [],
@@ -821,15 +2081,22 @@
     },
     {
       "category": "hosted-index-backend-and-standalone-indexer-service",
-      "title": "Hosted/team deployment — PostgreSQL index store and a standalone indexer service",
+      "title": "Hosted/team deployment \u2014 PostgreSQL index store and a standalone indexer service",
       "origin": "linear",
       "plan_section": "internal/indexstore/postgres",
       "delivered_by": [],
       "acceptance_tests": [
-        {"kind": "go", "package": "internal/indexstore/sqlite", "test": "TestStoreConformance", "gate": "test"}
+        {
+          "kind": "go",
+          "package": "internal/indexstore/sqlite",
+          "test": "TestStoreConformance",
+          "gate": "test"
+        }
       ],
       "state": "GAP",
-      "deferral_beads": ["nostrig-2e0h"],
+      "deferral_beads": [
+        "nostrig-2e0h"
+      ],
       "notes": "The plan commits `internal/indexstore/postgres` (hosted/team storage), `migrations/postgres/`, and `cmd/manifest-indexer` (standalone indexer service). None exist: the only store implementation is SQLite and the only services are the coordinator, the API, and the local daemon. The backend-neutral store contract is real and is what a Postgres implementation would satisfy, so the shape of the work is known; the work is not done. Multi-tenant isolation is proven for the SQLite indexer, so this is a scale/deployment gap, not a correctness one. Filed as nostrig-2e0h."
     }
   ]

@@ -44,7 +44,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract api-schema sdk-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet race api-contract api-schema sdk-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -145,6 +145,16 @@ acceptance-api-ecosystem:
 # Hermetic: in-process relays, no Docker, no network.
 acceptance-ops-hardening:
 	$(GO_CMD) test -mod=readonly -count=1 ./test/acceptance/opshardening
+
+# The Phase 3 replacement-acceptance walk: one team, one compressed week,
+# proving the criterion the whole plan is judged on -- "a team can operate daily
+# without Linear for issues, projects, cycles, views, triage, notifications,
+# integrations, analytics, and administration".
+#
+# It runs inside `make check` for the reason the Phase 2 gate does: a gate that
+# only ran on demand would not be a gate.
+acceptance-replacement:
+	$(GO_CMD) test -mod=readonly -count=1 ./test/acceptance/replacement/...
 
 # The same walk against disposable Docker relays. It is deliberately outside
 # check and test-full, exactly like compat-live: it fails rather than skips, and
@@ -276,7 +286,7 @@ test-binaries: build
 bd-name-review-gate:
 	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
 
-check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening
+check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 

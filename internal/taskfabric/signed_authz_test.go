@@ -431,7 +431,12 @@ func TestOverlayRoleCeilingNormalizesSignedRoles(t *testing.T) {
 	cases := map[Role]Role{
 		"admin": RoleAdmin, "maintainer": RoleMaintainer,
 		"team-lead": RoleMaintainer, "team-member": RoleWorker, "team-guest": RoleGuest,
-		"organization-admin": RoleOperator, "triager": RoleDispatcher,
+		"organization-admin": RoleOperator,
+		// "triager" now names a service role of its own, so an overlay writing
+		// it caps at triage rather than at dispatcher. That is the narrower
+		// reading of the same word, and an overlay may only ever narrow: an
+		// operator who means "may triage AND may file work" writes both roles.
+		"triager": RoleTriager,
 	}
 	for input, want := range cases {
 		got, ok := OverlayRoleCeiling(input)

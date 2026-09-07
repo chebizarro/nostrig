@@ -107,12 +107,18 @@ func TestServiceRolesForGrantRoles(t *testing.T) {
 		protocol.GrantRoleMaintainer:        {RoleMaintainer},
 		protocol.GrantRoleTeamLead:          {RoleMaintainer},
 		protocol.GrantRoleDispatcher:        {RoleDispatcher},
-		protocol.GrantRoleTriager:           {RoleDispatcher},
-		protocol.GrantRoleWorker:            {RoleWorker},
-		protocol.GrantRoleTeamMember:        {RoleWorker},
-		protocol.GrantRoleReviewer:          {RoleReviewer},
-		protocol.GrantRoleReadOnly:          {RoleReadOnly},
-		protocol.GrantRoleTeamGuest:         {RoleGuest},
+		// A triager narrows onto both roles. RoleTriager is what the triage
+		// descriptors list; RoleDispatcher is what accepting a request needs,
+		// because acceptance converts through the ordinary task/create path.
+		// Before RoleTriager existed the coordinator refused a triager outright
+		// while the indexer required exactly that role, so the only principal
+		// who could complete a triage was the repository owner.
+		protocol.GrantRoleTriager:    {RoleDispatcher, RoleTriager},
+		protocol.GrantRoleWorker:     {RoleWorker},
+		protocol.GrantRoleTeamMember: {RoleWorker},
+		protocol.GrantRoleReviewer:   {RoleReviewer},
+		protocol.GrantRoleReadOnly:   {RoleReadOnly},
+		protocol.GrantRoleTeamGuest:  {RoleGuest},
 		// Phase 3 gives integration-bot its own service role. It confers nothing
 		// on its own: resolveSignedAuthority drops it unless the resolved grant
 		// carries an app installation, and the descriptors listing it are

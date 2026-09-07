@@ -187,7 +187,8 @@
       "AllowedRoles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ]
     },
     {
@@ -228,7 +229,8 @@
       "AllowedRoles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ]
     },
     {
@@ -2140,7 +2142,8 @@
       "AllowedRoles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ]
     },
     {
@@ -2161,7 +2164,8 @@
       "AllowedRoles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ]
     },
     {
@@ -2182,7 +2186,8 @@
       "AllowedRoles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ]
     },
     {
@@ -2203,7 +2208,8 @@
       "AllowedRoles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ]
     },
     {
@@ -2224,7 +2230,8 @@
       "AllowedRoles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ]
     },
     {

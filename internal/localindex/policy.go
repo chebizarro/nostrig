@@ -6,6 +6,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/project"
 	"github.com/chebizarro/nostrig/internal/teampolicy"
+	"github.com/chebizarro/nostrig/internal/workflow"
 )
 
 // NewPolicyAuthorizer composes the landed verified policy loader and indexer
@@ -57,8 +58,27 @@ func NewIndexedPolicyAuthorizerWithFetcher(fetcher coordination.PolicyEventFetch
 	// permission resolver over this same index. Without it every cycle signed by
 	// anyone but the repository owner stays permanently unresolved, which is
 	// fail-closed but never becomes fail-open on its own.
+	// A workflow-pinned task operation names a configuration revision this index
+	// can read. Without the revision resolver attached, verifyWorkflowEvidence
+	// has nothing to check the pin against and leaves the operation permanently
+	// unresolved -- so a repository that has turned workflow enforcement on
+	// produces operations no read-side deployment can ever fold.
+	if resolver, err := workflow.NewResolver(store); err == nil {
+		authorizer = authorizer.WithWorkflowRevisionResolver(resolver)
+	}
 	if resolver, err := teampolicy.NewEffectivePermissionResolver(store, teampolicy.ResolverOptions{}); err == nil {
 		authorizer = authorizer.WithCyclePermissionResolver(resolver)
+		// Workflow configuration, templates, projects, conversation links, and
+		// delegated device keys all authorize non-owner authors through this
+		// same resolver. Each was constructed here and never attached, which
+		// left every one of those families permanently unresolved unless the
+		// repository owner signed it personally -- fail-closed, and never
+		// fail-open on its own, but a team that configured a workflow could not
+		// use a local index at all.
+		authorizer = authorizer.WithWorkflowPermissionResolver(resolver)
+		authorizer = authorizer.WithTemplatePermissionResolver(resolver)
+		authorizer = authorizer.WithProjectPermissionResolver(resolver)
+		authorizer = authorizer.WithDelegationResolver(resolver)
 		// A saved view needs the same resolver for two different questions: a
 		// shared view is authorized by an administrative grant, and a personal
 		// view signed by a delegated device key is authorized by the delegation

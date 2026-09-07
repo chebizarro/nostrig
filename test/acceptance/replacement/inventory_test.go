@@ -416,7 +416,27 @@ func TestEveryAcceptanceSuiteIsClaimedByTheInventory(t *testing.T) {
 			}
 			continue
 		}
-		if entry.Name() == "replacement" || entry.Name() == "contracts" {
+		if entry.Name() == "contracts" {
+			continue
+		}
+		if entry.Name() == "replacement" {
+			// This package is the rule, not a suite. Its SUBDIRECTORIES are
+			// suites like any other and are held to the same rule: a walk that
+			// exempted the workstream's own acceptance packages would be the
+			// one place drift could hide.
+			nested, err := os.ReadDir(filepath.Join(base, entry.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, inner := range nested {
+				if !inner.IsDir() {
+					continue
+				}
+				matches, _ := filepath.Glob(filepath.Join(base, entry.Name(), inner.Name(), "*_test.go"))
+				if len(matches) > 0 {
+					suites = append(suites, "test/acceptance/replacement/"+inner.Name())
+				}
+			}
 			continue
 		}
 		matches, _ := filepath.Glob(filepath.Join(base, entry.Name(), "*_test.go"))

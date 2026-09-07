@@ -300,7 +300,8 @@
       "allowed_roles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ],
       "required_params": [
         "conversation_event",
@@ -353,7 +354,8 @@
       "allowed_roles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ],
       "required_params": [
         "conversation_event",
@@ -2975,7 +2977,8 @@
       "allowed_roles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ],
       "required_params": [
         "accept_event",
@@ -3012,7 +3015,8 @@
       "allowed_roles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ],
       "required_params": [
         "decision_event",
@@ -3030,7 +3034,8 @@
       "allowed_roles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ],
       "required_params": [
         "decision_event",
@@ -3048,7 +3053,8 @@
       "allowed_roles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ],
       "required_params": [
         "decision_event",
@@ -3066,7 +3072,8 @@
       "allowed_roles": [
         "admin",
         "maintainer",
-        "operator"
+        "operator",
+        "triager"
       ],
       "required_params": [
         "decision_event",

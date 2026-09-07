@@ -267,3 +267,29 @@ func contains(sorted []string, value string) bool {
 	}
 	return false
 }
+
+// AttachedResolvers reports which optional resolvers a composition attached.
+//
+// It exists so a deployment's wiring can be asserted rather than assumed. Every
+// resolver here is optional in the type system and required in practice: when
+// one is missing the families that consult it do not fail, they go permanently
+// unresolved, which looks like a slow relay rather than a missing wire. Five of
+// them were in exactly that state.
+func (a *IndexerAuthorizer) AttachedResolvers() map[string]bool {
+	if a == nil {
+		return map[string]bool{}
+	}
+	return map[string]bool{
+		"delegation resolver":              a.delegation != nil,
+		"workflow permission resolver":     a.workflow != nil,
+		"workflow revision resolver":       a.workflowRevisions != nil,
+		"template permission resolver":     a.templates != nil,
+		"project permission resolver":      a.projects != nil,
+		"project state resolver":           a.projectState != nil,
+		"cycle permission resolver":        a.cycles != nil,
+		"view permission resolver":         a.views != nil,
+		"notification permission resolver": a.notifications != nil,
+		"intake permission resolver":       a.intake != nil,
+		"identity authority resolver":      a.identityAuthority != nil,
+	}
+}
