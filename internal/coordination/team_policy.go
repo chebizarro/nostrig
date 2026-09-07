@@ -128,6 +128,7 @@ func (a *IndexerAuthorizer) decideDelegate(ctx context.Context, resolved Resolve
 		Repository:     operation.Repository,
 		Signer:         event.PubKey,
 		CommandAt:      event.CreatedAt,
+		Check:          teampolicy.AuthorityCheckIngestHistorical,
 		Team:           payload.Team,
 		GrantReference: payload.ParentGrantID,
 	})

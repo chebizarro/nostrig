@@ -157,6 +157,7 @@ func (a *IndexerAuthorizer) DecideSavedView(ctx context.Context, event indexer.A
 	}
 	decision, err := a.views.Resolve(ctx, teampolicy.PermissionRequest{
 		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Check: teampolicy.AuthorityCheckIngestHistorical,
 		// A repository view carries no team, so it resolves against
 		// repository-wide authority; a team view resolves against its own team.
 		Team:   payload.Team,
@@ -197,7 +198,8 @@ func (a *IndexerAuthorizer) decidePersonalView(ctx context.Context, event indexe
 		return unresolvedResult("view permission resolver is not configured")
 	}
 	decision, err := a.views.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt, Method: method,
+		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Check: teampolicy.AuthorityCheckIngestHistorical, Method: method,
 	})
 	if err != nil {
 		return unresolvedResult(err.Error())
@@ -248,7 +250,8 @@ func (a *IndexerAuthorizer) DecideViewUserIntent(ctx context.Context, event inde
 		return unresolvedResult("view permission resolver is not configured"), nil
 	}
 	decision, err := a.views.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt, Method: method,
+		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Check: teampolicy.AuthorityCheckIngestHistorical, Method: method,
 	})
 	if err != nil {
 		return unresolvedResult(err.Error()), nil

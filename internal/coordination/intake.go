@@ -173,6 +173,7 @@ func (a *IndexerAuthorizer) DecideTriageDecision(ctx context.Context, event inde
 		Repository: repository,
 		Signer:     event.PubKey,
 		CommandAt:  event.CreatedAt,
+		Check:      teampolicy.AuthorityCheckIngestHistorical,
 		Method:     method,
 	})
 	if err != nil {

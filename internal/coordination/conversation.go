@@ -51,7 +51,8 @@ func (a *IndexerAuthorizer) DecideConversationMutation(ctx context.Context, even
 	if operation.Op == protocol.OpConversationUnlink {
 		method = ConversationUnlinkMethod
 	}
-	decision, err := a.projects.Resolve(ctx, teampolicy.PermissionRequest{Repository: operation.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt, Method: method})
+	decision, err := a.projects.Resolve(ctx, teampolicy.PermissionRequest{Repository: operation.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Check: teampolicy.AuthorityCheckIngestHistorical, Method: method})
 	if err != nil {
 		return unresolvedResult(err.Error()), nil
 	}

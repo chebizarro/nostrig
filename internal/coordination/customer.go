@@ -51,6 +51,7 @@ func (a *IndexerAuthorizer) DecideCustomer(ctx context.Context, event indexer.Au
 	}
 	decision, err := a.projects.Resolve(ctx, teampolicy.PermissionRequest{
 		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Check:  teampolicy.AuthorityCheckIngestHistorical,
 		Method: method,
 	})
 	if err != nil {

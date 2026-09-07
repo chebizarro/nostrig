@@ -45,17 +45,78 @@ func (o ResolverOptions) depth() int {
 	return o.MaxDelegationDepth
 }
 
+// AuthorityCheckKind names which of the two authorization questions a caller
+// is asking. They are different questions, and answering one with the other's
+// rules is what nostrig-sx5v was.
+//
+//	DispatchLive     -- "may this signer do this NOW?"  The command is a
+//	                    request to act, so it must be fresh (inside the skew
+//	                    window) and every grant in the chain must still be live
+//	                    at the resolver's own clock. This is the replay defence:
+//	                    an attacker who signs a mutation dated far in the future
+//	                    or replays a stale one is refused here.
+//
+//	IngestHistorical -- "was this signer authorized AT THE INSTANT IT SIGNED?"
+//	                    The event is a historical fact that already happened;
+//	                    folding it is not acting on it. The wall clock is not
+//	                    evidence about that instant and is deliberately not
+//	                    consulted: freshness is bounded by the retained corpus
+//	                    itself -- the signature over the event fixes its instant,
+//	                    and the policy revision and grant chain it resolves
+//	                    against are the retained ones, whose own issued/expiry
+//	                    instants are compared to that instant. A reader that only
+//	                    started today must reach the same answer the origin
+//	                    workspace reached when the event was live, or a
+//	                    repository's history cannot be reproduced at all.
+//
+// There is deliberately no zero value that means either one. A request that
+// names no kind is unresolved, so no caller can inherit a hidden default.
+//
+// One consequence is worth naming rather than discovering. `CommandAt` is the
+// signer's own `created_at`, which the signer chooses freely, so an ingest
+// check no longer refuses an event dated in the far future. That is correct
+// here and cannot be fixed here: refusing a future-dated event requires the
+// wall clock, and a fold that reads the wall clock is the defect this type
+// exists to remove -- two readers would disagree about the same corpus. It is
+// also not a hole this check ever closed properly, since it never saw the
+// owner-signed or writer-policy families at all. A future-dating bound belongs
+// at the indexer's event-admission layer, which decides whether to RETAIN an
+// event and may legitimately use a clock to do it, applied uniformly to every
+// family. The write path already works this way: see the comment on the skew
+// check in taskfabric.TriageMutationPreparer.PrepareTriageDecision -- "the only
+// place a clock comparison is meaningful; the index must keep accepting
+// historical events forever".
+type AuthorityCheckKind string
+
+const (
+	// AuthorityCheckUnspecified is the zero value and is never a valid question.
+	AuthorityCheckUnspecified AuthorityCheckKind = ""
+	// AuthorityCheckDispatchLive evaluates a fresh command against the clock.
+	AuthorityCheckDispatchLive AuthorityCheckKind = "dispatch_live"
+	// AuthorityCheckIngestHistorical evaluates a signed historical event at its
+	// own instant.
+	AuthorityCheckIngestHistorical AuthorityCheckKind = "ingest_historical"
+)
+
+// Valid reports whether the kind names one of the two questions.
+func (k AuthorityCheckKind) Valid() bool {
+	return k == AuthorityCheckDispatchLive || k == AuthorityCheckIngestHistorical
+}
+
 // PermissionRequest is one authorization question about a signed command.
 type PermissionRequest struct {
-	Repository       string `json:"repository"`
-	Signer           string `json:"signer"`
-	CommandAt        int64  `json:"command_at"`
-	Team             string `json:"team,omitempty"`
-	Project          string `json:"project,omitempty"`
-	Task             string `json:"task,omitempty"`
-	Method           string `json:"method,omitempty"`
-	WorkerIdentity   string `json:"worker_identity,omitempty"`
-	ReviewerIdentity string `json:"reviewer_identity,omitempty"`
+	Repository string `json:"repository"`
+	Signer     string `json:"signer"`
+	CommandAt  int64  `json:"command_at"`
+	// Check names which question is being asked. It has no default: see
+	// AuthorityCheckKind.
+	Check            AuthorityCheckKind `json:"check"`
+	Team             string             `json:"team,omitempty"`
+	Project          string             `json:"project,omitempty"`
+	Task             string             `json:"task,omitempty"`
+	Method           string             `json:"method,omitempty"`
+	WorkerIdentity   string             `json:"worker_identity,omitempty"`
+	ReviewerIdentity string             `json:"reviewer_identity,omitempty"`
 	// GrantReference optionally pins the grant a delegated signer claims. When
 	// set, the resolved chain must contain exactly that grant.
 	GrantReference string `json:"grant,omitempty"`
@@ -199,12 +260,26 @@ func (r *EffectivePermissionResolver) decide(snapshot indexstore.TeamPolicySnaps
 	if request.Signer == "" || request.Repository == "" {
 		return unresolved(indexstore.ReasonCoordinateMismatch, "permission requests require a repository and a signer")
 	}
+	if !request.Check.Valid() {
+		// Fail closed on the question itself. A caller that did not say whether
+		// it is dispatching a live command or folding a historical event has not
+		// asked an answerable question, and guessing either way is how one of
+		// the two guarantees gets silently dropped.
+		return unresolved(indexstore.ReasonAuthorityCheckUnspecified,
+			"permission requests must name an authority check kind")
+	}
 	now := r.options.now().Unix()
 	skew := int64(r.options.skew() / time.Second)
 	if request.CommandAt <= 0 {
 		return unresolved(indexstore.ReasonClockSkew, "command instant is required")
 	}
-	if request.CommandAt > now+skew || request.CommandAt < now-skew {
+	// The skew window is the live-dispatch replay defence and is applied in full
+	// there. It is not applied to a historical ingest, where the wall clock says
+	// nothing about whether a signed event was authorized when it was signed --
+	// applying it there refuses every event older than the window and makes a
+	// repository's history unreadable to any reader that was not already running.
+	if request.Check == AuthorityCheckDispatchLive &&
+		(request.CommandAt > now+skew || request.CommandAt < now-skew) {
 		return PermissionDecision{
 			Resolution: indexstore.AuthorizationDenied, Completeness: indexstore.CompletenessComplete,
 			Reason: indexstore.ReasonClockSkew,
@@ -346,9 +421,17 @@ func (r *EffectivePermissionResolver) evaluate(
 		current = parent
 	}
 
-	// Every hop must be live at both the signed command instant and the
-	// resolver's own clock: a chain that expired since signing is not usable,
-	// and a chain that was not yet live when signed never authorized anything.
+	// Every hop must be live at the signed command instant: a chain that was not
+	// yet live when the command was signed never authorized anything, and one
+	// that had already expired by then never authorized this.
+	//
+	// A live dispatch additionally requires the chain to still be live at the
+	// resolver's own clock, because it is about to act. A historical ingest does
+	// not: whether a grant has lapsed since is not evidence about the instant the
+	// event was signed, and consulting it would make the same signed history fold
+	// differently depending on the day a reader syncs -- which is the opposite of
+	// the byte-identical replay the projection is built on.
+	liveNow := request.Check == AuthorityCheckDispatchLive
 	for _, hop := range chain {
 		if hop.State == protocol.RoleGrantRevoked {
 			return PermissionDecision{
@@ -359,7 +442,7 @@ func (r *EffectivePermissionResolver) evaluate(
 		if hop.Completeness != indexstore.CompletenessComplete {
 			return unresolvedWith(hop.Reason, indexstore.ReasonIncompleteTeamEvidence, "a grant in the chain is incomplete")
 		}
-		if hop.ExpiresAt != nil && (*hop.ExpiresAt <= request.CommandAt || *hop.ExpiresAt <= now) {
+		if hop.ExpiresAt != nil && (*hop.ExpiresAt <= request.CommandAt || (liveNow && *hop.ExpiresAt <= now)) {
 			return PermissionDecision{
 				Resolution: indexstore.AuthorizationDenied, Completeness: indexstore.CompletenessComplete,
 				Team: team, Reason: indexstore.ReasonGrantExpired, Detail: "a grant in the chain is expired",
@@ -375,7 +458,8 @@ func (r *EffectivePermissionResolver) evaluate(
 
 	// A delegated device key authorizes only while its own grant certifies it.
 	if leaf.Key.Principal != request.Signer {
-		if leaf.DelegatedKey != request.Signer || leaf.ExpiresAt == nil || *leaf.ExpiresAt <= request.CommandAt || *leaf.ExpiresAt <= now {
+		if leaf.DelegatedKey != request.Signer || leaf.ExpiresAt == nil ||
+			*leaf.ExpiresAt <= request.CommandAt || (liveNow && *leaf.ExpiresAt <= now) {
 			return PermissionDecision{
 				Resolution: indexstore.AuthorizationDenied, Completeness: indexstore.CompletenessComplete,
 				Team: team, Reason: indexstore.ReasonGrantExpired, Detail: "delegated device key is not certified at the command instant",

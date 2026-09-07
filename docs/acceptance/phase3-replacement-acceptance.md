@@ -153,9 +153,13 @@ The same file's own comments record this class being fixed twice before, for
 cycles and for notifications. It was fixed a third time, and pinned:
 `AttachedResolvers()` plus a wiring test that fails if any seam goes unattached.
 
-### 5.3 A fresh reader cannot sync a repository older than five minutes — **filed, not patched** (`nostrig-sx5v`, P1)
+### 5.3 A fresh reader cannot sync a repository older than five minutes — **filed in this walk, PATCHED after it** (`nostrig-sx5v`, P1)
 
-Ingest re-authorizes grant-resolved families through
+> **Status: fixed.** This section is preserved as the finding the walk made,
+> because a gate's value is what it caught. The fix landed after the phase
+> closed and is described at the end of this section and in §7.
+
+Ingest re-authorized grant-resolved families through
 `teampolicy.EffectivePermissionResolver.Resolve` with `CommandAt =
 event.CreatedAt`, and `decide()` applies an unconditional skew bound against the
 wall clock. Reproduced exactly:
@@ -183,11 +187,28 @@ relay-only recovery but with a permissive ingest authorizer; the ops-hardening
 walk uses the real authorizer but its corpus is owner-signed, and the owner takes
 a shortcut before the resolver is consulted.
 
-**It is filed rather than patched deliberately.** The fix is a design decision
+**It was filed rather than patched deliberately.** The fix is a design decision
 with security weight — separating ingest-time authorization ("was this allowed
 when it was signed") from dispatch-time authorization ("is this allowed now") —
 and weakening a live-dispatch bound at the end of an acceptance item is not a
-call to make unilaterally. See §7.
+call to make unilaterally.
+
+**How it was fixed.** `teampolicy.PermissionRequest` gained a closed
+`AuthorityCheckKind` with no valid zero value. `AuthorityCheckIngestHistorical`
+evaluates every temporal predicate at the event's own signed instant and never
+reads the wall clock — not for skew, and not for "has this grant lapsed since",
+which would have made the same signed history fold differently depending on the
+day a reader synced it. `AuthorityCheckDispatchLive` keeps the skew window and
+the still-live-now requirement exactly as they were. A request naming neither is
+`unresolved` with `authority_check_unspecified`, so no call site inherits a
+hidden default; the assignment of all 29 shipped sites (20 ingest, 9 dispatch) is
+written down and enforced by an audit test that fails on any new unlisted site.
+
+The walk's own workaround is gone with it: `independentReader` no longer steps
+the resolver's clock to each event's `created_at`, and replays the week-dated
+corpus under the real wall clock instead. Reverting the ingest exemption makes it
+fail with `status="rejected" reason="authorization_denied"`, so this walk is now
+the end-to-end regression test for the defect it found.
 
 ### 5.4 A cross-ledger drift, caught by the rule that exists for it
 
@@ -215,8 +236,9 @@ and Phase 2 were declared against, and it is the standard applied here: a phase
 is not declared because every sentence in it came true, but because every
 sentence has been checked and the false parts are owned.
 
-Two GAPs, two PARTIAL criteria, eighteen PARTIAL categories, and one P1 defect
-are carried forward. All of them are in the plan's consolidated deferrals table
+Two GAPs, two PARTIAL criteria and eighteen PARTIAL categories are carried
+forward. The one P1 defect has since been fixed. All of them are in the plan's
+consolidated deferrals table
 ([`../designs/nostrig-linear-beads-replacement-plan.md`](../designs/nostrig-linear-beads-replacement-plan.md)
 § "Consolidated deferrals"), each with a bead and a proposed disposition.
 
@@ -224,10 +246,12 @@ are carried forward. All of them are in the plan's consolidated deferrals table
 
 ## 7. What comes after
 
-**`nostrig-sx5v` is the one item that should not wait for a phase boundary.** It
-is a P1 correctness defect on the sync path, it is filed with an exact
-reproduction, and it has a shaped fix. Everything else in the deferrals table is
-scope, documentation, or a decision; this is the only thing that is broken.
+**`nostrig-sx5v` was the one item that should not wait for a phase boundary**, and
+it did not: it is **fixed**. It was a P1 correctness defect on the sync path,
+filed with an exact reproduction and a shaped fix, and it was patched
+immediately after the phase closed by splitting ingest-time from dispatch-time
+authorization (§5.3). Everything else in the deferrals table is scope,
+documentation, or a decision; that was the only thing that *was* broken.
 
 The remaining deferrals divide into four honest kinds, and the plan's table says
 which each one is: **scope** deliberately not built (multi-region replication,

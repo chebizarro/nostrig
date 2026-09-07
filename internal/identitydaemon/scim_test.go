@@ -418,11 +418,11 @@ func TestEnterpriseIdentityLifecycleAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolver := &teampolicy.EffectivePermissionResolver{}
-	decision := resolver.ResolveSnapshot(snapshot, teampolicy.PermissionRequest{Repository: repository, Signer: command.PubKey.Hex(), CommandAt: int64(command.CreatedAt), Method: "project/get", Project: project})
+	decision := resolver.ResolveSnapshot(snapshot, teampolicy.PermissionRequest{Repository: repository, Signer: command.PubKey.Hex(), CommandAt: int64(command.CreatedAt), Check: teampolicy.AuthorityCheckDispatchLive, Method: "project/get", Project: project})
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		t.Fatalf("coordinator refused the proven user's signed scoped operation: %#v", decision)
 	}
-	outside := resolver.ResolveSnapshot(snapshot, teampolicy.PermissionRequest{Repository: repository, Signer: command.PubKey.Hex(), CommandAt: int64(command.CreatedAt), Method: "project/get", Project: project + "-ungranted"})
+	outside := resolver.ResolveSnapshot(snapshot, teampolicy.PermissionRequest{Repository: repository, Signer: command.PubKey.Hex(), CommandAt: int64(command.CreatedAt), Check: teampolicy.AuthorityCheckDispatchLive, Method: "project/get", Project: project + "-ungranted"})
 	if outside.Resolution != indexstore.AuthorizationDenied {
 		t.Fatalf("guest visibility escaped its explicit project scope: %#v", outside)
 	}

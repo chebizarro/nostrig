@@ -360,7 +360,7 @@ func (w *week) intakeRecord(t *testing.T) indexstore.IntakeTriageRecord {
 func (w *week) automationEvidence(t *testing.T) developmentautomation.RepositoryEvidence {
 	t.Helper()
 	decision, err := w.resolver.Resolve(w.ctx, teampolicy.PermissionRequest{
-		Repository: w.repository, Signer: w.automation.pub, CommandAt: w.now.Unix(),
+		Repository: w.repository, Signer: w.automation.pub, CommandAt: w.now.Unix(), Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		t.Fatal(err)

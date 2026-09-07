@@ -97,8 +97,14 @@ func (a *IndexerAuthorizer) ResolveIntakeReadRule(ctx context.Context, repositor
 	if a.intake == nil || caller == "" {
 		return rule, nil
 	}
+	// This is a live read by an authenticated caller asking what it may see NOW,
+	// not the fold of a signed historical event, so it is checked against the
+	// clock like any other dispatch: `at` is the instant of the request being
+	// served. Answering it historically would let a lapsed triager keep reading
+	// quarantines by naming an old instant.
 	decision, err := a.intake.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: repository, Signer: caller, CommandAt: at, Method: IntakeListMethod,
+		Repository: repository, Signer: caller, CommandAt: at,
+		Check: teampolicy.AuthorityCheckDispatchLive, Method: IntakeListMethod,
 	})
 	if err != nil {
 		// Narrowing, never widening: an unresolved authority must not be able

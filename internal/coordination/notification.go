@@ -136,7 +136,8 @@ func (a *IndexerAuthorizer) decideOwnerKeyedNotificationState(ctx context.Contex
 		return unresolvedResult("notification permission resolver is not configured"), nil
 	}
 	decision, err := a.notifications.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: request.repository, Signer: event.PubKey, CommandAt: event.CreatedAt, Method: request.method,
+		Repository: request.repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Check: teampolicy.AuthorityCheckIngestHistorical, Method: request.method,
 	})
 	if err != nil {
 		return unresolvedResult(err.Error()), nil
@@ -192,6 +193,7 @@ func (a *IndexerAuthorizer) DecideNotificationDelivery(ctx context.Context, even
 		Repository: payload.Repository,
 		Signer:     event.PubKey,
 		CommandAt:  event.CreatedAt,
+		Check:      teampolicy.AuthorityCheckIngestHistorical,
 		// A repository-wide delivery carries no team and resolves against
 		// repository-wide authority; a team-scoped one resolves against its own
 		// team, so a worker for one team cannot notify about another's work.

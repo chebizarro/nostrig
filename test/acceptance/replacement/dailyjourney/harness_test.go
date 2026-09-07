@@ -369,17 +369,29 @@ const policyRelay = "wss://relay.invalid/daily-journey"
 // It mirrors localindex.NewIndexedPolicyAuthorizerWithFetcher exactly, and the
 // only reason it is written out here rather than called is that the localindex
 // constructor builds its permission resolver with teampolicy.ResolverOptions{},
-// which takes the wall clock. That is right in production, where an event
-// arrives within seconds of being signed and the 300-second skew window is a
-// real protection against a replayed old command being admitted live. It is
-// wrong for a walk whose corpus is deliberately dated to a fixed week, where
-// every grant-resolved family would be refused for skew against today's date.
+// which takes the wall clock, while this walk needs the clock pinned to the
+// compressed week for the LIVE questions it asks -- the dispatch-side
+// `grant check` style assertions in day 1 and day 3, and the coordinator's
+// AuthorizeMethod seam, all of which are about what a principal may do "now".
+//
+// Ingest no longer needs it. Since nostrig-sx5v the coordination authorizer
+// asks teampolicy.AuthorityCheckIngestHistorical, which judges a signed event
+// at its own instant and never consults the clock, so the fold of this dated
+// corpus is the same under any wall clock -- which is exactly what
+// independentReader now proves by running one.
 //
 // So the clock is supplied, and nothing else is. Authority still comes from the
 // signed policy and the signed grants; a rebuild is unaffected either way,
 // because rebuild replays the decision recorded at ingest rather than asking
 // again.
 func (w *week) productionAuthorizer(store indexstore.Store) indexer.Authorizer {
+	return w.productionAuthorizerWithClock(store, func() time.Time { return w.now })
+}
+
+// productionAuthorizerWithClock is productionAuthorizer with the one injected
+// dependency named explicitly, so a caller can build the same production wiring
+// over a different clock and mean it.
+func (w *week) productionAuthorizerWithClock(store indexstore.Store, clock func() time.Time) indexer.Authorizer {
 	loader := coordination.NewPolicyLoader(coordination.PolicyLoaderOptions{
 		Fetcher: &policyFetcher{events: []*gonostr.Event{w.policyEvent}},
 		Relays:  []string{policyRelay},
@@ -391,7 +403,7 @@ func (w *week) productionAuthorizer(store indexstore.Store) indexer.Authorizer {
 		authorizer = authorizer.WithProjectStateResolver(resolver)
 	}
 	resolver, err := teampolicy.NewEffectivePermissionResolver(store, teampolicy.ResolverOptions{
-		Clock: func() time.Time { return w.now },
+		Clock: clock,
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -560,14 +572,38 @@ func (w *week) fingerprint() backup.ProjectionFingerprint {
 // independentReader replays the week's signed events into a brand new index and
 // returns it. It is how "a second reader holding only the events reaches the
 // same answers" is proved rather than asserted.
+//
+// The reader is a genuine LATE reader, not a subscriber that was there at the
+// time: its clock is the real wall clock, months after the compressed week the
+// corpus is dated to. That is the point. This walk used to have to pretend --
+// stepping the resolver's clock to each event's created_at as it replayed --
+// because ingest re-authorized every grant-resolved family against the wall
+// clock and a 300-second skew window, so a fresh reader refused all of them and
+// a repository's history could not be reproduced by anybody who was not already
+// running. That was nostrig-sx5v, and it is fixed: ingest asks
+// teampolicy.AuthorityCheckIngestHistorical, which judges a signed event at its
+// own signed instant, while live dispatch keeps the skew bound unchanged.
+//
+// So the pretence is gone, and this function is now the regression test for it:
+// if the ingest-historical distinction were reverted, this reader would refuse
+// the week's triage decisions, non-owner cycles, shared views and notification
+// deliveries, and the fingerprint comparison downstream would fail.
 func (w *week) independentReader(name string, events []*gonostr.Event) (*indexsqlite.Store, *indexer.Indexer) {
+	w.t.Helper()
+	return w.independentReaderAt(name, events, func() time.Time { return time.Now().UTC() })
+}
+
+// independentReaderAt is independentReader with the reader's clock named, so a
+// caller can prove that two readers whose clocks differ derive the same week.
+func (w *week) independentReaderAt(name string, events []*gonostr.Event, clock func() time.Time) (*indexsqlite.Store, *indexer.Indexer) {
 	w.t.Helper()
 	store, err := indexsqlite.Open(w.ctx, filepath.Join(w.t.TempDir(), name+".db"), indexsqlite.Options{})
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.t.Cleanup(func() { _ = store.Close() })
-	index, err := indexer.New(store, w.productionAuthorizer(store), nil, indexer.Options{
+	authorizer := w.productionAuthorizerWithClock(store, clock)
+	index, err := indexer.New(store, authorizer, nil, indexer.Options{
 		Materializer: materializer.Config{
 			ProtocolVersion: protocolVersion, MaterializerVersion: materializerVersion,
 		},
@@ -575,21 +611,7 @@ func (w *week) independentReader(name string, events []*gonostr.Event) (*indexsq
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	// The reader is a live SUBSCRIBER: its clock is the instant each event was
-	// signed, because that is when a subscriber received it.
-	//
-	// This is not cosmetic. The families authorized through signed grants --
-	// triage decisions, non-owner cycles, shared views, notification deliveries
-	// -- are re-authorized at ingest with the resolver's clock, and the resolver
-	// refuses any command instant outside a 300-second skew window. A reader
-	// catching up on a repository older than five minutes therefore refuses all
-	// of them, which is nostrig-sx5v: a fresh sync cannot reproduce a
-	// repository's history. Modelling a subscriber keeps this walk about the
-	// week rather than about that bug, and says so instead of hiding it.
-	restore := w.now
-	defer func() { w.now = restore }()
 	for _, event := range events {
-		w.now = time.Unix(int64(event.CreatedAt), 0).UTC()
 		raw, err := json.Marshal(event)
 		if err != nil {
 			w.t.Fatal(err)

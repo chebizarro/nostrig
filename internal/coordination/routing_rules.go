@@ -34,6 +34,7 @@ func (a *IndexerAuthorizer) DecideRoutingRules(ctx context.Context, event indexe
 	}
 	decision, err := a.projects.Resolve(ctx, teampolicy.PermissionRequest{
 		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Check:  teampolicy.AuthorityCheckIngestHistorical,
 		Method: RoutingRulesSetMethod,
 	})
 	if err != nil {

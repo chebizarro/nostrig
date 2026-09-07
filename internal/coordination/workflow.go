@@ -143,6 +143,7 @@ func (a *IndexerAuthorizer) DecideWorkflowConfiguration(ctx context.Context, eve
 		Repository: payload.Repository,
 		Signer:     event.PubKey,
 		CommandAt:  event.CreatedAt,
+		Check:      teampolicy.AuthorityCheckIngestHistorical,
 		Team:       payload.Team,
 		Method:     WorkflowPublishMethod,
 	})

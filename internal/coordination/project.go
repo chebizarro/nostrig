@@ -99,7 +99,8 @@ func (a *IndexerAuthorizer) verifyProjectMembership(ctx context.Context, event i
 	}
 	granted, err := a.projects.Resolve(ctx, teampolicy.PermissionRequest{
 		Repository: operation.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
-		Team: decision.Project.Team, Project: coordinate, Method: method,
+		Check: teampolicy.AuthorityCheckIngestHistorical,
+		Team:  decision.Project.Team, Project: coordinate, Method: method,
 	})
 	if err != nil {
 		return unresolvedResult(err.Error()), nil
@@ -236,6 +237,7 @@ func (a *IndexerAuthorizer) DecideProject(ctx context.Context, event indexer.Aut
 		Repository: payload.Repository,
 		Signer:     event.PubKey,
 		CommandAt:  event.CreatedAt,
+		Check:      teampolicy.AuthorityCheckIngestHistorical,
 		Team:       payload.Team,
 		Project:    projectScopeFor(method, payload.ProjectCoordinate),
 		Method:     method,
@@ -310,6 +312,7 @@ func (a *IndexerAuthorizer) DecideProjectHealth(ctx context.Context, event index
 		Repository: operation.Repository,
 		Signer:     event.PubKey,
 		CommandAt:  event.CreatedAt,
+		Check:      teampolicy.AuthorityCheckIngestHistorical,
 		Team:       pinned.Project.Team,
 		Project:    payload.Project,
 		Method:     ProjectHealthAddMethod,

@@ -2,6 +2,7 @@ package dailyjourney
 
 import (
 	"testing"
+	"time"
 
 	"github.com/chebizarro/nostrig/internal/backup"
 )
@@ -82,6 +83,25 @@ func (w *week) assertTheWeekSurvivesRederivation(t *testing.T) {
 	if independent.Digest != rebuilt.Digest {
 		t.Fatalf("a reader holding only the signed events derived a different week:\n  ours=%s\ntheirs=%s",
 			rebuilt.Digest, independent.Digest)
+	}
+
+	// And a third reader, on a clock a decade further on again.
+	//
+	// Convergence must not depend on WHEN somebody syncs. Since nostrig-sx5v the
+	// ingest fold reads no clock at all -- a signed event is judged at its own
+	// signed instant, for skew and for whether the grants behind it have lapsed
+	// since -- and this is the assertion that says so. If any wall-clock
+	// comparison returns to the ingest path, two readers a decade apart will
+	// disagree here long before an operator notices in production.
+	distantStore, _ := w.independentReaderAt("week-reader-decade", w.published,
+		func() time.Time { return weekStart.AddDate(10, 0, 0) })
+	distant, err := backup.Fingerprint(w.ctx, distantStore, w.repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !distant.Present || distant.Digest != rebuilt.Digest {
+		t.Fatalf("a reader syncing ten years later derived a different week:\n  ours=%s\ntheirs=%s (present=%t)",
+			rebuilt.Digest, distant.Digest, distant.Present)
 	}
 
 	t.Logf("the week converged: %d signed events, one projection digest %s",

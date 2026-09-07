@@ -138,16 +138,16 @@ func TestGuestRequiresAnExplicitTaskOrProjectScope(t *testing.T) {
 		f.grantRecord(t, grantSpec{principal: f.memberA, grantID: key(0x11), roles: []protocol.GrantRole{protocol.GrantRoleTeamGuest}, tasks: []string{"task-a"}, projects: []string{"project-a"}, methods: []string{"task/get", "project/get"}}),
 	})
 	for name, request := range map[string]PermissionRequest{
-		"task allowed":    {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "task/get", Task: "task-a"},
-		"project allowed": {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "project/get", Project: "project-a"},
+		"task allowed":    {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, Method: "task/get", Task: "task-a"},
+		"project allowed": {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, Method: "project/get", Project: "project-a"},
 	} {
 		if got := resolver.ResolveSnapshot(snapshot, request); got.Resolution != indexstore.AuthorizationAllowed {
 			t.Fatalf("%s: %#v", name, got)
 		}
 	}
 	for name, request := range map[string]PermissionRequest{
-		"task refused":    {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "task/get", Task: "task-b"},
-		"project refused": {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "project/get", Project: "project-b"},
+		"task refused":    {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, Method: "task/get", Task: "task-b"},
+		"project refused": {Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, Method: "project/get", Project: "project-b"},
 	} {
 		if got := resolver.ResolveSnapshot(snapshot, request); got.Resolution != indexstore.AuthorizationDenied {
 			t.Fatalf("%s: %#v", name, got)
@@ -162,7 +162,7 @@ func TestResolveDirectGrant(t *testing.T) {
 		f.grantRecord(t, grantSpec{principal: f.memberA, grantID: key(0x11), methods: []string{"task/update"}}),
 	})
 	decision := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "task/update",
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, Method: "task/update",
 	})
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		t.Fatalf("decision = %#v", decision)
@@ -172,7 +172,7 @@ func TestResolveDirectGrant(t *testing.T) {
 	}
 	// A method outside the grant's method scope is denied, not unresolved.
 	denied := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Method: "task/delete",
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, Method: "task/delete",
 	})
 	if denied.Resolution != indexstore.AuthorizationDenied || denied.Reason != indexstore.ReasonScopeEscalation {
 		t.Fatalf("out-of-scope decision = %#v", denied)
@@ -202,7 +202,7 @@ func TestDelegationChainNarrowsAndNeverBroadens(t *testing.T) {
 	snapshot := f.snapshot(t, []indexstore.RoleGrantRecord{root, child})
 
 	allowed := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberB, CommandAt: f.at, Method: "task/update",
+		Repository: f.repository, Signer: f.memberB, CommandAt: f.at, Check: AuthorityCheckDispatchLive, Method: "task/update",
 	})
 	if allowed.Resolution != indexstore.AuthorizationAllowed {
 		t.Fatalf("in-scope delegation = %#v", allowed)
@@ -214,8 +214,8 @@ func TestDelegationChainNarrowsAndNeverBroadens(t *testing.T) {
 		t.Fatalf("root principal = %q", allowed.RootPrincipal)
 	}
 	for _, escalation := range []PermissionRequest{
-		{Repository: other, Signer: f.memberB, CommandAt: f.at},
-		{Repository: f.repository, Signer: f.memberB, CommandAt: f.at, Method: "task/delete"},
+		{Repository: other, Signer: f.memberB, CommandAt: f.at, Check: AuthorityCheckDispatchLive},
+		{Repository: f.repository, Signer: f.memberB, CommandAt: f.at, Check: AuthorityCheckDispatchLive, Method: "task/delete"},
 	} {
 		decision := resolver.ResolveSnapshot(snapshot, escalation)
 		if decision.Resolution != indexstore.AuthorizationDenied {
@@ -242,7 +242,7 @@ func TestResolverRefusesRevokedExpiredAndUnissuedChains(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			snapshot := f.snapshot(t, []indexstore.RoleGrantRecord{f.grantRecord(t, test.grant)})
 			decision := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-				Repository: f.repository, Signer: f.memberA, CommandAt: f.at,
+				Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive,
 			})
 			if decision.Resolution != indexstore.AuthorizationDenied || decision.Reason != test.reason {
 				t.Fatalf("decision = %#v", decision)
@@ -253,7 +253,7 @@ func TestResolverRefusesRevokedExpiredAndUnissuedChains(t *testing.T) {
 	// An unexpired grant on the boundary is still live.
 	live := f.grantRecord(t, grantSpec{principal: f.memberA, grantID: key(0x11), expiresAt: &future})
 	decision := resolver.ResolveSnapshot(f.snapshot(t, []indexstore.RoleGrantRecord{live}), PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at,
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive,
 	})
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		t.Fatalf("unexpired grant = %#v", decision)
@@ -268,7 +268,7 @@ func TestDelegatedDeviceKeyAuthorizesOnlyWhileCertified(t *testing.T) {
 
 	certified := f.grantRecord(t, grantSpec{principal: f.memberA, grantID: key(0x11), delegated: f.deviceA, expiresAt: &future})
 	decision := resolver.ResolveSnapshot(f.snapshot(t, []indexstore.RoleGrantRecord{certified}), PermissionRequest{
-		Repository: f.repository, Signer: f.deviceA, CommandAt: f.at,
+		Repository: f.repository, Signer: f.deviceA, CommandAt: f.at, Check: AuthorityCheckDispatchLive,
 	})
 	if decision.Resolution != indexstore.AuthorizationAllowed || decision.RootPrincipal != f.memberA {
 		t.Fatalf("certified device = %#v", decision)
@@ -276,7 +276,7 @@ func TestDelegatedDeviceKeyAuthorizesOnlyWhileCertified(t *testing.T) {
 
 	lapsed := f.grantRecord(t, grantSpec{principal: f.memberA, grantID: key(0x11), delegated: f.deviceA, expiresAt: &past})
 	expired := resolver.ResolveSnapshot(f.snapshot(t, []indexstore.RoleGrantRecord{lapsed}), PermissionRequest{
-		Repository: f.repository, Signer: f.deviceA, CommandAt: f.at,
+		Repository: f.repository, Signer: f.deviceA, CommandAt: f.at, Check: AuthorityCheckDispatchLive,
 	})
 	if expired.Resolution != indexstore.AuthorizationDenied {
 		t.Fatalf("lapsed device = %#v", expired)
@@ -284,7 +284,7 @@ func TestDelegatedDeviceKeyAuthorizesOnlyWhileCertified(t *testing.T) {
 
 	// An impostor presenting an unrelated key holds nothing at all.
 	impostor := resolver.ResolveSnapshot(f.snapshot(t, []indexstore.RoleGrantRecord{certified}), PermissionRequest{
-		Repository: f.repository, Signer: key(0xff), CommandAt: f.at,
+		Repository: f.repository, Signer: key(0xff), CommandAt: f.at, Check: AuthorityCheckDispatchLive,
 	})
 	if impostor.Resolution != indexstore.AuthorizationDenied || impostor.Reason != indexstore.ReasonGrantAbsent {
 		t.Fatalf("impostor = %#v", impostor)
@@ -296,7 +296,7 @@ func TestDelegatedDeviceKeyAuthorizesOnlyWhileCertified(t *testing.T) {
 func TestIncompleteEvidenceIsUnresolvedAndAbsenceIsDenied(t *testing.T) {
 	f := newFixture(t)
 	resolver := f.resolver(t)
-	request := PermissionRequest{Repository: f.repository, Signer: f.memberA, CommandAt: f.at}
+	request := PermissionRequest{Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive}
 
 	empty := resolver.ResolveSnapshot(indexstore.TeamPolicySnapshot{Repository: f.repository}, request)
 	if empty.Resolution != indexstore.AuthorizationDenied || empty.Reason != indexstore.ReasonTeamPolicyAbsent {
@@ -322,7 +322,7 @@ func TestIncompleteEvidenceIsUnresolvedAndAbsenceIsDenied(t *testing.T) {
 	// A chain whose parent grant is not projected is unresolved, never denied.
 	orphan := f.grantRecord(t, grantSpec{principal: f.memberB, grantID: key(0x12), parent: key(0x99), depth: 2})
 	missingParent := resolver.ResolveSnapshot(f.snapshot(t, []indexstore.RoleGrantRecord{orphan}), PermissionRequest{
-		Repository: f.repository, Signer: f.memberB, CommandAt: f.at,
+		Repository: f.repository, Signer: f.memberB, CommandAt: f.at, Check: AuthorityCheckDispatchLive,
 	})
 	if missingParent.Resolution != indexstore.AuthorizationUnresolved || missingParent.Reason != indexstore.ReasonMissingGrantParent {
 		t.Fatalf("missing parent = %#v", missingParent)
@@ -353,7 +353,7 @@ func TestPrivateTeamAwaitingRotationIsUnresolved(t *testing.T) {
 		s.TeamSecurity[0] = canonicalSecurity
 	})
 	decision := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at,
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive,
 	})
 	if decision.Resolution != indexstore.AuthorizationUnresolved || decision.Reason != indexstore.ReasonRotationRequired {
 		t.Fatalf("private team awaiting rotation = %#v", decision)
@@ -376,7 +376,7 @@ func TestForkedEpochIsUnresolved(t *testing.T) {
 		s.TeamSecurity[0] = canonical
 	})
 	decision := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at,
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive,
 	})
 	if decision.Resolution != indexstore.AuthorizationUnresolved || decision.Reason != indexstore.ReasonEpochFork {
 		t.Fatalf("forked epoch = %#v", decision)
@@ -396,7 +396,7 @@ func TestClockSkewBoundIsClampedNotWidened(t *testing.T) {
 		MaxClockSkew: 24 * time.Hour,
 	}}
 	beyond := wide.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at + limit + 1,
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at + limit + 1, Check: AuthorityCheckDispatchLive,
 	})
 	if beyond.Resolution != indexstore.AuthorizationDenied || beyond.Reason != indexstore.ReasonClockSkew {
 		t.Fatalf("a configured wide skew was honored: %#v", beyond)
@@ -407,7 +407,7 @@ func TestClockSkewBoundIsClampedNotWidened(t *testing.T) {
 		MaxClockSkew: 10 * time.Second,
 	}}
 	inside := narrow.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at + 60,
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at + 60, Check: AuthorityCheckDispatchLive,
 	})
 	if inside.Resolution != indexstore.AuthorizationDenied {
 		t.Fatalf("a narrowed skew was not honored: %#v", inside)
@@ -422,13 +422,13 @@ func TestPinnedGrantReferenceMustBePartOfTheChain(t *testing.T) {
 	grant := f.grantRecord(t, grantSpec{principal: f.memberA, grantID: key(0x11)})
 	snapshot := f.snapshot(t, []indexstore.RoleGrantRecord{grant})
 	matching := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, GrantReference: key(0x11),
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, GrantReference: key(0x11),
 	})
 	if matching.Resolution != indexstore.AuthorizationAllowed {
 		t.Fatalf("matching pin = %#v", matching)
 	}
 	foreign := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, GrantReference: key(0x99),
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, GrantReference: key(0x99),
 	})
 	if foreign.Resolution != indexstore.AuthorizationDenied {
 		t.Fatalf("foreign pin = %#v", foreign)
@@ -443,17 +443,17 @@ func TestWorkerAndReviewerIdentityIntersection(t *testing.T) {
 	})
 	snapshot := f.snapshot(t, []indexstore.RoleGrantRecord{grant})
 	if decision := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, WorkerIdentity: "fleet-worker-1",
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, WorkerIdentity: "fleet-worker-1",
 	}); decision.Resolution != indexstore.AuthorizationAllowed {
 		t.Fatalf("matching worker identity = %#v", decision)
 	}
 	if decision := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, WorkerIdentity: "someone-else",
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, WorkerIdentity: "someone-else",
 	}); decision.Resolution != indexstore.AuthorizationDenied {
 		t.Fatalf("foreign worker identity = %#v", decision)
 	}
 	if decision := resolver.ResolveSnapshot(snapshot, PermissionRequest{
-		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, ReviewerIdentity: "someone-else",
+		Repository: f.repository, Signer: f.memberA, CommandAt: f.at, Check: AuthorityCheckDispatchLive, ReviewerIdentity: "someone-else",
 	}); decision.Resolution != indexstore.AuthorizationDenied {
 		t.Fatalf("foreign reviewer identity = %#v", decision)
 	}

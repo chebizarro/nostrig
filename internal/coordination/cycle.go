@@ -108,7 +108,8 @@ func (a *IndexerAuthorizer) verifyCycleMembership(ctx context.Context, event ind
 	}
 	granted, err := a.cycles.Resolve(ctx, teampolicy.PermissionRequest{
 		Repository: operation.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
-		Team: team, Method: method,
+		Check: teampolicy.AuthorityCheckIngestHistorical,
+		Team:  team, Method: method,
 	})
 	if err != nil {
 		return unresolvedResult(err.Error()), nil
@@ -204,6 +205,7 @@ func (a *IndexerAuthorizer) DecideCycle(ctx context.Context, event indexer.Autho
 		Repository: payload.Repository,
 		Signer:     event.PubKey,
 		CommandAt:  event.CreatedAt,
+		Check:      teampolicy.AuthorityCheckIngestHistorical,
 		Team:       payload.Team,
 		Method:     method,
 	})

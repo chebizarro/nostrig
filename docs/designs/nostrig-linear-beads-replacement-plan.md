@@ -1045,25 +1045,67 @@ and nobody had made them: the signed `triager` role authorized no triage method
 at all, so only a repository owner could complete a triage; and five resolver
 seams on the read-side authorizer were attached only by unit tests, so a
 workflow-pinned operation could never be folded on a real deployment. Both are
-fixed with regression tests. The third is carried forward, below.
+fixed with regression tests. So is the third, patched after the phase closed and
+recorded below.
 
-> ### ⚠ Carried into Phase 4: `nostrig-sx5v` (P1)
+> ### ✅ PATCHED after Phase 3: `nostrig-sx5v` (P1)
 >
-> **A fresh reader cannot sync a repository older than five minutes.** Ingest
-> re-authorizes grant-resolved families with `CommandAt = event.CreatedAt` and
-> then applies an unconditional 300-second skew bound against the wall clock, so
-> a new workspace syncing from relays refuses every triage decision, non-owner
+> **A fresh reader could not sync a repository older than five minutes.** Ingest
+> re-authorized grant-resolved families with `CommandAt = event.CreatedAt` and
+> then applied an unconditional 300-second skew bound against the wall clock, so
+> a new workspace syncing from relays refused every triage decision, non-owner
 > cycle, shared saved view, notification delivery, template, project,
 > conversation link and delegated-key operation older than the window. A
-> repository's history cannot be reproduced by a reader that was not already
+> repository's history could not be reproduced by a reader that was not already
 > running.
 >
-> Rebuild is unaffected — it replays stored decisions — which is why no existing
-> suite caught it. It is filed rather than patched because the fix separates
-> ingest-time authorization ("was this allowed when it was signed") from
-> dispatch-time authorization ("is this allowed now"), and the skew bound is
-> load-bearing for live dispatch. **This is the first thing to settle after the
-> phase, ahead of any deferred scope.**
+> Rebuild was unaffected — it replays stored decisions — which is why no existing
+> suite caught it. It was filed rather than patched in the phase because the fix
+> is a design decision rather than a typo: the skew bound is load-bearing for
+> live dispatch and could not simply be dropped.
+>
+> **The fix separates the two questions instead of weakening either.**
+> `teampolicy.PermissionRequest` now carries a closed `AuthorityCheckKind` with
+> no valid zero value:
+>
+> - `AuthorityCheckIngestHistorical` — folding a signed event that already
+>   happened. Every temporal predicate is evaluated at the event's own signed
+>   instant and the wall clock is not consulted at all: not for skew, not for
+>   "has this grant lapsed since". Freshness is bounded by the retained corpus
+>   itself — the signature fixes the instant, and the policy revision and grant
+>   chain the event resolves against are the retained ones, whose own
+>   issued/expiry instants are compared to that instant. This also makes the fold
+>   deterministic: the same signed history folds identically whatever day a
+>   reader syncs it, which is what byte-identical projections rest on.
+> - `AuthorityCheckDispatchLive` — a fresh request to act or read. The skew
+>   window and the still-live-at-the-clock requirement are **unchanged**. A
+>   command dated in the far future or replayed from the past is still refused
+>   `clock_skew`.
+>
+> A request naming neither is `unresolved` with `authority_check_unspecified`, so
+> no call site can inherit a hidden default. The assignment of every shipped call
+> site — 20 ingest, 9 dispatch — is written down and enforced by
+> `TestEveryPermissionRequestNamesItsAuthorityCheck` in `internal/teampolicy`; a
+> new site that is not in the audit fails the build. The daily journey's
+> independent reader dropped its subscriber-clock workaround and now replays the
+> week-dated corpus under the real wall clock, and a third reader replays it on a
+> clock ten years further on; all three derive one digest. That is the
+> end-to-end regression test, and it fails with `authorization_denied` if the
+> ingest exemption is reverted.
+>
+> **One residual, named rather than discovered.** `CommandAt` is the signer's own
+> `created_at`, chosen freely, so an ingest check no longer refuses an event
+> dated in the far future — which for a replaceable entity means a coordinate
+> that cannot be superseded. This cannot be fixed in the resolver: refusing a
+> future-dated event needs the wall clock, and a fold that reads the wall clock
+> is the defect. It was never a bound this check held properly either, since the
+> owner-signed and writer-policy families never reached it. A future-dating bound
+> belongs at the indexer's **event-admission** layer, which decides whether to
+> *retain* an event and may legitimately use a clock, applied uniformly to every
+> family — the same division the write path already states in
+> `TriageMutationPreparer.PrepareTriageDecision`: *"the only place a clock
+> comparison is meaningful; the index must keep accepting historical events
+> forever."* Worth a bead; it is not a regression from this change.
 
 ### Consolidated deferrals
 
@@ -1075,7 +1117,7 @@ should be able to tell them apart without reading eleven rollout documents.
 
 | Kind | Item | Reason it was deferred | Bead | Proposed disposition |
 |---|---|---|---|---|
-| **defect** | Fresh reader cannot sync a repository older than the skew window | Found by the daily journey; the fix separates ingest-time from dispatch-time authorization and the bound is load-bearing for live dispatch | `nostrig-sx5v` **(P1)** | **Do first.** Add an explicit historical/replay mode set only by the ingest path; dispatch keeps the bound unchanged |
+| ~~**defect**~~ **PATCHED** | ~~Fresh reader cannot sync a repository older than the skew window~~ | Found by the daily journey; fixed after the phase closed by splitting ingest-time from dispatch-time authorization — see the box above. `AuthorityCheckIngestHistorical` judges a signed event at its own instant; `AuthorityCheckDispatchLive` keeps the skew bound unchanged | `nostrig-sx5v` **(P1)** | **Done.** No longer a Phase 4 prerequisite |
 | defect | GraphQL Query fields missing for `notification:read` and `project:read` profiles | Discovered in `nostrig-itjl`; the profiles install but cannot be fully exercised over GraphQL | `nostrig-rvzz` | Add the missing read fields, or narrow the published profiles to what the schema answers |
 | defect | `allowedRole` omits `RoleNotificationWorker` | Pre-existing, discovered in `nostrig-l4mh` | `nostrig-yj2a` | Fold into the next authorization pass; same file as the `RoleTriager` fix |
 | defect | Flaky `TestGrantRotateKeyDryRunNeverPrintsKeyMaterial` | Pre-existing nsec-substring collision in ciphertext | `nostrig-mb1p` | Make the assertion structural rather than substring-based |

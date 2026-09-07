@@ -536,7 +536,7 @@ func TestResolverReadsTheLiveProjection(t *testing.T) {
 	}
 
 	allowed, err := resolver.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: scenario.repository, Signer: scenario.memberA, CommandAt: 1_700_000_010,
+		Repository: scenario.repository, Signer: scenario.memberA, CommandAt: 1_700_000_010, Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -550,7 +550,7 @@ func TestResolverReadsTheLiveProjection(t *testing.T) {
 
 	// The removed member's revocation is what the resolver reports, not absence.
 	removed, err := resolver.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: scenario.repository, Signer: scenario.memberB, CommandAt: 1_700_000_010,
+		Repository: scenario.repository, Signer: scenario.memberB, CommandAt: 1_700_000_010, Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -561,7 +561,7 @@ func TestResolverReadsTheLiveProjection(t *testing.T) {
 
 	// A signer that never held a grant is denied for a different, honest reason.
 	stranger, err := resolver.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: scenario.repository, Signer: hexKey(0xee), CommandAt: 1_700_000_010,
+		Repository: scenario.repository, Signer: hexKey(0xee), CommandAt: 1_700_000_010, Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		t.Fatal(err)

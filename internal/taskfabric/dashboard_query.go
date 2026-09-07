@@ -147,7 +147,9 @@ func (h *Handler) dashboardVisible(ctx context.Context, caller string, record in
 		}
 		decision, err := h.SignedPermissions.Resolve(ctx, teampolicy.PermissionRequest{
 			Repository: record.Key.Repository, Signer: signer, CommandAt: now.UTC().Unix(),
-			Team: record.Dashboard.Team, Method: "dashboard/get",
+			// A live visibility question about a read being served now.
+			Check: teampolicy.AuthorityCheckDispatchLive,
+			Team:  record.Dashboard.Team, Method: "dashboard/get",
 		})
 		if err != nil {
 			return false, err

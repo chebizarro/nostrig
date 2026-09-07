@@ -99,6 +99,7 @@ func (a *IndexerAuthorizer) DecideTemplate(ctx context.Context, event indexer.Au
 		Repository: payload.Repository,
 		Signer:     event.PubKey,
 		CommandAt:  event.CreatedAt,
+		Check:      teampolicy.AuthorityCheckIngestHistorical,
 		Team:       payload.Team,
 		Method:     TemplatePublishMethod,
 	})

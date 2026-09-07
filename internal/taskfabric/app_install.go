@@ -144,7 +144,10 @@ func (h *Handler) installerAuthority(ctx context.Context, repository, team, inst
 	}
 	decision, err := h.SignedPermissions.Resolve(ctx, teampolicy.PermissionRequest{
 		Repository: repository, Signer: installer, CommandAt: now.UTC().Unix(),
-		Team: team, Method: AppInstallMethod,
+		// Installing an app is a mutation being performed now: the installer's
+		// ceiling must be live at this instant, not merely have existed once.
+		Check: teampolicy.AuthorityCheckDispatchLive,
+		Team:  team, Method: AppInstallMethod,
 	})
 	if err != nil {
 		return GrantingAuthority{}, err

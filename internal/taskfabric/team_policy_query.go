@@ -79,7 +79,15 @@ func (h *Handler) dispatchTeamPolicyQuery(ctx context.Context, descriptor Method
 		}
 		request := teampolicy.PermissionRequest{
 			Repository: repository, Signer: strings.ToLower(stringParam(params, "signer")), CommandAt: at,
-			Team: stringParam(params, "team"), Project: stringParam(params, "project"),
+			// grant/check answers the dispatch question -- "would a command signed
+			// at this instant be admitted right now" -- so it is checked live, and
+			// an `at` outside the skew window is refused for skew exactly as the
+			// dispatch it is predicting would be. It deliberately does not expose
+			// the ingest-historical question: that would be a second, differently
+			// answered method, and adding one is an API contract change rather
+			// than a parameter (see nostrig-sx5v follow-up).
+			Check: teampolicy.AuthorityCheckDispatchLive,
+			Team:  stringParam(params, "team"), Project: stringParam(params, "project"),
 			Method: stringParam(params, "method"), WorkerIdentity: stringParam(params, "worker_identity"),
 			ReviewerIdentity: stringParam(params, "reviewer_identity"), GrantReference: stringParam(params, "grant"),
 		}

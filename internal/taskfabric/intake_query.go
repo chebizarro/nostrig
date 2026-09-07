@@ -222,6 +222,8 @@ func (h *Handler) intakeReadRule(ctx context.Context, repository, caller, method
 		// one read and not the other, and asking about the wrong one would let
 		// a narrow grant answer a broad question.
 		Repository: repository, Signer: signer, CommandAt: now.UTC().Unix(), Method: method,
+		// A live read served now, checked against the clock.
+		Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		return rule, nil

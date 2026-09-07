@@ -107,6 +107,11 @@ func (h *Handler) resolveSignedAuthority(ctx context.Context, caller, repository
 	}
 	decision, err := h.SignedPermissions.Resolve(ctx, teampolicy.PermissionRequest{
 		Repository: repository, Signer: strings.ToLower(strings.TrimSpace(caller)), CommandAt: commandAt,
+		// A method call is a request to act now, so the clock governs: the
+		// command instant must be inside the skew window and every grant in the
+		// chain must still be live. This is the seam a replayed or
+		// future-dated NIP-98 request is refused at.
+		Check: teampolicy.AuthorityCheckDispatchLive,
 		// The canonical descriptor name is asked for, never the alias the
 		// caller happened to use, so a scope written against one spelling
 		// cannot be evaded by sending the other.

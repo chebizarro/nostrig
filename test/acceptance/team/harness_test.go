@@ -407,13 +407,13 @@ func (f *teamFixture) resolvePermissions(store indexstore.Store, signer string, 
 		f.t.Fatal(err)
 	}
 	allowed, err := resolver.Resolve(f.ctx, teampolicy.PermissionRequest{
-		Repository: f.repository, Signer: signer, CommandAt: at,
+		Repository: f.repository, Signer: signer, CommandAt: at, Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	stranger, err := resolver.Resolve(f.ctx, teampolicy.PermissionRequest{
-		Repository: f.repository, Signer: f.stranger, CommandAt: at,
+		Repository: f.repository, Signer: f.stranger, CommandAt: at, Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		f.t.Fatal(err)

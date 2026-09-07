@@ -93,8 +93,15 @@ const (
 	ReasonIncompleteTeamEvidence  ReasonCode = "incomplete_team_evidence"
 	ReasonTeamPolicyAbsent        ReasonCode = "team_policy_absent"
 	ReasonClockSkew               ReasonCode = "clock_skew"
-	ReasonSnapshotDisagreement    ReasonCode = "snapshot_disagreement"
-	ReasonPrivateDeliveryOnly     ReasonCode = "private_delivery_only"
+	// ReasonAuthorityCheckUnspecified reports a permission request that did not
+	// say which authorization question it was asking -- whether it dispatches a
+	// live command, which must be fresh against the clock, or folds a signed
+	// historical event, which must be judged at its own instant. It is a caller
+	// defect rather than a policy answer, and it is unresolved rather than denied
+	// so it can never be read as "the grants say no".
+	ReasonAuthorityCheckUnspecified ReasonCode = "authority_check_unspecified"
+	ReasonSnapshotDisagreement      ReasonCode = "snapshot_disagreement"
+	ReasonPrivateDeliveryOnly       ReasonCode = "private_delivery_only"
 
 	// ReasonWorkflowSuccessionInvalid reports a workflow revision that claims a
 	// predecessor it may not legally replace: it either loses replaceable

@@ -582,7 +582,11 @@ func newGrantCheckCmd() *cobra.Command {
 			}
 			result, err := service.Check(cmd.Context(), teampolicy.PermissionRequest{
 				Repository: opts.repoAddr, Signer: strings.ToLower(strings.TrimSpace(signer)), CommandAt: instant,
-				Team: strings.TrimSpace(team), Project: strings.TrimSpace(project), Method: strings.TrimSpace(method),
+				// `grant check` predicts a live dispatch, so it asks the live
+				// question: a --at outside the skew window is refused for skew
+				// exactly as the command it is predicting would be.
+				Check: teampolicy.AuthorityCheckDispatchLive,
+				Team:  strings.TrimSpace(team), Project: strings.TrimSpace(project), Method: strings.TrimSpace(method),
 				WorkerIdentity: strings.TrimSpace(workerIdentity), ReviewerIdentity: strings.TrimSpace(reviewerIdentity),
 				GrantReference: strings.TrimSpace(grantRef),
 			}, teampolicy.ResolverOptions{})

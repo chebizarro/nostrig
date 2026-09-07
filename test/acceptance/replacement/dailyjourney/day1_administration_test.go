@@ -616,7 +616,7 @@ func (w *week) assertDay1ReadsBackThroughProductionResolvers(t *testing.T) {
 	}
 	for _, who := range []*principal{w.triager, w.member, w.teammate, w.automation, w.worker, w.service} {
 		decision, err := w.resolver.Resolve(w.ctx, teampolicy.PermissionRequest{
-			Repository: w.repository, Signer: who.pub, CommandAt: w.now.Unix(),
+			Repository: w.repository, Signer: who.pub, CommandAt: w.now.Unix(), Check: teampolicy.AuthorityCheckDispatchLive,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -626,7 +626,7 @@ func (w *week) assertDay1ReadsBackThroughProductionResolvers(t *testing.T) {
 		}
 	}
 	denied, err := w.resolver.Resolve(w.ctx, teampolicy.PermissionRequest{
-		Repository: w.repository, Signer: w.stranger.pub, CommandAt: w.now.Unix(),
+		Repository: w.repository, Signer: w.stranger.pub, CommandAt: w.now.Unix(), Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -250,7 +250,7 @@ func TestFreshWorkspaceBootstrapsTeamPolicyEvidenceFromTheRelay(t *testing.T) {
 		t.Fatalf("evidence status = %#v", status)
 	}
 	decision, err := resolver.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: scenario.repository, Signer: scenario.principal, CommandAt: 1_700_000_010,
+		Repository: scenario.repository, Signer: scenario.principal, CommandAt: 1_700_000_010, Check: teampolicy.AuthorityCheckDispatchLive,
 	})
 	if err != nil {
 		t.Fatal(err)

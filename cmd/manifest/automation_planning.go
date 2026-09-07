@@ -175,7 +175,11 @@ func (s manifestAutomationSnapshot) loadSnapshot(ctx context.Context, includePar
 			}
 			resolveEvidence := func(method string) (developmentautomation.RepositoryEvidence, error) {
 				evidence := developmentautomation.RepositoryEvidence{Repository: s.config.ManifestRepository, GrantReference: s.config.GrantReference, Generation: generation}
-				decision := resolver.ResolveSnapshot(policySnapshot, teampolicy.PermissionRequest{Repository: s.config.ManifestRepository, Signer: s.config.AutomationPrincipal, CommandAt: now.Unix(), Team: task.State.TeamID, Project: project, Method: method, GrantReference: s.config.GrantReference})
+				decision := resolver.ResolveSnapshot(policySnapshot, teampolicy.PermissionRequest{Repository: s.config.ManifestRepository, Signer: s.config.AutomationPrincipal, CommandAt: now.Unix(),
+					// The planner is deciding what it may publish now, so it asks
+					// the live question against its own clock.
+					Check: teampolicy.AuthorityCheckDispatchLive,
+					Team:  task.State.TeamID, Project: project, Method: method, GrantReference: s.config.GrantReference})
 				if decision.Resolution != indexstore.AuthorizationAllowed || decision.GrantID != s.config.GrantReference || decision.RootPrincipal != s.config.AutomationPrincipal || exactGrant == nil || exactGrant.Completeness != indexstore.CompletenessComplete || !strings.EqualFold(string(exactGrant.State), "ACTIVE") || exactGrant.Key.Principal != s.config.AutomationPrincipal {
 					return evidence, nil
 				}

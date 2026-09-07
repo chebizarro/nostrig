@@ -80,7 +80,8 @@ func TestInstallationSurvivesTheFoldProjectionAndResolution(t *testing.T) {
 	snapshot := f.snapshot(t, []indexstore.RoleGrantRecord{record})
 	decision := resolver.ResolveSnapshot(snapshot, PermissionRequest{
 		Repository: f.repository, Signer: f.memberA, CommandAt: f.at + 1,
-		Team: f.team, Method: "task/get",
+		Check: AuthorityCheckDispatchLive,
+		Team:  f.team, Method: "task/get",
 	})
 	if decision.Resolution != indexstore.AuthorizationAllowed {
 		t.Fatalf("decision = %#v", decision)

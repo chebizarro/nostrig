@@ -89,7 +89,8 @@ func (a *IndexerAuthorizer) DecideDashboard(ctx context.Context, event indexer.A
 	}
 	decision, err := a.views.Resolve(ctx, teampolicy.PermissionRequest{
 		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
-		Team: payload.Team, Method: method,
+		Check: teampolicy.AuthorityCheckIngestHistorical,
+		Team:  payload.Team, Method: method,
 	})
 	if err != nil {
 		return unresolvedResult(err.Error()), nil
@@ -121,7 +122,8 @@ func (a *IndexerAuthorizer) decidePersonalDashboard(ctx context.Context, event i
 		return unresolvedResult("dashboard permission resolver is not configured")
 	}
 	decision, err := a.views.Resolve(ctx, teampolicy.PermissionRequest{
-		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt, Method: method,
+		Repository: payload.Repository, Signer: event.PubKey, CommandAt: event.CreatedAt,
+		Check: teampolicy.AuthorityCheckIngestHistorical, Method: method,
 	})
 	if err != nil {
 		return unresolvedResult(err.Error())
