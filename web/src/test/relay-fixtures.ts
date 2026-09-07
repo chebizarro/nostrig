@@ -92,6 +92,7 @@ export function buildOperationEvent(
     readonly field?: string
     readonly value?: unknown
     readonly elementId?: string
+    readonly targets?: readonly string[]
   },
 ): NostrEvent {
   const domain = options.domain ?? 'task'
@@ -108,6 +109,7 @@ export function buildOperationEvent(
   if (options.field !== undefined) body['field'] = options.field
   if (options.elementId !== undefined) body['element_id'] = options.elementId
   if (options.value !== undefined) body['value'] = options.value
+  if (options.targets !== undefined) body['targets'] = [...options.targets]
   return signer.sign({
     kind: 1900,
     created_at: options.createdAt,
@@ -117,6 +119,7 @@ export function buildOperationEvent(
       ['o', options.op],
       ['a', REPOSITORY],
       ['a', POLICY],
+      ...(options.targets ?? []).map((target) => ['a', target]),
     ],
     content: JSON.stringify(body),
   })

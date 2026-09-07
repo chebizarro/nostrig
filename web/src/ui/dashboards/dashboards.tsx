@@ -153,6 +153,87 @@ function ViewWidget({ widget }: { widget: DashboardWidgetModel }) {
   )
 }
 
+/**
+ * The cycle burnup, as a table beside its chart. Scope and completed scope
+ * are two simultaneous tallies at each sampled instant, and the remainder is
+ * their difference — never a projection past the last sample.
+ */
+function BurnupWidget({ widget }: { widget: DashboardWidgetModel }) {
+  const burnup = widget.burnup
+  if (burnup === undefined) return null
+  return (
+    <table data-testid="widget-burnup">
+      <caption>
+        {widget.title} — sampled at each {burnup.bucket} boundary of the cycle&apos;s own signed window
+        ({burnup.startDate} to {burnup.endDate} in {burnup.timeZone})
+      </caption>
+      <thead>
+        <tr><th scope="col">to</th><th scope="col">scope</th><th scope="col">completed</th><th scope="col">remaining</th></tr>
+      </thead>
+      <tbody>
+        {burnup.buckets.map((bucket) => (
+          <tr key={bucket.to}>
+            <td>{new Date(bucket.to * 1000).toISOString().slice(0, 10)}</td>
+            <td>{bucket.scopeTasks} task(s) / {bucket.scopePoints} pt</td>
+            <td>{bucket.completedTasks} task(s) / {bucket.completedPoints} pt</td>
+            <td>{bucket.remainingTasks} task(s) / {bucket.remainingPoints} pt</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/**
+ * The project or initiative trend. Health readings are rendered as discrete
+ * rows rather than a line, because the value between two signed readings is
+ * unknown, and no sample is extrapolated past the last one.
+ */
+function ProjectTrendWidget({ widget }: { widget: DashboardWidgetModel }) {
+  const trend = widget.projectTrend
+  if (trend === undefined) return null
+  return (
+    <>
+      <table data-testid="widget-project-trend">
+        <caption>{widget.title} — {trend.variant} rollup at each {trend.bucket} boundary</caption>
+        <thead>
+          <tr>
+            <th scope="col">to</th><th scope="col">tasks</th><th scope="col">completed</th>
+            <th scope="col">progress</th><th scope="col">subprojects</th>
+          </tr>
+        </thead>
+        <tbody>
+          {trend.samples.map((sample) => (
+            <tr key={sample.to} data-testid={sample.present ? 'trend-present' : 'trend-absent'}>
+              <td>{new Date(sample.to * 1000).toISOString().slice(0, 10)}</td>
+              <td>{sample.present ? sample.totalTasks : '—'}</td>
+              <td>{sample.present ? sample.completedTasks : '—'}</td>
+              <td>{sample.present ? `${(sample.progressPPM / 10_000).toFixed(1)}%` : '—'}</td>
+              <td>{sample.present ? `${sample.subprojectCompleted}/${sample.subprojectTotal}` : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {trend.health.length > 0 && (
+        <table data-testid="widget-trend-health">
+          <caption>
+            health — discrete signed readings; the value between two readings is unknown, never interpolated
+          </caption>
+          <tbody>
+            {trend.health.map((point) => (
+              <tr key={point.at}>
+                <td>{new Date(point.at * 1000).toISOString().slice(0, 10)}</td>
+                <td>{point.health}</td>
+                <td>{point.narrative}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  )
+}
+
 function Widget({ widget }: { widget: DashboardWidgetModel }) {
   return (
     <article class="dashboard-widget" aria-labelledby={`widget-${widget.id}`} data-testid="dashboard-widget">
@@ -169,7 +250,15 @@ function Widget({ widget }: { widget: DashboardWidgetModel }) {
         </>
       )}
       <VelocityWidget widget={widget} />
+      <BurnupWidget widget={widget} />
+      <ProjectTrendWidget widget={widget} />
       <ViewWidget widget={widget} />
+      {widget.burnup !== undefined && (
+        <p>facts digest <code>{widget.burnup.factsDigest.slice(0, 16)}</code></p>
+      )}
+      {widget.projectTrend !== undefined && (
+        <p>facts digest <code>{widget.projectTrend.factsDigest.slice(0, 16)}</code></p>
+      )}
     </article>
   )
 }

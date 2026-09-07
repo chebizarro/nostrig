@@ -44,9 +44,37 @@ const renderModel: DashboardRenderModel = {
       view: { eventId: 'v'.repeat(64), mode: 'count', count: 3, rows: [], truncated: false },
     },
     {
-      id: 'alpha', title: 'Alpha', chart: 'table', kind: 'project-trend', complete: false,
-      reasons: ['widget-refused:alpha'],
-      refused: 'the project-trend derivation is not ported to the browser in v1; render it with `manifest dashboard render`',
+      id: 'alpha', title: 'Alpha', chart: 'table', kind: 'project-trend', complete: true, reasons: [],
+      projectTrend: {
+        root: '30910:owner:project:repo:alpha', rootEventId: 'a'.repeat(64), variant: 'project',
+        windowFrom: 0, windowTo: 172_800, bucket: 'day',
+        factsDigest: 'e'.repeat(64), frontierDigest: 'f'.repeat(64),
+        samples: [
+          { from: 0, to: 86_400, present: true, totalTasks: 4, completedTasks: 1, deletedTasks: 0, progressPPM: 250_000, subprojectTotal: 1, subprojectCompleted: 0, subprojectProgressPPM: 0, complete: true, gaps: [] },
+          { from: 86_400, to: 172_800, present: true, totalTasks: 4, completedTasks: 2, deletedTasks: 1, progressPPM: 666_666, subprojectTotal: 1, subprojectCompleted: 1, subprojectProgressPPM: 1_000_000, complete: true, gaps: [] },
+        ],
+        health: [{ at: 1_000, health: 'on-track', narrative: 'kickoff is clean', author: 'b'.repeat(64) }],
+      },
+    },
+    {
+      id: 'burnup', title: 'Burnup', chart: 'line', kind: 'burnup-cycle', complete: true, reasons: [],
+      burnup: {
+        cycle: '30910:owner:cycle:repo:c1', cycleEventId: 'c'.repeat(64),
+        timeZone: 'America/Los_Angeles', startDate: '2023-11-14', endDate: '2023-11-21',
+        windowFrom: 1_699_948_800, windowTo: 1_700_553_600, bucket: 'day',
+        factsDigest: '9'.repeat(64), frontierDigest: '8'.repeat(64),
+        buckets: [
+          { from: 1_699_948_800, to: 1_700_035_200, scopeTasks: 6, scopePoints: 19, completedTasks: 2, completedPoints: 4, remainingTasks: 4, remainingPoints: 15 },
+          { from: 1_700_035_200, to: 1_700_121_600, scopeTasks: 4, scopePoints: 11, completedTasks: 1, completedPoints: 3, remainingTasks: 3, remainingPoints: 8 },
+        ],
+      },
+    },
+    {
+      id: 'absent', title: 'Absent cycle', chart: 'line', kind: 'burnup-cycle', complete: false,
+      reasons: ['widget-refused:absent'],
+      // A widget can still refuse — but for a real reason now, not because
+      // the derivation was never ported.
+      refused: 'cycle 30910:owner:cycle:repo:c9 is not projected in repository repo',
     },
   ],
 }
@@ -80,9 +108,19 @@ describe('dashboards as signed state with derived answers', () => {
     expect(screen.getByTestId('velocity-open')).toHaveTextContent('open (live count)')
     // A bounded-incomplete widget names its gaps.
     expect(screen.getByTestId('widget-incomplete')).toHaveTextContent('view-membership-unsettled:task-x')
-    // A refused widget states itself without hiding the other three.
-    expect(screen.getByTestId('widget-refused')).toHaveTextContent('not ported to the browser in v1')
-    expect(screen.getAllByTestId('dashboard-widget')).toHaveLength(4)
+    // FAIL-IF-IMPROVED: burnup and project-trend were stated v1 deferrals.
+    // nostrig-3uc moved the boundary, so the screen must render the real
+    // derivations and the old deferral wording must be gone from the page.
+    expect(document.body.textContent).not.toContain('not ported to the browser in v1')
+    expect(screen.getByTestId('widget-burnup')).toHaveTextContent('America/Los_Angeles')
+    expect(screen.getByTestId('widget-project-trend')).toHaveTextContent('project rollup at each day boundary')
+    // Health is a set of discrete signed readings, never a slope.
+    expect(screen.getByTestId('widget-trend-health'))
+      .toHaveTextContent('the value between two readings is unknown, never interpolated')
+    // A widget that genuinely cannot derive still states itself without
+    // hiding the rest.
+    expect(screen.getByTestId('widget-refused')).toHaveTextContent('is not projected in repository')
+    expect(screen.getAllByTestId('dashboard-widget')).toHaveLength(6)
   })
 
   for (const width of [1280, 360]) {

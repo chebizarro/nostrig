@@ -6,9 +6,9 @@ import {
   projectionsAreStale,
   putRawEvent,
   rebuildProjections,
-  supersedes,
   writeMeta,
 } from './repository'
+import { supersedes } from '../protocol/validate'
 import { REPOSITORY, TestSigner, buildCheckpointEvent } from '../../test/relay-fixtures'
 
 const signer = new TestSigner(5)

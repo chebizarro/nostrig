@@ -308,6 +308,75 @@ export interface DashboardWidgetModel {
     readonly points: readonly DashboardVelocityPointModel[]
     readonly missing: boolean
   }
+  readonly burnup?: {
+    readonly cycle: string
+    readonly cycleEventId: string
+    readonly timeZone: string
+    readonly startDate: string
+    readonly endDate: string
+    readonly windowFrom: number
+    readonly windowTo: number
+    readonly bucket: string
+    readonly factsDigest: string
+    readonly frontierDigest: string
+    readonly buckets: readonly DashboardBurnupBucketModel[]
+  }
+  readonly projectTrend?: {
+    readonly root: string
+    readonly rootEventId: string
+    readonly variant: string
+    readonly windowFrom: number
+    readonly windowTo: number
+    readonly bucket: string
+    readonly factsDigest: string
+    readonly frontierDigest: string
+    readonly samples: readonly DashboardTrendSampleModel[]
+    readonly health: readonly DashboardTrendHealthModel[]
+  }
+}
+
+/** One sampled instant of a cycle burnup: scope, completed, and the remainder. */
+export interface DashboardBurnupBucketModel {
+  readonly from: number
+  readonly to: number
+  readonly scopeTasks: number
+  readonly scopePoints: number
+  readonly completedTasks: number
+  readonly completedPoints: number
+  readonly remainingTasks: number
+  readonly remainingPoints: number
+}
+
+/**
+ * One sampled instant of a project or initiative trend. Nothing here is
+ * extrapolated: `present` states whether the root existed at the instant, and
+ * a renderer must never draw a value past the last sample.
+ */
+export interface DashboardTrendSampleModel {
+  readonly from: number
+  readonly to: number
+  readonly present: boolean
+  readonly totalTasks: number
+  readonly completedTasks: number
+  readonly deletedTasks: number
+  readonly progressPPM: number
+  readonly subprojectTotal: number
+  readonly subprojectCompleted: number
+  readonly subprojectProgressPPM: number
+  readonly complete: boolean
+  readonly gaps: readonly string[]
+}
+
+/**
+ * One health reading, at the instant it was signed. These are discrete
+ * points: the value between two readings is unknown, so a renderer draws
+ * steps or points and never a slope.
+ */
+export interface DashboardTrendHealthModel {
+  readonly at: number
+  readonly health: string
+  readonly narrative: string
+  readonly author: string
 }
 
 export interface DashboardRenderModel {

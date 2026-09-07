@@ -519,3 +519,30 @@ export function replaceableCoordinate(event: NostrEvent): string {
   const d = firstTagValue(event, 'd') ?? ''
   return `${event.kind}:${event.pubkey}:${d}`
 }
+
+/**
+ * The NIP-01 replaceable-event rule.
+ *
+ * Later `created_at` wins; on a tie the lexically smaller id wins. Both halves
+ * matter: without the first, a replayed old revision would overwrite the
+ * current one, and without the tie-break two relays could leave two clients
+ * permanently disagreeing about which of two same-second revisions is current.
+ *
+ * It lives in the protocol layer because it is a protocol rule, not a storage
+ * one: the analytics derivations resolve the same revisions from retained
+ * events without going anywhere near IndexedDB, and two copies of this rule
+ * would be two chances for a projection and a derivation to disagree about
+ * which revision is current.
+ */
+export function supersedes(
+  candidate: { created_at: number; id: string },
+  incumbent: { created_at: number; id: string } | undefined,
+): boolean {
+  if (incumbent === undefined) {
+    return true
+  }
+  if (candidate.created_at !== incumbent.created_at) {
+    return candidate.created_at > incumbent.created_at
+  }
+  return candidate.id < incumbent.id
+}

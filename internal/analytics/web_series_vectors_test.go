@@ -53,14 +53,15 @@ type webSeriesCorpus struct {
 // buildWebSeriesCorpus is the browser-sized fixture: two teams, two projects,
 // one cycle, four assignees' worth of plain-transition task history.
 //
-// It deliberately exercises only the operation subset the certified browser
-// materializer folds today: field sets, set add/remove, and PLAIN lifecycle
-// transitions. The protected lifecycle actions (reopen, archive, …) and the
-// delete family are an item-2 boundary of the TS materializer port — a
-// corpus using them derives at a reduced frontier in the browser — and their
-// port is the named follow-up in docs/designs/analytics-rollout.md. The
-// regression and deletion-exclusion semantics stay CLI-certified by this
-// package's own tests.
+// It exercises field sets, set add/remove, and plain lifecycle transitions.
+// That subset was originally a boundary — the TS materializer folded nothing
+// else — but nostrig-93l closed it, so the restriction is now only this
+// corpus's scope rather than a limit of the port. The regression and
+// deletion-exclusion cases moved to the widget corpora
+// (analytics-burnup.json, analytics-project-trend.json), which exercise a
+// reopened and a soft-deleted task end to end in the browser; this corpus is
+// left unchanged deliberately, because regenerating a certified corpus that
+// nothing required to change would be drift.
 func buildWebSeriesCorpus(t *testing.T) *seriesCorpus {
 	t.Helper()
 	c := &seriesCorpus{policyEvent: strings.Repeat("f", 64), t0: 1_700_000_000}

@@ -16,32 +16,31 @@
  * consumes through a different surface. A customer_tier question is refused
  * with a stated message rather than answered wrongly.
  */
-import {
-  applyEvent,
-  createMaterializer,
-  frontier as materializerFrontier,
-  materializedTask,
-  pendingOperations,
-  type MaterializerState,
-} from '../materializer'
-import type { TaskStateV3 } from '../protocol/task-state'
-import { frontierDigest, validateOperationEvent } from '../protocol/validate'
+import { frontierDigest } from '../protocol/validate'
 import { encodeGoJson } from '../wire/canonical-json'
 import { sha256HexOfString } from '../wire/digest'
 import type { NostrEvent } from '../wire/nostr-event'
 import type { JsonValue } from '../wire/types'
+import {
+  BUCKET_WIDTHS,
+  SERIES_BUCKETS,
+  bucketGrid,
+  deriveTimeline,
+  entryByEvent,
+  sortedUnique,
+  stateAt,
+  taskEventsByTask,
+  type SeriesBucket,
+  type TimelineEntry,
+} from './timeline'
+
+export { SERIES_BUCKETS, type SeriesBucket }
 
 export const SERIES_MEASURES = ['cycle_time', 'lead_time', 'points', 'scope_change', 'throughput', 'wip'] as const
 export type SeriesMeasure = (typeof SERIES_MEASURES)[number]
 
 export const SERIES_DIMENSIONS = ['assignee', 'customer_tier', 'cycle', 'project', 'state_category', 'team'] as const
 export type SeriesDimension = (typeof SERIES_DIMENSIONS)[number]
-
-export const SERIES_BUCKETS = ['day', 'week', 'window'] as const
-export type SeriesBucket = (typeof SERIES_BUCKETS)[number]
-
-const BUCKET_WIDTHS: Readonly<Record<SeriesBucket, number>> = { day: 86_400, week: 604_800, window: 0 }
-const MAX_SERIES_BUCKETS = 1_000
 
 export interface SeriesRequest {
   readonly repository: string
@@ -110,19 +109,6 @@ export interface SeriesFacts {
   facts_digest: string
 }
 
-interface TimelineEntry {
-  readonly at: number
-  readonly eventId: string
-  readonly category: string
-  readonly deleted: boolean
-  readonly archived: boolean
-  readonly estimate: number | undefined
-  readonly team: string
-  readonly cycleId: string
-  readonly assignee: string
-  readonly projects: readonly string[]
-}
-
 interface Sample {
   readonly taskId: string
   readonly bucket: number
@@ -144,47 +130,11 @@ function mergeAggregate(into: BucketAggregate, from: BucketAggregate): void {
   into.points_removed += from.points_removed
 }
 
-function sortedUnique(values: readonly string[]): string[] | undefined {
-  if (values.length === 0) return undefined
-  const out = [...new Set(values)].sort()
-  return out
-}
-
-function bucketGrid(windowFrom: number, windowTo: number, bucket: SeriesBucket): Array<{ from: number; to: number }> {
-  const width = BUCKET_WIDTHS[bucket]
-  if (width === 0) return [{ from: windowFrom, to: windowTo }]
-  const span = windowTo - windowFrom
-  const count = Math.ceil(span / width)
-  if (count > MAX_SERIES_BUCKETS) {
-    throw new Error(`window spans ${count} ${bucket} buckets, more than the ${MAX_SERIES_BUCKETS} one series can carry`)
-  }
-  const grid: Array<{ from: number; to: number }> = []
-  for (let from = windowFrom; from < windowTo; from += width) {
-    grid.push({ from, to: Math.min(from + width, windowTo) })
-  }
-  return grid
-}
-
 function bucketIndex(request: SeriesRequest, at: number): number {
   if (at < request.windowFrom || at >= request.windowTo) return -1
   const width = BUCKET_WIDTHS[request.bucket]
   if (width === 0) return 0
   return Math.floor((at - request.windowFrom) / width)
-}
-
-/** The last timeline entry effected strictly before an instant. */
-function stateAt(timeline: readonly TimelineEntry[], at: number): TimelineEntry | undefined {
-  let current: TimelineEntry | undefined
-  for (const entry of timeline) {
-    if (entry.at >= at) break
-    current = entry
-  }
-  return current
-}
-
-function entryByEvent(timeline: readonly TimelineEntry[], eventId: string | undefined): TimelineEntry | undefined {
-  if (eventId === undefined) return undefined
-  return timeline.find((entry) => entry.eventId === eventId)
 }
 
 interface TaskDerivation {
@@ -195,35 +145,14 @@ interface TaskDerivation {
 }
 
 /**
- * Folds one task's operations through the certified materializer port in
- * causal (created_at, event_id) order, capturing the derived state after
- * every applied operation — every instant is the signed created_at of the
- * operation that effected the transition, never arrival order.
+ * One task's series facts, built from the shared replay: the timeline itself
+ * is derived once, in timeline.ts, so burnup and the project trend count the
+ * same history this does.
  */
 function deriveTask(taskId: string, repository: string, events: readonly NostrEvent[], windowTo: number): TaskDerivation | undefined {
-  const ordered = [...events].sort((left, right) =>
-    left.created_at !== right.created_at ? left.created_at - right.created_at : left.id < right.id ? -1 : 1)
-  let state: MaterializerState = createMaterializer(
-    { repository, task_id: taskId },
-    { protocol_version: 'v3', materializer_version: 'analytics-series-v1' },
-  )
-  const timeline: TimelineEntry[] = []
-  for (const event of ordered) {
-    if (event.created_at >= windowTo) continue
-    const applied = applyEvent(state, event, { outcome: 'allow', capabilities: ['mutation', 'protected-transition'] })
-    state = applied.state
-    if (applied.result.status !== 'applied') continue
-    const task: TaskStateV3 = materializedTask(state)
-    timeline.push({
-      at: event.created_at, eventId: event.id,
-      category: task.status_category ?? '',
-      deleted: task.deleted_at !== undefined, archived: task.archived_at !== undefined,
-      estimate: task.estimate_points,
-      team: task.team_id ?? '', cycleId: task.cycle_id ?? '', assignee: task.assignee ?? '',
-      projects: task.project_ids ?? [],
-    })
-  }
-  if (timeline.length === 0) return undefined
+  const derived = deriveTimeline(taskId, repository, events, windowTo)
+  if (derived === undefined) return undefined
+  const timeline = derived.timeline
   const created = timeline[0] as TimelineEntry
   const final = timeline[timeline.length - 1] as TimelineEntry
   const fact: TaskFact = {
@@ -250,9 +179,8 @@ function deriveTask(taskId: string, repository: string, events: readonly NostrEv
   if (final.deleted) fact.deleted = true
   if (final.archived) fact.archived = true
   if (final.estimate !== undefined) fact.estimate_points = final.estimate
-  const taskFrontier = sortedUnique(materializerFrontier(state)) ?? []
-  fact.frontier_digest = frontierDigest(taskFrontier)
-  return { fact, timeline, frontier: taskFrontier, pending: pendingOperations(state).length > 0 }
+  fact.frontier_digest = frontierDigest(derived.frontier)
+  return { fact, timeline, frontier: derived.frontier, pending: derived.pending }
 }
 
 function completedAtCut(fact: TaskFact): boolean {
@@ -446,22 +374,7 @@ export function deriveSeries(events: readonly NostrEvent[], request: SeriesReque
   }
   const grid = bucketGrid(request.windowFrom, request.windowTo, request.bucket)
 
-  const byTask = new Map<string, NostrEvent[]>()
-  for (const event of events) {
-    if (event.kind !== 1900) continue
-    let taskId: string
-    try {
-      const operation = validateOperationEvent(event)
-      if (operation.domain !== 'task' && operation.domain !== 'comment' && operation.domain !== 'gate') continue
-      if (operation.task_id === undefined || operation.task_id === '') continue
-      taskId = operation.task_id
-    } catch {
-      continue
-    }
-    const list = byTask.get(taskId)
-    if (list === undefined) byTask.set(taskId, [event])
-    else list.push(event)
-  }
+  const byTask = taskEventsByTask(events)
 
   const reasons: string[] = []
   let completeness: SeriesFacts['completeness'] = 'complete'

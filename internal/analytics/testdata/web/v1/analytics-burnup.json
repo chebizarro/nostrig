@@ -1,0 +1,1665 @@
+{
+  "schema": "manifest.web-analytics-burnup.v1",
+  "repository": "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest",
+  "events": [
+    {
+      "kind": 30910,
+      "id": "e908094b7413f617280d869e1e6b5f0602cefb1f2672f6b1f9f48b3ceea0dc24",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1699999400,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "initiative:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:north"
+        ],
+        [
+          "t",
+          "manifest:initiative"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"initiative\",\"scope\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"id\":\"north\",\"data\":{\"health\":\"on-track\",\"id\":\"north\",\"name\":\"North\",\"owner\":\"2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"priority\":2,\"project_coordinate\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:initiative:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:north\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"roadmap_rank\":0,\"rollup_policy\":{\"include_tasks\":true,\"subprojects\":\"recursive\"},\"schema\":\"manifest.project.v1\",\"status\":\"in-progress\",\"variant\":\"initiative\"}}",
+      "sig": "c035dfcd0bddb76e2925499423e6aafb35edda9447aac51878ad75eb7dd2d2ca47e65c1e4f240dadcc7901bbc5035e1ee9a505b3943dd1cd74c449ddfa8ee4a5"
+    },
+    {
+      "kind": 30910,
+      "id": "6fddea21ad1fd801c0067b426b04b2fd6066aa89c74d41cd0360bc18e4fafd9c",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1699999500,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha"
+        ],
+        [
+          "t",
+          "manifest:project"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"project\",\"scope\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"id\":\"alpha\",\"data\":{\"health\":\"on-track\",\"id\":\"alpha\",\"name\":\"Alpha\",\"owner\":\"2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840\",\"parent\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:initiative:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:north\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"priority\":2,\"project_coordinate\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"roadmap_rank\":0,\"rollup_policy\":{\"include_tasks\":true,\"subprojects\":\"recursive\"},\"schema\":\"manifest.project.v1\",\"status\":\"in-progress\",\"variant\":\"project\"}}",
+      "sig": "c738cb9023376baec730b52ca04fd7e586f63c19c5e31c020d150ab6f4cd20c4d3ab6ca135ccaf06714343d4f5666c46fd9d0a623fce4fb00e651093bc127852"
+    },
+    {
+      "kind": 30910,
+      "id": "c4c11b4205f852167e948c70417360b562ba3e8f834db6c9d01ea1c9cbe311a3",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1699999600,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta"
+        ],
+        [
+          "t",
+          "manifest:project"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"project\",\"scope\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"id\":\"beta\",\"data\":{\"health\":\"on-track\",\"id\":\"beta\",\"name\":\"Beta\",\"owner\":\"2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840\",\"parent\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"priority\":2,\"project_coordinate\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"roadmap_rank\":0,\"rollup_policy\":{\"include_tasks\":true,\"subprojects\":\"recursive\"},\"schema\":\"manifest.project.v1\",\"status\":\"in-progress\",\"variant\":\"project\"}}",
+      "sig": "2d6e69f836dad45ccd04a3d0e94fb6868cb8fc10a1a9cf61b3927db8b613d9f77f426457dfbc70d3e1c1569e5091ca68f8dd956c88f9ca62d193189a03639c84"
+    },
+    {
+      "kind": 30910,
+      "id": "6cb13f30adab92053eb1077219480106c753d79a5834e71455c2d3dd3cae1be2",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1699999300,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1"
+        ],
+        [
+          "t",
+          "manifest:cycle"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"cycle\",\"scope\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"id\":\"c1\",\"data\":{\"action\":\"create\",\"auto_assignment\":\"disabled\",\"cooldown_days\":0,\"creator\":\"2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840\",\"cycle_coordinate\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\",\"end_date\":\"2023-11-21\",\"id\":\"c1\",\"name\":\"Cycle c1\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"rollover_policy\":\"unfinished\",\"schema\":\"manifest.cycle.v1\",\"sequence\":1,\"start_date\":\"2023-11-14\",\"time_zone\":\"America/Los_Angeles\"}}",
+      "sig": "6a9d5a40151ffbd1b200bebc95009e88f3c490669d05e666d9b900e799227dfde3ef0922cbe41c4e1f5c6504b3af4c9afd14b979d6d87321cc275a20286e77f6"
+    },
+    {
+      "kind": 1900,
+      "id": "e762bf4324d458aa8d60cfc01076b39ae679d8f47c0ba1a32958d55e367eaaf2",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000100,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"field\":\"title\",\"value\":\"A\"}",
+      "sig": "e47d3070dd78d85838be426985527807b9e8e613ac2f43f7f341267b48b32004fc61121b99de3ff7619d2ea55b8cb2a6975e473c701c74fbd83eec48914d0227"
+    },
+    {
+      "kind": 1900,
+      "id": "51122cac4a1e8cb21f02f721b36d0544ad73bb98c3ddef87c2858cf6a140a98e",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000110,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"e762bf4324d458aa8d60cfc01076b39ae679d8f47c0ba1a32958d55e367eaaf2\"],\"field\":\"estimate_points\",\"value\":3}",
+      "sig": "7ed6ceefbe2c8c3fc306afe89046788ed729ae6f1ecc56d480b77b9280aebbc551b9db1ac1d4cddfc30f63ba7b9b5a5805444e386ce8d0f32244fc9cfa5b06fd"
+    },
+    {
+      "kind": 1900,
+      "id": "86f9a1402e02e060e7c817ff7626fe8564225c53e463a11300c97691c5906783",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000150,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"],\"task_id\":\"task-a\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"51122cac4a1e8cb21f02f721b36d0544ad73bb98c3ddef87c2858cf6a140a98e\"],\"field\":\"cycle_id\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"}",
+      "sig": "07b5530650947881d518cc19556fee8398571d6c39d91e39f465c14c6cba2948af4fb3de039eb80bd91ab5275c043e14a85a29a1e3a35e9b5da9e4798c901d11"
+    },
+    {
+      "kind": 1900,
+      "id": "cfcd6009619c5dc0320eaf1066996b8abfaaf44b2289f062efe097d3ed668c97",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000160,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"],\"task_id\":\"task-a\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"86f9a1402e02e060e7c817ff7626fe8564225c53e463a11300c97691c5906783\"],\"field\":\"project_ids\",\"element_id\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"}",
+      "sig": "b5408ebeaef5610105ede59d6d4e1cbc9cf2cf63ed4ab60abdb7469b6461c1288f66a541a70e5cd24ac5f2caa4ec07ad0a08acf6068af409d6e09d839c9dbb06"
+    },
+    {
+      "kind": 1900,
+      "id": "2f78a8cb176ac614fb186a848f680277a0d64cfcdb60d2351ad4dccdf5f923ed",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000200,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"cfcd6009619c5dc0320eaf1066996b8abfaaf44b2289f062efe097d3ed668c97\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "2dc393b4d8a6eb16c4f5b1a41343e30b7bc4867aa8965911db237e1fda2d1cf20e905c71215f4394f1e08bdaca0c84955bf15be5b19b9c04a400c30f6ffbd384"
+    },
+    {
+      "kind": 1900,
+      "id": "0c1a59441df2d624d03ad4157df9208af21301dd21863fced50761d79797996e",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700030000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-a\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"2f78a8cb176ac614fb186a848f680277a0d64cfcdb60d2351ad4dccdf5f923ed\"],\"value\":{\"status\":\"done\",\"status_category\":\"completed\"}}",
+      "sig": "375ba011ab82b85dd3437a76d75505990eae9b2d8596dafd54c87381caef4b1e9b340eb5bc553f6177777c705f411104c9a34655e4329e4c455e67323b944bd0"
+    },
+    {
+      "kind": 1900,
+      "id": "fd865b3f38dd2b70b514763af4365920361030c5aee5dc4ba887a278b954309b",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000300,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"field\":\"title\",\"value\":\"B\"}",
+      "sig": "4dc6888fd6f3cfd72212a40ea7f8ad5f43f3660eac584c4feb69863ccd7ff2950d930376963f4ca467c99ca0c9260361f56d61047ee7780c0ad9fdd38c51d327"
+    },
+    {
+      "kind": 1900,
+      "id": "30345636a4811e449d7bc0ee8e94324a3628b92f82a183cc1b2554da6ad268b8",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000310,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"fd865b3f38dd2b70b514763af4365920361030c5aee5dc4ba887a278b954309b\"],\"field\":\"estimate_points\",\"value\":2}",
+      "sig": "73edf1614771ec719fb0ff712955e1b0e3403a02fd9239b8c67abd5f8d4e7fc3542c17b665d56953efb6d52c301be8bf8655bb443a8ac8da817e1ddfa987d2b4"
+    },
+    {
+      "kind": 1900,
+      "id": "23ffdb2aee91dfe02e9181b57c811637e594bbd373345acf72534d1f4fb626b7",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000350,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"],\"task_id\":\"task-b\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"30345636a4811e449d7bc0ee8e94324a3628b92f82a183cc1b2554da6ad268b8\"],\"field\":\"cycle_id\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"}",
+      "sig": "47f89a95fb817dbc7cc85e040c7854ef10da0cf9b375bef0afee9a448351047f82fb59cbb08a9773965de6d5e2208467e7513ca0e8746bfa9b3ae4d7355cb8e2"
+    },
+    {
+      "kind": 1900,
+      "id": "3b9bb5573b9bb98391a859bbd9fda4ad7f2ae5effcac793b7e5bb0a1918664e5",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000360,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"],\"task_id\":\"task-b\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"23ffdb2aee91dfe02e9181b57c811637e594bbd373345acf72534d1f4fb626b7\"],\"field\":\"project_ids\",\"element_id\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"}",
+      "sig": "11a416c8c9a2bf5eba21aad8cafdffa265664278877c2a48b26d9b520bc3c68d7ab804eb1247d0ea6c888a041e8d688c07d815084548c99639c1be30409113c6"
+    },
+    {
+      "kind": 1900,
+      "id": "d350b770417b595cea4678bc6a6f5a0ab4fdfb10aba4db9812171ab7a61a6a8e",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000400,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"3b9bb5573b9bb98391a859bbd9fda4ad7f2ae5effcac793b7e5bb0a1918664e5\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "3720977cfdcd9cf1d1c3c5751402ab41269bd9c15a1a7b18a90600a73eded5e9b24fb663b58d637c814f4e61dba5a48fac2ea88cdc4aa94ca1edd1740603d864"
+    },
+    {
+      "kind": 1900,
+      "id": "1e9c3502af9d1232d4adf875f7e15c3ddd33e0c3a4e719c84e3bb630c7a9cff7",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700250000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-b\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"d350b770417b595cea4678bc6a6f5a0ab4fdfb10aba4db9812171ab7a61a6a8e\"],\"value\":{\"status\":\"done\",\"status_category\":\"completed\"}}",
+      "sig": "f2224b2237da395bb778e152737e19fa7fd154f55c47a3db96d7a0b1801b82b7385ba4dfd692052b37e967fccf68e0f2e71ace4675cb9bbf0389d620cc2af477"
+    },
+    {
+      "kind": 1900,
+      "id": "71c3d06239f30534f1cee2785da18a78ce6b424b5afce98fe8305d83da145e5a",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000700,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"field\":\"title\",\"value\":\"C\"}",
+      "sig": "d97b05a7661e07856286d340e76cb1c1b4192d22ca406b59093900ca03b068bed4eab073b10f5a98fab1814f1aba039111c5a770647f9e9c6523faf53f85ca64"
+    },
+    {
+      "kind": 1900,
+      "id": "07651806a9817b9b6bd9fa498345b01dc5de46300833b6a38e295e2b0e561f29",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000710,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"71c3d06239f30534f1cee2785da18a78ce6b424b5afce98fe8305d83da145e5a\"],\"field\":\"estimate_points\",\"value\":5}",
+      "sig": "fe6734ec52e751a35c21c912c68af55a6169283601e8eb6f0762e7ed1903d8c0e64aa62c4f1746a838f4d16ecac405ee743149164b322dbcbaf3d7e0f611d473"
+    },
+    {
+      "kind": 1900,
+      "id": "27d49d0bd66370b4858ebdced76f10738a642f7639bc640d0e608bdc52fa9355",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000750,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"],\"task_id\":\"task-c\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"07651806a9817b9b6bd9fa498345b01dc5de46300833b6a38e295e2b0e561f29\"],\"field\":\"cycle_id\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"}",
+      "sig": "224836aa497c0b24918827064bc7fa9e6ee6926e9277d1bdc9f43085c3e38efbce7d0d6b0b6612859720fd19a00e90e201a68483a5a3f883a204e57b249e3057"
+    },
+    {
+      "kind": 1900,
+      "id": "50fb6bd642b6472b32829c25d00879d729b0e35f4501f4404c1bfa310c0a978c",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000760,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta\"],\"task_id\":\"task-c\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"27d49d0bd66370b4858ebdced76f10738a642f7639bc640d0e608bdc52fa9355\"],\"field\":\"project_ids\",\"element_id\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta\"}",
+      "sig": "19c000fc4b97d38d8bc9c3d59a51748d7c2ce199c3cf5aa5626210ae126c719f750c7d461cf17b55b36c2c24d35f357da6c0e63e03289a7fc95de76c924f0b48"
+    },
+    {
+      "kind": 1900,
+      "id": "3045a61129bf2901878dd66ae2b61a56128743ab87c9638bddbd8562a80ce85e",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000800,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-c\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"50fb6bd642b6472b32829c25d00879d729b0e35f4501f4404c1bfa310c0a978c\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "824cdf6dc60b7ab8649c8ca957224ec24a5b9f707fdca8a36d35cbc4785ac516ee6ada730648b80c3f5d78f2fe7a581d13bc8b3aaac20c1ea4255c1652c318ec"
+    },
+    {
+      "kind": 1900,
+      "id": "d02bdacb0e99f27f8228e1ddaa4283c5ecbffbe2e5ac16066986cf89db025701",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000900,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-d\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"field\":\"title\",\"value\":\"D\"}",
+      "sig": "984c72b6b5b4ab215aaff4a25285f9a105d7af858f306eaaed1e9ea020e3d96d45672511c866102c5c8f28a560aa58be6a4540362adce9045c8fb883ec806d6b"
+    },
+    {
+      "kind": 1900,
+      "id": "573bf6f1f73f134ecaae90dfdac0f38374c7993e4e93f42f789201eeba5d8b5d",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000950,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"],\"task_id\":\"task-d\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"d02bdacb0e99f27f8228e1ddaa4283c5ecbffbe2e5ac16066986cf89db025701\"],\"field\":\"cycle_id\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"}",
+      "sig": "6e49a0ee40628499ac6f95ae53aabcf713640a2a96f41dd4a550817184c994cdbe603e106f3447eb5b8ccef4176e6d915342bd63f5f51e7173df551b90274cfd"
+    },
+    {
+      "kind": 1900,
+      "id": "0ad8c44172abfdf0cdfb1ca9a0040dbd7ab2577c8cfefb64b53c8bf17a74cbc3",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700000960,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"],\"task_id\":\"task-d\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"573bf6f1f73f134ecaae90dfdac0f38374c7993e4e93f42f789201eeba5d8b5d\"],\"field\":\"project_ids\",\"element_id\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"}",
+      "sig": "1039c00232d9bc2908bcb7fab85272fd6f2136d684c7bb320326f2e43a775bf351f0a989191949ffc07d5ecb04042494b88da938da995025c1c36ff561ba340f"
+    },
+    {
+      "kind": 1900,
+      "id": "fa0b7190c5b119df858f4f1a535f5f69439e06dd5ef19dc2cf6f650c5078f019",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-d\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"0ad8c44172abfdf0cdfb1ca9a0040dbd7ab2577c8cfefb64b53c8bf17a74cbc3\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "0eb19f9e784f02810a31a1361db2da36b3720afdd70c99925c10d19ce062960ba1f7e0f759b2ce88bbcc41fcfa8f4a630515c7b04de31aaed2de1461c25c1f77"
+    },
+    {
+      "kind": 1900,
+      "id": "d20a8d40f97a59c4e2ff7b44169d32d8b93bb001332626e187b169d2066225d2",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700060000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/clear"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/clear\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"],\"task_id\":\"task-d\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"fa0b7190c5b119df858f4f1a535f5f69439e06dd5ef19dc2cf6f650c5078f019\"],\"field\":\"cycle_id\"}",
+      "sig": "88d9d034514af26fb17e5c68fbe6e410788f04fae00e0ef00538a78996962535b1faf96713fe0b7209debab7c61bd3eddfde13535968d6916e77cf89c8c5f25a"
+    },
+    {
+      "kind": 1900,
+      "id": "697a383a481e3739c0beea380879e7c2716b674d79c76c019837f8b6d8202382",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001100,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-e\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"field\":\"title\",\"value\":\"E\"}",
+      "sig": "abe6c8875148248116f0c10cd57366292b1e40808e3d976b2507fcd8b8c74debc8a34b0ad4f8325ddb90847533774d442ba40833e0c34011f21dff0522136716"
+    },
+    {
+      "kind": 1900,
+      "id": "7cfd39d3af72950018335d0c734b28e621281c8968d8f1c82111c84c23b67840",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001110,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-e\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"697a383a481e3739c0beea380879e7c2716b674d79c76c019837f8b6d8202382\"],\"field\":\"estimate_points\",\"value\":1}",
+      "sig": "50582cd5185e7794f10ee9398d8da30e07a8fbe2314f71626d76cd714e68363697edc13b42f80593bccf56add129c69d3358217628d3a25823ac3dd9315fdb80"
+    },
+    {
+      "kind": 1900,
+      "id": "a6ccb45cfc361c85171db80ae55f5a44413865d5e3233c7fcd8bbcf639473330",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001150,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"],\"task_id\":\"task-e\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"7cfd39d3af72950018335d0c734b28e621281c8968d8f1c82111c84c23b67840\"],\"field\":\"cycle_id\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"}",
+      "sig": "29222e0c6571f4973ff0f94ceaf4fda9ee46375a4a6d86c274ce1492f26d75914567f58105466f03518143124ea861a75d77b4c851d35463f6f9170dfe41bdc7"
+    },
+    {
+      "kind": 1900,
+      "id": "cf1e23fa23263311f1bb9f894d7e7c8a8be96437a6e4c2534c12197065a29c91",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001160,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"],\"task_id\":\"task-e\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"a6ccb45cfc361c85171db80ae55f5a44413865d5e3233c7fcd8bbcf639473330\"],\"field\":\"project_ids\",\"element_id\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"}",
+      "sig": "f9bd42f051120a4c39f529a66618f24ad4efb3f35fd3c3cbbbdde87a8ae67020771fd6340be99e625a8921ef713d2c820caada28fa5beb44805a6bb73f9ac44c"
+    },
+    {
+      "kind": 1900,
+      "id": "94815c548b58585de16f2d2c98ee2d2f47dd4786f52a394008af776780da6aa0",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001200,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-e\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"cf1e23fa23263311f1bb9f894d7e7c8a8be96437a6e4c2534c12197065a29c91\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "83b3508b31ebfa64a0f27eeb7e87131d458e67c8ec268e23ee1e624bdb13ebe3121a3441398e072592386f8d0186adc09ad1373af5bcd5093ea83c5073c72204"
+    },
+    {
+      "kind": 1900,
+      "id": "eb350384dd1a851b6926425ce39e19f8728d025ab27b9eddf6fbbe5116fc00f2",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700020000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-e\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"94815c548b58585de16f2d2c98ee2d2f47dd4786f52a394008af776780da6aa0\"],\"value\":{\"status\":\"done\",\"status_category\":\"completed\"}}",
+      "sig": "768dfeb144de6eb9b6324378b114b747cccc1a3fab10fbecfe5dee1d2a4839894cc46d4d98a176606330d88c8bc68c2ed9cf54dddcde76b4318fb8be3dc21e4f"
+    },
+    {
+      "kind": 1900,
+      "id": "1345ff7feba044e6478aed23152d5a0f1a1cc3c94f6474c644252f2790084903",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700040000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-e\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"eb350384dd1a851b6926425ce39e19f8728d025ab27b9eddf6fbbe5116fc00f2\"],\"value\":{\"action\":\"reopen\",\"reason\":\"regressed in staging\",\"status\":\"open\",\"status_category\":\"unstarted\"}}",
+      "sig": "e99e7d8dda53e0186238987be5869cfcfce57c30b026b486d35e60fd707d12ad8665932309aa27eb2ce98417da9e7eb48a3dcfe74b1bcb0e8837c275b6753d29"
+    },
+    {
+      "kind": 1900,
+      "id": "4328e193d48ebd58c601887f3b6b9621342e224a8a797dae85d02aedf4e0c9e6",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700400000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-e\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"1345ff7feba044e6478aed23152d5a0f1a1cc3c94f6474c644252f2790084903\"],\"value\":{\"status\":\"done\",\"status_category\":\"completed\"}}",
+      "sig": "6995a214b8722f73e8301a282f91916924f75b515cd58d66259a76a53361cb516c042cbead5fb1461614914471fa6eab25f41bb98b37aefe83f31689a8f70c3e"
+    },
+    {
+      "kind": 1900,
+      "id": "7c4003658b208b7e176e835231328a62dfe1eb48f6f749abe7d758991819ee99",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001300,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-f\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"field\":\"title\",\"value\":\"F\"}",
+      "sig": "3e523988367e2e610f5efd96c66725b166684d53285c916acc93043e10ee920ce13f3500fa25bb17b40f4fee665d583addfb362a05c3142e3d76bc45db5e950f"
+    },
+    {
+      "kind": 1900,
+      "id": "38d549db7be52a83bcab63193a3f455841ba5fea0be5c87d54eb9ad396adfd81",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001310,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-f\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"7c4003658b208b7e176e835231328a62dfe1eb48f6f749abe7d758991819ee99\"],\"field\":\"estimate_points\",\"value\":8}",
+      "sig": "e43e543fbbfd47f9106b7042b20692b54c980892b7e7493564d7d63b399a4fc4be1d253f9f7be549f750de011e50a481e8da73bd79b58ff514003529f5f96ba3"
+    },
+    {
+      "kind": 1900,
+      "id": "60af2d14d8e67805d20508690f08ea145753eb7c78fc54ee453025aa97273393",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001350,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "field/set"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"field/set\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"],\"task_id\":\"task-f\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"38d549db7be52a83bcab63193a3f455841ba5fea0be5c87d54eb9ad396adfd81\"],\"field\":\"cycle_id\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1\"}",
+      "sig": "23bad55f004491c4c785d00027156cdd8c9d9e892b733f75c61265c831dab8f3adb41838c7a85a666f0c66b6f1335f2f775b1d50336a5c4f752c8a3721462c9f"
+    },
+    {
+      "kind": 1900,
+      "id": "6e1c927b19870343439f49401545547bd3f3c961ab4dd1e4f6b7dea384dd670f",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001360,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "set/add"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"set/add\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta\"],\"task_id\":\"task-f\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"60af2d14d8e67805d20508690f08ea145753eb7c78fc54ee453025aa97273393\"],\"field\":\"project_ids\",\"element_id\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta\",\"value\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta\"}",
+      "sig": "5e32e23fb7d6a553838b52b5a826f2a7d5ad7849da4bb5a23fbcd5756076e4c71fe1f56ea2adb04d4a832d4383e64ea7629516be7977d2d21d2dc2fc3e3526bd"
+    },
+    {
+      "kind": 1900,
+      "id": "ac8ed60291dcbdef50c68dbab1b59cd7f3411cfa71c7182993aa09a0513ff39d",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700001400,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "lifecycle/transition"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"lifecycle/transition\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-f\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"6e1c927b19870343439f49401545547bd3f3c961ab4dd1e4f6b7dea384dd670f\"],\"value\":{\"status\":\"in_progress\",\"status_category\":\"started\"}}",
+      "sig": "15acc90374787160e1f1ee78ec5a6e2921e51d3bb29e5b08236e29578b4b4386a74f9b72405004a3cb67c585073bb8d78c66f450e5a40c7304c3837ddd40ccc7"
+    },
+    {
+      "kind": 1900,
+      "id": "4802e04a146ab711f914adcff525f3748b733c794d7c64cce3ee2dfaa1cf08f2",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700050000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:task"
+        ],
+        [
+          "o",
+          "delete/soft"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"task\",\"op\":\"delete/soft\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"task_id\":\"task-f\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"ac8ed60291dcbdef50c68dbab1b59cd7f3411cfa71c7182993aa09a0513ff39d\"],\"value\":{\"reason\":\"withdrawn\",\"recover_until\":1700300000}}",
+      "sig": "de92e1c3dc821f55d89e1ebaf1d51a8955483b2fb83fcc28ef8883c721acadc846298ab7cce736d2c4f6688b4009af4e6316cd639622ddf008e76d7fb8258243"
+    },
+    {
+      "kind": 1900,
+      "id": "ad17762a02cae4139299687a1cc705f5f6102eaabbfe3e5fd56c0a7ceef941ba",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700002000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:project-health"
+        ],
+        [
+          "o",
+          "project-health/append"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"project-health\",\"op\":\"project-health/append\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"],\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"value\":{\"health\":\"on-track\",\"narrative\":\"kickoff is clean\",\"previous_frontier_digest\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"project\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"project_event_id\":\"6fddea21ad1fd801c0067b426b04b2fd6066aa89c74d41cd0360bc18e4fafd9c\",\"recorded_at\":1700002000,\"schema\":\"manifest.project-health-append.v1\"}}",
+      "sig": "085e4c1c3c013d148ce91e9114a840dbbd993cee41d5de43dc665921f5d8fc1205cdc6f71b0b7e465645628434a1a20abf44044fcacc359edf27e38e9700a3f1"
+    },
+    {
+      "kind": 1900,
+      "id": "eddc71775b5839551d60fd0767bd148f52c97567474837dad2771a54a9d76900",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700300000,
+      "tags": [
+        [
+          "s",
+          "manifest.operation.v1"
+        ],
+        [
+          "t",
+          "manifest:project-health"
+        ],
+        [
+          "o",
+          "project-health/append"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current"
+        ],
+        [
+          "a",
+          "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.operation.v1\",\"domain\":\"project-health\",\"op\":\"project-health/append\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"targets\":[\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\"],\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"parents\":[\"ad17762a02cae4139299687a1cc705f5f6102eaabbfe3e5fd56c0a7ceef941ba\"],\"value\":{\"health\":\"at-risk\",\"narrative\":\"one task regressed\",\"previous_frontier_digest\":\"6507613cd7216e384952992963cafc7b2b98418ceec89d540e508f56baeb1b21\",\"project\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"project_event_id\":\"6fddea21ad1fd801c0067b426b04b2fd6066aa89c74d41cd0360bc18e4fafd9c\",\"recorded_at\":1700300000,\"schema\":\"manifest.project-health-append.v1\"}}",
+      "sig": "aab473283fef54beeca635d8409f062908794030eaffeb84a2bd60e4bf3922a25cb1d2d55a7fd8e88632b969f19b852c71616a6185005c9a3653f11343af973b"
+    },
+    {
+      "kind": 30910,
+      "id": "9904e1750fafb2c1464a996959202b4b59477660bdb2cd5c2ebc53a029f7587e",
+      "pubkey": "2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840",
+      "created_at": 1700300000,
+      "tags": [
+        [
+          "s",
+          "manifest.collaboration-entity.v1"
+        ],
+        [
+          "d",
+          "project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta"
+        ],
+        [
+          "t",
+          "manifest:project"
+        ],
+        [
+          "a",
+          "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest"
+        ]
+      ],
+      "content": "{\"schema\":\"manifest.collaboration-entity.v1\",\"type\":\"project\",\"scope\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"id\":\"beta\",\"data\":{\"completed_at\":1700300000,\"health\":\"on-track\",\"id\":\"beta\",\"name\":\"Beta\",\"owner\":\"2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840\",\"parent\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:alpha\",\"policy\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:policy:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:current\",\"policy_event_id\":\"9999999999999999999999999999999999999999999999999999999999999999\",\"previous_event_id\":\"c4c11b4205f852167e948c70417360b562ba3e8f834db6c9d01ea1c9cbe311a3\",\"priority\":2,\"project_coordinate\":\"30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:project:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:beta\",\"repository\":\"30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest\",\"roadmap_rank\":0,\"rollup_policy\":{\"include_tasks\":true,\"subprojects\":\"recursive\"},\"schema\":\"manifest.project.v1\",\"status\":\"completed\",\"variant\":\"project\"}}",
+      "sig": "a547d6c277f99e0d3db84905f4771b0f020405e12dfb71d7bc2b62fb0a57de4836becf46673459c65f5cded88526e2c6fd88c1f11dc19a6187e326c3a600bca4"
+    }
+  ],
+  "burnup_vectors": [
+    {
+      "name": "burnup-cycle-day",
+      "about": "one sample per day boundary of the cycle's own signed window: the regression leaves the completed tally and returns, the soft-deleted task leaves the scope, and the task that left the cycle stops being counted",
+      "request": {
+        "cycle": "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1",
+        "bucket": "day"
+      },
+      "burnup": {
+        "schema": "manifest.analytics-burnup.v1",
+        "repository": "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest",
+        "cycle": "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1",
+        "cycle_event_id": "6cb13f30adab92053eb1077219480106c753d79a5834e71455c2d3dd3cae1be2",
+        "time_zone": "America/Los_Angeles",
+        "start_date": "2023-11-14",
+        "end_date": "2023-11-21",
+        "window_from": 1699948800,
+        "window_to": 1700553600,
+        "bucket": "day",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "member_at_end": true,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "frontier_digest": "8073d1e8324dd36f30c4f80a6d582af0fc07a796d9873963326011afc36dd054"
+          },
+          {
+            "task_id": "task-b",
+            "member_at_end": true,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "frontier_digest": "9ea9eb7af0b7511cc3ef05000ad7f76a3173e65d36040b6dea9227e985cc2744"
+          },
+          {
+            "task_id": "task-c",
+            "member_at_end": true,
+            "final_category": "started",
+            "estimate_points": 5,
+            "frontier_digest": "d66dd877c733998557a62a77582ba40e976262c491781c5a0483056405dc592a"
+          },
+          {
+            "task_id": "task-d",
+            "member_at_end": false,
+            "final_category": "started",
+            "frontier_digest": "a2b4f21372cf64534bdbb03d3d80f87bbc3b6038e6da2d424cc1abf1806293be"
+          },
+          {
+            "task_id": "task-e",
+            "member_at_end": true,
+            "final_category": "completed",
+            "estimate_points": 1,
+            "frontier_digest": "bdf0e9feb283aa296b95b608cdc0491475942660984546734f7122d098a85d87"
+          },
+          {
+            "task_id": "task-f",
+            "member_at_end": false,
+            "final_category": "started",
+            "estimate_points": 8,
+            "deleted": true,
+            "frontier_digest": "d2d2385bd00d5a6274f7c89afe11610d4fab156878682d2aeb62a90ecd1f8fe4"
+          }
+        ],
+        "buckets": [
+          {
+            "from": 1699948800,
+            "to": 1700035200,
+            "scope_tasks": 6,
+            "scope_estimated": 5,
+            "scope_points": 19,
+            "completed_tasks": 2,
+            "completed_points": 4,
+            "remaining_tasks": 4,
+            "remaining_points": 15,
+            "member_task_ids": [
+              "task-a",
+              "task-b",
+              "task-c",
+              "task-d",
+              "task-e",
+              "task-f"
+            ],
+            "completed_task_ids": [
+              "task-a",
+              "task-e"
+            ]
+          },
+          {
+            "from": 1700035200,
+            "to": 1700121600,
+            "scope_tasks": 4,
+            "scope_estimated": 4,
+            "scope_points": 11,
+            "completed_tasks": 1,
+            "completed_points": 3,
+            "remaining_tasks": 3,
+            "remaining_points": 8,
+            "member_task_ids": [
+              "task-a",
+              "task-b",
+              "task-c",
+              "task-e"
+            ],
+            "completed_task_ids": [
+              "task-a"
+            ]
+          },
+          {
+            "from": 1700121600,
+            "to": 1700208000,
+            "scope_tasks": 4,
+            "scope_estimated": 4,
+            "scope_points": 11,
+            "completed_tasks": 1,
+            "completed_points": 3,
+            "remaining_tasks": 3,
+            "remaining_points": 8,
+            "member_task_ids": [
+              "task-a",
+              "task-b",
+              "task-c",
+              "task-e"
+            ],
+            "completed_task_ids": [
+              "task-a"
+            ]
+          },
+          {
+            "from": 1700208000,
+            "to": 1700294400,
+            "scope_tasks": 4,
+            "scope_estimated": 4,
+            "scope_points": 11,
+            "completed_tasks": 2,
+            "completed_points": 5,
+            "remaining_tasks": 2,
+            "remaining_points": 6,
+            "member_task_ids": [
+              "task-a",
+              "task-b",
+              "task-c",
+              "task-e"
+            ],
+            "completed_task_ids": [
+              "task-a",
+              "task-b"
+            ]
+          },
+          {
+            "from": 1700294400,
+            "to": 1700380800,
+            "scope_tasks": 4,
+            "scope_estimated": 4,
+            "scope_points": 11,
+            "completed_tasks": 2,
+            "completed_points": 5,
+            "remaining_tasks": 2,
+            "remaining_points": 6,
+            "member_task_ids": [
+              "task-a",
+              "task-b",
+              "task-c",
+              "task-e"
+            ],
+            "completed_task_ids": [
+              "task-a",
+              "task-b"
+            ]
+          },
+          {
+            "from": 1700380800,
+            "to": 1700467200,
+            "scope_tasks": 4,
+            "scope_estimated": 4,
+            "scope_points": 11,
+            "completed_tasks": 3,
+            "completed_points": 6,
+            "remaining_tasks": 1,
+            "remaining_points": 5,
+            "member_task_ids": [
+              "task-a",
+              "task-b",
+              "task-c",
+              "task-e"
+            ],
+            "completed_task_ids": [
+              "task-a",
+              "task-b",
+              "task-e"
+            ]
+          },
+          {
+            "from": 1700467200,
+            "to": 1700553600,
+            "scope_tasks": 4,
+            "scope_estimated": 4,
+            "scope_points": 11,
+            "completed_tasks": 3,
+            "completed_points": 6,
+            "remaining_tasks": 1,
+            "remaining_points": 5,
+            "member_task_ids": [
+              "task-a",
+              "task-b",
+              "task-c",
+              "task-e"
+            ],
+            "completed_task_ids": [
+              "task-a",
+              "task-b",
+              "task-e"
+            ]
+          }
+        ],
+        "evidence_frontier": [
+          "0c1a59441df2d624d03ad4157df9208af21301dd21863fced50761d79797996e",
+          "1e9c3502af9d1232d4adf875f7e15c3ddd33e0c3a4e719c84e3bb630c7a9cff7",
+          "3045a61129bf2901878dd66ae2b61a56128743ab87c9638bddbd8562a80ce85e",
+          "4328e193d48ebd58c601887f3b6b9621342e224a8a797dae85d02aedf4e0c9e6",
+          "4802e04a146ab711f914adcff525f3748b733c794d7c64cce3ee2dfaa1cf08f2",
+          "6cb13f30adab92053eb1077219480106c753d79a5834e71455c2d3dd3cae1be2",
+          "d20a8d40f97a59c4e2ff7b44169d32d8b93bb001332626e187b169d2066225d2"
+        ],
+        "evidence_frontier_digest": "7c41d38944639bd6617b3a78f9fb3716cb3ebaf41f75c563b57936e278751c96",
+        "facts_digest": "84c2eb96d12afeb2f08690bdb6f8eb8320ebaedc407b9650e2250679668e3e7e"
+      }
+    },
+    {
+      "name": "burnup-cycle-window",
+      "about": "the same cycle read as one closing sample, so a port cannot pass the day grid by accident",
+      "request": {
+        "cycle": "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1",
+        "bucket": "window"
+      },
+      "burnup": {
+        "schema": "manifest.analytics-burnup.v1",
+        "repository": "30617:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:manifest",
+        "cycle": "30910:2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840:cycle:30617%3A2773840fcf4e9e459c052cebbfbb7e9dfd6b072c4fbb8d476e37b93c5c478840%3Amanifest:c1",
+        "cycle_event_id": "6cb13f30adab92053eb1077219480106c753d79a5834e71455c2d3dd3cae1be2",
+        "time_zone": "America/Los_Angeles",
+        "start_date": "2023-11-14",
+        "end_date": "2023-11-21",
+        "window_from": 1699948800,
+        "window_to": 1700553600,
+        "bucket": "window",
+        "completeness": "complete",
+        "task_facts": [
+          {
+            "task_id": "task-a",
+            "member_at_end": true,
+            "final_category": "completed",
+            "estimate_points": 3,
+            "frontier_digest": "8073d1e8324dd36f30c4f80a6d582af0fc07a796d9873963326011afc36dd054"
+          },
+          {
+            "task_id": "task-b",
+            "member_at_end": true,
+            "final_category": "completed",
+            "estimate_points": 2,
+            "frontier_digest": "9ea9eb7af0b7511cc3ef05000ad7f76a3173e65d36040b6dea9227e985cc2744"
+          },
+          {
+            "task_id": "task-c",
+            "member_at_end": true,
+            "final_category": "started",
+            "estimate_points": 5,
+            "frontier_digest": "d66dd877c733998557a62a77582ba40e976262c491781c5a0483056405dc592a"
+          },
+          {
+            "task_id": "task-d",
+            "member_at_end": false,
+            "final_category": "started",
+            "frontier_digest": "a2b4f21372cf64534bdbb03d3d80f87bbc3b6038e6da2d424cc1abf1806293be"
+          },
+          {
+            "task_id": "task-e",
+            "member_at_end": true,
+            "final_category": "completed",
+            "estimate_points": 1,
+            "frontier_digest": "bdf0e9feb283aa296b95b608cdc0491475942660984546734f7122d098a85d87"
+          },
+          {
+            "task_id": "task-f",
+            "member_at_end": false,
+            "final_category": "started",
+            "estimate_points": 8,
+            "deleted": true,
+            "frontier_digest": "d2d2385bd00d5a6274f7c89afe11610d4fab156878682d2aeb62a90ecd1f8fe4"
+          }
+        ],
+        "buckets": [
+          {
+            "from": 1699948800,
+            "to": 1700553600,
+            "scope_tasks": 4,
+            "scope_estimated": 4,
+            "scope_points": 11,
+            "completed_tasks": 3,
+            "completed_points": 6,
+            "remaining_tasks": 1,
+            "remaining_points": 5,
+            "member_task_ids": [
+              "task-a",
+              "task-b",
+              "task-c",
+              "task-e"
+            ],
+            "completed_task_ids": [
+              "task-a",
+              "task-b",
+              "task-e"
+            ]
+          }
+        ],
+        "evidence_frontier": [
+          "0c1a59441df2d624d03ad4157df9208af21301dd21863fced50761d79797996e",
+          "1e9c3502af9d1232d4adf875f7e15c3ddd33e0c3a4e719c84e3bb630c7a9cff7",
+          "3045a61129bf2901878dd66ae2b61a56128743ab87c9638bddbd8562a80ce85e",
+          "4328e193d48ebd58c601887f3b6b9621342e224a8a797dae85d02aedf4e0c9e6",
+          "4802e04a146ab711f914adcff525f3748b733c794d7c64cce3ee2dfaa1cf08f2",
+          "6cb13f30adab92053eb1077219480106c753d79a5834e71455c2d3dd3cae1be2",
+          "d20a8d40f97a59c4e2ff7b44169d32d8b93bb001332626e187b169d2066225d2"
+        ],
+        "evidence_frontier_digest": "7c41d38944639bd6617b3a78f9fb3716cb3ebaf41f75c563b57936e278751c96",
+        "facts_digest": "293d6342faeb8ee83756fc6c9310121fadcb6d5a84793a0a0a86f354f1a289f4"
+      }
+    }
+  ]
+}

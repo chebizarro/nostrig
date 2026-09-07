@@ -67,11 +67,32 @@ number.
 
 ## Deferred with named follow-ups
 
-1. **Browser derivations for `burnup-cycle`, `project-trend`, and
-   `initiative-trend` widgets.** These derive in the CLI (`manifest dashboard
-   render`); the dashboard widget states the deferral verbatim. Porting them
-   is bounded by follow-up **"analytics TS ports: burnup + project-trend"**
-   and follows the series-port template (Go-owned vectors first).
+1. ~~**Browser derivations for `burnup-cycle`, `project-trend`, and
+   `initiative-trend` widgets.**~~ **CLOSED by `nostrig-3uc`.** All three now
+   derive in the browser from certified Go-owned corpora
+   (`analytics-burnup.json`, `analytics-project-trend.json`), and the widget
+   renders the derivation instead of stating a deferral. The refusal string
+   "not ported to the browser in v1" is gone from the shipped path and both
+   the worker-boundary test and the dashboard UI test assert its absence
+   (fail-if-improved).
+
+   Two things were larger than the series precedent and are worth naming.
+   **Burnup has no window parameter**: the window is the cycle's own signed
+   dates in its own signed IANA zone, so the browser resolves the zone itself
+   rather than being handed instants — the corpus uses `America/Los_Angeles`
+   so a UTC identity cannot pass by accident. **Project-trend needed a real
+   port of `project.BuildGraph`/`project.ComputeRollup`**, not a reuse of
+   `web/src/domain/entities/roadmap.ts`: that existing certified port answers
+   a screen's question with a simplified descendant walk and carries no
+   subproject rollup, rollup policy, or gap vocabulary. It also needed the
+   retained project *revision history*, which the projection store does not
+   keep — the derivation recovers it from the retained signed events, because
+   a trend reduces the roadmap as it stood at each instant and today's
+   definition applied backwards would be a different (wrong) answer.
+
+   Velocity was **not** ported and did not need to be: `velocity-chain` was
+   never on the deferral list and already reads the signed close snapshots
+   from the browser's cycle entities.
 2. ~~**Protected lifecycle actions and the delete family in the TS
    materializer.**~~ **CLOSED by `nostrig-93l`.** The port previously folded
    only the item-2 subset (field/set-clear, set add/remove, plain lifecycle
@@ -108,8 +129,9 @@ number.
    revision histories.
 4. **Open-cycle live velocity points in the browser** carry task counts only
    (points require the estimate fold at the open tip); the widget labels them
-   `open (live count)` against the signed closed points. Covered by follow-up
-   1's port work.
+   `open (live count)` against the signed closed points. This is unchanged by
+   `nostrig-3uc`: it is a property of the velocity widget, which was never
+   deferred, and not of the burnup port that landed beside it.
 
 ## Evidence
 

@@ -42,6 +42,7 @@ function corpus(): StreamCorpus {
   events.push(op('task-1', 110, { field: 'title', value: 'One' }))
   events.push(op('task-1', 120, { field: 'team_id', value: 'team-a' }))
   events.push(op('task-1', 130, { field: 'estimate_points', value: 3 }))
+  events.push(op('task-1', 170, { field: 'cycle_id', value: cycleCoordinate, targets: [cycleCoordinate] }))
   events.push(op('task-1', 200, { op: 'lifecycle/transition', value: { status: 'in_progress', status_category: 'started' } }))
   events.push(op('task-1', 400, { op: 'lifecycle/transition', value: { status: 'done', status_category: 'completed' } }))
   // task-2: team-a, still started.
@@ -55,6 +56,7 @@ function corpus(): StreamCorpus {
     data: {
       schema: 'manifest.cycle.v1', repository: REPOSITORY, id: 'c1',
       cycle_coordinate: cycleCoordinate, name: 'Cycle one', sequence: 1,
+      time_zone: 'UTC', start_date: '1970-01-01', end_date: '1970-01-08',
       close_snapshot: {
         closed_at: 480,
         initial_scope: { tasks: 2, points: 8 },
@@ -184,9 +186,23 @@ describe('dashboards across the worker boundary', () => {
     const count = render.widgets[2]!
     expect(count.view?.count).toBe(2)
 
-    // The unported derivation states itself without hiding the other three.
+    // FAIL-IF-IMPROVED: burnup was a stated v1 deferral, refused with "not
+    // ported to the browser in v1". nostrig-3uc moved that boundary, so this
+    // asserts the derivation is LIVE. If it ever refuses again, or the old
+    // deferral wording comes back, that is a regression in a shipped
+    // capability and this fails rather than quietly accepting the refusal.
     const burnup = render.widgets[3]!
-    expect(burnup.refused).toContain('not ported to the browser in v1')
+    expect(burnup.refused).toBeUndefined()
+    expect(JSON.stringify(burnup)).not.toContain('not ported to the browser in v1')
+    expect(burnup.burnup?.factsDigest).toHaveLength(64)
+    expect(burnup.burnup?.timeZone).toBe('UTC')
+    // The cycle's own signed dates, resolved by the browser rather than
+    // handed to it.
+    expect(burnup.burnup?.windowFrom).toBe(0)
+    expect(burnup.burnup?.windowTo).toBe(7 * 86_400)
+    expect(burnup.burnup?.buckets).toHaveLength(7)
+    // task-1 joined the cycle and completed inside the first day.
+    expect(burnup.burnup?.buckets[0]).toMatchObject({ scopeTasks: 1, completedTasks: 1, remainingTasks: 0 })
   })
 
   it('rebuilds an identical render from relays after a full local wipe', async () => {

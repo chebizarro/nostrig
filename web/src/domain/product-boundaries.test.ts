@@ -33,6 +33,22 @@ describe('complete product presentation boundaries', () => {
       expect(readFileSync(path, 'utf8'), path).not.toMatch(/(?:app\/pending-intents|PendingIntentOverlay|derivePendingIntentOverlays)/)
     }
   })
+  it('analytics derivations stay pure: signed events in, facts out, no storage layer', () => {
+    // A certified derivation must be a function of the signed events it is
+    // handed. Reaching into domain/store would make it a function of THIS
+    // workspace's projections instead, which is exactly the thing the
+    // Go-owned corpora cannot certify — the corpus ships events, not an
+    // IndexedDB. It would also let a derivation and a projection hold two
+    // copies of a rule (replaceable resolution, say) and drift apart.
+    const derivations = files(join(sourceRoot, 'domain/analytics'))
+      .filter((path) => /\.ts$/.test(path) && !/\.test\.ts$/.test(path))
+    expect(derivations.length).toBeGreaterThanOrEqual(5)
+    for (const path of derivations) {
+      const source = readFileSync(path, 'utf8')
+      expect(/from\s+['"][^'"]*\/(?:store|relay|ingest|auth)(?:\/|['"])/.exec(source), path).toBeNull()
+      expect(/\b(?:indexedDB|IDBDatabase|WebSocket|localStorage)\b/.exec(source), path).toBeNull()
+    }
+  })
   it('task presence consumes only the Worker-qualified snapshot', () => {
     const source = readFileSync(join(sourceRoot, 'ui/task/task-presence.tsx'), 'utf8')
     expect(source).toMatch(/from ['"]\.\.\/\.\.\/worker\/messages['"]/)

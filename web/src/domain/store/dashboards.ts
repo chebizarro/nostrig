@@ -15,6 +15,8 @@ import type {
   DashboardWidgetModel,
 } from '../../worker/messages'
 import type { FreshnessEvidence } from './evidence'
+import { deriveBurnup } from '../analytics/burnup'
+import { deriveProjectTrend } from '../analytics/project-trend'
 import { deriveSeries, type SeriesBucket, type SeriesDimension, type SeriesMeasure } from '../analytics/series'
 import { validateDashboardData, type DashboardWidget } from '../entities/dashboard-entities'
 import { canonicalSavedViewV1 } from '../savedview/canonical'
@@ -199,12 +201,20 @@ export async function assembleDashboardRender(
     }
   }
 
+  const asNostrEvent = (event: StoredEvent): NostrEvent => ({
+    id: event.id, kind: event.kind, pubkey: event.pubkey, created_at: event.created_at,
+    tags: event.tags.map((tag) => [...tag]), content: event.content, sig: event.sig,
+  })
   const operationEvents: NostrEvent[] = rawEvents
     .filter((event: StoredEvent) => event.kind === 1900)
-    .map((event: StoredEvent) => ({
-      id: event.id, kind: event.kind, pubkey: event.pubkey, created_at: event.created_at,
-      tags: event.tags.map((tag) => [...tag]), content: event.content, sig: event.sig,
-    }))
+    .map(asNostrEvent)
+  // Burnup and the project trend read the cycle's and the projects' own
+  // signed revisions, and the trend needs the retained HISTORY of them: the
+  // projection store keeps only the revision in force now, which cannot
+  // answer what a roadmap looked like at a past instant.
+  const derivationEvents: NostrEvent[] = rawEvents
+    .filter((event: StoredEvent) => event.kind === 1900 || event.kind === 30910)
+    .map(asNostrEvent)
   const taskCounts = new Map<string, { total: number; completed: number }>()
   for (const task of tasks) {
     const state = task.state
@@ -218,7 +228,7 @@ export async function assembleDashboardRender(
   const widgets: DashboardWidgetModel[] = []
   for (const widget of dashboard.widgets ?? []) {
     widgets.push(renderWidget(widget, {
-      repository, entities, operationEvents, taskCounts, tasks, evidence, params,
+      repository, entities, operationEvents, derivationEvents, taskCounts, tasks, evidence, params,
     }))
   }
   return {
@@ -231,6 +241,7 @@ interface WidgetContext {
   readonly repository: string
   readonly entities: readonly EntityProjection[]
   readonly operationEvents: readonly NostrEvent[]
+  readonly derivationEvents: readonly NostrEvent[]
   readonly taskCounts: ReadonlyMap<string, { total: number; completed: number }>
   readonly tasks: readonly TaskProjection[]
   readonly evidence: FreshnessEvidence
@@ -326,13 +337,84 @@ function renderWidget(widget: DashboardWidget, context: WidgetContext): Dashboar
       }
       return { ...base, velocity }
     }
-    case 'burnup-cycle':
+    case 'burnup-cycle': {
+      // Ported in nostrig-3uc. The window is the cycle's OWN signed dates in
+      // its OWN signed zone, so there is deliberately no window override to
+      // apply here.
+      try {
+        const burnup = deriveBurnup(context.derivationEvents, {
+          repository: context.repository,
+          cycle: widget.question.cycle ?? '',
+          bucket: (widget.question.bucket ?? 'window') as SeriesBucket,
+        })
+        return {
+          ...base,
+          complete: burnup.completeness === 'complete',
+          reasons: burnup.completeness_reasons ?? [],
+          burnup: {
+            cycle: burnup.cycle, cycleEventId: burnup.cycle_event_id,
+            timeZone: burnup.time_zone, startDate: burnup.start_date, endDate: burnup.end_date,
+            windowFrom: burnup.window_from, windowTo: burnup.window_to, bucket: burnup.bucket,
+            factsDigest: burnup.facts_digest, frontierDigest: burnup.evidence_frontier_digest,
+            buckets: burnup.buckets.map((bucket) => ({
+              from: bucket.from, to: bucket.to,
+              scopeTasks: bucket.scope_tasks, scopePoints: bucket.scope_points,
+              completedTasks: bucket.completed_tasks, completedPoints: bucket.completed_points,
+              remainingTasks: bucket.remaining_tasks, remainingPoints: bucket.remaining_points,
+            })),
+          },
+        }
+      } catch (error) {
+        return refuse((error as Error).message)
+      }
+    }
     case 'project-trend':
-    case 'initiative-trend':
-      // Named follow-up in docs/designs/analytics-rollout.md: these three
-      // derivations are not ported to the browser in v1. The widget states
-      // itself rather than pretending, and the CLI renders it today.
-      return refuse(`the ${widget.question.kind} derivation is not ported to the browser in v1; render it with \`manifest dashboard render\``)
+    case 'initiative-trend': {
+      const windowFrom = widget.question.window?.from ?? context.params.windowFrom ?? 0
+      const windowTo = widget.question.window?.to ?? context.params.windowTo ?? 0
+      try {
+        const trend = deriveProjectTrend(context.derivationEvents, {
+          repository: context.repository,
+          root: widget.question.project ?? '',
+          bucket: (widget.question.bucket ?? 'window') as SeriesBucket,
+          windowFrom, windowTo,
+        })
+        // The two question kinds are not interchangeable, and the refusals
+        // are the coordinator's own words.
+        if (widget.question.kind === 'initiative-trend' && trend.variant !== 'initiative') {
+          return refuse(`widget "${widget.id}" asks an initiative-trend question about a ${trend.variant}`)
+        }
+        if (widget.question.kind === 'project-trend' && trend.variant === 'initiative') {
+          return refuse(`widget "${widget.id}" asks a project-trend question about an initiative`)
+        }
+        return {
+          ...base,
+          complete: trend.completeness === 'complete',
+          reasons: trend.completeness_reasons ?? [],
+          projectTrend: {
+            root: trend.root, rootEventId: trend.root_event_id, variant: trend.variant,
+            windowFrom: trend.window_from, windowTo: trend.window_to, bucket: trend.bucket,
+            factsDigest: trend.facts_digest, frontierDigest: trend.evidence_frontier_digest,
+            samples: trend.samples.map((sample) => ({
+              from: sample.from, to: sample.to, present: sample.present,
+              totalTasks: sample.tasks.total_count,
+              completedTasks: sample.tasks.completed_count,
+              deletedTasks: sample.tasks.deleted_count,
+              progressPPM: sample.tasks.progress_ppm,
+              subprojectTotal: sample.subprojects.total_count,
+              subprojectCompleted: sample.subprojects.completed_count,
+              subprojectProgressPPM: sample.subprojects.progress_ppm,
+              complete: sample.complete, gaps: sample.gaps ?? [],
+            })),
+            health: (trend.health_points ?? []).map((point) => ({
+              at: point.at, health: point.health, narrative: point.narrative ?? '', author: point.author,
+            })),
+          },
+        }
+      } catch (error) {
+        return refuse((error as Error).message)
+      }
+    }
     default:
       return refuse(`widget "${widget.id}" question kind "${widget.question.kind}" has no renderer`)
   }

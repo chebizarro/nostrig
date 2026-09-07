@@ -271,6 +271,73 @@
       "notes": "The only corpus that ships its own signed events -- 29 of them -- rather than a derivation fixture, which makes it the one corpus whose vectors can be re-derived from its own bytes. The CLI is NOT a third implementation: it calls the Go library. Saying so keeps the agreement two-way and honest."
     },
     {
+      "id": "analytics-burnup",
+      "subject": "Cycle burnup/burndown: scope and completed scope at each sampled instant, facts digest",
+      "corpus": "internal/analytics/testdata/web/v1/analytics-burnup.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/analytics",
+        "test": "TestWebAnalyticsBurnupGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/analytics/burnup-corpus.test.ts",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/worker/dashboards.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-1gf",
+        "nostrig-3uc"
+      ],
+      "agreement": "bi",
+      "reproducibility": {
+        "kind": "go",
+        "package": "test/acceptance/replacement/convergence",
+        "test": "TestBurnupVectorsAreReproducibleFromTheCorpusOwnEvents",
+        "gate": "acceptance-cross-language"
+      },
+      "notes": "Landed by nostrig-3uc, which replaced the browser's stated 'not ported to the browser in v1' deferral with the certified derivation. The corpus ships its own signed events INCLUDING the kind-30910 cycle revision, because the window is the cycle's own signed dates in its own signed IANA zone and the browser has to resolve that zone itself rather than be handed the instants -- the fixture uses America/Los_Angeles precisely so a UTC identity cannot pass. It also exercises a reopened and a soft-deleted task, the two cases the browser could not fold before nostrig-93l. The CLI is NOT a third implementation: it calls the Go library."
+    },
+    {
+      "id": "analytics-project-trend",
+      "subject": "Project/initiative trend: roadmap graph and rollup at sampled instants, discrete health readings",
+      "corpus": "internal/analytics/testdata/web/v1/analytics-project-trend.json",
+      "corpus_files": 1,
+      "go_owner": {
+        "kind": "go",
+        "package": "internal/analytics",
+        "test": "TestWebAnalyticsProjectTrendGoldenVectors",
+        "gate": "test"
+      },
+      "ts_consumers": [
+        {
+          "kind": "web",
+          "file": "web/src/domain/analytics/project-trend-corpus.test.ts",
+          "gate": "web-test"
+        }
+      ],
+      "landed_by": [
+        "nostrig-xcf",
+        "nostrig-3uc"
+      ],
+      "agreement": "bi",
+      "reproducibility": {
+        "kind": "go",
+        "package": "test/acceptance/replacement/convergence",
+        "test": "TestProjectTrendVectorsAreReproducibleFromTheCorpusOwnEvents",
+        "gate": "acceptance-cross-language"
+      },
+      "notes": "Landed by nostrig-3uc. The TS port reduces the same graph the CLI does (a real port of project.BuildGraph and project.ComputeRollup, not the simpler roadmap screen derivation already in web/src/domain/entities/roadmap.ts). The corpus carries the retained project REVISION HISTORY, not only the revision in force now: a trend reduces the roadmap as it stood at each sampled instant, and a corpus of current revisions would let a wrong port pass. No forecasting: every sample is a derivation at an explicit instant and health is a set of discrete signed readings. The CLI is NOT a third implementation: it calls the Go library."
+    },
+    {
       "id": "dashboard-entities",
       "subject": "Dashboard entities: revision succession, tombstones, widget bounds",
       "corpus": "internal/protocol/testdata/web/v1/dashboard-entities.json",
