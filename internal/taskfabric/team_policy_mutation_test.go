@@ -15,6 +15,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	nostrig "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/testsupport/secretscan"
 )
 
 type teamPolicyFixture struct {
@@ -656,10 +657,25 @@ func TestGrantGroupSurvivesJournalRoundTrip(t *testing.T) {
 
 	// Nothing in the durable representation may carry an epoch key: the group
 	// is journaled, so a leak here would persist to disk.
-	lowered := strings.ToLower(string(after))
-	for _, marker := range []string{f.authorityKey.Hex(), "\"key\":", "epoch_key", "nsec"} {
-		if strings.Contains(lowered, strings.ToLower(marker)) {
-			t.Fatalf("journaled group contains forbidden marker %q", marker)
-		}
+	//
+	// The scan walks the group field by field rather than substring-scanning
+	// the serialized bytes, because the group CONTAINS the distribution gift
+	// wrap and that wrap's content is base64 NIP-44 ciphertext. A raw scan for
+	// "nsec" read the ciphertext too, and four base64 characters spell the
+	// marker by accident roughly once in a couple of hundred runs -- measured
+	// here at 1-in-175, every hit inside the wrap, never on anything leaked.
+	// The wrap is now exempted from the marker scan and proved opaque instead,
+	// which is the stronger claim: content journaled in the clear fails whether
+	// or not it happens to spell a marker. See internal/testsupport/secretscan.
+	//
+	// "\"key\":" is gone from the marker list because it was punctuation
+	// smuggled into a substring scan to avoid matching "pubkey"; the shared
+	// scan matches the field name "key" exactly instead.
+	opaque := secretscan.Assert(t, after, []string{f.authorityKey.Hex(), "epoch_key", "nsec"})
+	// Exactly one ciphertext field is exempt -- the single distribution wrap
+	// this rotation produces. Pinning the count keeps the exemption from
+	// silently widening into a hiding place.
+	if opaque != 1 {
+		t.Fatalf("the secret scan exempted %d ciphertext fields, want the one distribution wrap", opaque)
 	}
 }
