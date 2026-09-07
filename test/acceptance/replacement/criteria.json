@@ -1,0 +1,186 @@
+{
+  "schema": "manifest.phase3-criteria-audit.v1",
+  "workstream": "nostrig-x7v",
+  "item": "nostrig-y1wj",
+  "plan": "docs/designs/nostrig-linear-beads-replacement-plan.md",
+  "plan_section": "### Phase 3 acceptance criteria",
+  "ledger": "docs/acceptance/phase3-criteria-audit.md",
+  "inventory": "test/acceptance/replacement/inventory.json",
+  "group_target": "acceptance-phase3-criteria",
+  "inheritance": {
+    "note": "Phase 2 closed with three PARTIAL criteria, two of which Phase 3 inherited. Both are held by an assertion that FAILS on the day the deferral is lifted, and both assertions are re-resolved here so an inherited limit cannot quietly stop being true without this audit noticing.",
+    "assertions": [
+      {
+        "inherited": "removed-member content encryption",
+        "phase2_criterion": "Removed members cannot decrypt future private events",
+        "still_true": "Task, memory, attachment and search CONTENT remains plaintext. The epoch key itself, notification delivery, and epoch-key distribution are sealed; nothing else is.",
+        "citation": {"kind": "go", "package": "test/acceptance/team", "test": "TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted", "gate": "acceptance-team"},
+        "tracked_by": ["nostrig-4tlr"]
+      },
+      {
+        "inherited": "projected export completeness",
+        "phase2_criterion": "A team can export its complete canonical and projected state without access to the hosted UI provider",
+        "still_true": "The projected export improved in Phase 3 -- it now carries projects, cycles, saved views and templates -- and still declares five omitted families as bounded_incomplete rather than implying emptiness.",
+        "citation": {"kind": "go", "package": "test/acceptance/team", "test": "TestTeamExportsItsStateWithNoHostedProvider", "gate": "acceptance-team"},
+        "tracked_by": []
+      }
+    ]
+  },
+  "criteria": [
+    {
+      "id": "daily-operation",
+      "criterion": "A team can operate daily without Linear for issues, projects, cycles, views, triage, notifications, integrations, analytics, and administration.",
+      "owning_workstream": "nostrig-x7v (replacement acceptance), over every Phase 3 workstream",
+      "categories": [
+        "issues-and-fields", "projects-initiatives-milestones-and-roadmap", "cycles",
+        "saved-views-search-and-boards", "triage-and-intake", "notifications-and-inbox",
+        "integrations-adapters-webhooks-and-forge-writes", "analytics-insights-and-dashboards",
+        "organization-teams-roles-and-permissions"
+      ],
+      "proving_tests": [
+        {"kind": "go", "package": "test/acceptance/replacement/dailyjourney", "test": "TestATeamOperatesAWholeWeekWithoutLinear", "gate": "acceptance-replacement"}
+      ],
+      "state": "PASS",
+      "notes": "One team, one repository, one compressed week, in order against one corpus: administration on day 1, three surfaces filing work on day 2, an outsider's request routed and breached on day 3, work moving and a merge closing a task on day 4, the cycle closing on day 5, and an import reversed and the week exported after. Every one of the nine nouns in the criterion is exercised as part of the week rather than in isolation, and the week re-derives byte-identically from its own signed events."
+    },
+    {
+      "id": "offline-convergence",
+      "criterion": "Web and CLI clients converge after offline changes and display unresolved conflicts.",
+      "owning_workstream": "nostrig-dj3 (offline queue), nostrig-820 / nostrig-e54 (web client)",
+      "categories": ["offline-operation-and-convergence", "web-client-product-and-accessibility"],
+      "proving_tests": [
+        {"kind": "go", "package": "internal/mutationqueue", "test": "TestFlushLifecycleEndsInMaterialized", "gate": "test"},
+        {"kind": "go", "package": "internal/mutationqueue", "test": "TestOnlineOnlyOperationsAreRefusedBeforeStorage", "gate": "test"},
+        {"kind": "go", "package": "internal/mutationqueue", "test": "TestAuthoritativeRefusalsFreezeTheEntry", "gate": "test"},
+        {"kind": "go", "package": "internal/mutationqueue", "test": "TestIncompleteEvidenceLeavesTheEntryPublished", "gate": "test"},
+        {"kind": "go", "package": "cmd/manifest", "test": "TestTaskUpdateQueuesOfflineAndIsInspectable", "gate": "test"},
+        {"kind": "go", "package": "cmd/manifest", "test": "TestQueueFlagRefusesOnlineOnlyOperations", "gate": "test"},
+        {"kind": "go", "package": "internal/taskfabric", "test": "TestMutationContractExport", "gate": "test"},
+        {"kind": "go", "package": "internal/materializer", "test": "TestPartitionMergeConvergence", "gate": "test"},
+        {"kind": "go", "package": "internal/materializer", "test": "TestSetElementConflictUsesCausalLWWAndRetainsDifferentLoser", "gate": "test"},
+        {"kind": "web", "file": "web/src/domain/mutation/registry.test.ts", "test": "declares only operations the coordinator actually exposes", "gate": "web-test"},
+        {"kind": "web", "file": "web/src/domain/mutation/service.test.ts", "test": "refuses a conflict resolution when its observed checkpoint has moved, before signing", "gate": "web-test"},
+        {"kind": "web-e2e", "file": "web/e2e/task-workspace.spec.ts", "gate": "web-e2e"},
+        {"kind": "web-e2e", "file": "web/e2e/offline-shell.spec.ts", "gate": "web-e2e"}
+      ],
+      "state": "PARTIAL",
+      "partial_scope": {
+        "declared_limits": [
+          "Each surface is proven on its own side: the CLI queue in Go (eligibility, flush to materialized, stale base frozen as conflicted, incomplete evidence left published) and the web queue in TypeScript. NO single scenario has a web client and a CLI client both queue offline and then converge together, because that needs a browser and a Go process in one test.",
+          "The bridge between the two is a shared certified artifact rather than a shared run: both sides derive queue eligibility from the exported registry contract internal/taskfabric/testdata/v1/mutation-contract.json, and the web port is held to it by web/src/domain/mutation/registry.test.ts.",
+          "Convergence itself is proven at the layer that owns it -- the materializer, over partitions and every arrival permutation -- rather than between two clients."
+        ],
+        "fail_if_improved": []
+      },
+      "deferral_beads": [],
+      "notes": "The honest reading is that the criterion's two halves are each proven and their conjunction is not. Nothing asserts the absence of a two-client convergence scenario, so this row rests on the declared limit rather than on an executable guard; that is reported rather than papered over."
+    },
+    {
+      "id": "reversible-imports",
+      "criterion": "Imports preserve original identifiers and can be reversed through signed inverse operations.",
+      "owning_workstream": "nostrig-1pd (imports/exports)",
+      "categories": ["imports-and-exports", "beads-interchange"],
+      "proving_tests": [
+        {"kind": "go", "package": "internal/importbatch", "test": "TestLinearFixtureJourneyUsesSignedReversalAndNamesInterference", "gate": "test"},
+        {"kind": "go", "package": "internal/importbatch", "test": "TestReversalTombstonesInReverseDependencyOrder", "gate": "test"},
+        {"kind": "go", "package": "internal/importbatch", "test": "TestDeriveManifestPinsBatchPurelyFromHistory", "gate": "test"},
+        {"kind": "go", "package": "internal/importbatch", "test": "TestThirdPartyEditIsRefusedItemWiseWithCitedEvents", "gate": "test"},
+        {"kind": "go", "package": "internal/importinterchange", "test": "TestLinearJSONFixtureMapsNestedCatalogsNotesAliasesAndAttachments", "gate": "test"},
+        {"kind": "go", "package": "test/acceptance/replacement/dailyjourney", "test": "TestATeamOperatesAWholeWeekWithoutLinear", "gate": "acceptance-replacement"}
+      ],
+      "state": "PASS",
+      "notes": "The plan already recorded this PASS for nostrig-1pd. What the week adds is the property in situ: a batch imported into a repository that already holds five days of unrelated work is reversed, and every task that existed before the import is byte-identical afterwards -- same snapshot digest, same frontier. The batch is reconstructed from history alone before it is reversed, which is what makes a reversal possible on a machine that never ran the import."
+    },
+    {
+      "id": "app-scope-ceiling",
+      "criterion": "API applications cannot exceed their referenced grant scopes.",
+      "owning_workstream": "nostrig-8h5 (API ecosystem)",
+      "categories": ["api-graphql-sdk-and-app-ecosystem"],
+      "proving_tests": [
+        {"kind": "go", "package": "test/acceptance/apiecosystem", "test": "TestInstalledAppIsAdmittedForExactlyItsProfileMethods", "gate": "acceptance-api-ecosystem"},
+        {"kind": "go", "package": "test/acceptance/apiecosystem", "test": "TestDeclaringAProfileIsNotConsentToIt", "gate": "acceptance-api-ecosystem"},
+        {"kind": "go", "package": "test/acceptance/apiecosystem", "test": "TestRotatingAnInstallationRetiresTheOldGrantAndAdmitsTheNew", "gate": "acceptance-api-ecosystem"},
+        {"kind": "go", "package": "test/acceptance/apiecosystem", "test": "TestAppRevocationRendersTheInstallationInert", "gate": "acceptance-api-ecosystem"},
+        {"kind": "go", "package": "test/acceptance/apiecosystem", "test": "TestRebuildPreservesTheInstallationAndTheAppProjection", "gate": "acceptance-api-ecosystem"},
+        {"kind": "go", "package": "test/acceptance/replacement/dailyjourney", "test": "TestATeamOperatesAWholeWeekWithoutLinear", "gate": "acceptance-replacement"}
+      ],
+      "state": "PASS",
+      "notes": "Counted rather than sampled: an installed app is admitted for exactly the methods its profiles enumerate and refused for every other method the registry serves, with the coordinator's exact published wording. The week re-proves it against a repository that is doing other things at the same time, including that a declared-but-uninstalled profile admits nothing."
+    },
+    {
+      "id": "loop-safe-forge",
+      "criterion": "Git integration avoids update loops through revision and origin tracking.",
+      "owning_workstream": "nostrig-9hb (development automation), nostrig-gt7 (integrations platform)",
+      "categories": ["development-workflow-automation", "integrations-adapters-webhooks-and-forge-writes"],
+      "proving_tests": [
+        {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestForgeWriteEchoDoesNotCreateUpdateLoop", "gate": "acceptance-development-automation"},
+        {"kind": "go", "package": "test/acceptance/developmentautomation", "test": "TestGitHubWebhookMergeLifecycleAndEchoSuppressionJourney", "gate": "acceptance-development-automation"},
+        {"kind": "go", "package": "internal/developmentautomation", "test": "TestGiteaSourceSuppressesManifestStatusEcho", "gate": "test"},
+        {"kind": "go", "package": "internal/developmentautomation", "test": "TestGitHubSourceSuppressesManifestStatusEcho", "gate": "test"},
+        {"kind": "go", "package": "internal/developmentautomation", "test": "TestGitLabSourceSuppressesReservedManifestStatusEcho", "gate": "test"},
+        {"kind": "go", "package": "internal/developmentautomation", "test": "TestObservationOriginCollisionRollsBackCursor", "gate": "test"},
+        {"kind": "go", "package": "internal/developmentautomation", "test": "TestObservationPlanningReconsidersChangedRuleRevision", "gate": "test"},
+        {"kind": "go", "package": "internal/forgewriter", "test": "TestProviderForgeWritersConformance", "gate": "test"}
+      ],
+      "state": "PASS",
+      "notes": "Loop safety is two mechanisms and both are proven per provider: a write Manifest made carries an origin marker its own observation source suppresses, and every observation is keyed to a provider revision so re-reading the same revision plans nothing. The acceptance journey closes the loop end to end -- a write, its echo, and no second action -- for Gitea, GitHub and GitLab."
+    },
+    {
+      "id": "rebuildable-analytics",
+      "criterion": "Analytics can be rebuilt from canonical history and declares incomplete relay coverage.",
+      "owning_workstream": "nostrig-5t7 (analytics/insights)",
+      "categories": ["analytics-insights-and-dashboards"],
+      "proving_tests": [
+        {"kind": "go", "package": "internal/analytics", "test": "TestAnalyticsSeriesIsPermutationIndependent", "gate": "test"},
+        {"kind": "go", "package": "internal/analytics", "test": "TestAnalyticsSeriesCoverageGapIsBoundedIncompleteAndNamed", "gate": "test"},
+        {"kind": "go", "package": "internal/analytics", "test": "TestVelocityAndBurnupArePermutationIndependent", "gate": "test"},
+        {"kind": "go", "package": "internal/analytics", "test": "TestVelocityAndBurnupDeclareCoverageGaps", "gate": "test"},
+        {"kind": "go", "package": "internal/analytics", "test": "TestProjectTrendIsPermutationIndependent", "gate": "test"},
+        {"kind": "go", "package": "internal/analytics", "test": "TestProjectTrendDeclaresCoverageGapsOutsideTheDigest", "gate": "test"},
+        {"kind": "go", "package": "internal/analytics", "test": "TestVerifyAnalyticsSeriesRefusesTampering", "gate": "test"},
+        {"kind": "web", "file": "web/src/worker/dashboards.test.ts", "test": "rebuilds an identical render from relays after a full local wipe", "gate": "web-test"},
+        {"kind": "web", "file": "web/src/worker/dashboards.test.ts", "test": "declares a failed relay as bounded incomplete with the gap named", "gate": "web-test"}
+      ],
+      "state": "PASS",
+      "notes": "\"Rebuilt from canonical history\" is proven the strong way: a brand new index is built from the same signed events in permuted arrival orders and derives byte-identical series, velocity, burnup and project trends -- so the answer is a function of the history and not of the order a relay served it. The browser proves the literal wipe-and-resync. Coverage honesty is proven separately, per derivation, as bounded_incomplete with the gap named rather than a total that quietly omits it."
+    },
+    {
+      "id": "provider-independent-reconstruction",
+      "criterion": "Hosted service loss does not prevent reconstruction from team-selected relays and backups.",
+      "owning_workstream": "nostrig-3j4 (operational hardening)",
+      "categories": ["operational-hardening", "indexer-storage-and-completeness"],
+      "proving_tests": [
+        {"kind": "go", "package": "test/acceptance/opshardening", "test": "TestJourney1ReconstructionAfterTotalHostedServiceLoss", "gate": "acceptance-ops-hardening"},
+        {"kind": "go", "package": "test/acceptance/opshardening", "test": "TestJourney1TamperedArchiveIsRefused", "gate": "acceptance-ops-hardening"},
+        {"kind": "go", "package": "test/acceptance/opshardening", "test": "TestJourney2RelayFailoverKeepsEveryWrite", "gate": "acceptance-ops-hardening"},
+        {"kind": "go", "package": "test/acceptance/opshardening", "test": "TestJourney5OneTenantsCatastropheDoesNotTouchAnother", "gate": "acceptance-ops-hardening"},
+        {"kind": "go", "package": "internal/backup", "test": "TestReconstructionFromArchiveProducesByteIdenticalProjections", "gate": "test"}
+      ],
+      "state": "PASS",
+      "notes": "The loss is made total -- coordinator handles discarded, both relays stopped, both index directories deleted and asserted gone -- and the workspace is reconstructed from one archive with no network at all, because the archive carries the signed repository policy its own history was authorized under. The rebuilt projections are byte-identical at the same evidence frontier, with every signature re-verified on the way in."
+    },
+    {
+      "id": "accessibility-baseline",
+      "criterion": "Accessibility, keyboard navigation, and responsive PWA behavior meet the documented product baseline.",
+      "owning_workstream": "nostrig-e54 (complete web product), closed by nostrig-btr",
+      "categories": ["web-client-product-and-accessibility"],
+      "proving_tests": [
+        {"kind": "web-e2e", "file": "web/e2e/accessibility.spec.ts", "test": "every product route is axe-clean at", "gate": "web-e2e"},
+        {"kind": "web-e2e", "file": "web/e2e/accessibility.spec.ts", "test": "keyboard-only shell journey and explicit reduced motion", "gate": "web-e2e"},
+        {"kind": "web-e2e", "file": "web/e2e/accessibility.spec.ts", "test": "realtime presence, relay health, and pending ghost are axe-clean under reduced motion", "gate": "web-e2e"},
+        {"kind": "web-e2e", "file": "web/e2e/product-shell.spec.ts", "test": "keyboard navigation skips, restores focus, and announces without reload", "gate": "web-e2e"},
+        {"kind": "web-e2e", "file": "web/e2e/relay-only.spec.ts", "test": "is installable: a manifest with icons and a registered shell service worker", "gate": "web-e2e"}
+      ],
+      "state": "PARTIAL",
+      "partial_scope": {
+        "declared_limits": [
+          "The BEHAVIOUR is proven and proven broadly: all 23 product routes are axe-clean at 1280px and at 360px, the keyboard-only journey skips, restores focus and announces route changes without a reload, presence and relay-health surfaces stay axe-clean under reduced motion, and the app is installable with a manifest, icons and a registered service worker.",
+          "The BASELINE is not documented. The criterion measures the product against 'the documented product baseline', and no document states one -- no WCAG level is promised, no route or viewport coverage is committed to, and no rule requires a new route to join the axe sweep. The suite is therefore its own de-facto baseline: it can be narrowed without contradicting any written promise."
+        ],
+        "fail_if_improved": []
+      },
+      "deferral_beads": [],
+      "notes": "This row is PARTIAL for a documentation gap rather than a behavioural one, and the distinction is worth keeping: what a user gets today is strong, and what the product has committed to is unwritten. Reported for a bead rather than invented here, because which baseline to promise is a product decision."
+    }
+  ]
+}

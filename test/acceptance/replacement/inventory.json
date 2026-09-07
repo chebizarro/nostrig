@@ -1171,6 +1171,18 @@
           "package": "test/acceptance/replacement/dailyjourney",
           "test": "TestATeamOperatesAWholeWeekWithoutLinear",
           "gate": "acceptance-replacement"
+        },
+        {
+          "kind": "go",
+          "package": "internal/developmentautomation",
+          "test": "TestObservationOriginCollisionRollsBackCursor",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/developmentautomation",
+          "test": "TestObservationPlanningReconsidersChangedRuleRevision",
+          "gate": "test"
         }
       ],
       "state": "PASS",
@@ -1225,6 +1237,24 @@
           "kind": "go",
           "package": "internal/notificationworker",
           "test": "TestSlackNotificationFactDeliveryAcceptance",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/developmentautomation",
+          "test": "TestGiteaSourceSuppressesManifestStatusEcho",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/developmentautomation",
+          "test": "TestGitHubSourceSuppressesManifestStatusEcho",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/developmentautomation",
+          "test": "TestGitLabSourceSuppressesReservedManifestStatusEcho",
           "gate": "test"
         }
       ],
@@ -1307,6 +1337,42 @@
           "package": "test/acceptance/replacement/dailyjourney",
           "test": "TestATeamOperatesAWholeWeekWithoutLinear",
           "gate": "acceptance-replacement"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestAnalyticsSeriesIsPermutationIndependent",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestVelocityAndBurnupArePermutationIndependent",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestVelocityAndBurnupDeclareCoverageGaps",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestProjectTrendIsPermutationIndependent",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestProjectTrendDeclaresCoverageGapsOutsideTheDigest",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/analytics",
+          "test": "TestVerifyAnalyticsSeriesRefusesTampering",
+          "gate": "test"
         }
       ],
       "state": "PARTIAL",
@@ -1384,6 +1450,18 @@
           "package": "test/acceptance/replacement/dailyjourney",
           "test": "TestATeamOperatesAWholeWeekWithoutLinear",
           "gate": "acceptance-replacement"
+        },
+        {
+          "kind": "go",
+          "package": "internal/importbatch",
+          "test": "TestDeriveManifestPinsBatchPurelyFromHistory",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/importbatch",
+          "test": "TestThirdPartyEditIsRefusedItemWiseWithCitedEvents",
+          "gate": "test"
         }
       ],
       "state": "PARTIAL",
@@ -1591,6 +1669,24 @@
           "package": "test/acceptance/replacement/dailyjourney",
           "test": "TestATeamOperatesAWholeWeekWithoutLinear",
           "gate": "acceptance-replacement"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/apiecosystem",
+          "test": "TestDeclaringAProfileIsNotConsentToIt",
+          "gate": "acceptance-api-ecosystem"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/apiecosystem",
+          "test": "TestRotatingAnInstallationRetiresTheOldGrantAndAdmitsTheNew",
+          "gate": "acceptance-api-ecosystem"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/apiecosystem",
+          "test": "TestRebuildPreservesTheInstallationAndTheAppProjection",
+          "gate": "acceptance-api-ecosystem"
         }
       ],
       "state": "PARTIAL",
@@ -1737,6 +1833,54 @@
           "kind": "web-e2e",
           "file": "web/e2e/task-workspace.spec.ts",
           "gate": "web-e2e"
+        },
+        {
+          "kind": "go",
+          "package": "internal/mutationqueue",
+          "test": "TestAuthoritativeRefusalsFreezeTheEntry",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/mutationqueue",
+          "test": "TestIncompleteEvidenceLeavesTheEntryPublished",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/manifest",
+          "test": "TestTaskUpdateQueuesOfflineAndIsInspectable",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/manifest",
+          "test": "TestQueueFlagRefusesOnlineOnlyOperations",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/taskfabric",
+          "test": "TestMutationContractExport",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/materializer",
+          "test": "TestSetElementConflictUsesCausalLWWAndRetainsDifferentLoser",
+          "gate": "test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/mutation/registry.test.ts",
+          "test": "declares only operations the coordinator actually exposes",
+          "gate": "web-test"
+        },
+        {
+          "kind": "web",
+          "file": "web/src/domain/mutation/service.test.ts",
+          "test": "refuses a conflict resolution when its observed checkpoint has moved, before signing",
+          "gate": "web-test"
         }
       ],
       "state": "PASS",
@@ -1999,6 +2143,12 @@
           "package": "internal/indexer",
           "test": "TestProcessKilledMidFoldRecoversWithoutDrift",
           "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "test/acceptance/opshardening",
+          "test": "TestJourney1TamperedArchiveIsRefused",
+          "gate": "acceptance-ops-hardening"
         }
       ],
       "state": "PARTIAL",

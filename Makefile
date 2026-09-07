@@ -44,7 +44,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract api-schema sdk-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet race api-contract api-schema sdk-contract fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -155,6 +155,40 @@ acceptance-ops-hardening:
 # only ran on demand would not be a gate.
 acceptance-replacement:
 	$(GO_CMD) test -mod=readonly -count=1 ./test/acceptance/replacement/...
+
+# The Phase 3 acceptance criteria, run as one group.
+#
+# The plan states eight criteria and the workstreams that proved them are
+# spread across the tree, so "do the criteria still hold" is a question no
+# single package answers. This target asks it in one run: the union of every
+# Go test the criteria audit cites, and nothing else.
+#
+# The union is NOT maintained by hand. TestTheGroupTargetRunsEveryCitedGoTest
+# parses this recipe and refuses if a cited test is not covered by it, so a
+# criterion that gains evidence gains it here too or the audit fails.
+#
+# Web evidence -- the accessibility baseline, the browser's offline queue and
+# the wipe-and-resync dashboard rebuild -- cannot run here: it needs pnpm and a
+# browser. It is gated by the required CI web job (make web-test, make web-e2e)
+# and recorded in the audit with the gate that runs it, rather than folded in
+# and quietly not run.
+acceptance-phase3-criteria:
+	$(GO_CMD) test -mod=readonly -count=1 -run '^(TestATeamOperatesAWholeWeekWithoutLinear|TestAnalyticsSeriesCoverageGapIsBoundedIncompleteAndNamed|TestAnalyticsSeriesIsPermutationIndependent|TestAppRevocationRendersTheInstallationInert|TestAuthoritativeRefusalsFreezeTheEntry|TestDeclaringAProfileIsNotConsentToIt|TestDeriveManifestPinsBatchPurelyFromHistory|TestFlushLifecycleEndsInMaterialized|TestForgeWriteEchoDoesNotCreateUpdateLoop|TestGitHubSourceSuppressesManifestStatusEcho|TestGitHubWebhookMergeLifecycleAndEchoSuppressionJourney|TestGitLabSourceSuppressesReservedManifestStatusEcho|TestGiteaSourceSuppressesManifestStatusEcho|TestIncompleteEvidenceLeavesTheEntryPublished|TestInstalledAppIsAdmittedForExactlyItsProfileMethods|TestJourney1ReconstructionAfterTotalHostedServiceLoss|TestJourney1TamperedArchiveIsRefused|TestJourney2RelayFailoverKeepsEveryWrite|TestJourney5OneTenantsCatastropheDoesNotTouchAnother|TestLinearFixtureJourneyUsesSignedReversalAndNamesInterference|TestLinearJSONFixtureMapsNestedCatalogsNotesAliasesAndAttachments|TestMutationContractExport|TestObservationOriginCollisionRollsBackCursor|TestObservationPlanningReconsidersChangedRuleRevision|TestOnlineOnlyOperationsAreRefusedBeforeStorage|TestPartitionMergeConvergence|TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted|TestProjectTrendDeclaresCoverageGapsOutsideTheDigest|TestProjectTrendIsPermutationIndependent|TestProviderForgeWritersConformance|TestQueueFlagRefusesOnlineOnlyOperations|TestRebuildPreservesTheInstallationAndTheAppProjection|TestReconstructionFromArchiveProducesByteIdenticalProjections|TestReversalTombstonesInReverseDependencyOrder|TestRotatingAnInstallationRetiresTheOldGrantAndAdmitsTheNew|TestSetElementConflictUsesCausalLWWAndRetainsDifferentLoser|TestTaskUpdateQueuesOfflineAndIsInspectable|TestTeamExportsItsStateWithNoHostedProvider|TestThirdPartyEditIsRefusedItemWiseWithCitedEvents|TestVelocityAndBurnupArePermutationIndependent|TestVelocityAndBurnupDeclareCoverageGaps|TestVerifyAnalyticsSeriesRefusesTampering)$$' \
+	  ./cmd/manifest \
+	  ./internal/analytics \
+	  ./internal/backup \
+	  ./internal/developmentautomation \
+	  ./internal/forgewriter \
+	  ./internal/importbatch \
+	  ./internal/importinterchange \
+	  ./internal/materializer \
+	  ./internal/mutationqueue \
+	  ./internal/taskfabric \
+	  ./test/acceptance/apiecosystem \
+	  ./test/acceptance/developmentautomation \
+	  ./test/acceptance/opshardening \
+	  ./test/acceptance/replacement/dailyjourney \
+	  ./test/acceptance/team
 
 # The same walk against disposable Docker relays. It is deliberately outside
 # check and test-full, exactly like compat-live: it fails rather than skips, and
@@ -286,7 +320,7 @@ test-binaries: build
 bd-name-review-gate:
 	@scripts/validate-bd-name-release.sh $(NAME_REVIEW_DOC)
 
-check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement
+check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-replacement acceptance-phase3-criteria
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 
