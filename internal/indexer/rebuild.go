@@ -30,13 +30,27 @@ type rebuildCorpus struct {
 // atomically activates them only after tail catch-up and deterministic checks.
 // A cancellation or process exit before activation leaves the prior generation
 // active and the partial staging generation inspectable.
-func (i *Indexer) RebuildRepository(ctx context.Context, repository string, options RebuildOptions) (RebuildResult, error) {
+func (i *Indexer) RebuildRepository(ctx context.Context, repository string, options RebuildOptions) (result RebuildResult, err error) {
 	if i == nil || i.store == nil {
 		return RebuildResult{}, fmt.Errorf("indexer is not initialized")
 	}
 	if repository == "" {
 		return RebuildResult{}, fmt.Errorf("repository is required")
 	}
+	// Contained per repository for the same reason Ingest is: a rebuild folds
+	// the entire corpus, so it is the most likely place for one tenant's data to
+	// reach a fold bug, and the least acceptable place to take the host down.
+	// A contained panic leaves the previous generation active, exactly as any
+	// other pre-activation failure does.
+	err = containFold(repository, func() error {
+		var foldErr error
+		result, foldErr = i.rebuildRepository(ctx, repository, options)
+		return foldErr
+	})
+	return result, err
+}
+
+func (i *Indexer) rebuildRepository(ctx context.Context, repository string, options RebuildOptions) (RebuildResult, error) {
 	if options.Mode == "" {
 		options.Mode = indexstore.RebuildAuto
 	}
@@ -55,6 +69,13 @@ func (i *Indexer) RebuildRepository(ctx context.Context, repository string, opti
 		scan, err := i.BackfillStream(ctx, stream)
 		result.Scans = append(result.Scans, scan)
 		scanErr = errors.Join(scanErr, err)
+	}
+	// The ceiling is checked before the corpus is loaded and before any
+	// generation exists, so a refusal leaves the index unchanged with the
+	// previous generation still serving. There is deliberately no half-rebuilt
+	// state to document: the refusal happens before there is state to leave.
+	if _, err := i.checkRebuildCeilings(ctx, repository); err != nil {
+		return result, errors.Join(scanErr, err)
 	}
 	oldActive, err := i.ensureActiveGeneration(ctx, repository)
 	if err != nil {

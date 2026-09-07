@@ -32,6 +32,14 @@ var ownerRoundAllowlist = map[string]struct{}{
 	"beginRepositoryRound":          {},
 	"beginExclusiveRepositoryRound": {},
 	"RebuildRepository":             {},
+	// rebuildRepository is RebuildRepository's body, split out so the exported
+	// entry point can wrap the whole rebuild in the per-repository containment
+	// barrier. It owns the gate for the same reason its caller did.
+	"rebuildRepository": {},
+	// verifyRepository builds a throwaway generation to compare against the
+	// active one and never activates anything, so it owns the gate on the same
+	// terms a rebuild does.
+	"verifyRepository": {},
 }
 
 // A generation read before the repository gate is a generation that may already

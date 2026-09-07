@@ -102,7 +102,44 @@ func (r *readTx) Task(ctx context.Context, key indexstore.TaskKey, generation st
 		return indexstore.TaskRecord{}, false, err
 	}
 	record, err := decodeRecord[indexstore.TaskRecord](body, "task projection")
-	return record, err == nil, err
+	if err != nil {
+		return indexstore.TaskRecord{}, false, err
+	}
+	if err := verifyTaskRecordCanonical(record); err != nil {
+		return indexstore.TaskRecord{}, false, err
+	}
+	return record, true, nil
+}
+
+// verifyTaskRecordCanonical refuses a served task row whose derived digests
+// disagree with its own content.
+//
+// It exists because the repository-wide snapshot read had this check and the
+// single-record read -- the one that answers a task show, an API query, and
+// every evidence qualification -- did not. A row corrupted by anything that
+// bypassed the writer (bit rot, a damaged restore, a manual edit, a future
+// writer with a bug) was therefore refused when a rebuild compared generations
+// and served as authoritative when a caller asked for the task. That asymmetry
+// is exactly the silent-drift class: the cheaper and more frequent read was the
+// one that trusted the row.
+//
+// The cost is one recanonicalization per served task, which is what the
+// snapshot read already pays per task. A digest that is cheap to recompute and
+// never checked is not an integrity guarantee, it is a comment.
+func verifyTaskRecordCanonical(record indexstore.TaskRecord) error {
+	canonical, err := indexstore.CanonicalTaskRecord(record)
+	if err != nil {
+		return fmt.Errorf("%w: canonicalize task %s: %v", indexstore.ErrIntegrityViolation, record.Key.TaskID, err)
+	}
+	if canonical.SnapshotDigest != record.SnapshotDigest || canonical.ReplayBasisDigest != record.ReplayBasisDigest ||
+		canonical.FrontierDigest != record.FrontierDigest || canonical.ConflictsDigest != record.ConflictsDigest ||
+		canonical.DependenciesDigest != record.DependenciesDigest || canonical.PendingDigest != record.PendingDigest ||
+		canonical.CommentsDigest != record.CommentsDigest || canonical.CommentRevisionsDigest != record.CommentRevisionsDigest ||
+		canonical.QueryDigest != record.QueryDigest || canonical.ProjectionRevision != record.ProjectionRevision ||
+		canonical.PendingCount != record.PendingCount {
+		return fmt.Errorf("%w: task projection digests disagree for %s", indexstore.ErrIntegrityViolation, record.Key.TaskID)
+	}
+	return nil
 }
 
 func (r *readTx) ListComments(ctx context.Context, key indexstore.TaskKey, generation string, query indexstore.CommentQuery) ([]indexstore.CommentProjection, error) {
@@ -243,13 +280,11 @@ func (r *readTx) RepositoryProjectionSnapshot(ctx context.Context, repository, g
 			rows.Close()
 			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: canonicalize task %s: %v", indexstore.ErrIntegrityViolation, taskID, err)
 		}
-		if canonical.SnapshotDigest != record.SnapshotDigest || canonical.ReplayBasisDigest != record.ReplayBasisDigest ||
-			canonical.FrontierDigest != record.FrontierDigest || canonical.ConflictsDigest != record.ConflictsDigest ||
-			canonical.DependenciesDigest != record.DependenciesDigest || canonical.PendingDigest != record.PendingDigest ||
-			canonical.CommentsDigest != record.CommentsDigest || canonical.CommentRevisionsDigest != record.CommentRevisionsDigest ||
-			canonical.QueryDigest != record.QueryDigest || canonical.ProjectionRevision != record.ProjectionRevision || canonical.PendingCount != record.PendingCount {
+		// The same guard the single-record read applies. Sharing it is what keeps
+		// the two reads from disagreeing about whether a row is trustworthy.
+		if err := verifyTaskRecordCanonical(record); err != nil {
 			rows.Close()
-			return indexstore.RepositoryProjectionSnapshot{}, fmt.Errorf("%w: task projection digests disagree for %s", indexstore.ErrIntegrityViolation, taskID)
+			return indexstore.RepositoryProjectionSnapshot{}, err
 		}
 		for _, dependency := range canonical.Dependencies {
 			key := dependencyKey(dependency.Source.TaskID, dependency.EdgeID)

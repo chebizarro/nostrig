@@ -1,7 +1,6 @@
 package backup
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,8 +8,8 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 )
 
-// volatileProjectionKeys are the fields two indexes are expected to disagree
-// about even when they hold the same projection.
+// The fields two indexes are expected to disagree about even when they hold the
+// same projection live in indexstore.GenerationScopedFields.
 //
 // A generation identity names one crash-isolated rebuild attempt on one
 // machine, and a row revision counts how many times that machine replaced a row.
@@ -18,11 +17,10 @@ import (
 // comparison always fail and prove nothing. Everything else -- every snapshot,
 // frontier, conflict, dependency, comment, and completeness digest, in every
 // projection family the snapshot carries -- is compared byte for byte.
-var volatileProjectionKeys = map[string]struct{}{
-	"projection_generation": {},
-	"generation_id":         {},
-	"row_revision":          {},
-}
+//
+// The list is shared with the indexer's deep verification rather than copied:
+// both are asking "are these the same projections", and two copies would
+// eventually disagree about one field and quietly stop comparing it.
 
 // ProjectionFingerprint is the reconstruction proof's comparable artifact.
 type ProjectionFingerprint struct {
@@ -68,48 +66,11 @@ func Fingerprint(ctx context.Context, store indexstore.Store, repository string)
 	if err != nil {
 		return ProjectionFingerprint{}, err
 	}
-	canonical, err := canonicalizeProjection(raw)
+	canonical, err := indexstore.StripGenerationScopedFields(raw)
 	if err != nil {
 		return ProjectionFingerprint{}, err
 	}
 	fingerprint.Bytes = canonical
 	fingerprint.Digest = payloadDigest(canonical)
 	return fingerprint, nil
-}
-
-// canonicalizeProjection strips volatile local metadata and re-encodes with
-// sorted object keys. Numbers are decoded as json.Number so an exact integer
-// survives the round trip: a float64 detour would silently rewrite a large
-// timestamp and make two identical projections compare equal for the wrong
-// reason.
-func canonicalizeProjection(raw []byte) ([]byte, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	return json.Marshal(stripVolatile(value))
-}
-
-func stripVolatile(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		output := make(map[string]any, len(typed))
-		for key, member := range typed {
-			if _, volatile := volatileProjectionKeys[key]; volatile {
-				continue
-			}
-			output[key] = stripVolatile(member)
-		}
-		return output
-	case []any:
-		output := make([]any, 0, len(typed))
-		for _, member := range typed {
-			output = append(output, stripVolatile(member))
-		}
-		return output
-	default:
-		return value
-	}
 }

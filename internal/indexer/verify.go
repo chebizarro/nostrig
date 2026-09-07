@@ -14,7 +14,51 @@ import (
 )
 
 // Ingest verifies and routes one source event in trust-boundary order.
-func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (IngestResult, error) {
+//
+// The fold is run behind a per-repository containment barrier: a panic reached
+// by this event becomes an error attributed to this repository rather than an
+// unwind that takes every other tenant's coordinator down with it. See
+// isolation.go for what that does and does not claim.
+func (i *Indexer) Ingest(ctx context.Context, source SourceEnvelope) (result IngestResult, err error) {
+	if i == nil {
+		return IngestResult{}, fmt.Errorf("indexer is nil")
+	}
+	// The repository is not known until the event has been decoded, and the
+	// attribution decode runs only if a panic actually happens: naming the tenant
+	// eagerly would decode every event twice for an error case that is never
+	// taken.
+	err = containFoldAttributed(func() string { return ingestRepository(source) }, func() error {
+		var foldErr error
+		result, foldErr = i.ingest(ctx, source)
+		return foldErr
+	})
+	return result, err
+}
+
+// ingestRepository names the tenant a source envelope belongs to, for
+// attribution only. It never authorizes anything and never decides routing: a
+// wrong answer here mislabels a contained failure and cannot admit an event.
+func ingestRepository(source SourceEnvelope) string {
+	if source.Event == nil {
+		return "(undecodable)"
+	}
+	decoded, err := protocol.DecodeEvent(source.Event)
+	if err != nil {
+		return "(undecodable)"
+	}
+	switch body := decoded.(type) {
+	case *protocol.Operation:
+		return body.Repository
+	case *protocol.TaskCheckpointV3:
+		return body.Repository
+	case *protocol.CollaborationEntity:
+		return body.Scope
+	default:
+		return "(unknown)"
+	}
+}
+
+func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResult, error) {
 	if i == nil {
 		return IngestResult{}, fmt.Errorf("indexer is nil")
 	}
