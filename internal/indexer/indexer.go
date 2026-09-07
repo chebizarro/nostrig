@@ -116,6 +116,9 @@ func New(store indexstore.Store, authorizer Authorizer, relay RelaySource, optio
 	if options.MaxBackfillEvents <= 0 {
 		options.MaxBackfillEvents = 100_000
 	}
+	if options.BoundedFutureAdmissionSkew <= 0 {
+		options.BoundedFutureAdmissionSkew = BoundedFutureAdmissionSkew
+	}
 	indexer := &Indexer{store: store, authorizer: authorizer, relay: relay, options: options}
 	indexer.sequence.Store(uint64(time.Now().UTC().UnixNano()))
 	return indexer, nil

@@ -96,6 +96,16 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	if int(source.Event.Kind) == protocol.KindPresence {
 		return IngestResult{Status: IngestIgnoredEphemeral, EventID: source.Event.ID.Hex(), RawDigest: digest}, nil
 	}
+	// The bounded future-instant guard (nostrig-ia4u). It sits here on purpose:
+	// late enough that the event is a structurally understood replaceable
+	// revision rather than a guess about its kind, and early enough that nothing
+	// about it has been retained, so a poisoned instant never reaches the store
+	// and never becomes a ReplayInput a later rebuild would have to re-decide.
+	// See refuseFarFutureInstant for why this is the layer, and why a rebuild
+	// does not re-run it.
+	if i.refuseFarFutureInstant(int(source.Event.Kind), int64(source.Event.CreatedAt)) {
+		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageAdmissionInstant, indexstore.ReasonFutureAdmissionInstant)
+	}
 
 	var repository, taskID, memoryID string
 	var organizationCoordinate, teamCoordinate, grantPrincipal string

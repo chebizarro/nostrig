@@ -45,6 +45,13 @@ const (
 	RejectStageNIP01Signature    RejectStage = "nip01_signature"
 	RejectStageProtocolStructure RejectStage = "protocol_structure"
 	RejectStageProtocolVersion   RejectStage = "protocol_version"
+	// RejectStageAdmissionInstant is the bounded future-instant guard: the one
+	// stage that compares a signed event's own instant against this index's
+	// clock, and the only stage in the pipeline that is allowed to. It runs
+	// after the event is structurally understood and before anything about it
+	// is retained, so a poisoned instant never reaches the store. See
+	// indexer.supersededByCreatedAt for what it applies to and why.
+	RejectStageAdmissionInstant RejectStage = "admission_instant"
 )
 
 // ReasonCode is a stable machine-readable disposition or gap reason.
@@ -73,6 +80,14 @@ const (
 	ReasonSubscriptionLost        ReasonCode = "subscription_lost"
 	ReasonSubscriptionOverflow    ReasonCode = "subscription_overflow"
 	ReasonFilterChanged           ReasonCode = "filter_changed"
+	// ReasonFutureAdmissionInstant reports a replaceable event whose created_at
+	// sits further ahead of this index's clock than the admission bound allows.
+	//
+	// It is deliberately distinct from ReasonClockSkew, which is a team-policy
+	// answer about a live command. This one is a retention decision about an
+	// event, and it is not permanent: the same event re-presented once the
+	// clock has caught up to its instant is admitted normally.
+	ReasonFutureAdmissionInstant ReasonCode = "future_admission_instant"
 
 	// Team-policy reason codes. Each one distinguishes "the evidence does not
 	// support this" from "the evidence says no", so no caller can read an

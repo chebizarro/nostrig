@@ -24,6 +24,8 @@ func TestEnumStringStability(t *testing.T) {
 		RejectStageNIP01Signature:        "nip01_signature",
 		RejectStageProtocolStructure:     "protocol_structure",
 		RejectStageProtocolVersion:       "protocol_version",
+		RejectStageAdmissionInstant:      "admission_instant",
+		ReasonFutureAdmissionInstant:     "future_admission_instant",
 		RawEncodingExactRelayWire:        "exact_relay_wire",
 		RawEncodingCanonicalNostrJSON:    "canonical_nostr_json",
 		CompletenessComplete:             "complete",

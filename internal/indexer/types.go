@@ -73,10 +73,24 @@ type Options struct {
 	MaxRebuildBytes  int64               `json:"max_rebuild_bytes"`
 	Materializer     materializer.Config `json:"materializer"`
 	// Now supplies the evaluation instant derived projections are judged
-	// against -- today only the intake SLA. It is injectable because an SLA
-	// breach must be reproducible in a test rather than depending on when the
-	// test ran.
+	// against -- the intake SLA, and the bounded future-instant admission guard
+	// (see BoundedFutureAdmissionSkew). It is injectable because an SLA breach,
+	// and a refusal of a far-future-dated event, must be reproducible in a test
+	// rather than depending on when the test ran.
 	Now func() time.Time `json:"-"`
+	// BoundedFutureAdmissionSkew bounds how far ahead of this index's own clock
+	// a REPLACEABLE event's created_at may sit and still be retained. Zero takes
+	// the package constant of the same name, which is the five minutes
+	// protocol.MaxSecurityClockSkewSeconds and taskfabric.DefaultTriageSkew
+	// already bound a live command by.
+	//
+	// Unlike the resolver's skew this one may be widened as well as narrowed. It
+	// is a local retention policy rather than signed state: two indexes on
+	// different hardware are allowed different answers about how much clock drift
+	// they tolerate from their peers, and neither answer changes what any event
+	// means. Narrowing it costs nothing permanent -- a refused event is admitted
+	// on re-presentation once the clock reaches its instant.
+	BoundedFutureAdmissionSkew time.Duration `json:"bounded_future_admission_skew,omitempty"`
 	// Logger receives the advisory line when a corpus passes a local ceiling.
 	// A nil logger discards it; the same fact is always on the rebuild result,
 	// so nothing is only ever observable through a log.
