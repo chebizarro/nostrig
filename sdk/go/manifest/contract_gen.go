@@ -13,7 +13,7 @@ package manifest
 // ContractSchemaID is the published v1 schema identity this SDK was generated
 // against. A client may report it so a mismatch with a deployment is a fact
 // somebody can see rather than a puzzle.
-const ContractSchemaID = "77f9d5ff1c2ed90e91cf8e7c20e910c6db7bd5c91f8da0b867cd3f57c0307e5b"
+const ContractSchemaID = "6aecc1a5baeaa2bc1fd32468482bc7e53f752f3fa112707fdf3795592bde46ea"
 
 // ContractVersion names the published contract generation.
 const ContractVersion = "manifest.api.schema-contract.v1"
@@ -132,6 +132,9 @@ const (
 	MethodQueueClaimNext          = "queue/claim-next"
 	MethodQueueEnqueue            = "queue/enqueue"
 	MethodQueueList               = "queue/list"
+	MethodRetentionPolicyGet      = "retention-policy/get"
+	MethodRetentionPolicySet      = "retention-policy/set"
+	MethodRetentionCompact        = "retention/compact"
 	MethodRoadmapList             = "roadmap/list"
 	MethodRoutingRulesGet         = "routing/rules-get"
 	MethodRoutingRulesSet         = "routing/rules-set"
@@ -960,6 +963,31 @@ var methodInfo = map[string]MethodInfo{
 		AllowedRoles:   []string{"admin", "dispatcher", "maintainer", "operator", "read-only", "reviewer", "worker"},
 		RequiredParams: []string{"repo_addr"},
 		OptionalParams: []string{"queue"},
+	},
+	"retention-policy/get": {
+		Method:         "retention-policy/get",
+		Resource:       "retention-policy",
+		Read:           false,
+		AllowedRoles:   []string{"admin", "dispatcher", "maintainer", "operator", "read-only", "reviewer", "worker"},
+		RequiredParams: []string{"repo_addr"},
+	},
+	"retention-policy/set": {
+		Method:         "retention-policy/set",
+		Mutation:       "retention-policy",
+		Resource:       "retention-policy",
+		Read:           false,
+		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		RequiredParams: []string{"repo_addr", "retention_policy_event"},
+		OptionalParams: []string{"expected_event_id"},
+	},
+	"retention/compact": {
+		Method:         "retention/compact",
+		Mutation:       "compaction",
+		Resource:       "compaction",
+		Read:           false,
+		AllowedRoles:   []string{"admin", "maintainer", "operator"},
+		RequiredParams: []string{"compaction_event", "repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest"},
 	},
 	"roadmap/list": {
 		Method:         "roadmap/list",

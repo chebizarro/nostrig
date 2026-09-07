@@ -9,11 +9,20 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
-// RetentionPolicySetMethod is the registry method that publishes a retention
-// window table.
-const RetentionPolicySetMethod = "retention-policy/set"
+const (
+	// RetentionPolicySetMethod is the registry method that publishes a retention
+	// window table.
+	RetentionPolicySetMethod = "retention-policy/set"
+	// RetentionPolicyGetMethod reads the current window table.
+	RetentionPolicyGetMethod = "retention-policy/get"
+	// RetentionCompactMethod publishes one signed compaction record.
+	RetentionCompactMethod = "retention/compact"
+)
 
-var _ indexer.RetentionPolicyAuthorizer = (*IndexerAuthorizer)(nil)
+var (
+	_ indexer.RetentionPolicyAuthorizer  = (*IndexerAuthorizer)(nil)
+	_ indexer.CompactionRecordAuthorizer = (*IndexerAuthorizer)(nil)
+)
 
 // DecideRetentionPolicy independently re-authorizes every retention revision.
 //
@@ -41,4 +50,38 @@ func (a *IndexerAuthorizer) DecideRetentionPolicy(ctx context.Context, event ind
 		return allowedResult(resolved, materializer.CapabilityMutation), nil
 	}
 	return deniedResult(resolved, "retention policy may only be published by the repository owner"), nil
+}
+
+// DecideCompactionRecord independently re-authorizes every compaction record.
+//
+// Owner-only, with no grant path, for the same reason DecideRetentionPolicy is
+// and then one more. The policy says which history MAY eventually be deleted;
+// the record says which history WAS. Admitting a record from a delegated
+// administrator would let them state, in signed form that every reader folds,
+// that a set of events is gone -- and a reader honours an accepted record by
+// excluding those events from its folds. The events would survive on disk while
+// disappearing from every projection, which is the same harm as deletion with
+// none of its evidence.
+//
+// The record's authority is checked against the repository owner rather than
+// against the retention policy's signer. They are the same key today, because a
+// policy is owner-only; checking the owner directly means a future policy the
+// owner delegated could not smuggle in a deletion authority with it.
+func (a *IndexerAuthorizer) DecideCompactionRecord(ctx context.Context, event indexer.AuthorizedEvent, operation protocol.Operation, payload protocol.CompactionRecordV1) (indexer.AuthorizationResult, error) {
+	if a == nil || a.policy == nil {
+		return unresolvedResult("policy authorizer is not configured"), fmt.Errorf("%w: policy authorizer is not configured", ErrPolicyUnresolved)
+	}
+	// The payload repository and the envelope repository are already required to
+	// agree by CanonicalCompactionRecordPayload; resolving against the envelope
+	// keeps the authorization basis the same coordinate every other operation
+	// domain resolves against.
+	_ = payload
+	resolved, result, err := a.policy.resolve(ctx, event, operation.Repository, operation.Policy, operation.PolicyEventID)
+	if err != nil {
+		return result, err
+	}
+	if event.PubKey == resolved.RepositoryOwner {
+		return allowedResult(resolved, materializer.CapabilityMutation), nil
+	}
+	return deniedResult(resolved, "a compaction record may only be published by the repository owner"), nil
 }

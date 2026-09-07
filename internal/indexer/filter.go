@@ -86,6 +86,12 @@ func OperationFilters(repository string, bounds QueryBounds) (FilterSet, error) 
 		operationFilter(repository, protocol.DomainProjectHealth, projectHealthOperations(), bounds),
 		operationFilter(repository, protocol.DomainTriage, triageOperations(), bounds),
 		operationFilter(repository, protocol.DomainConversation, protocol.DomainOperations(protocol.DomainConversation), bounds),
+		// Compaction records must be fetched like any other history, and more
+		// urgently than most: a reader that never received one would fold events
+		// the compacted source excluded and serve projections that disagree with
+		// it. The reconstruction property is exactly what goes wrong when this
+		// filter is missing, and nothing else would report it.
+		operationFilter(repository, protocol.DomainRetention, protocol.DomainOperations(protocol.DomainRetention), bounds),
 	}
 	return NewFilterSet(indexstore.RelayStreamOperations, filters)
 }

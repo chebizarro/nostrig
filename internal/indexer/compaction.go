@@ -21,6 +21,14 @@ var ErrCompactionUnsafe = errors.New("compaction would change a current projecti
 // ErrNoRetentionPolicy reports a compaction attempted with no signed policy.
 var ErrNoRetentionPolicy = errors.New("repository has no signed retention policy")
 
+// ErrNoCompactionRecord reports an apply attempted with nothing authorizing it.
+//
+// It is a refusal rather than a no-op for the same reason an absent retention
+// policy is: an operator who ran an apply and was told "0 events" would conclude
+// their index is already reclaimed, when the truth is that nobody has signed
+// anything authorizing a deletion.
+var ErrNoCompactionRecord = errors.New("repository has no accepted compaction record")
+
 // CompactionCandidate is one event a plan proposes to delete, and the reason it
 // is proposed.
 //
@@ -45,8 +53,16 @@ type CompactionPlan struct {
 	// PolicyEventID is the exact retention-policy revision this plan acted
 	// under. A compaction is authorized by a signed revision, never by the
 	// projection of one, so the event ID is what the record carries.
-	PolicyEventID string                `json:"policy_event_id"`
-	Candidates    []CompactionCandidate `json:"candidates"`
+	PolicyEventID string `json:"policy_event_id"`
+	// RepositoryPolicy and RepositoryPolicyEventID are the repository policy
+	// coordinate and revision the compaction record's operation envelope is
+	// authorized under. They are the retention policy's OWN pins, carried
+	// forward rather than re-resolved: a record signed under a policy revision
+	// other than the one its retention windows were authorized under would be
+	// authorized by a document nobody checked against the windows.
+	RepositoryPolicy        string                `json:"repository_policy"`
+	RepositoryPolicyEventID string                `json:"repository_policy_event_id"`
+	Candidates              []CompactionCandidate `json:"candidates"`
 	// BasisCheckpoints is the sorted set of checkpoints the plan relies on.
 	BasisCheckpoints []string `json:"basis_checkpoints"`
 	// EvaluatedAt is the instant the age windows were measured against.
@@ -55,6 +71,10 @@ type CompactionPlan struct {
 	// checkpoint covers, so an operator can tell "nothing is old enough" from
 	// "nothing has been checkpointed".
 	SkippedUncheckpointed int `json:"skipped_uncheckpointed"`
+	// Truncated counts candidates left for a later run because one signed record
+	// cannot carry them all. It is reported rather than silent so an operator who
+	// expected one compaction to finish the job learns that it did not.
+	Truncated int `json:"truncated,omitempty"`
 }
 
 // CompactionResult is what a compaction did, and the evidence that it was safe.
@@ -98,6 +118,16 @@ func (i *Indexer) planCompaction(ctx context.Context, repository, generation str
 	}
 	evaluatedAt := now().UTC()
 
+	// Events an accepted record already pruned are not candidates again. They may
+	// still be on disk here -- a record is authority, and the bytes are removed
+	// only when an operator applies it -- but proposing them twice would produce a
+	// second record naming the same events, and a reader folding both would count
+	// one deletion as two.
+	alreadyPruned, err := i.compactionPrunedEvents(ctx, repository)
+	if err != nil {
+		return CompactionPlan{}, err
+	}
+
 	var policyRecord indexstore.RetentionPolicyRecord
 	var found bool
 	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
@@ -118,6 +148,7 @@ func (i *Indexer) planCompaction(ctx context.Context, repository, generation str
 
 	plan := CompactionPlan{
 		Repository: repository, PolicyEventID: policyRecord.EventID, EvaluatedAt: evaluatedAt,
+		RepositoryPolicy: policy.Policy, RepositoryPolicyEventID: policy.PolicyEventID,
 		Candidates: []CompactionCandidate{},
 	}
 
@@ -129,7 +160,7 @@ func (i *Indexer) planCompaction(ctx context.Context, repository, generation str
 		return CompactionPlan{}, err
 	}
 
-	if err := i.streamReplayInputs(ctx, repository, indexstore.ReplayOrderTaskGrouped, nil, func(input indexstore.ReplayInput) error {
+	if err := i.streamReplayInputs(ctx, repository, indexstore.ReplayOrderTaskGrouped, alreadyPruned, func(input indexstore.ReplayInput) error {
 		if input.Event.Kind != protocol.KindOperation || input.Event.TaskID == "" {
 			return nil
 		}
@@ -159,6 +190,26 @@ func (i *Indexer) planCompaction(ctx context.Context, repository, generation str
 		return CompactionPlan{}, err
 	}
 
+	// A record's deletion set is bounded by the wire, so a plan larger than one
+	// record can carry is truncated to its OLDEST candidates rather than refused.
+	// Refusing would make compaction stop working at exactly the corpus size that
+	// needs it; truncating means a repository with a large backlog is compacted
+	// over several runs, each one proved on its own.
+	//
+	// Oldest-first is chosen by (created_at, event_id) so the truncation is
+	// deterministic: two nodes planning against the same corpus and the same
+	// instant select the same candidates, and a compaction is reproducible rather
+	// than dependent on which events a scan happened to reach first.
+	if len(plan.Candidates) > protocol.MaxCompactionPrunedEvents {
+		sort.Slice(plan.Candidates, func(a, b int) bool {
+			if plan.Candidates[a].CreatedAt != plan.Candidates[b].CreatedAt {
+				return plan.Candidates[a].CreatedAt < plan.Candidates[b].CreatedAt
+			}
+			return plan.Candidates[a].EventID < plan.Candidates[b].EventID
+		})
+		plan.Truncated = len(plan.Candidates) - protocol.MaxCompactionPrunedEvents
+		plan.Candidates = plan.Candidates[:protocol.MaxCompactionPrunedEvents]
+	}
 	sort.Slice(plan.Candidates, func(a, b int) bool { return plan.Candidates[a].EventID < plan.Candidates[b].EventID })
 	used := map[string]struct{}{}
 	for _, candidate := range plan.Candidates {
@@ -295,14 +346,22 @@ func normalizeSnapshotGeneration(rendered []byte, generation string) []byte {
 	return []byte(strings.ReplaceAll(string(rendered), generation, "<generation>"))
 }
 
-// CompactRepository plans a compaction, proves it changes nothing, and only
-// then deletes.
+// CompactRepository plans a compaction and proves it changes nothing.
 //
-// The order is the whole design. Nothing is deleted before the projection is
-// proved unchanged without it, so a compaction that would have destroyed
-// load-bearing history refuses while that history still exists. There is no
-// path that deletes first and checks afterwards, because there is no way back
-// from one.
+// It deletes NOTHING, and that is what v4zf changed about it. jifg's version
+// planned, proved, and deleted in one call, which made every node that could run
+// a compaction its own deletion authority: two operators compacting the same
+// repository would each remove history on their own say-so, and no third reader
+// could learn what either had done. Deletion is now authorized by a signed
+// compaction record the repository owner publishes through the coordinator and
+// every reader folds, and it is carried out by ApplyCompactionRecords.
+//
+// What has NOT changed is the order, which was always the design: plan -> prove
+// -> delete. The proof still runs here, before any record can be signed, and it
+// runs AGAIN in ApplyCompactionRecords before a byte is removed. A record is the
+// authority to delete; it is never the proof that deleting is safe. Those are
+// different claims, and only the second one can be answered by the corpus doing
+// the deleting.
 //
 // It is contained per repository for the same reason a rebuild is: it folds the
 // whole corpus, and a fold bug reached here must not take a multi-tenant host
@@ -343,7 +402,138 @@ func (i *Indexer) compactRepository(ctx context.Context, repository string, opti
 		return result, err
 	}
 	result.ProjectionDigest, result.Verified = digest, true
-	if options.DryRun || len(plan.Candidates) == 0 {
+	return result, nil
+}
+
+// CompactionRecord renders a verified plan as the payload an owner signs.
+//
+// It refuses an unverified result outright. The record's whole value to a reader
+// is that it asserts a projection digest reached WITHOUT the events it names,
+// and a digest taken from a compaction that never ran its shadow fold would be
+// the digest of the corpus WITH them -- a statement that looks checkable, passes
+// the check trivially, and means nothing.
+func CompactionRecord(result CompactionResult, compactedAt int64) (protocol.CompactionRecordV1, error) {
+	if !result.Verified {
+		return protocol.CompactionRecordV1{}, fmt.Errorf("refusing to record an unverified compaction")
+	}
+	if len(result.Plan.Candidates) == 0 {
+		return protocol.CompactionRecordV1{}, fmt.Errorf("refusing to record a compaction that prunes nothing")
+	}
+	pruned := make([]string, 0, len(result.Plan.Candidates))
+	for _, candidate := range result.Plan.Candidates {
+		pruned = append(pruned, candidate.EventID)
+	}
+	sort.Strings(pruned)
+	checkpoints := append([]string(nil), result.Plan.BasisCheckpoints...)
+	sort.Strings(checkpoints)
+	record := protocol.CompactionRecordV1{
+		Schema:                 protocol.SchemaCompactionRecordV1,
+		Repository:             result.Plan.Repository,
+		RetentionPolicyEventID: result.Plan.PolicyEventID,
+		BasisCheckpoints:       checkpoints,
+		PrunedEvents:           pruned,
+		ProjectionDigest:       result.ProjectionDigest,
+		CompactedAt:            compactedAt,
+	}
+	if err := protocol.ValidateCompactionRecord(record); err != nil {
+		return protocol.CompactionRecordV1{}, err
+	}
+	return record, nil
+}
+
+// ApplyCompactionRecords removes the bytes every accepted compaction record
+// authorizes removing, and refuses to remove any that are still load-bearing.
+//
+// This is the only path in the system that destroys retained history, and it
+// asks BOTH questions before it does. The record answers "was this authorized",
+// which no local computation can decide. The shadow fold answers "is it safe
+// here", which no remote signature can decide: a record signed against one
+// corpus says nothing about a reader whose corpus contains a task the compacting
+// node had never seen. A reader that honoured the signature alone would delete
+// history that is load-bearing for it and serve a projection nobody proved.
+//
+// A reader with none of the named events -- the ordinary case for a restore from
+// a post-compaction archive -- deletes nothing and succeeds. The pruning is
+// already reproduced there by the fold exclusion; there is simply nothing left
+// to reclaim.
+func (i *Indexer) ApplyCompactionRecords(ctx context.Context, repository string, options CompactionOptions) (result CompactionResult, err error) {
+	if i == nil || i.store == nil {
+		return CompactionResult{}, fmt.Errorf("indexer is not initialized")
+	}
+	if repository == "" {
+		return CompactionResult{}, fmt.Errorf("repository is required")
+	}
+	err = containFold(repository, func() error {
+		var applyErr error
+		result, applyErr = i.applyCompactionRecords(ctx, repository, options)
+		return applyErr
+	})
+	return result, err
+}
+
+func (i *Indexer) applyCompactionRecords(ctx context.Context, repository string, options CompactionOptions) (CompactionResult, error) {
+	generation, release, err := i.beginRepositoryRound(ctx, repository)
+	if err != nil {
+		return CompactionResult{}, err
+	}
+	defer release()
+
+	records, err := i.AcceptedCompactionRecords(ctx, repository)
+	if err != nil {
+		return CompactionResult{}, err
+	}
+	if len(records) == 0 {
+		return CompactionResult{}, fmt.Errorf("%w: %s", ErrNoCompactionRecord, repository)
+	}
+
+	plan := CompactionPlan{Repository: repository, Candidates: []CompactionCandidate{}, EvaluatedAt: time.Now().UTC()}
+	basis := map[string]struct{}{}
+	retained := map[string]struct{}{}
+	for _, accepted := range records {
+		plan.PolicyEventID = accepted.Record.RetentionPolicyEventID
+		for _, checkpoint := range accepted.Record.BasisCheckpoints {
+			basis[checkpoint] = struct{}{}
+		}
+		for _, eventID := range accepted.Record.PrunedEvents {
+			if _, seen := retained[eventID]; seen {
+				continue
+			}
+			retained[eventID] = struct{}{}
+			plan.Candidates = append(plan.Candidates, CompactionCandidate{EventID: eventID})
+		}
+	}
+	sort.Slice(plan.Candidates, func(a, b int) bool { return plan.Candidates[a].EventID < plan.Candidates[b].EventID })
+	for checkpoint := range basis {
+		plan.BasisCheckpoints = append(plan.BasisCheckpoints, checkpoint)
+	}
+	sort.Strings(plan.BasisCheckpoints)
+
+	// A record citing a basis checkpoint this workspace does not hold cannot be
+	// honoured: the checkpoint is the reason the events under it were prunable,
+	// and without it a fold seeded from nothing would not reach the same state.
+	// Refusing here is what keeps a record exported from a richer workspace from
+	// authorizing deletions a thinner one cannot support.
+	missing, err := i.missingBasisCheckpoints(ctx, plan.BasisCheckpoints)
+	if err != nil {
+		return CompactionResult{}, err
+	}
+	if len(missing) != 0 {
+		return CompactionResult{}, fmt.Errorf("%w: %d cited basis checkpoints are not retained here (first %s)",
+			ErrCompactionUnsafe, len(missing), missing[0])
+	}
+
+	result := CompactionResult{Plan: plan, DryRun: options.DryRun}
+
+	// The proof, again, on this reader's own corpus. The exclusion set the fold
+	// already applies is the accepted records' union, so this compares the
+	// projection being served against a fold that never saw the pruned events --
+	// which is exactly the question deletion turns on.
+	digest, err := i.verifyCompaction(ctx, plan, generation)
+	if err != nil {
+		return result, err
+	}
+	result.ProjectionDigest, result.Verified = digest, true
+	if options.DryRun {
 		return result, nil
 	}
 
@@ -359,4 +549,26 @@ func (i *Indexer) compactRepository(ctx context.Context, repository string, opti
 		return result, err
 	}
 	return result, nil
+}
+
+// missingBasisCheckpoints reports which cited checkpoints this workspace does
+// not retain, in sorted order.
+func (i *Indexer) missingBasisCheckpoints(ctx context.Context, checkpoints []string) ([]string, error) {
+	var missing []string
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		for _, checkpoint := range checkpoints {
+			_, found, err := tx.ValidEvent(ctx, checkpoint)
+			if err != nil {
+				return err
+			}
+			if !found {
+				missing = append(missing, checkpoint)
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	sort.Strings(missing)
+	return missing, nil
 }

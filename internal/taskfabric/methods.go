@@ -43,6 +43,8 @@ const (
 	ResourceConversationOrigins ResourceExpectation = "conversation-origins"
 	ResourceSLAPolicy           ResourceExpectation = "sla-policy"
 	ResourceAbuseBudget         ResourceExpectation = "abuse-budget"
+	ResourceRetentionPolicy     ResourceExpectation = "retention-policy"
+	ResourceCompaction          ResourceExpectation = "compaction"
 	ResourceIdentityAuthority   ResourceExpectation = "identity-authority"
 	ResourceIdentityBinding     ResourceExpectation = "identity-binding"
 	ResourceRoutingRules        ResourceExpectation = "routing-rules"
@@ -158,9 +160,13 @@ const (
 	MutationConversationOrigins MutationKind = "conversation-origins"
 	MutationSLAPolicy           MutationKind = "sla-policy"
 	MutationAbuseBudget         MutationKind = "abuse-budget"
-	MutationIdentityAuthority   MutationKind = "identity-authority"
-	MutationIdentityBinding     MutationKind = "identity-binding"
-	MutationRoutingRules        MutationKind = "routing-rules"
+	MutationRetentionPolicy     MutationKind = "retention-policy"
+	// MutationCompaction is one caller-signed compaction record. It is the only
+	// mutation in this registry whose subject is the corpus itself.
+	MutationCompaction        MutationKind = "compaction"
+	MutationIdentityAuthority MutationKind = "identity-authority"
+	MutationIdentityBinding   MutationKind = "identity-binding"
+	MutationRoutingRules      MutationKind = "routing-rules"
 	// MutationCycle is the caller-signed cycle publication. Its CAS basis is the
 	// projected current revision and, for anything past the first cycle of a
 	// scope, the projected sequence chain; neither exists offline, so it is never
@@ -256,6 +262,9 @@ const (
 	handleSLAPolicyQuery
 	handleAbuseBudgetPublish
 	handleAbuseBudgetQuery
+	handleRetentionPolicyPublish
+	handleRetentionPolicyQuery
+	handleCompactionPublish
 	handleIdentityAuthorityPublish
 	handleIdentityBindingPublish
 	handleRoutingRulesPublish
@@ -873,6 +882,42 @@ var methodRegistry = []MethodDescriptor{
 		Resource: ResourceAbuseBudget, Revision: RevisionNone,
 		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}},
 		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		// Owner-only, like abuse-budget/set, and for a stronger version of the
+		// same reason: a retention window is the sole authority under which
+		// retained signed history may be DELETED, and no later correction undoes a
+		// deletion. AllowedRoles is the registry's half of the rule the indexer
+		// authorizer enforces independently on every retained revision.
+		//
+		// coordination.RetentionPolicySetMethod named this method from the day the
+		// retention policy landed (nostrig-jifg) but nothing registered it, so the
+		// entity could be folded and could never be published: there was no
+		// coordinator path to it at all, and a compaction refuses without a policy.
+		// The feature was reachable only from tests that hand-built events
+		// (nostrig-v4zf).
+		Name: "retention-policy/set", CLIOperation: "retention-policy-set", Handler: handleRetentionPolicyPublish, Mutation: MutationRetentionPolicy, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRetentionPolicy, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "retention_policy_event"}, Optional: []string{"expected_event_id"}},
+		AllowedRoles: projectOwnerRoles(),
+	},
+	{
+		Name: "retention-policy/get", CLIOperation: "retention-policy-get", Handler: handleRetentionPolicyQuery, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceRetentionPolicy, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr"}},
+		AllowedRoles: teamPolicyReadRoles(),
+	},
+	{
+		// Owner-only, and narrower than every other operation this registry
+		// admits. Publishing a compaction record does not itself delete anything
+		// -- a reader re-proves the byte-identity criterion before removing a byte
+		// -- but an accepted record is excluded from every fold, so admitting one
+		// from a delegated principal would let them make events vanish from every
+		// projection while the bytes sat untouched on disk.
+		Name: "retention/compact", CLIOperation: "retention-compact", Handler: handleCompactionPublish, Mutation: MutationCompaction, OfflineQueue: OfflineQueueNever,
+		Resource: ResourceCompaction, Revision: RevisionNone,
+		Parameters:   ParameterExpectations{Required: []string{"repo_addr", "compaction_event"}, Optional: []string{"expected_frontier_digest"}},
+		AllowedRoles: projectOwnerRoles(),
 	},
 	{
 		Name: "identity/authority-set", CLIOperation: "identity-authority-set", Handler: handleIdentityAuthorityPublish, Mutation: MutationIdentityAuthority, OfflineQueue: OfflineQueueNever,

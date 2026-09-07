@@ -836,6 +836,50 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 		}
 		return requestedRepo, nil, nil
+	case ResourceRetentionPolicy:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		if descriptor.Mutation == MutationRetentionPolicy {
+			event, err := decodeSignedEventParam(p, "retention_policy_event")
+			if err != nil {
+				return "", nil, fmt.Errorf("invalid retention policy entity")
+			}
+			entity, err := protocol.ValidateCollaborationEntityEvent(event)
+			if err != nil || entity.Type != protocol.EntityRetentionPolicy {
+				return "", nil, fmt.Errorf("invalid retention policy entity")
+			}
+			payload, err := protocol.DecodeRetentionPolicy(*entity)
+			if err != nil || payload.Repository != requestedRepo {
+				return "", nil, fmt.Errorf("retention policy repository mismatch")
+			}
+		}
+		return requestedRepo, nil, nil
+	case ResourceCompaction:
+		if requestedRepo == "" {
+			return "", nil, fmt.Errorf("repo_addr is required")
+		}
+		// The repository under authorization is the one the signed record itself
+		// names, in BOTH the operation envelope and the payload, so a caller
+		// authorized for one repository cannot record a compaction of another.
+		// Deletion is the one act with no correction, so neither coordinate is
+		// taken on the caller's word.
+		event, err := decodeSignedEventParam(p, "compaction_event")
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid compaction record")
+		}
+		operation, err := protocol.ValidateOperationEvent(event)
+		if err != nil || operation.Domain != protocol.DomainRetention || operation.Op != protocol.OpRetentionCompact {
+			return "", nil, fmt.Errorf("invalid compaction record")
+		}
+		payload, err := protocol.DecodeCompactionRecord(*operation)
+		if err != nil {
+			return "", nil, fmt.Errorf("invalid compaction record")
+		}
+		if requestedRepo != operation.Repository || requestedRepo != payload.Repository {
+			return "", nil, fmt.Errorf("compaction record repository mismatch")
+		}
+		return requestedRepo, nil, nil
 	case ResourceIdentityAuthority, ResourceIdentityBinding:
 		if requestedRepo == "" {
 			return "", nil, fmt.Errorf("repo_addr is required")

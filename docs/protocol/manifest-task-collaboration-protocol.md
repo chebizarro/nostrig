@@ -166,6 +166,7 @@ Domains are `task`, `comment`, `memory`, `gate`, `security`, `project-health`, `
 | `project-health` | `project-health/append` |
 | `notification` | `notification/deliver` |
 | `triage` | `triage/accept`, `triage/decline`, `triage/merge`, `triage/snooze`, `triage/route`, `triage/admission-set`, `triage/withdraw` |
+| `retention` | `retention/compact` |
 
 The operation family is the component before `/`. Unknown domains, operations, or domain/operation combinations MUST fail closed.
 
@@ -368,6 +369,20 @@ A `merge_target` is a discriminated union of `{"type":"intake","intake":...,"int
 `triage/admission-set` is the moderation override, and it is deliberately not a synonym for accepting. Baseline admission is derived from owner-signed policy (section 5.6.1), so two honest evaluators agree on it; a triager still needs to release a false-positive quarantine without creating a task, and to quarantine an allowlisted submission that turned out to be abuse. Folding either into `triage/accept` would make the audit trail say a team took on work when all it did was moderate a queue. It establishes no triage state.
 
 **Projected triage state.** The state vocabulary is `new`, `accepted`, `declined`, `merged`, `snoozed`, `routed`, and `withdrawn`. These are projected states, never authored ones: `manifest.intake-request.v1` has no field for a state, a decision names an action rather than a state, and `new` is the fold's identity element. `accepted`, `declined`, `merged`, and `withdrawn` are terminal; `snoozed` and `routed` defer a request and still owe an answer. Withdrawal participates in the ordinary causal state fold: descendants dominate ancestors and genuinely concurrent heads use the existing `(created_at, event_id)` tie-break. It changes no admission disposition, so a quarantined request remains quarantined. If it supersedes an acceptance it clears the projected link but does not delete, close, or otherwise undo the task already created.
+
+### 4.10 Typed compaction record values
+
+`retention/compact` carries `manifest.compaction-record.v1`. It is the signed record of one completed index compaction: which retained events the repository owner authorized deleting, which checkpoints made deleting them safe, and which repository projection the deletion preserved.
+
+The record is an append-only operation rather than a replaceable entity, and this is a correctness requirement rather than a preference. A replaceable coordinate retains only its latest revision, so a backup archive of a repository compacted three times would carry only the third record; a reader restoring it would reproduce only the third pruning, and every event the first two removed would be re-admissible. The audit argument points the same way: a compaction is a fact that accumulates, and "what was deleted, when, by whom" MUST stay recoverable.
+
+The payload fields are `schema`, `repository`, `retention_policy_event_id`, `basis_checkpoints`, `pruned_events`, `projection_digest`, and `compacted_at`. `retention_policy_event_id` names the kind-30910 `retention-policy` revision whose windows admitted the events; it is deliberately NOT named `policy_event_id`, because the operation envelope already uses that name for the repository policy revision the operation is authorized under, and one name meaning two documents at two nesting levels is how a reader comes to check the wrong one.
+
+`pruned_events` and `basis_checkpoints` MUST be sorted, unique, lowercase event IDs, non-empty, and disjoint: a record that prunes a checkpoint it cites removes the basis it names as the reason its own pruning was safe. `pruned_events` is bounded at 512 entries and `basis_checkpoints` at 128, so one record fits one kind-1900 event. `projection_digest` MUST be a lowercase SHA-256 digest and `compacted_at` MUST be positive. The operation MUST NOT name a task: the deletion set routinely spans every task a window admitted, so a task ID would suggest an authority the record does not have. The envelope `repository` and the payload `repository` MUST agree.
+
+**Authority.** A compaction record is admitted only from the repository owner, with no grant path, on the same terms as the retention policy of section 5. Folding a record deletes nothing; what it does change immediately is what every subsequent fold sees, because a reader MUST exclude the union of every accepted record's `pruned_events` from its folds. That exclusion is what makes a compaction reproducible: a reader that still holds a pruned event — because it was compacted elsewhere, or because a relay served the event again — folds the same corpus as one that does not, and both reach byte-identical projections.
+
+**A record is authority, never proof.** An implementation MUST NOT delete an event on the strength of an accepted record alone. Before removing bytes it MUST independently establish that removing them leaves every current projection unchanged, against its own corpus, because a record signed against one corpus says nothing about a reader whose corpus holds history the compacting node never saw. Retention-domain operations are themselves never prunable: a compaction that removed an earlier compaction record would erase the statement that made its own history reproducible.
 
 ## 5. Collaboration entities: kind 30910
 

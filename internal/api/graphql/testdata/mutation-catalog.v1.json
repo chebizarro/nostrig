@@ -1299,6 +1299,48 @@
       ]
     },
     {
+      "Method": "retention-policy/set",
+      "Mutation": "retention-policy",
+      "Resource": "retention-policy",
+      "Revision": "none",
+      "CLIOperation": "retention-policy-set",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "repo_addr",
+        "retention_policy_event"
+      ],
+      "OptionalParams": [
+        "expected_event_id"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
+      "Method": "retention/compact",
+      "Mutation": "compaction",
+      "Resource": "compaction",
+      "Revision": "none",
+      "CLIOperation": "retention-compact",
+      "OfflineQueue": "never",
+      "Aliases": [],
+      "RequiredParams": [
+        "compaction_event",
+        "repo_addr"
+      ],
+      "OptionalParams": [
+        "expected_frontier_digest"
+      ],
+      "AllowedRoles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ]
+    },
+    {
       "Method": "routing/rules-set",
       "Mutation": "routing-rules",
       "Resource": "routing-rules",

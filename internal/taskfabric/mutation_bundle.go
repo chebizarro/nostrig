@@ -58,6 +58,13 @@ const (
 	ResourceKindIdentityAuthority   MutationResourceKind = "identity-authority"
 	ResourceKindIdentityBinding     MutationResourceKind = "identity-binding"
 	ResourceKindRoutingRules        MutationResourceKind = "routing-rules"
+	// ResourceKindRetentionPolicy is a caller-signed retention window table.
+	ResourceKindRetentionPolicy MutationResourceKind = "retention-policy"
+	// ResourceKindCompaction is a caller-signed compaction record. It travels as
+	// an operation rather than an entity because a compaction is a fact that
+	// accumulates: a replaceable coordinate would retain only the latest one, and
+	// a restore replaying it would reproduce only the latest pruning.
+	ResourceKindCompaction MutationResourceKind = "compaction"
 	// ResourceKindProjectHealth is a caller-signed project-health operation. It
 	// travels as an operation rather than an entity because health is an
 	// append-only stream, and it folds outside task materialization.

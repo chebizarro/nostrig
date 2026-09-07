@@ -1841,6 +1841,59 @@
       ]
     },
     {
+      "method": "retention-policy/get",
+      "resource": "retention-policy",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "dispatcher",
+        "maintainer",
+        "operator",
+        "read-only",
+        "reviewer",
+        "worker"
+      ],
+      "required_params": [
+        "repo_addr"
+      ]
+    },
+    {
+      "method": "retention-policy/set",
+      "mutation": "retention-policy",
+      "resource": "retention-policy",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "repo_addr",
+        "retention_policy_event"
+      ],
+      "optional_params": [
+        "expected_event_id"
+      ]
+    },
+    {
+      "method": "retention/compact",
+      "mutation": "compaction",
+      "resource": "compaction",
+      "read": false,
+      "allowed_roles": [
+        "admin",
+        "maintainer",
+        "operator"
+      ],
+      "required_params": [
+        "compaction_event",
+        "repo_addr"
+      ],
+      "optional_params": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
       "method": "roadmap/list",
       "resource": "project",
       "read": true,

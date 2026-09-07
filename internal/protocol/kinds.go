@@ -82,11 +82,33 @@ const (
 	// and why -- and a replaceable entity retains only its latest revision, so
 	// new -> snoozed -> declined -> accepted would be unrecoverable.
 	DomainTriage OperationDomain = "triage"
+	// DomainRetention is the compaction-record stream: one signed record per
+	// compaction, stating which retained events a repository owner authorized
+	// deleting and which projection that deletion preserved.
+	//
+	// It is an append-only operation domain rather than a replaceable entity,
+	// and that is forced rather than preferred. The obvious alternative -- a
+	// `compaction` entity under kind 30910, matching the retention-policy
+	// entity that authorizes it -- retains only its latest revision. An archive
+	// built from a repository compacted three times would then carry only the
+	// third record, and a restore replaying it would reproduce only the third
+	// pruning: every event removed by the first two compactions would be
+	// re-admissible, and a restored reader that later met a relay still serving
+	// them would fold a corpus its source could not. The audit argument (a
+	// compaction is a fact that accumulates, and "what was deleted, when, by
+	// whom" must stay recoverable) points the same way, but the reconstruction
+	// property is what makes it a correctness requirement.
+	//
+	// It reuses kind 1900. A compaction record is an operation in every respect
+	// that matters -- signed, repository-scoped, append-only, folded from the
+	// retained corpus -- so a new kind would add a wire surface without adding
+	// a distinction.
+	DomainRetention OperationDomain = "retention"
 )
 
 func (d OperationDomain) Valid() bool {
 	switch d {
-	case DomainTask, DomainComment, DomainMemory, DomainGate, DomainSecurity, DomainProjectHealth, DomainNotification, DomainConversation, DomainTriage:
+	case DomainTask, DomainComment, DomainMemory, DomainGate, DomainSecurity, DomainProjectHealth, DomainNotification, DomainConversation, DomainTriage, DomainRetention:
 		return true
 	default:
 		return false
@@ -117,6 +139,7 @@ const (
 	FamilyNotification  OperationFamily = "notification"
 	FamilyConversation  OperationFamily = "conversation"
 	FamilyTriage        OperationFamily = "triage"
+	FamilyRetention     OperationFamily = "retention"
 )
 
 // OperationName is a closed operation vocabulary. Unknown values fail closed.
@@ -200,6 +223,17 @@ const (
 	// later addition is a forward-incompatible change for every deployed
 	// reader, not an additive one.
 	OpTriageAdmissionSet OperationName = "triage/admission-set"
+	// OpRetentionCompact records one completed compaction. It is the only
+	// operation in this system whose subject is the corpus itself rather than
+	// anything projected out of it, and the only signed authority under which
+	// retained history may be removed.
+	//
+	// The record is published AFTER a compaction has proved the projection
+	// unchanged without the events it names, never as an instruction to go and
+	// delete them. That ordering is what keeps a forged or replayed record from
+	// being a deletion primitive: a reader that folds one still re-proves the
+	// byte-identity criterion before it removes a single event.
+	OpRetentionCompact OperationName = "retention/compact"
 )
 
 var operationDomains = map[OperationName]OperationDomain{
@@ -231,6 +265,7 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpTriageRoute:           DomainTriage,
 	OpTriageWithdraw:        DomainTriage,
 	OpTriageAdmissionSet:    DomainTriage,
+	OpRetentionCompact:      DomainRetention,
 }
 
 // TaskDomainOperations lists every operation in the task domain, sorted, so a

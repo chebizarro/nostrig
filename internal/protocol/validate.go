@@ -533,6 +533,18 @@ func validateOperationShape(body *Operation, signerPubKey string, createdAt int6
 		body.Value = canonical
 		return nil
 	}
+	if body.Domain == DomainRetention {
+		// Dispatched before the generic fallback for the same reason triage and
+		// security are: the fallback reserves an operation name by requiring some
+		// value, which would admit any JSON at all under the one domain whose
+		// payload names events a reader may delete.
+		_, canonical, err := CanonicalCompactionRecordPayload(body)
+		if err != nil {
+			return invalid("%s value: %v", body.Op, err)
+		}
+		body.Value = canonical
+		return nil
+	}
 	if body.Domain == DomainSecurity {
 		// Every security operation carries a typed payload. The generic
 		// "value required" fallback reserved these names without constraining

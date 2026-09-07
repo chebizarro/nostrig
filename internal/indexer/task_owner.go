@@ -55,6 +55,17 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 		}
 		return i.processConversationMutation(ctx, source, record, operation, payload, attempt)
 	}
+	if operation.Domain == protocol.DomainRetention {
+		// A compaction record is authorized owner-only and never materialized into
+		// a task. Routing it here rather than through the generic path is what
+		// keeps the deletion authority from being decided by the ordinary
+		// operation authorizer, which admits every principal a grant reaches.
+		payload, err := protocol.DecodeCompactionRecord(operation)
+		if err != nil {
+			return IngestResult{}, err
+		}
+		return i.processCompactionRecord(ctx, source, record, operation, payload, attempt)
+	}
 	if operation.Domain == protocol.DomainTriage {
 		// Triage has its own reducer for the same reason project health does: a
 		// decision is about a request, and folding it through task

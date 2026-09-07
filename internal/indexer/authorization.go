@@ -155,6 +155,15 @@ func (i *Indexer) decideRetentionPolicy(ctx context.Context, event AuthorizedEve
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decideCompactionRecord(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.CompactionRecordV1) AuthorizationResult {
+	authorizer, ok := i.authorizer.(CompactionRecordAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("compaction record authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecideCompactionRecord(ctx, event, operation, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideIdentityAuthority(ctx context.Context, event AuthorizedEvent, payload protocol.IdentityAuthorityV1) AuthorizationResult {
 	a, ok := i.authorizer.(IdentityAuthorizer)
 	if !ok {

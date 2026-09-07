@@ -10,7 +10,7 @@
 // contract the coordinator no longer serves.
 
 /** The published v1 schema identity this SDK was generated against. */
-export const CONTRACT_SCHEMA_ID = "77f9d5ff1c2ed90e91cf8e7c20e910c6db7bd5c91f8da0b867cd3f57c0307e5b"
+export const CONTRACT_SCHEMA_ID = "6aecc1a5baeaa2bc1fd32468482bc7e53f752f3fa112707fdf3795592bde46ea"
 
 /** Names the published contract generation. */
 export const CONTRACT_VERSION = "manifest.api.schema-contract.v1"
@@ -114,6 +114,9 @@ export const Method = {
   QueueClaimNext: "queue/claim-next",
   QueueEnqueue: "queue/enqueue",
   QueueList: "queue/list",
+  RetentionPolicyGet: "retention-policy/get",
+  RetentionPolicySet: "retention-policy/set",
+  RetentionCompact: "retention/compact",
   RoadmapList: "roadmap/list",
   RoutingRulesGet: "routing/rules-get",
   RoutingRulesSet: "routing/rules-set",
@@ -1109,6 +1112,39 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     allowedRoles: ["admin", "dispatcher", "maintainer", "operator", "read-only", "reviewer", "worker"],
     requiredParams: ["repo_addr"],
     optionalParams: ["queue"],
+    scopeProfiles: [],
+    graphqlFields: [],
+  },
+  "retention-policy/get": {
+    method: "retention-policy/get",
+    mutation: "",
+    resource: "retention-policy",
+    read: false,
+    allowedRoles: ["admin", "dispatcher", "maintainer", "operator", "read-only", "reviewer", "worker"],
+    requiredParams: ["repo_addr"],
+    optionalParams: [],
+    scopeProfiles: [],
+    graphqlFields: [],
+  },
+  "retention-policy/set": {
+    method: "retention-policy/set",
+    mutation: "retention-policy",
+    resource: "retention-policy",
+    read: false,
+    allowedRoles: ["admin", "maintainer", "operator"],
+    requiredParams: ["repo_addr", "retention_policy_event"],
+    optionalParams: ["expected_event_id"],
+    scopeProfiles: [],
+    graphqlFields: [],
+  },
+  "retention/compact": {
+    method: "retention/compact",
+    mutation: "compaction",
+    resource: "compaction",
+    read: false,
+    allowedRoles: ["admin", "maintainer", "operator"],
+    requiredParams: ["compaction_event", "repo_addr"],
+    optionalParams: ["expected_frontier_digest"],
     scopeProfiles: [],
     graphqlFields: [],
   },

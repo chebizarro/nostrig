@@ -241,9 +241,15 @@ func TestCompactionDeletionCannotCrossARepositoryBoundary(t *testing.T) {
 //
 // A task is checkpointed, so its earlier operations are folded into a signed
 // state that a rebuild can start from. Those operations then become genuinely
-// prunable: the compaction proves the projection unchanged without them,
-// deletes them, and the index is smaller while every projection is identical.
-func TestCompactionRemovesCheckpointedHistoryAndPreservesProjections(t *testing.T) {
+// prunable: the compaction proves the projection unchanged without them.
+//
+// It stops at the proof, because that is where CompactRepository now stops.
+// jifg's version of this test continued into deletion from the same call; v4zf
+// made a signed compaction record the deletion authority, so the rest of the
+// walk -- sign, fold, apply, and the smaller index it produces -- lives in
+// TestCompactionDeletesOnlyWhatASignedRecordAuthorizes, which carries every
+// assertion this one used to make.
+func TestCompactionProvesCheckpointedHistoryIsPrunable(t *testing.T) {
 	ctx := context.Background()
 	engine, store := newTestIndexer(t, &testAuthorizer{result: allowAuthorization()}, nil, nil)
 	_, _, task := seedPublishableTask(t, engine, "task-compactable")
@@ -268,32 +274,19 @@ func TestCompactionRemovesCheckpointedHistoryAndPreservesProjections(t *testing.
 	if len(result.Plan.Candidates) == 0 {
 		t.Fatal("no candidates: a checkpointed corpus past its window must be prunable, or every refusal test above proves nothing")
 	}
-	if result.Deleted != len(result.Plan.Candidates) {
-		t.Fatalf("deleted=%d, planned=%d", result.Deleted, len(result.Plan.Candidates))
+	// The checkpoint is never among them: it is the basis the rest rests on.
+	for _, candidate := range result.Plan.Candidates {
+		if candidate.EventID == checkpoint.ID.Hex() {
+			t.Fatal("the plan proposed deleting the checkpoint its own safety rested on")
+		}
 	}
 
-	// A smaller index...
-	after := len(retainedEventIDs(t, ctx, store, testRepository))
-	if after >= before {
-		t.Fatalf("retained events went from %d to %d; the index did not shrink", before, after)
+	// Proving changes nothing on disk, and nothing a caller can read.
+	if after := len(retainedEventIDs(t, ctx, store, testRepository)); after != before {
+		t.Fatalf("retained events went from %d to %d during a proof", before, after)
 	}
-	// ...whose checkpoint survived, because it is the basis the rest rests on.
-	var checkpointPresent bool
-	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
-		var e error
-		_, checkpointPresent, e = tx.ValidEvent(ctx, checkpoint.ID.Hex())
-		return e
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !checkpointPresent {
-		t.Fatal("the compaction deleted the checkpoint its own safety rested on")
-	}
-
-	// ...and identical projections. This is the reconstruction property: what a
-	// caller reads must not depend on whether a compaction has run.
 	if afterProjection := projectionBytes(t, store, testRepository); string(afterProjection) != string(beforeProjection) {
-		t.Fatalf("compaction changed the projection\nbefore: %s\nafter:  %s", beforeProjection, afterProjection)
+		t.Fatalf("proving a compaction changed the projection\nbefore: %s\nafter:  %s", beforeProjection, afterProjection)
 	}
 }
 

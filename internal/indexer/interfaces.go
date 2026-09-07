@@ -177,6 +177,20 @@ type RetentionPolicyAuthorizer interface {
 	DecideRetentionPolicy(context.Context, AuthorizedEvent, protocol.RetentionPolicyV1) (AuthorizationResult, error)
 }
 
+// CompactionRecordAuthorizer independently authorizes one signed compaction
+// record during live ingest and replay.
+//
+// It is owner-only on exactly the terms the retention policy is, and it must be:
+// a record admitted from anybody else would be a second, weaker authority over
+// deletion sitting beside the one the policy establishes. An attacker who could
+// publish an accepted record could not delete anything directly -- a reader
+// re-proves the byte-identity criterion before removing an event -- but it could
+// make readers exclude events from their folds, which changes what every
+// projection says without deleting a byte.
+type CompactionRecordAuthorizer interface {
+	DecideCompactionRecord(context.Context, AuthorizedEvent, protocol.Operation, protocol.CompactionRecordV1) (AuthorizationResult, error)
+}
+
 // Identity authorizers are deliberately separate from all grant resolution:
 // bindings identify principals but are never authorization evidence.
 type IdentityAuthorizer interface {

@@ -270,6 +270,25 @@ func (i *Indexer) loadRebuildCorpus(ctx context.Context, repository string) (reb
 // them and compare, and folding it without them must use the same fold that
 // serves everything else.
 func (i *Indexer) loadRebuildCorpusExcluding(ctx context.Context, repository string, excluded map[string]struct{}) (rebuildCorpus, error) {
+	// Every accepted compaction record's deletion set is excluded from every
+	// fold, on top of whatever the caller asked to exclude.
+	//
+	// This is what makes a compaction reproducible rather than merely recorded.
+	// A reader that still holds a pruned event -- because it was compacted
+	// elsewhere, or because a relay served the event again after the compaction
+	// -- folds the same corpus as one that does not, so both reach byte-identical
+	// projections. Without it, "restore from an archive and then sync" would
+	// diverge from the source it restored, which is precisely the reconstruction
+	// property the archive contract sells.
+	//
+	// It applies to the compaction simulation too, and must: a shadow fold that
+	// saw events the active fold excludes would be comparing two different
+	// corpora and calling the difference unsafe.
+	pruned, err := i.compactionPrunedEvents(ctx, repository)
+	if err != nil {
+		return rebuildCorpus{}, err
+	}
+	excluded = unionExcluded(excluded, pruned)
 	corpus := rebuildCorpus{
 		excluded:         excluded,
 		repository:       repository,
@@ -944,7 +963,18 @@ func replayIntakeNonceTargets(input indexstore.ReplayInput) ([]int, error) {
 
 // replayTriageOperation decodes one retained triage operation.
 func replayTriageOperation(input indexstore.ReplayInput) (*protocol.Operation, error) {
-	if input.Event.Kind != protocol.KindOperation || input.Event.OperationDomain != protocol.DomainTriage {
+	return replayDomainOperation(input, protocol.DomainTriage)
+}
+
+// replayDomainOperation decodes one retained operation of a named domain,
+// returning (nil, nil) for an input that is not one.
+//
+// The domain is checked twice on purpose: once against the index's recorded
+// discriminator, to skip the decode entirely for the overwhelming majority of
+// inputs, and once against the decoded body, because the recorded column is a
+// projection of the bytes and the bytes are what carry the signature.
+func replayDomainOperation(input indexstore.ReplayInput, domain protocol.OperationDomain) (*protocol.Operation, error) {
+	if input.Event.Kind != protocol.KindOperation || input.Event.OperationDomain != domain {
 		return nil, nil
 	}
 	var event gonostr.Event
@@ -956,7 +986,7 @@ func replayTriageOperation(input indexstore.ReplayInput) (*protocol.Operation, e
 		return nil, fmt.Errorf("%w: decode replay protocol %s: %v", indexstore.ErrIntegrityViolation, input.Event.EventID, err)
 	}
 	operation, ok := decoded.(*protocol.Operation)
-	if !ok || operation.Domain != protocol.DomainTriage {
+	if !ok || operation.Domain != domain {
 		return nil, nil
 	}
 	return operation, nil

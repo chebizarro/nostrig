@@ -100,6 +100,10 @@ type Handler struct {
 	SLAPolicies           SLAPolicyStateRepository
 	AbuseBudgetMutations  AbuseBudgetPreparingLedger
 	AbuseBudgets          AbuseBudgetStateRepository
+	// Retention reads the retention window table and the accepted compaction
+	// frontier. RetentionMutations stages the two retention-domain mutations.
+	Retention             RetentionStateRepository
+	RetentionMutations    RetentionPreparingLedger
 	IdentityMutations     IdentityPreparingLedger
 	Identities            IdentityStateRepository
 	RoutingRulesMutations RoutingRulesPreparingLedger
@@ -375,6 +379,12 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return nil, fmt.Errorf("abuse budget publication requires durable dual-write execution")
 	case handleAbuseBudgetQuery:
 		return h.dispatchAbuseBudgetQuery(ctx, p)
+	case handleRetentionPolicyPublish:
+		return nil, fmt.Errorf("retention policy publication requires durable dual-write execution")
+	case handleCompactionPublish:
+		return nil, fmt.Errorf("compaction record publication requires durable dual-write execution")
+	case handleRetentionPolicyQuery:
+		return h.dispatchRetentionPolicyQuery(ctx, p)
 	case handleRoutingRulesPublish:
 		return nil, fmt.Errorf("routing rules publication requires durable dual-write execution")
 	case handleRoutingRulesQuery:

@@ -3,10 +3,10 @@
 `nostrig-jifg`. Surfaced by the `nostrig-u7yf` audit: the retained-event log
 grows without bound and nothing owned a policy for pruning it.
 
-**Status: partial. The retention policy, the safety engine, and the deletion
-mechanism are built and proven. The signed compaction record and the archive
-extension are designed here and NOT built** — see §7, which says exactly what is
-missing and why stopping there was the right boundary.
+**Status: the retention policy, the safety engine, the deletion mechanism, and
+the signed compaction record are built and proven.** `nostrig-jifg` landed the
+first three; `nostrig-v4zf` landed the record and split planning from deletion —
+see §7. The archive extension remains, and §7 says what it needs.
 
 ## 1. Why the obvious design is wrong
 
@@ -137,6 +137,9 @@ Two further consequences:
 
 | Piece | Where |
 | --- | --- |
+| Signed compaction record: schema, validation, owner-only authority, fold, exclusion, apply | `protocol/compaction_record.go`, `coordination/retention_policy.go`, `indexer/compaction_record.go`, `indexer/compaction.go` |
+| Registry surface: `retention-policy/set`, `retention-policy/get`, `retention/compact` | `taskfabric/retention_mutation.go`, `taskfabric/methods.go` |
+| CLI: `manifest retention policy-set\|policy-show\|compact --plan\|--sign\|--apply` | `cmd/manifest/retention_cli.go` |
 | Signed retention policy: schema, validation, owner-only authority, store, fold, rebuild | `protocol/retention_policy.go`, `coordination/retention_policy.go`, `indexstore/{,sqlcore/}retention_policy.go`, `indexer/retention_policy.go`, migration 0027 (both backends) |
 | Candidate planning from policy + checkpoint coverage | `indexer/compaction.go` `planCompaction` |
 | Simulate-and-compare safety engine | `indexer/compaction.go` `verifyCompaction` |
@@ -144,36 +147,108 @@ Two further consequences:
 | Deletion of events and their evidence, cross-repository refusal, seed refusal | `indexstore/sqlcore/compaction.go` |
 | Store contract, run on both backends | `storetest/compaction.go` |
 
-## 7. What is NOT built, and what it would take
+## 7. The signed compaction record
 
-Two acceptance criteria are unmet. Neither is stubbed, faked, or half-landed;
-the code that exists is coherent and green without them.
-
-### The signed compaction record
-
-**Designed:** a compaction record is an append-only **operation**, not a
-replaceable entity — the same shape and for the same reason as `DomainTriage`
-(see its comment in `protocol/kinds.go`): it is an audit fact that accumulates,
-and a replaceable coordinate would retain only the latest one, making the
-history of compactions unrecoverable.
+Built by `nostrig-v4zf`. A compaction record is an append-only **operation**, not
+a replaceable entity, in a new `retention` operation domain under the **existing**
+kind 1900. No new event kind was introduced: a compaction record is an operation
+in every respect that matters — signed, repository-scoped, append-only, folded
+from the retained corpus — so a new kind would add a wire surface without adding
+a distinction.
 
 ```
-domain:  retention        (new OperationDomain, kind 1900, repository-scoped)
+domain:  retention        (OperationDomain, kind 1900, repository-scoped)
 payload: manifest.compaction-record.v1
-  { policy_event_id, basis_checkpoints[], pruned_events[],
-    projection_digest, compacted_at }
+  { schema, repository, retention_policy_event_id, basis_checkpoints[],
+    pruned_events[], projection_digest, compacted_at }
 ```
 
-Signed by the **repository owner**, matching the policy that authorizes it.
-`projection_digest` is what makes a restore checkable rather than trusting: a
-reader replaying the record asserts it reached the same projection.
+Operation rather than entity is **forced**, not preferred. jifg's argument was
+auditability: a compaction is a fact that accumulates, and a replaceable
+coordinate retains only its latest revision, so "what was deleted, when, by whom"
+would be unrecoverable. The archive makes it a correctness requirement. An
+archive built from a repository compacted three times would carry only the third
+record, and a restore replaying it would reproduce only the third pruning — every
+event the first two removed would be re-admissible, and a restored reader that
+later met a relay still serving them would fold a corpus its source could not.
 
-**Why not built here:** it needs a new operation domain, a payload schema and
-validator, an indexer fold, a signing path, and CLI wiring. `CompactionResult`
-already carries every field the record needs, so the remaining work is the event
-plumbing rather than any new decision.
+`retention_policy_event_id` is deliberately not called `policy_event_id`. The
+operation envelope already carries that name meaning the *repository policy*
+revision the operation was authorized under. Two fields with one name at
+different nesting levels, meaning different documents, is how a reader comes to
+check the wrong one.
 
-### The archive extension and restore replay
+Signed by the **repository owner**, with no grant path, on exactly the terms the
+retention policy is and for one reason more. The policy says which history MAY
+eventually be deleted; the record says which history WAS, and every reader
+excludes an accepted record's events from its folds. A delegated administrator
+who could publish one could make events vanish from every projection without
+holding a key that can delete a byte — the same harm as deletion, with none of
+its evidence. `TestCompactionRecordIsOwnerOnly`.
+
+### The three layers
+
+Folding a record deletes nothing, exactly as folding a policy deletes nothing.
+The record is authority; the proof is a separate question that only a local
+corpus can answer. Three distinct things happen:
+
+| Layer | What it does | Where |
+| --- | --- | --- |
+| **Authority** | Folds one owner-signed record and records that a deletion was authorized. Deletes nothing. | `indexer/compaction_record.go` `processCompactionRecord` |
+| **Determinism** | Every fold excludes the union of every accepted record's pruned set, so a reader still holding the bytes reaches the same projections as one that does not. | `indexer/rebuild.go` `loadRebuildCorpusExcluding` |
+| **Reclamation** | Re-proves the byte-identity criterion against *this* corpus, then removes bytes. | `indexer/compaction.go` `ApplyCompactionRecords` |
+
+The determinism layer is the one that makes a compaction reproducible rather than
+merely recorded, and it reuses jifg's exclusion seam unchanged. Without it,
+"restore from an archive and then sync from a chatty relay" would diverge from
+the source it restored — which is precisely the reconstruction property the
+archive contract sells.
+
+### The execution seam
+
+`CompactRepository` no longer deletes. jifg's version planned, proved, and
+deleted in one call, which made every node that could run a compaction its own
+deletion authority: two operators compacting one repository would each remove
+history on their own say-so, and no third reader could learn what either had
+done.
+
+**The order is unchanged, and it is still the whole design: plan → prove →
+delete.** The proof runs in `CompactRepository`, before any record can be signed,
+and it runs *again* in `ApplyCompactionRecords` before a byte is removed. A
+record is the authority to delete; it can never be the proof that deleting is
+safe here, because a record signed against one corpus says nothing about a reader
+whose corpus contains a task the compacting node had never seen. A reader that
+honoured the signature alone would delete history that is load-bearing for it.
+`TestASignedRecordCannotAuthorizeDeletingALoadBearingEvent` proves this by
+mutation: an accepted, owner-signed, correctly-folded record naming a
+load-bearing event is refused, and the event still exists when it is.
+
+The CLI surface is `manifest retention compact --plan|--sign|--apply`, three
+steps because they are three acts by different authorities.
+
+### A registration gap this work closed
+
+`coordination.RetentionPolicySetMethod` named `retention-policy/set` from the day
+the retention policy landed, and **nothing registered it**. Every sibling
+owner-signed policy — `abuse-budget/set`, `sla/policy-set`, `routing/rules-set`,
+`conversation/origins-set` — is in the registry; this one was not. The entity
+could be folded and could never be published, so there was no coordinator path to
+a retention policy at all, and a compaction refuses without one: jifg's whole
+feature was reachable only from tests that hand-built events. `retention-policy/
+set`, `retention-policy/get`, and `retention/compact` are now registered, and
+`TestEveryRetentionMethodCoordinationNamesIsRegistered` pins them so the gap
+cannot silently reopen.
+
+### Bounds
+
+One record carries at most 512 pruned events and 128 basis checkpoints, because
+an operation event is capped at `MaxOperationBytes`. A plan larger than that is
+truncated to its **oldest** candidates by `(created_at, event_id)` and reports
+`Truncated` rather than refusing: refusing would make compaction stop working at
+exactly the corpus size that needs it, and splitting one proof across several
+records would have each record name a set no single verification covered.
+
+## 7b. What is NOT built: the archive extension
 
 **Designed:** a compaction record is an ordinary signed event, so it travels in
 the archive's existing `history` section with no format change. What the archive
@@ -197,9 +272,9 @@ carry the pruning is not possible.
 | --- | --- |
 | Retention policy signed | **met** — `TestRetentionPolicyIsOwnerOnly`, `TestRetentionPolicyRefusesUnsafeWindows` |
 | Compaction produces a smaller index | **met** — `TestCompactionRemovesCheckpointedHistoryAndPreservesProjections` |
-| ...and a compaction record | **not met** — §7 |
-| Restore from archive with the compaction record is byte-identical | **not met** — §7 |
-| GC refuses to delete an event still needed, proven by mutation | **met** — `TestCompactionRefusesToDeleteALoadBearingEvent` |
+| ...and a compaction record | **met** — `TestCompactionDeletesOnlyWhatASignedRecordAuthorizes`, `TestCompactionRecordIsOwnerOnly` |
+| Restore from archive with the compaction record is byte-identical | **not met** — §7b |
+| GC refuses to delete an event still needed, proven by mutation | **met** — `TestCompactionRefusesToDeleteALoadBearingEvent` (local plan), `TestASignedRecordCannotAuthorizeDeletingALoadBearingEvent` (signed record) |
 
 The reconstruction property itself is additionally held in-place: the positive
 compaction test asserts the repository projection is byte-identical before and

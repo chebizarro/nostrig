@@ -1223,6 +1223,43 @@
       ]
     },
     {
+      "cli_operation": "retention-compact",
+      "method": "retention/compact",
+      "mutation": "compaction",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "compaction_event"
+      ],
+      "optional": [
+        "expected_frontier_digest"
+      ]
+    },
+    {
+      "cli_operation": "retention-policy-get",
+      "method": "retention-policy/get",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr"
+      ]
+    },
+    {
+      "cli_operation": "retention-policy-set",
+      "method": "retention-policy/set",
+      "mutation": "retention-policy",
+      "revision": "none",
+      "offline_queue": "never",
+      "required": [
+        "repo_addr",
+        "retention_policy_event"
+      ],
+      "optional": [
+        "expected_event_id"
+      ]
+    },
+    {
       "cli_operation": "roadmap-list",
       "method": "roadmap/list",
       "revision": "none",
