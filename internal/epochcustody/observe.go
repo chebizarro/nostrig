@@ -40,11 +40,18 @@ type ObserveResult struct {
 	// this workspace cannot interpret as a distribution is ordinary traffic
 	// rather than a failure.
 	Ignored int `json:"ignored"`
-	// Unusable is how many wraps were addressed here, looked like epoch
-	// deliveries, and still could not be adopted. The commonest cause by far is
-	// expiry: see the note on Observe.
-	Unusable int            `json:"unusable"`
-	Epochs   []AdoptedEpoch `json:"epochs"`
+	// Unusable is the sum of the specific rejection counters: Expired +
+	// DecryptFailed + ValidationFailed.
+	Unusable int `json:"unusable"`
+	// Expired is how many deliveries were past their NotAfter.
+	Expired int `json:"expired"`
+	// DecryptFailed is how many deliveries could not be decrypted (NIP-44
+	// failure on the inner key ciphertext).
+	DecryptFailed int `json:"decrypt_failed"`
+	// ValidationFailed is how many deliveries decrypted to the wrong shape or
+	// could not be adopted into custody.
+	ValidationFailed int `json:"validation_failed"`
+	Epochs []AdoptedEpoch `json:"epochs"`
 }
 
 // Observe fetches the gift wraps addressed to this workspace's key, unwraps the
@@ -114,7 +121,14 @@ func Observe(ctx context.Context, fetcher WrapFetcher, relays []string, custodia
 			if isForeignEnvelope(err) {
 				result.Ignored++
 			} else {
-				result.Unusable++
+				switch classifyRejection(err) {
+				case rejectionExpired:
+					result.Expired++
+				case rejectionDecryptFailed:
+					result.DecryptFailed++
+				default:
+					result.ValidationFailed++
+				}
 			}
 			continue
 		}
@@ -127,7 +141,7 @@ func Observe(ctx context.Context, fetcher WrapFetcher, relays []string, custodia
 		}
 		seen[identity] = struct{}{}
 		if _, err := custodian.Adopt(ctx, received); err != nil {
-			result.Unusable++
+			result.ValidationFailed++
 			continue
 		}
 		result.Adopted++
@@ -135,6 +149,7 @@ func Observe(ctx context.Context, fetcher WrapFetcher, relays []string, custodia
 			Team: received.Team, Epoch: received.Epoch, RotationEventID: received.Rotation,
 		})
 	}
+	result.Unusable = result.Expired + result.DecryptFailed + result.ValidationFailed
 	sort.Slice(result.Epochs, func(i, j int) bool {
 		if result.Epochs[i].Team != result.Epochs[j].Team {
 			return result.Epochs[i].Team < result.Epochs[j].Team
@@ -154,6 +169,27 @@ func Observe(ctx context.Context, fetcher WrapFetcher, relays []string, custodia
 // else is a delivery meant for this workspace that did not work, which is
 // worth counting separately so a sync that adopts nothing can say whether it
 // saw nothing or failed at everything.
+type rejectionKind int
+
+const (
+	rejectionExpired        rejectionKind = iota // "epoch delivery has expired"
+	rejectionDecryptFailed                        // "decrypt epoch key: ..."
+	rejectionValidationFailed                     // "epoch key is not 32 bytes" or Adopt failure
+)
+
+// classifyRejection maps a Receive error (already known to be non-foreign) to
+// its specific failure mode so the counter reflects the right cause.
+func classifyRejection(err error) rejectionKind {
+	s := err.Error()
+	if strings.Contains(s, "decrypt epoch key") {
+		return rejectionDecryptFailed
+	}
+	if strings.Contains(s, "expired") {
+		return rejectionExpired
+	}
+	return rejectionValidationFailed
+}
+
 func isForeignEnvelope(err error) bool {
 	if err == nil {
 		return false

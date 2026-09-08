@@ -38,12 +38,15 @@ type epochKeysEnvelope struct {
 }
 
 type epochSyncEnvelope struct {
-	Schema   string                      `json:"schema"`
-	Examined int                         `json:"examined"`
-	Adopted  int                         `json:"adopted"`
-	Ignored  int                         `json:"ignored"`
-	Unusable int                         `json:"unusable"`
-	Epochs   []epochcustody.AdoptedEpoch `json:"epochs"`
+	Schema          string                      `json:"schema"`
+	Examined        int                         `json:"examined"`
+	Adopted         int                         `json:"adopted"`
+	Ignored         int                         `json:"ignored"`
+	Unusable        int                         `json:"unusable"`
+	Expired         int                         `json:"expired"`
+	DecryptFailed   int                         `json:"decrypt_failed"`
+	ValidationFailed int                        `json:"validation_failed"`
+	Epochs          []epochcustody.AdoptedEpoch `json:"epochs"`
 }
 
 // custodyWorkspaceRoot enforces strict discovery, exactly as the mutation queue
@@ -166,7 +169,9 @@ func newGrantSyncKeysCmd() *cobra.Command {
 			}
 			envelope := epochSyncEnvelope{
 				Schema: epochSyncSchema, Examined: result.Examined, Adopted: result.Adopted,
-				Ignored: result.Ignored, Unusable: result.Unusable, Epochs: result.Epochs,
+				Ignored: result.Ignored, Unusable: result.Unusable,
+				Expired: result.Expired, DecryptFailed: result.DecryptFailed,
+				ValidationFailed: result.ValidationFailed, Epochs: result.Epochs,
 			}
 			if grantJSON(cmd) {
 				return writeJSON(cmd.OutOrStdout(), envelope)
@@ -174,8 +179,9 @@ func newGrantSyncKeysCmd() *cobra.Command {
 			for _, epoch := range result.Epochs {
 				fmt.Fprintf(cmd.OutOrStdout(), "adopted\t%s\t%d\t%s\n", epoch.Team, epoch.Epoch, epoch.RotationEventID)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "examined\t%d\tadopted\t%d\tignored\t%d\tunusable\t%d\n",
-				result.Examined, result.Adopted, result.Ignored, result.Unusable)
+			fmt.Fprintf(cmd.OutOrStdout(), "examined\t%d\tadopted\t%d\tignored\t%d\tunusable\t%d\texpired\t%d\tdecrypt-failed\t%d\tvalidation-failed\t%d\n",
+				result.Examined, result.Adopted, result.Ignored, result.Unusable,
+				result.Expired, result.DecryptFailed, result.ValidationFailed)
 			return nil
 		},
 	}
