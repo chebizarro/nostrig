@@ -101,7 +101,11 @@ describe('relay ingestion', () => {
       tags: [['s', 'manifest.task-checkpoint.v3']],
       content: JSON.stringify({ schema: 'manifest.task-checkpoint.v3' }),
     })
-    const { ingest } = session([{ url: RELAY_A, script: { events: [event] } }])
+    // Unsolicited: this event carries neither the repository `a` tag nor the
+    // checkpoint `t` tag, so no honest relay would match it to this filter.
+    // The client still has to refuse it -- a relay is not trusted to send only
+    // what was asked for.
+    const { ingest } = session([{ url: RELAY_A, script: { unsolicitedEvents: [event] } }])
     const result = await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
     ingest.close()
 
@@ -445,7 +449,10 @@ describe('checkpoint-first operation folding', () => {
     })
     const { ingest } = session([{
       url: RELAY_A,
-      script: { eventsByStream: { checkpoints: [checkpoint], operations: [malformed] } },
+      // The malformed operation names no repository, so it is unsolicited by
+      // construction: the relay is volunteering it, and the client must still
+      // retain it as raw evidence and open the gap.
+      script: { eventsByStream: { checkpoints: [checkpoint] }, unsolicitedEvents: [malformed] },
     }])
     await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
     const set = materializedOperationFilters(REPOSITORY, {})
@@ -611,7 +618,11 @@ describe('the private notification stream', () => {
 
   it('refuses a wrap addressed to somebody else', async () => {
     const wrap = buildGiftWrapEvent(coordinator, outsider.pubkey, 300, 'sealed-payload')
-    const { ingest } = session([{ url: RELAY_A, script: { events: [wrap] } }], reader.pubkey)
+    // Deliberately unsolicited: the filter asks for `#p: [reader]` and this wrap
+    // is addressed to the outsider, so a correct relay would never send it. The
+    // client must not infer "it arrived on my subscription, therefore it is
+    // mine" -- it re-checks the recipient itself.
+    const { ingest } = session([{ url: RELAY_A, script: { unsolicitedEvents: [wrap] } }], reader.pubkey)
     const result = await ingest.run(notificationGiftWrapFilters(reader.pubkey, {}), null)
     ingest.close()
 
