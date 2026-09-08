@@ -48,7 +48,7 @@ func newCookCmd(options *globalOptions) *cobra.Command {
 				Path: source, Format: format, Variables: variables, Root: root,
 			})
 			if err != nil {
-				return bdcompat.WithCommand("cook", cliapp.Conflict("formula_invalid", err))
+				return bdcompat.WithCommand("cook", cliapp.Usage(cliapp.ReasonFormulaInvalid, err))
 			}
 		}
 

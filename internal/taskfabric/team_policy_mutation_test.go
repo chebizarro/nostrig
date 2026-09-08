@@ -906,3 +906,84 @@ func TestAggregatedSnapshotAgreement(t *testing.T) {
 		}
 	})
 }
+
+func TestSnapshotRefusalTypedCodes(t *testing.T) {
+	ctx := context.Background()
+	f := newTeamPolicyFixture(t)
+	f.withTeam(t, protocol.VisibilityPublic, 0, "")
+	grant := f.grantEvent(t, f.member)
+	projScope, err := protocol.EntityCoordinate(protocol.EntityProject, f.owner, f.repository, "test-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	prove := func(t *testing.T, label string, wantReason SnapshotReason, modify func(payload *protocol.RoleGrantSnapshotV1)) {
+		t.Helper()
+		payload := f.grantSnapshotPayload(grant.ID.Hex())
+		modify(&payload)
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		_, err := f.preparer().PrepareGrantIssue(ctx, request)
+		if err == nil {
+			t.Fatalf("%s: snapshot was accepted — typed code absent", label)
+		}
+		got := SnapshotRefusalReason(err)
+		if got != wantReason {
+			t.Fatalf("%s: SnapshotRefusalReason = %q, want %q", label, got, wantReason)
+		}
+	}
+
+	t.Run("principal mismatch", func(t *testing.T) {
+		prove(t, "principal", SnapshotReasonPrincipal, func(p *protocol.RoleGrantSnapshotV1) { p.Principal = f.device })
+	})
+	t.Run("roles mismatch", func(t *testing.T) {
+		prove(t, "roles", SnapshotReasonRoles, func(p *protocol.RoleGrantSnapshotV1) { p.Roles = append(p.Roles, protocol.GrantRoleTeamLead) })
+	})
+	t.Run("repository scopes mismatch", func(t *testing.T) {
+		prove(t, "repo_scopes", SnapshotReasonRepositoryScopes, func(p *protocol.RoleGrantSnapshotV1) {
+			p.RepositoryScopes = []string{"30617:" + strings.Repeat("d", 64) + ":other"}
+		})
+	})
+	t.Run("project scopes mismatch", func(t *testing.T) {
+		prove(t, "project_scopes", SnapshotReasonProjectScopes, func(p *protocol.RoleGrantSnapshotV1) {
+			p.ProjectScopes = []string{projScope}
+		})
+	})
+	t.Run("task scopes mismatch", func(t *testing.T) {
+		prove(t, "task_scopes", SnapshotReasonTaskScopes, func(p *protocol.RoleGrantSnapshotV1) {
+			p.TaskScopes = []string{"30617:" + strings.Repeat("a", 64) + ":"}
+		})
+	})
+	t.Run("method scopes mismatch", func(t *testing.T) {
+		prove(t, "method_scopes", SnapshotReasonMethodScopes, func(p *protocol.RoleGrantSnapshotV1) {
+			p.MethodScopes = []string{"task/delete"}
+		})
+	})
+
+	t.Run("revoke grant id mismatch", func(t *testing.T) {
+		revoke, err := nostrig.BuildSecurityOperationEvent(nostrig.SecurityOperationRequest{
+			Policy: f.policy, PolicyEventID: f.policyEvent, Team: f.team,
+			Parents: []string{strings.Repeat("a", 64)},
+			Payload: protocol.SecurityRevokeOperationV1{
+				Schema: protocol.SchemaSecurityRevokeV1, Team: f.team, GrantID: strings.Repeat("a", 64),
+			},
+		}, f.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.sign(t, revoke, f.authorityKey)
+		payload := f.grantSnapshotPayload(revoke.ID.Hex())
+		payload.GrantID = strings.Repeat("b", 64)
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(revoke)
+		request.GrantSnapshotEvent = snapshot
+		_, err = f.preparer().PrepareGrantRevoke(ctx, request)
+		if err == nil {
+			t.Fatal("grant id mismatch was accepted")
+		}
+		if got := SnapshotRefusalReason(err); got != SnapshotReasonRevokeGrantID {
+			t.Fatalf("SnapshotRefusalReason = %q, want %q", got, SnapshotReasonRevokeGrantID)
+		}
+	})
+}

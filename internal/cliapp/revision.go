@@ -75,7 +75,7 @@ func (r *Runtime) ResolveRevision(ctx context.Context, store indexstore.Store, r
 	// An explicit assertion is checked locally so a caller editing a revision
 	// it has already seen move on cannot publish against the newer one.
 	if asserted := strings.TrimSpace(request.Asserted); asserted != "" && asserted != revision {
-		return ResolvedRevision{}, Conflict("revision_mismatch", fmt.Errorf(
+		return ResolvedRevision{}, Conflict(ReasonRevisionMismatch, fmt.Errorf(
 			"task %s is at revision %s, not the asserted %s", resolved.Key.TaskID, revision, asserted))
 	}
 	// The base a mutation carries is the compatibility revision the winning

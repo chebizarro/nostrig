@@ -205,24 +205,82 @@ function decodeError(raw: unknown): { code: number; message: string; data: strin
 }
 
 /**
+ * Stable refusal codes from the coordinator error data (ConflictError.Reason).
+ *
+ * These codes determine the TS RemoteRefusal classification. They are the
+ * authoritative machine field; the message is human-readable.
+ */
+const CONFLICT_REASON_CODES = new Set([
+  'stale_revision',
+  'stale_frontier',
+  'already_exists',
+  'already_claimed',
+  'generation_stale',
+  'hierarchy_stale',
+  'projection_stale',
+  'rotation_required',
+  'incomplete_recipient_evidence',
+  'recipient_set_mismatch',
+  'ambiguous_identifier',
+])
+
+const NOT_FOUND_REASON_CODES = new Set([
+  'task_not_found',
+  'not_found',
+])
+
+const INCOMPLETE_REASON_CODES = new Set([
+  'incomplete',
+  'evidence_incomplete',
+])
+
+/**
  * Classifies an authoritative refusal.
  *
  * A conflict is distinguishable from a policy rejection because they call for
  * different actions: a conflict means refresh and retry against the current
  * revision, a rejection means the authority said no.
+ *
+ * Priority:
+ * 1. The coordinator's `data.reason` field (if present) — typed machine field.
+ * 2. The JSON-RPC numeric `code` — 409 = CAS/lease conflict.
+ * 3. Substring matching on the `message` — DEPRECATED: retained for
+ *    compatibility with pre-migration coordinators that do not include a
+ *    structured reason in the error data.
  */
 export type RemoteRefusal = 'conflict' | 'not-found' | 'incomplete' | 'rejected'
 
 export const CONFLICT_ERROR_CODE = 409
 
-export function classifyRefusal(message: string, code: number): RemoteRefusal {
+export function classifyRefusal(message: string, code: number, data?: string | null): RemoteRefusal {
+  if (data) {
+    try {
+      const parsed = JSON.parse(data) as Record<string, unknown>
+      const reason = typeof parsed['reason'] === 'string' ? (parsed['reason'] as string) : ''
+      if (CONFLICT_REASON_CODES.has(reason)) {
+        return 'conflict'
+      }
+      if (NOT_FOUND_REASON_CODES.has(reason)) {
+        return 'not-found'
+      }
+      if (INCOMPLETE_REASON_CODES.has(reason)) {
+        return 'incomplete'
+      }
+      if (reason) {
+        return 'rejected'
+      }
+    } catch {
+      // Structured data unparseable; fall through to substring matching.
+    }
+  }
+  if (code === CONFLICT_ERROR_CODE) {
+    return 'conflict'
+  }
+  // DEPRECATED: substring matching retained for compatibility with
+  // pre-migration coordinators. Remove once all coordinators include a
+  // structured `reason` in the error data.
   const lower = message.toLowerCase()
-  if (
-    code === CONFLICT_ERROR_CODE ||
-    lower.includes('conflict') ||
-    lower.includes('stale') ||
-    lower.includes('already_claimed')
-  ) {
+  if (lower.includes('conflict') || lower.includes('stale') || lower.includes('already_claimed')) {
     return 'conflict'
   }
   if (lower.includes('not found')) {

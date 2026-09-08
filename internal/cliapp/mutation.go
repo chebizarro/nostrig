@@ -210,7 +210,7 @@ func RemoteRejection(message string, code int) error {
 	if kind == ErrorConflict {
 		remediation = "refresh the task and retry against its current revision"
 	}
-	return Outcome(kind, "remote_rejected", remediation,
+	return Outcome(kind, ReasonRemoteRejected, remediation,
 		fmt.Errorf("remote command rejected: %s", message))
 }
 

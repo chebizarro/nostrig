@@ -66,7 +66,7 @@ func LoadSecurityEvidence(ctx context.Context, service teampolicy.ReadService, r
 				fmt.Errorf("team policy evidence is %s: %s", out.Evidence.Completeness, out.Evidence.Reason))
 		}
 		if len(out.Security.EpochForkHeads) > 1 {
-			return out, Conflict("team_key_epoch_forked",
+			return out, Conflict(ReasonTeamKeyEpochForked,
 				fmt.Errorf("team key epoch is forked; resolve it before signing"))
 		}
 	}
@@ -151,7 +151,7 @@ type RotationPlan struct {
 func (w SecurityWorkflow) BuildRotation(ctx context.Context, signer nip34.Signer, evidence SecurityEvidence, delta RecipientDelta, at time.Time, primaryParents []string) (*RotationPlan, error) {
 	recipients := evidence.PlannedRecipients(delta, at.Unix())
 	if len(recipients) == 0 {
-		return nil, Conflict("rotation_without_recipients", fmt.Errorf("a private team rotation requires at least one authorized recipient"))
+		return nil, Usage(ReasonRotationWithoutRecipients, fmt.Errorf("a private team rotation requires at least one authorized recipient"))
 	}
 	epoch := evidence.Security.Epoch + 1
 	// The rotation extends the epoch it succeeds, so the previous rotation is a
@@ -194,7 +194,7 @@ func (w SecurityWorkflow) BuildRotation(ctx context.Context, signer nip34.Signer
 		At: at, NotAfter: at.Add(nip34.DefaultTeamKeyDistributionNotAfter),
 	})
 	if err != nil {
-		return nil, Conflict("epoch_distribution_failed", err)
+		return nil, Internal(ReasonEpochDistributionFailed, err)
 	}
 	plan := &RotationPlan{Rotation: rotationEvent, Epoch: epoch, Recipients: len(recipients)}
 	for _, item := range delivery.Deliveries {

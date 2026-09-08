@@ -125,7 +125,7 @@ func Cook(ctx context.Context, loaded LoadedFormula) (formula.ProtoV1, error) {
 		if ctx.Err() != nil {
 			return formula.ProtoV1{}, err
 		}
-		return formula.ProtoV1{}, Conflict("cook_failed", err)
+		return formula.ProtoV1{}, Usage(ReasonFormulaCookFailed, err)
 	}
 	return proto, nil
 }

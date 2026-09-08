@@ -145,14 +145,14 @@ func SealMemoryPayload(ctx context.Context, custodian EpochCustodian, epochs Tea
 		// mean this workspace was never a recipient at all. Collapsing them
 		// would send a non-member to run a command that cannot help it.
 		if errors.Is(err, epochcustody.ErrStaleEpoch) {
-			return payload, 0, Outcome(ErrorConflict, "epoch_key_stale",
+			return payload, 0, Outcome(ErrorConflict, ReasonEpochKeyStale,
 				"run `manifest grant sync-keys` to take custody of the team's current epoch key", err)
 		}
 		if errors.Is(err, epochcustody.ErrEpochUnverified) {
 			return payload, 0, Incomplete("team_epoch_unverified",
 				"reindex the repository so the team's rotations are projected locally", err)
 		}
-		return payload, 0, Conflict("epoch_key_not_held",
+		return payload, 0, Rejected(ReasonEpochKeyNotHeld,
 			fmt.Errorf("this workspace holds no epoch key for %s; run manifest grant sync-keys: %w", team, err))
 	}
 

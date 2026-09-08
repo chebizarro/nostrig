@@ -33,7 +33,7 @@ const (
 // error without choosing a CLI's numeric exit code or output schema.
 type OutcomeError struct {
 	Kind           ErrorKind
-	Code           string
+	Code           RefusalCode
 	Remediation    string
 	Ambiguous      bool
 	RequestEventID string
@@ -56,46 +56,50 @@ func (e *OutcomeError) Unwrap() error {
 
 // Outcome creates a classified error. code is a stable renderer-facing token;
 // it must not contain secrets or raw remote payloads.
-func Outcome(kind ErrorKind, code, remediation string, err error) error {
+func Outcome(kind ErrorKind, code RefusalCode, remediation string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return &OutcomeError{Kind: kind, Code: strings.TrimSpace(code), Remediation: strings.TrimSpace(remediation), Err: err}
+	return &OutcomeError{Kind: kind, Code: RefusalCode(strings.TrimSpace(string(code))), Remediation: strings.TrimSpace(remediation), Err: err}
 }
 
-func Usage(code string, err error) error {
+func Internal(code RefusalCode, err error) error {
+	return Outcome(ErrorInternal, code, "", err)
+}
+
+func Usage(code RefusalCode, err error) error {
 	return Outcome(ErrorUsage, code, "review the command's supported arguments with --help", err)
 }
 
-func Conflict(code string, err error) error {
+func Conflict(code RefusalCode, err error) error {
 	return Outcome(ErrorConflict, code, "refresh the task and retry against its current revision", err)
 }
 
-func NotFound(code string, err error) error {
+func NotFound(code RefusalCode, err error) error {
 	return Outcome(ErrorNotFound, code, "verify the canonical ID or an exact display alias", err)
 }
 
-func Timeout(code string, err error) error {
+func Timeout(code RefusalCode, err error) error {
 	return Outcome(ErrorTimeout, code, "retry or increase --timeout; the remote outcome may be ambiguous", err)
 }
 
-func Rejected(code string, err error) error {
+func Rejected(code RefusalCode, err error) error {
 	return Outcome(ErrorRejected, code, "review the authoritative policy rejection", err)
 }
 
-func Incomplete(code, remediation string, err error) error {
+func Incomplete(code RefusalCode, remediation string, err error) error {
 	return Outcome(ErrorIncomplete, code, remediation, err)
 }
 
-func Hygiene(code string, err error) error {
+func Hygiene(code RefusalCode, err error) error {
 	return Outcome(ErrorHygiene, code, "resolve the reported hygiene findings", err)
 }
 
-func Integrity(code string, err error) error {
+func Integrity(code RefusalCode, err error) error {
 	return Outcome(ErrorIntegrity, code, "repair or rebuild the Manifest index before retrying", err)
 }
 
-func NotImplemented(code, remediation string, err error) error {
+func NotImplemented(code RefusalCode, remediation string, err error) error {
 	return Outcome(ErrorNotImplemented, code, remediation, err)
 }
 
@@ -166,7 +170,7 @@ func ErrorMetadata(err error) (kind ErrorKind, code, remediation string, ambiguo
 	var outcome *OutcomeError
 	if errors.As(err, &outcome) {
 		if outcome.Code != "" {
-			code = outcome.Code
+			code = string(outcome.Code)
 		}
 		return kind, code, outcome.Remediation, outcome.Ambiguous, outcome.RequestEventID
 	}

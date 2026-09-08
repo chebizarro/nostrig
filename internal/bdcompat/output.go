@@ -231,6 +231,6 @@ func NotImplementedError(spec CommandSpec) error {
 }
 
 // UsageError builds a bd usage failure with a stable code.
-func UsageError(command, code string, err error) error {
+func UsageError(command string, code cliapp.RefusalCode, err error) error {
 	return WithCommand(command, cliapp.Usage(code, err))
 }

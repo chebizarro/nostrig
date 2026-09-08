@@ -687,7 +687,7 @@ func (r *Runtime) ReconcileQueuedMutation(ctx context.Context, workspaceRoot, in
 	}
 	updated, code, reason := r.proveMaterialization(ctx, store, entry, indexPath)
 	if updated.State != mutationqueue.StateMaterialized {
-		return updated, Incomplete(code, "sync the index and reconcile again", errors.New(reason))
+		return updated, Incomplete(RefusalCode(code), "sync the index and reconcile again", errors.New(reason))
 	}
 	return updated, nil
 }
@@ -975,7 +975,7 @@ func queueFailureCode(kind ErrorKind) string {
 func flushOutcomeError(flush QueueFlushResult) error {
 	switch {
 	case flush.Conflicted > 0:
-		return Conflict("queue_flush_conflicted",
+		return Conflict(ReasonQueueFlushConflicted,
 			fmt.Errorf("%d queued mutation(s) conflicted with the authoritative revision", flush.Conflicted))
 	case flush.Rejected > 0:
 		return Rejected("queue_flush_rejected",
@@ -992,7 +992,7 @@ func flushOutcomeError(flush QueueFlushResult) error {
 	}
 }
 
-func classifyQueueError(code string, err error) error {
+func classifyQueueError(code RefusalCode, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -1002,11 +1002,11 @@ func classifyQueueError(code string, err error) error {
 	case errors.Is(err, mutationqueue.ErrNotFound):
 		return NotFound(code, err)
 	case errors.Is(err, mutationqueue.ErrLocked):
-		return Conflict("queue_locked", err)
+		return Conflict(ReasonQueueLocked, err)
 	case errors.Is(err, mutationqueue.ErrVersionConflict):
-		return Conflict("queue_version_conflict", err)
+		return Conflict(ReasonQueueVersionConflict, err)
 	case errors.Is(err, mutationqueue.ErrLeased):
-		return Conflict("queue_leased", err)
+		return Conflict(ReasonQueueLeased, err)
 	case errors.Is(err, mutationqueue.ErrTerminal), errors.Is(err, mutationqueue.ErrInvalidTransition):
 		return Usage(code, err)
 	case errors.Is(err, mutationqueue.ErrIncompleteEvidence):

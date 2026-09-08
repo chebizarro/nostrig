@@ -3,6 +3,7 @@ package taskfabric
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -642,52 +643,89 @@ func validateGrantScopeVocabulary(payload protocol.SecurityOperationPayload) err
 	}
 }
 
+// SnapshotReason is a stable machine-readable code for snapshot agreement failures.
+type SnapshotReason string
+
+const (
+	SnapshotReasonPrincipal        SnapshotReason = "snapshot_principal_mismatch"
+	SnapshotReasonRoles            SnapshotReason = "snapshot_roles_mismatch"
+	SnapshotReasonRepositoryScopes SnapshotReason = "snapshot_repository_scopes_mismatch"
+	SnapshotReasonProjectScopes    SnapshotReason = "snapshot_project_scopes_mismatch"
+	SnapshotReasonTaskScopes       SnapshotReason = "snapshot_task_scopes_mismatch"
+	SnapshotReasonMethodScopes     SnapshotReason = "snapshot_method_scopes_mismatch"
+	SnapshotReasonApp              SnapshotReason = "snapshot_app_mismatch"
+	SnapshotReasonRevokeGrantID    SnapshotReason = "snapshot_revoke_grant_id_mismatch"
+)
+
+// snapshotRefusal is a typed snapshot agreement refusal carrying a stable reason.
+type snapshotRefusal struct {
+	reason SnapshotReason
+	detail string
+}
+
+func (r *snapshotRefusal) Error() string { return r.reason.String() + ": " + r.detail }
+
+func (r SnapshotReason) String() string  { return string(r) }
+
+func snapshotDisagree(reason SnapshotReason, detail string) error {
+	return &snapshotRefusal{reason: reason, detail: detail}
+}
+
+// SnapshotRefusalReason extracts the stable reason code, or "" for non-snapshot errors.
+func SnapshotRefusalReason(err error) SnapshotReason {
+	var r *snapshotRefusal
+	if errors.As(err, &r) {
+		return r.reason
+	}
+	return ""
+}
+
 func validateGrantSnapshotAgreement(snapshot protocol.RoleGrantSnapshotV1, operation protocol.SecurityOperationPayload) error {
 	switch op := operation.(type) {
 	case protocol.SecurityGrantOperationV1:
 		if snapshot.Principal != op.Principal {
-			return fmt.Errorf("grant snapshot principal %q does not match operation principal %q", snapshot.Principal, op.Principal)
+			return snapshotDisagree(SnapshotReasonPrincipal, fmt.Sprintf("grant snapshot principal %q does not match operation principal %q", snapshot.Principal, op.Principal))
 		}
 		if !equalSortedStrings(grantRoleNames(snapshot.Roles), grantRoleNames(op.Roles)) {
-			return fmt.Errorf("grant snapshot roles do not match operation roles")
+			return snapshotDisagree(SnapshotReasonRoles, "grant snapshot roles do not match operation roles")
 		}
 		if !equalSortedStrings(snapshot.RepositoryScopes, op.RepositoryScopes) {
-			return fmt.Errorf("grant snapshot repository scopes do not match operation repository scopes")
+			return snapshotDisagree(SnapshotReasonRepositoryScopes, "grant snapshot repository scopes do not match operation repository scopes")
 		}
 		if !equalSortedStrings(snapshot.ProjectScopes, op.ProjectScopes) {
-			return fmt.Errorf("grant snapshot project scopes do not match operation project scopes")
+			return snapshotDisagree(SnapshotReasonProjectScopes, "grant snapshot project scopes do not match operation project scopes")
 		}
 		if !equalSortedStrings(snapshot.TaskScopes, op.TaskScopes) {
-			return fmt.Errorf("grant snapshot task scopes do not match operation task scopes")
+			return snapshotDisagree(SnapshotReasonTaskScopes, "grant snapshot task scopes do not match operation task scopes")
 		}
 		if !equalSortedStrings(snapshot.MethodScopes, op.MethodScopes) {
-			return fmt.Errorf("grant snapshot method scopes do not match operation method scopes")
+			return snapshotDisagree(SnapshotReasonMethodScopes, "grant snapshot method scopes do not match operation method scopes")
 		}
 		if !reflect.DeepEqual(snapshot.App, op.App) {
-			return fmt.Errorf("grant snapshot app does not match operation app")
+			return snapshotDisagree(SnapshotReasonApp, "grant snapshot app does not match operation app")
 		}
 	case protocol.SecurityRevokeOperationV1:
 		if snapshot.GrantID != op.GrantID {
-			return fmt.Errorf("grant snapshot grant ID %q does not match revoke operation grant ID %q", snapshot.GrantID, op.GrantID)
+			return snapshotDisagree(SnapshotReasonRevokeGrantID, fmt.Sprintf("grant snapshot grant ID %q does not match revoke operation grant ID %q", snapshot.GrantID, op.GrantID))
 		}
 	case protocol.SecurityDelegateOperationV1:
 		if snapshot.Principal != op.Principal {
-			return fmt.Errorf("grant snapshot principal %q does not match operation principal %q", snapshot.Principal, op.Principal)
+			return snapshotDisagree(SnapshotReasonPrincipal, fmt.Sprintf("grant snapshot principal %q does not match operation principal %q", snapshot.Principal, op.Principal))
 		}
 		if !equalSortedStrings(grantRoleNames(snapshot.Roles), grantRoleNames(op.Roles)) {
-			return fmt.Errorf("grant snapshot roles do not match operation roles")
+			return snapshotDisagree(SnapshotReasonRoles, "grant snapshot roles do not match operation roles")
 		}
 		if !equalSortedStrings(snapshot.RepositoryScopes, op.RepositoryScopes) {
-			return fmt.Errorf("grant snapshot repository scopes do not match operation repository scopes")
+			return snapshotDisagree(SnapshotReasonRepositoryScopes, "grant snapshot repository scopes do not match operation repository scopes")
 		}
 		if !equalSortedStrings(snapshot.ProjectScopes, op.ProjectScopes) {
-			return fmt.Errorf("grant snapshot project scopes do not match operation project scopes")
+			return snapshotDisagree(SnapshotReasonProjectScopes, "grant snapshot project scopes do not match operation project scopes")
 		}
 		if !equalSortedStrings(snapshot.TaskScopes, op.TaskScopes) {
-			return fmt.Errorf("grant snapshot task scopes do not match operation task scopes")
+			return snapshotDisagree(SnapshotReasonTaskScopes, "grant snapshot task scopes do not match operation task scopes")
 		}
 		if !equalSortedStrings(snapshot.MethodScopes, op.MethodScopes) {
-			return fmt.Errorf("grant snapshot method scopes do not match operation method scopes")
+			return snapshotDisagree(SnapshotReasonMethodScopes, "grant snapshot method scopes do not match operation method scopes")
 		}
 	}
 	return nil

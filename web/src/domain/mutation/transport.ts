@@ -99,7 +99,7 @@ export async function submitMutation(
           if (response.error !== null) {
             resolve({
               kind: 'refused',
-              refusal: classifyRefusal(response.error.message, response.error.code),
+              refusal: classifyRefusal(response.error.message, response.error.code, response.error.data),
               message: response.error.message,
               code: response.error.code,
             })
