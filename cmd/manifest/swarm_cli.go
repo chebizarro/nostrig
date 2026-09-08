@@ -34,57 +34,17 @@ func newSwarmValidateCmd() *cobra.Command {
 		Use: "validate <epic>", Args: cobra.ExactArgs(1),
 		Short: "Validate an epic hierarchy and blocks subgraph without executing it",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := resolveIndexedReadOptions(cmd, &opts); err != nil {
-				return err
-			}
 			evaluatedAt, err := readinessEvaluationTime(at)
 			if err != nil {
 				return exitError(exitUsage, err)
 			}
-			if maxDepth < 1 || maxDepth > dependency.MaxSwarmDepth {
-				return exitError(exitUsage, fmt.Errorf("--max-depth must be between 1 and %d", dependency.MaxSwarmDepth))
-			}
-			repository := strings.TrimSpace(opts.repoAddr)
-			if repository == "" {
-				return exitError(exitUsage, fmt.Errorf("--repo-addr is required for swarm validation"))
-			}
-			if strings.TrimSpace(opts.indexDB) == "" {
-				return exitError(exitIncomplete, fmt.Errorf("--index-db or MANIFEST_INDEX_DB is required for swarm validation"))
-			}
-			policyPath = strings.TrimSpace(policyPath)
-			if policyPath == "" {
-				return exitError(exitIncomplete, fmt.Errorf("--dependency-policy or MANIFEST_DEPENDENCY_POLICY is required for swarm validation"))
-			}
-			body, err := os.ReadFile(policyPath)
+			policy, err := resolveSwarmSubgraphInputs(cmd, &opts, policyPath, maxDepth)
 			if err != nil {
-				return exitError(exitIncomplete, fmt.Errorf("read dependency policy: %w", err))
+				return err
 			}
-			policy, err := dependency.DecodePolicy(body)
+			report, err := analyzeSwarmSubgraph(cmd, opts, policy, args[0], evaluatedAt, maxDepth)
 			if err != nil {
-				return exitError(exitIncomplete, fmt.Errorf("load dependency policy: %w", err))
-			}
-			if policy.Repository != repository {
-				return exitError(exitIncomplete, fmt.Errorf("dependency policy repository %q does not match %q", policy.Repository, repository))
-			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), opts.timeout)
-			defer cancel()
-			store, err := indexsqlite.OpenReadOnly(ctx, strings.TrimSpace(opts.indexDB), indexsqlite.Options{})
-			if err != nil {
-				return exitError(exitIncomplete, fmt.Errorf("open swarm index: %w", err))
-			}
-			defer store.Close()
-			provider := fixedDependencyPolicy{policy: policy}
-			analyzer := dependency.SwarmAnalyzer{Source: dependency.NewIndexStoreSource(store, provider), Policies: provider}
-			report, err := analyzer.Analyze(ctx, dependency.SwarmRequest{Repository: repository, RootIdentifier: args[0], At: evaluatedAt, MaxDepth: maxDepth})
-			if err != nil {
-				switch {
-				case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-					return err
-				case errors.Is(err, dependency.ErrSwarmNodeLimit), errors.Is(err, dependency.ErrSwarmEdgeLimit):
-					return exitError(exitIncomplete, err)
-				default:
-					return err
-				}
+				return err
 			}
 			incomplete := swarmReportIncomplete(report)
 			if incomplete && !opts.allowIncomplete {
@@ -110,6 +70,77 @@ func newSwarmValidateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&at, "at", "", "Evaluation time in RFC3339; defaults to command start time")
 	cmd.Flags().IntVar(&maxDepth, "max-depth", dependency.DefaultSwarmMaxDepth, "Maximum hierarchy depth")
 	return cmd
+}
+
+// analyzeSwarmSubgraph is the one place a swarm report is produced.
+//
+// `manifest dispatch` acts on *the validator's* waves -- the plan's own wording
+// -- so it must not compute its own report from its own snapshot. Two loaders
+// would be two answers to "what is ready", and dispatch would be acting on a
+// classification `swarm validate` never made. Both commands call this.
+func analyzeSwarmSubgraph(cmd *cobra.Command, opts indexedReadOptions, policy dependency.Policy,
+	rootIdentifier string, evaluatedAt time.Time, maxDepth int) (dependency.SwarmReport, error) {
+	ctx, cancel := context.WithTimeout(cmd.Context(), opts.timeout)
+	defer cancel()
+	store, err := indexsqlite.OpenReadOnly(ctx, strings.TrimSpace(opts.indexDB), indexsqlite.Options{})
+	if err != nil {
+		return dependency.SwarmReport{}, exitError(exitIncomplete, fmt.Errorf("open swarm index: %w", err))
+	}
+	defer store.Close()
+	provider := fixedDependencyPolicy{policy: policy}
+	analyzer := dependency.SwarmAnalyzer{Source: dependency.NewIndexStoreSource(store, provider), Policies: provider}
+	report, err := analyzer.Analyze(ctx, dependency.SwarmRequest{
+		Repository: policy.Repository, RootIdentifier: rootIdentifier, At: evaluatedAt, MaxDepth: maxDepth,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			return dependency.SwarmReport{}, err
+		case errors.Is(err, dependency.ErrSwarmNodeLimit), errors.Is(err, dependency.ErrSwarmEdgeLimit):
+			return dependency.SwarmReport{}, exitError(exitIncomplete, err)
+		default:
+			return dependency.SwarmReport{}, err
+		}
+	}
+	return report, nil
+}
+
+// resolveSwarmSubgraphInputs applies the validation both `swarm validate` and
+// `dispatch` share: a repository, an index, and a dependency policy whose own
+// repository matches. A dispatch that loaded a policy for a different
+// repository would be judging readiness by somebody else's rules.
+func resolveSwarmSubgraphInputs(cmd *cobra.Command, opts *indexedReadOptions, policyPath string,
+	maxDepth int) (dependency.Policy, error) {
+	if err := resolveIndexedReadOptions(cmd, opts); err != nil {
+		return dependency.Policy{}, err
+	}
+	if maxDepth < 1 || maxDepth > dependency.MaxSwarmDepth {
+		return dependency.Policy{}, exitError(exitUsage, fmt.Errorf("--max-depth must be between 1 and %d", dependency.MaxSwarmDepth))
+	}
+	repository := strings.TrimSpace(opts.repoAddr)
+	if repository == "" {
+		return dependency.Policy{}, exitError(exitUsage, fmt.Errorf("--repo-addr is required"))
+	}
+	if strings.TrimSpace(opts.indexDB) == "" {
+		return dependency.Policy{}, exitError(exitIncomplete, fmt.Errorf("--index-db or MANIFEST_INDEX_DB is required"))
+	}
+	policyPath = strings.TrimSpace(policyPath)
+	if policyPath == "" {
+		return dependency.Policy{}, exitError(exitIncomplete, fmt.Errorf("--dependency-policy or MANIFEST_DEPENDENCY_POLICY is required"))
+	}
+	body, err := os.ReadFile(policyPath)
+	if err != nil {
+		return dependency.Policy{}, exitError(exitIncomplete, fmt.Errorf("read dependency policy: %w", err))
+	}
+	policy, err := dependency.DecodePolicy(body)
+	if err != nil {
+		return dependency.Policy{}, exitError(exitIncomplete, fmt.Errorf("load dependency policy: %w", err))
+	}
+	if policy.Repository != repository {
+		return dependency.Policy{}, exitError(exitIncomplete,
+			fmt.Errorf("dependency policy repository %q does not match %q", policy.Repository, repository))
+	}
+	return policy, nil
 }
 
 func swarmReportIncomplete(report dependency.SwarmReport) bool {
