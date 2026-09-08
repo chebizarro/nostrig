@@ -122,6 +122,7 @@ func run(args []string, errorOutput *os.File) error {
 func apiRoutes(service *graphqlapi.Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/graphql", service.Server.Handler())
+	mux.Handle("GET /install-target", service.InstallTargetHandler())
 	mux.HandleFunc("GET /livez", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_, _ = writer.Write([]byte(`{"schema":"` + graphqlapi.LivenessSchema + `","ok":true}` + "\n"))
