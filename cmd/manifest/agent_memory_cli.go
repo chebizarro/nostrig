@@ -77,7 +77,13 @@ func newMemoryRememberCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&opts.sourceTasks, "source-task", nil, "Source task ID (repeatable)")
 	cmd.Flags().StringSliceVar(&opts.sourceEvents, "source-event", nil, "Source event ID (repeatable)")
 	cmd.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration in RFC3339")
-	cmd.Flags().StringVar(&opts.sensitivity, "sensitivity", opts.sensitivity, "Plaintext sensitivity: public or internal")
+	// Only the plaintext sensitivities are offered here. private, secret, and
+	// encrypted-required are real and accepted by the protocol, but writing one
+	// means sealing the content under the team epoch key, and this CLI has no
+	// epoch-key custody to seal with. Offering the flag value without the
+	// capability would produce a rejection the user could not act on.
+	cmd.Flags().StringVar(&opts.sensitivity, "sensitivity", opts.sensitivity,
+		"Plaintext sensitivity: public or internal (sealed sensitivities need epoch-key custody this CLI does not have)")
 	addMemoryMutationIdentityFlags(cmd, &opts.repoAddr, &opts.policy, &opts.policyEventID)
 	addMutationFlags(cmd, &opts.mutation)
 	return cmd

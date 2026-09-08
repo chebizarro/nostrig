@@ -165,7 +165,19 @@ func CanonicalMemoryRecord(input MemoryRecord) (MemoryRecord, error) {
 	output.ReplayBasisDigest = DigestBytes(output.ReplayBasisJSON)
 	output.FrontierDigest = protocol.FrontierDigest(output.Frontier)
 	output.PendingDigest = DigestBytes(pendingJSON)
-	output.NormalizedSearchText = strings.ToLower(strings.Join([]string{output.Snapshot.Key, output.Snapshot.Title, output.Snapshot.Body, strings.Join(output.Snapshot.Tags, " ")}, " "))
+	// A sealed memory contributes its key and nothing else. The projection
+	// holds ciphertext, and the decision recorded in
+	// docs/designs/content-encryption-boundary.md is that search over sealed
+	// content is local-after-decryption rather than an encrypted shared index.
+	// Deriving search text from a sealed record here would either index
+	// ciphertext (useless) or plaintext (which would put the content straight
+	// back on disk and forfeit the sealing). The consequence is stated rather
+	// than hidden: sealed memories are not findable by title or body.
+	if output.Snapshot.Sealed != nil {
+		output.NormalizedSearchText = strings.ToLower(output.Snapshot.Key)
+	} else {
+		output.NormalizedSearchText = strings.ToLower(strings.Join([]string{output.Snapshot.Key, output.Snapshot.Title, output.Snapshot.Body, strings.Join(output.Snapshot.Tags, " ")}, " "))
+	}
 	revisionJSON, err := json.Marshal(struct {
 		Key                   MemoryKey    `json:"key"`
 		SnapshotDigest        string       `json:"snapshot_digest"`

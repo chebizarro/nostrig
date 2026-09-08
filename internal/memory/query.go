@@ -119,7 +119,7 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 			}
 			if !record.Snapshot.Sensitivity.SupportedPlaintext() {
 				if strict {
-					return fmt.Errorf("memory %s has unsupported sensitivity %q", record.Key.MemoryID, record.Snapshot.Sensitivity)
+					return fmt.Errorf("memory %s has unsupported sensitivity %q: prime reads the projection, which holds sealed content as ciphertext, and local decryption for prime is deferred", record.Key.MemoryID, record.Snapshot.Sensitivity)
 				}
 				continue
 			}
@@ -270,7 +270,7 @@ func PackPrime(records []indexstore.MemoryRecord, request PrimeRequest, generati
 	}
 	for _, record := range records {
 		if !record.Snapshot.Sensitivity.SupportedPlaintext() {
-			return PrimeResult{}, fmt.Errorf("memory %s has unsupported sensitivity %q", record.Key.MemoryID, record.Snapshot.Sensitivity)
+			return PrimeResult{}, fmt.Errorf("memory %s has unsupported sensitivity %q: prime reads the projection, which holds sealed content as ciphertext, and local decryption for prime is deferred", record.Key.MemoryID, record.Snapshot.Sensitivity)
 		}
 		if record.Completeness != indexstore.CompletenessComplete || record.MissingSeedProvenance {
 			return PrimeResult{}, fmt.Errorf("memory %s is incomplete", record.Key.MemoryID)
@@ -327,6 +327,9 @@ func memoryReadableAt(record indexstore.MemoryRecord, includeDeleted bool, now i
 	if record.Snapshot.ExpiresAt != nil && *record.Snapshot.ExpiresAt <= now {
 		return false
 	}
+	// Sealed memories are excluded here rather than surfaced as ciphertext.
+	// Prime packs text an agent will read; ciphertext is not that, and the
+	// projection this reads from does not hold the epoch key.
 	if !record.Snapshot.Sensitivity.SupportedPlaintext() {
 		return false
 	}

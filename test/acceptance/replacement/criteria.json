@@ -13,8 +13,8 @@
       {
         "inherited": "removed-member content encryption",
         "phase2_criterion": "Removed members cannot decrypt future private events",
-        "still_true": "Task, memory, attachment and search CONTENT remains plaintext. The epoch key itself, notification delivery, and epoch-key distribution are sealed; nothing else is.",
-        "citation": {"kind": "go", "package": "test/acceptance/team", "test": "TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted", "gate": "acceptance-team"},
+        "still_true": "Partly lifted and still inherited. MEMORY content is now sealed under the team epoch key, and the removed-member claim is proved over real content for that family. TASK, ATTACHMENT and SEARCH content remains plaintext, so for those families the sentence still means the epoch key itself, notification delivery, and epoch-key distribution.",
+        "citation": {"kind": "go", "package": "test/acceptance/team", "test": "TestPrivateTagsHoldAndOnlyMemoryContentIsEncrypted", "gate": "acceptance-team"},
         "tracked_by": ["nostrig-4tlr"]
       },
       {

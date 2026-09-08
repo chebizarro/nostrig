@@ -14,6 +14,12 @@ const (
 	SchemaMemoryAppendV1   = "manifest.memory-append.v1"
 	SchemaMemorySnapshotV1 = "manifest.memory-snapshot.v1"
 	MaxMemoryKeyBytes      = 256
+
+	// autoMemoryKeyPrefix marks a key derived from the memory's own plaintext.
+	// It is named because sealed memories must refuse it: the digest is
+	// published in the clear, so anyone with a guess at the title or body can
+	// confirm it by recomputing the key.
+	autoMemoryKeyPrefix = "auto-"
 )
 
 // MemoryAction is the closed correction vocabulary carried by memory/append.
@@ -74,6 +80,13 @@ func (sensitivity MemorySensitivity) SupportedPlaintext() bool {
 	return sensitivity == MemorySensitivityPublic || sensitivity == MemorySensitivityInternal
 }
 
+// RequiresSealing reports a known sensitivity whose content may not travel in
+// the clear. It is the exact complement of SupportedPlaintext over the valid
+// vocabulary; an unknown value is neither, so it still fails closed.
+func (sensitivity MemorySensitivity) RequiresSealing() bool {
+	return sensitivity.Valid() && !sensitivity.SupportedPlaintext()
+}
+
 // MemoryCompleteness qualifies whether a snapshot is backed by exact local
 // operation history or is only a bounded snapshot seed.
 type MemoryCompleteness string
@@ -104,6 +117,10 @@ type MemoryAppendPayload struct {
 	SourceEventIDs []string          `json:"source_event_ids,omitempty"`
 	ExpiresAt      *int64            `json:"expires_at,omitempty"`
 	Sensitivity    MemorySensitivity `json:"sensitivity,omitempty"`
+	// Sealed carries title, body, and tags as ciphertext under the team epoch
+	// key. It is present exactly when Sensitivity requires sealing, and the
+	// plaintext fields above are then absent from the wire entirely.
+	Sealed *SealedContentV1 `json:"sealed,omitempty"`
 }
 
 // MemoryIdentitySeed contains the canonical inputs used for explicit IDs and
@@ -140,6 +157,7 @@ type MemorySnapshotV1 struct {
 	SourceTaskIDs         []string           `json:"source_task_ids,omitempty"`
 	SourceEventIDs        []string           `json:"source_event_ids,omitempty"`
 	Sensitivity           MemorySensitivity  `json:"sensitivity,omitempty"`
+	Sealed                *SealedContentV1   `json:"sealed,omitempty"`
 	ExpiresAt             *int64             `json:"expires_at,omitempty"`
 	CreatedAt             int64              `json:"created_at"`
 	UpdatedAt             int64              `json:"updated_at"`
@@ -185,7 +203,7 @@ func GenerateMemoryKey(seed MemoryIdentitySeed) (string, error) {
 		return "", fmt.Errorf("encode memory key seed: %w", err)
 	}
 	digest := sha256.Sum256(raw)
-	return "auto-" + hex.EncodeToString(digest[:]), nil
+	return autoMemoryKeyPrefix + hex.EncodeToString(digest[:]), nil
 }
 
 // MemoryID returns the deterministic ID for the repository, semantic identity,
@@ -271,23 +289,32 @@ func CanonicalMemoryAppendPayload(operation *Operation, signerPubKey string) (Me
 	}
 
 	if payload.Action == MemoryActionForget {
-		for _, field := range []string{"title", "body", "tags", "source_task_ids", "source_event_ids", "expires_at", "sensitivity"} {
+		for _, field := range []string{"title", "body", "tags", "source_task_ids", "source_event_ids", "expires_at", "sensitivity", "sealed"} {
 			if has(field) {
 				return MemoryAppendPayload{}, nil, fmt.Errorf("forget forbids %s", field)
 			}
 		}
 	} else {
-		if strings.TrimSpace(payload.Title) == "" && strings.TrimSpace(payload.Body) == "" {
-			return MemoryAppendPayload{}, nil, fmt.Errorf("remember requires a non-whitespace title or body")
-		}
-		if !utf8.ValidString(payload.Title) || !utf8.ValidString(payload.Body) {
-			return MemoryAppendPayload{}, nil, fmt.Errorf("title and body must be UTF-8")
-		}
 		if !has("sensitivity") || !payload.Sensitivity.Valid() {
 			return MemoryAppendPayload{}, nil, fmt.Errorf("remember requires a known sensitivity")
 		}
-		if !payload.Sensitivity.SupportedPlaintext() {
-			return MemoryAppendPayload{}, nil, fmt.Errorf("sensitivity %q is not supported in Phase 1", payload.Sensitivity)
+		if payload.Sensitivity.RequiresSealing() {
+			if err := validateSealedMemoryRemember(payload, has); err != nil {
+				return MemoryAppendPayload{}, nil, err
+			}
+		} else {
+			if !payload.Sensitivity.SupportedPlaintext() {
+				return MemoryAppendPayload{}, nil, fmt.Errorf("sensitivity %q is not a supported plaintext sensitivity", payload.Sensitivity)
+			}
+			if has("sealed") {
+				return MemoryAppendPayload{}, nil, fmt.Errorf("sensitivity %q is plaintext and forbids sealed content", payload.Sensitivity)
+			}
+			if strings.TrimSpace(payload.Title) == "" && strings.TrimSpace(payload.Body) == "" {
+				return MemoryAppendPayload{}, nil, fmt.Errorf("remember requires a non-whitespace title or body")
+			}
+			if !utf8.ValidString(payload.Title) || !utf8.ValidString(payload.Body) {
+				return MemoryAppendPayload{}, nil, fmt.Errorf("title and body must be UTF-8")
+			}
 		}
 		if payload.ExpiresAt != nil && *payload.ExpiresAt <= 0 {
 			return MemoryAppendPayload{}, nil, fmt.Errorf("expires_at must be positive")
@@ -296,6 +323,7 @@ func CanonicalMemoryAppendPayload(operation *Operation, signerPubKey string) (Me
 			return MemoryAppendPayload{}, nil, err
 		}
 	}
+	payload.Sealed = cloneSealedContent(payload.Sealed)
 	payload.Tags = cloneStrings(payload.Tags)
 	payload.SourceTaskIDs = cloneStrings(payload.SourceTaskIDs)
 	payload.SourceEventIDs = cloneStrings(payload.SourceEventIDs)
@@ -305,6 +333,43 @@ func CanonicalMemoryAppendPayload(operation *Operation, signerPubKey string) (Me
 		return MemoryAppendPayload{}, nil, fmt.Errorf("encode memory payload: %w", err)
 	}
 	return payload, canonical, nil
+}
+
+// validateSealedMemoryRemember applies the rules that make a sealed memory
+// meaningfully sealed rather than nominally sealed.
+//
+// Each rule closes a way the sentence "removed members cannot read this" could
+// be false while the record still validated: plaintext left beside the
+// ciphertext, a scope with no epoch key behind it, a sealing team that is not
+// the team the memory belongs to, or a key that is itself a digest of the
+// plaintext it is supposed to be hiding.
+func validateSealedMemoryRemember(payload MemoryAppendPayload, has func(string) bool) error {
+	for _, field := range []string{"title", "body", "tags"} {
+		if has(field) {
+			return fmt.Errorf("sensitivity %q seals content, so %s must be absent from the wire", payload.Sensitivity, field)
+		}
+	}
+	if err := ValidateSealedContent(payload.Sealed); err != nil {
+		return fmt.Errorf("sensitivity %q requires sealed content: %w", payload.Sensitivity, err)
+	}
+	// Defence in depth, and currently redundant: no non-team scope can satisfy
+	// the scope_ref rule below anyway, because personal forbids a scope_ref,
+	// agent requires a canonical memory key (which cannot contain a colon),
+	// and repository requires the repository coordinate (kind 30617, not the
+	// kind 30910 a team coordinate must be). Mutation testing confirms removing
+	// this line breaks nothing today. It stays because it states the actual
+	// reason -- there is no epoch key outside a team -- rather than leaving it
+	// to be inferred from three coordinate rules in another function.
+	if payload.Scope != MemoryScopeTeam {
+		return fmt.Errorf("sealed memory requires team scope; %q scope has no epoch key to seal under", payload.Scope)
+	}
+	if payload.Sealed.Team != payload.ScopeRef {
+		return fmt.Errorf("sealed memory team must equal the memory's team scope_ref")
+	}
+	if strings.HasPrefix(payload.Key, autoMemoryKeyPrefix) {
+		return fmt.Errorf("sealed memory requires an explicit key; an auto key is a public digest of the plaintext it hides")
+	}
+	return nil
 }
 
 // MemorySnapshotStateDigest returns the digest of every canonical snapshot
@@ -396,15 +461,34 @@ func validateMemorySnapshot(snapshot MemorySnapshotV1) error {
 	}
 	if snapshot.Deleted {
 		if snapshot.Title != "" || snapshot.Body != "" || len(snapshot.Tags) != 0 || len(snapshot.SourceTaskIDs) != 0 ||
-			len(snapshot.SourceEventIDs) != 0 || snapshot.ExpiresAt != nil || snapshot.Sensitivity != "" {
+			len(snapshot.SourceEventIDs) != 0 || snapshot.ExpiresAt != nil || snapshot.Sensitivity != "" ||
+			snapshot.Sealed != nil {
 			return fmt.Errorf("deleted memory snapshot must be a content-free tombstone")
 		}
 	} else {
-		if strings.TrimSpace(snapshot.Title) == "" && strings.TrimSpace(snapshot.Body) == "" {
-			return fmt.Errorf("memory snapshot requires title or body")
-		}
-		if !snapshot.Sensitivity.SupportedPlaintext() {
-			return fmt.Errorf("memory snapshot sensitivity %q is not supported in Phase 1", snapshot.Sensitivity)
+		if snapshot.Sensitivity.RequiresSealing() {
+			if snapshot.Title != "" || snapshot.Body != "" || len(snapshot.Tags) != 0 {
+				return fmt.Errorf("sealed memory snapshot must carry no plaintext title, body, or tags")
+			}
+			if err := ValidateSealedContent(snapshot.Sealed); err != nil {
+				return fmt.Errorf("sealed memory snapshot: %w", err)
+			}
+			if snapshot.Scope != MemoryScopeTeam || snapshot.Sealed.Team != snapshot.ScopeRef {
+				return fmt.Errorf("sealed memory snapshot must be team scoped under its sealing team")
+			}
+			if strings.HasPrefix(snapshot.Key, autoMemoryKeyPrefix) {
+				return fmt.Errorf("sealed memory snapshot requires an explicit key")
+			}
+		} else {
+			if snapshot.Sealed != nil {
+				return fmt.Errorf("plaintext memory snapshot sensitivity %q forbids sealed content", snapshot.Sensitivity)
+			}
+			if strings.TrimSpace(snapshot.Title) == "" && strings.TrimSpace(snapshot.Body) == "" {
+				return fmt.Errorf("memory snapshot requires title or body")
+			}
+			if !snapshot.Sensitivity.SupportedPlaintext() {
+				return fmt.Errorf("memory snapshot sensitivity %q is not supported in Phase 1", snapshot.Sensitivity)
+			}
 		}
 		if snapshot.ExpiresAt != nil && *snapshot.ExpiresAt <= 0 {
 			return fmt.Errorf("memory snapshot expires_at must be positive")
@@ -585,6 +669,16 @@ func cloneStrings(values []string) []string {
 	return append([]string(nil), values...)
 }
 
+// cloneSealedContent copies the sealed record so a caller cannot mutate the
+// ciphertext a validated snapshot committed to.
+func cloneSealedContent(sealed *SealedContentV1) *SealedContentV1 {
+	if sealed == nil {
+		return nil
+	}
+	copied := *sealed
+	return &copied
+}
+
 func cloneInt64(value *int64) *int64 {
 	if value == nil {
 		return nil
@@ -594,6 +688,7 @@ func cloneInt64(value *int64) *int64 {
 }
 
 func cloneMemorySnapshot(snapshot MemorySnapshotV1) MemorySnapshotV1 {
+	snapshot.Sealed = cloneSealedContent(snapshot.Sealed)
 	snapshot.Tags = cloneStrings(snapshot.Tags)
 	snapshot.SourceTaskIDs = cloneStrings(snapshot.SourceTaskIDs)
 	snapshot.SourceEventIDs = cloneStrings(snapshot.SourceEventIDs)

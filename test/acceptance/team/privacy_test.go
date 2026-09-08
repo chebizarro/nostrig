@@ -16,7 +16,8 @@ import (
 )
 
 // Criterion (h): private task titles and labels do not appear in public relay
-// tags.
+// tags -- and, since nostrig-4tlr, what confidentiality does and does not mean
+// beyond that sentence.
 //
 // This is the criterion most easily reported dishonestly, because the sentence
 // is about *tags* while the thing anyone actually wants is confidentiality. So
@@ -26,22 +27,28 @@ import (
 //   - The literal criterion HOLDS on the native V3 path. A task's title never
 //     enters a tag; neither do its labels, its assignee, or its identifier. The
 //     tag set is structural only: schema, domain, operation, repository, policy.
-//   - The substance DOES NOT hold, and this suite refuses to let that be
-//     inferred from the sentence above. A task's title travels in plaintext
-//     event content. Any relay that stores the event can read it. Task content
-//     encryption is deferred; the epoch-key groundwork in epoch_test.go is the
-//     key distribution that a future consumer would use, and no consumer has
-//     adopted it yet.
+//   - The substance now holds for exactly ONE content family. Memory content is
+//     sealed under the team epoch key, so a relay storing the event cannot read
+//     it and a removed member cannot either -- proved end to end in
+//     content_encryption_test.go, designed in
+//     docs/designs/content-encryption-boundary.md.
+//   - The substance DOES NOT hold for task, attachment, or search content, and
+//     this suite refuses to let that be inferred from the sentence above. A
+//     task's title still travels in plaintext event content. Any relay that
+//     stores the event can read it. The assertion below fails the day task
+//     content encryption lands, which is the signal to rewrite this comment and
+//     the inventory row rather than to discover the change later.
 //   - On the `bd` compatibility path, labels ARE public tags by design, because
 //     that path exists to be readable by Beads-shaped tooling. It is named here
 //     so nobody discovers it later and calls it a regression.
-//   - Two families really are sealed today, and this suite proves it rather
+//   - Two more families really are sealed today, and this suite proves it rather
 //     than asserting it: notification delivery and team epoch-key distribution
 //     disclose nothing on the wire but the one recipient they are for.
 //
-// The epic row for this criterion is therefore PARTIAL-by-design, and the
-// reason is written down here in executable form.
-func TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted(t *testing.T) {
+// The epic row for this criterion is therefore still PARTIAL, but partial in a
+// smaller way than it was, and the reason is written down here in executable
+// form.
+func TestPrivateTagsHoldAndOnlyMemoryContentIsEncrypted(t *testing.T) {
 	f := newTeamFixture(t)
 	const secretTitle = "Acquire Northgate Holdings before the announcement"
 	const secretLabel = "project-northgate"
@@ -64,11 +71,44 @@ func TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted(t *testing
 		assertNoTagContains(t, event, secretLabel, "the label")
 	})
 
-	t.Run("but the title is plaintext on the wire", func(t *testing.T) {
+	t.Run("but a task title is still plaintext on the wire", func(t *testing.T) {
 		event := f.taskFieldOperation("task-plain", "title", secretTitle, f.at.Add(2*time.Minute))
 		if !strings.Contains(event.Content, secretTitle) {
 			t.Fatal("the title was not in plaintext content; task content encryption may have landed, " +
-				"in which case the ledger entry for criterion (h) must be upgraded from PARTIAL")
+				"in which case the ledger entry for criterion (h) must be upgraded and this assertion " +
+				"replaced by a confidentiality assertion like the memory one below")
+		}
+	})
+
+	t.Run("while memory content is sealed and unreadable without the epoch key", func(t *testing.T) {
+		// The confidentiality assertion the plaintext one above used to stand in
+		// for. It is deliberately in the same suite as its opposite, so the two
+		// families cannot be confused for one another by a reader who only
+		// remembers that "private team data" has a test.
+		epochKey, err := nip34.GenerateTeamEpochKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := f.publishSealedMemory("northgate/holdings", epochKey, 1, secretTitle, f.at.Add(3*time.Minute))
+		if strings.Contains(event.Content, secretTitle) {
+			t.Fatalf("sealed memory content travelled in the clear: %s", event.Content)
+		}
+		assertNoTagContains(t, event, secretTitle, "the memory body")
+
+		// Positive control, so "absent" is confidentiality rather than an empty
+		// event: the holder of the epoch key reads exactly what was written.
+		if got := f.openSealedMemory(epochKey, event, 1); got != secretTitle {
+			t.Fatalf("the epoch key holder read %q", got)
+		}
+		// And a key that was never distributed reads nothing.
+		stranger, err := nip34.GenerateTeamEpochKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := nip34.OpenMemoryContent(stranger, sealedRecordOf(t, event), nip34.MemoryContentBinding{
+			Repository: f.repository, MemoryID: memoryIDOf(t, event), Team: f.team, Epoch: 1,
+		}); err == nil {
+			t.Fatal("an unrelated key opened sealed memory content")
 		}
 	})
 

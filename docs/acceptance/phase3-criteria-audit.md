@@ -69,7 +69,7 @@ Phase 2 closed with three PARTIAL criteria, two of which Phase 3 inherited. Both
 
 | Inherited limit | Phase 2 criterion | Still true today | Fail-if-improved assertion |
 | --- | --- | --- | --- |
-| removed-member content encryption | Removed members cannot decrypt future private events | Task, memory, attachment and search CONTENT remains plaintext. The epoch key itself, notification delivery, and epoch-key distribution are sealed; nothing else is. | `test/acceptance/team.TestPrivateTitlesAndLabelsAreAbsentFromPublicTagsButNotEncrypted · make acceptance-team` |
+| removed-member content encryption | Removed members cannot decrypt future private events | Partly lifted and still inherited. MEMORY content is now sealed under the team epoch key, and the removed-member claim is proved over real content for that family. TASK, ATTACHMENT and SEARCH content remains plaintext, so for those families the sentence still means the epoch key itself, notification delivery, and epoch-key distribution. | `test/acceptance/team.TestPrivateTagsHoldAndOnlyMemoryContentIsEncrypted · make acceptance-team` |
 | projected export completeness | A team can export its complete canonical and projected state without access to the hosted UI provider | The projected export improved in Phase 3 -- it now carries projects, cycles, saved views and templates -- and still declares five omitted families as bounded_incomplete rather than implying emptiness. | `test/acceptance/team.TestTeamExportsItsStateWithNoHostedProvider · make acceptance-team` |
 
 <!-- END GENERATED: criteria-table -->

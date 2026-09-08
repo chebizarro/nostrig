@@ -269,6 +269,13 @@ func (r *Reducer) Snapshot(policy, policyEventID string) (protocol.MemorySnapsho
 		Frontier: append([]string(nil), r.frontier...), Completeness: protocol.MemoryCompletenessComplete,
 	}
 	if !snapshot.Deleted {
+		// Sealed content is copied verbatim and never re-encrypted. Re-sealing
+		// would draw a fresh nonce, which would change the state digest of an
+		// unchanged memory and make projection non-deterministic.
+		if payload.Sealed != nil {
+			sealed := *payload.Sealed
+			snapshot.Sealed = &sealed
+		}
 		snapshot.Title = payload.Title
 		snapshot.Body = payload.Body
 		snapshot.Tags = append([]string(nil), payload.Tags...)
@@ -614,6 +621,10 @@ func clonePayload(payload protocol.MemoryAppendPayload) protocol.MemoryAppendPay
 }
 
 func cloneSnapshot(snapshot protocol.MemorySnapshotV1) protocol.MemorySnapshotV1 {
+	if snapshot.Sealed != nil {
+		sealed := *snapshot.Sealed
+		snapshot.Sealed = &sealed
+	}
 	snapshot.Tags = append([]string(nil), snapshot.Tags...)
 	snapshot.SourceTaskIDs = append([]string(nil), snapshot.SourceTaskIDs...)
 	snapshot.SourceEventIDs = append([]string(nil), snapshot.SourceEventIDs...)
