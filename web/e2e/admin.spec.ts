@@ -11,9 +11,13 @@ const snapshot = {
   generationId: eventId, repository,
   organizations: { rows: [{ coordinate: organization, id: 'org', displayName: 'Engineering', visibility: 'private', sourceEventId: eventId }], count: 1 },
   teams: { rows: [{ coordinate: team, organization, parent: null, id: 'team', displayName: 'Web', visibility: 'public', sourceEventId: eventId }], count: 1 },
-  grants: { rows: [{ coordinate: 'grant-coordinate', team, principal: owner, grantId: 'e'.repeat(64), state: 'active', roles: ['admin'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy, policyEventId: eventId, frontier: ['e'.repeat(64)], sourceEventId: eventId }], count: 1 },
+  grants: { rows: [{ coordinate: 'grant-coordinate', team, principal: owner, grantId: 'e'.repeat(64), state: 'active', roles: ['admin'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy, policyEventId: eventId, frontier: ['e'.repeat(64)], sourceEventId: eventId, appCoordinate: null }], count: 1 },
   workflows: { rows: [{ coordinate: 'workflow-coordinate', scope: team, repository, team, policy, policyEventId: eventId, sourceEventId: eventId, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { schema: 'manifest.workflow-configuration.v1', repository, team, policy, policy_event_id: eventId, initial_state_id: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted' }], priorities: [0,1,2,3,4].map((value) => ({ value, name: `P${value}` })) } }], count: 1 },
   templates: { rows: [{ coordinate: 'template-coordinate', scope: repository, sourceEventId: eventId, template }], count: 1 },
+  // The apps collection is part of the snapshot the Worker serves, and the
+  // grants panel now reads it to say WHICH APP an installation installs. It was
+  // absent here, which is how a fixture drifts from the shape it stands in for.
+  apps: { rows: [], count: 0 },
   viewer: { level: 'owner', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, grantId: null, policy, policyEventId: eventId, coordinator: owner, evidenceEventIds: [eventId], complete: true, reason: null },
   evidence,
 }

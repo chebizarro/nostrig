@@ -15,7 +15,7 @@ const snapshot: AdminSnapshot = {
   generationId: 'g', repository,
   organizations: { rows: [{ coordinate: organization, id: 'org', displayName: 'Org', visibility: 'private', sourceEventId: eventId }], count: 1 },
   teams: { rows: [{ coordinate: team, organization, parent: null, id: 'team', displayName: 'Team', visibility: 'public', sourceEventId: eventId }], count: 1 },
-  grants: { rows: [{ coordinate: `30910:${coordinator}:${buildDValue('grant', team, coordinator)}`, team, principal: coordinator, grantId: 'e'.repeat(64), state: 'active', roles: ['admin'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy, policyEventId: eventId, frontier: ['e'.repeat(64)], sourceEventId: 'f'.repeat(64) }], count: 1 },
+  grants: { rows: [{ coordinate: `30910:${coordinator}:${buildDValue('grant', team, coordinator)}`, team, principal: coordinator, grantId: 'e'.repeat(64), state: 'active', roles: ['admin'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy, policyEventId: eventId, frontier: ['e'.repeat(64)], sourceEventId: 'f'.repeat(64), appCoordinate: null }], count: 1 },
   workflows: { rows: [{ coordinate: workflowCoordinate, scope: team, repository, team, policy, policyEventId: eventId, sourceEventId: eventId, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { schema: 'manifest.workflow-configuration.v1', repository, team, policy, policy_event_id: eventId, initial_state_id: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted' }], priorities: [0,1,2,3,4].map((value) => ({ value, name: `P${value}` })) } }], count: 1 },
   templates: { rows: [{ coordinate: `30910:${owner}:${buildDValue('template', team, 'bug')}`, scope: team, sourceEventId: eventId, template }], count: 1 },
   apps: { rows: [], count: 0 },
@@ -104,6 +104,39 @@ describe('typed administration planner', () => {
  */
 describe('an administrative event may not cite a policy nobody observed', () => {
   const unobserved: AdminSnapshot = { ...snapshot, viewer: { ...snapshot.viewer, policy: null, policyEventId: null } }
+
+  // nostrig-ifro. A principal holds at most one live grant per team, so a
+  // hand-issued grant to a principal that already holds an app installation
+  // does not sit beside it -- the reducer retires the installation and replaces
+  // a consented, profile-narrowed authorization with an unbounded one. Nothing
+  // on the grant form says so, and before the app coordinate reached this row
+  // type the planner could not have known either.
+  it('refuses an ordinary grant that would silently supersede an app installation', () => {
+    const app = `30910:${owner}:${buildDValue('app', repository, 'helpdesk')}`
+    const installed: AdminSnapshot = { ...snapshot, grants: { count: 2, rows: [
+      ...snapshot.grants.rows,
+      { coordinate: `30910:${coordinator}:${buildDValue('grant', team, principal)}`, team, principal, grantId: 'a'.repeat(64),
+        state: 'active', roles: ['integration-bot'], repositoryScopes: [repository], methodScopes: [], expiresAt: null,
+        policy, policyEventId: eventId, frontier: ['a'.repeat(64)], sourceEventId: 'b'.repeat(64), appCoordinate: app },
+    ] } }
+    const plan = planAdminAction(installed, { type: 'grant', team, principal, roles: ['team-member'], methodScopes: [] }, context)
+    expect(plan.kind).toBe('refused')
+    // The refusal names the app, because "this principal is an app" is the
+    // fact the operator is missing and a bare pubkey does not carry it.
+    expect(plan.kind === 'refused' && plan.reason).toContain(app)
+
+    // It is scoped to the team the supersede would happen in, and to a live
+    // installation. A refusal wider than the reducer's own rule would block
+    // ordinary administration for no reason.
+    const other = `30910:${owner}:${buildDValue('team', organization, 'other')}`
+    const elsewhere: AdminSnapshot = { ...installed,
+      teams: { count: 2, rows: [...installed.teams.rows, { ...installed.teams.rows[0]!, coordinate: other, id: 'other' }] } }
+    expect(planAdminAction(elsewhere, { type: 'grant', team: other, principal, roles: ['team-member'], methodScopes: [] }, context).kind).toBe('mutation')
+    const revoked: AdminSnapshot = { ...installed, grants: { count: 2, rows: installed.grants.rows.map((row) =>
+      row.appCoordinate === null ? row : { ...row, state: 'revoked' as const }) } }
+    expect(planAdminAction(revoked, { type: 'grant', team, principal, roles: ['team-member'], methodScopes: [] }, context).kind,
+      'an uninstalled app leaves the principal grantable again').toBe('mutation')
+  })
 
   it('refuses a grant rather than planning an event with a null policy tag', () => {
     const plan = planAdminAction(unobserved, { type: 'grant', team, principal, roles: ['admin'], methodScopes: [] }, context)

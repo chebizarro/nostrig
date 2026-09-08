@@ -13,7 +13,7 @@ const snapshot: AdminSnapshot = {
   generationId: 'g', repository,
   organizations: { rows: [{ coordinate: organization, id: 'org', displayName: 'Engineering', visibility: 'private', sourceEventId: event }], count: 1 },
   teams: { rows: [{ coordinate: team, organization, parent: null, id: 'team', displayName: 'Web', visibility: 'public', sourceEventId: event }], count: 1 },
-  grants: { rows: [{ coordinate: 'grant', team, principal: key('c'), grantId: key('e'), state: 'active', roles: ['team-member'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy: 'policy', policyEventId: event, frontier: [key('e')], sourceEventId: event }], count: 1 },
+  grants: { rows: [{ coordinate: 'grant', team, principal: key('c'), grantId: key('e'), state: 'active', roles: ['team-member'], repositoryScopes: [repository], methodScopes: [], expiresAt: null, policy: 'policy', policyEventId: event, frontier: [key('e')], sourceEventId: event, appCoordinate: null }], count: 1 },
   workflows: { rows: [{ coordinate: 'workflow', scope: repository, repository, team: null, policy: 'policy', policyEventId: event, sourceEventId: event, initialStateId: 'open', states: [{ id: 'open', name: 'Open', category: 'unstarted', disabled: false }], data: { priorities: [0,1,2,3,4] } }], count: 1 },
   templates: { rows: [{ coordinate: 'template', scope: repository, sourceEventId: event, template: { schema: 'manifest.template.v1', repository, template_id: 'bug', variant: 'issue', policy: 'policy', policy_event_id: event, name: 'Bug', issue: { title_pattern: 'Bug' } } }], count: 1 },
   apps: { rows: [{
@@ -88,6 +88,59 @@ describe('accessible administration', () => {
     expect(screen.getByText(/grouped CLI rotation and distribution workflow/i)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Review grant' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Review revocation' })).not.toBeInTheDocument()
+  })
+
+  // nostrig-ifro. An installation is an ordinary grant carrying one extra
+  // block, so on this table it was `integration-bot` and nothing else --
+  // identical to a hand-issued bot grant, with the app it delegates to nowhere
+  // on screen. WHICH APP is the whole question an operator has here.
+  it('names the app an installation installs, and links it only when the registration is observed', () => {
+    const installation = {
+      ...snapshot.grants.rows[0]!, coordinate: 'install', principal: key('f'), grantId: key('1'),
+      roles: ['integration-bot' as const], appCoordinate: snapshot.apps.rows[0]!.coordinate,
+    }
+    const navigate = vi.fn()
+    const installed = { ...snapshot, grants: { count: 2, rows: [...snapshot.grants.rows, installation] } }
+    const { rerender } = render(<AdminScreen snapshot={installed} evidence={snapshot.evidence} section="grants" busy={false} onNavigate={navigate} onAction={vi.fn()} />)
+
+    // The observed registration is reachable: the coordinate is a control that
+    // takes the operator to the row where it becomes a name and a scope list.
+    const link = screen.getByTestId('grant-app-link')
+    expect(link).toHaveTextContent(snapshot.apps.rows[0]!.coordinate)
+    fireEvent.click(link)
+    expect(navigate).toHaveBeenCalledWith('apps')
+
+    // And an ordinary grant claims no app at all, so the column distinguishes
+    // rather than decorates.
+    const rows = screen.getAllByTestId('grant-row')
+    expect(rows.map((row) => row.getAttribute('data-app-coordinate'))).toEqual(['', snapshot.apps.rows[0]!.coordinate])
+
+    // A revoked registration renders every installation of it inert while the
+    // grant still reads `active`. That is exactly the state an operator must
+    // not have to infer, so it is said rather than left to the apps panel.
+    rerender(<AdminScreen snapshot={{ ...installed, apps: { count: 1, rows: [{ ...snapshot.apps.rows[0]!, state: 'revoked' as const, revokedAt: 10 }] } }} evidence={snapshot.evidence} section="grants" busy={false} onNavigate={navigate} onAction={vi.fn()} />)
+    expect(screen.getByTestId('grant-app-revoked')).toHaveTextContent('admits nothing')
+
+    // With no observed registration the coordinate is plain text: this client
+    // cannot prove the app exists, and a link to a row that is not there would
+    // claim otherwise. It is also what a viewer who may revoke grants but may
+    // not manage apps sees, because it observes no registrations at all.
+    rerender(<AdminScreen snapshot={{ ...installed, apps: { count: 0, rows: [] } }} evidence={snapshot.evidence} section="grants" busy={false} onNavigate={navigate} onAction={vi.fn()} />)
+    expect(screen.queryByTestId('grant-app-link')).not.toBeInTheDocument()
+    expect(screen.getByTestId('grant-app-coordinate')).toHaveTextContent(snapshot.apps.rows[0]!.coordinate)
+  })
+
+  // Found by the e2e suite while adding the column above: reading the apps
+  // collection to render GRANTS made a snapshot without one throw, and the
+  // whole panel -- issue form, table, every revocation control -- disappeared.
+  // The snapshot crosses a postMessage boundary from a Worker that need not be
+  // this build, so "the field is not there" is a shape that really arrives.
+  it('renders the grants panel from a snapshot that predates the application column', () => {
+    const { apps: _apps, ...withoutApps } = snapshot
+    const stale = { ...withoutApps, grants: { count: 1, rows: snapshot.grants.rows.map(({ appCoordinate: _drop, ...row }) => row) } }
+    render(<AdminScreen snapshot={stale as unknown as AdminSnapshot} evidence={snapshot.evidence} section="grants" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Review revocation' })).toBeVisible()
+    expect(screen.getByTestId('grant-row')).toHaveAttribute('data-app-coordinate', '')
   })
 
   it('retains certified administration beside a pending receipt', () => {

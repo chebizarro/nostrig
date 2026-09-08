@@ -51,7 +51,7 @@ export function AdminScreen({ snapshot, evidence, section, busy, onNavigate, onA
     <div role="tabpanel" aria-label={LABELS[active]}>
       {active === 'hierarchy' && <HierarchyPanel snapshot={snapshot} />}
       {active === 'identity' && <IdentityPanel snapshot={snapshot} />}
-      {active === 'grants' && <><GrantPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} /><PrivateTeamPanel snapshot={snapshot} /></>}
+      {active === 'grants' && <><GrantPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} onNavigate={onNavigate} /><PrivateTeamPanel snapshot={snapshot} /></>}
       {active === 'workflows' && <section aria-labelledby="workflows-heading"><h3 id="workflows-heading">Workflow configuration</h3><p><strong>{snapshot.workflows.count}</strong> visible workflows</p>{snapshot.workflows.rows.map((row) => <WorkflowEditor key={row.coordinate} workflow={row} disabled={busy} onConfirm={confirm} />)}</section>}
       {active === 'templates' && <section aria-labelledby="templates-heading"><h3 id="templates-heading">Task templates</h3><p><strong>{snapshot.templates.count}</strong> visible templates</p>{snapshot.templates.rows.map((row) => <TemplateEditor key={row.coordinate} row={row} disabled={busy} onConfirm={confirm} />)}</section>}
       {active === 'apps' && (snapshot.viewer.canManageApps ? <AppRegistrationPanel snapshot={snapshot} disabled={busy} onConfirm={confirm} onInstall={onInstall ?? (() => undefined)} /> : <p>Application registrations require an administrative grant admitting the app/register, app/update, or app/revoke registry methods.</p>)}

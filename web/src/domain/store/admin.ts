@@ -3,6 +3,7 @@ import type {
   IdentityAdmin, IdentityAuthorityAdminRow, IdentityBindingAdminRow, OrganizationAdminRow, TeamAdminRow, TemplateAdminRow, WorkflowAdminRow,
 } from '../entities/admin-types'
 import { decodeAppRegistration } from '../entities/app-registration'
+import { APP_SCOPE_PROFILE_NAMES, appScopeProfileSetMethods, parseAppRegistrationCoordinate } from '../protocol/app-install'
 import { validateConversationOriginsData, validateRoutingRulesData, validateSLAPolicyData } from '../entities/customer-entities'
 import {
   assertPolicyCoordinate, assertRepositoryCoordinate, buildDValue, coordinateParts, parseOrganizationCoordinate, parseProjectCoordinate,
@@ -18,6 +19,9 @@ const ROLES = new Set<AdminRole>([
   'triager', 'integration-bot', 'notification-worker',
 ])
 const HEX64 = /^[0-9a-f]{64}$/
+const GRANT_SNAPSHOT_SCHEMAS = new Set([
+  'manifest.role-grant-snapshot.v1', 'manifest.role-grant-snapshot.v2', 'manifest.role-grant-snapshot.v3',
+])
 const STATUS = new Set(['triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled'])
 
 function object(data: string): Record<string, unknown> | null {
@@ -177,6 +181,78 @@ function team(row: EntityProjection, repository: string, owner: string): TeamAdm
   } catch { return null }
 }
 
+/**
+ * The app installation a v3 grant snapshot carries, as a coordinate.
+ *
+ * It throws rather than returning null on every violation, because `grant`
+ * catches and drops the whole row: a snapshot whose installation block breaks
+ * the protocol's rules is not a grant to render with one field missing, it is a
+ * grant this client must not present at all.
+ *
+ * The rules are the coordinator's own, restated because a relay-only client has
+ * no coordinator to ask and a reader that admitted more than the authority does
+ * would show an authority nobody granted:
+ *
+ *   - v3 and the block imply each other. A v3 grant with no block claims a
+ *     capability it does not carry; a block on v1/v2 is a widening that every
+ *     already-deployed reader ignores.
+ *   - Exactly the integration-bot role. An installation carrying `admin` would
+ *     be an app holding a human's authority.
+ *   - Method scopes may only NARROW the consented profiles, never exceed them.
+ *   - No delegation: an app that could sub-delegate could widen its own blast
+ *     radius past what the installer approved.
+ */
+function grantAppCoordinate(
+  data: Record<string, unknown>, repository: string, principal: string,
+  roles: readonly string[], methodScopes: readonly string[],
+): string | null {
+  const block = data['app']
+  const present = block !== undefined && block !== null
+  if ((data['schema'] === 'manifest.role-grant-snapshot.v3') !== present) {
+    throw new Error('a grant carries an app installation exactly when it uses the v3 schema')
+  }
+  if (!present) return null
+  if (typeof block !== 'object' || Array.isArray(block)) throw new Error('the app installation must be an object')
+  const app = block as Record<string, unknown>
+  const coordinate = text(app['app_coordinate'])
+  if (coordinate === null) throw new Error('an app installation must name its app coordinate')
+  // Throws on a coordinate that is not an app registration coordinate at all.
+  if (parseAppRegistrationCoordinate(coordinate).repository !== repository) {
+    throw new Error('the app installation names an app outside this repository')
+  }
+  if (!HEX64.test(String(app['app_event_id'] ?? '')) || !HEX64.test(String(app['challenge_event_id'] ?? ''))) {
+    throw new Error('an app installation must pin the app revision and the consent it was issued against')
+  }
+  const installer = String(app['installer_pubkey'] ?? '')
+  if (!HEX64.test(installer)) throw new Error('an app installation must name its installer')
+  // The installer delegates to the app; a block naming the app as its own
+  // installer is a self-issued authorization wearing a consent's clothes.
+  if (installer === principal) throw new Error('an app installation installer must differ from the installed principal')
+  const profiles = strings(app['scope_profiles'])
+  if (profiles === null) throw new Error('an app installation must name its consented scope profiles')
+  // The emptiness and duplication checks are here rather than borrowed from
+  // appScopeProfileSetMethods, which refuses an unknown profile BY NAME but
+  // returns an empty method set for an empty profile list rather than refusing
+  // it -- as does its Go counterpart. Both languages refuse the empty set one
+  // layer up, in the block's canonicalization, and this is that layer: an
+  // installation consented to nothing is not a narrow installation, it is a
+  // grant whose block says nothing about what was approved.
+  if (profiles.length === 0 || profiles.length > APP_SCOPE_PROFILE_NAMES.length || new Set(profiles).size !== profiles.length) {
+    throw new Error('an app installation must name a non-empty set of distinct scope profiles')
+  }
+  // Throws by name on an unknown profile: silently dropping one would make a
+  // wider consent look narrower.
+  const admitted = appScopeProfileSetMethods(profiles)
+  for (const method of methodScopes) {
+    if (!admitted.includes(method)) throw new Error(`method scope ${method} is outside the consented scope profiles`)
+  }
+  if (roles.length !== 1 || roles[0] !== 'integration-bot') {
+    throw new Error('an app installation must carry exactly the integration-bot role')
+  }
+  if (data['parent_grant_id'] !== undefined) throw new Error('an app installation may not be delegated')
+  return coordinate
+}
+
 function grant(row: EntityProjection, repository: string, coordinator: string, policy: string, policyEventId: string): GrantAdminRow | null {
   try {
     if (teamAnchorRepository(row.scope) !== repository || row.author.toLowerCase() !== coordinator) return null
@@ -191,7 +267,7 @@ function grant(row: EntityProjection, repository: string, coordinator: string, p
     const state = data['state']
     const expires = data['expires_at']
     const schema = data['schema']
-    if ((schema !== 'manifest.role-grant-snapshot.v1' && schema !== 'manifest.role-grant-snapshot.v2') || (schema === 'manifest.role-grant-snapshot.v1' && Object.prototype.hasOwnProperty.call(data, 'task_scopes')) || data['team'] !== row.scope || data['principal'] !== row.entityId || !HEX64.test(String(data['principal'] ?? '')) || !HEX64.test(String(data['grant_id'] ?? '')) || (state !== 'active' && state !== 'revoked') ||
+    if (!GRANT_SNAPSHOT_SCHEMAS.has(String(schema)) || (schema === 'manifest.role-grant-snapshot.v1' && Object.prototype.hasOwnProperty.call(data, 'task_scopes')) || data['team'] !== row.scope || data['principal'] !== row.entityId || !HEX64.test(String(data['principal'] ?? '')) || !HEX64.test(String(data['grant_id'] ?? '')) || (state !== 'active' && state !== 'revoked') ||
         roles === null || roles.length === 0 || roles.length > 16 || new Set(roles).size !== roles.length || !roles.every((role) => ROLES.has(role as AdminRole)) ||
         repositories === null || repositories.length === 0 || repositories.length > 64 || new Set(repositories).size !== repositories.length || !repositories.includes(repository) ||
         projects.length > 128 || tasks.length > 512 || methods.length > 256 || frontier === null || frontier.length === 0 || frontier.length > 256 || new Set(frontier).size !== frontier.length ||
@@ -204,6 +280,7 @@ function grant(row: EntityProjection, repository: string, coordinator: string, p
       grantId: data['grant_id'] as string, state, roles: roles as AdminRole[], repositoryScopes: repositories,
       projectScopes: projects, taskScopes: tasks, methodScopes: methods, expiresAt: typeof expires === 'number' ? expires : null, policy, policyEventId,
       frontier, sourceEventId: row.sourceEventId,
+      appCoordinate: grantAppCoordinate(data, repository, data['principal'] as string, roles, methods),
     }
   } catch { return null }
 }

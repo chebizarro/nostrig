@@ -124,6 +124,23 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
       let cliOperation: 'grant-issue' | 'grant-revoke'
       if (action.type === 'grant') {
         if (!isLowerHex(action.principal, 32)) return refuse('principal must be a lowercase public key')
+        // A principal holds at most one live grant per team: the reducer
+        // retires the previous one when a new one is issued. So issuing an
+        // ordinary grant to a principal that already holds an app installation
+        // does not sit beside the installation -- it SUPERSEDES it, replacing a
+        // consented, app-bound, profile-narrowed authorization with an
+        // unbounded hand-issued one, and the installer's consent is discarded
+        // without anyone being asked.
+        //
+        // Refusing is not a policy this client invents; it is a refusal to
+        // perform a destructive act whose destructiveness is invisible on the
+        // form. The uninstall path stays open: revoke the installation first,
+        // and this same action then succeeds.
+        const installation = snapshot.grants.rows.find((row) =>
+          row.team === team && row.principal === action.principal && row.state === 'active' && row.appCoordinate !== null)
+        if (installation !== undefined) {
+          return refuse(`this principal holds the installation of ${installation.appCoordinate} in this team; issuing an ordinary grant would supersede it and discard the installer's consent, so revoke the installation first`)
+        }
         const roles = sortedUnique(action.roles)
         if (roles.length === 0 || !roles.every((role) => GRANTABLE.has(role as AdminRole))) return refuse('select only grantable protocol roles')
         const methodScopes = sortedUnique(action.methodScopes.map((method) => method.trim()))

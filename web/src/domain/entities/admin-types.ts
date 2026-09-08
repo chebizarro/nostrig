@@ -40,6 +40,22 @@ export interface GrantAdminRow {
   readonly policyEventId: string
   readonly frontier: readonly string[]
   readonly sourceEventId: string
+  /**
+   * The app registration this grant installs, or null when the grant installs
+   * nothing.
+   *
+   * An installation is an ordinary grant carrying one extra block, so on screen
+   * it was indistinguishable from a hand-issued bot grant: both show
+   * `roles: [integration-bot]` and nothing else, and WHICH APP holds the
+   * authority appeared nowhere (nostrig-ifro). That is the one question an
+   * operator looking at an installation actually has, and it is the one this
+   * field answers.
+   *
+   * It is required rather than optional, and null rather than absent, so that
+   * every construction site has to say which of the two a grant is instead of
+   * leaving the distinction to a missing property.
+   */
+  readonly appCoordinate: string | null
 }
 
 export interface WorkflowStateAdminRow {

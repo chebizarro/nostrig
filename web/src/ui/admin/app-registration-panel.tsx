@@ -153,7 +153,11 @@ function AppRegistrationRow({ row, snapshot, disabled, ownerSigned, onConfirm, o
   const [target, setTarget] = useState('')
   const [redirect, setRedirect] = useState('')
   const [profiles, setProfiles] = useState<readonly string[]>(row.scopeProfiles)
-  return <article aria-label={row.name} data-testid={`app-${row.id}`} data-app-state={row.state}>
+  // Addressable and focusable so a grant that installs this app can send an
+  // operator straight here. Coming from a grant row, the coordinate is all the
+  // operator has; this is where it becomes a name, a homepage, and the scope
+  // profiles the installation was consented against.
+  return <article id={`app-registration-${row.id}`} tabIndex={-1} aria-label={row.name} data-testid={`app-${row.id}`} data-app-state={row.state}>
     <h4>{row.name}</h4>
     <dl>
       <dt>Coordinate</dt><dd><code>{row.coordinate}</code></dd>

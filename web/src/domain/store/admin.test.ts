@@ -178,6 +178,60 @@ describe('admin snapshot authority and visibility', () => {
     }
   })
 
+  // nostrig-ifro. An app installation is an ordinary grant carrying one extra
+  // block, and before this the browser did worse than hide the block: the v3
+  // schema was not in the accepted set at all, so the whole row was dropped and
+  // an installed app was invisible in the grants panel.
+  //
+  // Dropping it cost more than the display. Every grant and revocation this
+  // client plans cites the team's grant-operation frontier, assembled from the
+  // rows it can see, so a team with an installed app produced operations whose
+  // parents were missing the installation's own frontier.
+  it('surfaces the app an installation installs and refuses a block that breaks the installation rules', () => {
+    const install = (overrides: Record<string, unknown> = {}, block: Record<string, unknown> | null = {}) => {
+      const data = { ...JSON.parse(grant().data), schema: 'manifest.role-grant-snapshot.v3', roles: ['integration-bot'], ...overrides }
+      if (block === null) delete data['app']
+      else data['app'] = {
+        app_coordinate: appCoordinate, app_event_id: id('a'), challenge_event_id: id('b'),
+        installer_pubkey: owner, scope_profiles: ['task:read'], ...block,
+      }
+      return { ...grant(), data: JSON.stringify(data) }
+    }
+    const rows = (row: EntityProjection) => buildAdminSnapshot([policy, org, teamRow, row, appRegistration], repository, owner, evidence, 10).grants
+
+    const installed = rows(install())
+    expect(installed.count, 'a v3 installation is a grant this client must show').toBe(1)
+    expect(installed.rows[0]?.appCoordinate).toBe(appCoordinate)
+    // And an ordinary grant is not an installation, which is the distinction
+    // the panel renders. Null rather than absent: "installs nothing" is a fact.
+    expect(buildAdminSnapshot([policy, org, teamRow, grant()], repository, owner, evidence, 10).grants.rows[0]?.appCoordinate).toBeNull()
+
+    // The v3-and-the-block imply each other rule, in both directions.
+    expect(rows(install({}, null)).count, 'v3 claiming an installation it does not carry').toBe(0)
+    expect(rows(install({ schema: 'manifest.role-grant-snapshot.v2' })).count, 'a block a deployed v2 reader would ignore').toBe(0)
+
+    // Each rule that makes an installation a BOUNDED delegation. Any of these
+    // admitted here would show an authority the coordinator never granted.
+    expect(rows(install({ roles: ['admin', 'integration-bot'] })).count, 'an app holding a human role').toBe(0)
+    expect(rows(install({ method_scopes: ['task/update'] })).count, 'method scopes outside the consented profiles').toBe(0)
+    expect(rows(install({ parent_grant_id: id('7') })).count, 'a sub-delegated installation').toBe(0)
+    expect(rows(install({}, { scope_profiles: ['task:invent'] })).count, 'an unknown scope profile').toBe(0)
+    expect(rows(install({}, { scope_profiles: [] })).count, 'consent to nothing').toBe(0)
+    expect(rows(install({}, { installer_pubkey: member })).count, 'an app that installed itself').toBe(0)
+    expect(rows(install({}, { app_coordinate: `30910:${owner}:${buildDValue('app', `30617:${owner}:other`, 'helpdesk')}` })).count,
+      'an app anchored in another repository').toBe(0)
+    expect(rows(install({}, { app_coordinate: team })).count, 'a coordinate that is not an app registration').toBe(0)
+    for (const field of ['app_event_id', 'challenge_event_id']) {
+      expect(rows(install({}, { [field]: 'not-an-event-id' })).count, `${field} must pin a real revision`).toBe(0)
+    }
+
+    // Narrowing WITHIN the consented profiles is the one method-scope shape an
+    // installation may carry, so the refusal above is proved to be about
+    // exceeding the profile rather than about method scopes existing.
+    expect(rows(install({ method_scopes: ['task/get'] }, { scope_profiles: ['task:read'] })).count).toBe(1)
+    expect(rows(install({}, { scope_profiles: ['task:read', 'task:read'] })).count, 'a duplicated profile').toBe(0)
+  })
+
   it('applies method-scoped visibility before every count and follows account switches', () => {
     const scoped = buildAdminSnapshot([policy, org, teamRow, grant('active', coordinator, ['workflow/publish']), workflow, template], repository, member, evidence, 10)
     expect(scoped.viewer.canPublishWorkflow).toBe(true)
