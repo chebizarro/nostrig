@@ -571,38 +571,108 @@ export async function installCoordinator(page: Page, options: CoordinatorOptions
     ;(window as unknown as { Worker: unknown }).Worker = WorkerMock
 
     /**
-     * A relay that stores nothing and says so.
+     * The coordinator's half of the exchange.
      *
-     * Refusing the publish keeps the mutation path fast and honest at once: the
-     * client reports an ambiguous outcome instead of claiming a success it did
-     * not observe, and the registration still becomes visible later, from the
-     * signed event, exactly as the app's own copy says it will.
+     * `submitMutation` does not finish when a relay says OK. The OK means one
+     * relay stored the envelope; the *outcome* is a second NIP-59 wrap the
+     * coordinator sends back, correlated to this command, and the client waits
+     * 30s for it. Until this fixture produced one, every install-target
+     * mutation stopped at the OK and the whole response leg -- correlation,
+     * unwrapping, the acknowledged disposition -- was unexercised (nostrig-2jra).
+     *
+     * The response is built the way a coordinator builds it: a kind-25910 rumor
+     * carrying a JSON-RPC result and naming the command in an `e` tag, sealed
+     * into a kind-13 and wrapped in a kind-1059 addressed to the caller. The
+     * NIP-44 layers are the identity functions the signer mock provides, so the
+     * envelope's *structure* is real and only its cryptography is stubbed.
      */
+    ;(window as any).__relayReceived = []
+    const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+    const quote = (value: string) => {
+      let out = '"'
+      for (const char of value) {
+        out += char === '"' ? '\\"' : char === '\\' ? '\\\\' : char === '\n' ? '\\n' : char === '\r' ? '\\r' : char === '\t' ? '\\t' : char
+      }
+      return `${out}"`
+    }
+    const eventId = async (event: any) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(
+      `[0,"${event.pubkey}",${event.created_at},${event.kind},[${event.tags.map((tag: string[]) => `[${tag.map(quote).join(',')}]`).join(',')}],${quote(event.content)}]`,
+    )))
+    const queuedCommand = (wrapEventId: string) => new Promise<any>((resolve, reject) => {
+      const request = indexedDB.open('manifest-web')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const rows = db.transaction('mutation_queue', 'readonly').objectStore('mutation_queue').getAll()
+        rows.onerror = () => { db.close(); reject(rows.error) }
+        rows.onsuccess = () => { db.close(); resolve(rows.result.find((entry: any) => entry.wrapEventId === wrapEventId) ?? null) }
+      }
+    })
+    const responseWrap = async (caller: string, coordinator: string, tags: string[][], body: unknown) => {
+      const rumor: any = { kind: 25910, pubkey: coordinator, created_at: Math.floor(Date.now() / 1000), tags, content: JSON.stringify(body) }
+      const sealed = { ...rumor, id: await eventId(rumor) }
+      const seal = { kind: 13, id: 'c'.repeat(64), pubkey: coordinator, created_at: rumor.created_at, tags: [], content: JSON.stringify(sealed), sig: '3'.repeat(128) }
+      const wrap: any = { kind: 1059, pubkey: 'b'.repeat(64), created_at: rumor.created_at, tags: [['p', caller]], content: JSON.stringify(seal) }
+      return { ...wrap, id: await eventId(wrap), sig: '4'.repeat(128) }
+    }
+
     class SocketMock {
       static OPEN = 1
       readyState = 1
       listeners = new Map<string, Array<(event: unknown) => void>>()
+      responseSubscriptions: string[] = []
       constructor() { queueMicrotask(() => this.emit('open', new Event('open'))) }
       addEventListener(type: string, listener: (event: unknown) => void) {
         this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener])
       }
       send(raw: string) {
-        const message = JSON.parse(raw) as [string, { id: string }]
+        const message = JSON.parse(raw) as any[]
+        if (message[0] === 'REQ') {
+          if (message.slice(2).some((filter: any) => Array.isArray(filter?.kinds) && filter.kinds.includes(21059))) {
+            this.responseSubscriptions.push(message[1])
+          }
+          return
+        }
         if (message[0] !== 'EVENT') return
+        ;(window as any).__relayReceived.push(message[1])
         // Answered on a later turn, never inside `send`. The publisher registers
         // the waiter for an event id only AFTER `publishToAll` returns, so a
         // socket that replied synchronously would answer before anyone was
         // listening and the publish would sit out its whole timeout.
         queueMicrotask(() => {
           this.emit('message', new MessageEvent('message', {
-            data: JSON.stringify(['OK', message[1].id, false, 'blocked: this fixture relay stores nothing']),
+            data: JSON.stringify(['OK', message[1].id, true, 'saved']),
           }))
         })
+        ;(window as any).__coordinatorAnswer = (async () => {
+          const entry = await queuedCommand(message[1].id)
+          if (entry === null) throw new Error('the fixture found no queued command for the published wrap')
+          const wraps = [
+            await responseWrap(entry.signerPubkey, entry.recipient, [['p', entry.signerPubkey], ['e', 'f'.repeat(64)]], {
+              jsonrpc: '2.0', id: '1', error: { code: 403, message: 'refused: a command this caller never sent' },
+            }),
+            await responseWrap(entry.signerPubkey, entry.recipient, [['p', entry.signerPubkey], ['e', entry.requestEventId]], {
+              jsonrpc: '2.0', id: entry.correlationId, result: { accepted: true, request_event_id: entry.requestEventId },
+            }),
+          ]
+          return () => {
+            for (const subscription of this.responseSubscriptions) {
+              for (const wrap of wraps) {
+                this.emit('message', new MessageEvent('message', { data: JSON.stringify(['EVENT', subscription, wrap]) }))
+              }
+            }
+          }
+        })()
       }
       close() {}
       emit(type: string, event: unknown) { for (const listener of this.listeners.get(type) ?? []) listener(event) }
     }
     ;(window as unknown as { WebSocket: unknown }).WebSocket = SocketMock
+    ;(window as any).__deliverCoordinatorResponse = async () => {
+      const answer = (window as any).__coordinatorAnswer
+      if (answer === undefined) throw new Error('no command was published for the coordinator to answer')
+      ;(await answer)()
+    }
 
     const bridge = window as unknown as { __manifestSign(raw: string): Promise<string> }
     ;(window as unknown as { nostr: unknown }).nostr = {

@@ -3,7 +3,7 @@ import {
   APP_ID, APP_NAME, APP_PRINCIPAL, CONTACT_PUBKEY, COORDINATOR_ORIGIN, COORDINATOR_RETURN_URL,
   InstallTargetService, NARROWED_METHOD_SCOPES, OTHER_APP_PRINCIPAL, SCOPE_EXCEEDING_MESSAGE,
   TARGET_ALTERNATE_URL, TARGET_CALLBACK_URL, TARGET_HOMEPAGE, TARGET_ORIGIN, TARGET_REDIRECT_PATTERN,
-  deriveStateToken, installCoordinator,
+  deriveStateToken, installCoordinator, INSTALLER_PUBKEY,
 } from './support/install-target'
 
 /**
@@ -81,6 +81,13 @@ async function registerApp(page: Page): Promise<void> {
   await expect(page.getByTestId('app-register-submit')).toBeEnabled()
   await page.getByTestId('app-register-submit').click()
   await page.getByRole('button', { name: 'Sign and publish' }).click()
+
+  // Wait for the relay to confirm receipt, then deliver the coordinator
+  // response so the mutation is acknowledged and the row becomes visible.
+  await expect(page.getByTestId('pending-intent')).toHaveAttribute('data-phase', 'published', { timeout: 2_000 })
+  await page.evaluate(() => (window as any).__deliverCoordinatorResponse())
+  await expect(page.getByTestId('pending-intent')).toHaveAttribute('data-phase', 'acknowledged', { timeout: 5_000 })
+
   // The registration is not claimed until it is observed, so the row appearing
   // is the read side catching up rather than the form asserting success.
   await expect(page.getByTestId(`app-${APP_ID}`)).toBeVisible()
@@ -172,6 +179,16 @@ test('an owner registers an app, consents, is handed to the target origin, and r
 
   await connectAndOpenApps(page)
   await registerApp(page)
+
+  // The signed event actually reached the relay, and it is a NIP-59 gift wrap
+  // addressed to the coordinator under an ephemeral key (not the inner event).
+  await expect.poll(() => page.evaluate(() => (window as any).__relayReceived.length)).toBe(1)
+  const [published] = await page.evaluate(() => (window as any).__relayReceived)
+  expect(published.kind).toBe(1059)
+  expect(published.id).toMatch(/^[0-9a-f]{64}$/)
+  expect(published.sig).toMatch(/^[0-9a-f]{128}$/)
+  expect(published.pubkey).not.toBe(INSTALLER_PUBKEY)
+  expect(published.tags).toContainEqual(['p', INSTALLER_PUBKEY])
 
   // The registration is the app's outer ceiling, and it is signed state rather
   // than anything this bundle knows: the return target below is only reachable
