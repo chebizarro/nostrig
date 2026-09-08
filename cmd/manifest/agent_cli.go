@@ -901,6 +901,7 @@ func duplicateTargetFromFlags(preferred, legacy string) (string, error) {
 
 func newTaskSupersedeCmd() *cobra.Command {
 	var taskID, baseEventID, replacementTaskID, withTaskID, replacementBaseEventID, reason, repoAddr string
+	var expectedPrimaryFrontier, expectedReplacementFrontier string
 	opts := defaultMutationOptions()
 	cmd := &cobra.Command{
 		Use: "supersede OLD --with NEW", Short: "Durably supersede and close one exact task revision with another",
@@ -932,9 +933,26 @@ func newTaskSupersedeCmd() *cobra.Command {
 					return exitError(exitUsage, fmt.Errorf("invalid %s: %w", flag, err))
 				}
 			}
+			// The two strict-V3 bases are a pair. This CLI takes every
+			// precondition as an explicit flag, so unlike bd it cannot resolve
+			// the missing half itself -- a caller that passes one and not the
+			// other is told here, before signing, rather than being refused by
+			// the coordinator afterwards (nostrig-jarc).
+			primaryFrontier := strings.TrimSpace(expectedPrimaryFrontier)
+			replacementFrontier := strings.TrimSpace(expectedReplacementFrontier)
+			if (primaryFrontier == "") != (replacementFrontier == "") {
+				return exitError(exitUsage, fmt.Errorf(
+					"--expected-primary-frontier-digest and --expected-replacement-frontier-digest are a pair: "+
+						"supersede links two tasks, and citing one frontier without the other protects one "+
+						"task and leaves the other silently unprotected"))
+			}
 			params := map[string]any{
 				"task_id": oldID, "base_event_id": strings.TrimSpace(baseEventID),
 				"replacement_task_id": replacement, "replacement_base_event_id": strings.TrimSpace(replacementBaseEventID),
+			}
+			if primaryFrontier != "" {
+				params["expected_primary_frontier_digest"] = primaryFrontier
+				params["expected_replacement_frontier_digest"] = replacementFrontier
 			}
 			if strings.TrimSpace(reason) != "" {
 				params["reason"] = strings.TrimSpace(reason)
@@ -954,6 +972,10 @@ func newTaskSupersedeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&replacementTaskID, "replacement-task-id", "", "Replacement task ID (alias for --with)")
 	cmd.Flags().StringVar(&baseEventID, "base-event-id", "", "Exact old-task canonical event ID precondition (required)")
 	cmd.Flags().StringVar(&replacementBaseEventID, "replacement-base-event-id", "", "Exact replacement-task canonical event ID precondition (required)")
+	cmd.Flags().StringVar(&expectedPrimaryFrontier, "expected-primary-frontier-digest", "",
+		"Strict-V3 base for the superseded task; required together with --expected-replacement-frontier-digest")
+	cmd.Flags().StringVar(&expectedReplacementFrontier, "expected-replacement-frontier-digest", "",
+		"Strict-V3 base for the replacement task; required together with --expected-primary-frontier-digest")
 	cmd.Flags().StringVar(&repoAddr, "repo-addr", "", "Optional same-repository assertion")
 	cmd.Flags().StringVar(&reason, "reason", "", "Supersede reason")
 	addMutationFlags(cmd, &opts)

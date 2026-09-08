@@ -13,7 +13,7 @@ package manifest
 // ContractSchemaID is the published v1 schema identity this SDK was generated
 // against. A client may report it so a mismatch with a deployment is a fact
 // somebody can see rather than a puzzle.
-const ContractSchemaID = "13f7141c99b111ea52ea161e9b3a1207ffc78225461fc3699faaf004419e735f"
+const ContractSchemaID = "8fddb398f6c76cb912bd4d93f591c0f6e1939ae6668293677600d3baa3b67659"
 
 // ContractVersion names the published contract generation.
 const ContractVersion = "manifest.api.schema-contract.v1"
@@ -1321,7 +1321,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "replacement_base_event_id", "replacement_task_id", "task_id"},
-		OptionalParams: []string{"reason", "repo_addr"},
+		OptionalParams: []string{"expected_primary_frontier_digest", "expected_replacement_frontier_digest", "reason", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},

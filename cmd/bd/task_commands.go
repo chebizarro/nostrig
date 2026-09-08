@@ -306,6 +306,29 @@ func newLifecycleCommands(options *globalOptions) []*cobra.Command {
 	}
 }
 
+// supersedeFrontierPair reduces the two resolved frontier digests to the pair
+// bd will actually cite: both, or neither.
+//
+// A digest is empty when that task has no V3 checkpoint. When exactly one side
+// is in that state the pair cannot be formed, and neither available answer is
+// free: citing only the known side is the half-protection nostrig-jarc exists
+// to make unrepresentable, and refusing outright would fail a supersede that
+// works today for a state the operator did not choose and cannot fix.
+//
+// Collapsing to neither is the established single-task convention -- no
+// checkpoint, no token (internal/cliapp/revision.go) -- and leaves the command
+// exactly as protected as it was before rather than less. It is a named
+// residual gap, recorded in
+// docs/designs/compatibility-revision-cas-contract.md.
+func supersedeFrontierPair(primary, replacement string) (string, string) {
+	primary = strings.TrimSpace(primary)
+	replacement = strings.TrimSpace(replacement)
+	if primary == "" || replacement == "" {
+		return "", ""
+	}
+	return primary, replacement
+}
+
 func newSupersedeCmd(options *globalOptions) *cobra.Command {
 	var with string
 	cmd := &cobra.Command{
@@ -343,13 +366,42 @@ func newSupersedeCmd(options *globalOptions) *cobra.Command {
 			return bdcompat.WithCommand("supersede", err)
 		}
 		return withMutation(cmd, options, positional[0], func(mutation mutationContext) (string, map[string]any, error) {
-			params, err := cliapp.TaskParams(cliapp.TaskMutationRequest{
-				TaskID:      mutation.revision.Identifier.Key.TaskID,
-				BaseEventID: mutation.revision.BaseEventID,
-				Fields: map[string]any{
-					"replacement_task_id":       replacement.Identifier.Key.TaskID,
-					"replacement_base_event_id": replacement.BaseEventID,
-				},
+			// A supersede writes V3-only state on BOTH linked tasks:
+			// `superseded_by` on the primary and a `supersedes` edge on the
+			// replacement. Neither compatibility revision above moves across
+			// its own side of that write, so the two base_event_ids cannot
+			// refuse a concurrent writer on either task -- the same defect
+			// nostrig-gsg6 closed for `bd update --design`, on two tasks at
+			// once.
+			//
+			// Both frontiers are therefore cited, and cited together.
+			//
+			// A frontier digest is empty when a task has no V3 checkpoint at
+			// all. If exactly one side is in that state the pair cannot be
+			// formed, and neither available answer is free:
+			//
+			//   - citing only the known side is the half-protection this whole
+			//     change exists to make unrepresentable, and
+			//   - refusing would fail a supersede that works today, for a state
+			//     the operator did not choose and cannot fix.
+			//
+			// So the pair collapses to neither, which is precisely the
+			// established single-task convention -- no checkpoint, no token
+			// (internal/cliapp/revision.go) -- and leaves the command exactly as
+			// protected as it was before nostrig-jarc rather than less. It is a
+			// named residual gap, not an oversight: see
+			// docs/designs/compatibility-revision-cas-contract.md, and
+			// TestSupersedeCollapsesToNeitherTokenWhenOneSideHasNoCheckpoint
+			// pins it so it cannot drift into half-protection silently.
+			primary, replacementDigest := supersedeFrontierPair(
+				mutation.revision.FrontierDigest, replacement.FrontierDigest)
+			params, err := cliapp.SupersedeParams(cliapp.SupersedeMutationRequest{
+				TaskID:                            mutation.revision.Identifier.Key.TaskID,
+				BaseEventID:                       mutation.revision.BaseEventID,
+				ReplacementTaskID:                 replacement.Identifier.Key.TaskID,
+				ReplacementBaseEventID:            replacement.BaseEventID,
+				ExpectedPrimaryFrontierDigest:     primary,
+				ExpectedReplacementFrontierDigest: replacementDigest,
 			})
 			return cliapp.OpTaskSupersede, params, err
 		})

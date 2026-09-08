@@ -338,6 +338,16 @@ closes `OLD`. No ACK is returned until both child bundles complete. A retry afte
 a crash resumes the journaled child and never compensates or removes a quorate
 edge.
 
+Both halves of that write land in V3-only state, so the two base event IDs above
+cannot refuse a concurrent writer on their own: adding the `supersedes` edge does
+not move `NEW`'s compatibility revision at all. `--expected-primary-frontier-digest`
+and `--expected-replacement-frontier-digest` are the optional strict-V3 bases,
+one per linked task. They are a **pair**: citing one without the other protects
+one task and leaves the other silently unprotected, so it is refused before the
+command is signed. Send both or neither. A stale digest is refused as
+`stale_frontier` naming the task whose frontier moved; when both moved, the
+primary is reported.
+
 ## Comments and notes
 
 `task comment add|edit|delete` and `task note add` require the exact current kind-30900 `--base-event-id` and use the same durable dual-write acknowledgement path as task mutations. Add/edit require a non-whitespace `--body`; `--format` is `plain` or `markdown`; comment replies use `--parent-id`; and repeatable `--evidence-id` values are lowercase Nostr event IDs. Notes are immutable and cannot be threaded, edited, or deleted.

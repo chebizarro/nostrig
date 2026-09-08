@@ -2737,6 +2737,8 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_primary_frontier_digest",
+        "expected_replacement_frontier_digest",
         "reason",
         "repo_addr"
       ],

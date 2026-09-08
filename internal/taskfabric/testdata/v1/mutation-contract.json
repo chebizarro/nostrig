@@ -1813,6 +1813,8 @@
       ],
       "optional": [
         "repo_addr",
+        "expected_primary_frontier_digest",
+        "expected_replacement_frontier_digest",
         "reason"
       ]
     },

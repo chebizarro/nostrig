@@ -223,12 +223,19 @@ var v3OnlyTaskUpdateParams = map[string]struct{}{
 //	task-duplicate-merge       -- also closes the task
 //	task-purge                 -- also closes and redacts
 //
-// Also absent, and NOT because it is safe: task-supersede writes the V3-only
-// `superseded_by` but links two tasks under two separate bases
-// (base_event_id and replacement_base_event_id) through the grouped dual-write
-// path. One digest cannot express two frontiers, so protecting it needs a
-// second token rather than this one. See the follow-up recorded in
-// docs/designs/compatibility-revision-cas-contract.md.
+// Also absent, but no longer unprotected: task-supersede writes V3-only state
+// on TWO tasks -- `superseded_by` on the primary, a `supersedes` edge on the
+// replacement -- under two separate bases (base_event_id and
+// replacement_base_event_id) through the grouped dual-write path. One digest
+// cannot express two frontiers, so nostrig-jarc gave it its own PAIR of tokens,
+// expected_primary_frontier_digest and expected_replacement_frontier_digest,
+// rendered by SupersedeParams and refused as a pair on both sides.
+//
+// It stays out of THIS table because this table selects the single-task
+// spelling `expected_frontier_digest`, which task/supersede does not declare:
+// a membership here would make WritesV3OnlyFields render a parameter the method
+// rejects, turning a protected supersede into a hard failure. The classification
+// it encodes is asserted directly by the supersede tests instead.
 var v3OnlyLifecycleOperations = map[string]struct{}{
 	// defer_until is V3-only. Deferring an already-deferred task moves nothing
 	// the V2 projection carries, and a deadline that loses is destroyed rather
@@ -284,6 +291,78 @@ func TaskParams(request TaskMutationRequest) (map[string]any, error) {
 	}
 	if len(request.RemoveEdges) > 0 {
 		params["remove_edge_ids"] = CleanStrings(request.RemoveEdges)
+	}
+	return params, nil
+}
+
+// SupersedeMutationRequest is one supersede: the primary task being superseded
+// and the replacement superseding it, each bound to the exact revision the
+// caller believed it was linking.
+//
+// It is separate from TaskMutationRequest because a supersede is the only task
+// mutation that binds TWO tasks, and therefore the only one that needs two
+// strict-V3 bases. TaskParams renders the single-task spelling
+// `expected_frontier_digest`, which task/supersede deliberately does not
+// declare -- rendering supersede through it could only ever produce a request
+// that protects one task and is refused for naming a parameter the method does
+// not have.
+type SupersedeMutationRequest struct {
+	// TaskID / BaseEventID identify the primary: the task being superseded.
+	TaskID      string
+	BaseEventID string
+	// ReplacementTaskID / ReplacementBaseEventID identify the replacement.
+	ReplacementTaskID      string
+	ReplacementBaseEventID string
+	// ExpectedPrimaryFrontierDigest and ExpectedReplacementFrontierDigest are
+	// the optional strict-V3 bases, one per linked task. A supersede writes
+	// V3-only state on both sides -- `superseded_by` on the primary and a
+	// `supersedes` edge on the replacement -- so the two compatibility
+	// revisions above do not move across the halves that matter and cannot
+	// refuse a concurrent writer on either side (nostrig-jarc).
+	//
+	// They are a pair. SupersedeParams refuses to render one without the
+	// other, so this client cannot emit the half-protected request that the
+	// coordinator would refuse anyway; the operator is told locally instead of
+	// after signing.
+	ExpectedPrimaryFrontierDigest     string
+	ExpectedReplacementFrontierDigest string
+}
+
+// SupersedeParams renders the parameter map for task/supersede.
+func SupersedeParams(request SupersedeMutationRequest) (map[string]any, error) {
+	taskID := strings.TrimPrefix(strings.TrimSpace(request.TaskID), "task:")
+	if taskID == "" {
+		return nil, Usage("task_id_required", fmt.Errorf("task ID is required"))
+	}
+	replacementID := strings.TrimPrefix(strings.TrimSpace(request.ReplacementTaskID), "task:")
+	if replacementID == "" {
+		return nil, Usage("replacement_task_id_required",
+			fmt.Errorf("the superseding task ID is required"))
+	}
+	primary := strings.TrimSpace(request.ExpectedPrimaryFrontierDigest)
+	replacement := strings.TrimSpace(request.ExpectedReplacementFrontierDigest)
+	if (primary == "") != (replacement == "") {
+		return nil, Usage("supersede_frontier_pair_incomplete", fmt.Errorf(
+			"supersede links two tasks and its frontier digests are a pair: sending one without "+
+				"the other protects one task and leaves the other silently unprotected"))
+	}
+	params := map[string]any{
+		"task_id":             taskID,
+		"replacement_task_id": replacementID,
+	}
+	if base := strings.TrimSpace(request.BaseEventID); base != "" {
+		params["base_event_id"] = base
+	}
+	if base := strings.TrimSpace(request.ReplacementBaseEventID); base != "" {
+		params["replacement_base_event_id"] = base
+	}
+	// Absent is absent: an unknown frontier is omitted rather than sent empty,
+	// so a coordinator distinguishing "not cited" from "cited as empty" sees
+	// the former. Because the pair rule above already ran, omitting here always
+	// omits both.
+	if primary != "" {
+		params["expected_primary_frontier_digest"] = primary
+		params["expected_replacement_frontier_digest"] = replacement
 	}
 	return params, nil
 }

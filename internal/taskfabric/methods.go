@@ -570,9 +570,29 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "task/supersede", CLIOperation: "task-supersede", Handler: handleTaskSupersede, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
+		// task/supersede is the one task method that writes V3-only state on TWO
+		// tasks: `superseded_by` on the primary, and a `supersedes` dependency
+		// edge on the replacement. Neither is carried by the V2 projection, so
+		// neither base_event_id nor replacement_base_event_id can refuse a
+		// concurrent writer on its own side (nostrig-jarc, closing the case
+		// nostrig-675u deferred).
+		//
+		// It therefore declares TWO strict-V3 bases rather than one. A digest
+		// binds exactly one task's causal frontier -- that is what gsg6 made it
+		// mean -- so a single token here could only ever bind one of the two
+		// tasks and would leave the other silently unprotected.
+		//
+		// The single-task spelling `expected_frontier_digest` is deliberately
+		// NOT declared. The gateway refuses undeclared parameters, so a client
+		// that blindly attaches the one-task token to this method is refused
+		// outright instead of quietly receiving half a check.
+		//
+		// Both are optional and are checked when present, but they are checked
+		// as a PAIR: citing one without the other is refused. See
+		// RelayLedger.ExecuteLinkedTaskMutation.
 		Parameters: ParameterExpectations{
 			Required: []string{"task_id", "base_event_id", "replacement_task_id", "replacement_base_event_id"},
-			Optional: []string{"repo_addr", "reason"},
+			Optional: []string{"repo_addr", "expected_primary_frontier_digest", "expected_replacement_frontier_digest", "reason"},
 		},
 		AllowedRoles: protectedTransitionRoles(),
 	},

@@ -295,19 +295,96 @@ Three things had to change, and only the first is the defect the bead names:
    alone is still not a change -- and the TypeScript certification reproduces
    Go's verdict for both.
 
+## The two-task case: `task/supersede` (nostrig-jarc)
+
+`task/supersede` was deliberately excluded by `nostrig-675u` and is now covered.
+It is the only task method that binds **two** tasks, and it was excluded rather
+than half-protected precisely because one digest cannot express two frontiers:
+sending one would have protected the primary and silently left the replacement
+exposed -- a check that looks like coverage and is not.
+
+### What it writes, and on which task
+
+The grouped dual-write path prepares two bundles under both task locks:
+
+| Task | What the supersede writes | Does the compatibility revision move? |
+| --- | --- | --- |
+| replacement (`replacement_task_id`) | one `supersedes` dependency edge to the primary | **No.** Dependency edges are V3-only and `relay.go` pins `updated_at` across them precisely so they cannot move it. |
+| primary (`task_id`) | `superseded_by`, status `superseded`, category `canceled`, close reason | Yes -- the projected V2 status moves with it. |
+
+That asymmetry is the whole finding, and it is sharper than the bead assumed.
+`base_event_id` **already** arbitrates two concurrent supersedes on the primary
+side, because superseding closes the task and V2 carries the status.
+`replacement_base_event_id` arbitrates **nothing** on the replacement side: the
+only thing a supersede writes there is invisible to V2. The genuinely unprotected
+half was the replacement, which is exactly the half a single token would have
+missed.
+
+### Two tokens, not a combined hash
+
+The alternative considered was one `expected_supersede_frontier_digest` binding
+both frontiers through a canonical concatenation. Two explicit tokens won, on
+four counts:
+
+1. **It is the same machinery, not new machinery.** A digest binds exactly one
+   task's causal frontier -- that is what `nostrig-gsg6` made it mean. Two
+   tokens flow into the two `TaskMutationRequest`s the linked path already
+   builds, and the existing check in `prepareTaskMutationLocked` runs on each. A
+   combined hash would need a new coordinator-side composition and a spec every
+   client has to reimplement identically.
+2. **Diagnosability.** A combined hash refuses with one opaque mismatch: the
+   caller learns something moved, not *which task* moved. Two tokens refuse with
+   `Resource: "task:<id>"`, naming the side to re-read.
+3. **Client cost.** Every client already resolves both revisions and already has
+   both frontier digests in hand. Two tokens are two field reads. A combined hash
+   is a hashing rule the CLI, the Go SDK, the TS SDK and the browser must each
+   get byte-identical or fail in a way that looks like a permanent conflict.
+4. **Half-protection stays unrepresentable.** Under a combined hash a client that
+   hashed one frontier produces a well-formed token that simply never matches --
+   an unfixable refusal. With two tokens, mixed presence is a *named* refusal
+   that says what is wrong.
+
+### The pair rule
+
+`expected_primary_frontier_digest` and `expected_replacement_frontier_digest` are
+both optional, both checked when present, and **checked as a pair**. Citing one
+without the other is refused, in both directions, at three seams: `SupersedeParams`
+(so `bd` cannot construct one), the `manifest` agent CLI flags, and
+`ExecuteLinkedTaskMutation` (so no transport can bypass it).
+
+Mixed presence is worse than absence. Absence is a *visible* lack of protection;
+half-presence is an *invisible* lack of half of it, by a caller who believes it
+asked for compare-and-set on the link.
+
+The single-task spelling `expected_frontier_digest` is deliberately **not
+declared** on `task/supersede`. The gateway refuses undeclared parameters, so a
+client that blindly attaches the one-task token to this two-task method gets a
+hard refusal rather than a quiet half-check.
+
+Both frontiers are read and compared under both task locks, before either bundle
+is prepared and therefore before anything is signed -- a refusal publishes
+nothing. When both have moved the refusal is deterministic: the primary is
+checked first.
+
 ### Residual gaps
 
-*`task/supersede`.* Surfaced while enumerating the lifecycle methods, and it is
-not merely unwired -- it is a different shape. `superseded_by` is V3-only, so the
-defect applies, but `task/supersede` links two tasks and already carries two
-bases (`base_event_id` and `replacement_base_event_id`) through the grouped
-dual-write path. One frontier digest cannot express two frontiers. Protecting it
-needs a second token (`replacement_expected_frontier_digest`) and a coordinator
-check against the replacement task's frontier, which is genuinely new machinery
-rather than an application of this convention. It is deliberately excluded from
-`v3OnlyLifecycleOperations` rather than half-protected, because sending one
-digest would protect the primary task and silently leave the replacement
-exposed -- a check that looks like coverage and is not.
+*One side without a checkpoint.* A frontier digest is empty when a task has no V3
+checkpoint at all. If exactly one linked task is in that state, `bd` cannot form
+the pair, and it collapses to citing **neither** rather than citing one. That is
+the established single-task convention -- no checkpoint, no token -- and it
+leaves `bd supersede` exactly as protected as it was before `nostrig-jarc`, not
+less. The alternative, refusing outright, would fail a supersede that works today
+for a state the operator did not choose and cannot fix. Pinned by
+`main.TestSupersedeCollapsesToNeitherTokenWhenOneSideHasNoCheckpoint` so it
+cannot drift into half-protection silently.
+
+*The browser does not expose supersede.* `web/src/domain/mutation/registry.ts`
+declares `task/create`, `task/update` and `task/comment-add` only;
+`task/supersede` appears in the browser solely as a capability string in an app
+install request and as a read-only `superseded_by` relationship field. There is
+no browser mutation path to protect, so nothing was wired there. If one is ever
+added it must cite both tokens, and the pair rule in `ExecuteLinkedTaskMutation`
+refuses it if it cites one.
 
 Every half of the fix is pinned by rule tests:
 
@@ -334,3 +411,14 @@ Every half of the fix is pinned by rule tests:
 | A browser rebase never re-signs a stale digest | `web service.test.ts` "drops an inherited digest even when nothing recomputes it" |
 | Go and TypeScript agree the token is routing, not content | `web registry.test.ts` queue-verdict certification |
 | The browser's V3-only table cannot fail open | `web registry.test.ts` "names only V3-only parameters..." |
+| Two concurrent supersedes: exactly one wins | `taskfabric.TestConcurrentSupersedeAttemptsResolveToExactlyOneWinner` |
+| A shared replacement refuses the loser on *its* frontier, where neither revision can | `taskfabric.TestConcurrentSupersedesSharingAReplacementRefuseOnTheReplacementFrontier` |
+| A moved replacement frontier alone refuses the supersede | `taskfabric.TestSupersedeRefusesWhenOnlyTheReplacementFrontierMoved` |
+| A moved primary frontier alone refuses the supersede | `taskfabric.TestSupersedeRefusesWhenOnlyThePrimaryFrontierMoved` |
+| Omitting both preserves V2 behaviour, and the loss is still real | `taskfabric.TestSupersedeWithoutEitherTokenIsStillAdmitted` |
+| One token without the other is refused, both directions | `taskfabric.TestSupersedeRefusesOneTokenWithoutTheOther` |
+| Both current frontiers are accepted, and each binds the task it names | `taskfabric.TestSupersedeAcceptsBothCurrentFrontiers` |
+| The method declares both tokens and not the single-task one | `taskfabric.TestSupersedeDeclaresBothFrontierTokensAndNotTheSingleTaskOne` |
+| The supersede wire contract cannot fail open | `cliapp.TestSupersedeParamsCarriesBothStrictV3BasesAsAPair` |
+| `bd supersede` actually sends both digests | `main.TestSupersedeSendsBothStrictV3Bases` |
+| ...and collapses to neither when one side has no checkpoint | `main.TestSupersedeCollapsesToNeitherTokenWhenOneSideHasNoCheckpoint` |

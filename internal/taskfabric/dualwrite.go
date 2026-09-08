@@ -276,7 +276,13 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			CommandID: event.ID.Hex(), Repository: repository,
 			OldTaskID: stringParam(params, "task_id"), OldBaseEventID: stringParam(params, "base_event_id"),
 			ReplacementTaskID: stringParam(params, "replacement_task_id"), ReplacementBaseEventID: stringParam(params, "replacement_base_event_id"),
-			Reason: stringParam(params, "reason"), At: now.UTC(), Policy: policy,
+			// The two strict-V3 bases, one per linked task. Read as a pair and
+			// refused as a pair by ExecuteLinkedTaskMutation: a supersede
+			// carrying one of them is a supersede that protects one task and
+			// leaves the other exposed (nostrig-jarc).
+			ExpectedPrimaryFrontierDigest:     stringParam(params, "expected_primary_frontier_digest"),
+			ExpectedReplacementFrontierDigest: stringParam(params, "expected_replacement_frontier_digest"),
+			Reason:                            stringParam(params, "reason"), At: now.UTC(), Policy: policy,
 		})
 		if err != nil {
 			return nil, err

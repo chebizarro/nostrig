@@ -152,6 +152,90 @@ func TestWritesV3OnlyFieldsIgnoresV2VisibleWrites(t *testing.T) {
 	}
 }
 
+// TestSupersedeParamsCarriesBothStrictV3BasesAsAPair pins the two-task wire
+// contract (nostrig-jarc).
+//
+// It guards the same fail-open shape as the tables above, from a third
+// direction. task/supersede is the one task method that binds TWO tasks, so it
+// is the one place where a single digest cannot express the precondition. A
+// spelling that drifted from the manifest would be refused as an unknown
+// parameter; a pair rule that stopped holding would let a caller protect one
+// task while believing it had protected the link.
+func TestSupersedeParamsCarriesBothStrictV3BasesAsAPair(t *testing.T) {
+	info, ok := manifest.Method("task/supersede")
+	if !ok {
+		t.Fatal("the published manifest no longer declares task/supersede")
+	}
+	declared := make(map[string]struct{}, len(info.OptionalParams)+len(info.RequiredParams))
+	for _, name := range info.OptionalParams {
+		declared[name] = struct{}{}
+	}
+	for _, name := range info.RequiredParams {
+		declared[name] = struct{}{}
+	}
+	for _, name := range []string{"expected_primary_frontier_digest", "expected_replacement_frontier_digest"} {
+		if _, found := declared[name]; !found {
+			t.Errorf("task/supersede no longer declares %q, so the strict-V3 base this client sends "+
+				"for that task would be refused as an unknown parameter rather than checked", name)
+		}
+	}
+	// The single-task spelling must stay undeclared. If it were ever accepted
+	// here, a client could send one digest for a two-task method and receive
+	// exactly the half-coverage nostrig-675u declined to ship.
+	if _, found := declared["expected_frontier_digest"]; found {
+		t.Error("task/supersede now declares the single-task expected_frontier_digest; one digest " +
+			"cannot express two frontiers, and accepting it would protect one task while leaving " +
+			"the other silently exposed")
+	}
+
+	request := SupersedeMutationRequest{
+		TaskID: "task-1", BaseEventID: "primary-revision",
+		ReplacementTaskID: "task-2", ReplacementBaseEventID: "replacement-revision",
+		ExpectedPrimaryFrontierDigest:     "primary-frontier",
+		ExpectedReplacementFrontierDigest: "replacement-frontier",
+	}
+	params, err := SupersedeParams(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"expected_primary_frontier_digest":     "primary-frontier",
+		"expected_replacement_frontier_digest": "replacement-frontier",
+	} {
+		if params[name] != want {
+			t.Fatalf("supersede params carry %v for %s, want %q", params[name], name, want)
+		}
+	}
+
+	// Absent is absent: an empty token must not be sent as an empty string.
+	bare := request
+	bare.ExpectedPrimaryFrontierDigest, bare.ExpectedReplacementFrontierDigest = "", ""
+	params, err = SupersedeParams(bare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"expected_primary_frontier_digest", "expected_replacement_frontier_digest"} {
+		if _, present := params[name]; present {
+			t.Fatalf("a supersede with no strict-V3 bases still put %s on the wire", name)
+		}
+	}
+
+	// Half a pair is refused in BOTH directions. Refusing only the direction
+	// somebody happened to think of first would leave the other silently
+	// half-honoured, which is the defect rather than the fix.
+	for _, half := range []SupersedeMutationRequest{
+		func() SupersedeMutationRequest { r := request; r.ExpectedReplacementFrontierDigest = ""; return r }(),
+		func() SupersedeMutationRequest { r := request; r.ExpectedPrimaryFrontierDigest = ""; return r }(),
+	} {
+		if _, err := SupersedeParams(half); err == nil {
+			t.Fatalf("SupersedeParams rendered a request citing one frontier digest without the "+
+				"other (primary=%q replacement=%q). That protects one task and leaves the other "+
+				"exactly as exposed as before, while reading as coverage.",
+				half.ExpectedPrimaryFrontierDigest, half.ExpectedReplacementFrontierDigest)
+		}
+	}
+}
+
 // TestTaskParamsCarriesTheStrictV3Base pins the wire spelling, which is the one
 // thing a coordinator matches on.
 func TestTaskParamsCarriesTheStrictV3Base(t *testing.T) {
