@@ -147,11 +147,14 @@ func TestRunMaintainsOneSessionPerPlannedStreamDegradesReadinessAndCancels(t *te
 	waitFor(t, 3*time.Second, func() bool {
 		_ = status.Refresh(context.Background())
 		snapshot := status.Snapshot()
-		return snapshot.Ready && snapshot.ActiveSubscriptions == 6
+		// Operations, checkpoints, and the six repository-anchored entity rounds:
+		// shared state, notification state, intake, templates, identity authority,
+		// identity bindings.
+		return snapshot.Ready && snapshot.ActiveSubscriptions == 8
 	})
 	waitFor(t, 3*time.Second, func() bool {
 		backfills, subscriptions := source.counts()
-		return backfills == 12 && subscriptions == 6
+		return backfills == 16 && subscriptions == 8
 	})
 	waitFor(t, 3*time.Second, func() bool {
 		_ = status.Refresh(context.Background())
@@ -176,19 +179,19 @@ func TestRunMaintainsOneSessionPerPlannedStreamDegradesReadinessAndCancels(t *te
 			t.Fatalf("status leaked %q: %s", secret, serialized)
 		}
 	}
-	if !snapshot.SignerReferenceConfigured || snapshot.WorkspaceID == "" || snapshot.IndexID == "" || snapshot.ConfiguredSessions != 6 {
+	if !snapshot.SignerReferenceConfigured || snapshot.WorkspaceID == "" || snapshot.IndexID == "" || snapshot.ConfiguredSessions != 8 {
 		t.Fatalf("snapshot=%#v", snapshot)
 	}
 	metrics := httptest.NewRecorder()
 	handler.ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if strings.Contains(metrics.Body.String(), "password") || !strings.Contains(metrics.Body.String(), "manifest_daemon_active_subscriptions 6") {
+	if strings.Contains(metrics.Body.String(), "password") || !strings.Contains(metrics.Body.String(), "manifest_daemon_active_subscriptions 8") {
 		t.Fatalf("metrics=%s", metrics.Body.String())
 	}
 
 	if !source.terminateOne() {
 		t.Fatal("no active subscription to terminate")
 	}
-	waitFor(t, time.Second, func() bool { return status.Snapshot().ActiveSubscriptions == 5 })
+	waitFor(t, time.Second, func() bool { return status.Snapshot().ActiveSubscriptions == 7 })
 	degraded := httptest.NewRecorder()
 	handler.ServeHTTP(degraded, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if degraded.Code != http.StatusServiceUnavailable {

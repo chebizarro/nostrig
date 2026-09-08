@@ -171,6 +171,16 @@ var projectedEntityFamilies = map[protocol.EntityType]string{
 	// A per-user intent is repository-anchored in every case, including intents
 	// about team views: it belongs to a principal, not to a team.
 	protocol.EntityViewUserIntent: "repository",
+	// The identity families are repository-anchored: an authority's scope is the
+	// repository with entity id "current", and a binding's is the repository with
+	// the subject hash as its id. They belong in this map because Ingest routes
+	// both to typed projections, and because nostrig-psoq found them fetched at no
+	// anchor at all -- the exact failure this rule exists to catch. Nothing else
+	// writes those projections, so the omission made `manifest identity list`
+	// answer "none" for a configured repository and `manifest identity daemon`
+	// refuse to start.
+	protocol.EntityIdentityAuthority: "repository",
+	protocol.EntityIdentityBinding:   "repository",
 }
 
 // Every entity family the indexer projects must be one the entity query plan

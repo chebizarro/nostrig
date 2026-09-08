@@ -236,6 +236,56 @@ func TemplateRepositoryAnchoredEntities() []protocol.EntityType {
 	return []protocol.EntityType{protocol.EntityTemplate}
 }
 
+// IdentityAuthorityRepositoryAnchoredEntities is the owner-signed authority
+// naming the sole principal permitted to attest identity bindings. Its scope is
+// the repository and its entity id is always "current", so a workspace that
+// knows nothing but its repository can ask for it.
+//
+// It is a separate FilterSet from the bindings it authorizes, and the ORDER is
+// the reason. A binding's ingest decision reads the pinned authority revision
+// out of this index, so a binding folded before its authority is quarantined
+// unresolved -- and a rebuild replays the stored decision rather than re-making
+// it, so the workspace reports incomplete evidence on every subsequent refresh
+// even after the projection catches up. A relay may return the events of one
+// filter in any order it likes, and returning newest first is common, so one
+// mixed set would make that the ordinary case rather than the unlucky one. Two
+// sets, scanned in plan order, make the authority land first by construction.
+// Measured: with both families in one set and a newest-first relay, `manifest
+// sync` returns ErrHistoryIncomplete on every round forever.
+//
+// It is also separate from the landed repository round for the usual
+// cursor-identity reason template, intake and notification state are: appending
+// topics to a landed round would change that round's digest, discard the
+// resumption evidence of everything already fetched through it, and strand the
+// superseded digest's coverage row.
+//
+// This family was omitted from the plan until nostrig-psoq, on the stated
+// premise that Go "reaches identity state through the coordinator's own write
+// path". There is no such path. `internal/indexer` is the only writer of the
+// identity projections (live ingest here, replay in rebuildIdentityProjections),
+// the coordinator in `internal/taskfabric` only ever READS them for its
+// compare-and-swap basis, and the only production feed into ingest is a relay
+// scan driven by this plan. The omission therefore made identity state
+// unreachable for every Go deployment, not just relay-only ones: `manifest
+// identity list` and `authority-show` answered "none" for a repository that had
+// one, `manifest identity daemon` refused to start, and the coordinator refused
+// every binding publication with identity_authority_incomplete. The browser
+// plan in web/src/domain/relay/filter-plan.ts always asked for both. The
+// browser folds them into one set, which is correct there and not here: its
+// store re-derives bindings against whatever authority it currently holds
+// rather than deciding once at ingest, so it has no ordering to protect. What
+// the two surfaces owe each other is coverage, not set layout.
+func IdentityAuthorityRepositoryAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{protocol.EntityIdentityAuthority}
+}
+
+// IdentityBindingRepositoryAnchoredEntities is the attested-binding half,
+// asked for after the authority above has landed. A binding is anchored at the
+// repository with the subject hash as its entity id.
+func IdentityBindingRepositoryAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{protocol.EntityIdentityBinding}
+}
+
 // TemplateTeamAnchoredEntities is the team-scoped template family. A template
 // is anchored at whichever scope it belongs to, exactly as a workflow
 // configuration is, so a team template is reachable only through the
@@ -332,7 +382,18 @@ func EntityQueryPlan(repository string, scopes EntityScopes, bounds QueryBounds)
 	if err != nil {
 		return nil, err
 	}
-	plan := []FilterSet{repositoryScoped, notificationState, intakeScoped, templateScoped}
+	// The authority precedes the bindings it authorizes: a caller scans the plan
+	// in order, and a binding folded before its authority is quarantined
+	// unresolved in a way no later refresh re-decides.
+	identityAuthority, err := CollaborationEntityFilters(repository, IdentityAuthorityRepositoryAnchoredEntities(), bounds)
+	if err != nil {
+		return nil, err
+	}
+	identityBindings, err := CollaborationEntityFilters(repository, IdentityBindingRepositoryAnchoredEntities(), bounds)
+	if err != nil {
+		return nil, err
+	}
+	plan := []FilterSet{repositoryScoped, notificationState, intakeScoped, templateScoped, identityAuthority, identityBindings}
 
 	organizations, err := canonicalEntityScopes("organization", scopes.Organizations, func(coordinate string) error {
 		_, _, parseErr := protocol.ParseOrganizationCoordinate(coordinate)

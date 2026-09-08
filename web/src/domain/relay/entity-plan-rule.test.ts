@@ -61,12 +61,20 @@ const vector = JSON.parse(readFileSync(vectorPath, 'utf8')) as PlanVector
  * the asymmetry is honest rather than a gap.
  *
  * Go reaches repository policy through `internal/coordination`'s policy loader
- * and identity state through the coordinator's own write path, so neither is in
- * its relay plan. A browser has no coordinator and no loader: relays are its
- * only source, so it must ask for both itself.
+ * rather than through its relay plan. A browser has no loader: relays are its
+ * only source, so it asks for the policy family itself.
+ *
+ * The identity families were excused here too, on the claim that Go reached
+ * them "through the coordinator's own write path". That path never existed --
+ * `internal/indexer` is the only writer of the identity projections and the
+ * coordinator only reads them for its compare-and-swap basis -- so the excuse
+ * described nothing and Go fetched signed identity state from nowhere
+ * (nostrig-psoq). Go asks for both families now, and this list is the poorer
+ * for it in exactly the right way: an entry here has to name a mechanism that
+ * exists.
  */
 const DECLARED_BROWSER_ONLY: Readonly<Record<string, readonly string[]>> = {
-  repository: ['manifest:identity-authority', 'manifest:identity-binding', 'manifest:policy'],
+  repository: ['manifest:policy'],
 }
 
 interface BrowserSet {
@@ -169,6 +177,20 @@ describe('the entity query plan agrees with Go on coverage', () => {
       'manifest:template',
       'manifest:template',
     ])
+  })
+
+  it('may fold the identity families into one set where Go splits them', () => {
+    // Go asks for the authority in one set and the bindings in the next, in that
+    // order, because its ingest decides a binding against the authority already
+    // in its index: a binding folded first is quarantined unresolved and a
+    // rebuild replays that decision rather than re-making it. This store has no
+    // such ordering to protect -- it re-derives bindings against whatever
+    // authority it currently holds, on every read -- so one set is correct here.
+    // Coverage is identical either way, which is what the rules above pin.
+    const sets = browserEntitySets().filter((set) => set.anchorFamily === 'repository')
+    const owning = sets.filter((set) => set.topics.includes('manifest:identity-binding'))
+    expect(owning, 'identity bindings are asked for exactly once at the repository anchor').toHaveLength(1)
+    expect(owning[0]?.topics).toEqual(['manifest:identity-authority', 'manifest:identity-binding'])
   })
 
   it('keeps the app-registration and dashboard families in their own sets', () => {

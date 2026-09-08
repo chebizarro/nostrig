@@ -14,6 +14,8 @@
       "manifest:cycle",
       "manifest:dashboard",
       "manifest:formula",
+      "manifest:identity-authority",
+      "manifest:identity-binding",
       "manifest:inbox-state",
       "manifest:initiative",
       "manifest:intake",
@@ -96,6 +98,26 @@
         "manifest:template"
       ],
       "digest": "4e1baf463b629e9569e463adbe9d0789fb3efa4a436a84c82c7fc7c338a5abe0"
+    },
+    {
+      "stream": "entities",
+      "anchor_family": "repository",
+      "anchor": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "kind": 30910,
+      "topics": [
+        "manifest:identity-authority"
+      ],
+      "digest": "109fedbbc0ed5ba1cc734c5ba1c2fa72ea9284a9343af15661055d0933b39c23"
+    },
+    {
+      "stream": "entities",
+      "anchor_family": "repository",
+      "anchor": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "kind": 30910,
+      "topics": [
+        "manifest:identity-binding"
+      ],
+      "digest": "196d709f70758615197ddd1219564c73be9a14526b58f3572a650ac797b03f02"
     },
     {
       "stream": "entities",

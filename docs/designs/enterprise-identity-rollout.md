@@ -8,6 +8,27 @@ Phase 3 workstream `nostrig-cu2` is complete through identity binding (`nostrig-
 
 The repository-owner-signed `manifest.identity-authority.v1` singleton names the Nostr authority allowed to attest bindings and carries the OIDC issuer allowlist, repository salt, and optional SCIM mapping. The integration daemon is not that authority: it verifies OIDC and a Nostr pubkey challenge, then asks the configured NIP-46 authority signer to publish the ordinary caller-signed operation through the coordinator.
 
+## How signed identity state reaches a reader (`nostrig-psoq`)
+
+There is exactly one writer of the `identity-authority` and `identity-binding` projections: `internal/indexer`, folding a kind-30910 entity event during live ingest or replaying it during a rebuild. The coordinator in `internal/taskfabric` does **not** write them. It reads them — `IdentityMutationPreparer` takes its compare-and-swap basis from `IndexstoreIdentityStateRepository` — and it publishes the signed entity to relays through the outbox. So every reader of identity state, coordinator included, learns it the same way: from a relay, through `indexer.EntityQueryPlan`.
+
+Both families are repository-anchored (`a` = the repository coordinate; the authority's entity id is always `current`, a binding's is the subject hash), so no discovery round is involved. They ride two `FilterSet`s of their own — separate from the landed repository round for the usual cursor-identity reason, and separate **from each other, authority first**, because the dependency between them is decided once. A binding's ingest decision reads the pinned authority revision out of this index; a binding folded before its authority is quarantined unresolved, and a rebuild replays that stored decision rather than re-making it. A relay may return the events matching one filter in any order, and newest-first is common, so a single mixed set made that the ordinary case: measured, `manifest sync` then returned `ErrHistoryIncomplete` on every round forever for any repository with identity configured. Scanning the plan in order makes the authority land first by construction.
+
+The browser folds both families into one set, and that is correct there: its store re-derives bindings against whatever authority it currently holds on every read, so it has no ingest ordering to protect. The two surfaces owe each other coverage, not set layout.
+
+`nostrig-psoq` found the plan asking for neither, excused in `entity_plan_web_vector_test.go` and `web/src/domain/relay/entity-plan-rule.test.ts` by the claim that Go "reaches identity state through the coordinator's own write path". No such path exists, so the projections could not be populated at all and every surface built on them answered from an emptiness indistinguishable from a repository that had configured no identity:
+
+- `manifest identity authority-show` and `manifest identity list` printed nothing and exited zero.
+- `manifest identity derive` refused with "identity authority projection is unavailable" — a correct refusal for the wrong reason.
+- `manifest identity daemon` refused to start: "complete signed identity-authority projection is required". The OIDC/SAML/SCIM bridge could not run.
+- The coordinator refused every `identity-bind`/`unbind`/`rotate` with `identity_authority_incomplete`, and every authority rotation after the first with `stale_revision`.
+- `identityadapter.BindingPublisher.Materialized` and `BindingResolver` never observed a binding, so the daemon's journal never marked one materialized.
+- The browser asked for both families and rendered them, so the web admin panel and the CLI disagreed about whether the repository had an identity authority at all.
+
+The Go plan asks for both now (`indexer.IdentityRepositoryAnchoredEntities`), partitioned identically to the browser's set so the two canonicalize to the same digest. `internal/localindex/identity_bootstrap_test.go` proves the reachability against a relay that matches filters the way a relay does; `projectedEntityFamilies` in `internal/indexer/vocabulary_rule_test.go` pins the anchor.
+
+Two related families remain fetched by nobody — `abuse-budget` and `retention-policy`. Both are projected by `internal/indexer` and named in no filter set, so a signed budget or retention window can never take effect on any Go read side. Unlike identity they fail safe (absent budget means built-in defaults; absent retention policy keeps everything forever), which is why they are recorded here rather than fixed alongside identity.
+
 ## Relay PII boundary
 
 Bindings contain only issuer, salted subject hash, pubkey, action, and lineage pins. They contain no raw subject, email, user name, or display name. The subject hash is SHA-256 over u32be-length-framed values in this order: decoded per-repository salt, canonical issuer URL UTF-8 bytes, and raw OIDC subject UTF-8 bytes. Operators must generate and retain a distinct random salt for every repository in its owner-signed authority entity; following that requirement prevents relays from joining the same subject across repositories.

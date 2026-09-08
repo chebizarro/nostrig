@@ -168,12 +168,16 @@ func TestEntityQueryPlanWebVectorMatchesTheLivePlan(t *testing.T) {
 // browser-side half lives in web/src/domain/relay/entity-plan-rule.test.ts and
 // reads the same file.
 //
-// The declared browser-only families below are the honest asymmetry: Go's read
-// side reaches repository policy through internal/coordination's policy loader
-// rather than through this plan, and reaches identity state through the
-// coordinator's own write path, so neither family appears here. A browser has
-// no coordinator and no loader -- relays are its only source -- so it must ask
-// for both itself.
+// The one declared browser-only family is the honest asymmetry: Go's read side
+// reaches repository policy through internal/coordination's policy loader
+// rather than through this plan, so `manifest:policy` does not appear here. A
+// browser has no loader -- relays are its only source -- so it asks itself.
+//
+// Identity used to be excused the same way, on the claim that Go reached it
+// "through the coordinator's own write path". That path does not exist:
+// internal/indexer is the only writer of the identity projections and the
+// coordinator only reads them, so the excuse described nothing and the families
+// were fetched from nowhere (nostrig-psoq). They are in the plan now.
 func TestEntityQueryPlanCoverageIsAskedAtExactlyThreeAnchors(t *testing.T) {
 	vector := buildEntityPlanVector(t)
 	families := make([]string, 0, len(vector.Coverage))
