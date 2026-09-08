@@ -25,7 +25,23 @@ type SAMLService struct {
 	ACSURL string
 	// Issuers is the signed allowlist subset this daemon serves.
 	Issuers []protocol.IdentitySAMLIssuerV1
+	// MaxAssertionLifetime bounds NotOnOrAfter minus NotBefore. Zero means the
+	// verification package's own default, which is the only value that may be
+	// implicit: every other value here is an operator decision.
+	MaxAssertionLifetime time.Duration
 }
+
+// MaxSAMLAssertionLifetime is the widest condition window this daemon will
+// serve, whatever an operator configures.
+//
+// The verification package defaults to an hour and the flow it feeds expires
+// in ten minutes, so this ceiling is not a working limit -- it exists because
+// a configuration knob that accepts "8760h" turns one captured assertion into
+// a standing credential for a year, and a daemon that would serve that is a
+// daemon whose clock discipline is advisory. Narrowing is always allowed;
+// widening past a day is refused at configuration time rather than admitted
+// and regretted at verification time.
+const MaxSAMLAssertionLifetime = 24 * time.Hour
 
 // SAMLServiceConfig is the local, non-authoritative half of SAML setup.
 //
@@ -36,6 +52,10 @@ type SAMLServiceConfig struct {
 	EntityID string   `json:"entity_id" yaml:"entity_id"`
 	ACSURL   string   `json:"acs_url" yaml:"acs_url"`
 	Issuers  []string `json:"issuers,omitempty" yaml:"issuers,omitempty"`
+	// MaxAssertionLifetime narrows the accepted condition window. Zero takes
+	// the verification package's default; negative and anything wider than
+	// MaxSAMLAssertionLifetime are refused.
+	MaxAssertionLifetime time.Duration `json:"max_assertion_lifetime,omitempty" yaml:"max_assertion_lifetime,omitempty"`
 }
 
 // ResolveSAMLService intersects local service-provider coordinates with the
@@ -47,8 +67,19 @@ func ResolveSAMLService(config SAMLServiceConfig, authority protocol.IdentityAut
 	if requireSameOrigin(config.ACSURL, config.ACSURL) != nil {
 		return nil, errors.New("SAML acs_url must be a canonical HTTPS URL")
 	}
+	// An empty signed allowlist is refused rather than read as "no restriction".
+	// This is the one place where the difference between fail-closed and
+	// fail-open is a single missing branch: trust anchors live only in this
+	// document, so a daemon that started with zero allowlisted issuers would
+	// have no anchors to pin against and nothing left to refuse with.
 	if len(authority.SAMLIssuers) == 0 {
 		return nil, errors.New("signed identity-authority state allowlists no SAML issuers")
+	}
+	if config.MaxAssertionLifetime < 0 {
+		return nil, errors.New("SAML max_assertion_lifetime must not be negative")
+	}
+	if config.MaxAssertionLifetime > MaxSAMLAssertionLifetime {
+		return nil, errors.New("SAML max_assertion_lifetime must not exceed 24h")
 	}
 	selected := make([]protocol.IdentitySAMLIssuerV1, 0, len(authority.SAMLIssuers))
 	if len(config.Issuers) == 0 {
@@ -67,7 +98,7 @@ func ResolveSAMLService(config SAMLServiceConfig, authority protocol.IdentityAut
 			selected = append(selected, entry)
 		}
 	}
-	return &SAMLService{EntityID: config.EntityID, ACSURL: config.ACSURL, Issuers: selected}, nil
+	return &SAMLService{EntityID: config.EntityID, ACSURL: config.ACSURL, Issuers: selected, MaxAssertionLifetime: config.MaxAssertionLifetime}, nil
 }
 
 // AttachSAML mounts the SAML service provider into this daemon.
@@ -77,6 +108,12 @@ func (r *Runtime) AttachSAML(service *SAMLService) error {
 	}
 	if len(service.Issuers) == 0 {
 		return errors.New("SAML service has no signed-allowlisted issuers")
+	}
+	// Re-checked here rather than trusted from ResolveSAMLService, because a
+	// caller may construct a SAMLService literal and this is the only door into
+	// the runtime.
+	if service.MaxAssertionLifetime < 0 || service.MaxAssertionLifetime > MaxSAMLAssertionLifetime {
+		return errors.New("SAML max assertion lifetime is out of range")
 	}
 	r.saml = service
 	return nil
@@ -176,11 +213,12 @@ func (r *Runtime) CallbackSAML(ctx context.Context, state string, assertion []by
 		return protocol.IdentityBindingV1{}, errors.New("stored SAML request ID does not match the flow state")
 	}
 	verifier := saml.Config{
-		EntityID: r.saml.EntityID,
-		ACSURL:   r.saml.ACSURL,
-		Issuers:  []protocol.IdentitySAMLIssuerV1{issuer},
-		Now:      r.now,
-		Replay:   &storeReplayGuard{ctx: ctx, store: r.store, now: r.now},
+		EntityID:             r.saml.EntityID,
+		ACSURL:               r.saml.ACSURL,
+		Issuers:              []protocol.IdentitySAMLIssuerV1{issuer},
+		Now:                  r.now,
+		MaxAssertionLifetime: r.saml.MaxAssertionLifetime,
+		Replay:               &storeReplayGuard{ctx: ctx, store: r.store, now: r.now},
 	}
 	verified, err := verifier.Verify(assertion, saml.Request{ExpectedInResponseTo: requestID})
 	if err != nil {

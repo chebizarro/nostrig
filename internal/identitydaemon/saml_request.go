@@ -26,6 +26,20 @@ const (
 	// MaxSAMLAssertionBytes bounds an assertion accepted at the endpoint,
 	// matching the package's own document ceiling.
 	MaxSAMLAssertionBytes = saml.MaxDocumentBytes
+
+	// SAMLACSPath is the assertion consumer service path this daemon serves,
+	// below its public base URL.
+	//
+	// It is a constant rather than two string literals because the value is
+	// load-bearing twice: it is the route the handler mounts, and it is the
+	// Recipient every assertion must name. If configuration could set an ACS
+	// URL this daemon does not actually serve, the Recipient check would be
+	// satisfied by a URL no assertion could ever be delivered to -- a check
+	// that passes for the wrong reason is not a check.
+	SAMLACSPath = "/saml/acs"
+
+	// SAMLStartPath begins a SAML flow from a signed binding challenge.
+	SAMLStartPath = "/v1/identity/bind/saml/start"
 )
 
 // DeriveSAMLRequestID derives the AuthnRequest ID from the flow state.

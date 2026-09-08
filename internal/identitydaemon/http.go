@@ -32,7 +32,7 @@ func (r *Runtime) Handler() http.Handler {
 	// The SAML endpoints are mounted only when SAML is configured, so a
 	// daemon without it serves exactly the routes it served before.
 	if r.saml != nil {
-		mux.HandleFunc("POST /v1/identity/bind/saml/start", func(w http.ResponseWriter, req *http.Request) {
+		mux.HandleFunc("POST "+SAMLStartPath, func(w http.ResponseWriter, req *http.Request) {
 			event, err := decodeChallengeEventBody(req)
 			if err != nil {
 				writeHTTPError(w, http.StatusBadRequest, err)
@@ -45,7 +45,7 @@ func (r *Runtime) Handler() http.Handler {
 			}
 			writeHTTPJSON(w, http.StatusOK, result)
 		})
-		mux.HandleFunc("POST /saml/acs", func(w http.ResponseWriter, req *http.Request) {
+		mux.HandleFunc("POST "+SAMLACSPath, func(w http.ResponseWriter, req *http.Request) {
 			req.Body = http.MaxBytesReader(w, req.Body, 4*MaxSAMLAssertionBytes)
 			if err := req.ParseForm(); err != nil {
 				writeHTTPError(w, http.StatusBadRequest, errors.New("SAML assertion form is invalid"))
