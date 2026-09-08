@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,7 +13,9 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	"github.com/spf13/cobra"
 
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
@@ -21,6 +24,8 @@ const (
 	notificationPreferencesResultSchema     = "manifest.notification-preferences-command-result.v1"
 	notificationPreferencesValidationSchema = "manifest.notification-preferences-validation.v1"
 )
+
+var sealNotificationInterests = nip34.SealNotificationInterestsWithEncrypter
 
 // newNotifyPrefsCmd builds the owner-facing preference surface.
 //
@@ -82,6 +87,7 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 	mutation := defaultMutationOptions()
 	var expectedEventID string
 	var coordinator string
+	var indexDB string
 	cmd := &cobra.Command{
 		Use: "set <file|->", Short: "Publish your complete notification preference document", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -97,12 +103,15 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 			if err != nil {
 				return exitError(exitUsage, err)
 			}
+			if err := validateNotificationTaskSubscriptions(cmd, payload, owner, indexDB); err != nil {
+				return err
+			}
 			if strings.TrimSpace(coordinator) != "" && (len(payload.Mutes) != 0 || len(payload.TaskSubscriptions) != 0 || len(payload.ProjectFollows) != 0) {
 				encrypter, ok := signer.(nip34.NotificationInterestEncrypter)
 				if !ok {
 					return fmt.Errorf("notification preference signer does not support NIP-44 encryption")
 				}
-				payload, err = nip34.SealNotificationInterestsWithEncrypter(cmd.Context(), encrypter, strings.TrimSpace(coordinator), nip34.NotificationPreferencesBinding{
+				payload, err = sealNotificationInterests(cmd.Context(), encrypter, strings.TrimSpace(coordinator), nip34.NotificationPreferencesBinding{
 					Owner: payload.Owner, Repository: payload.Repository, PolicyEventID: payload.PolicyEventID,
 				}, payload)
 				if err != nil {
@@ -115,6 +124,7 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 	addViewSourceFlags(cmd, &opts)
 	cmd.Flags().StringVar(&expectedEventID, "expected-event-id", "", "Current indexed preference event ID when replacing one")
 	cmd.Flags().StringVar(&coordinator, "coordinator", "", "Policy-pinned coordinator public key (hex) used to seal interest fields")
+	cmd.Flags().StringVar(&indexDB, "index-db", "", "Read-only SQLite index used to authorize task subscriptions")
 	addMutationFlags(cmd, &mutation)
 	return cmd
 }
@@ -232,6 +242,16 @@ func readCommandDocument(cmd *cobra.Command, path string) ([]byte, error) {
 		return io.ReadAll(cmd.InOrStdin())
 	}
 	return os.ReadFile(path)
+}
+
+func validateNotificationTaskSubscriptions(cmd *cobra.Command, payload protocol.NotificationPreferencesV1, writer, indexDB string) error {
+	if len(payload.TaskSubscriptions) == 0 {
+		return nil
+	}
+	indexed := indexedReadOptions{indexDB: indexDB, repoAddr: payload.Repository, timeout: indexedReadTimeout}
+	return withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
+		return cliapp.ValidateNotificationTaskSubscriptions(ctx, store, payload.Repository, writer, payload.TaskSubscriptions, time.Now().UTC())
+	})
 }
 
 func submitNotificationPreferences(cmd *cobra.Command, payload protocol.NotificationPreferencesV1, expectedEventID string, mutation mutationOptions, signer nip34.Signer) error {

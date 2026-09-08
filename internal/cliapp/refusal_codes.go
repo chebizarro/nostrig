@@ -22,7 +22,8 @@ func (c RefusalCode) Condition() ErrorKind {
 		return ErrorUsage
 	case ReasonEpochDistributionFailed:
 		return ErrorInternal
-	case ReasonEpochKeyNotHeld, ReasonDispatchRosterUnauthorized:
+	case ReasonEpochKeyNotHeld, ReasonDispatchRosterUnauthorized,
+		ReasonNotificationSubscriptionUnauthorized:
 		return ErrorRejected
 	case ReasonSnapshotPrincipal, ReasonSnapshotRoles, ReasonSnapshotRepositoryScopes,
 		ReasonSnapshotProjectScopes, ReasonSnapshotTaskScopes, ReasonSnapshotMethodScopes,
@@ -60,8 +61,9 @@ const (
 
 // Rejected — authority/capability refusals. Remediation: review policy.
 const (
-	ReasonEpochKeyNotHeld RefusalCode = "epoch_key_not_held"
-	ReasonDispatchRosterUnauthorized RefusalCode = "dispatch_roster_unauthorized"
+	ReasonEpochKeyNotHeld                     RefusalCode = "epoch_key_not_held"
+	ReasonDispatchRosterUnauthorized          RefusalCode = "dispatch_roster_unauthorized"
+	ReasonNotificationSubscriptionUnauthorized RefusalCode = "notification_subscription_unauthorized"
 )
 
 // RemoteRejected — an omnibus code for remote coordinator refusals sub-classified

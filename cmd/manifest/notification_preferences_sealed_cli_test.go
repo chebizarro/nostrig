@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -15,11 +16,12 @@ func TestNotifyPrefsSetSealsInterestFieldsForCoordinator(t *testing.T) {
 	owner := inboxCLISigner(t)
 	repository, policy, policyEvent, _ := inboxCLIFixture(t, owner)
 	coordinator := gonostr.Generate()
-	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-2"}],"task_subscriptions":["task-1"]`))
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-2"}],"task_subscriptions":["task-allowed"]`))
 
 	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
 		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent,
-		"--coordinator", coordinator.Public().Hex())
+		"--coordinator", coordinator.Public().Hex(), "--index-db", fixture.indexDB)
 	if err != nil {
 		t.Fatalf("err=%v output=%s", err, output)
 	}
@@ -34,7 +36,7 @@ func TestNotifyPrefsSetSealsInterestFieldsForCoordinator(t *testing.T) {
 	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
 		t.Fatalf("output=%s err=%v", output, err)
 	}
-	if strings.Contains(envelope.Result.PreferenceEvent.Content, "task-1") || strings.Contains(envelope.Result.PreferenceEvent.Content, "task-2") {
+	if strings.Contains(envelope.Result.PreferenceEvent.Content, "task-allowed") || strings.Contains(envelope.Result.PreferenceEvent.Content, "task-2") {
 		t.Fatalf("published event exposed interest identifiers: %s", envelope.Result.PreferenceEvent.Content)
 	}
 	var entity protocol.CollaborationEntity
@@ -62,7 +64,31 @@ func TestNotifyPrefsSetSealsInterestFieldsForCoordinator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(opened.TaskSubscriptions) != 1 || opened.TaskSubscriptions[0] != "task-1" || len(opened.Mutes) != 1 {
+	if len(opened.TaskSubscriptions) != 1 || opened.TaskSubscriptions[0] != "task-allowed" || len(opened.Mutes) != 1 {
 		t.Fatalf("opened writer payload = %#v", opened)
+	}
+}
+
+func TestNotifyPrefsSubscriptionGuardRunsBeforeCoordinatorSealing(t *testing.T) {
+	owner := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, owner)
+	coordinator := gonostr.Generate()
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"task_subscriptions":["task-denied"]`))
+
+	called := false
+	previous := sealNotificationInterests
+	sealNotificationInterests = func(_ context.Context, _ nostrcrypto.NotificationInterestEncrypter, _ string, _ nostrcrypto.NotificationPreferencesBinding, payload protocol.NotificationPreferencesV1) (protocol.NotificationPreferencesV1, error) {
+		called = true
+		return payload, nil
+	}
+	t.Cleanup(func() { sealNotificationInterests = previous })
+
+	_, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent,
+		"--coordinator", coordinator.Public().Hex(), "--index-db", fixture.indexDB)
+	assertNotificationSubscriptionUnauthorized(t, err)
+	if called {
+		t.Fatal("unauthorized task subscriptions reached the coordinator sealing step")
 	}
 }
