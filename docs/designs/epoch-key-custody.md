@@ -109,16 +109,15 @@ than sealing under an old one it can.
 
 ## A defect this work surfaced, in code it did not touch
 
-`manifest grant rotate-key` sets each delivery's `not_after` to **one hour**
-after the rotation, and `TeamKeyReceiver.Receive` refuses an expired delivery.
+`manifest grant rotate-key` sets each delivery's `not_after` to **24 hours**
+after the rotation (anchored to `MaxTeamKeyDistributionLifetimeSeconds`, 24 h),
+and `TeamKeyReceiver.Receive` refuses an expired delivery.
 
-A member whose CLI does not sync inside that hour therefore cannot obtain that
-epoch's key from a relay **at all**, and must wait for the next rotation. For an
-interactive CLI — as opposed to the daemon the window was presumably sized for —
-one hour is short enough that the ordinary case is failure. It is recorded here
-rather than widened silently, because the window is a property of the rotation
-command and changing it is a separate argument to make about how long a
-gift-wrapped key may sit on a relay.
+A member whose CLI does not sync inside that window therefore cannot obtain that
+epoch's key from a relay **at all**, and must wait for the next rotation. The
+window was widened from 1 h to 24 h as nostrig-a2dr to match the protocol's own
+replay-window ceiling (MaxTeamKeyDistributionLifetimeSeconds) and the delegated-
+key lifetime ceiling (MaxDelegatedKeyLifetimeSeconds), both 24 h.
 
 This is also precisely why custody caches the *key* rather than the *envelope*:
 caching envelopes would inherit the expiry and stop working after an hour.

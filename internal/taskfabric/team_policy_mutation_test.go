@@ -174,7 +174,7 @@ func (f *teamPolicyFixture) deliveryWraps(t *testing.T, rotation *gonostr.Event,
 		t.Fatal(err)
 	}
 	result, err := distributor.Distribute(context.Background(), nostrig.TeamKeyDistributionRequest{
-		Rotation: rotation, Recipients: recipients, Key: key, At: f.at, NotAfter: f.at.Add(time.Hour),
+		Rotation: rotation, Recipients: recipients, Key: key, At: f.at, NotAfter: f.at.Add(nostrig.DefaultTeamKeyDistributionNotAfter),
 	})
 	if err != nil {
 		t.Fatal(err)

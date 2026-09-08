@@ -191,7 +191,7 @@ func (w SecurityWorkflow) BuildRotation(ctx context.Context, signer nip34.Signer
 	}
 	delivery, err := distributor.Distribute(ctx, nip34.TeamKeyDistributionRequest{
 		Rotation: rotationEvent, Recipients: recipients, Key: epochKey,
-		At: at, NotAfter: at.Add(time.Hour),
+		At: at, NotAfter: at.Add(nip34.DefaultTeamKeyDistributionNotAfter),
 	})
 	if err != nil {
 		return nil, Conflict("epoch_distribution_failed", err)

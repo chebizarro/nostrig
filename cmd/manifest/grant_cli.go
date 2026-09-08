@@ -406,7 +406,7 @@ func newGrantRotateKeyCmd() *cobra.Command {
 				return err
 			}
 			delivery, err := distributor.Distribute(cmd.Context(), nip34.TeamKeyDistributionRequest{
-				Rotation: rotationEvent, Recipients: recipients, Key: epochKey, At: at, NotAfter: at.Add(time.Hour),
+				Rotation: rotationEvent, Recipients: recipients, Key: epochKey, At: at, NotAfter: at.Add(nip34.DefaultTeamKeyDistributionNotAfter),
 			})
 			if err != nil {
 				return exitError(exitConflict, err)

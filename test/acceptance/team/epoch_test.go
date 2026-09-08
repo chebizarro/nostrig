@@ -213,7 +213,7 @@ func (f *teamFixture) distribute(rotation *gonostr.Event, set teampolicy.Recipie
 	}
 	result, err := distributor.Distribute(context.Background(), nip34.TeamKeyDistributionRequest{
 		Rotation: rotation, Recipients: set.Recipients, Key: key,
-		At: at, NotAfter: at.Add(time.Hour),
+		At: at, NotAfter: at.Add(nip34.DefaultTeamKeyDistributionNotAfter),
 	})
 	if err != nil {
 		f.t.Fatalf("distribute epoch %d: %v", set.Epoch, err)

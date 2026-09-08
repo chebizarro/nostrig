@@ -185,7 +185,7 @@ func run() error {
 	}
 	epoch1Delivery, err := distributor.Distribute(ctx, nostrig.TeamKeyDistributionRequest{
 		Rotation: rotation1, Recipients: epoch1Recipients.Recipients, Key: epoch1Key,
-		At: at.Add(2 * time.Second), NotAfter: at.Add(time.Hour),
+		At: at.Add(2 * time.Second), NotAfter: at.Add(nostrig.DefaultTeamKeyDistributionNotAfter),
 	})
 	if err != nil {
 		return err

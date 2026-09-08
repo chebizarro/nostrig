@@ -128,9 +128,9 @@ func newGrantSyncKeysCmd() *cobra.Command {
 		Short: "Fetch and take custody of the team epoch keys distributed to this workspace",
 		Long: "Fetch the NIP-59 epoch-key deliveries addressed to this workspace's signer and " +
 			"seal each one into durable local custody.\n\n" +
-			"Deliveries expire: `grant rotate-key` sets the delivery's not-after one hour past the " +
-			"rotation. A workspace that does not sync inside that window cannot obtain that epoch's " +
-			"key from a relay and must wait for the next rotation.",
+			"Deliveries expire: `grant rotate-key` sets the delivery's not-after 24 hours past the " +
+			"rotation (anchored to MaxTeamKeyDistributionLifetimeSeconds, 24 h). A workspace that does not " +
+			"sync inside that window cannot obtain that epoch's key from a relay and must wait for the next rotation.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

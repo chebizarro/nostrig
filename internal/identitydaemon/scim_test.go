@@ -445,7 +445,7 @@ func TestEnterpriseIdentityLifecycleAcceptance(t *testing.T) {
 	}
 	distributor, _ := nip34.NewTeamKeyDistributor(authoritySigner)
 	epochKey, _ := nip34.GenerateTeamEpochKey()
-	delivery, err := distributor.Distribute(ctx, nip34.TeamKeyDistributionRequest{Rotation: rotation, Recipients: recipients, Key: epochKey, At: time.Now(), NotAfter: time.Now().Add(time.Hour)})
+	delivery, err := distributor.Distribute(ctx, nip34.TeamKeyDistributionRequest{Rotation: rotation, Recipients: recipients, Key: epochKey, At: time.Now(), NotAfter: time.Now().Add(nip34.DefaultTeamKeyDistributionNotAfter)})
 	if err != nil {
 		t.Fatal(err)
 	}

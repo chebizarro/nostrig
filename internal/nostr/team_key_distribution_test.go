@@ -102,7 +102,7 @@ func TestDistributionMatchesTheRotationCommitment(t *testing.T) {
 
 	result, err := distributor.Distribute(ctx, TeamKeyDistributionRequest{
 		Rotation: rotation, Recipients: []string{f.memberBPub, f.memberAPub}, Key: epochKey,
-		At: f.at, NotAfter: f.at.Add(time.Hour),
+		At: f.at, NotAfter: f.at.Add(DefaultTeamKeyDistributionNotAfter),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestEpochDeliveryReachesOnlyItsRecipient(t *testing.T) {
 	rotation := f.rotation(t, []string{f.memberAPub})
 	result, err := distributor.Distribute(ctx, TeamKeyDistributionRequest{
 		Rotation: rotation, Recipients: []string{f.memberAPub}, Key: epochKey,
-		At: f.at, NotAfter: f.at.Add(time.Hour),
+		At: f.at, NotAfter: f.at.Add(DefaultTeamKeyDistributionNotAfter),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +188,7 @@ func TestEpochDeliveryReachesOnlyItsRecipient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fresh.Receive(ctx, delivery.GiftWrap, f.at.Add(2*time.Hour)); err == nil {
+	if _, err := fresh.Receive(ctx, delivery.GiftWrap, f.at.Add(25*time.Hour)); err == nil {
 		t.Fatal("an expired epoch delivery was accepted")
 	}
 }

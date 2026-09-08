@@ -13,6 +13,14 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
+// DefaultTeamKeyDistributionNotAfter is the delivery expiry set by callers that
+// do not specify one explicitly. It is anchored to the protocol's own replay-
+// window ceiling (MaxTeamKeyDistributionLifetimeSeconds, 24 h) and matches the
+// delegated-key lifetime ceiling (MaxDelegatedKeyLifetimeSeconds, 24 h).
+// Interactive CLIs are intermittent-connectivity custodians, not always-on
+// daemons; one hour was too short for a machine that syncs at human cadence.
+const DefaultTeamKeyDistributionNotAfter = 24 * time.Hour
+
 // NIP44Encryptor is the narrow encryption capability both landed signers have.
 // Depending on the whole signer here would drag key custody into a type whose
 // only job is to address recipients.
@@ -135,7 +143,7 @@ func (d *TeamKeyDistributor) Distribute(ctx context.Context, request TeamKeyDist
 	}
 	notAfter := request.NotAfter.UTC()
 	if notAfter.IsZero() {
-		notAfter = at.Add(time.Hour)
+		notAfter = at.Add(DefaultTeamKeyDistributionNotAfter)
 	}
 
 	rotationEventID := request.Rotation.ID.Hex()

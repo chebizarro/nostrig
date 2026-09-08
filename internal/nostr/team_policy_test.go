@@ -214,7 +214,7 @@ func teamPolicyGoldens(t *testing.T) map[string]*gonostr.Event {
 		RotationEventID: f.rotationID,
 		Recipient:       f.principal,
 		KeyCiphertext:   nip44TestPayload(),
-		NotAfter:        f.at.Unix() + 3600,
+		NotAfter:        f.at.Unix() + int64(DefaultTeamKeyDistributionNotAfter/time.Second),
 	}, f.rotationID), f.at))
 
 	owner, err := gonostr.PubKeyFromHex(f.owner)

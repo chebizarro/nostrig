@@ -56,12 +56,13 @@ type ObserveResult struct {
 //
 // A LIMITATION THAT IS NOT THIS FUNCTION'S TO FIX, stated here because it
 // decides when a sync must be run: an epoch delivery carries NotAfter, and
-// `manifest grant rotate-key` sets it to one hour after the rotation.
-// TeamKeyReceiver refuses an expired delivery. A member whose CLI does not sync
-// within that hour therefore cannot obtain that epoch's key from the relay at
-// all, and must wait for the next rotation. That window is a property of the
-// rotation command, not of custody, and widening it is a separate change with
-// its own argument to make; custody's job is to make the key durable once
+// the rotation command sets it to 24 hours after the rotation (anchored to
+// protocol.MaxTeamKeyDistributionLifetimeSeconds). TeamKeyReceiver refuses
+// an expired delivery. A member whose CLI does not sync within that window
+// therefore cannot obtain that epoch's key from the relay at all, and must
+// wait for the next rotation. That window is a property of the rotation
+// command, not of custody, and widening it is a separate change with its
+// own argument to make; custody's job is to make the key durable once
 // obtained, which is exactly why adopting into a local store matters rather
 // than re-fetching on demand.
 func Observe(ctx context.Context, fetcher WrapFetcher, relays []string, custodian *Custodian, now time.Time) (ObserveResult, error) {
