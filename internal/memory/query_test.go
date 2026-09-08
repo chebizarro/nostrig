@@ -18,7 +18,7 @@ func TestPackPrimeDeterministicAndAtomicBudgets(t *testing.T) {
 	records := []indexstore.MemoryRecord{large, small}
 	_, smallText := RenderPrimeEntry(small)
 	request := PrimeRequest{Repository: "repo", Query: "alpha beta", MaxBytes: len(smallText), At: at}
-	first, err := PackPrime(records, request, "generation", at)
+	first, err := PackPrime(records, request, "generation", at, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestPackPrimeDeterministicAndAtomicBudgets(t *testing.T) {
 		t.Fatalf("atomic byte packing=%#v", first)
 	}
 	slices.Reverse(records)
-	second, err := PackPrime(records, request, "generation", at)
+	second, err := PackPrime(records, request, "generation", at, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestPackPrimeDeterministicAndAtomicBudgets(t *testing.T) {
 func TestPackPrimeTokenBoundaryAndRanking(t *testing.T) {
 	key := primeRecord("exact", "title", "one two", 1, "c")
 	title := primeRecord("other", "exact", "body", 99, "d")
-	result, err := PackPrime([]indexstore.MemoryRecord{title, key}, PrimeRequest{Repository: "repo", Query: "exact", MaxTokens: 4}, "g", time.Unix(20, 0))
+	result, err := PackPrime([]indexstore.MemoryRecord{title, key}, PrimeRequest{Repository: "repo", Query: "exact", MaxTokens: 4}, "g", time.Unix(20, 0), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,13 +58,26 @@ func TestPackPrimeTokenBoundaryAndRanking(t *testing.T) {
 func TestPackPrimeFailsClosed(t *testing.T) {
 	incomplete := primeRecord("incomplete", "", "body", 1, "e")
 	incomplete.Completeness = indexstore.CompletenessBoundedIncomplete
-	if _, err := PackPrime([]indexstore.MemoryRecord{incomplete}, PrimeRequest{Repository: "repo", MaxBytes: 100}, "g", time.Unix(1, 0)); err == nil {
+	if _, err := PackPrime([]indexstore.MemoryRecord{incomplete}, PrimeRequest{Repository: "repo", MaxBytes: 100}, "g", time.Unix(1, 0), nil); err == nil {
 		t.Fatal("incomplete memory was packed")
 	}
 	unsupported := primeRecord("private", "", "body", 1, "f")
 	unsupported.Snapshot.Sensitivity = protocol.MemorySensitivityPrivate
-	if _, err := PackPrime([]indexstore.MemoryRecord{unsupported}, PrimeRequest{Repository: "repo", MaxBytes: 100}, "g", time.Unix(1, 0)); err == nil {
-		t.Fatal("private memory was packed")
+	unsupported.Snapshot.Sealed = &protocol.SealedContentV1{
+		Schema:     protocol.SchemaSealedContentV1,
+		Team:       "30910:0000000000000000000000000000000000000000000000000000000000000000:team:test",
+		Epoch:      1,
+		Ciphertext: "inZTaUltjQ3BSfcLnEyLsFTsl4RfKKE7MfbSbvbjNIRIS4WdCzEJxPDd2OqQfAVLRRtHAPpVb097FUyurX9RwAAABDFgc=",
+	}
+	result, err := PackPrime([]indexstore.MemoryRecord{unsupported}, PrimeRequest{Repository: "repo", MaxBytes: 100}, "g", time.Unix(1, 0), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.OmittedSealed != 1 {
+		t.Fatalf("private memory was not omitted: %d", result.OmittedSealed)
+	}
+	if len(result.Entries) != 0 {
+		t.Fatal("private memory should not be in entries")
 	}
 }
 

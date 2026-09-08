@@ -8,7 +8,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/chebizarro/nostrig/internal/epochcustody"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -25,15 +27,17 @@ type AccessPolicy interface {
 
 // QueryService performs caller-aware reads against one active generation snapshot.
 type QueryService struct {
-	Store  indexstore.Store
-	Access AccessPolicy
-	Now    func() time.Time
+	Store     indexstore.Store
+	Access    AccessPolicy
+	Now       func() time.Time
+	Custodian *epochcustody.Custodian
 }
 
 type MemoryQueryResult struct {
-	Repository   string                    `json:"repository"`
-	GenerationID string                    `json:"generation_id"`
-	Memories     []indexstore.MemoryRecord `json:"memories"`
+	Repository    string                    `json:"repository"`
+	GenerationID  string                    `json:"generation_id"`
+	Memories      []indexstore.MemoryRecord `json:"memories"`
+	OmittedSealed int                       `json:"omitted_sealed,omitempty"`
 }
 
 type MemoryLookup struct {
@@ -78,6 +82,7 @@ type PrimeResult struct {
 	Used           int          `json:"used"`
 	Entries        []PrimeEntry `json:"entries"`
 	Text           string       `json:"text"`
+	OmittedSealed  int          `json:"omitted_sealed,omitempty"`
 }
 
 func (s *QueryService) List(ctx context.Context, principal ReadPrincipal, query indexstore.MemoryQuery) (MemoryQueryResult, error) {
@@ -117,11 +122,17 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 			if !allowed {
 				continue
 			}
-			if !record.Snapshot.Sensitivity.SupportedPlaintext() {
-				if strict {
-					return fmt.Errorf("memory %s has unsupported sensitivity %q: prime reads the projection, which holds sealed content as ciphertext, and local decryption for prime is deferred", record.Key.MemoryID, record.Snapshot.Sensitivity)
+			if record.Snapshot.Sensitivity.RequiresSealing() && record.Snapshot.Sealed != nil {
+				opened, include, err := openSealedForKeyHolder(ctx, s.Custodian, record)
+				if err != nil {
+					result.OmittedSealed++
+					continue
 				}
-				continue
+				if !include {
+					result.OmittedSealed++
+					continue
+				}
+				record = opened
 			}
 			switch record.Completeness {
 			case indexstore.CompletenessComplete, indexstore.CompletenessPendingParents, indexstore.CompletenessBoundedIncomplete:
@@ -259,23 +270,37 @@ func (s *QueryService) Prime(ctx context.Context, principal ReadPrincipal, reque
 	if err != nil {
 		return PrimeResult{}, err
 	}
-	return PackPrime(result.Memories, request, result.GenerationID, at)
+	prime, err := PackPrime(result.Memories, request, result.GenerationID, at, s.Custodian)
+	if err != nil {
+		return PrimeResult{}, err
+	}
+	prime.OmittedSealed += result.OmittedSealed
+	return prime, nil
 }
 
 // PackPrime deterministically ranks and atomically packs an already authorized
 // candidate set. Its result is independent of input row order.
-func PackPrime(records []indexstore.MemoryRecord, request PrimeRequest, generationID string, at time.Time) (PrimeResult, error) {
+func PackPrime(records []indexstore.MemoryRecord, request PrimeRequest, generationID string, at time.Time, custodian *epochcustody.Custodian) (PrimeResult, error) {
 	if (request.MaxBytes > 0) == (request.MaxTokens > 0) {
 		return PrimeResult{}, fmt.Errorf("exactly one of max_bytes or max_tokens is required")
 	}
+	omittedSealed := 0
+	opened := records[:0]
 	for _, record := range records {
-		if !record.Snapshot.Sensitivity.SupportedPlaintext() {
-			return PrimeResult{}, fmt.Errorf("memory %s has unsupported sensitivity %q: prime reads the projection, which holds sealed content as ciphertext, and local decryption for prime is deferred", record.Key.MemoryID, record.Snapshot.Sensitivity)
+		if record.Snapshot.Sensitivity.RequiresSealing() && record.Snapshot.Sealed != nil {
+			decrypted, include, err := openSealedForKeyHolder(context.Background(), custodian, record)
+			if err != nil || !include {
+				omittedSealed++
+				continue
+			}
+			record = decrypted
 		}
 		if record.Completeness != indexstore.CompletenessComplete || record.MissingSeedProvenance {
 			return PrimeResult{}, fmt.Errorf("memory %s is incomplete", record.Key.MemoryID)
 		}
+		opened = append(opened, record)
 	}
+	records = opened
 	type candidate struct {
 		record indexstore.MemoryRecord
 		rank   PrimeRank
@@ -309,8 +334,48 @@ func PackPrime(records []indexstore.MemoryRecord, request PrimeRequest, generati
 		prime.Used += cost
 		text.WriteString(rendered)
 	}
+	prime.OmittedSealed = omittedSealed
 	prime.Text = text.String()
 	return prime, nil
+}
+
+// openSealedForKeyHolder attempts to transparently open a sealed memory for a
+// key holder. When the custodian resolves the epoch key the memory was sealed
+// under, the returned record carries decrypted title, body, and tags in an
+// in-memory copy; the sealed block is cleared.
+//
+// Returns (opened, true, nil) when the caller holds the key.
+// Returns (empty, false, nil) when the caller does not hold the key, there is
+// no custodian, or the record is not sealed.
+// Returns (empty, false, error) on a decrypt/integrity failure that should be
+// logged but must not abort the enclosing call.
+func openSealedForKeyHolder(ctx context.Context, custodian *epochcustody.Custodian, record indexstore.MemoryRecord) (indexstore.MemoryRecord, bool, error) {
+	if !record.Snapshot.Sensitivity.RequiresSealing() || record.Snapshot.Sealed == nil {
+		return record, true, nil
+	}
+	if custodian == nil {
+		return indexstore.MemoryRecord{}, false, nil
+	}
+	binding := nip34.MemoryContentBinding{
+		Repository: record.Key.Repository,
+		MemoryID:   record.Key.MemoryID,
+		Team:       record.Snapshot.Sealed.Team,
+		Epoch:      record.Snapshot.Sealed.Epoch,
+	}
+	key, err := custodian.Resolve(ctx, binding.Team, binding.Epoch)
+	if err != nil {
+		return indexstore.MemoryRecord{}, false, nil
+	}
+	content, err := nip34.OpenMemoryContent(key, record.Snapshot.Sealed, binding)
+	if err != nil {
+		return indexstore.MemoryRecord{}, false, fmt.Errorf("open sealed memory %s: %w", record.Key.MemoryID, err)
+	}
+	opened := record
+	opened.Snapshot.Title = content.Title
+	opened.Snapshot.Body = content.Body
+	opened.Snapshot.Tags = append([]string(nil), content.Tags...)
+	opened.Snapshot.Sealed = nil
+	return opened, true, nil
 }
 
 func (s *QueryService) now() time.Time {
@@ -327,9 +392,8 @@ func memoryReadableAt(record indexstore.MemoryRecord, includeDeleted bool, now i
 	if record.Snapshot.ExpiresAt != nil && *record.Snapshot.ExpiresAt <= now {
 		return false
 	}
-	// Sealed memories are excluded here rather than surfaced as ciphertext.
-	// Prime packs text an agent will read; ciphertext is not that, and the
-	// projection this reads from does not hold the epoch key.
+	// Callers must pre-process sealed memories with openSealedForKeyHolder
+	// before calling this predicate; ciphertext is not readable by a consumer.
 	if !record.Snapshot.Sensitivity.SupportedPlaintext() {
 		return false
 	}
