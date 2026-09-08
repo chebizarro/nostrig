@@ -253,6 +253,17 @@ Production launchers pass `--instance-lock` inside the persistent state director
 
 The lock is not a cross-host lease. Until the compare-and-set work provides a safe distributed leader/claim primitive, enforce **one enabled host per Signet identity**: edge-01 is enabled and max is stopped/disabled. Never start max until edge-01 is confirmed stopped and its subscription drained. Full automatic leader election remains deferred to the CAS work.
 
+Note that this is the *only* layer of the single-active guarantee that rests on
+operator discipline. Signed policy refuses a second coordination authority, the
+instance lock refuses a second process on one filesystem, and the durable
+compare-and-swap at each write site refuses a second writer even when both
+processes passed their preflight check. What none of them can refuse is a second
+host holding the same key on its own filesystem, which is why the rule above is
+a rule. [Coordinator mutation exclusion](./designs/coordinator-mutation-exclusion.md)
+records which layer buys what, what silently breaks if this rule is violated, and
+why the remaining gap belongs to the coordination-authority decision rather than
+to a new distributed lock.
+
 ## State inventory, backup, and restore
 
 Keep all host state under one protected state directory. Dual-write writes
