@@ -461,7 +461,10 @@ in Go and TypeScript, with the complete response retained in the gate stream.
 
 **External and human-gated, unchanged by this phase.**
 
-* `nostrig-jzr` — upstream go-nostr race, filing text prepared.
+* `nostrig-jzr` — upstream go-nostr race. Closed locally by the patched fork in
+  `third_party/fiatjaf.com/nostr`; what stays external is the upstream filing,
+  which needs an operator's nostr key
+  ([`../designs/gonostr-subscription-race.md`](../designs/gonostr-subscription-race.md)).
 * `nostrig-5ms` — GRASP access and an outdated `ngit` on the operator host.
 * `nostrig-gi3` — adopt cascadia-go contextvm.
 * The `bd` binary naming and trademark review, which gates distribution and no

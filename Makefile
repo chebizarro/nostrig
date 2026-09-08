@@ -57,7 +57,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race api-contract api-schema sdk-contract sdk-ts-contract sdk-contract-corpus sdk-ts-install sdk-ts-typecheck sdk-ts-test sdk-ts-check fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet race nostr-fork-verify race-load api-contract api-schema sdk-contract sdk-ts-contract sdk-contract-corpus sdk-ts-install sdk-ts-typecheck sdk-ts-test sdk-ts-check fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -89,6 +89,23 @@ race:
 	# fiatjaf.com/nostr's pinned optimized serializer trips checkptr under -race.
 	# Keep race instrumentation enabled while disabling only that incompatible check.
 	$(GO_CMD) test -mod=readonly -race -gcflags=all=-d=checkptr=0 ./...
+
+# The vendored, patched copy of fiatjaf.com/nostr under third_party/ must be
+# upstream's pinned release plus exactly our one race patch. This proves it, by
+# reconstructing the expected tree and diffing. It is not part of `check` because
+# it may need the network to re-fetch the pristine release, and `check` should
+# stay offline-capable; run it when touching the fork or before a release.
+nostr-fork-verify:
+	./scripts/verify-nostr-fork.sh
+
+# Load-test the race window the fork closes: `make race-load` runs the affected
+# tests at high count under -race (override with RACE_LOAD_COUNT). Separately,
+# `./scripts/race-load-test.sh --prove-necessary` re-checks that stock upstream
+# still races, which is the check to run before anyone deletes the fork.
+# See docs/designs/gonostr-subscription-race.md.
+RACE_LOAD_COUNT ?= 50
+race-load:
+	./scripts/race-load-test.sh $(RACE_LOAD_COUNT)
 
 # The published API contract gate. The schema document and the two generated
 # catalogs are what an integrator writes a client against, so a change to either

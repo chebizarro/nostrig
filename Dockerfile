@@ -4,6 +4,13 @@ FROM golang:1.25.12-alpine3.24@sha256:56961d79ea8129efddcc0b8643fd8a5416b4e6228c
 WORKDIR /src
 
 COPY go.mod go.sum ./
+# go.mod carries `replace fiatjaf.com/nostr => ./third_party/fiatjaf.com/nostr`,
+# so the replacement tree has to exist before the module graph can be resolved --
+# `go mod download` fails outright without it. It is copied separately, and
+# before the rest of the source, to keep the dependency layer cacheable: the fork
+# changes about as rarely as go.mod does.
+# See docs/designs/gonostr-subscription-race.md.
+COPY third_party ./third_party
 RUN go mod download
 
 COPY . .

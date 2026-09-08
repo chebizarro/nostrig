@@ -506,12 +506,14 @@ func unprovenRelay(err error) *RelayUnreachableError {
 // Fetch. The caller owns cancellation through ctx.
 // Subscribe opens a live subscription across relays.
 //
-// A live subscription carries the same dependency constraint fetchFromRelay
-// documents, and carries it further: a stored query is quiescent by the time it
-// returns, while a live subscription can be cancelled at any instant, including
-// one at which the connection reader is dispatching. Callers cannot avoid that
-// and should not try; it is stated here so the next reader knows the window is
-// the dependency's and not this seam's (nostrig-jzr).
+// A live subscription reaches the same dependency window fetchFromRelay
+// documents, and reaches it more often: a stored query is quiescent by the time
+// it returns, while a live subscription can be cancelled at any instant,
+// including one at which the connection reader is dispatching. Callers cannot
+// avoid that and should not try. The window is closed by the vendored fork in
+// third_party/fiatjaf.com/nostr rather than by anything at this seam, which is
+// why it is worth knowing that the fork is load-bearing here too
+// (nostrig-jzr; docs/designs/gonostr-subscription-race.md).
 func (c *Client) Subscribe(ctx context.Context, relays []string, filter gonostr.Filter) (<-chan gonostr.RelayEvent, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
@@ -784,25 +786,28 @@ func observedReason(err error, stage RelayFailureStage) RelayReason {
 // starts the dependency's teardown: fiatjaf.com/nostr closes `sub.Events` from
 // a goroutine that waits on the subscription context, while `dispatchEvent`
 // checks an atomic and then sends on that same channel from the connection
-// reader, holding nothing. The lock the closer takes is taken by no sender, so
-// a send that passed the check before the close lands on a closed channel.
-// That is a data race the detector reports, and in principle a panic this
+// reader. In stock upstream the sender holds nothing -- the lock the closer
+// takes is taken by no sender -- so a send that passed the check before the
+// close lands on a closed channel: a data race, and in principle a panic this
 // process could not recover from, because the send happens in a goroutine the
-// dependency owns (nostrig-jzr; still present in upstream HEAD).
+// dependency owns (nostrig-jzr).
 //
-// Nothing here can close the window: the teardown is unconditional and the
-// cancel is not optional. What is in our hands is the shape of the exposure,
-// and it is bounded to abnormal termination: `dispatchEose` waits on the stored
-// dispatch group before signalling, so the healthy path -- read to end of
-// stored events, then return -- has no dispatch in flight when this cancel
-// fires. The window opens when a stream dies, a relay CLOSEs, or a deadline
-// expires mid-delivery, which are the paths that already return an error.
+// Nothing at this seam can close that window; the teardown is unconditional and
+// the cancel is not optional. It is closed one level down instead, by the
+// vendored fork in third_party/fiatjaf.com/nostr, which makes `dispatchEvent`
+// take the same `sub.mu` the closer already holds. See
+// docs/designs/gonostr-subscription-race.md for the mechanism, the evidence,
+// and the criteria for dropping the fork.
 //
-// TestFetchKeepsThePartialDeliveryOfAStreamThatDied reaches it deterministically
-// and is therefore excluded from the race build; the classification it asserts
-// is proved under -race by TestFetchReportsAStreamThatDiesBeforeEndOfStoredEvents.
-// Neither the exclusion nor this comment should be removed before the
-// dependency synchronizes its close with its senders.
+// Two things follow for anyone editing here. The exposure was always bounded to
+// abnormal termination -- `dispatchEose` waits on the stored dispatch group
+// before signalling, so the healthy path (read to end of stored events, then
+// return) has no dispatch in flight when this cancel fires -- and that is still
+// the only path that ever reached it. And
+// TestFetchKeepsThePartialDeliveryOfAStreamThatDied, which reaches it
+// deterministically, now runs *in* the race build as the fork's canary: if the
+// replace directive is dropped or the patch is lost, it reports a data race and
+// `make check` goes red. Do not silence it by re-adding a build tag.
 func (c *Client) fetchFromRelay(ctx context.Context, relayURL string, filter gonostr.Filter) ([]gonostr.Event, error) {
 	relay, err := c.ensureRelay(ctx, relayURL)
 	if err != nil {

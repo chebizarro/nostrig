@@ -561,20 +561,26 @@ same transitions V3 stamps it on, and artifact collections are ordered
 deterministically by the shared V2 normalizer, because a set's append order is
 not a disagreement about the task.
 
-One constraint remains and is not ours to close (`nostrig-jzr`). `fiatjaf.com/nostr`
-closes a subscription's event channel from its teardown goroutine while its
-dispatch goroutine checks an atomic and sends on that same channel holding
-nothing, so a send that passed the check before the close lands on a closed
-channel: a data race, and in principle a panic no caller could recover from,
-because the send runs in a goroutine the dependency owns. It is present in the
-pinned version and in upstream HEAD alike, so upgrading is not the fix -- and
-HEAD additionally changes the end-of-stored-events channel type at our seam.
-Exposure is bounded to abnormal termination, because the dependency waits for
-stored dispatch before signalling end of stored events: the healthy read path
-has nothing in flight when it releases the subscription. The constraint is
-documented at both subscription seams, one partial-delivery test is excluded
-from the race build with its classification proved under `-race` by another, and
-the issue text is filed in the bead for an upstream report.
+One constraint was carried here for a long time and is now closed locally
+(`nostrig-jzr`). `fiatjaf.com/nostr` closes a subscription's event channel from
+its teardown goroutine while its dispatch goroutine checks an atomic and sends on
+that same channel holding nothing, so a send that passed the check before the
+close lands on a closed channel: a data race, and in principle a panic no caller
+could recover from, because the send runs in a goroutine the dependency owns. It
+is present in the pinned version and in upstream HEAD alike, so upgrading is not
+the fix -- and HEAD additionally changes the end-of-stored-events channel type at
+our seam.
+
+Because upstream is a nostr-native remote that cannot be filed against without an
+operator's key, and `make check` was red on a clean tree for ten sessions on
+account of this alone, the dependency is now carried as a patched fork under
+`third_party/fiatjaf.com/nostr`: verbatim upstream plus two `sub.mu` acquisitions
+in `dispatchEvent`, verified byte-for-byte by `make nostr-fork-verify`. The race
+target is green. The partial-delivery test that used to be excluded from the race
+build now runs in it and acts as the fork's canary. What remains genuinely
+external is the upstream filing itself, which is what `nostrig-jzr` now tracks;
+the rationale and the criteria for retiring the fork are in
+[`../designs/gonostr-subscription-race.md`](../designs/gonostr-subscription-race.md).
 
 `knownExitDiscrepancies` (`cmd/bd/compat_catalog_test.go`) **is now empty.**
 Every entry it held was fixed rather than tolerated. The mechanism is retained
