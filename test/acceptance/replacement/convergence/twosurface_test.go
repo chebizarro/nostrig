@@ -140,14 +140,22 @@ func TestABrowserAndACLIQueueOfflineAndConvergeOnTheSameProjection(t *testing.T)
 		acceptedBefore[webEndpoint], scenario.relay.Accepted(webEndpoint),
 		acceptedBefore[cliEndpoint], scenario.relay.Accepted(cliEndpoint))
 
-	// The CLI's drain is accepted by the real coordinator.
-	scenario.assertCLIQueueDrained(t, cliQueueID, cliFlush)
+	// The browser's drain is accepted by the real coordinator. This was
+	// nostrig-mdop's defect and is now a fail-if-REGRESSED guard: the browser
+	// cites the compatibility revision, which is a base the coordinator speaks.
+	scenario.assertTheBrowsersDrainWasAccepted(t, browserQueueID)
 
-	// The browser's is NOT, and that is a defect this scenario found rather
-	// than a limit it declared. See assertTheBrowsersDrainIsRefused: the
-	// assertion is written so that FIXING the defect fails this test, which is
-	// what makes the ledger move when the truth does.
-	scenario.assertTheBrowsersDrainIsRefusedOnAStaleRevision(t, browserQueueID)
+	// The CLI now loses the race, and that is CORRECT rather than a defect.
+	// Two surfaces queued against the SAME baseline revision; the browser's
+	// comment landed first and moved the task's revision, so the CLI's update is
+	// genuinely stale. A compare-and-swap that admitted both would be a lost
+	// update. What the criterion requires is that the loser is TOLD, which is
+	// the "display unresolved conflicts" half of the conjunction.
+	scenario.assertCLIQueueConflictedAndSaidWhy(t, cliQueueID, cliFlush)
+
+	// The operator resolves it the way the product offers: rebase onto the
+	// revision that actually won, and flush again. Only the base changes.
+	scenario.cliRebasesOntoTheWinningRevision(t, cliQueueID)
 
 	// (c) Both surfaces converge on the same projection, byte for byte.
 	//
@@ -191,13 +199,21 @@ type twoSurfaceScenario struct {
 type projection struct {
 	Digest   string
 	Frontier []string
-	// SourceEventID is the V3 checkpoint the projection was seeded from. It is
-	// what the BROWSER uses as its compare-and-swap base.
+	// SourceEventID is the V3 checkpoint the projection was seeded from. It
+	// names the DELIVERY this view was decoded from and is deliberately NOT a
+	// compare-and-swap base: the coordinator holds no kind 30911 id to compare
+	// it against. Citing it as one was nostrig-mdop.
 	SourceEventID string
-	// Revision is the kind 30900 V2 task-state event id, which is what the
-	// coordinator actually compares `base_event_id` against. The CLI reads it
-	// from its own index; this scenario reads it off the relay so both surfaces
-	// are compared on what they each genuinely hold.
+	// BaseRevision is the browser's compare-and-swap base: the material revision
+	// of the folded V2 projection, which is what a V3 checkpoint publishes as
+	// its compatibility revision and what taskfabric.checkTaskBase recomputes
+	// from its own authoritative state before comparing.
+	BaseRevision string
+	// Revision is the kind 30900 V2 task-state event id -- the other vocabulary
+	// checkTaskBase accepts, and the one the CLI cites because its index holds
+	// that event. A relay-only browser never ingests kind 30900 at all, which is
+	// why the browser cannot simply use this and the two surfaces legitimately
+	// name the same revision differently.
 	Revision     string
 	Title        string
 	Description  string
@@ -468,7 +484,24 @@ func (s *twoSurfaceScenario) browserObserve(t *testing.T) projection {
 		t.Fatalf("the browser applied no operations, so it observed nothing to converge on: %v", result)
 	}
 	source, _ := result["sourceEventId"].(string)
-	return projection{Digest: digest, Frontier: frontier, Applied: applied, SourceEventID: source}
+	base, _ := result["baseRevision"].(string)
+	comments := 0
+	if value, ok := result["commentCount"].(float64); ok {
+		comments = int(value)
+	}
+	if base == "" {
+		t.Fatalf("the browser folded without deriving a compare-and-swap base: %v", result)
+	}
+	if base == source {
+		// If these ever coincided, every assertion below that the browser cites
+		// the base rather than the checkpoint would pass vacuously.
+		t.Fatalf("the browser's base revision and checkpoint event id are the same string %q, "+
+			"so this scenario can no longer tell the two revision spaces apart", base)
+	}
+	return projection{
+		Digest: digest, Frontier: frontier, Applied: applied,
+		SourceEventID: source, BaseRevision: base, CommentCount: comments,
+	}
 }
 
 // browserQueuesOffline queues one mutation in the page while it is offline.
@@ -736,42 +769,45 @@ func (s *twoSurfaceScenario) assertEachSurfaceSeesTheOthersWork(t *testing.T, br
 	}
 	t.Log("the browser observes the description the CLI queued offline (equal digests, and the CLI's fold carries it)")
 
-	// The other direction does not, because the coordinator refused the
-	// browser's command. This is asserted rather than omitted: an absence that
-	// nothing checks is indistinguishable from an absence nobody noticed, and
-	// the day the refusal is fixed this fails and the ledger has to move.
-	if cli.CommentCount != 0 {
-		t.Fatalf("the folded state now carries %d comment(s). The browser's offline mutation is reaching the "+
-			"authority, which means nostrig-b32c's declared defect is fixed -- flip offline-convergence to PASS "+
-			"and delete this assertion", cli.CommentCount)
+	// And the other direction holds too: the browser's offline comment is in the
+	// state the CLI folds. This is the fail-if-REGRESSED counterpart of the guard
+	// nostrig-b32c left here -- under nostrig-mdop this count was structurally
+	// pinned at zero, because no browser task mutation could ever be accepted.
+	if cli.CommentCount != 1 {
+		t.Fatalf("the folded state carries %d comment(s), want exactly 1. The browser's offline mutation is "+
+			"not reaching the projection, which is the nostrig-mdop regression: check that the browser's "+
+			"compare-and-swap base is the compatibility revision", cli.CommentCount)
 	}
-	t.Log("KNOWN DEFECT: nothing the browser queues offline reaches the projection; see " +
-		"assertTheBrowsersDrainIsRefusedOnAStaleRevision")
+	if browser.CommentCount != cli.CommentCount {
+		t.Fatalf("the browser folds %d comment(s) and the CLI folds %d", browser.CommentCount, cli.CommentCount)
+	}
+	t.Log("the CLI observes the comment the browser queued offline, and the browser observes the CLI's edit: " +
+		"both offline changes survived, and the surface that lost the compare-and-swap was told and recovered")
 }
 
-// assertTheBrowsersDrainIsRefusedOnAStaleRevision names the defect this
-// scenario found.
+// assertTheBrowsersDrainWasAccepted is the fail-if-REGRESSED guard that
+// replaced nostrig-b32c's fail-if-fixed one.
 //
-// The browser's compare-and-swap base is the kind 30911 V3 checkpoint event it
-// projected the task from -- web/src/domain/store/repository.ts writes
-// `sourceEventId: event.id` for that event, and web/src/domain/mutation/
-// service.ts sends it as `base_event_id`. The coordinator compares
-// `base_event_id` against the kind 30900 V2 task-state event id. They are
-// different events in different revision spaces, and the V3 checkpoint carries
-// no V2 event id at all (protocol.TaskCheckpointV3 has frontier,
-// frontier_digest and compatibility_revision, none of which is one), so a
-// relay-only browser cannot construct the base the coordinator requires.
+// The defect b32c pinned (nostrig-mdop): the browser's compare-and-swap base
+// was the kind 30911 V3 checkpoint event it projected the task from --
+// web/src/domain/store/repository.ts writes `sourceEventId: event.id` for that
+// event and service.ts sent it as `base_event_id`. The coordinator's
+// checkTaskBase compares against the kind 30900 V2 event id or against the
+// task's compatibility revision, and a 30911 event id is neither. Every browser
+// task mutation carrying a revision was therefore refused `stale_revision`,
+// offline-queued or not.
 //
-// Every browser task mutation that carries a revision is therefore refused
-// `stale_revision` by a real coordinator -- offline-queued or not. The reason
-// no existing test sees this is that the browser's own suite answers with
-// web/src/test/coordinator-fixtures.ts, which does not enforce the
-// coordinator's compare-and-swap. That is precisely the class of disagreement a
-// two-surface test exists to find, and it is why this test's existence changes
-// the offline-convergence row even though the row does not become PASS.
+// The fix is that the browser now cites the compatibility revision -- the
+// material revision of the V2 projection, which it can compute from V3 state
+// and which checkTaskBase already accepts as a first-class base. A relay-only
+// browser still cannot cite the kind 30900 event id, because it never ingests
+// that kind; the compatibility revision is the one name for this revision both
+// surfaces can compute, and cross-language equality of it is pinned by the
+// shared materializer vectors.
 //
-// The assertion is deliberately a fail-if-fixed guard.
-func (s *twoSurfaceScenario) assertTheBrowsersDrainIsRefusedOnAStaleRevision(t *testing.T, queueID string) {
+// If this ever fails with `stale_revision` again, the browser has gone back to
+// citing a revision the coordinator does not speak.
+func (s *twoSurfaceScenario) assertTheBrowsersDrainWasAccepted(t *testing.T, queueID string) {
 	t.Helper()
 	for _, raw := range s.browser.stepList("queue", nil) {
 		entry, _ := raw.(map[string]any)
@@ -780,26 +816,101 @@ func (s *twoSurfaceScenario) assertTheBrowsersDrainIsRefusedOnAStaleRevision(t *
 		}
 		state, _ := entry["state"].(string)
 		message, _ := entry["error"].(string)
-		if state != "conflicted" {
-			t.Fatalf("the browser's queued mutation is %q, not the conflicted this defect predicts. "+
-				"If it is published or materialized the defect is FIXED: flip offline-convergence to PASS, "+
-				"delete this assertion, and restore the byte-identical two-way convergence assertion. (%v)",
+		if strings.Contains(message, "stale_revision") {
+			t.Fatalf("REGRESSION (nostrig-mdop): the browser's mutation was refused %q. The browser is "+
+				"citing a compare-and-swap base the coordinator does not speak again -- check that "+
+				"MutationService.baseRevision reads projection.compatibilityRevision and not sourceEventId", message)
+		}
+		switch state {
+		case "published", "materialized":
+			t.Logf("the browser's offline mutation drained and the coordinator accepted it (state %q)", state)
+			return
+		default:
+			t.Fatalf("the browser's queued mutation is %q after the flush, want published or materialized: %v",
 				state, entry)
 		}
-		if !strings.Contains(message, "stale_revision") {
-			t.Fatalf("the browser's mutation was refused for %q rather than stale_revision; "+
-				"the defect this test names has changed shape", message)
-		}
-		// The refusal is DISPLAYED, which is the half of the criterion that
-		// does hold on this surface: the entry is frozen with the authority's
-		// own words rather than retried behind the operator's back.
-		if strings.TrimSpace(message) == "" {
-			t.Fatal("the browser froze the entry without recording why, so nothing is displayed")
-		}
-		t.Logf("KNOWN DEFECT (fail-if-fixed): the browser's offline mutation drained and was refused %q", message)
-		return
 	}
 	t.Fatalf("the browser's queue no longer holds %s at all", queueID)
+}
+
+// assertCLIQueueConflictedAndSaidWhy is the other half of the criterion.
+//
+// Both surfaces queued against the same baseline revision and the browser's
+// comment landed first, so the CLI's update is genuinely stale. This is a
+// correct compare-and-swap refusal, not a defect: admitting both would silently
+// drop one operator's work. What the criterion demands is that the losing
+// surface is told, in the authority's own words, rather than having its intent
+// retried behind the operator's back.
+func (s *twoSurfaceScenario) assertCLIQueueConflictedAndSaidWhy(t *testing.T, queueID string, flush cliapp.QueueFlushResult) {
+	t.Helper()
+	if flush.Attempted == 0 {
+		t.Fatal("the CLI flush attempted nothing, so the Go surface never drained")
+	}
+	for _, outcome := range flush.Outcomes {
+		if outcome.QueueID != queueID {
+			continue
+		}
+		if !outcome.Published {
+			t.Fatalf("the CLI reported %s as unpublished: %+v", queueID, outcome)
+		}
+		if outcome.State != mutationqueue.StateConflicted {
+			t.Fatalf("the CLI's queued mutation is %q after losing the race to the browser, want conflicted: %+v",
+				outcome.State, outcome)
+		}
+		if !strings.Contains(outcome.Reason, "stale_revision") {
+			t.Fatalf("the CLI was refused for %q rather than stale_revision: %+v", outcome.Reason, outcome)
+		}
+		t.Logf("the CLI lost the compare-and-swap race and was told so: %q", outcome.Reason)
+		return
+	}
+	t.Fatalf("the CLI flush reported no outcome for %s: %+v", queueID, flush)
+}
+
+// cliRebasesOntoTheWinningRevision resolves the conflict the way the product
+// offers, and flushes again.
+//
+// Only base_event_id changes: the rebase re-signs the same intent against the
+// revision that actually won, which is what makes the CLI's offline edit
+// survive losing the race rather than being discarded by it.
+func (s *twoSurfaceScenario) cliRebasesOntoTheWinningRevision(t *testing.T, queueID string) {
+	t.Helper()
+	// The revision that won is read off the relay, not from either client's
+	// belief about it: this is the kind 30900 event the coordinator republished
+	// when it applied the browser's comment.
+	winning := s.goFold(t).Revision
+	if winning == "" {
+		t.Fatal("the relay holds no V2 task-state event to rebase onto")
+	}
+	result, err := s.runtime.RebaseQueuedMutation(context.Background(), cliapp.RebaseQueuedMutationRequest{
+		WorkspaceRoot: s.workspace,
+		QueueID:       queueID,
+		BaseEventID:   winning,
+		Signer:        cliapp.SignerOptions{PrivateKey: s.cliActor.SecretHex},
+	})
+	if err != nil {
+		t.Fatalf("the CLI could not rebase %s onto %s: %v", queueID, winning, err)
+	}
+	rebased := result.Entry.QueueID
+	if rebased == queueID {
+		t.Fatal("the rebase reused the original queue id, so the losing intent is no longer auditable")
+	}
+	flush := s.cliFlush(t)
+	for _, outcome := range flush.Outcomes {
+		if outcome.QueueID != rebased {
+			continue
+		}
+		if !outcome.Acknowledged {
+			t.Fatalf("the coordinator never acknowledged the rebased %s: %+v", rebased, outcome)
+		}
+		switch outcome.State {
+		case mutationqueue.StateMaterialized, mutationqueue.StatePublished:
+			t.Logf("the CLI rebased onto %s and the coordinator accepted the replacement", winning)
+			return
+		default:
+			t.Fatalf("the rebased mutation is %q after the second flush: %+v", outcome.State, outcome)
+		}
+	}
+	t.Fatalf("the second CLI flush reported no outcome for the rebased %s: %+v", rebased, flush)
 }
 
 // --- shared helpers ---

@@ -189,6 +189,7 @@ export async function assembleTaskWorkspace(
       title: task.title,
     }),
     checkpointEventId: generation.projection.sourceEventId,
+    baseRevision: generation.projection.compatibilityRevision,
     stateInfo: observation.state_info,
     frontier: [...observation.frontier],
     conflicts: observation.conflicts,

@@ -34,10 +34,12 @@ import { newFilterSet } from '../../../../../web/src/domain/nostr/filter'
 import { openManifestDatabase, type ManifestDatabase } from '../../../../../web/src/domain/store/schema'
 import {
   applyEvent,
+  comments,
   createMaterializer,
   frontier,
   materializedTask,
   stateInfo,
+  v2CompatibilityRevision,
   type MaterializerState,
 } from '../../../../../web/src/domain/materializer'
 import { computeEventId } from '../../../../../web/src/domain/nostr/serialize'
@@ -48,6 +50,19 @@ import type { JsonValue } from '../../../../../web/src/domain/wire/types'
 
 const ZERO_ID = '0'.repeat(64)
 const ZERO_SIG = '0'.repeat(128)
+
+/** What one fold of this surface reports back to the Go half of the scenario. */
+interface FoldReport {
+  readonly digest: string
+  readonly frontier: string[]
+  readonly applied: number
+  /** The kind 30911 checkpoint this projection was decoded from, or null. */
+  readonly sourceEventId: string | null
+  /** The compare-and-swap base: the material revision of the folded V2 projection. */
+  readonly baseRevision: string
+  /** Folded comment count, reported the way the Go surface reports `len(task.Comments())`. */
+  readonly commentCount: number
+}
 
 interface Config {
   readonly relay: string
@@ -156,7 +171,7 @@ class BrowserSurface {
    * projection the mutation service reads its CAS base from -- so a command
    * this surface signs is built on a revision this surface genuinely observed.
    */
-  async observe(timeoutMs = 8_000): Promise<{ digest: string; frontier: string[]; applied: number }> {
+  async observe(timeoutMs = 8_000): Promise<FoldReport> {
     const set = newFilterSet('operations', [
       { kinds: [1900], tags: { a: [this.config.repository] } },
       { kinds: [30911], tags: { a: [this.config.repository] } },
@@ -183,7 +198,7 @@ class BrowserSurface {
   }
 
   /** Folds the observed operations and commits the projection. */
-  private async fold(): Promise<{ digest: string; frontier: string[]; applied: number }> {
+  private async fold(): Promise<FoldReport> {
     const operations = this.observed
       .filter((event) => event.kind === 1900)
       .filter((event) => {
@@ -233,7 +248,12 @@ class BrowserSurface {
         operationFilterDigest: null,
         sourceEventId: checkpoint.id,
         sourceCreatedAt: checkpoint.created_at,
-        compatibilityRevision: checkpoint.id,
+        // The product's own derivation, from the state this surface folded --
+        // the same value `refoldRepositoryTasks` persists. It is emphatically
+        // not the checkpoint event id: writing that here would hand the
+        // mutation service a base in the wrong revision space and re-create
+        // the defect this scenario exists to catch, inside the harness.
+        compatibilityRevision: v2CompatibilityRevision(state),
         status: task.status,
         statusCategory: task.status_category,
         projectionVersion: 1,
@@ -244,6 +264,12 @@ class BrowserSurface {
       frontier: currentFrontier,
       applied,
       sourceEventId: checkpoint?.id ?? null,
+      commentCount: comments(state).length,
+      // Reported alongside the checkpoint id so the Go half of this scenario can
+      // assert the two are DIFFERENT strings. That inequality is what makes the
+      // regression guard meaningful: if they ever coincided, a client that sent
+      // the wrong one would still pass.
+      baseRevision: v2CompatibilityRevision(state),
     }
   }
 

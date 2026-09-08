@@ -3,7 +3,10 @@ import { planBoardMove } from './board-move-planner'
 import type { BoardTask } from '../../worker/messages'
 
 const task = {
-  taskId: 'task-1', checkpointEventId: 'c'.repeat(64), workflowStateId: 'todo',
+  // The two revision names are deliberately different strings: the staleness
+  // check is on the checkpoint EVENT, the compare-and-swap base is the
+  // REVISION, and a fixture where they matched could not tell them apart.
+  taskId: 'task-1', checkpointEventId: 'c'.repeat(64), baseRevision: 'd'.repeat(64), workflowStateId: 'todo',
 } as BoardTask
 const target = { id: 'doing', name: 'Doing', category: 'started', disabled: false }
 const revision = { eventId: 'e'.repeat(64), observedTaskCheckpointEventId: task.checkpointEventId, online: true }
@@ -14,8 +17,8 @@ describe('planBoardMove', () => {
     const keyboard = planBoardMove(task, target, revision)
     expect(pointer).toEqual(keyboard)
     expect(pointer).toMatchObject({
-      cliOperation: 'task-update', expectedBaseEventId: task.checkpointEventId,
-      params: { task_id: 'task-1', base_event_id: task.checkpointEventId, status: 'doing', workflow_state_id: 'doing' },
+      cliOperation: 'task-update', expectedBaseEventId: task.baseRevision,
+      params: { task_id: 'task-1', base_event_id: task.baseRevision, status: 'doing', workflow_state_id: 'doing' },
     })
   })
 

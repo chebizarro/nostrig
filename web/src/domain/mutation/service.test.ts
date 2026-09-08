@@ -26,11 +26,25 @@ beforeEach(async () => {
 
 afterEach(() => db.close())
 
-async function seedTask(taskId: string, createdAt = 100): Promise<string> {
-  const checkpoint = buildCheckpointEvent(checkpointAuthor, { taskId, createdAt })
+/**
+ * Seeds one observed task and reports BOTH names its revision has.
+ *
+ * They are deliberately different strings. `checkpointId` is the kind 30911
+ * event the projection was decoded from; `revision` is the compatibility
+ * revision that event publishes, which is the only one of the two the
+ * coordinator's compare-and-swap accepts from a V3 client. Returning both is
+ * what lets a test assert the service sends the right one rather than merely
+ * sending something.
+ */
+async function seedTask(
+  taskId: string,
+  createdAt = 100,
+  compatibilityRevision = 'd'.repeat(64),
+): Promise<{ checkpointId: string; revision: string }> {
+  const checkpoint = buildCheckpointEvent(checkpointAuthor, { taskId, createdAt, compatibilityRevision })
   await putRawEvent(db, checkpoint, 'wss://relay.a', clock)
   await projectCheckpoint(db, checkpoint)
-  return checkpoint.id
+  return { checkpointId: checkpoint.id, revision: compatibilityRevision }
 }
 
 function service(overrides: { online?: boolean; signer?: LocalSigner | null; coordinatorKey?: string | null; onReceipt?: (receipt: import('./service').MutationTransportReceipt) => void } = {}) {
@@ -195,10 +209,43 @@ describe('presentation transport receipts', () => {
 
 describe('compare-and-swap from the local checkpoint', () => {
   it('builds the command against the revision this client actually read', async () => {
-    const checkpointId = await seedTask('task-1')
+    const { checkpointId, revision } = await seedTask('task-1')
     await service().submit({ cliOperation: 'task-comment-add', params: { task_id: 'task-1', body: 'hi' } })
     const [entry] = await listQueue(db)
-    expect(entry?.baseEventId).toBe(checkpointId)
+    // The compatibility revision, NOT the checkpoint event id. A coordinator
+    // holds no kind 30911 id to compare against, so citing one is refused
+    // `stale_revision` on every task mutation -- that was nostrig-mdop.
+    expect(entry?.baseEventId).toBe(revision)
+    expect(entry?.baseEventId).not.toBe(checkpointId)
+  })
+
+  // The regression guard for nostrig-mdop, at the boundary that missed it.
+  //
+  // Until this existed the browser's suite answered with a fixture that
+  // accepted any `base_event_id`, so a client sending a base from the wrong
+  // revision space agreed with its own tests while a real coordinator refused
+  // every task mutation it had ever sent. The fixture now performs the
+  // coordinator's compare-and-swap, which means a future V2/V3 base mismatch
+  // fails here rather than needing the two-surface browser harness to find it.
+  it('sends a base a real coordinator accepts, and is refused when it does not', async () => {
+    const { checkpointId, revision } = await seedTask('task-1')
+
+    // The authority holds the compatibility revision, exactly as checkTaskBase
+    // recomputes it from its own state.
+    coordinator.holdsTaskRevision('task-1', revision)
+    const accepted = await service().submit({
+      cliOperation: 'task-comment-add', params: { task_id: 'task-1', body: 'hi' },
+    })
+    expect(accepted.kind).toBe('acknowledged')
+
+    // And the negative half, which is what gives the positive half its meaning:
+    // had the service gone on sending the checkpoint event id, this is the
+    // refusal it would have met on every single task mutation.
+    coordinator.holdsTaskRevision('task-1', checkpointId)
+    const refused = await service().submit({
+      cliOperation: 'task-update', params: { task_id: 'task-1', title: 'renamed' },
+    })
+    expect(refused).toMatchObject({ kind: 'conflicted', message: expect.stringContaining('stale_revision') })
   })
 
   it('refuses a conflict resolution when its observed checkpoint has moved, before signing', async () => {
@@ -294,7 +341,7 @@ describe('online submission', () => {
 
 describe('offline behaviour', () => {
   it('queues an eligible mutation durably with its causal base', async () => {
-    const checkpointId = await seedTask('task-1')
+    const { checkpointId, revision } = await seedTask('task-1')
     const outcome = await service({ online: false }).submit({
       cliOperation: 'task-comment-add',
       params: { task_id: 'task-1', body: 'written on a train' },
@@ -302,7 +349,10 @@ describe('offline behaviour', () => {
     expect(outcome.kind).toBe('queued')
     const [entry] = await listQueue(db)
     expect(entry?.state).toBe('pending')
-    expect(entry?.baseEventId).toBe(checkpointId)
+    // Queued offline against the revision, so the drain cites a base the
+    // authority speaks whenever the network returns.
+    expect(entry?.baseEventId).toBe(revision)
+    expect(entry?.baseEventId).not.toBe(checkpointId)
     // The exact signed bytes are what is stored, so a retry republishes them.
     expect(entry?.wrap.kind).toBe(1059)
     expect(entry?.wrap.sig).not.toBe('0'.repeat(128))
@@ -366,7 +416,11 @@ describe('materialization proof', () => {
     expect(await mutations.reconcile()).toBe(0)
     expect((await listQueue(db))[0]?.state).toBe('published')
 
-    const newer = buildCheckpointEvent(checkpointAuthor, { taskId: 'task-1', createdAt: 200 })
+    // A newer checkpoint carrying a DIFFERENT compatibility revision: a fresh
+    // 30911 delivery of an unchanged state is not evidence that anything moved.
+    const newer = buildCheckpointEvent(checkpointAuthor, {
+      taskId: 'task-1', createdAt: 200, compatibilityRevision: 'e'.repeat(64),
+    })
     await putRawEvent(db, newer, 'wss://relay.a', clock)
     await projectCheckpoint(db, newer)
 
@@ -386,7 +440,11 @@ describe('rebase', () => {
     })
     const originalId = (conflicted as { queueId: string }).queueId
 
-    const newer = buildCheckpointEvent(checkpointAuthor, { taskId: 'task-1', createdAt: 200 })
+    // A newer checkpoint carrying a DIFFERENT compatibility revision: a fresh
+    // 30911 delivery of an unchanged state is not evidence that anything moved.
+    const newer = buildCheckpointEvent(checkpointAuthor, {
+      taskId: 'task-1', createdAt: 200, compatibilityRevision: 'e'.repeat(64),
+    })
     await putRawEvent(db, newer, 'wss://relay.a', clock)
     await projectCheckpoint(db, newer)
 
@@ -401,7 +459,7 @@ describe('rebase', () => {
     // The intent that lost the race keeps its bytes, its state, and its error.
     expect(original?.state).toBe('conflicted')
     expect(original?.supersededBy).toBe(rebased?.queueId)
-    expect(rebased?.baseEventId).toBe(newer.id)
+    expect(rebased?.baseEventId).toBe('e'.repeat(64))
     // A rebase changes the revision and nothing else about the intent.
     expect(rebased?.params['body']).toBe('the losing intent')
   })

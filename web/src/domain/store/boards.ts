@@ -29,7 +29,11 @@ function visible(tasks: readonly TaskProjection[]): TaskProjection[] {
 }
 
 function boardTask(task: TaskProjection, evidence: FreshnessEvidence): BoardTask {
-  return { ...toSummary(task, evidence), checkpointEventId: task.sourceEventId }
+  return {
+    ...toSummary(task, evidence),
+    checkpointEventId: task.sourceEventId,
+    baseRevision: task.compatibilityRevision,
+  }
 }
 
 export function buildWorkflowBoard(

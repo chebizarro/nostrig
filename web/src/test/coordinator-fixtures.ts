@@ -4,6 +4,7 @@ import { schnorr } from '@noble/curves/secp256k1'
 import { computeEventId } from '../domain/nostr/serialize'
 import { ZERO_HEX_128, ZERO_HEX_64, type NostrEvent } from '../domain/wire/nostr-event'
 import { KIND_CONTEXTVM_INTENT, KIND_SEAL, KIND_STORED_GIFT_WRAP } from '../domain/mutation/contextvm'
+import { MUTATIONS } from '../domain/mutation/registry'
 import type { Signer, UnsignedEvent } from '../domain/auth/signer'
 import type { FilterSet } from '../domain/nostr/filter'
 import type { Publisher, PublishOutcome } from '../domain/mutation/transport'
@@ -51,6 +52,25 @@ export class LocalSigner implements Signer {
   async disconnect(): Promise<void> {}
 }
 
+/** The JSON-RPC command this coordinator opened out of the envelope. */
+interface CommandRequest {
+  readonly id: number | string
+  readonly method: string
+  readonly params?: Readonly<Record<string, unknown>>
+}
+
+/**
+ * The methods whose `base_event_id` names a task revision.
+ *
+ * Derived from the registry rather than restated, so a mutation that gains a
+ * task revision is covered by this fixture's compare-and-swap the moment it is
+ * declared. A hand-maintained list here would silently stop covering the newest
+ * mutation, which is the same shape of gap that let nostrig-mdop ship.
+ */
+const TASK_REVISION_METHODS = new Set(
+  MUTATIONS.filter((descriptor) => descriptor.revision === 'task').map((descriptor) => descriptor.method),
+)
+
 export type CoordinatorBehaviour =
   | { readonly kind: 'accept'; readonly result?: unknown }
   | { readonly kind: 'conflict'; readonly message?: string }
@@ -74,10 +94,70 @@ export class FakeCoordinator implements Publisher {
   readonly subscriptions: { set: FilterSet; onEvent: (event: NostrEvent) => void }[] = []
   /** Wall clock the coordinator stamps its wrap with, randomized into the past. */
   responseWrapCreatedAt = 0
+  /**
+   * The revision this coordinator holds per task, when the compare-and-swap is armed.
+   *
+   * This fixture had no compare-and-swap at all until nostrig-mdop, and that
+   * absence is exactly how the defect shipped: the browser sent the kind 30911
+   * checkpoint event id as `base_event_id` where the real coordinator accepts
+   * only the kind 30900 V2 event id or the task's compatibility revision, and
+   * every task mutation the product could send was refused `stale_revision` by
+   * a real coordinator. Nothing on this surface could see it, because a fixture
+   * that accepts every base agrees with a client that sends the wrong one.
+   *
+   * Armed with `holdsTaskRevision`, so tests that are not about the CAS keep
+   * their current behaviour and the ones that are get the real rule.
+   */
+  private readonly taskRevisions = new Map<string, string>()
+  private casArmed = false
 
   constructor(seed = 77) {
     this.signer = new LocalSigner(seed)
     this.pubkey = this.signer.pubkey
+  }
+
+  /**
+   * Declares the revision this coordinator holds for one task, and arms the CAS.
+   *
+   * `revision` is whatever the authority would compare against -- in the
+   * product that is the compatibility revision the browser reads from its own
+   * projection. A command naming anything else is refused exactly as
+   * taskfabric.checkTaskBase refuses it, with the same code and message.
+   */
+  holdsTaskRevision(taskId: string, revision: string): void {
+    this.casArmed = true
+    this.taskRevisions.set(taskId, revision)
+  }
+
+  /**
+   * The refusal body for a command whose base does not name the held revision,
+   * or null when the command is admissible.
+   */
+  private staleRevision(request: CommandRequest): Record<string, unknown> | null {
+    if (!this.casArmed || !TASK_REVISION_METHODS.has(request.method)) {
+      return null
+    }
+    const params = request.params ?? {}
+    const taskId = typeof params['task_id'] === 'string' ? params['task_id'] : ''
+    const held = this.taskRevisions.get(taskId)
+    if (held === undefined) {
+      return null
+    }
+    const base = typeof params['base_event_id'] === 'string' ? params['base_event_id'] : ''
+    if (base === held) {
+      return null
+    }
+    return {
+      jsonrpc: '2.0',
+      id: request.id,
+      // Byte-for-byte the shape internal/taskfabric returns: conflictErrorCode
+      // is -32009 and ConflictError.Error() renders "<resource> conflict: <reason>".
+      error: {
+        code: -32009,
+        message: 'task conflict: stale_revision',
+        data: { resource: 'task', reason: 'stale_revision', expected_event_id: base, actual_event_id: held },
+      },
+    }
   }
 
   subscribe(set: FilterSet, onEvent: (event: NostrEvent) => void): () => void {
@@ -109,10 +189,15 @@ export class FakeCoordinator implements Publisher {
     if (rumor === null) {
       return
     }
-    const request = JSON.parse(rumor.content) as { id: number | string }
+    const request = JSON.parse(rumor.content) as CommandRequest
     const behaviour = this.behaviour
     let body: Record<string, unknown>
-    if (behaviour.kind === 'accept') {
+    const stale = this.staleRevision(request)
+    if (stale !== null) {
+      // The compare-and-swap is checked before the scripted behaviour, because
+      // a real coordinator refuses a stale base whatever else it was going to do.
+      body = stale
+    } else if (behaviour.kind === 'accept') {
       body = { jsonrpc: '2.0', id: request.id, result: behaviour.result ?? { ok: true } }
     } else if (behaviour.kind === 'conflict') {
       body = {

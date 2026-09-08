@@ -92,15 +92,32 @@ export class MutationService {
   /**
    * Reads the CAS base revision from this client's own projection.
    *
-   * The base is the checkpoint event id the local state was decoded from, so
-   * the command says "apply this to the revision I actually looked at". A
-   * command with no base, or with a guessed one, is a lost update waiting to
+   * The base is the *compatibility revision* of the state this client observed:
+   * the material revision of the V2 projection, which is what a V3 checkpoint
+   * publishes and what the coordinator recomputes from its own authoritative
+   * state before comparing. It is deliberately not `sourceEventId`. That field
+   * names the kind 30911 checkpoint event this projection was decoded *from*,
+   * which is a fact about delivery rather than about the revision, and it lives
+   * in a vocabulary the coordinator's compare-and-swap does not speak: the
+   * coordinator holds no 30911 id to compare it against, so citing it was
+   * refused `stale_revision` on every task mutation this client has ever sent.
+   *
+   * A relay-only V3 browser structurally cannot cite the other accepted
+   * vocabulary -- the kind 30900 V2 event id -- because it never ingests that
+   * kind at all. The compatibility revision is the one name for this revision
+   * that both surfaces can compute and both surfaces agree on, and cross-
+   * language equality of it is pinned by the shared materializer vectors.
+   *
+   * A command with no base, or with a guessed one, is a lost update waiting to
    * happen: the coordinator would apply it to whatever is current, which is not
    * what the person who wrote it saw.
    */
   async baseRevision(taskId: string): Promise<string | null> {
     const projection = await this.options.db.get('projection_tasks', [this.options.repository, taskId])
-    return projection?.sourceEventId ?? null
+    const revision = projection?.compatibilityRevision
+    // An empty revision is not a revision. Returning it would send `base_event_id: ""`,
+    // which the coordinator reads as "no base" rather than as the refusal it is.
+    return revision === undefined || revision === '' ? null : revision
   }
 
   async submit(request: MutationRequest): Promise<MutationDisposition> {

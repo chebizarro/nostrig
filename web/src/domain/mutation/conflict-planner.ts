@@ -58,7 +58,10 @@ export function planConflictResolution(
     cliOperation: 'task-update',
     params: {
       task_id: workspace.task.taskId,
-      base_event_id: workspace.checkpointEventId,
+      // The observed-checkpoint check above guards "the view moved under me";
+      // this names the revision the coordinator compares against, which is the
+      // compatibility revision rather than the checkpoint event id.
+      base_event_id: workspace.baseRevision,
       [conflict.field]: value,
     },
     chosenEventId: selected.event_id,

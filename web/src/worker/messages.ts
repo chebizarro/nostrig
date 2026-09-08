@@ -453,6 +453,16 @@ export interface QualifiedBoardCount {
 
 export interface BoardTask extends TaskSummary {
   readonly checkpointEventId: string
+  /**
+   * The compare-and-swap base for a mutation against this task.
+   *
+   * It is separate from `checkpointEventId` because the two answer different
+   * questions: the checkpoint event id says which delivery this view was built
+   * from, and is what a planner compares to detect that the board moved under
+   * it; the base revision names the task revision itself, in the vocabulary the
+   * coordinator's compare-and-swap actually speaks.
+   */
+  readonly baseRevision: string
 }
 
 export interface BoardModelColumn {
@@ -529,6 +539,8 @@ export interface TaskWorkspace {
   readonly task: TaskDetail
   readonly suggestedBranchName: string
   readonly checkpointEventId: string
+  /** The compare-and-swap base for a mutation against this task. See `BoardTask.baseRevision`. */
+  readonly baseRevision: string
   readonly stateInfo: StateInfo
   readonly frontier: readonly string[]
   readonly conflicts: readonly Conflict[]

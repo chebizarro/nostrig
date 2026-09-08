@@ -158,9 +158,16 @@ export async function proveMaterialized(
   if (projection === undefined) {
     return undefined
   }
-  if (entry.baseEventId !== null && projection.sourceEventId === entry.baseEventId) {
+  if (entry.baseEventId !== null && projection.compatibilityRevision === entry.baseEventId) {
     // The projection still shows the revision this intent was built against, so
     // nothing has moved: the mutation is not yet proven here.
+    //
+    // The comparison is against the compatibility revision because that is the
+    // vocabulary `baseEventId` is recorded in. Comparing it against
+    // `sourceEventId` -- the kind 30911 event this projection was decoded from --
+    // would compare two different revision spaces, never match, and therefore
+    // declare every acknowledged entry materialized the instant a projection
+    // existed, whether or not the mutation had actually landed.
     return undefined
   }
   return updateEntry(db, entry.queueId, (current) => ({ ...current, state: 'materialized', error: null }), now)

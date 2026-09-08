@@ -43,11 +43,15 @@ export function planBoardMove(
     cliOperation: 'task-update',
     params: {
       task_id: task.taskId,
-      base_event_id: task.checkpointEventId,
+      base_event_id: task.baseRevision,
       status: targetWorkflowState.id,
       workflow_state_id: targetWorkflowState.id,
     },
-    expectedBaseEventId: task.checkpointEventId,
+    // The staleness check above is on the checkpoint EVENT, because that is what
+    // "the board I looked at" is identified by. The compare-and-swap base is the
+    // task REVISION, which is a different name for a different thing; sending
+    // the event id here is what the coordinator refuses as `stale_revision`.
+    expectedBaseEventId: task.baseRevision,
     workflowRevision: workflowRevision.eventId,
   }
 }

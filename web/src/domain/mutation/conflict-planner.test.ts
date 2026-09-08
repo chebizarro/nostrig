@@ -25,6 +25,9 @@ function conflict(overrides: Partial<Conflict> = {}): Conflict {
 function workspace(overrides: Partial<TaskWorkspace> = {}): TaskWorkspace {
   return {
     checkpointEventId: 'c'.repeat(64),
+    // Deliberately unequal to the checkpoint event id: the plan must cite the
+    // revision, and a fixture where the two matched could not tell them apart.
+    baseRevision: 'd'.repeat(64),
     evidence: {
       coverage: 'complete', reasons: [], relays: [], relaysAnswering: [], filterDigests: [],
       lastSuccessAt: 1, highWaterCreatedAt: 1,
@@ -37,12 +40,12 @@ function workspace(overrides: Partial<TaskWorkspace> = {}): TaskWorkspace {
 const choice = { side: 'loser' as const, observedCheckpointEventId: 'c'.repeat(64), online: true }
 
 describe('planConflictResolution', () => {
-  it('plans a registry-typed task update with checkpoint CAS for a supported scalar', () => {
+  it('plans a registry-typed task update whose CAS base is the revision, not the checkpoint', () => {
     const plan = planConflictResolution(workspace(), conflict(), choice)
     expect(plan).toMatchObject({
       kind: 'task-update',
       cliOperation: 'task-update',
-      params: { task_id: 'task-1', base_event_id: 'c'.repeat(64), title: 'retained loser' },
+      params: { task_id: 'task-1', base_event_id: 'd'.repeat(64), title: 'retained loser' },
       chosenEventId: '2'.repeat(64),
     })
   })
