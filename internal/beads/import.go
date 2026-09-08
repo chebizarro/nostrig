@@ -473,7 +473,7 @@ func PlanImport(ctx context.Context, source ImportStateSource, scanned ScannedIm
 	for _, issue := range current.Issues {
 		currentByID[issue.ID] = issue
 		key := normalizedTitle(issue.Title)
-		if key != "" && !current.TaskDeleted[issue.ID] {
+		if key != "" && !current.TaskDeleted[issue.ID] && !taskmodel.IsSentinelTitle(issue.Title) {
 			currentByTitle[key] = append(currentByTitle[key], issue.ID)
 		}
 		if current.TaskDeleted[issue.ID] {
@@ -505,13 +505,13 @@ func PlanImport(ctx context.Context, source ImportStateSource, scanned ScannedIm
 		inputIssues[id] = record
 		mapped := id
 		key := normalizedTitle(record.Issue.Title)
-		if options.DeduplicateByTitle {
+		if options.DeduplicateByTitle && !taskmodel.IsSentinelTitle(record.Issue.Title) {
 			if prior, ok := inputTitles[key]; ok && prior != id {
 				plan.Diagnostics = append(plan.Diagnostics, importDiagnostic(record.Line, RecordTypeIssue, id, ImportSeverityError, "ambiguous_input_title", "two input issues share a normalized title"))
 			}
 			inputTitles[key] = id
 		}
-		if _, ok := currentByID[id]; !ok && options.DeduplicateByTitle {
+		if _, ok := currentByID[id]; !ok && options.DeduplicateByTitle && !taskmodel.IsSentinelTitle(record.Issue.Title) {
 			matches := currentByTitle[key]
 			if len(matches) == 1 {
 				mapped = matches[0]

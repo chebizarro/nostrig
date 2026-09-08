@@ -243,3 +243,23 @@ func TestPlanImportCarriesCommentIdentityAsItsImportSourceID(t *testing.T) {
 		t.Fatalf("comment and issue share command %q", planned.CommandID)
 	}
 }
+
+func TestPlanImportDoesNotDeduplicateSentinelTitles(t *testing.T) {
+	input := "{\"_type\":\"issue\",\"id\":\"a\",\"title\":\"[purged]\",\"status\":\"open\"}\n" +
+		"{\"_type\":\"issue\",\"id\":\"b\",\"title\":\"[purged]\",\"status\":\"open\"}\n"
+	scanned, _ := ScanImport(context.Background(), strings.NewReader(input), "-", DefaultInterchangeLimits())
+	defer scanned.Close()
+	source := ExportSourceFunc(func(context.Context, string, time.Time, bool) (ExportSnapshot, error) {
+		return ExportSnapshot{Repository: "repo", GenerationID: "g", TaskRevisions: map[string]string{}}, nil
+	})
+	plan, err := PlanImport(context.Background(), source, scanned, ImportPlanOptions{Repository: "repo", DeduplicateByTitle: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.Executable {
+		t.Fatalf("sentinel titles caused false collision: %#v", plan.Diagnostics)
+	}
+	if plan.Mapping["a"] != "a" || plan.Mapping["b"] != "b" {
+		t.Fatalf("sentinel titles caused dedup: mapping=%#v", plan.Mapping)
+	}
+}

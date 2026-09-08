@@ -1042,6 +1042,16 @@ func materialDocument(doc *IssueDocument) (*IssueDocument, error) {
 	return n, nil
 }
 
+var sentinelTitles = map[string]bool{
+	"[purged]": true,
+}
+
+// IsSentinelTitle reports whether a title is a redaction or sealing sentinel
+// that must not be overwritten by external sources.
+func IsSentinelTitle(s string) bool {
+	return sentinelTitles[s]
+}
+
 // PriorityFromRaw accepts the integer representation emitted by Beads.
 func PriorityFromRaw(raw json.RawMessage) string {
 	var n int

@@ -158,3 +158,18 @@ func TestGiteaLinkStableAndSyncMetadataNonMaterial(t *testing.T) {
 		t.Fatalf("sync metadata changed material revision: %s != %s", after, before)
 	}
 }
+
+func TestIsSentinelTitle(t *testing.T) {
+	sentinels := map[string]bool{
+		"[purged]": true,
+		"[sealed]": false,
+		"":         false,
+		"normal":   false,
+		"[PURGED]": false,
+	}
+	for title, want := range sentinels {
+		if got := IsSentinelTitle(title); got != want {
+			t.Errorf("IsSentinelTitle(%q) = %v, want %v", title, got, want)
+		}
+	}
+}

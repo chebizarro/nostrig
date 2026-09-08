@@ -158,7 +158,7 @@ func (r *Reconciler) reconcileItem(ctx context.Context, item Item, repair bool) 
 		if item.Gitea == nil {
 			out.Drift = append(out.Drift, Drift{Field: "issue", Authority: "gitea", Target: "nostrig", Actual: "missing", Desired: link.IssueURL, Action: "restore_or_relink_gitea_issue"})
 		} else {
-			if strings.TrimSpace(working.Title) != strings.TrimSpace(item.Gitea.Title) {
+			if !taskmodel.IsSentinelTitle(strings.TrimSpace(working.Title)) && strings.TrimSpace(working.Title) != strings.TrimSpace(item.Gitea.Title) {
 				out.Drift = append(out.Drift, Drift{Field: "title", Authority: "gitea", Target: "nostrig", Actual: working.Title, Desired: item.Gitea.Title, Action: "update_nostrig_task"})
 				working.Title = strings.TrimSpace(item.Gitea.Title)
 				importedGitea = true

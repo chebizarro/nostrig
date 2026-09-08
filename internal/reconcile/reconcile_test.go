@@ -103,6 +103,32 @@ func TestReconcileReportsUntrustedStatusWithoutTreatingItAsState(t *testing.T) {
 	}
 }
 
+func TestReconcileDoesNotDriftSentinelTitles(t *testing.T) {
+	task := linkedTask(t)
+	task.Title = "[purged]"
+	issue := &gitea.Issue{Number: 42, Title: "Original title from Gitea", Body: task.Description, State: "closed"}
+	sides := &fakeRepairSides{
+		task:  task,
+		issue: issue,
+	}
+	engine := &Reconciler{Gitea: sides, NIP34: sides, Tasks: sides}
+
+	report, err := engine.Reconcile(context.Background(), []Item{{
+		Task: task, TaskEventID: "task-rev-1", Status: &nip34.StatusEvent{Kind: nip34.KindStatusClosed, RootEventID: task.Metadata.Custom["nostr.id"]}, Gitea: issue,
+	}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, drift := range report.Items[0].Drift {
+		if drift.Field == "title" {
+			t.Fatalf("sentinel title produced drift: %#v", drift)
+		}
+	}
+	if sides.task.Title != "[purged]" {
+		t.Fatalf("sentinel title was overwritten: got %q", sides.task.Title)
+	}
+}
+
 func linkedTask(t *testing.T) *pb.Issue {
 	t.Helper()
 	task := &pb.Issue{
