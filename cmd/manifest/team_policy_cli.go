@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
 	"github.com/spf13/cobra"
 
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
@@ -80,85 +80,18 @@ func openTeamPolicyIndex(cmd *cobra.Command, opts *teamPolicyIndexOptions) (inde
 	return store, teampolicy.ReadService{Store: store, Repository: opts.repoAddr}, nil
 }
 
-// teamPolicyEvidence is the indexed state a signing command must read before it
-// can build correct parents, epochs, and recipient sets.
-type teamPolicyEvidence struct {
-	repository string
-	team       teampolicy.PublishedTeam
-	teamFound  bool
-	security   teampolicy.TeamSecurityState
-	grants     []teampolicy.PublishedGrant
-	evidence   teampolicy.ReadEvidence
-}
+// teamPolicyEvidence, recipientDelta, and the security-operation construction
+// they feed now live in internal/cliapp, so the identity daemon's adapters and
+// this command build one implementation rather than two that agree by
+// inspection. These names remain as aliases because every signing command in
+// this package reads them, and renaming call sites is churn that would hide the
+// move.
+type teamPolicyEvidence = cliapp.SecurityEvidence
+
+type recipientDelta = cliapp.RecipientDelta
 
 func loadTeamPolicyEvidence(ctx context.Context, service teampolicy.ReadService, repository, team string, allowIncomplete bool) (teamPolicyEvidence, error) {
-	out := teamPolicyEvidence{repository: repository}
-	teamResult, err := service.GetTeam(ctx, repository, team)
-	if err != nil {
-		return out, err
-	}
-	out.team, out.teamFound, out.evidence = teamResult.Team, teamResult.Found, teamResult.ReadEvidence
-	if teamResult.Security != nil {
-		out.security = *teamResult.Security
-	}
-	grants, err := service.ListGrants(ctx, repository, indexstore.RoleGrantQuery{Repository: repository, Team: team})
-	if err != nil {
-		return out, err
-	}
-	out.grants = grants.Grants
-	if !allowIncomplete {
-		if out.evidence.Completeness != indexstore.CompletenessComplete {
-			return out, exitError(exitIncomplete, fmt.Errorf("team policy evidence is %s: %s", out.evidence.Completeness, out.evidence.Reason))
-		}
-		if len(out.security.EpochForkHeads) > 1 {
-			return out, exitError(exitConflict, fmt.Errorf("team key epoch is forked; resolve it before signing"))
-		}
-	}
-	return out, nil
-}
-
-// securityParents returns the causal parents a new security operation must
-// name: the team's current security frontier. Signing against a stale frontier
-// would create a branch the reducer then has to hold as unresolved.
-func (e teamPolicyEvidence) securityParents() []string {
-	parents := append([]string(nil), e.security.Frontier...)
-	sort.Strings(parents)
-	return parents
-}
-
-// recipientDelta describes how one operation changes the authorized key set.
-type recipientDelta struct {
-	addPrincipal    string
-	addDelegatedKey string
-	removePrincipal string
-}
-
-// plannedRecipients derives the recipient set the next epoch must commit to.
-//
-// It mirrors the reducer's rule over indexed grants plus this command's own
-// change. If it were ever wrong, the reducer would refuse the rotation for a
-// recipient-digest mismatch rather than distributing to the wrong set.
-func (e teamPolicyEvidence) plannedRecipients(delta recipientDelta, at int64) []string {
-	keys := []string{}
-	for _, grant := range e.grants {
-		if grant.State != protocol.RoleGrantActive || grant.Principal == delta.removePrincipal {
-			continue
-		}
-		if grant.ExpiresAt != nil && *grant.ExpiresAt <= at {
-			continue
-		}
-		keys = append(keys, grant.Principal)
-		if grant.DelegatedKey != "" && grant.ExpiresAt != nil && *grant.ExpiresAt > at {
-			keys = append(keys, grant.DelegatedKey)
-		}
-	}
-	if delta.addPrincipal != "" {
-		keys = append(keys, delta.addPrincipal)
-	}
-	if delta.addDelegatedKey != "" {
-		keys = append(keys, delta.addDelegatedKey)
-	}
-	return indexstore.SortedUniqueStrings(keys)
+	return cliapp.LoadSecurityEvidence(ctx, service, repository, team, allowIncomplete)
 }
 
 // teamPolicySubmission is one prepared, fully signed command.
@@ -281,23 +214,11 @@ func teamPolicyExitCode(envelope teamPolicyEnvelope) int {
 
 // signedEventIDs returns the submitted evidence IDs in a stable order.
 func signedEventIDs(events ...*gonostr.Event) []string {
-	ids := []string{}
-	for _, event := range events {
-		if event != nil {
-			ids = append(ids, event.ID.Hex())
-		}
-	}
-	return ids
+	return cliapp.SignedEventIDs(events...)
 }
 
 func signTeamPolicyEvent(ctx context.Context, signer nip34.Signer, event *gonostr.Event) error {
-	if err := signer.SignEvent(ctx, event); err != nil {
-		return err
-	}
-	if event.ID == gonostr.ZeroID {
-		return fmt.Errorf("signer did not produce a valid event identity")
-	}
-	return nil
+	return cliapp.SignSecurityEvent(ctx, signer, event)
 }
 
 func requireTeamCoordinate(value string) (string, error) {

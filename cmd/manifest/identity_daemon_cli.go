@@ -15,6 +15,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
+	"github.com/chebizarro/nostrig/internal/identityadapter"
 	"github.com/chebizarro/nostrig/internal/identitydaemon"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -47,55 +48,17 @@ var (
 	serveIdentityDaemon = func(server *http.Server) error { return server.ListenAndServe() }
 )
 
-type identityDaemonPublisher struct {
-	signer     nip34.Signer
-	runtime    *cliapp.Runtime
-	recipient  string
-	relays     []string
-	timeout    time.Duration
-	index      indexstore.Store
-	generation string
-}
-
-func (p *identityDaemonPublisher) Prepare(ctx context.Context, b protocol.IdentityBindingV1) (identitydaemon.Artifact, error) {
-	event, err := nip34.BuildIdentityBindingEntityEvent(b, time.Now().UTC())
-	if err != nil {
-		return identitydaemon.Artifact{}, err
+// identityDaemonAdapterConfig is the wiring the extracted adapters need.
+//
+// The adapters themselves live in internal/identityadapter so the identity
+// acceptance journey can drive the code this command runs rather than a
+// hand-built equivalent of it. What stays here is what belongs to the CLI:
+// which coordinator, which relays, and how long to wait for an answer.
+func identityDaemonAdapterConfig(signer nip34.Signer, m mutationOptions) identityadapter.Config {
+	return identityadapter.Config{
+		Signer: signer, Runtime: cliapp.NewRuntime(cliapp.Dependencies{}),
+		Recipient: m.recipient, Relays: m.relays, Timeout: m.timeout,
 	}
-	if err = signTeamPolicyEvent(ctx, p.signer, event); err != nil {
-		return identitydaemon.Artifact{}, err
-	}
-	command, err := cliapp.BuildMutationCommand("identity-bind", p.recipient, map[string]any{"repo_addr": b.Repository, "identity_binding_event": event}, time.Now().UTC())
-	if err != nil {
-		return identitydaemon.Artifact{}, err
-	}
-	prepared, err := p.runtime.PrepareSignedMutationTransport(ctx, cliapp.MutationRequest{CLIOperation: "identity-bind", Recipient: p.recipient}, command, p.signer)
-	if err != nil {
-		return identitydaemon.Artifact{}, err
-	}
-	return identitydaemon.Artifact{Operation: "identity-bind", InnerEventJSON: prepared.InnerEventJSON(), GiftWrapEventJSON: prepared.GiftWrapEventJSON(), RequestEventID: prepared.RequestEventID(), PublishedEventID: prepared.PublishedEventID(), Recipient: prepared.Recipient(), CorrelationID: prepared.CorrelationID()}, nil
-}
-func (p *identityDaemonPublisher) Publish(ctx context.Context, a identitydaemon.Artifact) (identitydaemon.PublishResult, error) {
-	prepared, err := cliapp.RestorePreparedMutation(a.InnerEventJSON, a.GiftWrapEventJSON, a.RequestEventID, a.PublishedEventID, a.Recipient, a.CorrelationID)
-	if err != nil {
-		return identitydaemon.PublishResult{}, err
-	}
-	result, err := p.runtime.ExecutePreparedMutation(ctx, cliapp.MutationRequest{CLIOperation: "identity-bind", Recipient: p.recipient, Relays: p.relays, Timeout: p.timeout}, prepared, p.signer)
-	var payload struct {
-		OperationID string `json:"operation_id"`
-	}
-	_ = json.Unmarshal(result.Result, &payload)
-	return identitydaemon.PublishResult{Acknowledged: result.Acknowledged, AckEventID: result.ResponseEventID, OperationID: payload.OperationID}, err
-}
-func (p *identityDaemonPublisher) Materialized(ctx context.Context, b protocol.IdentityBindingV1, _ string) (bool, error) {
-	var record indexstore.IdentityBindingRecord
-	var found bool
-	err := p.index.View(ctx, func(tx indexstore.ReadTx) error {
-		var e error
-		record, found, e = tx.IdentityBinding(ctx, indexstore.IdentityBindingKey{Repository: b.Repository, SubjectHash: b.SubjectHash}, p.generation)
-		return e
-	})
-	return found && record.Binding.PubKey == b.PubKey && record.Binding.Action == protocol.IdentityBindingBind, err
 }
 
 // identityDaemonSAMLOptions is the local, non-authoritative half of SAML
@@ -292,7 +255,7 @@ func newIdentityDaemonCmd() *cobra.Command {
 			store.Close()
 			return err
 		}
-		publisher := &identityDaemonPublisher{signer: signer, runtime: cliapp.NewRuntime(cliapp.Dependencies{}), recipient: m.recipient, relays: m.relays, timeout: m.timeout, index: store, generation: generation}
+		publisher := identityadapter.NewBindingPublisher(identityDaemonAdapterConfig(signer, m), store, generation)
 		runtime, err := identitydaemon.NewRuntime(journalStore, identitydaemon.AuthoritySnapshot{Authority: authority.Authority, EventID: authority.EventID}, resolved, publicBase, identitydaemon.PinnedClientFactory{}.Client, publisher)
 		if err != nil {
 			journalStore.Close()
@@ -320,8 +283,8 @@ func newIdentityDaemonCmd() *cobra.Command {
 				store.Close()
 				return loadErr
 			}
-			provisioner := &manifestSCIMProvisioner{signer: signer, runtime: cliapp.NewRuntime(cliapp.Dependencies{}), recipient: m.recipient, relays: m.relays, timeout: m.timeout, store: store, repository: repo, policy: authority.Authority.Policy, policyEventID: authority.Authority.PolicyEventID}
-			bindings := manifestSCIMBindingResolver{store: store, repository: repo}
+			provisioner := identityadapter.NewSCIMProvisioner(identityDaemonAdapterConfig(signer, m), store, repo, authority.Authority.Policy, authority.Authority.PolicyEventID)
+			bindings := identityadapter.BindingResolver{Store: store, Repository: repo}
 			service, serviceErr := identitydaemon.NewSCIMService(journalStore, authority.Authority, auth, bindings, provisioner)
 			if serviceErr != nil {
 				journalStore.Close()

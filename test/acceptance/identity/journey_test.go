@@ -225,34 +225,47 @@ func TestEnterpriseIdentityLifecycleJourney(t *testing.T) {
 	if latest.epoch != epochAfterRemoval {
 		t.Fatalf("claim 7: sealed epoch %d is not the projected epoch %d", latest.epoch, epochAfterRemoval)
 	}
+	if len(latest.deliveries) == 0 {
+		t.Fatal("claim 7: the rotation published no sealed delivery; the exclusion below would be vacuous")
+	}
 	for _, delivery := range latest.deliveries {
-		if delivery.Recipient == f.userPub {
+		if giftWrapRecipient(delivery) == f.userPub {
 			t.Fatal("claim 7: the removed member is still addressed by the next epoch")
 		}
 	}
 	removed := f.receiver(f.userSigner)
 	for _, delivery := range latest.deliveries {
-		if _, err := removed.Receive(f.ctx, delivery.GiftWrap, f.at.Add(30*time.Minute)); err == nil {
+		if _, err := removed.Receive(f.ctx, delivery, f.at.Add(30*time.Minute)); err == nil {
 			t.Fatal("claim 7: the removed member opened the next epoch's envelope")
 		}
 	}
 	// The retained member opens it normally: exclusion is about the removed
 	// member, not a rotation that failed for everyone.
+	//
+	// The key is not compared against one this test kept, because the shipped
+	// distributor never hands one back -- the epoch key exists only inside the
+	// rotation that generated it. What is compared is stronger for the claim:
+	// the envelope that opens has to be the one this rotation sealed, for this
+	// epoch, addressed to this member.
 	retainedSigner, err := nip34.NewPrivateKeySigner(f.retainedKey.Hex())
 	if err != nil {
 		t.Fatal(err)
 	}
 	opened := false
 	for _, delivery := range latest.deliveries {
-		if delivery.Recipient != f.retainedPub {
+		if giftWrapRecipient(delivery) != f.retainedPub {
 			continue
 		}
-		received, err := f.receiver(retainedSigner).Receive(f.ctx, delivery.GiftWrap, f.at.Add(30*time.Minute))
+		received, err := f.receiver(retainedSigner).Receive(f.ctx, delivery, f.at.Add(30*time.Minute))
 		if err != nil {
 			t.Fatalf("claim 7: the retained member could not open the epoch it is entitled to: %v", err)
 		}
-		if received.Key.Bytes() != latest.key.Bytes() {
-			t.Fatal("claim 7: the retained member received different key material")
+		if received.Epoch != latest.epoch || received.Rotation != latest.rotationID {
+			t.Fatalf("claim 7: the retained member opened epoch %d of rotation %s, not the rotation just committed (%d/%s)",
+				received.Epoch, received.Rotation, latest.epoch, latest.rotationID)
+		}
+		if received.Recipient != f.retainedPub {
+			t.Fatalf("claim 7: the opened envelope names %s, not the retained member", received.Recipient)
 		}
 		opened = true
 	}

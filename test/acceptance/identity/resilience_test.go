@@ -70,14 +70,24 @@ func TestRestartMidProvisionResumesByteIdentically(t *testing.T) {
 	}
 	// And having resumed, it settles: the grant the original attempt prepared is
 	// the grant that materializes.
+	//
+	// The identity compared is the SIGNED GRANT's, read back out of the journaled
+	// ContextVM request rather than off the artifact's transport IDs. Those name
+	// the gift wrap and the request that carried the operation, which are a
+	// different thing from the operation itself -- and it is the operation the
+	// coordinator folds into a grant.
 	f.reconcileUntilSettled(t, "resume")
 	grant, found := f.grantForPrincipal(f.userPub)
 	if !found {
 		t.Fatal("the resumed operation never materialized")
 	}
-	if grant.GrantID != stalled.PublishedEventID {
+	journaled, err := paramEvent(artifactParams(t, stalled), "security_event")
+	if err != nil {
+		t.Fatalf("the journaled artifact carries no signed security operation: %v", err)
+	}
+	if grant.GrantID != journaled.ID.Hex() {
 		t.Fatalf("the materialized grant %s is not the journaled operation %s",
-			grant.GrantID, stalled.PublishedEventID)
+			grant.GrantID, journaled.ID.Hex())
 	}
 	f.requireSCIMState("after resume", userID, "bound", "provisioned")
 }

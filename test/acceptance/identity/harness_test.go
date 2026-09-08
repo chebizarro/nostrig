@@ -36,21 +36,22 @@
 //     from the question this journey is about, which is what the resulting
 //     projected state then permits.
 //
-//   - THE PRODUCTION ADAPTERS in cmd/manifest (identityDaemonPublisher,
-//     manifestSCIMProvisioner) are not importable: they live in package main.
-//     This harness therefore supplies its own Publisher and SCIMProvisioner.
-//     They are NOT a reimplementation of the decision logic -- the daemon owns
-//     that, and the daemon here is the real one -- but they do build the signed
-//     events the shipped adapters build, with the same nip34 builders and the
-//     same protocol payloads.
+//   - THE RELAY HOP. The adapters are now the shipped ones: they live in
+//     internal/identityadapter, which is where cmd/manifest's identity daemon
+//     gets them, so the events this journey signs and the gift-wrapped
+//     ContextVM envelope they travel in are built by production code. What this
+//     harness supplies is the transport underneath -- journeyTransport in
+//     adapters_test.go -- because a hermetic journey has no relay and no live
+//     coordinator.
 //
-//     The cost is precise and worth stating: the ~100 lines in cmd/manifest that
-//     assemble those events and wrap them for ContextVM transport are not
-//     covered by this journey. Extracting them into an importable package is
-//     filed as its own change rather than smuggled into an acceptance test,
-//     because a multi-file refactor of the CLI's security-event construction is
-//     exactly the kind of change this journey could not see itself break.
-//     TestTheAdapterBoundaryIsNoWiderThanDeclared pins the boundary so it
+//     The cost is stated precisely: relay publication itself, the correlated
+//     response waiter, and the ambiguity accounting around a timeout after
+//     acceptance are not covered here. They are covered in internal/taskfabric
+//     and in the live acceptance tier. Everything above that line -- evidence
+//     loading, parents, epoch derivation, signing through the authority seam,
+//     BuildMutationCommand, NIP-59 wrapping, and the acknowledgement contract --
+//     is the shipped path.
+//     TestTheAdapterBoundaryIsNoWiderThanDeclared pins that boundary so it
 //     cannot grow quietly.
 package identity
 
@@ -64,6 +65,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 
+	"github.com/chebizarro/nostrig/internal/identityadapter"
 	"github.com/chebizarro/nostrig/internal/identitydaemon"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -110,6 +112,12 @@ type fixture struct {
 	team         string
 	project      string
 	salt         string
+	// coordinator is the ContextVM recipient every prepared command is addressed
+	// to. It has to be a real key, because the shipped adapter refuses a
+	// recipient that is not one and the NIP-59 wrap encrypts to it.
+	coordinator string
+	// clock is the instant source the shipped adapters build events at.
+	clock *journeyClock
 
 	authorityDoc     protocol.IdentityAuthorityV1
 	authorityEventID string
@@ -122,35 +130,45 @@ type fixture struct {
 	// instant the resolver's own clock reports. They are one field because a
 	// resolver whose clock disagreed with the command instant refuses on skew,
 	// which is a real protection and a confusing test failure.
-	now               time.Time
-	published         []*gonostr.Event
-	journalPath       string
-	journal           *identitydaemon.Store
-	scimService       *identitydaemon.SCIMService
-	runtime           *identitydaemon.Runtime
-	bindings          *bindingPublisher
-	provisioner       *scimProvisioner
-	idp               *fakeIDP
-	scimGroupHash     string
-	scimBearer        string
-	scimBearerPath    string
-	grantRotationSeen []string
+	now            time.Time
+	published      []*gonostr.Event
+	journalPath    string
+	journal        *identitydaemon.Store
+	scimService    *identitydaemon.SCIMService
+	runtime        *identitydaemon.Runtime
+	bindings       *recordingBindingPublisher
+	provisioner    *recordingSCIMProvisioner
+	idp            *fakeIDP
+	scimGroupHash  string
+	scimBearer     string
+	scimBearerPath string
 
-	// epochs records what each rotation actually sealed, so the jfn assertion
-	// can try the envelope for real rather than reason about it.
+	// epochs records what each rotation actually PUBLISHED, read off the
+	// ContextVM request the shipped adapter prepared. The epoch key itself is
+	// deliberately absent: the shipped distributor never returns it, and a
+	// harness that held a copy would be asserting against its own bookkeeping
+	// rather than against what a recipient can open.
 	epochs []epochRecord
 }
 
-// epochRecord is one materialized epoch: the key that was generated and the
-// sealed deliveries that were addressed to the derived recipient set.
+// epochRecord is one materialized epoch: the rotation that committed it and the
+// sealed gift wraps that travelled with it.
 type epochRecord struct {
 	epoch      uint64
-	key        nip34.TeamEpochKey
-	deliveries []nip34.TeamKeyDelivery
+	rotationID string
+	deliveries []*gonostr.Event
 }
 
-func (f *fixture) recordEpoch(epoch uint64, key nip34.TeamEpochKey, deliveries []nip34.TeamKeyDelivery) {
-	f.epochs = append(f.epochs, epochRecord{epoch: epoch, key: key, deliveries: deliveries})
+func (f *fixture) recordEpoch(rotation *gonostr.Event, deliveries []*gonostr.Event) {
+	f.t.Helper()
+	f.epochs = append(f.epochs, epochRecord{
+		epoch: rotationEpoch(f.t, rotation), rotationID: rotation.ID.Hex(), deliveries: deliveries,
+	})
+}
+
+// transportStalls reports whether the journey's relay is currently unreachable.
+func (f *fixture) transportStalls() bool {
+	return f.provisioner != nil && f.provisioner.stall
 }
 
 // lastEpoch is the most recent rotation this journey produced.
@@ -176,6 +194,9 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, ctx: context.Background(), at: time.Unix(1_700_000_000, 0).UTC(), scimBearer: "acceptance-scim-secret"}
 	f.now = f.at.Add(90 * time.Minute)
+	// The adapters build events after the foundation is in place, so the clock
+	// starts past it and advances monotonically.
+	f.clock = &journeyClock{at: f.at.Add(20 * time.Second)}
 	f.ownerKey[31], f.userKey[31], f.retainedKey[31] = 211, 212, 213
 	f.ownerPub = f.ownerKey.Public().Hex()
 	f.userPub = f.userKey.Public().Hex()
@@ -191,7 +212,10 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f.authorityPub = authorityKey.Public().Hex()
-	f.authority = &nip46Authority{signer: f.authoritySigner}
+	f.authority = &nip46Authority{PrivateKeySigner: f.authoritySigner}
+	coordinatorKey := gonostr.SecretKey{}
+	coordinatorKey[31] = 215
+	f.coordinator = coordinatorKey.Public().Hex()
 
 	f.repository = "30617:" + f.ownerPub + ":manifest"
 	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, f.repository, "current")
@@ -328,6 +352,27 @@ func (f *fixture) ingest(event *gonostr.Event) indexer.IngestResult {
 	return result
 }
 
+// activeGeneration is the index generation the daemon starts against, exactly
+// as the shipped command reads it before wiring its publisher.
+func (f *fixture) activeGeneration() string {
+	f.t.Helper()
+	var generation string
+	if err := f.store.View(f.ctx, func(tx indexstore.ReadTx) error {
+		value, ok, err := tx.ActiveGeneration(f.ctx, f.repository)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			f.t.Fatal("the projection has no active generation")
+		}
+		generation = value
+		return nil
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return generation
+}
+
 // snapshot reads the projected team-policy snapshot the coordinator authorizes
 // against. Every authorization assertion in this journey goes through it, so
 // none of them can be answered by state this test authored.
@@ -418,14 +463,19 @@ func repeatHex(b byte) string {
 // nip46Authority is the hermetic remote-signing seam. The daemon holds no
 // authority key and can only request signatures through it, which is what makes
 // "the authority signed this" a checkable fact rather than an arrangement.
+//
+// The embedded signer supplies the NIP-44 half, because a real identity
+// authority bunker has to: the shipped rotation path refuses a signer that
+// cannot encrypt rather than falling back to a local key. Only SignEvent is
+// overridden, and only to count.
 type nip46Authority struct {
-	signer *nip34.PrivateKeySigner
-	calls  int
+	*nip34.PrivateKeySigner
+	calls int
 }
 
 func (s *nip46Authority) SignEvent(ctx context.Context, event *gonostr.Event) error {
 	s.calls++
-	return s.signer.SignEvent(ctx, event)
+	return s.PrivateKeySigner.SignEvent(ctx, event)
 }
 
 // startDaemon builds the REAL identity daemon over the journal, with this
@@ -436,8 +486,20 @@ func (s *nip46Authority) SignEvent(ctx context.Context, event *gonostr.Event) er
 // process that never stopped.
 func (f *fixture) startDaemon() {
 	f.t.Helper()
-	f.bindings = &bindingPublisher{f: f}
-	f.provisioner = &scimProvisioner{f: f}
+	// The SHIPPED adapters, wired to this journey's authority seam, index, and
+	// transport. The recording wrappers observe; they decide nothing.
+	//
+	// A restart rebuilds them from scratch, which also clears a stalled relay:
+	// the point of the resume assertions is that the journaled bytes survive a
+	// process that did not, not that the outage does.
+	generation := f.activeGeneration()
+	f.bindings = &recordingBindingPublisher{
+		inner: identityadapter.NewBindingPublisher(f.adapterConfig(), f.store, generation),
+	}
+	f.provisioner = &recordingSCIMProvisioner{
+		inner: identityadapter.NewSCIMProvisioner(f.adapterConfig(), f.store, f.repository,
+			f.policy, acceptancePolicyEventID),
+	}
 
 	factory := func(context.Context, string) (identitydaemon.HTTPDoer, error) {
 		return f.idp.server.Client(), nil
@@ -463,7 +525,8 @@ func (f *fixture) startDaemon() {
 		f.t.Fatal(err)
 	}
 	service, err := identitydaemon.NewSCIMService(
-		f.journal, f.authorityDoc, auth, bindingResolver{f: f}, f.provisioner,
+		f.journal, f.authorityDoc, auth,
+		identityadapter.BindingResolver{Store: f.store, Repository: f.repository}, f.provisioner,
 	)
 	if err != nil {
 		f.t.Fatal(err)

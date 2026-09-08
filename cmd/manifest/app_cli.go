@@ -606,7 +606,7 @@ func newAppInstallCmd() *cobra.Command {
 					AppCoordinate: strings.TrimSpace(appCoordinate), AppEventID: pinned,
 					ScopeProfiles: profiles, ChallengeEventID: challengeEvent.ID.Hex(), InstallerPubKey: installer,
 				},
-			}, evidence.securityParents()...), at)
+			}, evidence.SecurityParents()...), at)
 			if err != nil {
 				return exitError(exitUsage, err)
 			}

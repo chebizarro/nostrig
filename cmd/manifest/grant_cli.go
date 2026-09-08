@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
 	"github.com/spf13/cobra"
 
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -128,80 +128,26 @@ func (w *grantWorkflow) prepare(cmd *cobra.Command) (teamPolicyEvidence, nip34.S
 	return evidence, signer, anchor, nil
 }
 
+// securityWorkflow is the policy-revision half of this workflow, which is the
+// only part the shared construction in internal/cliapp needs. The index and
+// mutation options below belong to the CLI and stay here.
+func (w *grantWorkflow) securityWorkflow() cliapp.SecurityWorkflow {
+	return cliapp.SecurityWorkflow{Team: w.team, Policy: w.policy, PolicyEventID: w.policyEvID}
+}
+
 func (w *grantWorkflow) request(payload protocol.SecurityOperationPayload, parents ...string) nip34.SecurityOperationRequest {
-	sorted := append([]string(nil), parents...)
-	sort.Strings(sorted)
-	return nip34.SecurityOperationRequest{
-		Policy: strings.TrimSpace(w.policy), PolicyEventID: strings.TrimSpace(w.policyEvID),
-		Team: w.team, Parents: sorted, Payload: payload,
-	}
+	return w.securityWorkflow().Request(payload, parents...)
 }
 
 // rotationPlan is the private-team half of a membership change: a rotation
 // committing the new recipient set plus one encrypted delivery per recipient.
-type rotationPlan struct {
-	rotation   *gonostr.Event
-	deliveries []*gonostr.Event
-	epoch      uint64
-	recipients int
-}
+type rotationPlan = cliapp.RotationPlan
 
 // buildRotation generates the epoch key transiently, commits to the recipient
-// set, and encrypts one delivery per recipient. The key exists only inside this
-// function: it is never placed in params, output, or an error.
+// set, and encrypts one delivery per recipient. The key exists only inside the
+// shared implementation: it is never placed in params, output, or an error.
 func (w *grantWorkflow) buildRotation(ctx context.Context, signer nip34.Signer, evidence teamPolicyEvidence, delta recipientDelta, at time.Time, primaryParents []string) (*rotationPlan, error) {
-	recipients := evidence.plannedRecipients(delta, at.Unix())
-	if len(recipients) == 0 {
-		return nil, exitError(exitConflict, fmt.Errorf("a private team rotation requires at least one authorized recipient"))
-	}
-	epoch := evidence.security.Epoch + 1
-	// The rotation extends the epoch it succeeds, so the previous rotation is a
-	// causal parent as well as a named predecessor.
-	causal := append([]string(nil), primaryParents...)
-	if evidence.security.EpochRotationEventID != "" {
-		causal = append(causal, evidence.security.EpochRotationEventID)
-	}
-	primaryParents = indexstore.SortedUniqueStrings(causal)
-	rotationEvent, err := nip34.BuildSecurityOperationEvent(w.request(protocol.TeamKeyRotationV1{
-		Schema: protocol.SchemaTeamKeyRotationV1, Team: w.team, Epoch: epoch,
-		PreviousRotationEventID: evidence.security.EpochRotationEventID,
-		Reason:                  protocol.RotationMembershipChange,
-		RecipientDigest:         protocol.TeamKeyRecipientDigest(epoch, recipients),
-		RecipientCount:          uint32(len(recipients)),
-	}, primaryParents...), at)
-	if err != nil {
-		return nil, exitError(exitUsage, err)
-	}
-	if err := signTeamPolicyEvent(ctx, signer, rotationEvent); err != nil {
-		return nil, err
-	}
-	encryptor, ok := signer.(nip34.NIP44Encryptor)
-	if !ok {
-		// A bunker without NIP-44 cannot distribute an epoch key. Saying so
-		// names the missing capability instead of silently falling back to a
-		// local key, which would move custody without the operator knowing.
-		return nil, exitError(exitRejected, fmt.Errorf("configured signer does not support NIP-44 encryption; epoch distribution requires it"))
-	}
-	distributor, err := nip34.NewTeamKeyDistributor(encryptor)
-	if err != nil {
-		return nil, err
-	}
-	epochKey, err := nip34.GenerateTeamEpochKey()
-	if err != nil {
-		return nil, err
-	}
-	delivery, err := distributor.Distribute(ctx, nip34.TeamKeyDistributionRequest{
-		Rotation: rotationEvent, Recipients: recipients, Key: epochKey,
-		At: at, NotAfter: at.Add(time.Hour),
-	})
-	if err != nil {
-		return nil, exitError(exitConflict, err)
-	}
-	plan := &rotationPlan{rotation: rotationEvent, epoch: epoch, recipients: len(recipients)}
-	for _, item := range delivery.Deliveries {
-		plan.deliveries = append(plan.deliveries, item.GiftWrap)
-	}
-	return plan, nil
+	return w.securityWorkflow().BuildRotation(ctx, signer, evidence, delta, at, primaryParents)
 }
 
 func (w *grantWorkflow) submit(cmd *cobra.Command, operation string, signer nip34.Signer, repository string,
@@ -223,14 +169,14 @@ func (w *grantWorkflow) submit(cmd *cobra.Command, operation string, signer nip3
 		// A rotation that accompanies a membership change is a second signed
 		// operation; when the primary event is itself the rotation, only its
 		// deliveries travel with it.
-		if plan.rotation.ID != primary.ID {
-			params["rotation_event"] = plan.rotation
-			public, evidence = append(public, plan.rotation), append(evidence, plan.rotation)
+		if plan.Rotation.ID != primary.ID {
+			params["rotation_event"] = plan.Rotation
+			public, evidence = append(public, plan.Rotation), append(evidence, plan.Rotation)
 		}
-		deliveries = plan.deliveries
-		result["rotation_event_id"] = plan.rotation.ID.Hex()
-		result["epoch"] = plan.epoch
-		result["distribution_count"] = len(plan.deliveries)
+		deliveries = plan.Deliveries
+		result["rotation_event_id"] = plan.Rotation.ID.Hex()
+		result["epoch"] = plan.Epoch
+		result["distribution_count"] = len(plan.Deliveries)
 	}
 	if len(deliveries) != 0 {
 		params["distribution_events"] = deliveries
@@ -267,7 +213,7 @@ func newGrantIssueCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			parents := evidence.securityParents()
+			parents := evidence.SecurityParents()
 			grantSchema := protocol.SchemaSecurityGrantV1
 			if len(tasks) != 0 {
 				grantSchema = protocol.SchemaSecurityGrantV2
@@ -285,9 +231,9 @@ func newGrantIssueCmd() *cobra.Command {
 				return err
 			}
 			var plan *rotationPlan
-			if evidence.teamFound && evidence.team.Team.Visibility == protocol.VisibilityPrivate {
+			if evidence.TeamFound && evidence.Team.Team.Visibility == protocol.VisibilityPrivate {
 				plan, err = workflow.buildRotation(cmd.Context(), signer, evidence, recipientDelta{
-					addPrincipal: strings.ToLower(strings.TrimSpace(principal)), addDelegatedKey: strings.ToLower(strings.TrimSpace(scope.delegatedKey)),
+					AddPrincipal: strings.ToLower(strings.TrimSpace(principal)), AddDelegatedKey: strings.ToLower(strings.TrimSpace(scope.delegatedKey)),
 				}, at, []string{grantEvent.ID.Hex()})
 				if err != nil {
 					return err
@@ -323,7 +269,7 @@ func newGrantDelegateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			parents := indexstore.SortedUniqueStrings(append(evidence.securityParents(), strings.TrimSpace(parentGrantID)))
+			parents := indexstore.SortedUniqueStrings(append(evidence.SecurityParents(), strings.TrimSpace(parentGrantID)))
 			delegateSchema := protocol.SchemaSecurityDelegateV1
 			if len(tasks) != 0 {
 				delegateSchema = protocol.SchemaSecurityDelegateV2
@@ -371,7 +317,7 @@ func newGrantRevokeCmd() *cobra.Command {
 				return exitError(exitUsage, fmt.Errorf("--grant-id is required"))
 			}
 			revoked := ""
-			for _, grant := range evidence.grants {
+			for _, grant := range evidence.Grants {
 				if grant.GrantID == strings.TrimSpace(grantID) {
 					revoked = grant.Principal
 					break
@@ -381,7 +327,7 @@ func newGrantRevokeCmd() *cobra.Command {
 				return exitError(exitNotFound, fmt.Errorf("grant %s is not indexed for this team", grantID))
 			}
 			at := time.Now().UTC()
-			parents := indexstore.SortedUniqueStrings(append(evidence.securityParents(), strings.TrimSpace(grantID)))
+			parents := indexstore.SortedUniqueStrings(append(evidence.SecurityParents(), strings.TrimSpace(grantID)))
 			revokeEvent, err := nip34.BuildSecurityOperationEvent(workflow.request(protocol.SecurityRevokeOperationV1{
 				Schema: protocol.SchemaSecurityRevokeV1, Team: workflow.team,
 				GrantID: strings.TrimSpace(grantID), Reason: strings.TrimSpace(reason),
@@ -393,8 +339,8 @@ func newGrantRevokeCmd() *cobra.Command {
 				return err
 			}
 			var plan *rotationPlan
-			if evidence.teamFound && evidence.team.Team.Visibility == protocol.VisibilityPrivate {
-				plan, err = workflow.buildRotation(cmd.Context(), signer, evidence, recipientDelta{removePrincipal: revoked}, at, []string{revokeEvent.ID.Hex()})
+			if evidence.TeamFound && evidence.Team.Team.Visibility == protocol.VisibilityPrivate {
+				plan, err = workflow.buildRotation(cmd.Context(), signer, evidence, recipientDelta{RemovePrincipal: revoked}, at, []string{revokeEvent.ID.Hex()})
 				if err != nil {
 					return err
 				}
@@ -429,14 +375,14 @@ func newGrantRotateKeyCmd() *cobra.Command {
 				return exitError(exitUsage, fmt.Errorf("unknown rotation reason %q", reason))
 			}
 			at := time.Now().UTC()
-			recipients := evidence.plannedRecipients(recipientDelta{}, at.Unix())
+			recipients := evidence.PlannedRecipients(recipientDelta{}, at.Unix())
 			if len(recipients) == 0 {
 				return exitError(exitConflict, fmt.Errorf("a rotation requires at least one authorized recipient"))
 			}
-			epoch := evidence.security.Epoch + 1
+			epoch := evidence.Security.Epoch + 1
 			rotationEvent, err := nip34.BuildSecurityOperationEvent(workflow.request(protocol.TeamKeyRotationV1{
 				Schema: protocol.SchemaTeamKeyRotationV1, Team: workflow.team, Epoch: epoch,
-				PreviousRotationEventID: evidence.security.EpochRotationEventID, Reason: rotationReason,
+				PreviousRotationEventID: evidence.Security.EpochRotationEventID, Reason: rotationReason,
 				RecipientDigest: protocol.TeamKeyRecipientDigest(epoch, recipients),
 				RecipientCount:  uint32(len(recipients)),
 			}, rotationParents(evidence)...), at)
@@ -468,7 +414,7 @@ func newGrantRotateKeyCmd() *cobra.Command {
 			for _, item := range delivery.Deliveries {
 				wraps = append(wraps, item.GiftWrap)
 			}
-			plan := &rotationPlan{rotation: rotationEvent, deliveries: wraps, epoch: epoch, recipients: len(recipients)}
+			plan := &rotationPlan{Rotation: rotationEvent, Deliveries: wraps, Epoch: epoch, Recipients: len(recipients)}
 			return workflow.submit(cmd, "grant-rotate-key", signer, repository, rotationEvent, nil, plan,
 				fmt.Sprintf("rotation\t%s\t%d\t%s\t%d", workflow.team, epoch, rotationEvent.ID.Hex(), len(wraps)),
 				grantRotationResult(workflow.team, plan, delivery.Commitment))
@@ -482,9 +428,9 @@ func newGrantRotateKeyCmd() *cobra.Command {
 // rotationParents names the team's security frontier plus the rotation this one
 // succeeds, which the protocol requires as a causal parent.
 func rotationParents(evidence teamPolicyEvidence) []string {
-	parents := evidence.securityParents()
-	if evidence.security.EpochRotationEventID != "" {
-		parents = append(parents, evidence.security.EpochRotationEventID)
+	parents := evidence.SecurityParents()
+	if evidence.Security.EpochRotationEventID != "" {
+		parents = append(parents, evidence.Security.EpochRotationEventID)
 	}
 	return indexstore.SortedUniqueStrings(parents)
 }
@@ -495,8 +441,8 @@ func rotationParents(evidence teamPolicyEvidence) []string {
 func grantRotationResult(team string, plan *rotationPlan, commitment string) map[string]any {
 	return map[string]any{
 		"team": team, "operation": string(protocol.OpSecurityKeyRotate),
-		"operation_id": plan.rotation.ID.Hex(), "rotation_event_id": plan.rotation.ID.Hex(),
-		"epoch": plan.epoch, "distribution_count": len(plan.deliveries),
+		"operation_id": plan.Rotation.ID.Hex(), "rotation_event_id": plan.Rotation.ID.Hex(),
+		"epoch": plan.Epoch, "distribution_count": len(plan.Deliveries),
 		"distribution_commitment": commitment,
 	}
 }
