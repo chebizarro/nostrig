@@ -222,3 +222,148 @@ func TestV2CompatibilityRevisionStableAcrossMetadataOrderAndPriorityValidation(t
 		t.Fatal("unsupported V2 priority was accepted")
 	}
 }
+
+// TestV2CompatibilityRevisionIgnoresV3OnlyState is the rule test for the
+// compatibility-revision CAS contract in
+// docs/designs/compatibility-revision-cas-contract.md.
+//
+// The compatibility revision identifies the V2 projection of a task, and a
+// coordinator accepts it as a compare-and-set base (taskfabric.checkTaskBase).
+// It MUST therefore stay fixed across every V3-only mutation: a V3 client that
+// extends the model must not invalidate the base a V2 client is holding. The
+// enumeration below is the closed list of V3-only state. Adding a field to
+// TaskStateV3 that the V2 projection ignores means adding it here.
+//
+// The paired guarantee -- that a mutation carrying only V2 vocabulary can never
+// write any of these fields -- is pinned by
+// TestCompileTaskMutationNeverWritesV3OnlyFields in internal/taskfabric. Both
+// halves are required: insensitivity alone would be a lost-update bug.
+func TestV2CompatibilityRevisionIgnoresV3OnlyState(t *testing.T) {
+	stamp := int64(1_700_000_500)
+	count := int32(3)
+	base := func() protocol.TaskStateV3 {
+		return protocol.TaskStateV3{
+			ID: "task-invariant", Title: "invariant", Status: "open",
+			StatusCategory: protocol.StatusUnstarted, Repository: testCoordinate(t).Repository,
+			Description: "body", Assignee: "agent", Labels: []string{"a"},
+			Metadata: map[string]string{"k": "v"},
+			Dependencies: []protocol.TaskDependency{
+				{EdgeID: "e1", Source: "task-invariant", Target: "task-b", Type: "blocks"},
+			},
+		}
+	}
+	before, err := V2CompatibilityRevision(base())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		field string
+		apply func(*protocol.TaskStateV3)
+	}{
+		{"team_id", func(s *protocol.TaskStateV3) { s.TeamID = "team" }},
+		{"workflow_state_id", func(s *protocol.TaskStateV3) { s.WorkflowStateID = "workflow-state" }},
+		{"estimate_points", func(s *protocol.TaskStateV3) { s.EstimatePoints = &count }},
+		{"due_at", func(s *protocol.TaskStateV3) { s.DueAt = &stamp }},
+		{"defer_until", func(s *protocol.TaskStateV3) { s.DeferUntil = &stamp }},
+		{"archived_at", func(s *protocol.TaskStateV3) { s.ArchivedAt = &stamp }},
+		{"deleted_at", func(s *protocol.TaskStateV3) { s.DeletedAt = &stamp }},
+		{"recover_until", func(s *protocol.TaskStateV3) { s.RecoverUntil = &stamp }},
+		{"expires_at", func(s *protocol.TaskStateV3) { s.ExpiresAt = &stamp }},
+		{"design", func(s *protocol.TaskStateV3) { s.Design = "design body" }},
+		{"skills", func(s *protocol.TaskStateV3) { s.Skills = []string{"go"} }},
+		{"spec_ids", func(s *protocol.TaskStateV3) { s.SpecIDs = []string{"spec-1"} }},
+		{"project_ids", func(s *protocol.TaskStateV3) { s.ProjectIDs = []string{"project-1"} }},
+		{"cycle_id", func(s *protocol.TaskStateV3) { s.CycleID = "cycle-1" }},
+		{"label_ids", func(s *protocol.TaskStateV3) { s.LabelIDs = []string{"label-1"} }},
+		{"duplicate_of", func(s *protocol.TaskStateV3) { s.DuplicateOf = "task-x" }},
+		{"superseded_by", func(s *protocol.TaskStateV3) { s.SupersededBy = "task-y" }},
+		{"pinned", func(s *protocol.TaskStateV3) { s.Pinned = true }},
+		{"hooked", func(s *protocol.TaskStateV3) { s.Hooked = true }},
+		{"template_id", func(s *protocol.TaskStateV3) { s.TemplateID = "formula@revision/step" }},
+		{"recurrence_rule", func(s *protocol.TaskStateV3) { s.RecurrenceRule = "FREQ=DAILY" }},
+		{"next_occurrence", func(s *protocol.TaskStateV3) { s.NextOccurrence = &stamp }},
+		{"customer_request_refs", func(s *protocol.TaskStateV3) { s.CustomerRequestRefs = []string{"customer-1"} }},
+		{"intake_request_refs", func(s *protocol.TaskStateV3) { s.IntakeRequestRefs = []string{"intake-1"} }},
+		{"aliases", func(s *protocol.TaskStateV3) { s.Aliases = []string{"bd-a1b2c3d4.1"} }},
+		{"dependency/v3-only-relation", func(s *protocol.TaskStateV3) {
+			s.Dependencies = append(s.Dependencies, protocol.TaskDependency{
+				EdgeID: "e2", Source: s.ID, Target: "task-c", Type: "tracks"})
+		}},
+		{"dependency/external-target", func(s *protocol.TaskStateV3) {
+			s.Dependencies = append(s.Dependencies, protocol.TaskDependency{
+				EdgeID: "e3", Source: s.ID, Target: "external:project:capability", Type: "blocks"})
+		}},
+		{"dependency/addressable-target", func(s *protocol.TaskStateV3) {
+			s.Dependencies = append(s.Dependencies, protocol.TaskDependency{
+				EdgeID: "e4", Source: s.ID, Target: "task:" + strings.Repeat("b", 64) + ":remote", Type: "blocks"})
+		}},
+		{"dependency/gate-mode-on-v2-edge", func(s *protocol.TaskStateV3) {
+			s.Dependencies[0].GateMode = "soft"
+		}},
+	} {
+		state := base()
+		test.apply(&state)
+		after, err := V2CompatibilityRevision(state)
+		if err != nil {
+			t.Errorf("%s: V2CompatibilityRevision failed: %v", test.field, err)
+			continue
+		}
+		if after != before {
+			t.Errorf("V3-only field %q moved the V2 compatibility revision: %s != %s", test.field, after, before)
+		}
+	}
+}
+
+// TestV2CompatibilityRevisionTracksV2State is the anti-vacuity guard for
+// TestV2CompatibilityRevisionIgnoresV3OnlyState. Insensitivity would be
+// trivially satisfiable by a constant digest; every V2-visible field must still
+// move the revision, because that is what makes a V2 client's CAS base a real
+// compare-and-set rather than a rubber stamp.
+func TestV2CompatibilityRevisionTracksV2State(t *testing.T) {
+	stamp := int64(1_700_000_500)
+	priority := int32(1)
+	base := func() protocol.TaskStateV3 {
+		return protocol.TaskStateV3{
+			ID: "task-invariant", Title: "invariant", Status: "open",
+			StatusCategory: protocol.StatusUnstarted, Repository: testCoordinate(t).Repository,
+			Description: "body", Assignee: "agent", Labels: []string{"a"},
+			Metadata: map[string]string{"k": "v"},
+			Dependencies: []protocol.TaskDependency{
+				{EdgeID: "e1", Source: "task-invariant", Target: "task-b", Type: "blocks"},
+			},
+		}
+	}
+	before, err := V2CompatibilityRevision(base())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		field string
+		apply func(*protocol.TaskStateV3)
+	}{
+		{"title", func(s *protocol.TaskStateV3) { s.Title = "changed" }},
+		{"description", func(s *protocol.TaskStateV3) { s.Description = "changed" }},
+		{"status", func(s *protocol.TaskStateV3) { s.Status = "in_progress" }},
+		{"assignee", func(s *protocol.TaskStateV3) { s.Assignee = "other" }},
+		{"priority", func(s *protocol.TaskStateV3) { s.Priority = &priority }},
+		{"labels", func(s *protocol.TaskStateV3) { s.Labels = []string{"a", "b"} }},
+		{"metadata", func(s *protocol.TaskStateV3) { s.Metadata = map[string]string{"k": "changed"} }},
+		{"updated_at", func(s *protocol.TaskStateV3) { s.UpdatedAt = &stamp }},
+		{"parent_id", func(s *protocol.TaskStateV3) { s.ParentID = "epic-1" }},
+		{"dependency/v2-representable", func(s *protocol.TaskStateV3) {
+			s.Dependencies = append(s.Dependencies, protocol.TaskDependency{
+				EdgeID: "e9", Source: s.ID, Target: "task-z", Type: "blocks"})
+		}},
+	} {
+		state := base()
+		test.apply(&state)
+		after, err := V2CompatibilityRevision(state)
+		if err != nil {
+			t.Errorf("%s: V2CompatibilityRevision failed: %v", test.field, err)
+			continue
+		}
+		if after == before {
+			t.Errorf("V2-visible field %q did not move the compatibility revision", test.field)
+		}
+	}
+}

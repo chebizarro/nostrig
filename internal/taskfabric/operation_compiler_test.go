@@ -355,3 +355,79 @@ func compilerTestIssue() *beadspb.Issue {
 func allowA1Mutation() materializer.AuthorizationDecision {
 	return materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation}}
 }
+
+// TestCompileTaskMutationNeverWritesV3OnlyFields is the second half of the
+// compatibility-revision CAS contract in
+// docs/designs/compatibility-revision-cas-contract.md.
+//
+// checkTaskBase accepts the V2 compatibility revision as a compare-and-set
+// base, and that revision is deliberately blind to V3-only state
+// (materializer.TestV2CompatibilityRevisionIgnoresV3OnlyState). Blindness is
+// only safe while the converse holds: a mutation expressed in V2 vocabulary
+// must be unable to write any field the compatibility revision cannot see.
+// Otherwise two callers holding the same compatibility base could both write
+// the same V3-only field and the later write would silently discard the
+// earlier one with no conflict reported.
+//
+// Compiling a V2 desired document against a current V3 state that has every
+// V3-only field populated must therefore emit no operation naming any of them.
+func TestCompileTaskMutationNeverWritesV3OnlyFields(t *testing.T) {
+	v3Only := []protocol.TaskMutationField{
+		protocol.TaskFieldEstimatePoints, protocol.TaskFieldDueAt, protocol.TaskFieldDeferUntil,
+		protocol.TaskFieldArchivedAt, protocol.TaskFieldDeletedAt, protocol.TaskFieldRecoverUntil,
+		protocol.TaskFieldExpiresAt, protocol.TaskFieldDesign, protocol.TaskFieldTemplateID,
+		protocol.TaskFieldRecurrenceRule, protocol.TaskFieldNextOccurrence, protocol.TaskFieldSkills,
+		protocol.TaskFieldSpecIDs, protocol.TaskFieldAliases, protocol.TaskFieldDuplicateOf,
+		protocol.TaskFieldSupersededBy, protocol.TaskFieldPinned, protocol.TaskFieldHooked,
+		protocol.TaskFieldLabelIDs, protocol.TaskFieldProjectIDs, protocol.TaskFieldCycleID,
+		protocol.TaskFieldIntakeRequestRefs,
+	}
+	forbidden := make(map[string]struct{}, len(v3Only))
+	for _, field := range v3Only {
+		forbidden[string(field)] = struct{}{}
+	}
+
+	stamp := int64(1_700_000_500)
+	points := int32(8)
+	issue := compilerTestIssue()
+	intent := compilerIntent(issue)
+	// Current carries populated V3-only state; Desired carries none, because a
+	// V2 document has no vocabulary for any of it. A compiler that diffed these
+	// naively would emit a clear for every field below.
+	intent.Current = protocol.TaskStateV3{
+		ID: issue.Id, Title: issue.Title, Description: issue.Description,
+		Status: "open", StatusCategory: protocol.StatusUnstarted, Repository: intent.Repository,
+		TeamID: "team", WorkflowStateID: "workflow-state", EstimatePoints: &points,
+		DueAt: &stamp, DeferUntil: &stamp, ArchivedAt: &stamp, ExpiresAt: &stamp,
+		Design: "design body", Skills: []string{"go"}, SpecIDs: []string{"spec-1"},
+		ProjectIDs: []string{"project-1"}, CycleID: "cycle-1", LabelIDs: []string{"label-1"},
+		DuplicateOf: "task-x", SupersededBy: "task-y", Pinned: true, Hooked: true,
+		TemplateID: "formula@revision/step", RecurrenceRule: "FREQ=DAILY", NextOccurrence: &stamp,
+		CustomerRequestRefs: []string{"customer-1"}, IntakeRequestRefs: []string{"intake-1"},
+	}
+	// A real V2 edit, so the compiler is exercised on a non-empty plan.
+	issue.Title = "retitled by a V2 client"
+
+	operations, err := CompileTaskMutation(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operations) == 0 {
+		t.Fatal("compiling a V2 title change produced no operations")
+	}
+	sawTitle := false
+	for _, operation := range operations {
+		field := strings.TrimSpace(operation.Field)
+		if field == "title" {
+			sawTitle = true
+		}
+		if _, bad := forbidden[field]; bad {
+			t.Errorf("a V2-vocabulary mutation compiled %s on V3-only field %q; "+
+				"the compatibility revision cannot see this field, so a caller citing it as a "+
+				"CAS base could silently discard a concurrent write", operation.Op, field)
+		}
+	}
+	if !sawTitle {
+		t.Fatal("expected the V2 title change to compile into a title operation")
+	}
+}
