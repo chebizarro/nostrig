@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MutationService } from './service'
 import { buildContextVMIntent, giftWrapSince, GIFT_WRAP_TIMESTAMP_WINDOW_SECONDS } from './contextvm'
 import { unwrapGiftWrap, wrapContextVMIntent } from './nip59'
-import { listQueue } from './queue'
+import { listQueue, updateEntry } from './queue'
 import { openManifestDatabase, type ManifestDatabase } from '../store/schema'
 import { projectCheckpoint, putRawEvent } from '../store/repository'
 import { FakeCoordinator, LocalSigner } from '../../test/coordinator-fixtures'
@@ -506,5 +506,193 @@ describe('identity discipline', () => {
     const flushed = await service({ signer: other }).flush()
     expect(flushed[0]).toMatchObject({ kind: 'refused' })
     expect((flushed[0] as { message: string }).message).toContain('different identity')
+  })
+})
+
+/**
+ * The browser half of the compatibility-revision CAS contract (nostrig-wlp5).
+ *
+ * nostrig-gsg6 closed this for the CLI and recorded the browser as a residual
+ * gap: `registry.ts` cites the compatibility revision as its base for the same
+ * structural reason the CLI does -- a relay-only browser never observes the
+ * kind 30900 event id -- and its `task/update` surface carries `design` and
+ * `workflow_state_id`, both of which are V3-only. The compatibility revision
+ * does not move across such a write, so two operators editing `design` were
+ * both admitted and the second silently discarded the first.
+ */
+describe('the strict-V3 base for V3-only writes from the browser', () => {
+  it('cites the frontier digest when the write lands in V3-only state', async () => {
+    await seedTask('task-1')
+    await service().submit({ cliOperation: 'task-update', params: { task_id: 'task-1', design: 'a design body' } })
+    const [entry] = await listQueue(db)
+    const digest = entry?.params['expected_frontier_digest']
+    expect(digest, 'a V3-only write must cite the strict-V3 base').toBeTypeOf('string')
+    // It has to be the frontier, not the compatibility revision under a second
+    // name: conflating them would be a check that can never fail for exactly
+    // the writes it exists to refuse.
+    expect(digest).not.toBe(entry?.baseEventId)
+    // And it has to be the digest this client actually observed, not a value
+    // invented at send time.
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-1'])
+    expect(digest).toBe(projection?.evidence.frontierDigest)
+  })
+
+  it('leaves a purely V2-visible write exactly as it was', async () => {
+    await seedTask('task-1')
+    await service().submit({ cliOperation: 'task-update', params: { task_id: 'task-1', title: 'renamed' } })
+    const [entry] = await listQueue(db)
+    // `title` is carried by the V2 projection, so `base_event_id` already
+    // refuses its concurrent writer. Citing the strict-V3 base here would only
+    // refuse edits that are not in conflict -- the false conflicts the
+    // compatibility revision exists to avoid.
+    expect(entry?.params['expected_frontier_digest']).toBeUndefined()
+  })
+
+  /**
+   * The losing sequence, walked end to end against a coordinator that performs
+   * the real compare-and-swap on both tokens.
+   *
+   * This is the test the bead asks for: two concurrent V3-only writes from the
+   * browser, and the second is refused honestly instead of destroying the first.
+   */
+  it('refuses the second of two concurrent V3-only writes instead of losing one', async () => {
+    const { revision } = await seedTask('task-1')
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-1'])
+    const observedFrontier = projection?.evidence.frontierDigest as string
+
+    // Both operators read the same task, so both hold this revision and this
+    // frontier. The authority still holds them too.
+    coordinator.holdsTaskRevision('task-1', revision)
+    coordinator.holdsTaskFrontier('task-1', observedFrontier)
+
+    const first = await service().submit({
+      cliOperation: 'task-update', params: { task_id: 'task-1', design: "A's design" },
+    })
+    expect(first.kind).toBe('acknowledged')
+
+    // A's write landed. It moved the causal frontier and left the
+    // compatibility revision exactly where it was -- that asymmetry is the
+    // whole defect, so the fixture is set to reproduce it rather than assume it.
+    coordinator.holdsTaskFrontier('task-1', 'b'.repeat(64))
+
+    // B still holds the frontier it read before A wrote. `base_event_id` cannot
+    // refuse it: the compatibility revision genuinely has not moved.
+    const second = await service().submit({
+      cliOperation: 'task-update', params: { task_id: 'task-1', design: "B's design" },
+    })
+    expect(second, 'REGRESSION (nostrig-wlp5): the second concurrent V3-only write was admitted, ' +
+      'and silently discarded the first with no conflict reported').toMatchObject({
+      kind: 'conflicted',
+      message: expect.stringContaining('stale_frontier'),
+    })
+  })
+
+  it('still admits a V2-visible write while a V3-only one is refused', async () => {
+    const { revision } = await seedTask('task-1')
+    coordinator.holdsTaskRevision('task-1', revision)
+    coordinator.holdsTaskFrontier('task-1', 'b'.repeat(64))
+
+    // The client's observed frontier is stale, but this write does not cite it,
+    // so nothing refuses it. That is what keeps the protection opt-in per write
+    // rather than a repository-wide behaviour change.
+    const admitted = await service().submit({
+      cliOperation: 'task-update', params: { task_id: 'task-1', title: 'renamed' },
+    })
+    expect(admitted.kind).toBe('acknowledged')
+  })
+
+  /**
+   * The rebase escape hatch, which is the failure mode this change would
+   * otherwise introduce.
+   *
+   * A conflicted entry that carried its original frontier digest forward would
+   * re-sign a token that is stale by definition -- the premise of a rebase is
+   * that the state moved -- and the entry could only ever be refused
+   * `stale_frontier`, forever, with no way to drain it. Failing closed is
+   * correct; failing closed with no exit is not.
+   */
+  it('never re-signs a stale strict-V3 base across a rebase', async () => {
+    await seedTask('task-1', 100)
+    coordinator.behaviour = { kind: 'conflict' }
+    const mutations = service()
+    const conflicted = await mutations.submit({
+      cliOperation: 'task-update', params: { task_id: 'task-1', design: 'the losing intent' },
+    })
+    const originalId = (conflicted as { queueId: string }).queueId
+    const original = (await listQueue(db)).find((entry) => entry.queueId === originalId)
+    const staleDigest = original?.params['expected_frontier_digest']
+    expect(staleDigest).toBeTypeOf('string')
+
+    // A newer checkpoint: a different compatibility revision and, because the
+    // frontier moved with it, a different frontier digest.
+    const newer = buildCheckpointEvent(checkpointAuthor, {
+      taskId: 'task-1', createdAt: 200, compatibilityRevision: 'e'.repeat(64), frontier: ['f'.repeat(64)],
+    })
+    await putRawEvent(db, newer, 'wss://relay.a', clock)
+    await projectCheckpoint(db, newer)
+
+    coordinator.behaviour = { kind: 'accept' }
+    clock += 1_000
+    const replacement = await mutations.rebase(originalId)
+    expect(replacement.kind).toBe('acknowledged')
+
+    const rebased = (await listQueue(db)).find((entry) => entry.rebasedFrom === originalId)
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-1'])
+    expect(rebased?.baseEventId).toBe('e'.repeat(64))
+    // Recomputed from the current projection, never inherited.
+    expect(rebased?.params['expected_frontier_digest']).toBe(projection?.evidence.frontierDigest)
+    expect(rebased?.params['expected_frontier_digest']).not.toBe(staleDigest)
+    // And the intent itself is untouched.
+    expect(rebased?.params['design']).toBe('the losing intent')
+  })
+
+  /**
+   * The same invariant, isolated from the recompute that usually masks it.
+   *
+   * On the ordinary path `submitWith` recomputes the digest for a V3-only
+   * write and overwrites whatever was carried forward, so dropping it in
+   * `rebase` looks redundant. It is not: the recompute only fires when the
+   * remaining parameters are V3-only. An entry that carries the token while its
+   * surviving fields are V2-visible would keep the stale digest, and could then
+   * only ever be refused `stale_frontier` -- a queue entry with no way to drain.
+   *
+   * The browser's own send path cannot build that entry today, so this
+   * constructs it directly. That is the point: the invariant is a property of
+   * `rebase`, not a coincidence of who calls it, and a planner that ever sets
+   * the token explicitly must not resurrect this.
+   */
+  it('drops an inherited digest even when nothing recomputes it', async () => {
+    await seedTask('task-1', 100)
+    coordinator.behaviour = { kind: 'conflict' }
+    const mutations = service()
+    const conflicted = await mutations.submit({
+      cliOperation: 'task-update', params: { task_id: 'task-1', title: 'the losing intent' },
+    })
+    const originalId = (conflicted as { queueId: string }).queueId
+    // A V2-visible write does not cite the token, so nothing here would
+    // recompute it. Inject one, as a caller that set it explicitly would.
+    const staleDigest = '9'.repeat(64)
+    await updateEntry(
+      db,
+      originalId,
+      (current) => ({ ...current, params: { ...current.params, expected_frontier_digest: staleDigest } }),
+      clock,
+    )
+
+    const newer = buildCheckpointEvent(checkpointAuthor, {
+      taskId: 'task-1', createdAt: 200, compatibilityRevision: 'e'.repeat(64), frontier: ['f'.repeat(64)],
+    })
+    await putRawEvent(db, newer, 'wss://relay.a', clock)
+    await projectCheckpoint(db, newer)
+
+    coordinator.behaviour = { kind: 'accept' }
+    clock += 1_000
+    expect((await mutations.rebase(originalId)).kind).toBe('acknowledged')
+
+    const rebased = (await listQueue(db)).find((entry) => entry.rebasedFrom === originalId)
+    expect(rebased?.params['expected_frontier_digest'],
+      'the rebase re-signed a digest that is stale by definition; this entry can only ever be ' +
+      'refused stale_frontier, with no way to drain it').toBeUndefined()
+    expect(rebased?.params['title']).toBe('the losing intent')
   })
 })

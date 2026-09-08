@@ -4,8 +4,10 @@ import {
   QUEUEABLE_TASK_UPDATE_FIELDS,
   QUEUE_DENIED_TASK_CREATE_FIELDS,
   QUEUE_ROUTING_PARAMETERS,
+  V3_ONLY_TASK_UPDATE_PARAMS,
   checkQueueEligibility,
   descriptorFor,
+  writesV3OnlyFields,
 } from './registry'
 import { loadMutationContract } from '../../test/corpus'
 import { WireError } from '../wire/types'
@@ -104,6 +106,40 @@ describe('the mutation registry is certified against the Go contract', () => {
     expect(QUEUEABLE_TASK_UPDATE_FIELDS.has('title')).toBe(true)
     expect(QUEUE_ROUTING_PARAMETERS.has('base_event_id')).toBe(true)
     expect(QUEUE_DENIED_TASK_CREATE_FIELDS.has('allocate_display_id')).toBe(true)
+  })
+
+  /**
+   * The V3-only table decides whether this client sends the strict-V3 base at
+   * all, and it fails open: a name in it that is not a real `task/update`
+   * parameter would never match, so the client would quietly stop citing the
+   * token and the write would go back to being a last-writer-wins overwrite
+   * with no signal. That is the exact defect the table exists to prevent
+   * (nostrig-wlp5), reintroduced silently, and no other test would notice.
+   */
+  it('names only V3-only parameters the coordinator actually declares', () => {
+    const update = byOperation.get('task-update') as ContractMethod
+    const declared = new Set([...(update.required ?? []), ...(update.optional ?? [])])
+    expect(V3_ONLY_TASK_UPDATE_PARAMS.size).toBeGreaterThan(0)
+    for (const parameter of V3_ONLY_TASK_UPDATE_PARAMS) {
+      expect(declared.has(parameter), `${parameter} is not a task/update parameter`).toBe(true)
+    }
+    // The coordinator must also still accept the token itself, or every
+    // protected write would be refused outright rather than protected.
+    expect(declared.has('expected_frontier_digest')).toBe(true)
+  })
+
+  it('classifies V3-only writes without classifying V2-visible ones', () => {
+    // `design` and `workflow_state_id` are the two this client can actually
+    // send today, and they are the reason the bead exists.
+    expect(writesV3OnlyFields({ design: 'body' })).toBe(true)
+    expect(writesV3OnlyFields({ workflow_state_id: 'state' })).toBe(true)
+    // If this returned true for everything, every edit would refuse on any
+    // concurrent write -- the false conflicts the compatibility revision exists
+    // to avoid.
+    for (const field of ['title', 'description', 'priority', 'notes', 'status']) {
+      expect(writesV3OnlyFields({ [field]: 'value' }), field).toBe(false)
+    }
+    expect(writesV3OnlyFields({})).toBe(false)
   })
 
   it('fails closed on anything it was never told about', () => {

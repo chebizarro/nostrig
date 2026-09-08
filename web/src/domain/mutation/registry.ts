@@ -65,7 +65,17 @@ export const MUTATIONS: readonly MutationDescriptor[] = [
     revision: 'task',
     offlineQueue: 'validate-params',
     required: ['task_id', 'base_event_id'],
-    optional: ['repo_addr', 'status', 'workflow_state_id', 'title', 'description', 'priority', 'notes', 'design'],
+    // `expected_frontier_digest` is the optional strict-V3 base. This surface
+    // includes `design` and `workflow_state_id`, both of which are V3-only:
+    // the compatibility revision this client cites as `base_event_id` does not
+    // move when only V3-only state changes, so without this token two
+    // operators editing `design` -- both in the browser, or one here and one at
+    // the CLI -- are both admitted and the second silently discards the first
+    // (docs/designs/compatibility-revision-cas-contract.md, nostrig-wlp5).
+    optional: [
+      'repo_addr', 'expected_frontier_digest',
+      'status', 'workflow_state_id', 'title', 'description', 'priority', 'notes', 'design',
+    ],
   },
   {
     cliOperation: 'triage-accept', method: 'triage/accept', revision: 'none', offlineQueue: 'never',
@@ -161,11 +171,66 @@ export const QUEUEABLE_TASK_UPDATE_FIELDS: ReadonlySet<string> = new Set([
   'clear_fields',
 ])
 
+/**
+ * `task/update` parameters that reach V3-only state -- state the V2 projection
+ * omits, and therefore state the compatibility revision is blind to.
+ *
+ * This is the TypeScript half of Go's `cliapp.v3OnlyTaskUpdateParams`, and it
+ * mirrors the whole table rather than only the subset this client currently
+ * exposes, so that adding a field to `MUTATIONS` above cannot silently ship an
+ * unprotected V3-only write.
+ *
+ * It fails open, which is what makes it dangerous and why it is certified: a
+ * name here that is not a real `task/update` parameter would never match, so
+ * the client would quietly stop sending the token and the write would go back
+ * to being a last-writer-wins overwrite with no signal.
+ * `registry.test.ts` checks every name against the exported Go contract.
+ */
+export const V3_ONLY_TASK_UPDATE_PARAMS: ReadonlySet<string> = new Set([
+  'estimate_points', 'due_at', 'expires_at', 'design',
+  'set_skills', 'add_skills', 'remove_skills',
+  'set_spec_ids', 'add_spec_ids', 'remove_spec_ids',
+  'set_label_ids', 'add_label_ids', 'remove_label_ids',
+  'set_intake_refs', 'add_intake_refs', 'remove_intake_refs',
+  'workflow_state_id',
+  // Clearing exactly the scalar surface above is as much a V3-only write as
+  // setting it.
+  'clear_fields',
+  // Typed edges are dependency state the V2 projection does not carry; the
+  // coordinator pins `updated_at` across edge changes precisely so they cannot
+  // move the compatibility revision.
+  'add_edges', 'remove_edge_ids',
+])
+
+/**
+ * Whether a set of `task/update` parameters reaches state the compatibility
+ * revision cannot see, and therefore needs the strict-V3 base to be protected
+ * against a concurrent writer.
+ *
+ * Deliberately not applied to `task/create`: a create has no prior state for a
+ * concurrent writer to discard, and it carries no revision at all.
+ */
+export function writesV3OnlyFields(params: Readonly<Record<string, unknown>>): boolean {
+  for (const key of Object.keys(params)) {
+    if (V3_ONLY_TASK_UPDATE_PARAMS.has(key.trim())) {
+      return true
+    }
+  }
+  return false
+}
+
 /** Routing parameters that identify the target rather than change it. */
 export const QUEUE_ROUTING_PARAMETERS: ReadonlySet<string> = new Set([
   'task_id',
   'base_event_id',
   'repo_addr',
+  // The strict-V3 base is a concurrency token, not mutated content, exactly as
+  // `base_event_id` is. Counting it as a changed field would refuse a queued
+  // V3-only write as though the caller had asked to update an unqueueable
+  // field -- a refusal with no cause -- and it would also let a command that
+  // asks for nothing look like a change. Go's `queueRoutingParameters` says the
+  // same thing, and the certified corpus now carries probes for both halves.
+  'expected_frontier_digest',
 ])
 
 /** Display-identity and certification requests: scarce allocated names. */

@@ -110,6 +110,18 @@ export class FakeCoordinator implements Publisher {
    */
   private readonly taskRevisions = new Map<string, string>()
   private casArmed = false
+  /**
+   * The causal frontier digest this coordinator holds per task.
+   *
+   * The compatibility revision above is blind to V3-only state by design, so it
+   * cannot refuse two concurrent writers of a V3-only field such as `design`.
+   * The frontier digest is the token that does move on every operation, and
+   * `relay.go` checks it in `prepareTaskMutationLocked` when the caller sends
+   * it and ignores it when they do not. Without this half the fixture would
+   * agree with a browser that never sends the token, which is precisely the
+   * shape of the defect (nostrig-wlp5).
+   */
+  private readonly taskFrontiers = new Map<string, string>()
 
   constructor(seed = 77) {
     this.signer = new LocalSigner(seed)
@@ -127,6 +139,18 @@ export class FakeCoordinator implements Publisher {
   holdsTaskRevision(taskId: string, revision: string): void {
     this.casArmed = true
     this.taskRevisions.set(taskId, revision)
+  }
+
+  /**
+   * Declares the causal frontier digest this coordinator holds for one task.
+   *
+   * Checked only when the command carries `expected_frontier_digest`, exactly
+   * as the coordinator does: a caller that does not send it is admitted
+   * unchanged, which is what keeps the parameter optional in the strong sense.
+   */
+  holdsTaskFrontier(taskId: string, digest: string): void {
+    this.casArmed = true
+    this.taskFrontiers.set(taskId, digest)
   }
 
   /**
@@ -156,6 +180,42 @@ export class FakeCoordinator implements Publisher {
         code: -32009,
         message: 'task conflict: stale_revision',
         data: { resource: 'task', reason: 'stale_revision', expected_event_id: base, actual_event_id: held },
+      },
+    }
+  }
+
+  /**
+   * The refusal body for a command citing a strict-V3 base that is no longer
+   * current, or null when the command is admissible.
+   *
+   * Mirrors `RelayLedger.prepareTaskMutationLocked`: checked when present,
+   * ignored when absent, and the resource is `task:<id>` rather than `task`.
+   */
+  private staleFrontier(request: CommandRequest): Record<string, unknown> | null {
+    if (!this.casArmed || !TASK_REVISION_METHODS.has(request.method)) {
+      return null
+    }
+    const params = request.params ?? {}
+    const taskId = typeof params['task_id'] === 'string' ? params['task_id'] : ''
+    const held = this.taskFrontiers.get(taskId)
+    if (held === undefined) {
+      return null
+    }
+    const cited = typeof params['expected_frontier_digest'] === 'string'
+      ? params['expected_frontier_digest'].trim()
+      : ''
+    // Absent is not stale. A caller that never heard of the token behaves
+    // exactly as it did before, which is the whole point of it being optional.
+    if (cited === '' || cited === held) {
+      return null
+    }
+    return {
+      jsonrpc: '2.0',
+      id: request.id,
+      error: {
+        code: -32009,
+        message: `task:${taskId} conflict: stale_frontier`,
+        data: { resource: `task:${taskId}`, reason: 'stale_frontier', expected_event_id: cited, actual_event_id: held },
       },
     }
   }
@@ -192,10 +252,13 @@ export class FakeCoordinator implements Publisher {
     const request = JSON.parse(rumor.content) as CommandRequest
     const behaviour = this.behaviour
     let body: Record<string, unknown>
-    const stale = this.staleRevision(request)
+    const stale = this.staleRevision(request) ?? this.staleFrontier(request)
     if (stale !== null) {
       // The compare-and-swap is checked before the scripted behaviour, because
       // a real coordinator refuses a stale base whatever else it was going to do.
+      // Revision first, then frontier, matching the coordinator's own order:
+      // checkTaskBase runs before prepareTaskMutationLocked reaches the
+      // strict-V3 base.
       body = stale
     } else if (behaviour.kind === 'accept') {
       body = { jsonrpc: '2.0', id: request.id, result: behaviour.result ?? { ok: true } }

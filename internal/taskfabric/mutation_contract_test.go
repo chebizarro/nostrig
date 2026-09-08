@@ -121,6 +121,31 @@ func mutationContractProbes() []queueProbe {
 			Params:       map[string]any{"task_id": "task-1", "base_event_id": strings.Repeat("a", 64), "clear_fields": []any{"assignee"}},
 		},
 		{
+			// The strict-V3 base is a concurrency token, not mutated content,
+			// exactly as base_event_id is. Both languages have to treat it as
+			// routing: a client that counted it as a changed field would refuse
+			// a queued V3-only write as though the caller had asked to update
+			// an unqueueable field, which is a refusal with no cause
+			// (nostrig-gsg6, nostrig-wlp5).
+			About:        "a V3-only write carrying the strict-V3 base is queueable; the token is routing, not content",
+			CLIOperation: "task-update",
+			Params: map[string]any{
+				"task_id": "task-1", "base_event_id": strings.Repeat("a", 64),
+				"expected_frontier_digest": strings.Repeat("b", 64), "design": "a design body",
+			},
+		},
+		{
+			// ...and it is routing rather than a free pass. Carrying the token
+			// must not make an otherwise-empty update look like a change, or a
+			// client could queue a command that asks for nothing.
+			About:        "the strict-V3 base alone is not a change; an update that asks for nothing is still refused",
+			CLIOperation: "task-update",
+			Params: map[string]any{
+				"task_id": "task-1", "base_event_id": strings.Repeat("a", 64),
+				"expected_frontier_digest": strings.Repeat("b", 64),
+			},
+		},
+		{
 			About:        "a comment is queueable",
 			CLIOperation: "task-comment-add",
 			Params:       map[string]any{"task_id": "task-1", "base_event_id": strings.Repeat("a", 64), "body": "noted"},

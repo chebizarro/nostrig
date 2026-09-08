@@ -260,6 +260,41 @@ admit correctly -- the false-conflict outcome the compatibility revision exists
 to avoid. `cliapp.TestLifecycleOperationsThatMoveTheStatusAreNotClassifiedV3Only`
 pins that exclusion so it stays a decision rather than an oversight.
 
+### The browser (closed gap, nostrig-wlp5)
+
+`web/src/domain/mutation/registry.ts` cites the compatibility revision as its
+base for the same structural reason the CLI does -- a relay-only browser never
+observes the kind-30900 event ID -- and its `task/update` surface includes
+`design` and `workflow_state_id`, both V3-only. It therefore had the same defect
+on the same method.
+
+The browser did not need new frontier tracking to close it. `TaskProjection`
+already carries `evidence.frontierDigest`, maintained in lockstep with
+`compatibilityRevision` by both projection paths -- taken from the signed
+checkpoint when the projection is checkpoint-only, and recomputed from the
+observed frontier when operations have been folded on top. `baseRevision` and
+`frontierDigest` read the same record, so the pair the client sends describes
+one observed state rather than two.
+
+Three things had to change, and only the first is the defect the bead names:
+
+1. `MutationService.submitWith` now cites the strict-V3 base when
+   `writesV3OnlyFields` says the write lands in V3-only state -- the same
+   condition, on the same token, as the CLI.
+2. `rebase` drops the token rather than carrying it forward. It is recomputed
+   from the current projection, exactly as `base_event_id` already is. The CLI
+   makes this an explicit operator flag instead, because it has no local
+   projection to recompute from.
+3. `QUEUE_ROUTING_PARAMETERS` gained `expected_frontier_digest`, matching Go's
+   `queueRoutingParameters`. This was a **live divergence**, not a consequence:
+   Go had classified the token as routing since `nostrig-gsg6` and TypeScript
+   had not, so a queued V3-only write from the browser would have been refused
+   offline as though the caller had asked to update an unqueueable field. No
+   probe covered it, so nothing caught it. The certified corpus now carries two
+   -- one for the token travelling with a real field, one asserting the token
+   alone is still not a change -- and the TypeScript certification reproduces
+   Go's verdict for both.
+
 ### Residual gaps
 
 *`task/supersede`.* Surfaced while enumerating the lifecycle methods, and it is
@@ -274,17 +309,7 @@ rather than an application of this convention. It is deliberately excluded from
 digest would protect the primary task and silently leave the replacement
 exposed -- a check that looks like coverage and is not.
 
-*The browser.* `web/src/domain/mutation/registry.ts` cites the compatibility
-revision as its base for the same reason the CLI does -- a relay-only browser
-never observes the kind-30900 event ID -- and its `task/update` surface includes
-`design` and `workflow_state_id`, both V3-only. It therefore still has the
-defect this document describes, on the same method that is now protected for the
-CLI. Two operators editing `design` from the browser, or one from each surface,
-can still lose a write silently. Closing it means computing the frontier digest
-browser-side from the checkpoint it already projects the task from, and sending
-it on the same condition the CLI uses.
-
-Both halves of the fix are pinned by rule tests:
+Every half of the fix is pinned by rule tests:
 
 | Property | Test |
 | --- | --- |
@@ -303,3 +328,9 @@ Both halves of the fix are pinned by rule tests:
 | Status-moving lifecycle methods are excluded on purpose | `cliapp.TestLifecycleOperationsThatMoveTheStatusAreNotClassifiedV3Only` |
 | `bd` actually sends the token on the protected commands | `main.TestLifecycleCommandsSendTheStrictV3Base` |
 | ...and does not send it on the ones that do not need it | `main.TestLifecycleCommandsThatMoveTheStatusDoNotSendTheStrictV3Base` |
+| The browser cites the frontier it observed for a V3-only write | `web service.test.ts` "cites the frontier digest..." |
+| ...and leaves a V2-visible write alone | `web service.test.ts` "leaves a purely V2-visible write..." |
+| Two concurrent browser V3-only writes: the second is refused | `web service.test.ts` "refuses the second of two concurrent V3-only writes..." |
+| A browser rebase never re-signs a stale digest | `web service.test.ts` "drops an inherited digest even when nothing recomputes it" |
+| Go and TypeScript agree the token is routing, not content | `web registry.test.ts` queue-verdict certification |
+| The browser's V3-only table cannot fail open | `web registry.test.ts` "names only V3-only parameters..." |

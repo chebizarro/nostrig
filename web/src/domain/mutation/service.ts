@@ -1,6 +1,6 @@
 import { buildContextVMIntent, type BuiltIntent } from './contextvm'
 import { wrapContextVMIntent } from './nip59'
-import { checkQueueEligibility, descriptorFor, refusalMessage } from './registry'
+import { checkQueueEligibility, descriptorFor, refusalMessage, writesV3OnlyFields } from './registry'
 import {
   FROZEN_STATES,
   enqueue,
@@ -120,6 +120,38 @@ export class MutationService {
     return revision === undefined || revision === '' ? null : revision
   }
 
+  /**
+   * Reads the strict-V3 base -- the causal frontier digest -- from this
+   * client's own projection.
+   *
+   * `baseRevision` above is the compatibility revision, and by contract that
+   * revision does not move when a mutation writes only V3-only state. This
+   * client's `task/update` surface includes `design` and `workflow_state_id`,
+   * both of which are exactly that. So two operators who both read a task and
+   * both edit `design` hold the same `base_event_id`, both are admitted, and
+   * the second write causally descends from the first and discards it as a
+   * last-writer-wins register -- with no conflict record, because it is not
+   * concurrent with the first, it supersedes it.
+   *
+   * The frontier digest is the token that does move on every operation,
+   * including the ones the compatibility revision ignores. This client already
+   * tracks it: `projection.evidence.frontierDigest` is maintained in lockstep
+   * with `compatibilityRevision` by both projection paths -- taken from the
+   * signed checkpoint when the projection is checkpoint-only, and recomputed
+   * from the observed frontier when operations have been folded on top. Reading
+   * both from the same record is what makes the pair describe one observed
+   * state rather than two.
+   *
+   * See docs/designs/compatibility-revision-cas-contract.md.
+   */
+  async frontierDigest(taskId: string): Promise<string | null> {
+    const projection = await this.options.db.get('projection_tasks', [this.options.repository, taskId])
+    const digest = projection?.evidence.frontierDigest
+    // An empty digest is not a digest, and sending one would be a check the
+    // coordinator ignores while the caller believes it is protected.
+    return digest === undefined || digest === '' ? null : digest
+  }
+
   async submit(request: MutationRequest): Promise<MutationDisposition> {
     return this.submitWith(request, null)
   }
@@ -168,6 +200,22 @@ export class MutationService {
         }
       }
       params['base_event_id'] = base
+      // A write that lands in V3-only state cites the strict-V3 base as well.
+      // The compatibility revision above does not move across such a write, so
+      // on its own it would admit a concurrent one and let the later write
+      // discard the earlier with no conflict reported. This is the same
+      // condition the CLI uses, on the same token.
+      //
+      // Checked when present and ignored when absent, so a client with no
+      // observed frontier is left exactly as it was rather than being blocked:
+      // refusing here would withhold a write to add a protection the caller
+      // never had, which trades a rare silent loss for a certain outright one.
+      if (writesV3OnlyFields(request.params)) {
+        const digest = await this.frontierDigest(taskId)
+        if (digest !== null) {
+          params['expected_frontier_digest'] = digest
+        }
+      }
     }
 
     const offline = !this.options.online() || this.options.publisher === null
@@ -386,6 +434,19 @@ export class MutationService {
     const params: Record<string, JsonValue | undefined> = { ...entry.params }
     delete params['base_event_id']
     delete params['repo_addr']
+    // The strict-V3 base is never inherited across a rebase. The digest this
+    // entry carries described the frontier the operator originally built on,
+    // and the whole premise of a rebase is that the state has moved since --
+    // so re-signing the old digest would produce an entry that can only ever be
+    // refused `stale_frontier`, with no way to drain it. Failing closed is
+    // correct; failing closed with no exit is not.
+    //
+    // It is dropped rather than replaced here because `submitWith` recomputes
+    // it from this client's current projection on exactly the condition it used
+    // the first time -- the same treatment `base_event_id` already gets two
+    // lines above. The CLI makes this an explicit operator flag instead,
+    // because it has no local projection to recompute from.
+    delete params['expected_frontier_digest']
     const replacement = await this.submitWith(
       { cliOperation: entry.cliOperation, params, resourceId: entry.resourceId, presentation: entry.presentation },
       entry.queueId,

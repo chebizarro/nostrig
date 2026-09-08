@@ -2429,6 +2429,26 @@
       "error": "operation \"task-update\" cannot be queued offline: field cannot be cleared offline (assignee)"
     },
     {
+      "about": "a V3-only write carrying the strict-V3 base is queueable; the token is routing, not content",
+      "cli_operation": "task-update",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "design": "a design body",
+        "expected_frontier_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "task_id": "task-1"
+      }
+    },
+    {
+      "about": "the strict-V3 base alone is not a change; an update that asks for nothing is still refused",
+      "cli_operation": "task-update",
+      "params": {
+        "base_event_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expected_frontier_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "task_id": "task-1"
+      },
+      "error": "operation \"task-update\" cannot be queued offline: no queueable field was requested"
+    },
+    {
       "about": "a comment is queueable",
       "cli_operation": "task-comment-add",
       "params": {
