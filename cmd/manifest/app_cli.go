@@ -59,6 +59,21 @@ func newAppCmd() *cobra.Command {
 // registration from the index and validates through the same
 // protocol.ValidateAppInstallRedirectURI the derivation path uses, so a URL
 // this command admits is exactly a URL a state token may be bound to.
+//
+// EXIT-CODE CONTRACT. `--json` changes the SHAPE of the output, never the exit
+// status; both modes exit identically for identical state:
+//
+//	0             the return URL is admitted ("admitted":true)
+//	exitUsage     the invocation, or the URL, is refused ("admitted":false)
+//	exitNotFound  no registration resolves under this coordinate ("found":false)
+//
+// A refusal ALWAYS writes the envelope BEFORE it exits non-zero, so the two
+// signals agree and an integration may gate on either one: it can read WHY
+// from stdout, or it can branch on $? alone and never parse the body. The
+// failure this shape exists to prevent is `return writeJSON(...)` on a refusal
+// -- that states "admitted":false in the body while telling the shell the
+// operation succeeded, and any caller gating on exit status then treats a
+// revoked app's callback as admitted.
 func newAppRedirectValidateCmd() *cobra.Command {
 	opts := defaultTeamPolicyIndexOptions()
 	var redirectURI, eventID string
@@ -95,26 +110,34 @@ func newAppRedirectValidateCmd() *cobra.Command {
 			if err != nil {
 				return exitError(exitUsage, err)
 			}
-			if !found {
+			// refuse is the ONE place a not-admitted answer leaves this command.
+			// Routing every refusal through it is what keeps the body and the exit
+			// status from disagreeing: the envelope is written first so the reason
+			// survives, and the coded error is returned unconditionally so the
+			// refusal is still a refusal to a caller that only reads $?.
+			refuse := func(code int, reason error, envelope map[string]any) error {
 				if agentJSON(cmd) {
-					return writeJSON(cmd.OutOrStdout(), map[string]any{
-						"schema": "manifest.app-redirect-validate.v1", "repository": repo,
-						"coordinate": args[0], "found": false, "admitted": false,
-					})
+					if writeErr := writeJSON(cmd.OutOrStdout(), envelope); writeErr != nil {
+						return writeErr
+					}
 				}
-				return exitError(exitNotFound, fmt.Errorf("app registration not found"))
+				return exitError(code, reason)
+			}
+			if !found {
+				return refuse(exitNotFound, fmt.Errorf("app registration not found"), map[string]any{
+					"schema": "manifest.app-redirect-validate.v1", "repository": repo,
+					"coordinate": args[0], "found": false, "admitted": false,
+					"reason": "app registration not found",
+				})
 			}
 			// A revoked app admits nothing: its installations are inert, so a
 			// callback URL against it is a callback to an app that is spent.
 			if record.App.Revoked() {
-				if agentJSON(cmd) {
-					return writeJSON(cmd.OutOrStdout(), map[string]any{
-						"schema": "manifest.app-redirect-validate.v1", "repository": repo,
-						"coordinate": args[0], "found": true, "admitted": false,
-						"event_id": record.EventID, "reason": "app registration is revoked",
-					})
-				}
-				return exitError(exitUsage, fmt.Errorf("app registration is revoked"))
+				return refuse(exitUsage, fmt.Errorf("app registration is revoked"), map[string]any{
+					"schema": "manifest.app-redirect-validate.v1", "repository": repo,
+					"coordinate": args[0], "found": true, "admitted": false,
+					"event_id": record.EventID, "reason": "app registration is revoked",
+				})
 			}
 			canonical, admitErr := protocol.ValidateAppInstallRedirectURI(record.App.RedirectURIPatterns, strings.TrimSpace(redirectURI))
 			result := map[string]any{
@@ -128,20 +151,11 @@ func newAppRedirectValidateCmd() *cobra.Command {
 			}
 			if admitErr != nil {
 				result["reason"] = admitErr.Error()
-			} else {
-				result["redirect_uri"] = canonical
+				return refuse(exitUsage, admitErr, result)
 			}
+			result["redirect_uri"] = canonical
 			if agentJSON(cmd) {
-				if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
-					return err
-				}
-				if admitErr != nil {
-					return exitError(exitUsage, admitErr)
-				}
-				return nil
-			}
-			if admitErr != nil {
-				return exitError(exitUsage, admitErr)
+				return writeJSON(cmd.OutOrStdout(), result)
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "admitted\t%s\t%s\n", args[0], canonical)
 			return err

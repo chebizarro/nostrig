@@ -508,6 +508,14 @@ registration from signed state and runs the same admission check, read-only and
 signing nothing. A revoked registration admits no return URL, because its
 installations are already inert.
 
+A refusal is reported twice, and `--json` changes only the shape of stdout,
+never the exit status: the envelope states `"admitted":false` with a reason, and
+the command exits non-zero (`2` for a refused invocation or URL, `4` when no
+registration resolves under the coordinate). Both signals are load-bearing —
+a shell may branch on `$?` without parsing the body, and an integration may read
+the reason without inspecting the exit code — so neither is allowed to say the
+operation succeeded while the other refuses it.
+
 ### 2.8 Acceptance evidence
 
 | Claim | Test |

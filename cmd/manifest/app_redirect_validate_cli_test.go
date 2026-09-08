@@ -201,6 +201,13 @@ func TestAppRedirectValidateAdmitsOnlyDeclaredReturnTargets(t *testing.T) {
 		if !result.Found || result.Admitted || !strings.Contains(result.Reason, refused.reason) {
 			t.Fatalf("%s: result=%#v", refused.uri, result)
 		}
+		// BOTH signals must carry the refusal. The body says admitted:false
+		// above; the exit status has to say it too, or an integration that
+		// gates on $? without parsing stdout admits a URL this app never
+		// declared.
+		if commandErrorExitCode(err) != exitUsage {
+			t.Fatalf("%s: exit=%d want %d", refused.uri, commandErrorExitCode(err), exitUsage)
+		}
 		// The refusal names the target and not the patterns: the patterns are
 		// public signed state, and echoing them into every refusal turns a
 		// mismatch into a probe for what would match.
@@ -222,6 +229,13 @@ func TestAppRedirectValidateAdmitsNothingForARevokedOrAbsentApp(t *testing.T) {
 	if !result.Found || result.Admitted || result.Reason != "app registration is revoked" {
 		t.Fatalf("result=%#v", result)
 	}
+	// The regression this pins (nostrig-g9ir): the envelope said
+	// admitted:false and the reason, and then the command exited ZERO, so a
+	// caller gating on exit status treated a spent app's callback as admitted.
+	// The body was never the bug -- the disagreement between the two was.
+	if commandErrorExitCode(err) != exitUsage {
+		t.Fatalf("revoked: exit=%d want %d output=%s", commandErrorExitCode(err), exitUsage, output)
+	}
 
 	absent, err := protocol.AppRegistrationCoordinate(f.owner, f.repository, "missing")
 	if err != nil {
@@ -236,6 +250,47 @@ func TestAppRedirectValidateAdmitsNothingForARevokedOrAbsentApp(t *testing.T) {
 	}
 	if commandErrorExitCode(err) != exitNotFound {
 		t.Fatalf("exit=%d want %d", commandErrorExitCode(err), exitNotFound)
+	}
+}
+
+// The exit-code contract is a property of the COMMAND, not of its output mode.
+// `--json` picks the shape of stdout; it must never move the exit status,
+// because the two modes are the same question asked by two kinds of caller and
+// a shell gating on $? must get the same answer either way.
+func TestAppRedirectValidateExitsIdenticallyInJSONAndTextMode(t *testing.T) {
+	f := newAppRedirectFixture(t)
+
+	absent, err := protocol.AppRegistrationCoordinate(f.owner, f.repository, "missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name       string
+		coordinate string
+		uri        string
+		want       int
+	}{
+		{"admitted", f.coordinate, httpsURL("apps.example.com/callback"), 0},
+		{"undeclared-target", f.coordinate, httpsURL("apps.example.com/other"), exitUsage},
+		{"plaintext-target", f.coordinate, "http:/" + "/apps.example.com/callback", exitUsage},
+		{"revoked-app", f.revoked, httpsURL("apps.example.com/callback"), exitUsage},
+		{"absent-app", absent, httpsURL("apps.example.com/callback"), exitNotFound},
+	} {
+		jsonOut, jsonErr := runTeamPolicyCLI("app", "redirect-validate", "--json", c.coordinate, "--redirect-uri", c.uri)
+		textOut, textErr := runTeamPolicyCLI("app", "redirect-validate", c.coordinate, "--redirect-uri", c.uri)
+		jsonCode, textCode := commandErrorExitCode(jsonErr), commandErrorExitCode(textErr)
+		if jsonCode != c.want {
+			t.Fatalf("%s: --json exit=%d want %d output=%s", c.name, jsonCode, c.want, jsonOut)
+		}
+		if textCode != c.want {
+			t.Fatalf("%s: text exit=%d want %d output=%s", c.name, textCode, c.want, textOut)
+		}
+		// A refusal owes the caller a reason on stdout as well: an integration
+		// that DOES parse the body must be able to read why, not merely learn
+		// that something failed.
+		if c.want != 0 && !strings.Contains(jsonOut, "\"admitted\":false") {
+			t.Fatalf("%s: refusal did not state admitted:false in its envelope: %s", c.name, jsonOut)
+		}
 	}
 }
 
