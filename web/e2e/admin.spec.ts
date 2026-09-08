@@ -33,12 +33,75 @@ test(`signs a typed ${action} action while retaining the observed snapshot until
       terminate() {}
     }
     ;(window as any).Worker = WorkerMock
+    // --- the coordinator's half of the exchange ---------------------------
+    //
+    // `submitMutation` does not finish when a relay says OK. The OK means one
+    // relay stored the envelope; the *outcome* is a second NIP-59 wrap the
+    // coordinator sends back, correlated to this command, and the client waits
+    // 30s for it. Until this fixture produced one, every admin test stopped at
+    // the OK and the whole response leg -- correlation, unwrapping, the
+    // acknowledged disposition -- was unexercised (nostrig-gay1).
+    //
+    // The response is built the way a coordinator builds it: a kind-25910 rumor
+    // carrying a JSON-RPC result and naming the command in an `e` tag, sealed
+    // into a kind-13 and wrapped in a kind-1059 addressed to the caller. The
+    // NIP-44 layers are the identity functions the signer mock provides, so the
+    // envelope's *structure* is real and only its cryptography is stubbed.
+    const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+    // The NIP-01 id preimage, escape set included. A rumor whose id does not
+    // hash its own bytes is discarded by `unwrapGiftWrap`, so this has to agree
+    // with the application's serializer rather than approximate it.
+    const quote = (value: string) => {
+      let out = '"'
+      for (const char of value) {
+        out += char === '"' ? '\\"' : char === '\\' ? '\\\\' : char === '\n' ? '\\n' : char === '\r' ? '\\r' : char === '\t' ? '\\t' : char
+      }
+      return `${out}"`
+    }
+    const eventId = async (event: any) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(
+      `[0,"${event.pubkey}",${event.created_at},${event.kind},[${event.tags.map((tag: string[]) => `[${tag.map(quote).join(',')}]`).join(',')}],${quote(event.content)}]`,
+    )))
+    // The command's correlation id and rumor id are inside a wrap encrypted to
+    // the coordinator under an ephemeral key, so the fixture cannot read them
+    // off the wire -- exactly as a real relay cannot. It reads them from the
+    // client's own signed queue entry instead, matched on the wrap id the relay
+    // was just handed, which correlates the answer to this command and no other.
+    const queuedCommand = (wrapEventId: string) => new Promise<any>((resolve, reject) => {
+      const request = indexedDB.open('manifest-web')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const rows = db.transaction('mutation_queue', 'readonly').objectStore('mutation_queue').getAll()
+        rows.onerror = () => { db.close(); reject(rows.error) }
+        rows.onsuccess = () => { db.close(); resolve(rows.result.find((entry: any) => entry.wrapEventId === wrapEventId) ?? null) }
+      }
+    })
+    const responseWrap = async (caller: string, coordinator: string, tags: string[][], body: unknown) => {
+      const rumor: any = { kind: 25910, pubkey: coordinator, created_at: Math.floor(Date.now() / 1000), tags, content: JSON.stringify(body) }
+      // No `sig` field: a rumor is unsigned by construction and one carrying a
+      // signature is refused, so this must be omitted rather than zeroed.
+      const sealed = { ...rumor, id: await eventId(rumor) }
+      const seal = { kind: 13, id: 'c'.repeat(64), pubkey: coordinator, created_at: rumor.created_at, tags: [], content: JSON.stringify(sealed), sig: '3'.repeat(128) }
+      const wrap: any = { kind: 1059, pubkey: 'b'.repeat(64), created_at: rumor.created_at, tags: [['p', caller]], content: JSON.stringify(seal) }
+      return { ...wrap, id: await eventId(wrap), sig: '4'.repeat(128) }
+    }
+
     class SocketMock {
       static OPEN = 1; readyState = 1; listeners = new Map<string, Array<(event: any) => void>>()
+      // The response waiter's own subscription, told apart from every other
+      // stream by the ephemeral wrap kind that only it asks for.
+      responseSubscriptions: string[] = []
       constructor() { queueMicrotask(() => this.emit('open', new Event('open'))) }
       addEventListener(type: string, listener: (event: any) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]) }
       send(raw: string) {
-        const message = JSON.parse(raw); if (message[0] !== 'EVENT') return
+        const message = JSON.parse(raw)
+        if (message[0] === 'REQ') {
+          if (message.slice(2).some((filter: any) => Array.isArray(filter?.kinds) && filter.kinds.includes(21059))) {
+            this.responseSubscriptions.push(message[1])
+          }
+          return
+        }
+        if (message[0] !== 'EVENT') return
         ;(window as any).__relayReceived.push(message[1])
         // Answered on a LATER TURN, never inside `send`. `RelayPublisher.publish`
         // calls `pool.publishToAll` -- which reaches this method synchronously --
@@ -48,11 +111,45 @@ test(`signs a typed ${action} action while retaining the observed snapshot until
         // full 5s timeout and report an ambiguous outcome. The publish path would
         // then be untested while the tests still passed.
         queueMicrotask(() => this.emit('message', new MessageEvent('message', { data: JSON.stringify(['OK', message[1].id, true, 'saved']) })))
+        // The coordinator's answer is PREPARED here and delivered only when the
+        // test asks for it. Sending it as soon as the OK went out would make the
+        // `published` phase a sub-millisecond flicker that no assertion could
+        // reliably observe, and the test would be racing the fixture rather than
+        // proving the two legs are distinct.
+        ;(window as any).__coordinatorAnswer = (async () => {
+          const entry = await queuedCommand(message[1].id)
+          if (entry === null) throw new Error('the fixture found no queued command for the published wrap')
+          const wraps = [
+            // A wrap addressed to this caller that answers somebody else's
+            // command. It carries an ERROR, so a client that accepted any
+            // arriving wrap would report a refusal here and this test would say
+            // so -- which is what makes the correlation check load-bearing
+            // rather than incidentally satisfied.
+            await responseWrap(entry.signerPubkey, entry.recipient, [['p', entry.signerPubkey], ['e', 'f'.repeat(64)]], {
+              jsonrpc: '2.0', id: '1', error: { code: 403, message: 'refused: a command this caller never sent' },
+            }),
+            await responseWrap(entry.signerPubkey, entry.recipient, [['p', entry.signerPubkey], ['e', entry.requestEventId]], {
+              jsonrpc: '2.0', id: entry.correlationId, result: { accepted: true, request_event_id: entry.requestEventId },
+            }),
+          ]
+          return () => {
+            for (const subscription of this.responseSubscriptions) {
+              for (const wrap of wraps) {
+                this.emit('message', new MessageEvent('message', { data: JSON.stringify(['EVENT', subscription, wrap]) }))
+              }
+            }
+          }
+        })()
       }
       close() {}
       emit(type: string, event: any) { for (const listener of this.listeners.get(type) ?? []) listener(event) }
     }
     ;(window as any).WebSocket = SocketMock
+    ;(window as any).__deliverCoordinatorResponse = async () => {
+      const answer = (window as any).__coordinatorAnswer
+      if (answer === undefined) throw new Error('no command was published for the coordinator to answer')
+      ;(await answer)()
+    }
     ;(window as any).nostr = { async getPublicKey() { return signerPubkey }, async signEvent(event: any) { (window as any).__signCount += 1; return { ...event, pubkey: signerPubkey, id: '1'.repeat(64), sig: '2'.repeat(128) } }, nip44: { async encrypt(_: string, value: string) { return value }, async decrypt(_: string, value: string) { return value } } }
   }, { settings: { repository, relays: ['wss://relay.invalid'], coordinator: owner, signerMode: 'nip07', staleAfterSeconds: 300, theme: 'system', reducedMotion: false, nip46BunkerUrl: null }, qualifiedSnapshot: snapshot, signerPubkey: owner, qualifiedEvidence: evidence })
 
@@ -96,6 +193,29 @@ test(`signs a typed ${action} action while retaining the observed snapshot until
   // the OK is dropped, `publish` resolves only when that timeout expires, and
   // this assertion fails instead of passing five seconds late.
   await expect(page.getByTestId('pending-intent')).toHaveAttribute('data-phase', 'published', { timeout: 2_000 })
+
+  // A stored OK is not an outcome, and the client must not present it as one.
+  // The relay has accepted the envelope and the coordinator has said nothing,
+  // so there is no disposition to report yet. If this ever becomes non-empty
+  // the client is inventing an outcome from a delivery receipt.
+  await expect(page.getByTestId('mutation-outcome')).toHaveCount(0)
+
+  // Now the coordinator answers: two wraps, one for somebody else's command
+  // carrying a refusal and one correlated to this one carrying a result. Only
+  // the second may be acted on.
+  await page.evaluate(() => (window as any).__deliverCoordinatorResponse())
+
+  // The budget is the regression guard and is far BELOW `submitMutation`'s 30s
+  // wait: if the response is ever dropped -- an uncorrelated match, a wrap the
+  // subscription never asked for, an unwrap that fails silently -- the client
+  // sits out that whole timeout and reports an ambiguous outcome. Failing here
+  // in five seconds says so; a 30s budget would let the same regression pass
+  // twenty-nine seconds late.
+  await expect(page.getByTestId('mutation-outcome')).toHaveText(
+    /^The coordinator acknowledged this command\./, { timeout: 5_000 },
+  )
+  await expect(page.getByTestId('pending-intent')).toHaveAttribute('data-phase', 'acknowledged', { timeout: 5_000 })
+
   if (action === 'grant') await expect(page.getByText(/visible grants/)).toBeVisible()
   if (action === 'revoke') await expect(page.getByText('active', { exact: true })).toBeVisible()
   if (action === 'workflow') await expect(page.getByText('Open', { exact: true })).toBeVisible()
