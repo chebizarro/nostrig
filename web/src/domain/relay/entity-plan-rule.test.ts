@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { entityQueryPlan } from './filter-plan'
+import { isEntityType } from './entity-types'
 import { KIND_COLLABORATION_ENTITY } from '../protocol/coordinates'
 
 /**
@@ -77,6 +78,35 @@ const DECLARED_BROWSER_ONLY: Readonly<Record<string, readonly string[]>> = {
   repository: ['manifest:policy'],
 }
 
+/**
+ * Families the Go plan asks for that this client does not.
+ *
+ * There is exactly one admissible reason for an entry here, and it is not a
+ * rationale -- it is a fact a test can check: the family is not in this
+ * runtime's kind-30910 vocabulary at all. `isEntityType` returns false for it,
+ * so there is no namespace, no coordinate, no ingest route and no store.
+ * Fetching the events would be asking a relay for bytes this client discards on
+ * arrival.
+ *
+ * The abuse budget and the retention policy are that case. Both exist so that
+ * something refuses: the budget's ceilings are spent by `manifest`'s index
+ * rebuild and backup paths, and the retention windows are the sole authority
+ * under which compaction may delete signed history. This client does neither.
+ * Neither surface fetched either family until nostrig-o447 -- so a signed
+ * ceiling refused nothing anywhere, and compaction refused everything
+ * everywhere, for want of a policy that was sitting on the relay.
+ *
+ * The mechanism assertion below is why this list may exist at all rather than
+ * the coverage check simply being loosened. nostrig-psoq found the exemption
+ * above excusing identity with a Go-side mechanism -- "the coordinator's own
+ * write path" -- that did not exist, and prose cannot be wrong out loud. If
+ * either family is ever given an EntityType here, the assertion fails and the
+ * exemption has to be re-earned or removed.
+ */
+const DECLARED_GO_ONLY: Readonly<Record<string, readonly string[]>> = {
+  repository: ['manifest:abuse-budget', 'manifest:retention-policy'],
+}
+
 interface BrowserSet {
   readonly anchorFamily: string
   readonly anchor: string
@@ -128,13 +158,31 @@ function coverageByFamily(sets: readonly BrowserSet[]): Map<string, Set<string>>
 }
 
 describe('the entity query plan agrees with Go on coverage', () => {
+  it('declares a Go-only family only when this client has no vocabulary for it', () => {
+    // The exemption is the mechanism, not the sentence above it. A family this
+    // client can name is a family it can project, and a family it can project
+    // it must fetch -- so the only defensible reason to skip one is that the
+    // vocabulary does not contain it.
+    for (const [family, topics] of Object.entries(DECLARED_GO_ONLY)) {
+      for (const topic of topics) {
+        const type = topic.replace(/^manifest:/, '')
+        expect(
+          isEntityType(type),
+          `${topic} is declared Go-only at the ${family} anchor, but this client HAS an entity type for it: ` +
+            'it can project the family, so it must ask a relay for it',
+        ).toBe(false)
+      }
+    }
+  })
+
   it('asks for every family Go asks for, at the same anchor', () => {
     const coverage = coverageByFamily(browserEntitySets())
     const missing: string[] = []
     for (const [family, topics] of Object.entries(vector.coverage)) {
       const asked = coverage.get(family) ?? new Set<string>()
+      const exempt = new Set(DECLARED_GO_ONLY[family] ?? [])
       for (const topic of topics) {
-        if (!asked.has(topic)) missing.push(`${topic} at its ${family} anchor`)
+        if (!asked.has(topic) && !exempt.has(topic)) missing.push(`${topic} at its ${family} anchor`)
       }
     }
     // A miss here is not a style disagreement. It is a family whose events a

@@ -286,6 +286,59 @@ func IdentityBindingRepositoryAnchoredEntities() []protocol.EntityType {
 	return []protocol.EntityType{protocol.EntityIdentityBinding}
 }
 
+// EnforcementRepositoryAnchoredEntities is the pair of owner-signed,
+// repository-wide tables that exist only so that something is refused: the
+// abuse budget's ceilings and the retention policy's windows. Both are anchored
+// at the repository with a fixed entity id (AbuseBudgetEntityID,
+// RetentionPolicyEntityID), so a workspace that knows nothing but its
+// repository can ask for them.
+//
+// They were omitted from this plan until nostrig-o447, the same defect
+// nostrig-psoq found in identity and named on its way out. `internal/indexer`
+// is the only writer of both projections (live ingest through verify.go's
+// routing switch, replay in rebuildAbuseBudgetProjections and
+// rebuildRetentionPolicyProjections), the coordinator in `internal/taskfabric`
+// only ever READS them for its compare-and-swap basis, and the only production
+// feed into ingest is a relay scan driven by this plan. Neither family appeared
+// in any filter set in either Go or the browser, so a signed budget or window
+// could not take effect on any read side of any deployment.
+//
+// Identity failed loudly. These two do not, which is why they outlived it:
+//   - An absent budget is treated as UNLIMITED, on purpose (abusebudget.Guard
+//     Check returns Enforced:false, Allowed:true rather than inventing a
+//     default nobody signed). So every ceiling an owner published was inert and
+//     nothing refused anything -- fail-open, and silent.
+//   - An absent retention policy means keep everything forever, which is the
+//     safe reading, but it is also the one thing compaction cannot proceed
+//     without: planCompaction refuses with ErrNoRetentionPolicy and the
+//     coordinator refuses every compaction record with
+//     RetentionConflictNoPolicy. Publishing the policy could never clear it.
+//
+// One FilterSet, not two, and unlike the identity pair that is measured rather
+// than assumed. The identity split exists because a binding's ingest decision
+// reads the authority already in this index, so relay order decides whether it
+// resolves. Neither of these families is decided against the other or against
+// anything else a scan might not have reached yet: each is an independent
+// replaceable projection whose winner is (created_at, event_id) over the
+// retained revisions, and coordination's DecideAbuseBudget and
+// DecideRetentionPolicy both resolve against the repository policy loader
+// rather than against a projection. Compaction records look like a dependency
+// and are not one: processCompactionRecord folds without consulting the policy
+// projection at all, and the record's authorization is owner-only against the
+// policy loader, so nothing about ingest order between the operations stream
+// and this one can strand a record. The dependency is at USE time --
+// planCompaction, PrepareCompactionRecord -- which runs after a refresh, not
+// inside one.
+//
+// Separate from the landed repository round for the usual cursor-identity
+// reason template, intake, notification and identity state are: appending
+// topics to a landed round would change that round's digest, discard the
+// resumption evidence of everything already fetched through it, and strand the
+// superseded digest's coverage row as a permanently open incompleteness.
+func EnforcementRepositoryAnchoredEntities() []protocol.EntityType {
+	return []protocol.EntityType{protocol.EntityAbuseBudget, protocol.EntityRetentionPolicy}
+}
+
 // TemplateTeamAnchoredEntities is the team-scoped template family. A template
 // is anchored at whichever scope it belongs to, exactly as a workflow
 // configuration is, so a team template is reachable only through the
@@ -393,7 +446,14 @@ func EntityQueryPlan(repository string, scopes EntityScopes, bounds QueryBounds)
 	if err != nil {
 		return nil, err
 	}
-	plan := []FilterSet{repositoryScoped, notificationState, intakeScoped, templateScoped, identityAuthority, identityBindings}
+	// The abuse ceilings and retention windows. One set, because neither family
+	// is decided against the other and nothing else is decided against either, so
+	// there is no ordering here for the plan to protect.
+	enforcement, err := CollaborationEntityFilters(repository, EnforcementRepositoryAnchoredEntities(), bounds)
+	if err != nil {
+		return nil, err
+	}
+	plan := []FilterSet{repositoryScoped, notificationState, intakeScoped, templateScoped, identityAuthority, identityBindings, enforcement}
 
 	organizations, err := canonicalEntityScopes("organization", scopes.Organizations, func(coordinate string) error {
 		_, _, parseErr := protocol.ParseOrganizationCoordinate(coordinate)

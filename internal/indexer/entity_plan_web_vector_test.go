@@ -178,6 +178,16 @@ func TestEntityQueryPlanWebVectorMatchesTheLivePlan(t *testing.T) {
 // internal/indexer is the only writer of the identity projections and the
 // coordinator only reads them, so the excuse described nothing and the families
 // were fetched from nowhere (nostrig-psoq). They are in the plan now.
+//
+// The abuse budget and the retention policy were never excused at all -- they
+// were simply absent from both plans (nostrig-o447). Go asks for both now; the
+// browser still does not, and that asymmetry is declared and MECHANICALLY
+// CHECKED on the browser side rather than argued: neither family is in that
+// runtime's EntityType vocabulary, so it has no projection to fill and fetching
+// them would be asking a relay for events it would then discard. See
+// DECLARED_GO_ONLY in web/src/domain/relay/entity-plan-rule.test.ts, which
+// proves the absence with isEntityType rather than asserting it in prose. That
+// is the lesson of psoq: an exemption has to name a mechanism a test can see.
 func TestEntityQueryPlanCoverageIsAskedAtExactlyThreeAnchors(t *testing.T) {
 	vector := buildEntityPlanVector(t)
 	families := make([]string, 0, len(vector.Coverage))

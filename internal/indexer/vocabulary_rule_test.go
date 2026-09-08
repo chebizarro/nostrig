@@ -151,6 +151,15 @@ func TestProjectFamilyEntitiesAreFetchedAtTheRepositoryAnchor(t *testing.T) {
 // a typed projection, paired with the anchor family its `a` tag carries. The
 // pairing is the whole point: a family fetched at the wrong anchor is fetched
 // at no anchor, because a relay matches the tag exactly.
+//
+// This map used to be hand-maintained, and being hand-maintained is what let
+// the same defect land three times. A family added to verify.go's routing
+// switch and forgotten here was a family this rule then declined to check, so
+// the rule reported healthy about a question it had never been asked: it held
+// 12 of the 27 families the indexer actually projects when nostrig-o447 counted
+// them. TestProjectedEntityFamiliesAreDerivedFromTheRoutingSwitch now reads the
+// routing switch itself and fails if this map is not exactly it, so the anchor
+// beside each entry is the only thing left to state by hand.
 var projectedEntityFamilies = map[protocol.EntityType]string{
 	protocol.EntityMemorySnapshot:        "repository",
 	protocol.EntityFormula:               "repository",
@@ -181,6 +190,41 @@ var projectedEntityFamilies = map[protocol.EntityType]string{
 	// refuse to start.
 	protocol.EntityIdentityAuthority: "repository",
 	protocol.EntityIdentityBinding:   "repository",
+	// A project-family entity is repository-anchored even when it names a team:
+	// the team is planning metadata a project may change, and a coordinate that
+	// moved with it would break every task already pointing at the project.
+	protocol.EntityProject:    "repository",
+	protocol.EntityInitiative: "repository",
+	// The customer/triage tables are repository-wide replaceable lineages.
+	protocol.EntityCustomer:            "repository",
+	protocol.EntityConversationOrigins: "repository",
+	protocol.EntitySLAPolicy:           "repository",
+	protocol.EntityRoutingRules:        "repository",
+	// The two enforcement tables, repository-wide with a fixed entity id. They
+	// are here because nostrig-o447 found them fetched at no anchor at all --
+	// the identical failure nostrig-psoq found in identity, in the identical
+	// place, surviving the identical rule because this map did not name them.
+	// A signed ceiling that is never observed refuses nothing, and a retention
+	// window that is never observed makes compaction refuse forever.
+	protocol.EntityAbuseBudget:     "repository",
+	protocol.EntityRetentionPolicy: "repository",
+	// A cycle is anchored at whichever scope it is planned in, exactly as a
+	// workflow configuration is, and a dashboard follows the saved-view rule.
+	// Both anchors have to be asked for or one whole scope is fetched from
+	// nowhere.
+	protocol.EntityCycle:     "repository+team",
+	protocol.EntityDashboard: "repository+team",
+	// Repository-wide owner-signed state about who may integrate: there is no
+	// team or personal app.
+	protocol.EntityAppRegistration: "repository",
+	// An intake request is repository-anchored and carries no team: the
+	// requester is asking which team should own it.
+	protocol.EntityIntake:              "repository",
+	protocol.EntityIntakeConfiguration: "repository",
+	// Owner-keyed notification state belongs to a principal, never to a team,
+	// even when what it mutes is a team's.
+	protocol.EntityNotificationPreferences: "repository",
+	protocol.EntityInboxState:              "repository",
 }
 
 // Every entity family the indexer projects must be one the entity query plan

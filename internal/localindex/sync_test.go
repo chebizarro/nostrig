@@ -87,26 +87,27 @@ func TestRefreshScansDeterministicallyRebuildsAndThenRunsCompatibility(t *testin
 	if report.Schema != ReportSchemaV1 || report.Incomplete || !report.Rebuild.Activated || report.ActiveGeneration == "" {
 		t.Fatalf("report=%#v", report)
 	}
-	// Two relays times eight queries: operations, checkpoints, and the six
+	// Two relays times nine queries: operations, checkpoints, and the seven
 	// repository-anchored entity rounds (shared state, notification state,
-	// intake, templates, identity authority, identity bindings).
-	if report.Compatibility.State != CompatibilityUpdated || compatibilityCalls != 1 || len(report.Scans) != 16 {
+	// intake, templates, identity authority, identity bindings, enforcement).
+	if report.Compatibility.State != CompatibilityUpdated || compatibilityCalls != 1 || len(report.Scans) != 18 {
 		t.Fatalf("compatibility=%#v calls=%d scans=%d", report.Compatibility, compatibilityCalls, len(report.Scans))
 	}
 	source.mu.Lock()
 	requests := append([]indexer.BackfillRequest(nil), source.requests...)
 	source.mu.Unlock()
 	wantRelays := []string{"wss://a.example", "wss://b.example"}
-	// Six entity rounds, not one: the landed shared-state round, the
-	// owner-keyed notification round, the intake round, the template round, and
-	// the two identity rounds. They are separate FilterSets so the landed round's
-	// digest -- and therefore its cursor and its coverage row -- does not move
-	// when a family is added beside it.
+	// Seven entity rounds, not one: the landed shared-state round, the
+	// owner-keyed notification round, the intake round, the template round, the
+	// two identity rounds, and the enforcement round. They are separate
+	// FilterSets so the landed round's digest -- and therefore its cursor and its
+	// coverage row -- does not move when a family is added beside it.
 	wantStreams := []indexstore.RelayStream{
 		indexstore.RelayStreamOperations, indexstore.RelayStreamCheckpoints,
 		indexstore.RelayStreamEntities, indexstore.RelayStreamEntities,
 		indexstore.RelayStreamEntities, indexstore.RelayStreamEntities,
 		indexstore.RelayStreamEntities, indexstore.RelayStreamEntities,
+		indexstore.RelayStreamEntities,
 	}
 	perRelay := len(wantStreams)
 	for index, request := range requests {
