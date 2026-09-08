@@ -195,7 +195,7 @@ func (s *Store) Enqueue(ctx context.Context, entry Entry) (Entry, bool, error) {
 	}
 	defer unlock()
 
-	document, err := s.load()
+	document, err := s.loadLocked()
 	if err != nil {
 		return Entry{}, false, err
 	}
@@ -300,7 +300,7 @@ func (s *Store) Get(ctx context.Context, queueID string) (Entry, error) {
 	if err := ctx.Err(); err != nil {
 		return Entry{}, err
 	}
-	document, err := s.load()
+	document, err := s.loadLocked()
 	if err != nil {
 		return Entry{}, err
 	}
@@ -318,7 +318,7 @@ func (s *Store) List(ctx context.Context, filter Filter) ([]Entry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	document, err := s.load()
+	document, err := s.loadLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +351,7 @@ func (s *Store) Update(ctx context.Context, queueID string, expectedVersion uint
 	}
 	defer unlock()
 
-	document, err := s.load()
+	document, err := s.loadLocked()
 	if err != nil {
 		return Entry{}, err
 	}
@@ -412,7 +412,7 @@ func (s *Store) Rebase(ctx context.Context, oldID string, replacement Entry) (En
 	}
 	defer unlock()
 
-	document, err := s.load()
+	document, err := s.loadLocked()
 	if err != nil {
 		return Entry{}, err
 	}
@@ -517,10 +517,17 @@ func stringsEqual(left, right []string) bool {
 	return true
 }
 
-// load reads and fully validates the durable document. A corrupt or internally
-// inconsistent file is surfaced as an integrity failure: silently discarding it
-// would drop signed intents an operator believes are queued.
-func (s *Store) load() (Document, error) {
+// loadLocked reads and fully validates the durable document.
+//
+// A corrupt or internally inconsistent file is surfaced as an integrity
+// failure: silently discarding it would drop signed intents an operator
+// believes are queued.
+//
+// Callers that modify state MUST hold the advisory lock before calling this.
+// Read-only callers (Get, List) deliberately do not lock: the underlying
+// durable.JSONFile atomically replaces the document, so a concurrent write is
+// never observed half-applied.
+func (s *Store) loadLocked() (Document, error) {
 	if err := checkRegularFile(s.queuePath); err != nil {
 		return Document{}, err
 	}
