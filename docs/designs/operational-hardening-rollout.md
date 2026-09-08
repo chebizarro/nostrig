@@ -56,6 +56,20 @@ an event. Integrity is a SHA-256 chunk chain seeded from the header's own bytes,
 so a single flipped bit refuses at restore with the chunk it broke at, and a
 truncated archive refuses for want of a trailer.
 
+**A compaction survives a backup** (`nostrig-2xpy`, completing `nostrig-jifg` and
+`nostrig-v4zf`). A repository the owner pruned under a signed `retention/compact`
+record archives and restores to byte-identical projections, and a relay that never
+heard about the compaction cannot move them by re-serving the deleted events. The
+header declares that a compaction occurred and names the records that authorized
+it. This is the one place the "no projections, no local judgments" rule above has
+an exception: a compaction destroys the exact replay basis of the checkpoints it
+prunes under — derived state right up until the events it names are deleted, and
+derivable by nobody afterwards — so the archive carries that one basis, bounded to
+the checkpoints affected, admitted only where a signed record authorizes the
+absence, and verified by the materializer against the signed checkpoint it is
+paired to. `docs/designs/backup-restore-archive-v1.md` §3b states it in full and
+§9 states what it does not solve.
+
 The archive carries the repository's signed policy revisions because the index
 does not retain them — without that, a restored index could not authorize the
 history it had just replayed.

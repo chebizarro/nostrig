@@ -16,6 +16,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
@@ -53,6 +54,7 @@ type CreateReport struct {
 	EventCount           int                     `json:"event_count"`
 	ObservationCount     int                     `json:"observation_count"`
 	AuthorityRecordCount int                     `json:"authority_record_count"`
+	Compaction           CompactionSummary       `json:"compaction"`
 	ArchiveBytes         int64                   `json:"archive_bytes"`
 	ArchiveDigest        string                  `json:"archive_digest"`
 	Completeness         indexstore.Completeness `json:"completeness"`
@@ -128,6 +130,10 @@ func Create(ctx context.Context, source Source, out io.Writer, options Options) 
 		Contributions:  scan.contributions(),
 		Coverage:       scan.coverage, Cursors: scan.cursors,
 		Authority: authority.summary,
+		Compaction: CompactionSummary{
+			RecordCount: len(scan.compactionIDs), RecordEventIDs: scan.compactionIDs,
+			PrunedEventCount: scan.prunedEvents, SeedBasisCount: len(scan.seedBases),
+		},
 	}
 	header.Gaps = declareGaps(scan, authorityGaps, header.ExpectedRelays)
 	header.Completeness, header.CompletenessReasons = qualifyArchive(scan, header.Gaps)
@@ -145,6 +151,9 @@ func Create(ctx context.Context, source Source, out io.Writer, options Options) 
 	if err := streamHistory(ctx, source.Store, repository, scan.watermark, options, writer); err != nil {
 		return CreateReport{}, err
 	}
+	if err := streamSeedBases(ctx, source.Store, scan.seedBases, writer); err != nil {
+		return CreateReport{}, err
+	}
 	trailer, err := writer.close()
 	if err != nil {
 		return CreateReport{}, err
@@ -159,6 +168,7 @@ func Create(ctx context.Context, source Source, out io.Writer, options Options) 
 		Schema: ArchiveSchema, Repository: repository, Header: header, Trailer: trailer,
 		ChunkCount: trailer.ChunkCount, EventCount: trailer.EventCount,
 		ObservationCount: trailer.ObservationCount, AuthorityRecordCount: trailer.AuthorityRecordCount,
+		Compaction:   header.Compaction,
 		ArchiveBytes: stream.bytes, ArchiveDigest: hex.EncodeToString(stream.digest.Sum(nil)),
 		Completeness: header.Completeness, CompletenessReasons: header.CompletenessReasons,
 		DeclaredGaps: header.Gaps,
@@ -199,6 +209,20 @@ type relayTally struct {
 	lastSeenAt  time.Time
 }
 
+// seedBasisRef names one checkpoint candidate whose exact replay basis this
+// archive must carry, and the basis events it carries it FOR.
+//
+// The reference is held rather than the basis itself. A basis carries every
+// operation the checkpoint folded, so holding them all across the header pass
+// would make Create's memory a function of the corpus -- the one thing every
+// other part of this writer refuses to be. The bases are re-read one at a time
+// when they are emitted.
+type seedBasisRef struct {
+	task        indexstore.TaskKey
+	eventID     string
+	prunedNodes []string
+}
+
 // corpusScan is the first pass's answer: everything the header states, plus the
 // watermark the second pass is bounded by.
 type corpusScan struct {
@@ -216,6 +240,10 @@ type corpusScan struct {
 	cursors          []indexstore.RelayCursor
 	activeGeneration string
 	projectionDigest string
+	compactionIDs    []string
+	prunedEvents     int
+	checkpoints      []seedBasisRef
+	seedBases        []seedBasisRef
 }
 
 func scanCorpus(ctx context.Context, store indexstore.Store, repository string, options Options) (corpusScan, error) {
@@ -263,6 +291,19 @@ func scanCorpus(ctx context.Context, store indexstore.Store, repository string, 
 				}
 				for _, id := range pinnedPolicyEventIDs(event) {
 					policyIDs[id] = struct{}{}
+				}
+				// A compaction record is an ordinary signed operation, so it needs
+				// no special carriage -- but the header has to be able to say that
+				// one is in here, because it is the only reason the corpus this
+				// archive holds is smaller than the history the repository had.
+				if record, ok := archivedCompactionRecord(event); ok {
+					scan.compactionIDs = append(scan.compactionIDs, event.EventID)
+					scan.prunedEvents += len(record.PrunedEvents)
+				}
+				if event.Kind == protocol.KindTaskCheckpoint && event.TaskID != "" {
+					scan.checkpoints = append(scan.checkpoints, seedBasisRef{
+						task: indexstore.TaskKey{Repository: repository, TaskID: event.TaskID}, eventID: event.EventID,
+					})
 				}
 				attributed := grouped[event.EventID]
 				scan.observationCount += len(attributed)
@@ -313,6 +354,30 @@ func scanCorpus(ctx context.Context, store indexstore.Store, repository string, 
 	}
 	scan.corpusDigest = hex.EncodeToString(corpus.Sum(nil))
 	scan.policyEventIDs = sortedKeys(policyIDs)
+	sort.Strings(scan.compactionIDs)
+
+	// Which replay bases have to travel is decided HERE, after the pass, because
+	// the answer depends on the watermark and the watermark is not known until
+	// the pass is over. A basis node that is on disk but above the watermark is
+	// not in this archive -- the body pass is bounded by the same watermark -- so
+	// probing for it mid-pass would answer "present" about an event the archive
+	// will not carry, and the restore would be left without a basis nobody told
+	// it was missing.
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		for _, checkpoint := range scan.checkpoints {
+			ref, needed, err := seedBasisForCheckpoint(ctx, tx, checkpoint, scan.watermark)
+			if err != nil {
+				return err
+			}
+			if needed {
+				scan.seedBases = append(scan.seedBases, ref)
+			}
+		}
+		return nil
+	}); err != nil {
+		return corpusScan{}, err
+	}
+	sort.Slice(scan.seedBases, func(i, j int) bool { return scan.seedBases[i].eventID < scan.seedBases[j].eventID })
 	sort.Slice(scan.cursors, func(i, j int) bool { return cursorKeyLess(scan.cursors[i].Key, scan.cursors[j].Key) })
 
 	fingerprint, err := Fingerprint(ctx, store, repository)
@@ -525,6 +590,127 @@ func distinctRelays(observations []indexstore.ValidEventObservation) map[string]
 		relays[observation.Relay] = struct{}{}
 	}
 	return relays
+}
+
+// archivedCompactionRecord decodes one retained retention/compact operation.
+//
+// It reads the record out of the archived bytes rather than out of a projection
+// for the same reason indexer.AcceptedCompactionRecords does: the signed event IS
+// the state, and a second copy of the pruned set could disagree with it about
+// events nobody can inspect any more.
+func archivedCompactionRecord(record indexstore.ValidEventRecord) (protocol.CompactionRecordV1, bool) {
+	if record.Kind != protocol.KindOperation || record.OperationDomain != protocol.DomainRetention || len(record.Raw) == 0 {
+		return protocol.CompactionRecordV1{}, false
+	}
+	var event gonostr.Event
+	if json.Unmarshal(record.Raw, &event) != nil {
+		return protocol.CompactionRecordV1{}, false
+	}
+	var operation protocol.Operation
+	if json.Unmarshal([]byte(event.Content), &operation) != nil || operation.Domain != protocol.DomainRetention {
+		return protocol.CompactionRecordV1{}, false
+	}
+	payload, err := protocol.DecodeCompactionRecord(operation)
+	if err != nil {
+		return protocol.CompactionRecordV1{}, false
+	}
+	return payload, true
+}
+
+// seedBasisForCheckpoint decides whether one archived checkpoint's exact replay
+// basis has to travel in the archive.
+//
+// The test is not "was this repository compacted" but the narrower, directly
+// observable "can a reader of the bytes this archive carries derive this basis
+// again". A basis every one of whose nodes is in the corpus is ordinary derived
+// state and is left out: the restore recomputes it at ingest, identically,
+// because the same events produce the same fold. A basis naming an event the
+// corpus does not hold cannot be recomputed by anyone, ever, and leaving it out
+// is what makes a restored workspace weaker than its source.
+//
+// Deciding it per basis rather than per repository is deliberate. It keeps the
+// non-signed part of an archive exactly as large as the damage a compaction did,
+// so an uncompacted repository's archive is byte-for-byte the signed-events-only
+// artifact section 1 describes, and a compacted one carries the minimum that
+// makes it reconstructable.
+func seedBasisForCheckpoint(ctx context.Context, tx indexstore.ReadTx, checkpoint seedBasisRef, watermark uint64) (seedBasisRef, bool, error) {
+	candidates, err := tx.ListCheckpointCandidates(ctx, checkpoint.task)
+	if err != nil {
+		return seedBasisRef{}, false, err
+	}
+	for _, candidate := range candidates {
+		if candidate.EventID != checkpoint.eventID {
+			continue
+		}
+		if candidate.SeedQuality != indexstore.SeedQualityExactBasis || len(candidate.ReplayBasisJSON) == 0 {
+			return seedBasisRef{}, false, nil
+		}
+		var basis materializer.ReplayBasis
+		if err := json.Unmarshal(candidate.ReplayBasisJSON, &basis); err != nil {
+			return seedBasisRef{}, false, fmt.Errorf("decode replay basis for checkpoint %s: %w", candidate.EventID, err)
+		}
+		var pruned []string
+		for _, node := range basis.Nodes {
+			record, found, err := tx.ValidEvent(ctx, node.Context.EventID)
+			if err != nil {
+				return seedBasisRef{}, false, err
+			}
+			if !found || record.InputSequence > watermark {
+				pruned = append(pruned, node.Context.EventID)
+			}
+		}
+		if len(pruned) == 0 {
+			return seedBasisRef{}, false, nil
+		}
+		sort.Strings(pruned)
+		return seedBasisRef{task: checkpoint.task, eventID: candidate.EventID, prunedNodes: pruned}, true, nil
+	}
+	return seedBasisRef{}, false, nil
+}
+
+// streamSeedBases emits the seed-basis section, re-reading one basis at a time.
+func streamSeedBases(ctx context.Context, store indexstore.Store, refs []seedBasisRef, writer *archiveWriter) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	for _, ref := range refs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var candidate indexstore.CheckpointCandidate
+		var found bool
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			candidates, err := tx.ListCheckpointCandidates(ctx, ref.task)
+			if err != nil {
+				return err
+			}
+			for _, entry := range candidates {
+				if entry.EventID == ref.eventID {
+					candidate, found = entry, true
+					return nil
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		// The header already counted this basis. A candidate that vanished between
+		// the passes would make the header state a seed-basis count the stream does
+		// not carry, and the reader refuses that -- so refuse here, where the reason
+		// can still be named.
+		if !found || candidate.SeedQuality != indexstore.SeedQualityExactBasis || len(candidate.ReplayBasisJSON) == 0 {
+			return fmt.Errorf("%w: the exact replay basis for checkpoint %s disappeared between the header and body passes",
+				ErrArchiveIntegrity, ref.eventID)
+		}
+		if err := writer.addSeedBasis(SeedBasisRecord{
+			CheckpointEventID: candidate.EventID, TaskID: ref.task.TaskID,
+			CheckpointDigest: candidate.CheckpointDigest, ReplayBasisDigest: candidate.ReplayBasisDigest,
+			ReplayBasis: candidate.ReplayBasisJSON, PrunedNodes: ref.prunedNodes,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // pinnedPolicyEventIDs reads the exact policy revision an operation was signed

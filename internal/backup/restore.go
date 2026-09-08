@@ -69,6 +69,11 @@ type RestoreReport struct {
 	Completeness        indexstore.Completeness        `json:"completeness"`
 	CompletenessReasons []string                       `json:"completeness_reasons"`
 	CorpusDigest        string                         `json:"corpus_digest"`
+	Compaction          CompactionSummary              `json:"compaction"`
+	CompactionRecords   int                            `json:"compaction_records"`
+	SeedBasesInstalled  int                            `json:"seed_bases_installed"`
+	SeedBasesRederived  int                            `json:"seed_bases_rederived"`
+	PrunedEvents        int                            `json:"pruned_events"`
 	UnresolvedEvents    []string                       `json:"unresolved_events,omitempty"`
 	Streams             map[indexstore.RelayStream]int `json:"streams"`
 	Contributions       map[string]int                 `json:"contributions"`
@@ -119,7 +124,10 @@ func Restore(ctx context.Context, in io.Reader, dependencies RestoreDependencies
 		Contributions: map[string]int{}, InheritedGaps: header.Gaps,
 	}
 
+	report.Compaction = header.Compaction
+
 	var authority []AuthorityRecord
+	var bases []SeedBasisRecord
 	var engine *indexer.Indexer
 	corpus := newCorpusDigest()
 	observations := 0
@@ -134,7 +142,7 @@ func Restore(ctx context.Context, in io.Reader, dependencies RestoreDependencies
 		}
 		switch chunk.Frame.Section {
 		case SectionAuthority:
-			if engine != nil {
+			if engine != nil || len(bases) != 0 {
 				return report, fmt.Errorf("%w: authority chunk %d follows history", ErrArchiveIntegrity, chunk.Frame.Index)
 			}
 			for _, raw := range chunk.Records {
@@ -145,6 +153,9 @@ func Restore(ctx context.Context, in io.Reader, dependencies RestoreDependencies
 				authority = append(authority, record)
 			}
 		case SectionHistory:
+			if len(bases) != 0 {
+				return report, fmt.Errorf("%w: history chunk %d follows a seed-basis chunk", ErrArchiveIntegrity, chunk.Frame.Index)
+			}
 			if engine == nil {
 				engine, err = newRestoreIndexer(dependencies, options, header, authority)
 				if err != nil {
@@ -161,6 +172,18 @@ func Restore(ctx context.Context, in io.Reader, dependencies RestoreDependencies
 				}
 				corpus.add(record.EventID)
 				observations += len(record.Observations)
+			}
+		case SectionSeedBasis:
+			// Buffered, never applied here. A seed basis is resolved against the
+			// checkpoint candidate the history replay created and against the
+			// compaction records the history replay authorized, and neither exists
+			// until the whole history section has been read.
+			for _, raw := range chunk.Records {
+				var record SeedBasisRecord
+				if err := json.Unmarshal(raw, &record); err != nil {
+					return report, fmt.Errorf("%w: decode seed-basis record in chunk %d: %v", ErrArchiveIntegrity, chunk.Frame.Index, err)
+				}
+				bases = append(bases, record)
 			}
 		}
 	}
@@ -195,6 +218,20 @@ func Restore(ctx context.Context, in io.Reader, dependencies RestoreDependencies
 	if err := inheritCoverage(ctx, dependencies.Store, header, dependencies.Now); err != nil {
 		return report, err
 	}
+	// The retention domain folds HERE: after every event it depends on is in the
+	// corpus, and before the fold that turns the corpus into projections.
+	//
+	// Both halves of that placement are load-bearing. It cannot be earlier: a
+	// compaction record is authorized like any other operation, against the
+	// repository policy the authority section carried, but a seed basis is
+	// resolved against the record AND against the checkpoint candidate that the
+	// checkpoint event's own ingest created, so it needs the history section
+	// finished. It cannot be later: RebuildRepository is where a checkpoint
+	// becomes a seed, and a basis installed after the generation was activated
+	// would be a basis the active projections were not folded from.
+	if err := replayRetentionDomain(ctx, dependencies.Store, engine, header, bases, &report); err != nil {
+		return report, err
+	}
 	report.Rebuild, err = engine.RebuildRepository(ctx, header.Repository, indexer.RebuildOptions{Mode: indexstore.RebuildAuto})
 	if err != nil {
 		return report, err
@@ -214,6 +251,168 @@ func Restore(ctx context.Context, in io.Reader, dependencies RestoreDependencies
 		header.Frontier.ProjectionDigest == report.Projection.Digest
 	report.Completeness, report.CompletenessReasons = qualifyRestore(header, report)
 	return report, nil
+}
+
+// replayRetentionDomain folds the retention domain's effects into the restored
+// index: what an owner-signed compaction record pruned, and the exact replay
+// bases that pruning made non-re-derivable.
+//
+// It deletes nothing and it re-admits nothing. The exclusion a record implies is
+// applied by the fold itself -- indexer.loadRebuildCorpusExcluding subtracts
+// every accepted record's pruned set from every rebuild, so a restored workspace
+// that later meets a relay still serving a pruned event still folds the corpus
+// its source folded. What is left for a restore to do is the one thing the fold
+// cannot do for itself: put back the seed provenance the deletion destroyed.
+func replayRetentionDomain(ctx context.Context, store indexstore.Store, engine *indexer.Indexer, header Header, bases []SeedBasisRecord, report *RestoreReport) error {
+	records, err := engine.AcceptedCompactionRecords(ctx, header.Repository)
+	if err != nil {
+		return err
+	}
+	pruned := map[string]struct{}{}
+	for _, record := range records {
+		for _, eventID := range record.Record.PrunedEvents {
+			pruned[eventID] = struct{}{}
+		}
+	}
+	report.CompactionRecords = len(records)
+	report.PrunedEvents = len(pruned)
+	if len(bases) == 0 {
+		return nil
+	}
+	// An archive offering a replay basis while carrying no accepted compaction
+	// record is refused before any of them is examined. Without a record there is
+	// no authority under which any event could be missing, so every basis in the
+	// section is unjustifiable and the archive is asking to seed folds from bytes
+	// nobody authorized. Saying so once, here, is clearer than saying it once per
+	// record further down.
+	if len(records) == 0 {
+		return fmt.Errorf("%w: %d replay bases with no accepted compaction record to authorize them",
+			ErrSeedBasisUnauthorized, len(bases))
+	}
+	for _, record := range bases {
+		installed, err := installSeedBasis(ctx, store, header, record, pruned)
+		if err != nil {
+			return err
+		}
+		if installed {
+			report.SeedBasesInstalled++
+			continue
+		}
+		report.SeedBasesRederived++
+	}
+	return nil
+}
+
+// installSeedBasis upgrades one restored checkpoint candidate to the exact basis
+// the archive carried, or reports that the corpus already re-derived it.
+//
+// Every refusal here is about AUTHORITY, not damage: the chunk chain already
+// proved these bytes are the ones the writer emitted. What is checked is that
+// the archive is allowed to hand a fold a basis at all -- that the checkpoint it
+// names is one the archive carried, that the basis is internally consistent with
+// its own digest, and that every event it names which the restored corpus does
+// not hold is one an owner-signed compaction record authorized deleting.
+//
+// It never overwrites a basis the restore derived for itself. A candidate that
+// already reached exact_basis did so by folding the signed events, which is
+// strictly better evidence than anything a file can carry, and preferring the
+// archive's copy would make an archive able to change a projection it had no
+// business changing.
+func installSeedBasis(ctx context.Context, store indexstore.Store, header Header, record SeedBasisRecord, pruned map[string]struct{}) (bool, error) {
+	if record.TaskID == "" || record.CheckpointEventID == "" {
+		return false, fmt.Errorf("%w: seed-basis record names no checkpoint", ErrArchiveIntegrity)
+	}
+	var basis materializer.ReplayBasis
+	if err := json.Unmarshal(record.ReplayBasis, &basis); err != nil {
+		return false, fmt.Errorf("%w: decode replay basis for checkpoint %s: %v", ErrArchiveIntegrity, record.CheckpointEventID, err)
+	}
+	// The row digest is over the canonical basis bytes, and it is checked here
+	// rather than left to the materializer because it is the value the rebuild
+	// folds into its InputSetDigest. A restored index that installed the right
+	// basis under the wrong digest would fold the same corpus and still report a
+	// different input set than its source, which is the one claim the archive
+	// proof makes that is not about rows. The basis's own internal digest, its
+	// pairing to the checkpoint, and its ability to reconstruct that checkpoint
+	// are all re-checked by materializer.RestoreTask when the fold seeds from it.
+	if digest := indexstore.DigestBytes(record.ReplayBasis); digest != record.ReplayBasisDigest {
+		return false, fmt.Errorf("%w: seed-basis record for checkpoint %s states digest %s, its basis bytes digest %s",
+			ErrArchiveIntegrity, record.CheckpointEventID, shortDigest(record.ReplayBasisDigest), shortDigest(digest))
+	}
+	if basis.Digest == "" {
+		return false, fmt.Errorf("%w: replay basis for checkpoint %s carries no self-digest",
+			ErrArchiveIntegrity, record.CheckpointEventID)
+	}
+	task := indexstore.TaskKey{Repository: header.Repository, TaskID: record.TaskID}
+	var candidate indexstore.CheckpointCandidate
+	var found bool
+	var missing []string
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		candidates, err := tx.ListCheckpointCandidates(ctx, task)
+		if err != nil {
+			return err
+		}
+		for _, entry := range candidates {
+			if entry.EventID == record.CheckpointEventID {
+				candidate, found = entry, true
+				break
+			}
+		}
+		// A basis for a checkpoint the archive did not carry has nothing signed to
+		// validate it against, so it could assert any task state at all.
+		if !found {
+			return fmt.Errorf("%w: replay basis names checkpoint %s, which this archive did not carry",
+				ErrSeedBasisUnauthorized, record.CheckpointEventID)
+		}
+		if candidate.CheckpointDigest != record.CheckpointDigest {
+			return fmt.Errorf("%w: replay basis for checkpoint %s is paired to digest %s, the restored checkpoint digests to %s",
+				ErrSeedBasisUnauthorized, record.CheckpointEventID,
+				shortDigest(record.CheckpointDigest), shortDigest(candidate.CheckpointDigest))
+		}
+		missing = make([]string, 0, len(record.PrunedNodes))
+		for _, node := range basis.Nodes {
+			_, present, err := tx.ValidEvent(ctx, node.Context.EventID)
+			if err != nil {
+				return err
+			}
+			if present {
+				continue
+			}
+			if _, authorized := pruned[node.Context.EventID]; !authorized {
+				return fmt.Errorf("%w: replay basis for checkpoint %s names absent event %s, which no accepted compaction record pruned",
+					ErrSeedBasisUnauthorized, record.CheckpointEventID, node.Context.EventID)
+			}
+			missing = append(missing, node.Context.EventID)
+		}
+		sort.Strings(missing)
+		// The record's own justification has to be the true one. An archive whose
+		// stated pruned set is narrower than the events it actually needs seeded is
+		// describing a smaller intervention than it is making.
+		if strings.Join(missing, "\n") != strings.Join(record.PrunedNodes, "\n") {
+			return fmt.Errorf("%w: replay basis for checkpoint %s states %d pruned nodes, the restored corpus is missing %d",
+				ErrSeedBasisUnauthorized, record.CheckpointEventID, len(record.PrunedNodes), len(missing))
+		}
+		// Nothing was pruned here, so the corpus can derive this basis and the
+		// archive had no business carrying it.
+		if len(missing) == 0 {
+			return fmt.Errorf("%w: replay basis for checkpoint %s names no pruned event, so the restored corpus derives it",
+				ErrSeedBasisUnauthorized, record.CheckpointEventID)
+		}
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	if candidate.SeedQuality == indexstore.SeedQualityExactBasis && len(candidate.ReplayBasisJSON) != 0 {
+		return false, nil
+	}
+	candidate.SeedQuality = indexstore.SeedQualityExactBasis
+	candidate.ReplayBasisJSON = record.ReplayBasis
+	candidate.ReplayBasisDigest = record.ReplayBasisDigest
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+		return tx.PutCheckpointCandidate(ctx, candidate)
+	}); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // requireEmptyIndex refuses a target that already holds history for this

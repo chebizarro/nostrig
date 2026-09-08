@@ -70,12 +70,17 @@ where it is work rather than a boundary, a bead.
   hold the corpus. A single entity with a pathological history is therefore
   still the bound, and `RebuildResult.PeakEntityInputs` reports it rather than
   leaving it to be inferred.
-- **Index compaction publishes no signed record yet** (`nostrig-jifg`). A
-  compaction proves the projection unchanged before deleting anything and
-  refuses otherwise, but it does not yet emit the retained operation naming what
-  it removed, so a deletion is not independently auditable from history and an
-  archive cannot reproduce a pruning. Designed in
-  `docs/designs/relay-history-gc.md` section 7.
+- **Index compaction is auditable and survives a backup** (`nostrig-jifg`,
+  `nostrig-v4zf`, `nostrig-2xpy`). A compaction proves the projection unchanged
+  before deleting anything and refuses otherwise; deletion is authorized by an
+  owner-signed append-only `retention/compact` record every reader folds; and an
+  archive of a compacted repository restores to byte-identical projections, with
+  a relay re-serving the pruned events unable to move them
+  (`TestJourney1ReconstructionOfACompactedRepository`). Two limits are stated
+  rather than closed in `docs/designs/backup-restore-archive-v1.md` §9: a
+  compaction landing between the backup's two corpus passes refuses the archive
+  rather than surviving it, and two operators compacting one repository converge
+  on projections but not on which bytes each still holds.
 - **Multi-region replication is not built** (`nostrig-ntu1`), because who wins a
   divergence is a signed coordination-authority question.
 - **Deep verification does not compare every family record by record.**

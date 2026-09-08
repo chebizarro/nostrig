@@ -501,7 +501,8 @@
      "workstream": "Phase 3 \u2014 Relay-history GC and index compaction",
      "beads": [
       "nostrig-jifg",
-      "nostrig-v4zf"
+      "nostrig-v4zf",
+      "nostrig-2xpy"
      ]
     }
    ],
@@ -571,16 +572,66 @@
      "package": "internal/indexer",
      "test": "TestCompactionRecordsAreNeverThemselvesPrunable",
      "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/backup",
+     "test": "TestReconstructionFromACompactedArchiveIsByteIdentical",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/backup",
+     "test": "TestAForgedReplayBasisCannotAssertATaskStateNobodySigned",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/backup",
+     "test": "TestATamperedCompactionRecordBreaksTheChunkChain",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/backup",
+     "test": "TestAReplayBasisWithNoCompactionRecordIsRefused",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/backup",
+     "test": "TestAReplayBasisForACheckpointTheArchiveDidNotCarryIsRefused",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/backup",
+     "test": "TestAReplayBasisMustJustifyItselfWithTheEventsItIsMissing",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "test/acceptance/opshardening",
+     "test": "TestJourney1ReconstructionOfACompactedRepository",
+     "gate": "acceptance-ops-hardening"
     }
    ],
    "state": "PARTIAL",
-   "deferral_beads": [
-    "nostrig-jifg"
-   ],
-   "notes": "Ledger: docs/designs/relay-history-gc.md. Signed owner-only retention policy, checkpoint-anchored candidate planning, and a simulate-then-delete safety engine are landed: a compaction folds the corpus without its candidates and refuses unless the repository projection is byte-identical. nostrig-v4zf added the signed compaction record: deletion is authorized by an owner-signed retention/compact operation every reader folds, planning and deleting are separate calls, and an accepted record is re-proved against the local corpus before a byte is removed. `bd compact|squash|gc|prune` remain cataloged stubs that refuse with exit 9; the compatibility shell must not delete durable signed evidence.",
+   "deferral_beads": [],
+   "notes": "Ledger: docs/designs/relay-history-gc.md. Signed owner-only retention policy, checkpoint-anchored candidate planning, and a plan-prove-delete safety engine are landed: a compaction folds the corpus without its candidates and refuses unless the repository projection is byte-identical. nostrig-v4zf added the signed compaction record: deletion is authorized by an owner-signed retention/compact operation every reader folds, planning and deleting are separate calls, and an accepted record is re-proved against the local corpus before a byte is removed. nostrig-2xpy completed the chain: an archive of a compacted repository restores to byte-identical projections, and a relay re-serving every pruned event cannot move them. The relay-history half of this row is done, and the row stays PARTIAL for the other half: `bd compact|squash|gc|prune` remain cataloged stubs that refuse with exit 9, because beads' semantic compaction over closed issues is a different operation from relay-history retention and the compatibility shell must not delete durable signed evidence.",
    "partial_scope": {
     "declared_limits": [
-     "The archive does not yet carry compaction effects, so a restore cannot reproduce a pruning deterministically when a relay still serves pruned events. Designed in docs/designs/relay-history-gc.md section 7."
+     "`bd compact|squash|gc|prune` are cataloged stubs that refuse with exit 9. Beads' semantic compaction over closed issues is not the same operation as relay-history retention, and it is not invented on the compatibility surface.",
+     "A compaction landing between a backup's two corpus passes refuses the archive rather than surviving it: the body pass carries fewer events than the header declared and Create refuses with both counts named. Backups and compactions are not safe to run concurrently against one index. Stated in docs/designs/backup-restore-archive-v1.md section 9.",
+     "Two operators compacting one repository converge on projections -- every reader folds the union of both records' pruned sets -- but not on which bytes each still holds, because each re-proves safety against its own corpus before deleting. Each archives and restores byte-identically to itself; neither is byte-identical to the other, and nothing claims they are. Stated in docs/designs/backup-restore-archive-v1.md section 9."
+    ],
+    "fail_if_improved": [
+     {
+      "kind": "go",
+      "package": "internal/bdcompat",
+      "test": "TestStubsAreDeterministicAndLandWithTheContractItem",
+      "gate": "test"
+     }
     ]
    }
   },

@@ -23,12 +23,18 @@ const (
 
 // Section names the class of canonical history one chunk carries. Authority
 // chunks always precede history chunks so a restore can resolve the policy that
-// authorizes the history before it replays any of it.
+// authorizes the history before it replays any of it, and seed-basis chunks
+// always follow history because every one of them is about a checkpoint event
+// the history section carried.
 type Section string
 
 const (
 	SectionAuthority Section = "authority"
 	SectionHistory   Section = "history"
+	// SectionSeedBasis carries the exact replay bases that a compaction made
+	// non-re-derivable. See SeedBasisRecord for why an archive of signed events
+	// has to carry this one thing that is not itself a signed event.
+	SectionSeedBasis Section = "seed_basis"
 )
 
 // SourceKind states, in the archive, where its bytes were read from. It is a
@@ -86,6 +92,11 @@ var (
 	ErrIndexNotEmpty = errors.New("restore target index is not empty")
 	// ErrRepositoryMismatch reports an archive for a different repository.
 	ErrRepositoryMismatch = errors.New("backup archive names a different repository")
+	// ErrSeedBasisUnauthorized reports an archived replay basis whose absent
+	// events no accepted compaction record authorized removing. It is a distinct
+	// sentinel from ErrArchiveIntegrity because the archive is not damaged: it is
+	// intact and asking to seed a fold from bytes no owner authorized it to carry.
+	ErrSeedBasisUnauthorized = errors.New("backup archive carries an unauthorized replay basis")
 )
 
 // ChainBreak is the stated chunk-chain failure. It names the exact frame whose
@@ -170,6 +181,31 @@ type DeclaredGap struct {
 	Gap          *indexstore.CoverageGap `json:"gap,omitempty"`
 }
 
+// CompactionSummary states, in the header, that signed history was REMOVED from
+// this repository before the archive was taken.
+//
+// It exists so a restore's qualification is derived rather than guessed. Every
+// other statement in the header is about what the archive holds; this one is the
+// only statement about what it provably does not, and a reader that could not
+// tell a compacted archive from an uncompacted one would have no way to know
+// that its corpus is smaller than the history the repository actually has.
+//
+// The record event ids are listed rather than merely counted. A compaction
+// record is an ordinary signed event travelling in the history section, so
+// nothing about the section makes it findable; naming the ids here is what makes
+// "which events authorized this pruning" answerable from the header alone,
+// without decoding every kind-1900 body in the archive.
+type CompactionSummary struct {
+	RecordCount      int      `json:"record_count"`
+	RecordEventIDs   []string `json:"record_event_ids,omitempty"`
+	PrunedEventCount int      `json:"pruned_event_count"`
+	SeedBasisCount   int      `json:"seed_basis_count"`
+}
+
+// Compacted reports whether this archive was taken from a repository some
+// owner-signed compaction record had already pruned.
+func (s CompactionSummary) Compacted() bool { return s.RecordCount != 0 }
+
 // AuthoritySummary states what policy evidence the archive captured, and
 // crucially what it failed to capture.
 type AuthoritySummary struct {
@@ -203,6 +239,7 @@ type Header struct {
 	Cursors             []indexstore.RelayCursor `json:"cursors"`
 	Gaps                []DeclaredGap            `json:"declared_gaps"`
 	Authority           AuthoritySummary         `json:"authority"`
+	Compaction          CompactionSummary        `json:"compaction"`
 	Completeness        indexstore.Completeness  `json:"completeness"`
 	CompletenessReasons []string                 `json:"completeness_reasons"`
 	HeaderDigest        string                   `json:"header_digest"`
@@ -229,6 +266,7 @@ type Trailer struct {
 	AuthorityRecordCount int    `json:"authority_record_count"`
 	EventCount           int    `json:"event_count"`
 	ObservationCount     int    `json:"observation_count"`
+	SeedBasisCount       int    `json:"seed_basis_count"`
 	Chain                string `json:"chain"`
 	TrailerDigest        string `json:"trailer_digest"`
 }
@@ -245,6 +283,46 @@ type EventRecord struct {
 	RawDigest    string                             `json:"raw_digest"`
 	Raw          []byte                             `json:"raw"`
 	Observations []indexstore.ValidEventObservation `json:"observations,omitempty"`
+}
+
+// SeedBasisRecord is one checkpoint's exact replay basis, carried because a
+// compaction removed the events a reader would otherwise re-derive it from.
+//
+// THIS IS THE ONE THING IN AN ARCHIVE THAT IS NOT A SIGNED EVENT, and it is here
+// because v4zf's compaction made it non-re-derivable rather than because it was
+// convenient to ship. A retained checkpoint candidate carries an exact replay
+// basis -- the operations the checkpoint folded, with their contexts -- and that
+// basis is ordinarily derived state in the §1 sense: any reader holding the same
+// corpus recomputes it at ingest. A compaction deletes exactly those operations.
+// After it, the compacting index still holds the basis it derived while the
+// events existed, and no reader of the resulting corpus can ever derive it
+// again. An archive that carried only signed events would therefore restore a
+// strictly weaker workspace than its source -- checkpoint-only seeds,
+// missing_seed_provenance, and projections that are NOT byte-identical -- which
+// is the reconstruction property failing, not a cosmetic difference.
+//
+// It is nonetheless not an assertion the archive gets to make. materializer.
+// RestoreTask admits a basis only after validateReplayBasis matches it against
+// the paired signed checkpoint's frontier, frontier digest, and compatibility
+// revision, replays every node, requires the reconstructed frontier to equal the
+// checkpoint's, and finally requires the re-derived snapshot to be BYTE-IDENTICAL
+// to the signed checkpoint. A forged basis that changes any projected value is
+// refused there; a forged basis that changes none is, by that comparison, the
+// state the owner signed. The archive can transport a replay basis exactly as §4
+// says it can transport policy: it can never assert one.
+//
+// PrunedNodes is the record's own justification, restated so a restore can check
+// it rather than trust it: these are the basis's node events this archive does
+// not carry. Restore refuses the record unless an accepted, owner-signed
+// compaction record names every one of them -- so the only bases an archive can
+// smuggle in are ones an owner authorized deleting the events for.
+type SeedBasisRecord struct {
+	CheckpointEventID string          `json:"checkpoint_event_id"`
+	TaskID            string          `json:"task_id"`
+	CheckpointDigest  string          `json:"checkpoint_digest"`
+	ReplayBasisDigest string          `json:"replay_basis_digest"`
+	ReplayBasis       json.RawMessage `json:"replay_basis"`
+	PrunedNodes       []string        `json:"pruned_nodes"`
 }
 
 // AuthorityRecord is one signed repository-policy revision.

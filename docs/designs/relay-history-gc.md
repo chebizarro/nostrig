@@ -3,10 +3,12 @@
 `nostrig-jifg`. Surfaced by the `nostrig-u7yf` audit: the retained-event log
 grows without bound and nothing owned a policy for pruning it.
 
-**Status: the retention policy, the safety engine, the deletion mechanism, and
-the signed compaction record are built and proven.** `nostrig-jifg` landed the
-first three; `nostrig-v4zf` landed the record and split planning from deletion —
-see §7. The archive extension remains, and §7 says what it needs.
+**Status: complete.** The retention policy, the safety engine, the deletion
+mechanism, the signed compaction record, and the archive/restore path that
+reproduces a pruning are all built and proven. `nostrig-jifg` landed the first
+three; `nostrig-v4zf` landed the record and split planning from deletion (§7);
+`nostrig-2xpy` landed the archive extension (§7b), which found that the
+reconstruction hole was not the one §7b had predicted.
 
 ## 1. Why the obvious design is wrong
 
@@ -248,23 +250,53 @@ truncated to its **oldest** candidates by `(created_at, event_id)` and reports
 exactly the corpus size that needs it, and splitting one proof across several
 records would have each record name a set no single verification covered.
 
-## 7b. What is NOT built: the archive extension
+## 7b. The archive extension
 
-**Designed:** a compaction record is an ordinary signed event, so it travels in
-the archive's existing `history` section with no format change. What the archive
-contract does need is:
+Built by `nostrig-2xpy`. The contract is
+`docs/designs/backup-restore-archive-v1.md` §3b and §9; this section records what
+the prediction here got right and what it missed, because the miss is the
+interesting part.
 
-1. the header to declare that a compaction has occurred, so a restore's
-   completeness is qualified rather than silently narrower than the source's;
-2. restore to refuse re-admitting a pruned event a relay later serves —
-   quarantined as `pruned_by_compaction` — so a reader that saw more history
-   than the compacted source still folds to the same projection. That is the
-   "reproduces the pruning deterministically" requirement, and without it a
-   restore plus a chatty relay would diverge from its source.
+**Right:** a compaction record is an ordinary signed event, and it travels in the
+archive's existing `history` section with no format change at all. Nothing had to
+be added to carry it, and the chunk chain covers it like any other archived byte
+— `internal/backup.TestATamperedCompactionRecordBreaksTheChunkChain` flips one bit
+inside the record's own signed bytes and the chain names the frame it broke.
 
-**Why not built here:** it changes the archive contract and the restore path,
-both load-bearing for `qwd8`, and doing that without the compaction record to
-carry the pruning is not possible.
+**Right, and built:** the header declares that a compaction occurred. It carries
+the record event ids, the pruned-event total, and the seed-basis count, so an
+operator can tell a compacted archive from an uncompacted one without decoding
+every kind-1900 body in it.
+
+**Wrong, in a way worth stating:** item 2 above predicted the failure mode would
+be *re-admission* — a relay re-serving a pruned event to a restored reader, which
+would then fold a corpus its source could not. That is real, and it needs nothing
+new: `loadRebuildCorpusExcluding` already subtracts every accepted record's pruned
+set from every fold, so a restored workspace that takes the deleted events back
+into its corpus still reaches the source's projections.
+`TestJourney1ReconstructionOfACompactedRepository` proves it by doing exactly
+that, with a deliberately chatty relay.
+
+The failure that actually broke reconstruction was upstream of re-admission and
+nobody had named it: **a compaction destroys the exact replay basis of the
+checkpoints it prunes under**. The basis is derived state — every reader recomputes
+it at ingest — right up until the events it names are deleted, at which point the
+compacting index is the last holder of something no reader of the resulting corpus
+can ever derive again. A signed-events-only archive of a compacted repository
+therefore restored a strictly weaker workspace than its source: `checkpoint_only`
+seeds, `missing_seed_provenance`, and projections that were **not** byte-identical.
+
+Nothing in this document's own safety argument would have caught it, and it is
+worth being precise about why. `verifyCompaction` folds the corpus without the
+candidate events *while the index still holds the basis row*, so the question it
+answers is "is this deletion safe for THIS index", not "is it safe for a reader
+who only ever had the corpus it leaves behind". Both are reasonable questions.
+Only the first one was ever being asked, and the archive contract needs the second.
+
+The fix is a bounded `seed_basis` archive section carrying that one basis, admitted
+at restore only where an owner-signed record authorizes the absence and verified
+against the signed checkpoint it is paired to. §3b of the archive contract states
+it in full.
 
 ## 8. Acceptance
 

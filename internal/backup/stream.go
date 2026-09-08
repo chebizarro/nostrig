@@ -25,6 +25,7 @@ type archiveWriter struct {
 	authorityRecords int
 	eventRecords     int
 	observations     int
+	seedBasisRecords int
 }
 
 func newArchiveWriter(out io.Writer, header Header, chunkBytes, chunkEvents int) (*archiveWriter, error) {
@@ -66,6 +67,21 @@ func (w *archiveWriter) addEvent(record EventRecord) error {
 	}
 	w.eventRecords++
 	w.observations += len(record.Observations)
+	return w.maybeFlush()
+}
+
+// addSeedBasis appends one checkpoint's exact replay basis. Seed-basis records
+// are emitted after history because each of them is about a checkpoint event the
+// history section carried, and a restore cannot resolve one until it holds that
+// checkpoint.
+func (w *archiveWriter) addSeedBasis(record SeedBasisRecord) error {
+	if err := w.begin(SectionSeedBasis); err != nil {
+		return err
+	}
+	if err := w.append(record); err != nil {
+		return err
+	}
+	w.seedBasisRecords++
 	return w.maybeFlush()
 }
 
@@ -129,7 +145,8 @@ func (w *archiveWriter) close() (Trailer, error) {
 	}
 	trailer := Trailer{
 		Frame: frameTrailer, ChunkCount: w.chunkCount, AuthorityRecordCount: w.authorityRecords,
-		EventCount: w.eventRecords, ObservationCount: w.observations, Chain: w.chain,
+		EventCount: w.eventRecords, ObservationCount: w.observations,
+		SeedBasisCount: w.seedBasisRecords, Chain: w.chain,
 	}
 	digest, err := trailerDigest(trailer)
 	if err != nil {
@@ -175,6 +192,7 @@ type Reader struct {
 
 	authorityRecords int
 	eventRecords     int
+	seedBasisRecords int
 	bytesRead        int64
 }
 
@@ -282,6 +300,8 @@ func (r *Reader) Next() (*Chunk, error) {
 		r.authorityRecords += len(records)
 	case SectionHistory:
 		r.eventRecords += len(records)
+	case SectionSeedBasis:
+		r.seedBasisRecords += len(records)
 	default:
 		return nil, fmt.Errorf("%w: chunk %d declares unknown section %q", ErrArchiveSchema, frame.Index, frame.Section)
 	}
@@ -310,6 +330,17 @@ func (r *Reader) readTrailer(line []byte) error {
 	if trailer.AuthorityRecordCount != r.authorityRecords || trailer.EventCount != r.eventRecords {
 		return fmt.Errorf("%w: trailer states %d authority and %d history records, stream carried %d and %d",
 			ErrArchiveIntegrity, trailer.AuthorityRecordCount, trailer.EventCount, r.authorityRecords, r.eventRecords)
+	}
+	// Counted for the same reason the other two are: a lost seed-basis chunk
+	// whose neighbours all chained cleanly would restore a workspace that is
+	// silently weaker than the archive was built to reproduce.
+	if trailer.SeedBasisCount != r.seedBasisRecords {
+		return fmt.Errorf("%w: trailer states %d seed-basis records, stream carried %d",
+			ErrArchiveIntegrity, trailer.SeedBasisCount, r.seedBasisRecords)
+	}
+	if r.header.Compaction.SeedBasisCount != r.seedBasisRecords {
+		return fmt.Errorf("%w: header states %d seed-basis records, stream carried %d",
+			ErrArchiveIntegrity, r.header.Compaction.SeedBasisCount, r.seedBasisRecords)
 	}
 	if r.header.Frontier.EventCount != trailer.EventCount {
 		return fmt.Errorf("%w: header states an %d-event frontier, stream carried %d events",

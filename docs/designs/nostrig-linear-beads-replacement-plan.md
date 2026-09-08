@@ -1123,7 +1123,7 @@ should be able to tell them apart without reading eleven rollout documents.
 | defect | Flaky `TestGrantRotateKeyDryRunNeverPrintsKeyMaterial` | Pre-existing nsec-substring collision in ciphertext | `nostrig-mb1p` | Make the assertion structural rather than substring-based |
 | inheritance | Content encryption for task, memory, attachment and search bodies | Phase 2 shipped the epoch key as plumbing; no consumer workstream adopted it | `nostrig-4tlr` | Pick one consumer (task content) and upgrade the Phase 2 plaintext assertion in the same change |
 | scope | Hosted PostgreSQL index store and standalone indexer service | Built. `internal/indexstore/postgres` and `cmd/manifest-indexer` exist; one shared SQL corpus in `internal/indexstore/sqlcore` serves both backends. See `docs/designs/hosted-postgres-index-store.md` | `nostrig-2e0h` | Closed. Conformance passes on Postgres and both backends fold one canonical stream to byte-identical projections. Postgres FTS built in `nostrig-n4f5`: a `tsvector`/GIN candidate accelerator. Neither backend ranks -- relevance is `internal/search.Score` in Go -- so acceleration changes speed and no answer, and all four backend/mode combinations are proven byte-identical |
-| scope | Relay-history GC and index compaction | PARTIAL. Signed owner-only `manifest.retention-policy.v1`, checkpoint-anchored candidate planning, and a simulate-then-delete safety engine are built: a compaction folds the corpus without its candidates and refuses unless the repository projection is byte-identical. The signed compaction record and the archive extension are designed but not built. See `docs/designs/relay-history-gc.md` | `nostrig-jifg` | Build the compaction record (an append-only `retention`-domain operation) and the archive/restore path that replays it, per section 7 of that document |
+| scope | Relay-history GC and index compaction | Built. Signed owner-only `manifest.retention-policy.v1`, checkpoint-anchored planning, and a plan→prove→delete safety engine (`nostrig-jifg`); the signed append-only `retention/compact` record that authorizes deletion and the fold exclusion that makes it reproducible (`nostrig-v4zf`); and the archive/restore path that reproduces a pruning (`nostrig-2xpy`). See `docs/designs/relay-history-gc.md` and `docs/designs/backup-restore-archive-v1.md` §3b | `nostrig-jifg` `nostrig-v4zf` `nostrig-2xpy` | Closed. A compacted repository archives and restores to byte-identical projections, and a relay re-serving the pruned events does not move them. Residual limits, stated rather than closed: a compaction landing between the backup's two passes refuses the archive rather than surviving it, and two operators compacting one repository converge on projections but not on which bytes each still holds — `docs/designs/backup-restore-archive-v1.md` §9 |
 | scope | Semantic duplicate detection | Deferred by the Phase 1 duplicate-detection row; only exact and lexical landed | `nostrig-cs2r` | Implement with embeddings as a derived index property, or assert the absence so the inventory row stops resting on a bead alone |
 | scope | Swarm run execution, patrol scheduling, automatic dispatch | Named outstanding by the Phase 1 hierarchy/swarm row; validation is read-only | `nostrig-xjlj` | If built, dispatch must travel the ordinary signed create/claim path under the caller's own authority, as recurrence did |
 | scope | Sentry, support-desk intake and two-way Jira sync adapters | Named in §11 and unbuilt; §"What not to build" also declines integrations-as-core-code | `nostrig-m58j` | Decide explicitly: schedule them, or declare the adapter-SDK-only boundary and amend §11 |
@@ -1140,9 +1140,12 @@ should be able to tell them apart without reading eleven rollout documents.
 | document | Hermetic identity lifecycle acceptance journey | Named follow-up from `nostrig-5zf9` | `nostrig-gnpu` | Extend the identity daemon suite with the full bind→provision→deprovision walk |
 | external | GRASP access and `ngit` upgrade on operators | Human/infrastructure item, not agent-actionable | `nostrig-5ms` | Operator |
 
-Two inventory categories remain **GAP** rather than deferred scope, and both are
-in the table above: relay-history GC/compaction (`nostrig-jifg`) and the hosted
-index backend (`nostrig-2e0h`). Neither is claimed as delivered anywhere.
+Both inventory categories that were **GAP** rather than deferred scope have since
+been built: the hosted index backend (`nostrig-2e0h`, with `nostrig-n4f5`) and
+relay-history GC/compaction (`nostrig-jifg`, completed by `nostrig-v4zf` and
+`nostrig-2xpy`). Neither was claimed as delivered before it was, and neither is
+claimed as unconditional now: the compaction row above names the two residual
+limits it still carries.
 
 
 # Hard problems and chosen approaches

@@ -365,6 +365,18 @@ func writeBackupReport(cmd *cobra.Command, report backup.CreateReport, output st
 			return err
 		}
 	}
+	// Printed only for a repository that was actually compacted. An operator
+	// backing up an ordinary workspace should not have to read a line telling
+	// them nothing was deleted, and one backing up a compacted workspace must
+	// not have to decode the archive to find out that something was.
+	if report.Compaction.Compacted() {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(),
+			"compaction\trecords=%d\tpruned=%d\tseed_bases=%d\n",
+			report.Compaction.RecordCount, report.Compaction.PrunedEventCount,
+			report.Compaction.SeedBasisCount); err != nil {
+			return err
+		}
+	}
 	return writeDeclaredGaps(cmd, report.DeclaredGaps)
 }
 
@@ -380,6 +392,14 @@ func writeRestoreReport(cmd *cobra.Command, report backup.RestoreReport, indexPa
 	}
 	for relay, count := range report.Contributions {
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "contribution\trelay=%s\tobservations=%d\n", relay, count); err != nil {
+			return err
+		}
+	}
+	if report.CompactionRecords != 0 {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(),
+			"compaction\trecords=%d\tpruned=%d\tseed_bases_installed=%d\tseed_bases_rederived=%d\n",
+			report.CompactionRecords, report.PrunedEvents,
+			report.SeedBasesInstalled, report.SeedBasesRederived); err != nil {
 			return err
 		}
 	}
