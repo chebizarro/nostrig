@@ -60,6 +60,32 @@ export type AdminPlan =
     }
 
 const refuse = (reason: string): AdminPlan => ({ kind: 'refused', reason })
+
+/**
+ * The signed policy this snapshot's administrative events must cite, or the
+ * refusal for not having observed one.
+ *
+ * Every administrative payload names the policy it was authorized under, so a
+ * planner that cannot name one has nothing publishable to build. Both halves
+ * are checked because both are independently nullable and the pair is what gets
+ * cited: a coordinate with no event id identifies a policy without saying which
+ * revision of it, which is not a citation.
+ *
+ * This returns the narrowed pair rather than a boolean so that callers use the
+ * values it proved non-null. A `snapshot.viewer.policy!` at the payload site
+ * would be a claim TypeScript is obliged to believe and nothing is obliged to
+ * establish -- which is exactly how these assertions came to sit behind a guard
+ * on `conversationOrigins`, a different field entirely (nostrig-mr4e).
+ */
+function observedPolicy(
+  snapshot: AdminSnapshot,
+): { readonly policy: string; readonly policyEventId: string } | { readonly refusal: string } {
+  const { policy, policyEventId } = snapshot.viewer
+  if (policy === null || policyEventId === null) {
+    return { refusal: 'a signed repository policy must be observed before an administrative event can cite one' }
+  }
+  return { policy, policyEventId }
+}
 function required(value: string, name: string): string {
   const normalized = value.trim()
   if (normalized.length === 0) throw new Error(`${name} is required`)
@@ -115,14 +141,16 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
         value = { schema: 'manifest.security-revoke.v1', team, grant_id: action.grant.grantId, ...(reason ? { reason } : {}) }
         op = 'security/revoke'; cliOperation = 'grant-revoke'
       }
+      const observed = observedPolicy(snapshot)
+      if ('refusal' in observed) return refuse(observed.refusal)
       const operation = {
         schema: 'manifest.operation.v1', domain: 'security', op, repository: snapshot.repository,
-        targets: [team], policy: snapshot.viewer.policy, policy_event_id: snapshot.viewer.policyEventId,
+        targets: [team], policy: observed.policy, policy_event_id: observed.policyEventId,
         ...(parents.length ? { parents } : {}), ...(snapshot.viewer.grantId ? { grant: snapshot.viewer.grantId } : {}), value,
       }
       const unsignedEvent: UnsignedEvent = {
         kind: 1900, created_at: context.createdAt,
-        tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:security'], ['o', op], ['a', snapshot.repository], ['a', snapshot.viewer.policy!], ['a', team]],
+        tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:security'], ['o', op], ['a', snapshot.repository], ['a', observed.policy], ['a', team]],
         content: encodeGoJson(operation as never),
       }
       descriptorFor(cliOperation)
@@ -212,6 +240,8 @@ function planAppRegistration(
   if (origins === null) {
     return refuse('a signed conversation-origins allowlist must be observed before an app registration can pin one')
   }
+  const observed = observedPolicy(snapshot)
+  if ('refusal' in observed) return refuse(observed.refusal)
   const allowlist = Array.isArray(origins.data['origins']) ? origins.data['origins'] as string[] : []
 
   let canonical: AppRegistrationV1
@@ -223,7 +253,7 @@ function planAppRegistration(
     if (current.state === 'revoked') return refuse('the app registration is already revoked and accepts no further revisions')
     const payload: AppRegistrationV1 = {
       schema: 'manifest.app-registration.v1', id: current.id, app_coordinate: current.coordinate,
-      repository: snapshot.repository, policy: snapshot.viewer.policy!, policy_event_id: snapshot.viewer.policyEventId!,
+      repository: snapshot.repository, policy: observed.policy, policy_event_id: observed.policyEventId,
       previous_event_id: current.sourceEventId, action: 'revoke', name: current.name,
       homepage_url: current.homepageUrl, redirect_uri_patterns: current.redirectUriPatterns,
       contact_pubkey: current.contactPubkey, scope_profiles: current.scopeProfiles,
@@ -297,6 +327,13 @@ function planAppRegistrationDraft(
   if (origins === null) {
     return { refusal: 'a signed conversation-origins allowlist must be observed before an app registration can pin one' }
   }
+  // Checked here, next to the other snapshot-level precondition, because it is
+  // a fact about what has been observed rather than about what was typed -- and
+  // because this function is also the form's refusal oracle
+  // (`appRegistrationDraftRefusal`), which never passes through
+  // `planAdminAction` and so inherits no guard from it.
+  const observed = observedPolicy(snapshot)
+  if ('refusal' in observed) return observed
   const allowlist = Array.isArray(origins.data['origins']) ? origins.data['origins'] as string[] : []
   if (!isTeamPolicyIdentifier(draft.id)) return { refusal: 'app id must be a canonical lowercase identifier' }
   if (!isLowerHex(draft.contactPubkey, 32)) return { refusal: 'contact_pubkey must be a lowercase public key' }
@@ -314,7 +351,7 @@ function planAppRegistrationDraft(
   const payload: AppRegistrationV1 = {
     schema: 'manifest.app-registration.v1', id: draft.id,
     app_coordinate: `30910:${owner}:${buildDValue('app', snapshot.repository, draft.id)}`,
-    repository: snapshot.repository, policy: snapshot.viewer.policy!, policy_event_id: snapshot.viewer.policyEventId!,
+    repository: snapshot.repository, policy: observed.policy, policy_event_id: observed.policyEventId,
     ...(previous === null ? {} : { previous_event_id: previous.sourceEventId }),
     action: previous === null ? 'register' : 'update', name: draft.name.trim(),
     homepage_url: draft.homepageUrl.trim(),

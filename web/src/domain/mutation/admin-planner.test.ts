@@ -90,6 +90,46 @@ describe('typed administration planner', () => {
  * here rather than discovered at the coordinator, because "some origin is not
  * allowlisted" is a refusal nobody can act on.
  */
+/**
+ * The grant path is the severe instance of the same defect, and it is the one
+ * with no downstream net.
+ *
+ * A registration payload is run through `canonicalPublishableAppRegistration`,
+ * which rejects a null policy -- so that path refused, if with a message about
+ * a JSON type rather than about unobserved state. A security operation is
+ * canonicalized by nothing. `['a', snapshot.viewer.policy!]` therefore put a
+ * literal `null` into a tag position that must hold a coordinate, and
+ * `planAdminAction` returned it as `kind: 'mutation'`: a plan the confirmation
+ * dialog would present and a signer would be asked to sign.
+ */
+describe('an administrative event may not cite a policy nobody observed', () => {
+  const unobserved: AdminSnapshot = { ...snapshot, viewer: { ...snapshot.viewer, policy: null, policyEventId: null } }
+
+  it('refuses a grant rather than planning an event with a null policy tag', () => {
+    const plan = planAdminAction(unobserved, { type: 'grant', team, principal, roles: ['admin'], methodScopes: [] }, context)
+    expect(plan).toMatchObject({ kind: 'refused', reason: expect.stringContaining('signed repository policy') })
+    // Stated as its own assertion because this is the property that matters:
+    // nothing signable is produced. A refusal with the right words but a plan
+    // attached would still hand a null tag to a signer.
+    expect(plan.kind).not.toBe('mutation')
+  })
+
+  it('refuses a revocation on the same terms', () => {
+    // Narrowed rather than asserted with `!`, which is the habit this whole
+    // describe block exists to remove.
+    const [grantRow] = snapshot.grants.rows
+    if (grantRow === undefined) throw new Error('the fixture snapshot must carry a grant to revoke')
+    expect(planAdminAction(unobserved, { type: 'revoke', grant: grantRow, reason: 'no longer needed' }, context))
+      .toMatchObject({ kind: 'refused', reason: expect.stringContaining('signed repository policy') })
+  })
+
+  it('refuses when only the policy event id is missing, so the pair is never half-cited', () => {
+    const halfObserved: AdminSnapshot = { ...snapshot, viewer: { ...snapshot.viewer, policyEventId: null } }
+    expect(planAdminAction(halfObserved, { type: 'grant', team, principal, roles: ['admin'], methodScopes: [] }, context))
+      .toMatchObject({ kind: 'refused', reason: expect.stringContaining('signed repository policy') })
+  })
+})
+
 describe('app registration planning', () => {
   const scheme = `${'http'}s://`
   const originsRow = {
@@ -225,6 +265,55 @@ describe('app registration planning', () => {
     expect(planAdminAction(spentSnapshot, { type: 'update-app', app: spent, draft: { ...draft, id: 'helpdesk' } }, ownerContext))
       .toMatchObject({ kind: 'refused', reason: expect.stringContaining('revoked') })
   })
+
+  /**
+   * The two nullable fields are independent, and only one of them was checked.
+   *
+   * `planAppRegistrationDraft` asserted `snapshot.viewer.policy!` and
+   * `policyEventId!` while guarding on `customerOps.conversationOrigins` -- a
+   * different field. A snapshot with an observed allowlist and an unobserved
+   * policy satisfied the guard and reached the assertions, so the draft looked
+   * publishable and the payload carried `policy: null`: an administrative event
+   * citing no policy at all, which is the one thing every administrative event
+   * exists to cite.
+   *
+   * Both halves are exercised because both are separately nullable: a policy
+   * coordinate with no event id names a policy without saying which revision.
+   */
+  const unobservedPolicy = [
+    ['coordinate', { policy: null, policyEventId: eventId }],
+    ['event id', { policy, policyEventId: null }],
+    ['pair', { policy: null, policyEventId: null }],
+  ] as const
+
+  for (const [half, viewerPolicy] of unobservedPolicy) {
+    it(`refuses a registration whose policy ${half} was never observed, allowlist notwithstanding`, () => {
+      const unobserved: AdminSnapshot = {
+        ...ownerSnapshot,
+        // Deliberately intact: this is the field the old guard checked, and
+        // leaving it observed is what made the wrong guard pass.
+        customerOps: { ...ownerSnapshot.customerOps, conversationOrigins: originsRow },
+        viewer: { ...ownerSnapshot.viewer, ...viewerPolicy },
+      }
+
+      expect(planAdminAction(unobserved, { type: 'register-app', draft }, ownerContext))
+        .toMatchObject({ kind: 'refused', reason: expect.stringContaining('signed repository policy') })
+
+      // The revision and revocation paths build the same payload from the same
+      // pair, so they refuse on the same terms rather than only the one the
+      // report named.
+      expect(planAdminAction(unobserved, { type: 'update-app', app: appRow, draft: { ...draft, id: 'helpdesk' } }, ownerContext))
+        .toMatchObject({ kind: 'refused', reason: expect.stringContaining('signed repository policy') })
+      expect(planAdminAction(unobserved, { type: 'revoke-app', app: appRow }, ownerContext))
+        .toMatchObject({ kind: 'refused', reason: expect.stringContaining('signed repository policy') })
+
+      // And the form says so at the field, in the same words, instead of
+      // presenting a submit that would build that payload. This oracle never
+      // passes through `planAdminAction`, so it needs its own guard.
+      expect(appRegistrationDraftRefusal(unobserved, draft, null))
+        .toEqual(expect.stringContaining('signed repository policy'))
+    })
+  }
 
   it('refuses a redirect pattern outside the frozen grammar', () => {
     expect(planAdminAction(ownerSnapshot, { type: 'register-app', draft: { ...draft, redirectUriPatterns: [`${scheme}*.example.com/callback`] } }, ownerContext))
