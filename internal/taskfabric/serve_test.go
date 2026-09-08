@@ -19,6 +19,7 @@ import (
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/materializer"
+	memorysvc "github.com/chebizarro/nostrig/internal/memory"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
@@ -947,5 +948,21 @@ func TestClaimRefusalCarriesTheRecordedCoordinationReason(t *testing.T) {
 	claim(t, explained)
 	if got := ledger.tasks["task-1"]; got.Status != beadspb.Status_STATUS_OPEN || got.Assignee != "" {
 		t.Fatalf("an explained refusal still mutated the task: %#v", got)
+	}
+}
+
+func TestBuildPrimeResponseIncludesOmittedSealed(t *testing.T) {
+	result := &memorysvc.PrimeResult{
+		Repository: "repo", GenerationID: "gen", OmittedSealed: 7,
+		BudgetKind: "bytes", Budget: 1000, Used: 200,
+		Entries:    []memorysvc.PrimeEntry{},
+	}
+	response := buildPrimeResponse(result)
+	omitted, ok := response["omitted_sealed"]
+	if !ok {
+		t.Fatal("prime response missing omitted_sealed field")
+	}
+	if omitted != 7 {
+		t.Fatalf("omitted_sealed = %v, want 7", omitted)
 	}
 }

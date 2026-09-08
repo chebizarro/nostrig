@@ -1106,12 +1106,7 @@ func (h *Handler) dispatchMemoryQuery(ctx context.Context, descriptor MethodDesc
 		return nil, fmt.Errorf("unsupported memory query %q", descriptor.Name)
 	}
 	if primeResult != nil {
-		return map[string]any{
-			"schema": "nostrig.memory-prime.v1", "repository": primeResult.Repository, "generation_id": primeResult.GenerationID,
-			"evaluated_at": primeResult.EvaluationTime, "completeness": indexstore.CompletenessComplete,
-			"missing_seed_provenance": false, "budget_kind": primeResult.BudgetKind, "budget": primeResult.Budget,
-			"used": primeResult.Used, "entries": primeResult.Entries, "text": primeResult.Text,
-		}, nil
+		return buildPrimeResponse(primeResult), nil
 	}
 	completeness, missing := memoryResultQualification(result)
 	return map[string]any{
@@ -1733,6 +1728,14 @@ func cleanTaskIDs(ids []string) []string {
 		}
 	}
 	return cleanStrings(out)
+}
+func buildPrimeResponse(primeResult *memorysvc.PrimeResult) map[string]any {
+	return map[string]any{
+		"schema": "nostrig.memory-prime.v1", "repository": primeResult.Repository, "generation_id": primeResult.GenerationID,
+		"evaluated_at": primeResult.EvaluationTime, "completeness": indexstore.CompletenessComplete,
+		"missing_seed_provenance": false, "budget_kind": primeResult.BudgetKind, "budget": primeResult.Budget,
+		"used": primeResult.Used, "entries": primeResult.Entries, "text": primeResult.Text, "omitted_sealed": primeResult.OmittedSealed,
+	}
 }
 
 func queueName(q string) string {

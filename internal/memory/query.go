@@ -385,22 +385,3 @@ func (s *QueryService) now() time.Time {
 	return time.Now().UTC().Truncate(time.Second)
 }
 
-func memoryReadableAt(record indexstore.MemoryRecord, includeDeleted bool, now int64) bool {
-	if record.Snapshot.Deleted && !includeDeleted {
-		return false
-	}
-	if record.Snapshot.ExpiresAt != nil && *record.Snapshot.ExpiresAt <= now {
-		return false
-	}
-	// Callers must pre-process sealed memories with openSealedForKeyHolder
-	// before calling this predicate; ciphertext is not readable by a consumer.
-	if !record.Snapshot.Sensitivity.SupportedPlaintext() {
-		return false
-	}
-	switch record.Completeness {
-	case indexstore.CompletenessComplete, indexstore.CompletenessPendingParents, indexstore.CompletenessBoundedIncomplete:
-		return true
-	default:
-		return false
-	}
-}
