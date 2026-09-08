@@ -21,7 +21,8 @@ const grantResultSchema = "manifest.grant-command-result.v1"
 func newGrantCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "grant", Short: "Issue, delegate, revoke, and inspect signed grants"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newGrantIssueCmd(), newGrantDelegateCmd(), newGrantRevokeCmd(), newGrantRotateKeyCmd(), newGrantListCmd(), newGrantCheckCmd())
+	cmd.AddCommand(newGrantIssueCmd(), newGrantDelegateCmd(), newGrantRevokeCmd(), newGrantRotateKeyCmd(),
+		newGrantListCmd(), newGrantCheckCmd(), newGrantSyncKeysCmd(), newGrantKeysCmd())
 	return cmd
 }
 

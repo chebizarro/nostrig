@@ -77,13 +77,14 @@ func newMemoryRememberCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&opts.sourceTasks, "source-task", nil, "Source task ID (repeatable)")
 	cmd.Flags().StringSliceVar(&opts.sourceEvents, "source-event", nil, "Source event ID (repeatable)")
 	cmd.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration in RFC3339")
-	// Only the plaintext sensitivities are offered here. private, secret, and
-	// encrypted-required are real and accepted by the protocol, but writing one
-	// means sealing the content under the team epoch key, and this CLI has no
-	// epoch-key custody to seal with. Offering the flag value without the
-	// capability would produce a rejection the user could not act on.
+	// All five sensitivities are now offered. private, secret, and
+	// encrypted-required seal title, body, and tags under the team epoch key
+	// this workspace holds in custody, which means they additionally require
+	// --scope team, --team, and an explicit --key. Each of those is refused
+	// before a key is touched rather than after the operation is signed.
 	cmd.Flags().StringVar(&opts.sensitivity, "sensitivity", opts.sensitivity,
-		"Plaintext sensitivity: public or internal (sealed sensitivities need epoch-key custody this CLI does not have)")
+		"Sensitivity: public or internal (plaintext), or private, secret, or encrypted-required "+
+			"(sealed under the team epoch key; needs --scope team, --team, --key, and a synced key)")
 	addMemoryMutationIdentityFlags(cmd, &opts.repoAddr, &opts.policy, &opts.policyEventID)
 	addMutationFlags(cmd, &opts.mutation)
 	return cmd
@@ -132,6 +133,16 @@ func runMemoryRemember(cmd *cobra.Command, opts memoryRememberOptions, body stri
 		payload.ExpiresAt = &seconds
 	}
 	if payload.Key == "" {
+		// A sealed memory may not fall back to an auto key: the auto key is
+		// "auto-" + sha256 over the very title and body about to be sealed, and
+		// it is published in the clear. Refusing here rather than generating one
+		// and letting the protocol reject it means the plaintext digest is never
+		// computed at all.
+		if payload.Sensitivity.RequiresSealing() {
+			return exitError(exitUsage, fmt.Errorf(
+				"sensitivity %q requires an explicit --key; an auto key is a public digest of the plaintext it hides",
+				payload.Sensitivity))
+		}
 		payload.Key, err = protocol.GenerateMemoryKey(protocol.MemoryIdentitySeed{Repository: opts.repoAddr, Scope: scope, ScopeRef: scopeRef,
 			Owner: owner, Title: payload.Title, Body: payload.Body, Tags: tags, SourceTaskIDs: tasks, SourceEventIDs: events})
 	} else {
@@ -143,6 +154,21 @@ func runMemoryRemember(cmd *cobra.Command, opts memoryRememberOptions, body stri
 	payload.MemoryID, err = protocol.MemoryID(opts.repoAddr, payload)
 	if err != nil {
 		return exitError(exitUsage, err)
+	}
+	// Sealing runs after the identity is fixed, because the binding carried
+	// inside the ciphertext names the memory ID. That ordering is safe because
+	// MemoryID derives from (repository, scope, scope_ref, owner, key) and never
+	// from title or body, so clearing the plaintext afterwards cannot move the
+	// record. A plaintext sensitivity returns the payload untouched.
+	if payload.Sensitivity.RequiresSealing() {
+		custodian, custodyErr := openEpochCustodian(ctx, signer)
+		if custodyErr != nil {
+			return custodyErr
+		}
+		payload, _, err = cliapp.SealMemoryPayload(ctx, custodian, opts.repoAddr, payload)
+		if err != nil {
+			return err
+		}
 	}
 	return submitMemoryOperation(cmd, "memory-remember", opts.repoAddr, opts.policy, opts.policyEventID, nil, payload, importMetadata, opts.mutation, signer)
 }

@@ -206,6 +206,17 @@ func GenerateMemoryKey(seed MemoryIdentitySeed) (string, error) {
 	return autoMemoryKeyPrefix + hex.EncodeToString(digest[:]), nil
 }
 
+// IsAutoMemoryKey reports whether a key was derived from the memory's own
+// plaintext rather than chosen by the caller.
+//
+// It is exported because a sealed memory must refuse one, and the refusal is
+// worth stating before the payload is signed as well as after: the digest is a
+// public commitment to the very title and body being hidden, so an attacker
+// with a guess at the content could confirm it against the key alone.
+func IsAutoMemoryKey(key string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(key)), autoMemoryKeyPrefix)
+}
+
 // MemoryID returns the deterministic ID for the repository, semantic identity,
 // owner, and canonical key.
 func MemoryID(repository string, payload MemoryAppendPayload) (string, error) {
@@ -366,7 +377,7 @@ func validateSealedMemoryRemember(payload MemoryAppendPayload, has func(string) 
 	if payload.Sealed.Team != payload.ScopeRef {
 		return fmt.Errorf("sealed memory team must equal the memory's team scope_ref")
 	}
-	if strings.HasPrefix(payload.Key, autoMemoryKeyPrefix) {
+	if IsAutoMemoryKey(payload.Key) {
 		return fmt.Errorf("sealed memory requires an explicit key; an auto key is a public digest of the plaintext it hides")
 	}
 	return nil
@@ -476,7 +487,7 @@ func validateMemorySnapshot(snapshot MemorySnapshotV1) error {
 			if snapshot.Scope != MemoryScopeTeam || snapshot.Sealed.Team != snapshot.ScopeRef {
 				return fmt.Errorf("sealed memory snapshot must be team scoped under its sealing team")
 			}
-			if strings.HasPrefix(snapshot.Key, autoMemoryKeyPrefix) {
+			if IsAutoMemoryKey(snapshot.Key) {
 				return fmt.Errorf("sealed memory snapshot requires an explicit key")
 			}
 		} else {

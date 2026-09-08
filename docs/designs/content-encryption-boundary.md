@@ -142,6 +142,17 @@ wire they have today and are still rejected if they carry `sealed`.
   holds ciphertext; wiring key custody into prime is its own change. Until then
   prime continues to fail closed, which is the pre-existing behaviour.
 
+Landed since:
+
+- **Epoch-key custody in the CLI** (`nostrig-d7ar`, [design](epoch-key-custody.md)).
+  `--sensitivity private` was refused for want of a key, because
+  `TeamKeyReceiver` had no production caller at all. It has one now:
+  `manifest grant sync-keys` unwraps the deliveries addressed to this workspace
+  and seals each epoch key to the workspace's own signer in
+  `.manifest/epoch-keys.json`. That document names two things this raised — the
+  one-hour delivery expiry set by `grant rotate-key`, and sealing under the
+  newest epoch *held* rather than the team's current one.
+
 ## How this could still leak — enumerated
 
 Defended:
