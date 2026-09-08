@@ -10,6 +10,7 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -22,19 +23,19 @@ func TestClassifyRejection(t *testing.T) {
 	}{
 		{
 			name:      "expired delivery",
-			err:       fmt.Errorf("epoch delivery has expired"),
+			err:       fmt.Errorf("%w", nip34.ErrEpochDeliveryExpired),
 			want:      rejectionExpired,
 			wantGroup: "expired",
 		},
 		{
 			name:      "inner key decrypt failure",
-			err:       fmt.Errorf("decrypt epoch key: integrity check failed"),
+			err:       fmt.Errorf("%w: integrity check failed", nip34.ErrEpochKeyDecryptFailed),
 			want:      rejectionDecryptFailed,
 			wantGroup: "decrypt-failed",
 		},
 		{
 			name:      "bad key material shape",
-			err:       fmt.Errorf("epoch key is not 32 bytes"),
+			err:       fmt.Errorf("%w: key is not 32 bytes", nip34.ErrEpochKeyValidationFailed),
 			want:      rejectionValidationFailed,
 			wantGroup: "validation-failed",
 		},
@@ -46,7 +47,7 @@ func TestClassifyRejection(t *testing.T) {
 		},
 		{
 			name:      "wrapped decrypt error still catches inner",
-			err:       fmt.Errorf("decrypt epoch key: %w", fmt.Errorf("NIP-44: authentication tag mismatch")),
+			err:       fmt.Errorf("%w: %w", nip34.ErrEpochKeyDecryptFailed, fmt.Errorf("NIP-44: authentication tag mismatch")),
 			want:      rejectionDecryptFailed,
 			wantGroup: "decrypt-failed",
 		},
@@ -103,62 +104,59 @@ func TestObserveClassifiesForeignEnvelopes(t *testing.T) {
 }
 
 func TestRejectionCountersAreMutuallyExclusive(t *testing.T) {
-	classifications := map[rejectionKind][]string{
+	classifications := map[rejectionKind][]error{
 		rejectionExpired: {
-			"epoch delivery has expired",
-			"epoch delivery has expired at wall time 1234567890",
+			fmt.Errorf("%w", nip34.ErrEpochDeliveryExpired),
+			fmt.Errorf("%w: at wall time 1234567890", nip34.ErrEpochDeliveryExpired),
 		},
 		rejectionDecryptFailed: {
-			"decrypt epoch key: NIP-44 authentication failed",
-			"decrypt epoch key: ciphertext too short",
+			fmt.Errorf("%w: NIP-44 authentication failed", nip34.ErrEpochKeyDecryptFailed),
+			fmt.Errorf("%w: ciphertext too short", nip34.ErrEpochKeyDecryptFailed),
 		},
 		rejectionValidationFailed: {
-			"epoch key is not 32 bytes",
-			"epoch key is not 32 bytes: got 16",
+			fmt.Errorf("%w: key is not 32 bytes", nip34.ErrEpochKeyValidationFailed),
+			errors.New("some adopt failure"),
 		},
 	}
 
-	for _, errText := range classifications[rejectionExpired] {
-		e := errors.New(errText)
+	for _, e := range classifications[rejectionExpired] {
 		if isForeignEnvelope(e) {
-			t.Errorf("%q incorrectly classified as foreign", errText)
+			t.Errorf("%q incorrectly classified as foreign", e)
 		}
 		if classifyRejection(e) != rejectionExpired {
-			t.Errorf("%q not classified as expired", errText)
+			t.Errorf("%q not classified as expired", e)
 		}
 		for _, other := range []rejectionKind{rejectionDecryptFailed, rejectionValidationFailed} {
 			if classifyRejection(e) == other {
-				t.Errorf("%q matched wrong counter %d", errText, other)
+				t.Errorf("%q matched wrong counter %d", e, other)
 			}
 		}
 	}
 
-	for _, errText := range classifications[rejectionDecryptFailed] {
-		e := errors.New(errText)
+	for _, e := range classifications[rejectionDecryptFailed] {
 		if isForeignEnvelope(e) {
-			t.Errorf("%q incorrectly classified as foreign", errText)
+			t.Errorf("%q incorrectly classified as foreign", e)
 		}
 		if classifyRejection(e) != rejectionDecryptFailed {
-			t.Errorf("%q not classified as decrypt-failed", errText)
+			t.Errorf("%q not classified as decrypt-failed", e)
 		}
 		for _, other := range []rejectionKind{rejectionExpired, rejectionValidationFailed} {
 			if classifyRejection(e) == other {
-				t.Errorf("%q matched wrong counter %d", errText, other)
+				t.Errorf("%q matched wrong counter %d", e, other)
 			}
 		}
 	}
 
-	for _, errText := range classifications[rejectionValidationFailed] {
-		e := errors.New(errText)
+	for _, e := range classifications[rejectionValidationFailed] {
 		if isForeignEnvelope(e) {
-			t.Errorf("%q incorrectly classified as foreign", errText)
+			t.Errorf("%q incorrectly classified as foreign", e)
 		}
 		if classifyRejection(e) != rejectionValidationFailed {
-			t.Errorf("%q not classified as validation-failed", errText)
+			t.Errorf("%q not classified as validation-failed", e)
 		}
 		for _, other := range []rejectionKind{rejectionExpired, rejectionDecryptFailed} {
 			if classifyRejection(e) == other {
-				t.Errorf("%q matched wrong counter %d", errText, other)
+				t.Errorf("%q matched wrong counter %d", e, other)
 			}
 		}
 	}

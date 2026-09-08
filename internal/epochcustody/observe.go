@@ -2,9 +2,9 @@ package epochcustody
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
@@ -180,11 +180,10 @@ const (
 // classifyRejection maps a Receive error (already known to be non-foreign) to
 // its specific failure mode so the counter reflects the right cause.
 func classifyRejection(err error) rejectionKind {
-	s := err.Error()
-	if strings.Contains(s, "decrypt epoch key") {
+	if errors.Is(err, nip34.ErrEpochKeyDecryptFailed) {
 		return rejectionDecryptFailed
 	}
-	if strings.Contains(s, "expired") {
+	if errors.Is(err, nip34.ErrEpochDeliveryExpired) {
 		return rejectionExpired
 	}
 	return rejectionValidationFailed
@@ -194,17 +193,5 @@ func isForeignEnvelope(err error) bool {
 	if err == nil {
 		return false
 	}
-	message := err.Error()
-	for _, foreign := range []string{
-		"unwrap epoch delivery",
-		"validate epoch delivery",
-		"decode epoch delivery",
-		"is not a key distribution",
-		"addressed to another recipient",
-	} {
-		if strings.Contains(message, foreign) {
-			return true
-		}
-	}
-	return false
+	return errors.Is(err, nip34.ErrForeignEnvelope)
 }

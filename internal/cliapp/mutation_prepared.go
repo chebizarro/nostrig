@@ -226,7 +226,7 @@ func (r *Runtime) ExecutePreparedMutation(ctx context.Context, request MutationR
 		result.Error = err.Error()
 	}
 	if result.Error != "" {
-		return result, RemoteRejection(result.Error, result.ErrorCode)
+		return result, RemoteRejection(result.Error, result.ErrorCode, result.ErrorData)
 	}
 	return result, nil
 }

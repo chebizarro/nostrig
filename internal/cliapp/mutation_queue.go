@@ -625,7 +625,7 @@ func (r *Runtime) proveMaterialization(ctx context.Context, store QueueStore, en
 func (r *Runtime) recordAuthoritativeRefusal(ctx context.Context, store QueueStore, entry mutationqueue.Entry,
 	attemptID string, exchange StoredExchangeResult, outcome QueuedFlushOutcome) QueuedFlushOutcome {
 
-	refusal := RemoteRejection(exchange.Error, exchange.ErrorCode)
+	refusal := RemoteRejection(exchange.Error, exchange.ErrorCode, nil)
 	kind := Classify(refusal)
 	failure := mutationqueue.NewSafeError(
 		queueFailureCode(kind), string(kind), exchange.Error, r.Now().UTC())

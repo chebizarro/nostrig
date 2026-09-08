@@ -3,6 +3,7 @@ package nostr
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -203,6 +204,23 @@ func (d *TeamKeyDistributor) Distribute(ctx context.Context, request TeamKeyDist
 	return result, nil
 }
 
+
+// Sentinel errors for epoch-key delivery classification. Callers use errors.Is
+// instead of substring-matching error messages so drift cannot silently break
+// classification.
+var (
+	// ErrForeignEnvelope is any delivery that is not an epoch-key delivery at
+	// all: wrong key, wrong shape, or a different security operation.
+	ErrForeignEnvelope = errors.New("not an epoch-key delivery")
+	// ErrEpochDeliveryExpired is a past-NotAfter delivery.
+	ErrEpochDeliveryExpired = errors.New("epoch delivery has expired")
+	// ErrEpochKeyDecryptFailed is an inner-key NIP-44 decryption failure.
+	ErrEpochKeyDecryptFailed = errors.New("epoch key decryption failed")
+	// ErrEpochKeyValidationFailed is a decrypted payload that is not a valid
+	// 32-byte epoch key, or an Adopt failure.
+	ErrEpochKeyValidationFailed = errors.New("epoch key validation failed")
+)
+
 // TeamKeyReceiver unwraps epoch deliveries addressed to one key.
 type TeamKeyReceiver struct {
 	signer NIP44Decryptor
@@ -252,25 +270,25 @@ func (r *TeamKeyReceiver) Receive(ctx context.Context, outer *gonostr.Event, now
 		return r.signer.Decrypt(ctx, ciphertext, sender)
 	})
 	if err != nil {
-		return ReceivedEpochKey{}, fmt.Errorf("unwrap epoch delivery: %w", err)
+		return ReceivedEpochKey{}, fmt.Errorf("%w: unwrap epoch delivery: %v", ErrForeignEnvelope, err)
 	}
 	operation, err := protocol.ValidateOperationEvent(&rumor)
 	if err != nil {
-		return ReceivedEpochKey{}, fmt.Errorf("validate epoch delivery: %w", err)
+		return ReceivedEpochKey{}, fmt.Errorf("%w: validate epoch delivery: %v", ErrForeignEnvelope, err)
 	}
 	payload, err := protocol.DecodeSecurityOperation(*operation, int64(rumor.CreatedAt))
 	if err != nil {
-		return ReceivedEpochKey{}, fmt.Errorf("decode epoch delivery: %w", err)
+		return ReceivedEpochKey{}, fmt.Errorf("%w: decode epoch delivery: %v", ErrForeignEnvelope, err)
 	}
 	distribution, ok := payload.(protocol.TeamKeyDistributionV1)
 	if !ok {
-		return ReceivedEpochKey{}, fmt.Errorf("epoch delivery is not a key distribution")
+		return ReceivedEpochKey{}, fmt.Errorf("%w: epoch delivery is not a key distribution", ErrForeignEnvelope)
 	}
 	if distribution.Recipient != self.Hex() {
-		return ReceivedEpochKey{}, fmt.Errorf("epoch delivery is addressed to another recipient")
+		return ReceivedEpochKey{}, fmt.Errorf("%w: epoch delivery is addressed to another recipient", ErrForeignEnvelope)
 	}
 	if now.UTC().Unix() > distribution.NotAfter {
-		return ReceivedEpochKey{}, fmt.Errorf("epoch delivery has expired")
+		return ReceivedEpochKey{}, fmt.Errorf("%w", ErrEpochDeliveryExpired)
 	}
 	identity := distribution.RotationEventID + "\x00" + distribution.Recipient
 	if _, duplicate := r.seen[identity]; duplicate {
@@ -278,11 +296,11 @@ func (r *TeamKeyReceiver) Receive(ctx context.Context, outer *gonostr.Event, now
 	}
 	plaintext, err := r.signer.Decrypt(ctx, distribution.KeyCiphertext, rumor.PubKey)
 	if err != nil {
-		return ReceivedEpochKey{}, fmt.Errorf("decrypt epoch key: %w", err)
+		return ReceivedEpochKey{}, fmt.Errorf("%w: decrypt epoch key: %v", ErrEpochKeyDecryptFailed, err)
 	}
 	material, err := base64.StdEncoding.DecodeString(plaintext)
 	if err != nil || len(material) != 32 {
-		return ReceivedEpochKey{}, fmt.Errorf("epoch key is not 32 bytes")
+		return ReceivedEpochKey{}, fmt.Errorf("%w: epoch key is not 32 bytes", ErrEpochKeyValidationFailed)
 	}
 	var key [32]byte
 	copy(key[:], material)

@@ -84,13 +84,34 @@ func TestRemoteRejectionClassification(t *testing.T) {
 		{"lease held", taskfabric.ConflictErrorCode, ErrorConflict},
 	}
 	for _, testCase := range cases {
-		err := RemoteRejection(testCase.message, testCase.code)
+		err := RemoteRejection(testCase.message, testCase.code, nil)
 		if got := Classify(err); got != testCase.want {
 			t.Errorf("%q: Classify = %q, want %q", testCase.message, got, testCase.want)
 		}
 		if !strings.Contains(err.Error(), "remote command rejected") {
 			t.Errorf("%q: message should name the rejection, got %q", testCase.message, err.Error())
 		}
+	}
+}
+
+
+// TestRemoteRejectionParsesReasonFromErrorData exercises the coordinator's
+// structured reason field. When the ErrorData carries a known RefusalCode under
+// "reason", RemoteRejection uses it instead of the substring fallback.
+func TestRemoteRejectionParsesReasonFromErrorData(t *testing.T) {
+	// Without ErrorData, the generic remote_rejected code is used.
+	err := RemoteRejection("generic refusal", 0, nil)
+	kind, code, _, _, _ := ErrorMetadata(err)
+	if kind != ErrorRejected || code != string(ReasonRemoteRejected) {
+		t.Fatalf("generic: kind=%s code=%s, want rejected/remote_rejected", kind, code)
+	}
+
+	// With a structured reason, the coordinator's code is extracted.
+	data := json.RawMessage(`{"reason":"revision_mismatch"}`)
+	err = RemoteRejection("the coordinator said no", 0, data)
+	kind, code, _, _, _ = ErrorMetadata(err)
+	if kind != ErrorConflict || code != string(ReasonRevisionMismatch) {
+		t.Fatalf("typed reason: kind=%s code=%s, want conflict/revision_mismatch", kind, code)
 	}
 }
 
@@ -122,6 +143,10 @@ func TestValidateMutationACK(t *testing.T) {
 // The dotted spelling is asserted to be inert precisely because it is not a real
 // operation name: if it ever became one, this test fails rather than letting the
 // gate quietly go dead again.
+
+// TestRemoteRejectionParsesReasonFromErrorData exercises the coordinator's
+// structured reason field. When the ErrorData carries a known RefusalCode under
+// "reason", RemoteRejection uses it instead of the substring fallback.
 func TestValidateMutationACKGatesRealOperationNames(t *testing.T) {
 	valid := strings.Repeat("a", 64)
 	consistent := json.RawMessage(`{"event_id":"` + valid + `","revision":"` + valid + `"}`)

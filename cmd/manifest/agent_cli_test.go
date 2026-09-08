@@ -22,6 +22,8 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/chebizarro/nostrig/internal/bdcompat"
 )
 
 func TestOutboxOperatorCommandsExposeBundleAndJournalProgress(t *testing.T) {
@@ -775,4 +777,32 @@ func lookupFlag(cmd *cobra.Command, name string) *pflag.Flag {
 		return flag
 	}
 	return cmd.InheritedFlags().Lookup(name)
+}
+
+// TestNativeAndBdcompatExitCodesAgree verifies the native Manifest exit table
+// and the bdcompat compatibility exit table use identical numeric codes where
+// they overlap. They are maintained separately by design because the bdcompat
+// table is frozen while the native table is owned by Manifest, but a drift
+// between the overlapping entries would make a coordinator refusal mean one
+// thing to one and another to the other.
+func TestNativeAndBdcompatExitCodesAgree(t *testing.T) {
+    pairs := []struct {
+        native int
+        compat int
+        name   string
+    }{
+        {exitGeneral, bdcompat.ExitInternal, "internal/general"},
+        {exitUsage, bdcompat.ExitUsage, "usage"},
+        {exitConflict, bdcompat.ExitConflict, "conflict"},
+        {exitNotFound, bdcompat.ExitNotFound, "not_found"},
+        {exitTimeout, bdcompat.ExitTimeout, "timeout"},
+        {exitRejected, bdcompat.ExitRejected, "rejected"},
+        {exitIncomplete, bdcompat.ExitIncomplete, "incomplete"},
+        {exitHygiene, bdcompat.ExitHygiene, "hygiene"},
+    }
+    for _, p := range pairs {
+        if p.native != p.compat {
+            t.Errorf("exit code %s: native=%d compat=%d — tables have drifted", p.name, p.native, p.compat)
+        }
+    }
 }

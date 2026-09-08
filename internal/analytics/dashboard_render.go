@@ -22,6 +22,20 @@ import (
 // cited once.
 const SchemaDashboardRenderV1 = "manifest.dashboard-render.v1"
 
+
+// Dashboard refusal codes are stable machine-readable identifiers for why a
+// widget produced no answer. They follow the cliapp.RefusalCode convention.
+const (
+	DashboardWidgetNoWindow          = "dashboard_widget_no_window"
+	DashboardWidgetDerivationFailed  = "dashboard_widget_derivation_failed"
+	DashboardWidgetWrongQuestionKind = "dashboard_widget_wrong_question_kind"
+	DashboardWidgetNoRenderer        = "dashboard_widget_no_renderer"
+	DashboardWidgetSavedViewNotFound = "dashboard_saved_view_not_found"
+	DashboardWidgetSavedViewDeleted  = "dashboard_saved_view_deleted"
+	DashboardWidgetEvaluationFailed  = "dashboard_evaluation_failed"
+	DashboardWidgetEvaluationMissing = "dashboard_evaluation_requires_instant"
+)
+
 // MaxDashboardListRows bounds a saved-view list widget's rows. A dashboard
 // tile is a summary, not a browser; the saved view itself answers the full
 // question.
@@ -73,7 +87,8 @@ type DashboardWidgetResult struct {
 	ViewRowsTruncated bool `json:"view_rows_truncated,omitempty"`
 
 	// Refused states why this widget produced no answer.
-	Refused string `json:"refused,omitempty"`
+	RefusedCode string `json:"refused_code,omitempty"`
+	Refused     string `json:"refused,omitempty"`
 }
 
 // DashboardRender is one complete rendering.
@@ -157,8 +172,12 @@ func renderWidget(ctx context.Context, tx indexstore.ReadTx, generation string,
 		ID: widget.ID, Title: widget.Title, Chart: widget.Chart, Kind: widget.Question.Kind,
 		Completeness: indexstore.CompletenessComplete,
 	}
-	refuse := func(err error) DashboardWidgetResult {
-		result.Refused = err.Error()
+	refuse := func(code, msg string, err error) DashboardWidgetResult {
+		result.RefusedCode = code
+		result.Refused = msg
+		if err != nil {
+			result.Refused = err.Error()
+		}
 		result.Completeness = indexstore.CompletenessBoundedIncomplete
 		result.CompletenessReasons = []string{"widget-refused:" + widget.ID}
 		return result
@@ -171,7 +190,7 @@ func renderWidget(ctx context.Context, tx indexstore.ReadTx, generation string,
 	switch widget.Question.Kind {
 	case protocol.DashboardQuestionSeries:
 		if windowFrom <= 0 || windowTo <= windowFrom {
-			return refuse(fmt.Errorf("widget %q stores no window; render it with an explicit --window override", widget.ID))
+			return refuse(DashboardWidgetNoWindow, "", fmt.Errorf("widget %q stores no window; render it with an explicit --window override", widget.ID))
 		}
 		series, err := deriveSeriesInTx(ctx, tx, Request{
 			Repository: request.Repository,
@@ -179,14 +198,14 @@ func renderWidget(ctx context.Context, tx indexstore.ReadTx, generation string,
 			WindowFrom: windowFrom, WindowTo: windowTo, Bucket: BucketV1(widget.Question.Bucket),
 		})
 		if err != nil {
-			return refuse(err)
+			return refuse(DashboardWidgetDerivationFailed, "", err)
 		}
 		result.Series = &series
 		result.Completeness, result.CompletenessReasons = series.Completeness, series.CompletenessReasons
 	case protocol.DashboardQuestionVelocityChain:
 		trend, err := deriveVelocityTrendInTx(ctx, tx, VelocityRequest{Repository: request.Repository, Cycle: widget.Question.Cycle})
 		if err != nil {
-			return refuse(err)
+			return refuse(DashboardWidgetDerivationFailed, "", err)
 		}
 		result.Velocity = &trend
 		result.Completeness, result.CompletenessReasons = trend.Completeness, trend.CompletenessReasons
@@ -195,7 +214,7 @@ func renderWidget(ctx context.Context, tx indexstore.ReadTx, generation string,
 			Repository: request.Repository, Cycle: widget.Question.Cycle, Bucket: BucketV1(widget.Question.Bucket),
 		})
 		if err != nil {
-			return refuse(err)
+			return refuse(DashboardWidgetDerivationFailed, "", err)
 		}
 		result.Burnup = &burnup
 		result.Completeness, result.CompletenessReasons = burnup.Completeness, burnup.CompletenessReasons
@@ -205,20 +224,20 @@ func renderWidget(ctx context.Context, tx indexstore.ReadTx, generation string,
 			Bucket: BucketV1(widget.Question.Bucket), WindowFrom: windowFrom, WindowTo: windowTo,
 		})
 		if err != nil {
-			return refuse(err)
+			return refuse(DashboardWidgetDerivationFailed, "", err)
 		}
 		if widget.Question.Kind == protocol.DashboardQuestionInitiativeTrend && trend.Variant != protocol.ProjectVariantInitiative {
-			return refuse(fmt.Errorf("widget %q asks an initiative-trend question about a %s", widget.ID, trend.Variant))
+			return refuse(DashboardWidgetWrongQuestionKind, "", fmt.Errorf("widget %q asks an initiative-trend question about a %s", widget.ID, trend.Variant))
 		}
 		if widget.Question.Kind == protocol.DashboardQuestionProjectTrend && trend.Variant == protocol.ProjectVariantInitiative {
-			return refuse(fmt.Errorf("widget %q asks a project-trend question about an initiative", widget.ID))
+			return refuse(DashboardWidgetWrongQuestionKind, "", fmt.Errorf("widget %q asks a project-trend question about an initiative", widget.ID))
 		}
 		result.ProjectTrend = &trend
 		result.Completeness, result.CompletenessReasons = trend.Completeness, trend.CompletenessReasons
 	case protocol.DashboardQuestionSavedView:
 		return renderSavedViewWidget(ctx, tx, generation, request, widget, result, refuse)
 	default:
-		return refuse(fmt.Errorf("widget %q question kind %q has no renderer", widget.ID, widget.Question.Kind))
+		return refuse(DashboardWidgetNoRenderer, "", fmt.Errorf("widget %q question kind %q has no renderer", widget.ID, widget.Question.Kind))
 	}
 	return result
 }
@@ -227,31 +246,31 @@ func renderWidget(ctx context.Context, tx indexstore.ReadTx, generation string,
 // evaluator, over the same transaction snapshot every other widget reads.
 func renderSavedViewWidget(ctx context.Context, tx indexstore.ReadTx, generation string,
 	request DashboardRenderRequest, widget protocol.DashboardWidgetV1,
-	result DashboardWidgetResult, refuse func(error) DashboardWidgetResult) DashboardWidgetResult {
+	result DashboardWidgetResult, refuse func(code, msg string, err error) DashboardWidgetResult) DashboardWidgetResult {
 	key, err := indexstore.SavedViewKeyForCoordinate(widget.Question.View)
 	if err != nil {
-		return refuse(err)
+		return refuse(DashboardWidgetDerivationFailed, "", err)
 	}
 	record, found, err := tx.SavedView(ctx, key, generation)
 	if err != nil {
-		return refuse(err)
+		return refuse(DashboardWidgetDerivationFailed, "", err)
 	}
 	if !found {
-		return refuse(fmt.Errorf("saved view %s is not projected in this repository", widget.Question.View))
+		return refuse(DashboardWidgetSavedViewNotFound, "", fmt.Errorf("saved view %s is not projected in this repository", widget.Question.View))
 	}
 	if record.Deleted() {
-		return refuse(fmt.Errorf("saved view %s is deleted", widget.Question.View))
+		return refuse(DashboardWidgetSavedViewDeleted, "", fmt.Errorf("saved view %s is deleted", widget.Question.View))
 	}
 	if request.EvaluatedAt <= 0 {
-		return refuse(fmt.Errorf("widget %q evaluates a saved view and requires an explicit evaluation instant", widget.ID))
+		return refuse(DashboardWidgetEvaluationMissing, "", fmt.Errorf("widget %q evaluates a saved view and requires an explicit evaluation instant", widget.ID))
 	}
 	tasks, err := listAllTasks(ctx, tx, generation, request.Repository)
 	if err != nil {
-		return refuse(err)
+		return refuse(DashboardWidgetDerivationFailed, "", err)
 	}
 	facts, err := viewquery.FactSnapshotFromRecords(ctx, tx, generation, request.Repository, tasks)
 	if err != nil {
-		return refuse(err)
+		return refuse(DashboardWidgetDerivationFailed, "", err)
 	}
 	limit := 0
 	if widget.Question.Mode == protocol.DashboardViewList {
@@ -261,7 +280,7 @@ func renderSavedViewWidget(ctx context.Context, tx indexstore.ReadTx, generation
 		View: record.View, ViewEventID: record.EventID, Facts: facts, EvaluatedAt: request.EvaluatedAt,
 	}, savedview.EvaluationOptions{AllowIncomplete: true, Limit: limit})
 	if err != nil {
-		return refuse(err)
+		return refuse(DashboardWidgetDerivationFailed, "", err)
 	}
 	result.ViewEventID = record.EventID
 	if len(evaluation.UnknownTaskIDs) > 0 {

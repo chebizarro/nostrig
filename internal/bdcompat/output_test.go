@@ -145,7 +145,7 @@ func TestWithCommandKeepsInnermostAnnotation(t *testing.T) {
 // itself rather than copied.
 func TestARequestedDisplayAliasConflictExitsAsAConflict(t *testing.T) {
 	message := fmt.Sprintf("%v: alias bd-a1b2c3d4 is already in use", indexstore.ErrDisplayAliasConflict)
-	err := cliapp.RemoteRejection(message, 0)
+	err := cliapp.RemoteRejection(message, 0, nil)
 	if got := ExitCode(err); got != ExitConflict {
 		t.Fatalf("ExitCode = %d, want %d for %q", got, ExitConflict, message)
 	}

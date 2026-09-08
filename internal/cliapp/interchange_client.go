@@ -220,7 +220,7 @@ func (c *InterchangeClient) exchange(parent context.Context, apply bool, request
 		return taskfabric.BeadsImportMutationPreview{}, err
 	}
 	if result.Error != "" {
-		return taskfabric.BeadsImportMutationPreview{}, RemoteRejection("import: "+result.Error, result.ErrorCode)
+		return taskfabric.BeadsImportMutationPreview{}, RemoteRejection("import: "+result.Error, result.ErrorCode, result.ErrorData)
 	}
 	var preview taskfabric.BeadsImportMutationPreview
 	if err := json.Unmarshal(result.Result, &preview); err != nil {
@@ -258,7 +258,7 @@ func (c *InterchangeClient) revertExchange(parent context.Context, apply bool, r
 		return taskfabric.BeadsRevertMutationPreview{}, err
 	}
 	if result.Error != "" {
-		return taskfabric.BeadsRevertMutationPreview{}, RemoteRejection("revert: "+result.Error, result.ErrorCode)
+		return taskfabric.BeadsRevertMutationPreview{}, RemoteRejection("revert: "+result.Error, result.ErrorCode, result.ErrorData)
 	}
 	var preview taskfabric.BeadsRevertMutationPreview
 	if err := json.Unmarshal(result.Result, &preview); err != nil {

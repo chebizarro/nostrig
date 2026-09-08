@@ -192,12 +192,24 @@ func (r *Runtime) ExecuteMutationWithResolvedSigner(ctx context.Context, request
 // and incomplete evidence are distinguishable outcomes an agent can act on,
 // while anything else is an authoritative policy rejection rather than a local
 // failure.
-func RemoteRejection(message string, code int) error {
+func RemoteRejection(message string, errorCode int, errorData json.RawMessage) error {
 	lower := strings.ToLower(message)
 	kind := ErrorRejected
+	rc := ReasonRemoteRejected
+
+	// Parse the coordinator's structured reason field when present.
+	// A typed code from the coordinator replaces the generic remote_rejected.
+	if len(errorData) > 0 {
+		var data struct {
+			Reason string `json:"reason"`
+		}
+		if json.Unmarshal(errorData, &data) == nil && data.Reason != "" {
+			rc = RefusalCode(data.Reason)
+		}
+	}
+
 	switch {
-	case code == taskfabric.ConflictErrorCode,
-		strings.Contains(lower, "conflict"),
+	case errorCode == taskfabric.ConflictErrorCode,
 		strings.Contains(lower, "stale"),
 		strings.Contains(lower, "already_claimed"):
 		kind = ErrorConflict
@@ -205,12 +217,22 @@ func RemoteRejection(message string, code int) error {
 		kind = ErrorNotFound
 	case strings.Contains(lower, "incomplete"):
 		kind = ErrorIncomplete
+	case strings.Contains(lower, "conflict"):
+		kind = ErrorConflict
+	}
+	// The coordinator's structured reason may carry type information the
+	// message alone does not: a revision_mismatch reason is a conflict even
+	// when the raw error message is a generic "the coordinator said no".
+	if kind == ErrorRejected && rc != ReasonRemoteRejected {
+		if cond := rc.Condition(); cond == ErrorConflict || cond == ErrorRejected {
+			kind = cond
+		}
 	}
 	remediation := "review the authoritative rejection reported by the coordinator"
 	if kind == ErrorConflict {
 		remediation = "refresh the task and retry against its current revision"
 	}
-	return Outcome(kind, ReasonRemoteRejected, remediation,
+	return Outcome(kind, rc, remediation,
 		fmt.Errorf("remote command rejected: %s", message))
 }
 
