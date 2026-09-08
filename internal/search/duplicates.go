@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"strings"
 )
 
 const (
@@ -51,7 +52,8 @@ func CompareDuplicateDocuments(left, right Document) (DuplicateSimilarity, error
 	result := DuplicateSimilarity{SharedTerms: sharedTerms}
 	leftTitle := leftFields[FieldTitle].Tokens
 	rightTitle := rightFields[FieldTitle].Tokens
-	if len(leftTitle) != 0 && equalTokenSequence(leftTitle, rightTitle) {
+	leftRaw := strings.TrimSpace(leftFields[FieldTitle].Text)
+	if len(leftTitle) != 0 && !isSentinelTitle(leftRaw) && equalTokenSequence(leftTitle, rightTitle) {
 		result.ScorePPM = DuplicateScoreMaxPPM
 		result.Classification = DuplicateExactTitle
 		result.Eligible = true
@@ -180,4 +182,11 @@ func equalTokenSequence(left, right []string) bool {
 		}
 	}
 	return true
+}
+
+// isSentinelTitle mirrors taskmodel.IsSentinelTitle so the duplicate scorer
+// remains a self-contained pure package. When a new sentinel is added to
+// taskmodel it must be duplicated here.
+func isSentinelTitle(s string) bool {
+	return s == "[purged]"
 }

@@ -103,9 +103,18 @@ func NewTeamKeyDistributor(signer NIP44Encryptor) (*TeamKeyDistributor, error) {
 
 // Distribute builds one NIP-59 envelope per authorized recipient.
 //
+// Operates on layer 1 (rumor, kind 1900), produces layer 3 (gift wrap,
+// kind 1059). The rumor is unsigned, as NIP-59 requires: what proves who
+// sent it is the seal, which the sender signs and which the recipient
+// verifies while unwrapping.
+//
 // The rotation event is validated first and the recipient set is checked
 // against the commitment the rotation already published, so a distribution can
 // never address a key the signed rotation did not account for.
+//
+// The three-layer NIP-59 envelope: layer 1 rumor (unsigned) → layer 2 seal
+// (kind 13, signed + encrypted) → layer 3 gift wrap (kind 1059/21059,
+// ephemeral key). See docs/designs/web-semantic-certification.md.
 func (d *TeamKeyDistributor) Distribute(ctx context.Context, request TeamKeyDistributionRequest) (TeamKeyDistributionResult, error) {
 	if request.Rotation == nil {
 		return TeamKeyDistributionResult{}, fmt.Errorf("a signed rotation event is required")
@@ -220,6 +229,13 @@ type ReceivedEpochKey struct {
 }
 
 // Receive unwraps one gift wrap and returns the epoch key it carries.
+//
+// Operates on layer 3 (gift wrap, kind 1059), returns layer 1 (rumor,
+// kind 1900). The outer wrap proves nothing: it is signed by an ephemeral
+// key, so anybody can encrypt anything to anybody. What proves the sender
+// is the seal inside it, which NIP-59 unwrapping verifies; what this adds
+// is that the rumor's own ID is intact, that it is a well formed key
+// distribution, and that it names this key as its recipient.
 //
 // It refuses an envelope addressed to another key, a payload for a different
 // rotation, an expired delivery, and a replay of one already accepted, so a

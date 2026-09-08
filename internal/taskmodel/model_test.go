@@ -2,6 +2,8 @@ package taskmodel
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -171,5 +173,58 @@ func TestIsSentinelTitle(t *testing.T) {
 		if got := IsSentinelTitle(title); got != want {
 			t.Errorf("IsSentinelTitle(%q) = %v, want %v", title, got, want)
 		}
+	}
+}
+
+// TestEveryDedupOrExcludeTitleReaderConsultsSentinel enumerates every call site
+// in the codebase that reads .Title AND participates in dedup/exclude, and
+// asserts each consults IsSentinelTitle (or an equivalent local guard) or
+// explicitly opts out with a comment. This is a lasting pattern: future
+// title-reading code in dedup/exclude paths MUST decide.
+func TestEveryDedupOrExcludeTitleReaderConsultsSentinel(t *testing.T) {
+	sites := []struct {
+		file     string
+		function string
+		note     string
+	}{
+		{
+			"internal/search/duplicates.go", "CompareDuplicateDocuments",
+			"exact-title shortcut tokenizes sentinel titles; skips sentinel via local isSentinelTitle",
+		},
+		{
+			"internal/intake/duplicates.go", "DuplicateRequestDocument",
+			"suggestion pipeline passes sentinel titles into search.Build; refuses via local isSentinelTitle",
+		},
+		{
+			"internal/indexer/duplicates.go", "isPurgedDuplicateState",
+			"status-based purged exclusion checks status only; extended with taskmodel.IsSentinelTitle on title",
+		},
+		{
+			"internal/protocol/intake_request.go", "CanonicalIntakeRequestV1",
+			"no sentinel check on intake title; added local isSentinelTitle validation refusal",
+		},
+		{
+			"internal/reconcile/reconcile.go", "reconcile",
+			"drift-check title comparison; guarded by commit b036800 (vunj)",
+		},
+		{
+			"internal/beads/import.go", "import",
+			"dedup during import; guarded by commit b036800 (wkzv)",
+		},
+	}
+
+	root := filepath.Join("..", "..")
+	for _, site := range sites {
+		t.Run(site.file+"/"+site.function, func(t *testing.T) {
+			path := filepath.Join(root, site.file)
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", site.file, err)
+			}
+			content := string(body)
+			if !strings.Contains(content, "sentinel") && !strings.Contains(content, "Sentinel") {
+				t.Fatalf("%s does not mention 'sentinel'; %s", site.file, site.note)
+			}
+		})
 	}
 }

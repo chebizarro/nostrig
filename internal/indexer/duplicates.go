@@ -12,6 +12,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/search"
+	"github.com/chebizarro/nostrig/internal/taskmodel"
 )
 
 // DefaultDuplicateThresholdPPM is the similarity a pair must reach to be
@@ -418,7 +419,10 @@ func decodeFindDuplicatesCursor(value string) (findDuplicatesCursor, error) {
 }
 
 func isPurgedDuplicateState(state protocol.TaskStateV3) bool {
-	return strings.EqualFold(strings.TrimSpace(state.Status), "purged")
+	if strings.EqualFold(strings.TrimSpace(state.Status), "purged") {
+		return true
+	}
+	return taskmodel.IsSentinelTitle(strings.TrimSpace(state.Title))
 }
 
 // Duplicates returns direct reverse duplicate links from the active generation.
