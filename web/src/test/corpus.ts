@@ -22,6 +22,7 @@ export type CorpusPackage =
   | 'tasktemplate'
   | 'taskfabric'
   | 'developmentautomation'
+  | 'protocol'
 
 export interface CorpusFile {
   readonly name: string
