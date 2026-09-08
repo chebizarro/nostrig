@@ -67,6 +67,29 @@ changes the cost of every option below, because the options that defeat a
 guessing attack (salting, PIR, Bloom filters) defeat an attack that is not the
 one being run.
 
+**CORRIGENDUM (nostrig-aad1):** §1.1 above is wrong. The investigation traced
+`element_id` through the `bdfixture` test harness
+(`internal/testsupport/bdfixture/index.go:546`), which sets `ElementID` to the
+raw label string as a fixture shortcut, bypassing the runtime compiler. The
+live task-fabric compiler at `internal/taskfabric/operation_compiler.go:238`
+computes `op.ElementID = stableMutationID("set", field, value)`; `stableMutationID`
+(`:1024`) is a SHA-256 hex digest. The rich-mutation path
+(`rich_mutation.go:349`) does the same.
+
+The correct rendering is already in-tree at
+`docs/designs/task-content-encryption.md:11-17`: `element_id` is a **public
+SHA-256 digest of the label** — a confirmation oracle for a small vocabulary,
+exactly the attack the bs6q four-guess experiment demonstrated.
+`content-encryption-boundary.md`'s deferred-items section already carries
+the same correction. The bdfixture shortcut (`ElementID` = raw label) is not
+the wire format; it is a test convenience the real compiler overrides.
+
+§3.1's recommendation (accept the leak) stands unchanged: labels remain
+unsealable for the four structural grounds in
+`TestEveryORSetFieldRefusesSealing`. The corrigendum only corrects the
+attack path — a sha256-confirmation-oracle for small vocabularies, not a
+raw-plaintext read — which does not alter the conclusion.
+
 ### 1.2 There is no `subscribers` field.
 
 The bead names "labels, subscribers" as the two set-valued members. `labels`
