@@ -200,3 +200,113 @@ func TestSortedUniqueStringsBoundaryIDs(t *testing.T) {
 		t.Fatalf("sorted boundary IDs = %#v, want %#v", got, want)
 	}
 }
+
+// A cloned authority shares nothing writable with the record it came from.
+//
+// Clone's entire purpose is to hand a reader a value it cannot use to edit
+// projected state, so the test mutates every reference the authority reaches --
+// the two issuer lists, one SAML issuer's trust anchors, and the SCIM pointer
+// with its group mappings and scope lists -- and then requires the source to be
+// untouched. Asserting only that the clone is equal would pass on a shallow
+// copy, which is exactly the bug.
+func TestIdentityAuthorityCloneSharesNothingWritable(t *testing.T) {
+	source := IdentityAuthorityRecord{
+		Repository: "30617:" + strings.Repeat("a", 64) + ":manifest",
+		Authority: protocol.IdentityAuthorityV1{
+			OIDCIssuers: []string{"https://oidc.example.com"},
+			SAMLIssuers: []protocol.IdentitySAMLIssuerV1{{
+				EntityID:     "https://saml.example.com",
+				TrustAnchors: []string{"anchor-one", "anchor-two"},
+				SSOURL:       "https://saml.example.com/sso",
+			}},
+			SCIM: &protocol.IdentitySCIMProvisioningV1{
+				Issuer: "https://oidc.example.com",
+				Groups: []protocol.IdentitySCIMGroupMappingV1{{
+					ExternalIDHash:   strings.Repeat("b", 64),
+					Team:             "platform",
+					Roles:            []protocol.GrantRole{protocol.GrantRoleMaintainer},
+					RepositoryScopes: []string{"repo-one"},
+					ProjectScopes:    []string{"project-one"},
+					MethodScopes:     []string{"task/update"},
+				}},
+			},
+		},
+		AuthorityJSON: json.RawMessage(`{"schema":"manifest.identity-authority.v1"}`),
+	}
+	// The comparison baseline is taken before cloning, so a mutation that
+	// wrote through the clone cannot also corrupt what we compare against.
+	want := IdentityAuthorityRecord{
+		Repository: source.Repository,
+		Authority: protocol.IdentityAuthorityV1{
+			OIDCIssuers: []string{"https://oidc.example.com"},
+			SAMLIssuers: []protocol.IdentitySAMLIssuerV1{{
+				EntityID:     "https://saml.example.com",
+				TrustAnchors: []string{"anchor-one", "anchor-two"},
+				SSOURL:       "https://saml.example.com/sso",
+			}},
+			SCIM: &protocol.IdentitySCIMProvisioningV1{
+				Issuer: "https://oidc.example.com",
+				Groups: []protocol.IdentitySCIMGroupMappingV1{{
+					ExternalIDHash:   strings.Repeat("b", 64),
+					Team:             "platform",
+					Roles:            []protocol.GrantRole{protocol.GrantRoleMaintainer},
+					RepositoryScopes: []string{"repo-one"},
+					ProjectScopes:    []string{"project-one"},
+					MethodScopes:     []string{"task/update"},
+				}},
+			},
+		},
+		AuthorityJSON: json.RawMessage(`{"schema":"manifest.identity-authority.v1"}`),
+	}
+
+	clone := source.Clone()
+	if !reflect.DeepEqual(clone, want) {
+		t.Fatalf("the clone was not a faithful copy: %#v", clone)
+	}
+	if clone.Authority.SCIM == source.Authority.SCIM {
+		t.Fatal("the clone shares the source's SCIM pointer")
+	}
+
+	clone.Authority.OIDCIssuers[0] = "https://attacker.example.com"
+	clone.Authority.SAMLIssuers[0].EntityID = "https://attacker.example.com"
+	// A trust anchor is the value that decides whether an attacker-supplied
+	// certificate is believed, so this element write is the one that matters.
+	clone.Authority.SAMLIssuers[0].TrustAnchors[0] = "attacker-anchor"
+	clone.Authority.SCIM.Issuer = "https://attacker.example.com"
+	clone.Authority.SCIM.Groups[0].Team = "attacker"
+	clone.Authority.SCIM.Groups[0].Roles[0] = protocol.GrantRoleOrganizationOwner
+	clone.Authority.SCIM.Groups[0].RepositoryScopes[0] = "attacker-repo"
+	clone.Authority.SCIM.Groups[0].ProjectScopes[0] = "attacker-project"
+	clone.Authority.SCIM.Groups[0].MethodScopes[0] = "identity/authority-set"
+	clone.AuthorityJSON[0] = '!'
+
+	if !reflect.DeepEqual(source, want) {
+		t.Fatalf("editing the clone changed the source: %#v", source.Authority)
+	}
+}
+
+// Clone preserves the difference between an absent list and a present empty
+// one. TrustAnchors and the SCIM scope lists serialize without omitempty, where
+// nil renders as null and an empty slice renders as [], so collapsing the two
+// would make a clone unequal to the value it copied.
+func TestIdentityAuthorityCloneKeepsEmptyAndAbsentListsApart(t *testing.T) {
+	source := IdentityAuthorityRecord{
+		Authority: protocol.IdentityAuthorityV1{
+			OIDCIssuers: []string{},
+			SAMLIssuers: []protocol.IdentitySAMLIssuerV1{{
+				EntityID:     "https://saml.example.com",
+				TrustAnchors: []string{},
+			}},
+			SCIM: &protocol.IdentitySCIMProvisioningV1{Groups: []protocol.IdentitySCIMGroupMappingV1{}},
+		},
+	}
+	clone := source.Clone()
+	if !reflect.DeepEqual(clone, source) {
+		t.Fatalf("clone changed empty-versus-absent representation: %#v", clone.Authority)
+	}
+
+	absent := IdentityAuthorityRecord{Authority: protocol.IdentityAuthorityV1{}}
+	if bare := absent.Clone(); !reflect.DeepEqual(bare, absent) {
+		t.Fatalf("clone invented lists an absent authority did not have: %#v", bare.Authority)
+	}
+}
