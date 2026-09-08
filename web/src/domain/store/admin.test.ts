@@ -27,6 +27,12 @@ const templateData = canonicalTemplate({ schema: 'manifest.template.v1', reposit
 const template = entity('template', `30910:${owner}:${buildDValue('template', team, 'bug')}`, team, 'bug', owner, templateData, id('7'))
 const identityAuthorityCoordinate = `30910:${owner}:${buildDValue('identity-authority', repository, 'current')}`
 const identityAuthority = entity('identity-authority', identityAuthorityCoordinate, repository, 'current', owner, { schema: 'manifest.identity-authority.v1', repository, policy: policyCoordinate, policy_event_id: id('1'), authority_pubkey: coordinator, salt: id('0'), oidc_issuers: ['https://idp.example'], scim: { issuer: 'https://idp.example', groups: [] } }, id('8'))
+// A real self-signed P-256 certificate in canonical padded base64 DER, so the
+// fixture is a value the owner-signing path would actually accept rather than
+// an arbitrary blob that only satisfies this decoder. Its DER length is
+// deliberately not a multiple of three, so the encoding carries padding that
+// the non-canonical case below can strip.
+const samlAnchor = 'MIIBijCCATGgAwIBAgIUSqhutSjDpJYqntsZsIDIl0qB/hMwCgYIKoZIzj0EAwIwGzEZMBcGA1UEAwwQc2FtbC5leGFtcGxlLmNvbTAeFw0yNjA5MDgwNDE5MTNaFw0zNjA5MDUwNDE5MTNaMBsxGTAXBgNVBAMMEHNhbWwuZXhhbXBsZS5jb20wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASfDuosvycNAe2a85tT4dllEKPaSBJlUCc0PcxiN/t791d46pVc4dQr88TtUpuLz01TZUADaFj/dPErFgUtG8jbo1MwUTAdBgNVHQ4EFgQUEBqKE9eT2quJGx+OtTav3hwCdoUwHwYDVR0jBBgwFoAUEBqKE9eT2quJGx+OtTav3hwCdoUwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNHADBEAiA8cG654561QAGNmEdfXvogl/lvcS6OusCCTJvQnbKjYAIgSqpo9VtamZquKZtjifP7ocQu7bZRbbjPY1HIDo1iqzo='
 const subjectHash = id('f')
 const identityBinding = entity('identity-binding', `30910:${coordinator}:${buildDValue('identity-binding', repository, subjectHash)}`, repository, subjectHash, coordinator, { schema: 'manifest.identity-binding.v1', repository, policy: policyCoordinate, policy_event_id: id('1'), identity_authority: identityAuthorityCoordinate, identity_authority_event_id: id('8'), issuer: 'https://idp.example', subject_hash: subjectHash, pubkey: member, action: 'bind' }, id('9'))
 const scheme = `${'http'}s://`
@@ -82,6 +88,80 @@ describe('admin snapshot authority and visibility', () => {
 
     const invalidSCIM = { ...identityAuthority, data: JSON.stringify({ ...JSON.parse(identityAuthority.data), scim: { issuer: 'https://idp.example', groups: [], email: 'employee@example.com' } }) }
     expect(buildAdminSnapshot([policy, invalidSCIM, identityBinding], repository, owner, evidence, 10).identity.authority).toBeNull()
+  })
+
+  // An authority carrying saml_issuers decodes, and a binding whose issuer is a
+  // SAML entity ID renders.
+  //
+  // Previously the field list was exact and did not name saml_issuers, so any
+  // authority that carried one decoded to null and the whole panel blanked --
+  // it failed closed, but it reported "no signed identity authority observed"
+  // about a repository that had one. The binding check then compounded it by
+  // requiring the issuer to be in oidc_issuers, which a SAML binding never is:
+  // the SAML flow hashes the subject under the IdP entity ID.
+  it('decodes SAML issuers additively and renders bindings from either allowlist', () => {
+    const samlEntityID = 'https://saml.example.com'
+    const samlIssuer = { entity_id: samlEntityID, trust_anchors: [samlAnchor], sso_url: 'https://saml.example.com/sso' }
+    const authorityData = JSON.parse(identityAuthority.data) as Record<string, unknown>
+
+    // Both allowlists present, which is the shape a repository migrating from
+    // OIDC to SAML actually holds.
+    const both = entity('identity-authority', identityAuthorityCoordinate, repository, 'current', owner, { ...authorityData, saml_issuers: [samlIssuer] }, id('8'))
+    const samlBinding = entity('identity-binding', `30910:${coordinator}:${buildDValue('identity-binding', repository, subjectHash)}`, repository, subjectHash, coordinator, { schema: 'manifest.identity-binding.v1', repository, policy: policyCoordinate, policy_event_id: id('1'), identity_authority: identityAuthorityCoordinate, identity_authority_event_id: id('8'), issuer: samlEntityID, subject_hash: subjectHash, pubkey: member, action: 'bind' }, id('9'))
+
+    const view = buildAdminSnapshot([policy, both, samlBinding], repository, owner, evidence, 10)
+    expect(view.identity.authority).toMatchObject({ authorityPubkey: coordinator, issuerCount: 1, samlIssuerCount: 1 })
+    expect(view.identity.bindings.rows).toEqual([{ pubkey: member, issuer: samlEntityID, state: 'active', action: 'bind', sourceEventId: id('9') }])
+
+    // An OIDC binding against the same authority still renders, so SAML support
+    // was added rather than swapped in.
+    expect(buildAdminSnapshot([policy, both, identityBinding], repository, owner, evidence, 10).identity.bindings.count).toBe(1)
+
+    // SAML-only, with no oidc_issuers and no SCIM at all.
+    const { oidc_issuers: _oidc, scim: _scim, ...withoutOIDC } = authorityData
+    const samlOnly = entity('identity-authority', identityAuthorityCoordinate, repository, 'current', owner, { ...withoutOIDC, saml_issuers: [samlIssuer] }, id('8'))
+    const samlOnlyView = buildAdminSnapshot([policy, samlOnly, samlBinding], repository, owner, evidence, 10)
+    expect(samlOnlyView.identity.authority).toMatchObject({ issuerCount: 0, samlIssuerCount: 1, scimConfigured: false })
+    expect(samlOnlyView.identity.bindings.count).toBe(1)
+
+    // An authority with no saml_issuers decodes exactly as before.
+    expect(buildAdminSnapshot([policy, identityAuthority, identityBinding], repository, owner, evidence, 10).identity.authority).toMatchObject({ issuerCount: 1, samlIssuerCount: 0 })
+  })
+
+  // The decoder mirrors what the signer refuses, so a projection the signer
+  // could not have produced does not render as signed state.
+  it('fails closed on malformed SAML issuer allowlists', () => {
+    const authorityData = JSON.parse(identityAuthority.data) as Record<string, unknown>
+    const withSAML = (issuers: unknown) => buildAdminSnapshot(
+      [policy, entity('identity-authority', identityAuthorityCoordinate, repository, 'current', owner, { ...authorityData, saml_issuers: issuers }, id('8'))],
+      repository, owner, evidence, 10,
+    ).identity.authority
+    const valid = { entity_id: 'https://saml.example.com', trust_anchors: [samlAnchor], sso_url: 'https://saml.example.com/sso' }
+    expect(withSAML([valid])).not.toBeNull()
+
+    expect(withSAML([{ ...valid, entity_id: 'http://saml.example.com' }]), 'a non-https entity ID').toBeNull()
+    expect(withSAML([{ ...valid, sso_url: 'not-a-url' }]), 'an unusable sign-on endpoint').toBeNull()
+    expect(withSAML([{ ...valid, trust_anchors: [] }]), 'an issuer pinning no trust anchor').toBeNull()
+    expect(withSAML([{ ...valid, trust_anchors: ['not base64!'] }]), 'a trust anchor that is not base64').toBeNull()
+    // Non-canonical base64: unpadded spellings of one certificate would be two
+    // distinct allowlist entries. The fixture is asserted to carry padding
+    // first, because a fixture without any would make this a no-op that passes
+    // for the wrong reason.
+    expect(samlAnchor.endsWith('='), 'the anchor fixture must carry padding to strip').toBe(true)
+    expect(withSAML([{ ...valid, trust_anchors: [samlAnchor.replace(/=+$/, '')] }]), 'an unpadded trust anchor').toBeNull()
+    expect(withSAML([{ ...valid, email: 'employee@example.com' }]), 'an unknown field carrying PII').toBeNull()
+    expect(withSAML([valid, valid]), 'a duplicated entity ID').toBeNull()
+    expect(withSAML([
+      { ...valid, entity_id: 'https://zzz.example.com' },
+      { ...valid, entity_id: 'https://aaa.example.com' },
+    ]), 'issuers out of signed order').toBeNull()
+    expect(withSAML('https://saml.example.com'), 'a string where a list belongs').toBeNull()
+
+    // SCIM stays deliberately OIDC-only: a SCIM externalId is defined as the
+    // OIDC subject, so a SCIM block naming a SAML entity ID is not signed state
+    // the coordinator could have produced.
+    const scimOnSAML = entity('identity-authority', identityAuthorityCoordinate, repository, 'current', owner, { ...authorityData, saml_issuers: [valid], scim: { issuer: 'https://saml.example.com', groups: [] } }, id('8'))
+    expect(buildAdminSnapshot([policy, scimOnSAML], repository, owner, evidence, 10).identity.authority).toBeNull()
   })
 
   it('accepts v2 task scopes and rejects task scopes under v1', () => {

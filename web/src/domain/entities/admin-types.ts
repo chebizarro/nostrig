@@ -105,6 +105,12 @@ export interface AdminCollection<T> {
 export interface IdentityAuthorityAdminRow {
   readonly authorityPubkey: string
   readonly issuerCount: number
+  /** Signed SAML issuer allowlist size. Counted apart from issuerCount because
+   * the two allowlists carry different trust roots: an OIDC issuer publishes
+   * its keys under an allowlisted origin, while a SAML issuer pins its own
+   * certificates. Collapsing them would report one number an operator cannot
+   * act on. */
+  readonly samlIssuerCount: number
   readonly scimConfigured: boolean
   readonly sourceEventId: string
 }

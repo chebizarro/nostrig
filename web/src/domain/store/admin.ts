@@ -63,28 +63,75 @@ function validSCIMConfig(value: unknown, repository: string, issuers: readonly s
   return true
 }
 
-interface DecodedIdentityAuthority { readonly coordinate: string; readonly eventId: string; readonly pubkey: string; readonly issuers: readonly string[]; readonly admin: IdentityAuthorityAdminRow }
+const MAX_SAML_ISSUERS = 64
+const MAX_SAML_TRUST_ANCHORS = 8
+const MAX_SAML_TRUST_ANCHOR_BYTES = 8 << 10
+// A trust anchor must be canonical padded base64: decoding and re-encoding has
+// to reproduce the input exactly, because otherwise two spellings of one
+// certificate are two distinct allowlist entries and signed state stops being
+// canonical.
+//
+// The signer additionally requires each anchor to parse as an X.509
+// certificate. This decoder deliberately does not, because a read-only panel
+// gaining a certificate parser buys nothing: the anchors it shows were already
+// validated by the owner-signing path, and a malformed one is refused there.
+// What is checked here is everything that decides whether two projections of
+// one authority agree.
+const canonicalTrustAnchor = (value: string): boolean => {
+  if (typeof value !== 'string' || value.length === 0) return false
+  try {
+    const der = atob(value)
+    return der.length > 0 && der.length <= MAX_SAML_TRUST_ANCHOR_BYTES && btoa(der) === value
+  } catch { return false }
+}
+/**
+ * Decodes the signed SAML issuer allowlist into its entity IDs.
+ *
+ * Returns null for a malformed list so the caller fails closed, and [] when the
+ * authority carries no SAML issuers at all -- the ordinary case for an
+ * OIDC-only repository, which must keep decoding exactly as it did before.
+ */
+function samlIssuerEntityIDs(value: unknown): string[] | null {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > MAX_SAML_ISSUERS) return null
+  const entityIDs: string[] = []
+  for (const candidate of value) {
+    if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) return null
+    const issuer = candidate as Record<string, unknown>
+    if (!exactFields(issuer, ['entity_id', 'trust_anchors', 'sso_url'])) return null
+    const entityID = issuer['entity_id']; const ssoURL = issuer['sso_url']; const anchors = strings(issuer['trust_anchors'])
+    if (typeof entityID !== 'string' || !canonicalIssuer(entityID) || typeof ssoURL !== 'string' || !canonicalIssuer(ssoURL) ||
+        anchors === null || anchors.length === 0 || anchors.length > MAX_SAML_TRUST_ANCHORS || !sortedUnique(anchors) || !anchors.every(canonicalTrustAnchor)) return null
+    entityIDs.push(entityID)
+  }
+  // The signer sorts the list by entity_id and rejects duplicates, so a
+  // projection that arrived in any other order did not come from it.
+  return sortedUnique(entityIDs) ? entityIDs : null
+}
+
+interface DecodedIdentityAuthority { readonly coordinate: string; readonly eventId: string; readonly pubkey: string; readonly issuers: readonly string[]; readonly samlIssuers: readonly string[]; readonly admin: IdentityAuthorityAdminRow }
 function identityAuthority(entities: readonly EntityProjection[], repository: string, owner: string, policy: string, policyEventId: string): DecodedIdentityAuthority | null {
   const expected = `30910:${owner}:${buildDValue('identity-authority', repository, 'current')}`
   const row = entities.find((entity) => entity.coordinate === expected && entity.type === 'identity-authority' && entity.scope === repository && entity.entityId === 'current' && entity.author.toLowerCase() === owner)
   if (row === undefined) return null
   const data = object(row.data)
-  if (data === null || !exactFields(data, ['schema', 'repository', 'policy', 'policy_event_id', 'previous_event_id', 'authority_pubkey', 'salt', 'oidc_issuers', 'scim'])) return null
+  if (data === null || !exactFields(data, ['schema', 'repository', 'policy', 'policy_event_id', 'previous_event_id', 'authority_pubkey', 'salt', 'oidc_issuers', 'saml_issuers', 'scim'])) return null
   const issuers = data['oidc_issuers'] === undefined ? [] : strings(data['oidc_issuers'])
+  const samlIssuers = samlIssuerEntityIDs(data['saml_issuers'])
   const previous = data['previous_event_id']
   if (data['schema'] !== 'manifest.identity-authority.v1' || data['repository'] !== repository || data['policy'] !== policy || data['policy_event_id'] !== policyEventId ||
-      !HEX64.test(String(data['authority_pubkey'] ?? '')) || !/^[0-9a-f]{64}$/.test(String(data['salt'] ?? '')) || issuers === null || issuers.length > 64 || !sortedUnique(issuers) || !issuers.every(canonicalIssuer) ||
+      !HEX64.test(String(data['authority_pubkey'] ?? '')) || !/^[0-9a-f]{64}$/.test(String(data['salt'] ?? '')) || issuers === null || issuers.length > 64 || !sortedUnique(issuers) || !issuers.every(canonicalIssuer) || samlIssuers === null ||
       (previous !== undefined && !HEX64.test(String(previous))) || (data['scim'] !== undefined && !validSCIMConfig(data['scim'], repository, issuers))) return null
   if (row.coordinate !== expected) return null
   const pubkey = String(data['authority_pubkey'])
-  return { coordinate: expected, eventId: row.sourceEventId, pubkey, issuers, admin: { authorityPubkey: pubkey, issuerCount: issuers.length, scimConfigured: data['scim'] !== undefined, sourceEventId: row.sourceEventId } }
+  return { coordinate: expected, eventId: row.sourceEventId, pubkey, issuers, samlIssuers, admin: { authorityPubkey: pubkey, issuerCount: issuers.length, samlIssuerCount: samlIssuers.length, scimConfigured: data['scim'] !== undefined, sourceEventId: row.sourceEventId } }
 }
 function identityBinding(row: EntityProjection, repository: string, policy: string, policyEventId: string, authority: DecodedIdentityAuthority): IdentityBindingAdminRow | null {
   const data = object(row.data)
   if (data === null || !exactFields(data, ['schema', 'repository', 'policy', 'policy_event_id', 'identity_authority', 'identity_authority_event_id', 'issuer', 'subject_hash', 'pubkey', 'previous_event_id', 'action'])) return null
   const action = data['action']; const previous = data['previous_event_id']; const subjectHash = data['subject_hash']; const issuer = data['issuer']
   if (row.scope !== repository || row.author.toLowerCase() !== authority.pubkey || data['schema'] !== 'manifest.identity-binding.v1' || data['repository'] !== repository || data['policy'] !== policy || data['policy_event_id'] !== policyEventId ||
-      data['identity_authority'] !== authority.coordinate || data['identity_authority_event_id'] !== authority.eventId || typeof issuer !== 'string' || !authority.issuers.includes(issuer) || subjectHash !== row.entityId || !HEX64.test(String(subjectHash ?? '')) || !HEX64.test(String(data['pubkey'] ?? '')) ||
+      data['identity_authority'] !== authority.coordinate || data['identity_authority_event_id'] !== authority.eventId || typeof issuer !== 'string' || !(authority.issuers.includes(issuer) || authority.samlIssuers.includes(issuer)) || subjectHash !== row.entityId || !HEX64.test(String(subjectHash ?? '')) || !HEX64.test(String(data['pubkey'] ?? '')) ||
       (action !== 'bind' && action !== 'rotate' && action !== 'unbind') || (action === 'bind' ? previous !== undefined : !HEX64.test(String(previous ?? '')))) return null
   const expected = `30910:${authority.pubkey}:${buildDValue('identity-binding', repository, row.entityId)}`
   return row.coordinate === expected ? { pubkey: String(data['pubkey']), issuer, state: action === 'unbind' ? 'unbound' : 'active', action, sourceEventId: row.sourceEventId } : null

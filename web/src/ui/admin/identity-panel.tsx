@@ -11,6 +11,7 @@ export function IdentityPanel({ snapshot }: { snapshot: AdminSnapshot }) {
       <dl>
         <dt>Identity authority pubkey</dt><dd><code>{authority.authorityPubkey}</code></dd>
         <dt>Allowed OIDC issuers</dt><dd>{authority.issuerCount}</dd>
+        <dt>Allowed SAML issuers</dt><dd>{authority.samlIssuerCount}</dd>
         <dt>SCIM mapping</dt><dd>{authority.scimConfigured ? 'configured in signed state' : 'not configured'}</dd>
         <dt>Authority event</dt><dd><code>{authority.sourceEventId}</code></dd>
       </dl>

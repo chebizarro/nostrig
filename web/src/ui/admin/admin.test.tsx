@@ -23,7 +23,7 @@ const snapshot: AdminSnapshot = {
     previousEventId: null, sourceEventId: event,
   }], count: 1 },
   customerOps: { routingRules: null, slaPolicy: null, conversationOrigins: null },
-  identity: { authority: { authorityPubkey: key('b'), issuerCount: 1, scimConfigured: true, sourceEventId: key('8') }, bindings: { rows: [{ pubkey: key('c'), issuer: 'https://idp.example', state: 'active', action: 'bind', sourceEventId: key('9') }], count: 1 } },
+  identity: { authority: { authorityPubkey: key('b'), issuerCount: 1, samlIssuerCount: 0, scimConfigured: true, sourceEventId: key('8') }, bindings: { rows: [{ pubkey: key('c'), issuer: 'https://idp.example', state: 'active', action: 'bind', sourceEventId: key('9') }], count: 1 } },
   viewer: { level: 'owner', canGrant: true, canRevoke: true, canPublishWorkflow: true, canPublishTemplate: true, canConfigureCustomerOps: true, canManageApps: true, canViewIdentity: true, grantId: null, methodScopes: null, policy: 'policy', policyEventId: event, coordinator: key('b'), evidenceEventIds: [event], complete: true, reason: null },
   evidence: { coverage: 'complete', offline: false, reasons: [], relays: ['wss://relay'], relaysAnswering: ['wss://relay'], filterDigests: ['f'], lastSuccessAt: 1, highWaterCreatedAt: 1 },
 }
@@ -59,6 +59,24 @@ describe('accessible administration', () => {
     expect(screen.getByText(key('c'))).toBeVisible()
     expect(screen.queryByRole('button', { name: /bind|grant|revoke/i })).not.toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('employee@example.com')
+  })
+
+  it('renders a SAML binding and reports the SAML allowlist apart from the OIDC one', () => {
+    const samlSnapshot = {
+      ...snapshot,
+      identity: {
+        authority: { ...snapshot.identity.authority!, issuerCount: 0, samlIssuerCount: 1 },
+        bindings: { rows: [{ pubkey: key('c'), issuer: 'https://saml.example.com', state: 'active' as const, action: 'bind' as const, sourceEventId: key('9') }], count: 1 },
+      },
+    }
+    render(<AdminScreen snapshot={samlSnapshot} evidence={snapshot.evidence} section="identity" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} />)
+    // The row renders rather than the panel blanking, which is the failure the
+    // decoder used to produce for any authority carrying saml_issuers.
+    expect(screen.getByText('https://saml.example.com')).toBeVisible()
+    // The two allowlists are reported separately: an operator reading "1"
+    // next to OIDC when the issuer is SAML cannot act on it.
+    expect(screen.getByText('Allowed SAML issuers').nextElementSibling).toHaveTextContent('1')
+    expect(screen.getByText('Allowed OIDC issuers').nextElementSibling).toHaveTextContent('0')
   })
 
   it('uses honest private-team language and refuses partial browser membership mutations', () => {
