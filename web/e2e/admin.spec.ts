@@ -21,7 +21,7 @@ const snapshot = {
 for (const action of ['grant', 'revoke', 'workflow', 'template'] as const) {
 test(`signs a typed ${action} action while retaining the observed snapshot until materialization`, async ({ page }) => {
   await page.addInitScript(({ settings, qualifiedSnapshot, signerPubkey, qualifiedEvidence }) => {
-    localStorage.setItem('manifest.web.settings.v2', JSON.stringify(settings)); (window as any).__signCount = 0
+    localStorage.setItem('manifest.web.settings.v2', JSON.stringify(settings)); (window as any).__signCount = 0; (window as any).__relayReceived = []
     class WorkerMock {
       listeners: Array<(event: MessageEvent) => void> = []
       addEventListener(_type: string, listener: (event: MessageEvent) => void) { this.listeners.push(listener) }
@@ -37,7 +37,18 @@ test(`signs a typed ${action} action while retaining the observed snapshot until
       static OPEN = 1; readyState = 1; listeners = new Map<string, Array<(event: any) => void>>()
       constructor() { queueMicrotask(() => this.emit('open', new Event('open'))) }
       addEventListener(type: string, listener: (event: any) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]) }
-      send(raw: string) { const message = JSON.parse(raw); if (message[0] === 'EVENT') this.emit('message', new MessageEvent('message', { data: JSON.stringify(['OK', message[1].id, true, 'saved']) })) }
+      send(raw: string) {
+        const message = JSON.parse(raw); if (message[0] !== 'EVENT') return
+        ;(window as any).__relayReceived.push(message[1])
+        // Answered on a LATER TURN, never inside `send`. `RelayPublisher.publish`
+        // calls `pool.publishToAll` -- which reaches this method synchronously --
+        // and only then registers the waiter for the event id. A socket that
+        // replied inside `send` would answer before anyone was listening, the OK
+        // would be dropped on the floor, and every publish here would sit out its
+        // full 5s timeout and report an ambiguous outcome. The publish path would
+        // then be untested while the tests still passed.
+        queueMicrotask(() => this.emit('message', new MessageEvent('message', { data: JSON.stringify(['OK', message[1].id, true, 'saved']) })))
+      }
       close() {}
       emit(type: string, event: any) { for (const listener of this.listeners.get(type) ?? []) listener(event) }
     }
@@ -59,6 +70,32 @@ test(`signs a typed ${action} action while retaining the observed snapshot until
   }
   await page.getByRole('button', { name: 'Sign and publish' }).click()
   await expect.poll(() => page.evaluate(() => (window as any).__signCount)).toBeGreaterThan(0)
+
+  // The signed event actually reached the relay, asserted on what the fake
+  // relay RECEIVED rather than on what the screen says. Signing and publishing
+  // are separate steps and only the first is proven by `__signCount`, so
+  // without this the publish path could be entirely broken and every assertion
+  // below would still pass.
+  await expect.poll(() => page.evaluate(() => (window as any).__relayReceived.length)).toBe(1)
+  const [published] = await page.evaluate(() => (window as any).__relayReceived)
+  // A NIP-59 gift wrap addressed to the coordinator, under an ephemeral key --
+  // not the inner signed event, whose id the signer mock fixes at '1'*64. The
+  // wrapper is what the relay is asked to store, so it is what is asserted.
+  expect(published.kind).toBe(1059)
+  expect(published.id).toMatch(/^[0-9a-f]{64}$/)
+  expect(published.sig).toMatch(/^[0-9a-f]{128}$/)
+  expect(published.pubkey).not.toBe(owner)
+  expect(published.tags).toContainEqual(['p', owner])
+
+  // ...and the relay's OK was HEARD. This receipt flips to `published` the
+  // moment `publish` resolves, so it is the observable that separates "the OK
+  // arrived" from "the OK was dropped and the timeout expired".
+  //
+  // The 2s budget is the regression guard and is deliberately BELOW the
+  // publisher's 5s OK timeout: if the fixture ever answers inside `send` again,
+  // the OK is dropped, `publish` resolves only when that timeout expires, and
+  // this assertion fails instead of passing five seconds late.
+  await expect(page.getByTestId('pending-intent')).toHaveAttribute('data-phase', 'published', { timeout: 2_000 })
   if (action === 'grant') await expect(page.getByText(/visible grants/)).toBeVisible()
   if (action === 'revoke') await expect(page.getByText('active', { exact: true })).toBeVisible()
   if (action === 'workflow') await expect(page.getByText('Open', { exact: true })).toBeVisible()
