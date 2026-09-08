@@ -111,6 +111,59 @@ async function consentToInstall(page: Page, options: ConsentOptions): Promise<vo
   await page.getByTestId(`app-install-submit-${APP_ID}`).click()
 }
 
+/**
+ * The App id `pattern` is enforced by the browser, not merely present.
+ *
+ * `pattern` is compiled with the `v` flag, under which a bare `-` after a range
+ * in a character class is a SYNTAX ERROR rather than a literal. A pattern that
+ * fails to compile is dropped and the field validates nothing -- silently, with
+ * the attribute still sitting in the DOM looking like a constraint. So asserting
+ * the attribute's presence would prove nothing; what is asserted here is the
+ * browser's own verdict, `validity.patternMismatch`, which is only reachable
+ * when the pattern actually compiled.
+ *
+ * The sweep is deliberately over EVERY patterned control on this panel rather
+ * than the one field that regressed, so the next `pattern` added here inherits
+ * the guard instead of needing a new test.
+ */
+test('the App id pattern compiles and refuses a non-canonical id client-side', async ({ context, page }) => {
+  // Nothing is registered and no origin is crossed here; the service is
+  // installed only because the coordinator's read side answers through its
+  // bindings, so the panel has rows to render at all.
+  await new InstallTargetService().serve(context)
+  await installCoordinator(page, { methodScopes: NARROWED_METHOD_SCOPES })
+  await connectAndOpenApps(page)
+
+  const appId = page.getByTestId('app-id')
+  await expect(appId).toHaveAttribute('pattern', /.+/)
+
+  // The regression itself. `bad--id!!` is refused by the intended pattern and
+  // admitted by a dropped one, so this assertion fails on the unescaped form.
+  await appId.fill('bad--id!!')
+  await expect
+    .poll(() => appId.evaluate((node: HTMLInputElement) => node.validity.patternMismatch))
+    .toBe(true)
+
+  // ...and the pattern is not simply refusing everything: a canonical id, one
+  // that exercises every literal the class is there to admit, is admitted.
+  await appId.fill('my.app_1-x')
+  await expect
+    .poll(() => appId.evaluate((node: HTMLInputElement) => node.validity.patternMismatch))
+    .toBe(false)
+
+  // Every patterned control on the panel, compiled the way the browser compiles
+  // it. A `v`-flag syntax error is what made the App id pattern dead, and it is
+  // invisible to any assertion that only reads the attribute back.
+  const uncompilable = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLInputElement>('input[pattern]')]
+      .map((node) => ({ testid: node.dataset.testid ?? node.name ?? '(unnamed)', pattern: node.pattern }))
+      .filter((entry) => {
+        try { new RegExp(`^(?:${entry.pattern})$`, 'v'); return false } catch { return true }
+      }),
+  )
+  expect(uncompilable).toEqual([])
+})
+
 test('an owner registers an app, consents, is handed to the target origin, and returns to an observed installation', async ({ context, page }) => {
   const service = new InstallTargetService()
   await service.serve(context)

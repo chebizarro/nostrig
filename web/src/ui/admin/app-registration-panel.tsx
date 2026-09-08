@@ -96,7 +96,16 @@ export function AppRegistrationPanel({ snapshot, disabled, onConfirm, onInstall 
       )
     }}>
       <fieldset disabled={disabled}><legend>Register an application</legend>
-        <label>App id <input data-testid="app-id" value={draft.id} pattern="[a-z0-9][a-z0-9._-]*[a-z0-9]|[a-z0-9]" onInput={(event) => setDraft({ ...draft, id: event.currentTarget.value })} required /></label>
+        {/*
+          The hyphen is escaped deliberately. `pattern` is compiled with the
+          `v` flag, where a bare `-` following a range inside a character class
+          is a syntax error ("Invalid character in character class") rather than
+          a literal. A pattern that fails to compile is DROPPED, not enforced,
+          so the unescaped form was a validation attribute that silently
+          validated nothing. `[0-9a-f]{64}` elsewhere in this file has no class
+          hyphen and is unaffected.
+        */}
+        <label>App id <input data-testid="app-id" value={draft.id} pattern="[a-z0-9][a-z0-9._\-]*[a-z0-9]|[a-z0-9]" onInput={(event) => setDraft({ ...draft, id: event.currentTarget.value })} required /></label>
         <label>Display name <input data-testid="app-name" value={draft.name} onInput={(event) => setDraft({ ...draft, name: event.currentTarget.value })} required /></label>
         <label>Homepage URL <input data-testid="app-homepage" value={draft.homepageUrl} onInput={(event) => setDraft({ ...draft, homepageUrl: event.currentTarget.value })} required /></label>
         <label>Contact public key <input data-testid="app-contact" value={draft.contactPubkey} pattern="[0-9a-f]{64}" onInput={(event) => setDraft({ ...draft, contactPubkey: event.currentTarget.value })} required /></label>
