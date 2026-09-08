@@ -293,9 +293,11 @@ acceptance-identity:
 #
 # Web evidence -- the accessibility baseline, the browser's offline queue and
 # the wipe-and-resync dashboard rebuild -- cannot run here: it needs pnpm and a
-# browser. It is gated by the required CI web job (make web-test, make web-e2e)
-# and recorded in the audit with the gate that runs it, rather than folded in
-# and quietly not run.
+# browser. It is gated through `make check` (which folds in `web-check`, and
+# so covers `make web-test`, `make web-build`, and `make web-e2e`) and the
+# separately required CI web job (`make web-e2e-live`, live-relay tier). It is
+# recorded in the audit with the gate that runs it, rather than folded in and
+# quietly not run.
 acceptance-phase3-criteria:
 	$(GO_CMD) test -mod=readonly -count=1 -run '^(TestATeamOperatesAWholeWeekWithoutLinear|TestAnalyticsSeriesCoverageGapIsBoundedIncompleteAndNamed|TestAnalyticsSeriesIsPermutationIndependent|TestAppRevocationRendersTheInstallationInert|TestAuthoritativeRefusalsFreezeTheEntry|TestDeclaringAProfileIsNotConsentToIt|TestDeriveManifestPinsBatchPurelyFromHistory|TestFlushLifecycleEndsInMaterialized|TestForgeWriteEchoDoesNotCreateUpdateLoop|TestGitHubSourceSuppressesManifestStatusEcho|TestGitHubWebhookMergeLifecycleAndEchoSuppressionJourney|TestGitLabSourceSuppressesReservedManifestStatusEcho|TestGiteaSourceSuppressesManifestStatusEcho|TestIncompleteEvidenceLeavesTheEntryPublished|TestInstalledAppIsAdmittedForExactlyItsProfileMethods|TestJourney1ReconstructionAfterTotalHostedServiceLoss|TestJourney1TamperedArchiveIsRefused|TestJourney2RelayFailoverKeepsEveryWrite|TestJourney5OneTenantsCatastropheDoesNotTouchAnother|TestLinearFixtureJourneyUsesSignedReversalAndNamesInterference|TestLinearJSONFixtureMapsNestedCatalogsNotesAliasesAndAttachments|TestMutationContractExport|TestObservationOriginCollisionRollsBackCursor|TestObservationPlanningReconsidersChangedRuleRevision|TestOnlineOnlyOperationsAreRefusedBeforeStorage|TestPartitionMergeConvergence|TestPrivateTagsHoldAndOnlyMemoryContentIsEncrypted|TestProjectTrendDeclaresCoverageGapsOutsideTheDigest|TestProjectTrendIsPermutationIndependent|TestProviderForgeWritersConformance|TestQueueFlagRefusesOnlineOnlyOperations|TestRebuildPreservesTheInstallationAndTheAppProjection|TestReconstructionFromArchiveProducesByteIdenticalProjections|TestReversalTombstonesInReverseDependencyOrder|TestRotatingAnInstallationRetiresTheOldGrantAndAdmitsTheNew|TestSetElementConflictUsesCausalLWWAndRetainsDifferentLoser|TestTaskUpdateQueuesOfflineAndIsInspectable|TestTeamExportsItsStateWithNoHostedProvider|TestThirdPartyEditIsRefusedItemWiseWithCitedEvents|TestVelocityAndBurnupArePermutationIndependent|TestVelocityAndBurnupDeclareCoverageGaps|TestVerifyAnalyticsSeriesRefusesTampering)$$' \
 	  ./cmd/manifest \

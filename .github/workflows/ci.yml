@@ -172,11 +172,14 @@ jobs:
       - name: Run fuzz smoke and acceptance contract
         run: make fuzz-smoke acceptance-contract acceptance-smoke GO_TOOLCHAIN=local
 
-  # The relay-only web client. It is a required job rather than an optional
-  # one because its semantic core is certified against the Go-generated corpora
-  # in internal/*/testdata: if the browser and the reference implementation
-  # disagree about what a task is, that is a build failure, not a follow-up.
-  # It does not run any Go gate and changes none of them.
+  # The relay-only web client.
+  #
+  # The hermetic gates (test, build, e2e) have been folded into `make check`
+  # (nostrig-umte) and therefore run in the `quality` job. This job is now
+  # live-tier + artifact: `web-e2e-live` certifies the wire path against a real
+  # relay, and `web-build` is retained because the `quality` job does not
+  # upload the built shell.
+
   # The TypeScript SDK's certification.
   #
   # It is a separate job from `web` because it is a separate pnpm project with a
@@ -239,16 +242,8 @@ jobs:
       - name: Install dependencies
         run: make web-install
 
-      - name: Typecheck and certify against the Go corpora
-        run: make web-test
-
       - name: Build the application shell
         run: make web-build
-
-      # Through the Makefile target rather than inlining its two steps, so this
-      # job and `make web-check` cannot drift into testing different things.
-      - name: Prove the app runs with no backend reachable
-        run: make web-e2e
 
       # The live tier: a real relay, real signatures, a real NIP-59 envelope.
       # It skips loudly rather than passing quietly if the relay does not come
