@@ -8,24 +8,49 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
+	"path"
 	"strings"
 
-	vendored "fiatjaf.com/nostr/nipb0/blossom"
 	gonostr "fiatjaf.com/nostr"
+	"fiatjaf.com/nostr/nip44"
+	vendored "fiatjaf.com/nostr/nipb0/blossom"
+	manifestnostr "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
+
+// ErrAttachmentEnvelope is returned when ciphertext cannot be authenticated as
+// the attachment named by its reference. Binding mismatches, digest mismatches,
+// malformed frames, wrong keys, and MAC failures are deliberately identical.
+var ErrAttachmentEnvelope = errors.New("attachment envelope could not be opened")
+
+const schemaSealedAttachmentV1 = "manifest.sealed-attachment.v1"
 
 // Client wraps the vendored Blossom client with first-party guards.
 type Client struct {
 	inner *vendored.Client
 }
 
-// Descriptor is the first-party blob reference with safety guards applied.
-type Descriptor struct {
-	URL       string
-	SHA256    string
-	SizeBytes uint64
+// Reference is the first-party ciphertext blob reference. Envelope is the
+// public associated-data contract authenticated inside the NIP-44 plaintext.
+type Reference struct {
+	URL       string                        `json:"url"`
+	SHA256    string                        `json:"sha256"`
+	SizeBytes uint64                        `json:"size_bytes"`
+	Envelope  protocol.AttachmentEnvelopeV1 `json:"envelope"`
+}
+
+// Descriptor is retained as an alias for callers that used the transport name
+// before attachment sealing was introduced.
+type Descriptor = Reference
+
+type sealedAttachmentV1 struct {
+	Schema    string                        `json:"schema"`
+	Envelope  protocol.AttachmentEnvelopeV1 `json:"envelope"`
+	Plaintext []byte                        `json:"plaintext"`
 }
 
 // NewClient creates a Blossom client, validating the server URL before
@@ -47,59 +72,108 @@ func NewClient(serverURL string, signer gonostr.Signer) (*Client, error) {
 	return &Client{inner: inner}, nil
 }
 
-// Upload uploads a blob, signing the request with the caller's workspace
-// signer via a kind-24242 auth event. Returns a first-party descriptor with
-// the URL extension stripped (so validators see a bare-digest URL) and the
-// size padme-bucketed (so an observer learns only an order of magnitude).
+// Upload seals plaintext under key and uploads only the resulting NIP-44
+// ciphertext. The caller supplies the envelope, including the digest of the
+// plaintext it intends to publish; Upload refuses a digest that does not name
+// plaintext before contacting Blossom.
 //
-// The client-side x-tag guard verifies that the returned sha256 matches the
-// pre-computed digest, so the transport never sends a mismatched x-tag even
-// when the vendored server would accept it (defect doy6-3 / sxf8).
-func (c *Client) Upload(ctx context.Context, body []byte, contentType string) (*Descriptor, error) {
-	dig := sha256.Sum256(body)
-	expectedSHA := hex.EncodeToString(dig[:])
+// NIP-44 v2 does not expose associated data, so the envelope is serialized
+// inside the authenticated plaintext. Download compares that sealed copy with
+// the public copy in Reference, binding repository, attachment id, team, epoch,
+// and plaintext digest without changing the NIP-44 construction.
+func (c *Client) Upload(ctx context.Context, envelope protocol.AttachmentEnvelopeV1, plaintext []byte, key manifestnostr.TeamEpochKey) (*Reference, error) {
+	if err := protocol.ValidateAttachmentEnvelopeV1(&envelope); err != nil {
+		return nil, fmt.Errorf("blossom upload: %w", err)
+	}
+	plaintextHash := sha256.Sum256(plaintext)
+	actualPlaintextDigest := hex.EncodeToString(plaintextHash[:])
+	if envelope.PlaintextDigest != actualPlaintextDigest {
+		return nil, fmt.Errorf("blossom upload: plaintext digest mismatch (expected %s, got %s)", envelope.PlaintextDigest, actualPlaintextDigest)
+	}
+	material := key.Bytes()
+	if material == ([32]byte{}) {
+		return nil, fmt.Errorf("blossom upload: epoch key material is required")
+	}
 
-	bd, err := c.inner.UploadBlob(ctx, bytes.NewReader(body), contentType)
+	frame, err := json.Marshal(sealedAttachmentV1{
+		Schema: schemaSealedAttachmentV1, Envelope: envelope, Plaintext: plaintext,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("blossom upload: encode attachment frame: %w", err)
+	}
+	ciphertext, err := nip44.Encrypt(string(frame), material)
+	if err != nil {
+		return nil, fmt.Errorf("blossom upload: seal attachment: %w", err)
+	}
+	stored := []byte(ciphertext)
+	ciphertextHash := sha256.Sum256(stored)
+	expectedSHA := hex.EncodeToString(ciphertextHash[:])
+
+	bd, err := c.inner.UploadBlob(ctx, bytes.NewReader(stored), "application/octet-stream")
 	if err != nil {
 		return nil, fmt.Errorf("blossom upload: %w", err)
 	}
-
 	if bd.SHA256 != expectedSHA {
 		return nil, fmt.Errorf("blossom upload: sha256 mismatch (expected %s, got %s)", expectedSHA, bd.SHA256)
 	}
 
-	url := protocol.StripBlossomExtension(bd.URL)
-	return &Descriptor{
-		URL:       url,
+	referenceURL := protocol.StripBlossomExtension(bd.URL)
+	parsedURL, err := url.Parse(strings.TrimSpace(referenceURL))
+	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" || path.Base(parsedURL.Path) != expectedSHA {
+		return nil, fmt.Errorf("blossom upload: server URL %q is not a content-addressed URL ending in %s", bd.URL, expectedSHA)
+	}
+
+	return &Reference{
+		URL:       strings.TrimSpace(referenceURL),
 		SHA256:    bd.SHA256,
-		SizeBytes: protocol.PadmeBucket(uint64(len(body))),
+		SizeBytes: protocol.PadmeBucket(uint64(len(stored))),
+		Envelope:  envelope,
 	}, nil
 }
 
-// Download fetches a blob by its SHA256 hex hash. Returns ciphertext bytes
-// and a descriptor. No decryption is performed — that is the caller's
-// responsibility. Verifies the downloaded bytes match the expected hash.
-func (c *Client) Download(ctx context.Context, sha256Hex string) ([]byte, *Descriptor, error) {
-	decoded, err := hex.DecodeString(sha256Hex)
-	if err != nil || len(decoded) != 32 {
-		return nil, nil, fmt.Errorf("blossom download: invalid sha256 hex %q", sha256Hex)
+// Download fetches the ciphertext named by reference, verifies its Blossom
+// digest, authenticates and opens the NIP-44 frame, and returns plaintext only
+// when all five envelope binding fields and the plaintext digest agree.
+func (c *Client) Download(ctx context.Context, reference *Reference, key manifestnostr.TeamEpochKey) ([]byte, error) {
+	if reference == nil {
+		return nil, ErrAttachmentEnvelope
+	}
+	if err := protocol.ValidateAttachmentEnvelopeV1(&reference.Envelope); err != nil {
+		return nil, ErrAttachmentEnvelope
+	}
+	decoded, err := hex.DecodeString(reference.SHA256)
+	if err != nil || len(decoded) != 32 || reference.SHA256 != strings.ToLower(reference.SHA256) {
+		return nil, ErrAttachmentEnvelope
 	}
 	var hash [32]byte
 	copy(hash[:], decoded)
 
-	data, err := c.inner.Download(ctx, hash)
+	stored, err := c.inner.Download(ctx, hash)
 	if err != nil {
-		return nil, nil, fmt.Errorf("blossom download: %w", err)
+		return nil, fmt.Errorf("blossom download: %w", err)
 	}
-
-	actual := sha256.Sum256(data)
-	if actual != hash {
-		return nil, nil, fmt.Errorf("blossom download: sha256 mismatch for %s", sha256Hex)
+	actualCiphertextHash := sha256.Sum256(stored)
+	if actualCiphertextHash != hash {
+		return nil, ErrAttachmentEnvelope
 	}
-
-	return data, &Descriptor{
-		URL:       c.inner.GetMediaServer() + sha256Hex,
-		SHA256:    sha256Hex,
-		SizeBytes: protocol.PadmeBucket(uint64(len(data))),
-	}, nil
+	material := key.Bytes()
+	if material == ([32]byte{}) {
+		return nil, ErrAttachmentEnvelope
+	}
+	opened, err := nip44.Decrypt(string(stored), material)
+	if err != nil {
+		return nil, ErrAttachmentEnvelope
+	}
+	var frame sealedAttachmentV1
+	if err := json.Unmarshal([]byte(opened), &frame); err != nil {
+		return nil, ErrAttachmentEnvelope
+	}
+	if frame.Schema != schemaSealedAttachmentV1 || frame.Envelope != reference.Envelope {
+		return nil, ErrAttachmentEnvelope
+	}
+	plaintextHash := sha256.Sum256(frame.Plaintext)
+	if hex.EncodeToString(plaintextHash[:]) != reference.Envelope.PlaintextDigest {
+		return nil, ErrAttachmentEnvelope
+	}
+	return append([]byte(nil), frame.Plaintext...), nil
 }

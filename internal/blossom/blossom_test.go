@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,8 @@ import (
 
 	gonostr "fiatjaf.com/nostr"
 	"fiatjaf.com/nostr/keyer"
+	manifestnostr "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 func testKeySigner(t *testing.T) gonostr.Signer {
@@ -26,8 +29,31 @@ func testKeySigner(t *testing.T) gonostr.Signer {
 	}
 	var sk [32]byte
 	copy(sk[:], skBytes)
-	ks := keyer.NewPlainKeySigner(sk)
-	return ks
+	return keyer.NewPlainKeySigner(sk)
+}
+
+func testEpochKey() manifestnostr.TeamEpochKey {
+	return manifestnostr.NewTeamEpochKey([32]byte{1, 2, 3, 4, 5, 6, 7, 8})
+}
+
+func testAttachmentEnvelope(t *testing.T, plaintext []byte, marker byte) protocol.AttachmentEnvelopeV1 {
+	t.Helper()
+	owner := strings.Repeat(string(marker), 64)
+	repository := "30617:" + owner + ":attachment-tests"
+	organization, err := protocol.EntityCoordinate(protocol.EntityOrganization, owner, repository, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := protocol.EntityCoordinate(protocol.EntityTeam, owner, organization, "fleet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(plaintext)
+	return protocol.AttachmentEnvelopeV1{
+		Schema: protocol.SchemaAttachmentEnvelopeV1, Repository: repository,
+		ID: strings.Repeat("b", 64), Team: team, Epoch: 7,
+		PlaintextDigest: hex.EncodeToString(digest[:]),
+	}
 }
 
 func mockBlossomServer(t *testing.T) (*httptest.Server, string) {
@@ -41,11 +67,11 @@ func mockBlossomServer(t *testing.T) (*httptest.Server, string) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			dig := sha256.Sum256(body)
-			sha := hex.EncodeToString(dig[:])
-			blobs[sha] = body
+			digest := sha256.Sum256(body)
+			sha := hex.EncodeToString(digest[:])
+			blobs[sha] = append([]byte(nil), body...)
 
-			resp := map[string]interface{}{
+			response := map[string]interface{}{
 				"url":      "http://" + r.Host + "/" + sha,
 				"sha256":   sha,
 				"size":     len(body),
@@ -53,12 +79,12 @@ func mockBlossomServer(t *testing.T) (*httptest.Server, string) {
 				"uploaded": 1234567890,
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(resp)
+			json.NewEncoder(w).Encode(response)
 			return
 		}
 
-		path := strings.TrimPrefix(r.URL.Path, "/")
-		if data, ok := blobs[path]; ok && r.Method == "GET" {
+		blobPath := strings.TrimPrefix(r.URL.Path, "/")
+		if data, ok := blobs[blobPath]; ok && r.Method == "GET" {
 			w.Write(data)
 			return
 		}
@@ -70,8 +96,7 @@ func mockBlossomServer(t *testing.T) (*httptest.Server, string) {
 }
 
 func TestNewClientRejectsEmptyURL(t *testing.T) {
-	ks := testKeySigner(t)
-	_, err := NewClient("", ks)
+	_, err := NewClient("", testKeySigner(t))
 	if err == nil {
 		t.Fatal("expected error for empty server URL")
 	}
@@ -85,151 +110,222 @@ func TestNewClientRejectsNilSigner(t *testing.T) {
 }
 
 func TestNewClientRejectsUnparseableURL(t *testing.T) {
-	ks := testKeySigner(t)
-	// Unparseable by the vendored NormalizeURL, which returns "" on failure.
-	// Our wrapper must not panic and must return a typed error.
-	_, err := NewClient("://invalid", ks)
+	_, err := NewClient("://invalid", testKeySigner(t))
 	if err == nil {
 		t.Fatal("expected error for unparseable URL")
 	}
 }
 
-func TestUploadProducesValidatorCompatibleReference(t *testing.T) {
+func TestSealedUploadProducesValidatorCompatibleReference(t *testing.T) {
 	srv, serverURL := mockBlossomServer(t)
 	defer srv.Close()
 
-	ks := testKeySigner(t)
-	client, err := NewClient(serverURL, ks)
+	client, err := NewClient(serverURL, testKeySigner(t))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-
-	content := []byte("hello from manifest blossom transport")
-	desc, err := client.Upload(context.Background(), content, "text/plain")
+	plaintext := []byte("hello from manifest sealed blossom transport")
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	reference, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey())
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
 
-	// Verify the validator constraints: SHA256 must be 64 lowercase hex.
-	if len(desc.SHA256) != 64 || strings.ToLower(desc.SHA256) != desc.SHA256 {
-		t.Fatalf("SHA256 %q must be 64 lowercase hex", desc.SHA256)
+	// These are requireBlossom's load-bearing checks in taskmodel/model.go:
+	// lowercase 64-byte hex and an HTTP(S) URL whose final segment is that hash.
+	if len(reference.SHA256) != 64 || strings.ToLower(reference.SHA256) != reference.SHA256 {
+		t.Fatalf("SHA256 %q must be 64 lowercase hex", reference.SHA256)
 	}
-	if _, err := hex.DecodeString(desc.SHA256); err != nil {
-		t.Fatalf("SHA256 %q is not valid hex: %v", desc.SHA256, err)
+	if _, err := hex.DecodeString(reference.SHA256); err != nil {
+		t.Fatalf("SHA256 %q is not valid hex: %v", reference.SHA256, err)
 	}
-
-	// Verify the validator constraint: URL must end in its own sha256.
-	u, err := url.Parse(desc.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || path.Base(u.Path) != desc.SHA256 {
-		t.Fatalf("URL %q must be a valid HTTP(S) URL ending in its sha256", desc.URL)
+	u, err := url.Parse(reference.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || path.Base(u.Path) != reference.SHA256 {
+		t.Fatalf("URL %q must be a valid HTTP(S) URL ending in its sha256", reference.URL)
 	}
-
-	// Verify the URL actually ends in the sha256 (bare-digest, no extension).
-	if !strings.HasSuffix(desc.URL, desc.SHA256) {
-		t.Fatalf("URL %q does not end in its sha256 %q", desc.URL, desc.SHA256)
+	if !strings.HasSuffix(reference.URL, reference.SHA256) {
+		t.Fatalf("URL %q does not end in its sha256 %q", reference.URL, reference.SHA256)
 	}
-
-	// Verify the size is padme-bucketed (should never be 0 for non-zero content).
-	if desc.SizeBytes == 0 {
-		t.Fatal("padme-bucketed size should not be zero for non-empty content")
+	if reference.SizeBytes == 0 {
+		t.Fatal("padme-bucketed size should not be zero for non-empty ciphertext")
+	}
+	if reference.Envelope != envelope {
+		t.Fatalf("reference envelope = %#v, want %#v", reference.Envelope, envelope)
 	}
 }
 
-func TestUploadXMismatchRefused(t *testing.T) {
-	srv, serverURL := mockBlossomServer(t)
+func TestUploadRefusesValidatorIncompatibleURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		digest := sha256.Sum256(body)
+		sha := hex.EncodeToString(digest[:])
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"url": "http://" + r.Host + "/not-the-ciphertext-digest", "sha256": sha,
+			"size": len(body), "type": "application/octet-stream", "uploaded": 1234567890,
+		})
+	}))
 	defer srv.Close()
-
-	ks := testKeySigner(t)
-	client, err := NewClient(serverURL, ks)
+	client, err := NewClient(srv.URL, testKeySigner(t))
 	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+		t.Fatal(err)
 	}
-
-	content := []byte("content that will match its x-tag")
-	_, err = client.Upload(context.Background(), content, "application/octet-stream")
-	if err != nil {
-		t.Fatalf("Upload with correct x-tag should succeed: %v", err)
+	plaintext := []byte("validator incompatible URL")
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	if _, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey()); err == nil {
+		t.Fatal("Upload accepted a URL that requireBlossom would reject")
 	}
-
-	// The x-tag guard is verified inside Upload: if the server returned a
-	// sha256 that differs from our pre-computed digest, Upload would refuse.
-	// The vendored client already computes the sha256 and sets the x-tag
-	// correctly before sending the request, so the guard catches any
-	// server-side mismatch. The test above implicitly validates this by
-	// confirming the returned SHA256 matches the content.
 }
 
-func TestDownloadRoundTrip(t *testing.T) {
+func TestUploadRefusesPlaintextDigestMismatch(t *testing.T) {
 	srv, serverURL := mockBlossomServer(t)
 	defer srv.Close()
-
-	ks := testKeySigner(t)
-	client, err := NewClient(serverURL, ks)
+	client, err := NewClient(serverURL, testKeySigner(t))
 	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+		t.Fatal(err)
 	}
+	plaintext := []byte("the bytes the author selected")
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	envelope.PlaintextDigest = strings.Repeat("0", 64)
+	if _, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey()); err == nil {
+		t.Fatal("Upload accepted plaintext that did not match the envelope digest")
+	}
+}
 
-	content := []byte("round trip test payload")
-	desc, err := client.Upload(context.Background(), content, "application/octet-stream")
+func TestSealedDownloadRoundTrip(t *testing.T) {
+	srv, serverURL := mockBlossomServer(t)
+	defer srv.Close()
+	client, err := NewClient(serverURL, testKeySigner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plaintext := []byte{0, 1, 2, 3, 0xff, 'm', 'a', 'n', 'i', 'f', 'e', 's', 't'}
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	reference, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey())
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
 
-	downloaded, dDesc, err := client.Download(context.Background(), desc.SHA256)
+	downloaded, err := client.Download(context.Background(), reference, testEpochKey())
 	if err != nil {
 		t.Fatalf("Download: %v", err)
 	}
-
-	if !bytes.Equal(downloaded, content) {
-		t.Fatalf("downloaded content mismatch: got %q, want %q", downloaded, content)
-	}
-
-	if dDesc.SHA256 != desc.SHA256 {
-		t.Fatalf("download descriptor SHA256 mismatch: %s vs %s", dDesc.SHA256, desc.SHA256)
+	if !bytes.Equal(downloaded, plaintext) {
+		t.Fatalf("downloaded content mismatch: got %x, want %x", downloaded, plaintext)
 	}
 }
 
-func TestDownloadHashMismatchRefused(t *testing.T) {
+func TestDownloadRefusesWrongCiphertextReference(t *testing.T) {
 	srv, serverURL := mockBlossomServer(t)
 	defer srv.Close()
-
-	ks := testKeySigner(t)
-	client, err := NewClient(serverURL, ks)
+	client, err := NewClient(serverURL, testKeySigner(t))
 	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+		t.Fatal(err)
 	}
-
-	content := []byte("content for hash-mismatch test")
-	desc, err := client.Upload(context.Background(), content, "text/plain")
+	plaintext := []byte("content for hash-mismatch test")
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	reference, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey())
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
 
-	// Corrupt the stored blob to produce a hash mismatch.
-	// We can simulate this by directly corrupting what the mock serves.
-	// For now, verify that downloading with a fabricated hash fails.
-	fakeHash := "0000000000000000000000000000000000000000000000000000000000000000"
-	if fakeHash == desc.SHA256 {
-		t.Fatal("test invariant: fake hash must differ from real hash")
+	wrong := *reference
+	wrong.SHA256 = strings.Repeat("0", 64)
+	if wrong.SHA256 == reference.SHA256 {
+		t.Fatal("test invariant: wrong hash must differ from real hash")
 	}
-	_, _, err = client.Download(context.Background(), fakeHash)
-	if err == nil {
-		t.Fatal("expected error for download with wrong hash")
+	if _, err := client.Download(context.Background(), &wrong, testEpochKey()); err == nil {
+		t.Fatal("Download accepted a reference to different ciphertext")
 	}
 }
 
 func TestDownloadInvalidHex(t *testing.T) {
-	srv, _ := mockBlossomServer(t)
+	srv, serverURL := mockBlossomServer(t)
 	defer srv.Close()
-
-	ks := testKeySigner(t)
-	client, err := NewClient(srv.URL, ks)
+	client, err := NewClient(serverURL, testKeySigner(t))
 	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+		t.Fatal(err)
 	}
+	plaintext := []byte("invalid reference test")
+	reference := &Reference{
+		SHA256:   "not-a-valid-hex-hash",
+		Envelope: testAttachmentEnvelope(t, plaintext, 'a'),
+	}
+	if _, err := client.Download(context.Background(), reference, testEpochKey()); !errors.Is(err, ErrAttachmentEnvelope) {
+		t.Fatalf("invalid reference error = %v, want ErrAttachmentEnvelope", err)
+	}
+}
 
-	_, _, err = client.Download(context.Background(), "not-a-valid-hex-hash")
-	if err == nil {
-		t.Fatal("expected error for invalid hex input")
+// TestAttachmentEnvelopeFiveAxisScratchAndRevert proves that every member of
+// the AAD emulation is independently load-bearing. Each scratch starts from the
+// valid reference and changes only one public field; the ciphertext address and
+// therefore its NIP-44 ciphertext and MAC remain untouched. Reusing the original
+// reference after each scratch is the explicit revert and must still open.
+func TestAttachmentEnvelopeFiveAxisScratchAndRevert(t *testing.T) {
+	srv, serverURL := mockBlossomServer(t)
+	defer srv.Close()
+	client, err := NewClient(serverURL, testKeySigner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plaintext := []byte("the provenance-bound attachment")
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	reference, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey())
+	if err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	other := testAttachmentEnvelope(t, plaintext, 'c')
+
+	axes := []struct {
+		name    string
+		scratch func(*protocol.AttachmentEnvelopeV1)
+	}{
+		{name: "repository", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.Repository = other.Repository }},
+		{name: "id", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.ID = strings.Repeat("c", 64) }},
+		{name: "team", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.Team = other.Team }},
+		{name: "epoch", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.Epoch++ }},
+		{name: "plaintext_digest", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.PlaintextDigest = strings.Repeat("d", 64) }},
+	}
+	for _, axis := range axes {
+		t.Run(axis.name, func(t *testing.T) {
+			scratched := *reference
+			axis.scratch(&scratched.Envelope)
+			if scratched.SHA256 != reference.SHA256 {
+				t.Fatal("scratch changed the ciphertext address")
+			}
+			if _, err := client.Download(context.Background(), &scratched, testEpochKey()); !errors.Is(err, ErrAttachmentEnvelope) {
+				t.Fatalf("%s scratch error = %v, want ErrAttachmentEnvelope", axis.name, err)
+			}
+
+			reverted, err := client.Download(context.Background(), reference, testEpochKey())
+			if err != nil {
+				t.Fatalf("%s revert did not open: %v", axis.name, err)
+			}
+			if !bytes.Equal(reverted, plaintext) {
+				t.Fatalf("%s revert plaintext = %q, want %q", axis.name, reverted, plaintext)
+			}
+		})
+	}
+}
+
+func TestDownloadRefusesWrongEpochKey(t *testing.T) {
+	srv, serverURL := mockBlossomServer(t)
+	defer srv.Close()
+	client, err := NewClient(serverURL, testKeySigner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plaintext := []byte("wrong-key test")
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	reference, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongKey := manifestnostr.NewTeamEpochKey([32]byte{9, 9, 9})
+	if _, err := client.Download(context.Background(), reference, wrongKey); !errors.Is(err, ErrAttachmentEnvelope) {
+		t.Fatalf("wrong epoch-key error = %v, want ErrAttachmentEnvelope", err)
 	}
 }
