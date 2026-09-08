@@ -183,3 +183,19 @@ func TestFrontierDigest(t *testing.T) {
 		t.Fatalf("digest = %s, want %s", got, want)
 	}
 }
+
+// TestMaxSealedContentBytesTripwire asserts that MaxSealedContentBytes stays
+// below the threshold where a validated sealed record could carry a plaintext
+// entering the non-interoperable NIP-44 >= 2^16 extended-length branch.
+//
+// A 65535-byte plaintext (the spec maximum) produces a base64 sealed record of
+// 87472 bytes. No sealed record above that threshold can be read by the
+// vendored reference implementation (nostr-tools). If this test goes red,
+// re-read docs/designs/nip44-extended-length-branch.md (nostrig-c6t5 / jy0r)
+// before raising MaxSealedContentBytes further.
+func TestMaxSealedContentBytesTripwire(t *testing.T) {
+	const threshold = 87472
+	if MaxSealedContentBytes >= threshold {
+		t.Fatalf("MaxSealedContentBytes = %d >= %d: a sealed record could carry a plaintext reaching the NIP-44 >= 2^16 extended-length branch; see docs/designs/nip44-extended-length-branch.md", MaxSealedContentBytes, threshold)
+	}
+}

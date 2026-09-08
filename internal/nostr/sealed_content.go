@@ -35,6 +35,18 @@ func SealContent(key TeamEpochKey, team string, epoch uint64, plaintext []byte) 
 	if material == ([32]byte{}) {
 		return protocol.SealedContentV1{}, fmt.Errorf("sealing requires epoch key material")
 	}
+
+	// Reject plaintext at or above 65536 bytes — the NIP-44 >= 2^16
+	// extended-length branch in the vendored library is non-interoperable:
+	// the reference implementation (nostr-tools, vendored in web/) rejects
+	// anything longer, and the branch has no spec. This guard moves the
+	// refusal before the encrypt so a large input never pays the encrypt cost.
+	// MaxSealedContentBytes already bounds this further (~36 KiB plaintext),
+	// making this a tripwire rather than a runtime limit.
+	// See docs/designs/nip44-extended-length-branch.md (nostrig-c6t5 / jy0r).
+	if len(plaintext) > 65535 {
+		return protocol.SealedContentV1{}, fmt.Errorf("plaintext exceeds NIP-44 v2 maximum of 65535 bytes")
+	}
 	ciphertext, err := nip44.Encrypt(string(plaintext), material)
 	if err != nil {
 		return protocol.SealedContentV1{}, fmt.Errorf("seal content: %w", err)

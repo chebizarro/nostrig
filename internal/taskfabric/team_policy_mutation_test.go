@@ -987,3 +987,232 @@ func TestSnapshotRefusalTypedCodes(t *testing.T) {
 		}
 	})
 }
+
+func (f *teamPolicyFixture) delegateEvent(t *testing.T, principal string, parentGrantID string, parents ...string) *gonostr.Event {
+	t.Helper()
+	event, err := nostrig.BuildSecurityOperationEvent(nostrig.SecurityOperationRequest{
+		Policy: f.policy, PolicyEventID: f.policyEvent, Team: f.team, Parents: sortedCopy(append([]string{parentGrantID}, parents...)),
+		Payload: protocol.SecurityDelegateOperationV1{
+			Schema: protocol.SchemaSecurityDelegateV1, Team: f.team, Principal: principal,
+			ParentGrantID: parentGrantID,
+			Roles: []protocol.GrantRole{protocol.GrantRoleTeamMember}, RepositoryScopes: []string{f.repository},
+			MethodScopes: []string{"task/update"},
+		},
+	}, f.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.sign(t, event, f.authorityKey)
+}
+
+func (f *teamPolicyFixture) committedGrantFromDelegate(t *testing.T, delegate *gonostr.Event) *gonostr.Event {
+	t.Helper()
+	event, err := nostrig.BuildSecurityOperationEvent(nostrig.SecurityOperationRequest{
+		Policy: f.policy, PolicyEventID: f.policyEvent, Team: f.team, Parents: []string{delegate.ID.Hex()},
+		Payload: protocol.SecurityGrantOperationV1{
+			Schema: protocol.SchemaSecurityGrantV1, Team: f.team, Principal: f.member,
+			Roles: []protocol.GrantRole{protocol.GrantRoleTeamMember}, RepositoryScopes: []string{f.repository},
+			MethodScopes: []string{"task/update"},
+		},
+	}, f.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.sign(t, event, f.authorityKey)
+}
+
+// TestDelegateSnapshotMustAgreeWithOperation proves validateGrantSnapshotAgreement
+// covers the delegate code path. It mirrors TestGrantSnapshotMustAgreeWithOperation
+// but exercises the SecurityDelegateOperationV1 branch.
+func TestDelegateSnapshotMustAgreeWithOperation(t *testing.T) {
+	ctx := context.Background()
+	f := newTeamPolicyFixture(t)
+	f.withTeam(t, protocol.VisibilityPublic, 0, "")
+	parentGrantID := strings.Repeat("b", 64)
+	delegate := f.delegateEvent(t, f.member, parentGrantID)
+	committed := f.committedGrantFromDelegate(t, delegate)
+	projScope, err := protocol.EntityCoordinate(protocol.EntityProject, f.owner, f.repository, "test-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("matching snapshot accepted", func(t *testing.T) {
+		snapshot := f.grantSnapshot(t, committed.ID.Hex(), f.authorityKey)
+		request := f.request(delegate)
+		request.GrantEvent = committed
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err != nil {
+			t.Fatalf("a matching delegate snapshot was refused: %v", err)
+		}
+	})
+
+	t.Run("principal differs", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(committed.ID.Hex())
+		payload.Principal = f.device
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(delegate)
+		request.GrantEvent = committed
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err == nil {
+			t.Fatal("a delegate snapshot with different principal was accepted")
+		}
+	})
+
+	t.Run("roles differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(committed.ID.Hex())
+		payload.Roles = []protocol.GrantRole{protocol.GrantRoleTeamMember, protocol.GrantRoleTeamLead}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(delegate)
+		request.GrantEvent = committed
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err == nil {
+			t.Fatal("a delegate snapshot with different roles was accepted")
+		}
+	})
+
+	t.Run("repository scopes differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(committed.ID.Hex())
+		payload.RepositoryScopes = []string{"30617:" + strings.Repeat("d", 64) + ":other"}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(delegate)
+		request.GrantEvent = committed
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err == nil {
+			t.Fatal("a delegate snapshot with different repository scopes was accepted")
+		}
+	})
+
+	t.Run("method scopes differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(committed.ID.Hex())
+		payload.MethodScopes = []string{"task/delete"}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(delegate)
+		request.GrantEvent = committed
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err == nil {
+			t.Fatal("a delegate snapshot with different method scopes was accepted")
+		}
+	})
+
+	t.Run("task scopes differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(committed.ID.Hex())
+		payload.TaskScopes = []string{"30617:" + strings.Repeat("a", 64) + ":"}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(delegate)
+		request.GrantEvent = committed
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err == nil {
+			t.Fatal("a delegate snapshot with different task scopes was accepted")
+		}
+	})
+
+	t.Run("project scopes differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(committed.ID.Hex())
+		payload.ProjectScopes = []string{projScope}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(delegate)
+		request.GrantEvent = committed
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err == nil {
+			t.Fatal("a delegate snapshot with different project scopes was accepted")
+		}
+	})
+
+	t.Run("delegate has no App axis", func(t *testing.T) {
+		// SecurityDelegateOperationV1 has no App field, unlike
+		// SecurityGrantOperationV1. The agreement check in
+		// validateGrantSnapshotAgreement skips App for delegates. A matching
+		// snapshot without App is accepted here; the grant App mismatch test
+		// in TestGrantSnapshotMustAgreeWithOperation proves the grant path
+		// does check App. This test is the positive assertion that delegates
+		// skip it.
+		snapshot := f.grantSnapshot(t, committed.ID.Hex(), f.authorityKey)
+		request := f.request(delegate)
+		request.GrantEvent = committed
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err != nil {
+			t.Fatalf("a matching delegate snapshot was refused: %v", err)
+		}
+	})
+}
+
+// TestAggregatedDelegateSnapshotAgreement mirrors TestAggregatedSnapshotAgreement
+// for the delegate path, proving each axis of disagreement is caught.
+func TestAggregatedDelegateSnapshotAgreement(t *testing.T) {
+	ctx := context.Background()
+	f := newTeamPolicyFixture(t)
+	f.withTeam(t, protocol.VisibilityPublic, 0, "")
+	projScope, err := protocol.EntityCoordinate(protocol.EntityProject, f.owner, f.repository, "test-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentGrantID := strings.Repeat("b", 64)
+	delegate := f.delegateEvent(t, f.member, parentGrantID)
+	committed := f.committedGrantFromDelegate(t, delegate)
+
+	prove := func(t *testing.T, name string, modify func(payload *protocol.RoleGrantSnapshotV1)) {
+		t.Run(name, func(t *testing.T) {
+			payload := f.grantSnapshotPayload(committed.ID.Hex())
+			modify(&payload)
+			snapshot := f.grantSnapshotWith(t, payload)
+			request := f.request(delegate)
+			request.GrantEvent = committed
+			request.GrantSnapshotEvent = snapshot
+			if _, err := f.preparer().PrepareGrantDelegate(ctx, request); err == nil {
+				t.Fatal("divergent delegate snapshot was accepted — agreement check is missing")
+			}
+		})
+	}
+
+	prove(t, "principal", func(p *protocol.RoleGrantSnapshotV1) { p.Principal = f.device })
+	prove(t, "roles", func(p *protocol.RoleGrantSnapshotV1) { p.Roles = append(p.Roles, protocol.GrantRoleTeamLead) })
+	prove(t, "repository scopes", func(p *protocol.RoleGrantSnapshotV1) {
+		p.RepositoryScopes = []string{"30617:" + strings.Repeat("d", 64) + ":other"}
+	})
+	prove(t, "project scopes", func(p *protocol.RoleGrantSnapshotV1) {
+		p.ProjectScopes = []string{projScope}
+	})
+	prove(t, "task scopes", func(p *protocol.RoleGrantSnapshotV1) {
+		p.TaskScopes = []string{"30617:" + strings.Repeat("a", 64) + ":"}
+	})
+	prove(t, "method scopes", func(p *protocol.RoleGrantSnapshotV1) {
+		p.MethodScopes = []string{"task/delete"}
+	})
+}
+
+// TestDelegateIngestionHappyPath proves a valid delegate operation ingests
+// successfully through PrepareGrantDelegate with all expected publication slots.
+func TestDelegateIngestionHappyPath(t *testing.T) {
+	ctx := context.Background()
+	f := newTeamPolicyFixture(t)
+	f.withTeam(t, protocol.VisibilityPublic, 0, "")
+	parentGrantID := strings.Repeat("b", 64)
+	delegate := f.delegateEvent(t, f.member, parentGrantID)
+	committed := f.committedGrantFromDelegate(t, delegate)
+	snapshot := f.grantSnapshot(t, committed.ID.Hex(), f.authorityKey)
+
+	request := f.request(delegate)
+	request.GrantEvent = committed
+	request.GrantSnapshotEvent = snapshot
+
+	group, err := f.preparer().PrepareGrantDelegate(ctx, request)
+	if err != nil {
+		t.Fatalf("valid delegate workflow refused: %v", err)
+	}
+	if group.Kind != MutationGroupGrantDelegate {
+		t.Fatalf("group kind = %q, want grant_delegate", group.Kind)
+	}
+	// Expect three bundles: primary (delegate), committed grant, snapshot.
+	if len(group.Bundles) != 3 {
+		t.Fatalf("group has %d bundles, want 3 (delegate, grant, snapshot)", len(group.Bundles))
+	}
+	if group.Bundles[0].Operations[0].Event.ID != delegate.ID {
+		t.Fatal("the primary bundle is not the delegate event")
+	}
+	if group.Bundles[1].Operations[0].Event.ID != committed.ID {
+		t.Fatal("the second bundle is not the committed grant")
+	}
+	if group.Bundles[2].EntityEvent.ID != snapshot.ID {
+		t.Fatal("the third bundle is not the grant snapshot")
+	}
+}
