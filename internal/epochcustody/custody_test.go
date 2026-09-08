@@ -208,12 +208,90 @@ func TestResolveLatestPicksTheNewestHeldEpoch(t *testing.T) {
 	if _, err := custodian.Adopt(context.Background(), received(t, secret, 4, older)); err != nil {
 		t.Fatal(err)
 	}
-	key, epoch, err := custodian.ResolveLatest(context.Background(), testTeam)
+	key, epoch, err := custodian.ResolveLatest(context.Background(), testTeam, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if epoch != 9 || key.Bytes() != newer {
 		t.Fatalf("latest epoch = %d, key matched = %v", epoch, key.Bytes() == newer)
+	}
+}
+
+// nostrig-ye0e. The newest epoch a workspace HOLDS and the newest epoch the
+// TEAM has are different numbers between a rotation and this workspace's next
+// sync, and only the second one is safe to seal under.
+//
+// Sealing under the held one is not a recoverable mistake. A rotation
+// distributes only the new epoch's key, and only to the new recipient set, so
+// somebody who joins afterwards holds N+1 and nothing else. Content sealed
+// under N is not merely hidden from them; it is unopenable by them forever,
+// and the write reported success.
+func TestResolveLatestRefusesAHeldEpochTheTeamHasSuperseded(t *testing.T) {
+	root := t.TempDir()
+	secret := gonostr.Generate()
+	custodian := newTestCustodian(t, root, secret)
+	material := [32]byte{}
+	copy(material[:], strings.Repeat("e", 32))
+
+	if _, err := custodian.Adopt(context.Background(), received(t, secret, 4, material)); err != nil {
+		t.Fatal(err)
+	}
+
+	// The team rotated to 5 and this workspace has not synced.
+	_, _, err := custodian.ResolveLatest(context.Background(), testTeam, 5)
+	if !errors.Is(err, ErrStaleEpoch) {
+		t.Fatalf("resolve against a newer team epoch = %v, want ErrStaleEpoch", err)
+	}
+	if !strings.Contains(err.Error(), "manifest grant sync-keys") {
+		t.Fatalf("the refusal does not name the remediation: %v", err)
+	}
+	// And it names both numbers, because "stale" without them tells an
+	// operator nothing about how far behind it is.
+	if !strings.Contains(err.Error(), "epoch 4") || !strings.Contains(err.Error(), "epoch 5") {
+		t.Fatalf("the refusal does not name the held and current epochs: %v", err)
+	}
+
+	// The same hold is fine once the team's state agrees with it.
+	key, epoch, err := custodian.ResolveLatest(context.Background(), testTeam, 4)
+	if err != nil || epoch != 4 || key.Bytes() != material {
+		t.Fatalf("resolve at the current epoch = %d %v", epoch, err)
+	}
+
+	// Holding NEWER than the projection is allowed: the local index has simply
+	// not ingested the rotation whose key already arrived, and refusing here
+	// would break the ordinary case of syncing before reindexing.
+	if _, epoch, err = custodian.ResolveLatest(context.Background(), testTeam, 3); err != nil || epoch != 4 {
+		t.Fatalf("resolve ahead of the projection = %d %v", epoch, err)
+	}
+}
+
+// A caller that cannot name the team's epoch gets nothing. Defaulting the
+// unknown case to "seal anyway" would reintroduce the whole bug through the
+// one path that has no way to notice it.
+func TestResolveLatestRefusesWhenTheTeamEpochIsUnknown(t *testing.T) {
+	root := t.TempDir()
+	secret := gonostr.Generate()
+	custodian := newTestCustodian(t, root, secret)
+	material := [32]byte{}
+	copy(material[:], strings.Repeat("u", 32))
+
+	if _, err := custodian.Adopt(context.Background(), received(t, secret, 2, material)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := custodian.ResolveLatest(context.Background(), testTeam, 0); !errors.Is(err, ErrEpochUnverified) {
+		t.Fatalf("resolve with an unknown team epoch = %v, want ErrEpochUnverified", err)
+	}
+}
+
+// The staleness check must not become a way to learn what a non-member holds:
+// a workspace that holds nothing still gets ErrNotHeld, the same answer as
+// before, rather than a stale-epoch message that would confirm the team has
+// rotated.
+func TestResolveLatestStillReportsNotHeldBeforeCheckingStaleness(t *testing.T) {
+	root := t.TempDir()
+	custodian := newTestCustodian(t, root, gonostr.Generate())
+	if _, _, err := custodian.ResolveLatest(context.Background(), testTeam, 12); !errors.Is(err, ErrNotHeld) {
+		t.Fatalf("resolve holding nothing = %v, want ErrNotHeld", err)
 	}
 }
 

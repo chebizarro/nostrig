@@ -80,6 +80,25 @@ func openTeamPolicyIndex(cmd *cobra.Command, opts *teamPolicyIndexOptions) (inde
 	return store, teampolicy.ReadService{Store: store, Repository: opts.repoAddr}, nil
 }
 
+// openTeamEpochSource opens the read-only index a sealing command consults to
+// learn which epoch the team's signed state currently commits to.
+//
+// It exists so `memory remember --sensitivity private` -- which carries no
+// index flags of its own, because it is a write command -- can still answer
+// that question from the workspace's configured index. The caller owns the
+// returned store and must close it.
+func openTeamEpochSource(cmd *cobra.Command, repoAddr string) (indexstore.Store, cliapp.TeamEpochSource, error) {
+	opts := defaultTeamPolicyIndexOptions()
+	if strings.TrimSpace(repoAddr) != "" {
+		opts.repoAddr = strings.TrimSpace(repoAddr)
+	}
+	store, service, err := openTeamPolicyIndex(cmd, &opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return store, cliapp.IndexedTeamEpochs{Service: service}, nil
+}
+
 // teamPolicyEvidence, recipientDelta, and the security-operation construction
 // they feed now live in internal/cliapp, so the identity daemon's adapters and
 // this command build one implementation rather than two that agree by

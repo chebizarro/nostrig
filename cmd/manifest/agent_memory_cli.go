@@ -165,7 +165,16 @@ func runMemoryRemember(cmd *cobra.Command, opts memoryRememberOptions, body stri
 		if custodyErr != nil {
 			return custodyErr
 		}
-		payload, _, err = cliapp.SealMemoryPayload(ctx, custodian, opts.repoAddr, payload)
+		// The local index is opened only on the sealing path. `grant sync-keys`
+		// deliberately still needs none: a workspace must be able to take
+		// custody of a key before it has ever indexed the repository, and only
+		// the decision of which epoch to seal UNDER depends on signed state.
+		store, epochs, epochErr := openTeamEpochSource(cmd, opts.repoAddr)
+		if epochErr != nil {
+			return epochErr
+		}
+		defer store.Close()
+		payload, _, err = cliapp.SealMemoryPayload(ctx, custodian, epochs, opts.repoAddr, payload)
 		if err != nil {
 			return err
 		}

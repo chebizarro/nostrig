@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/epochcustody"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/teampolicy"
 )
 
 // Epoch-key custody in the CLI (nostrig-d7ar), continued from nostrig-4tlr.
@@ -103,6 +105,16 @@ func wrapMatchesTags(wrap *gonostr.Event, filter gonostr.Filter) bool {
 	return true
 }
 
+// teamEpochs is the sealing path's view of signed state: the production
+// IndexedTeamEpochs over the fixture's real projection, so the epoch a seal is
+// checked against is the one the indexer actually reduced from the published
+// rotations rather than a number the test carries in a variable.
+func (f *teamFixture) teamEpochs() cliapp.TeamEpochSource {
+	return cliapp.IndexedTeamEpochs{
+		Service: teampolicy.ReadService{Store: f.store, Repository: f.repository},
+	}
+}
+
 // custodyWorkspace is one member's machine: a state directory and a signer.
 type custodyWorkspace struct {
 	root      string
@@ -175,7 +187,7 @@ func TestMemberCLISealsAMemoryWithItsObservedEpochKeyAndANonMemberCannot(t *test
 		// The key custody reopened must be the key the owner distributed. If it
 		// were not, everything below would still pass against itself and prove
 		// nothing about interoperating with the rest of the team.
-		held, epoch, err := member.custodian.ResolveLatest(context.Background(), f.team)
+		held, epoch, err := member.custodian.ResolveLatest(context.Background(), f.team, set.Epoch)
 		if err != nil {
 			t.Fatalf("resolve held key: %v", err)
 		}
@@ -248,7 +260,7 @@ func TestMemberCLISealsAMemoryWithItsObservedEpochKeyAndANonMemberCannot(t *test
 		// this is the line that would fail.
 		restarted := member.reopen(t, f.memberAKey)
 		payload, epoch, err := cliapp.SealMemoryPayload(context.Background(), restarted.custodian,
-			f.repository, basePayload())
+			f.teamEpochs(), f.repository, basePayload())
 		if err != nil {
 			t.Fatalf("member could not seal: %v", err)
 		}
@@ -266,7 +278,7 @@ func TestMemberCLISealsAMemoryWithItsObservedEpochKeyAndANonMemberCannot(t *test
 
 	t.Run("the non-member running the same command is refused", func(t *testing.T) {
 		if _, _, err := cliapp.SealMemoryPayload(context.Background(), outsider.custodian,
-			f.repository, basePayload()); err == nil {
+			f.teamEpochs(), f.repository, basePayload()); err == nil {
 			t.Fatal("a non-member sealed a team memory")
 		}
 	})
@@ -416,7 +428,7 @@ func TestCLISealingRefusesTheShapesThatWouldLeak(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			if _, _, err := cliapp.SealMemoryPayload(context.Background(), member.custodian,
-				f.repository, testCase.mutate(valid)); err == nil {
+				f.teamEpochs(), f.repository, testCase.mutate(valid)); err == nil {
 				t.Fatal("sealing accepted a shape it must refuse")
 			}
 		})
@@ -424,7 +436,145 @@ func TestCLISealingRefusesTheShapesThatWouldLeak(t *testing.T) {
 
 	// And the shape that must still work, so the table above is proved to be
 	// rejecting for its stated reasons rather than rejecting everything.
-	if _, _, err := cliapp.SealMemoryPayload(context.Background(), member.custodian, f.repository, valid); err != nil {
+	if _, _, err := cliapp.SealMemoryPayload(context.Background(), member.custodian, f.teamEpochs(),
+		f.repository, valid); err != nil {
 		t.Fatalf("the valid shape was refused: %v", err)
 	}
+}
+
+// nostrig-ye0e: a workspace that has not synced since the last rotation must
+// not seal under the epoch it still holds.
+//
+// The two numbers involved look interchangeable and are not. Custody knows the
+// newest epoch this workspace HOLDS; the team-policy projection knows the
+// newest epoch the team HAS. Between somebody else's rotation and this
+// workspace's next `grant sync-keys` they differ by one, and sealing under the
+// held one writes a record that opens for the people who were already there
+// and for nobody who arrives afterwards -- because a rotation distributes only
+// the new epoch's key, and only to the new recipient set.
+//
+// The harm is asserted here rather than described: the later joiner really is
+// handed the epoch it is entitled to, really does try to open the memory, and
+// really cannot. That is what makes the refusal worth the friction.
+func TestSealingRefusesAnEpochTheTeamHasRotatedPast(t *testing.T) {
+	f := newTeamFixture(t)
+	f.publishOrganizationAndTeam()
+	f.publishGrants()
+
+	const secret = "Northgate closes at four hundred million on Tuesday"
+
+	// Epoch 1, distributed and synced. Member A is up to date.
+	firstSet := f.recipientSetForNextEpoch()
+	rotation1 := f.publishRotation(firstSet, "", f.at.Add(time.Minute), f.grants...)
+	firstKey, firstDeliveries := f.distribute(rotation1, firstSet, f.at.Add(61*time.Second))
+
+	relay := &fixtureRelay{}
+	for _, delivery := range firstDeliveries {
+		relay.wraps = append(relay.wraps, delivery.GiftWrap)
+	}
+	member := newCustodyWorkspace(t, f.memberAKey)
+	if _, err := epochcustody.Observe(context.Background(), relay, []string{"wss://relay.test"},
+		member.custodian, f.at.Add(2*time.Minute)); err != nil {
+		t.Fatalf("member sync: %v", err)
+	}
+
+	payloadFor := func(key string) protocol.MemoryAppendPayload {
+		payload := protocol.MemoryAppendPayload{
+			Schema: protocol.SchemaMemoryAppendV1, Action: protocol.MemoryActionRemember,
+			Key: key, Scope: protocol.MemoryScopeTeam, ScopeRef: f.team,
+			Owner: f.memberA, Title: "Northgate", Body: secret, Tags: []string{"diligence"},
+			Sensitivity: protocol.MemorySensitivityPrivate,
+		}
+		memoryID, err := protocol.MemoryID(f.repository, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload.MemoryID = memoryID
+		return payload
+	}
+
+	// The baseline: while the projection and custody agree, sealing works and
+	// seals under epoch 1. Without this the refusal below would prove only
+	// that sealing is broken.
+	sealedAtOne, epoch, err := cliapp.SealMemoryPayload(context.Background(), member.custodian,
+		f.teamEpochs(), f.repository, payloadFor("incident/northgate"))
+	if err != nil {
+		t.Fatalf("sealing while current was refused: %v", err)
+	}
+	if epoch != firstSet.Epoch {
+		t.Fatalf("sealed under epoch %d, want %d", epoch, firstSet.Epoch)
+	}
+
+	// The team rotates. The rotation is signed and indexed; the member's
+	// workspace is not told and does not sync.
+	secondSet := f.recipientSetForNextEpoch()
+	if secondSet.Epoch != firstSet.Epoch+1 {
+		t.Fatalf("second rotation epoch = %d, want %d", secondSet.Epoch, firstSet.Epoch+1)
+	}
+	rotation2 := f.publishRotation(secondSet, rotation1.ID.Hex(), f.at.Add(4*time.Minute), rotation1.ID.Hex())
+	secondKey, secondDeliveries := f.distribute(rotation2, secondSet, f.at.Add(4*time.Minute+time.Second))
+	if secondKey.Bytes() == firstKey.Bytes() {
+		t.Fatal("the rotation reused the previous epoch's key material")
+	}
+
+	t.Run("the unsynced workspace is refused rather than sealing under the epoch it holds", func(t *testing.T) {
+		_, _, err := cliapp.SealMemoryPayload(context.Background(), member.custodian,
+			f.teamEpochs(), f.repository, payloadFor("incident/eastgate"))
+		if err == nil {
+			t.Fatal("a workspace one rotation behind sealed a team memory")
+		}
+		if !errors.Is(err, epochcustody.ErrStaleEpoch) {
+			t.Fatalf("refusal = %v, want ErrStaleEpoch", err)
+		}
+		// The operator has to be told what to do about it, and the answer is
+		// not "retry".
+		if !strings.Contains(err.Error(), "manifest grant sync-keys") {
+			t.Fatalf("the refusal does not name the remediation: %v", err)
+		}
+		var outcome *cliapp.OutcomeError
+		if !errors.As(err, &outcome) || outcome.Code != "epoch_key_stale" {
+			t.Fatalf("refusal is not classified as a stale epoch: %#v", outcome)
+		}
+	})
+
+	t.Run("and the record it would have written is unopenable by a member holding only the current epoch", func(t *testing.T) {
+		// This is the loss the refusal prevents, performed against the record
+		// sealed under epoch 1 while it was still current. A workspace that
+		// joined at epoch 2 holds epoch 2 and nothing else.
+		if _, err := nip34.OpenMemoryContent(secondKey, sealedAtOne.Sealed, nip34.MemoryContentBinding{
+			Repository: f.repository, MemoryID: sealedAtOne.MemoryID, Team: f.team, Epoch: secondSet.Epoch,
+		}); err == nil {
+			t.Fatal("a memory sealed under the previous epoch opened under the current one")
+		}
+	})
+
+	t.Run("syncing the rotation makes the same command succeed, under the current epoch", func(t *testing.T) {
+		for _, delivery := range secondDeliveries {
+			relay.wraps = append(relay.wraps, delivery.GiftWrap)
+		}
+		synced := member.reopen(t, f.memberAKey)
+		if _, err := epochcustody.Observe(context.Background(), relay, []string{"wss://relay.test"},
+			synced.custodian, f.at.Add(5*time.Minute)); err != nil {
+			t.Fatalf("member resync: %v", err)
+		}
+		payload, epoch, err := cliapp.SealMemoryPayload(context.Background(), synced.custodian,
+			f.teamEpochs(), f.repository, payloadFor("incident/eastgate"))
+		if err != nil {
+			t.Fatalf("sealing after a resync was refused: %v", err)
+		}
+		if epoch != secondSet.Epoch {
+			t.Fatalf("sealed under epoch %d after resync, want %d", epoch, secondSet.Epoch)
+		}
+		// And it opens for somebody holding only the current epoch, which is
+		// the property the refusal was protecting.
+		content, err := nip34.OpenMemoryContent(secondKey, payload.Sealed, nip34.MemoryContentBinding{
+			Repository: f.repository, MemoryID: payload.MemoryID, Team: f.team, Epoch: secondSet.Epoch,
+		})
+		if err != nil {
+			t.Fatalf("the resealed memory does not open under the current epoch: %v", err)
+		}
+		if content.Body != secret {
+			t.Fatalf("decrypted body = %q", content.Body)
+		}
+	})
 }

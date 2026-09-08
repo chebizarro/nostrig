@@ -79,6 +79,19 @@ var (
 	// The usual cause is a workspace whose signer has been changed: the
 	// ciphertext was sealed to a public key this signer's secret cannot reach.
 	ErrUnsealable = errors.New("held epoch key could not be reopened by this signer")
+	// ErrStaleEpoch means the newest epoch this workspace holds is older than
+	// the epoch the team's signed state has advanced to.
+	//
+	// Sealing under it would produce content that is unreadable to anyone who
+	// joined after the rotation, because a rotation distributes only the new
+	// epoch's key to the new recipient set. The later joiner holds N+1 and the
+	// ciphertext is under N: not a permission failure it can appeal, but a
+	// record nobody can ever open again.
+	ErrStaleEpoch = errors.New("held epoch is stale, run `manifest grant sync-keys`")
+	// ErrEpochUnverified means the caller could not name the epoch the team's
+	// signed state commits to, so no held epoch can be shown to be current.
+	// Sealing proceeds only against a known team epoch.
+	ErrEpochUnverified = errors.New("the team's current epoch is unknown; reindex the repository before sealing")
 )
 
 // Record is one epoch key at rest.
@@ -265,9 +278,10 @@ func (s *Store) Lookup(ctx context.Context, team string, epoch uint64, holder st
 //
 // It exists because sealing has to choose an epoch, and the newest key the
 // workspace actually holds is the only epoch it can both seal under and be
-// sure it can reopen. Callers that care whether that is also the team's
-// *current* epoch must check the team policy index; custody deliberately does
-// not guess.
+// sure it can reopen. Whether that is also the team's *current* epoch is a
+// question about signed state, which custody has no index to answer; the
+// answer is supplied to ResolveLatest, which refuses a held epoch the team has
+// already superseded.
 func (s *Store) LatestEpoch(ctx context.Context, team, holder string) (Record, error) {
 	records, err := s.List(ctx)
 	if err != nil {
@@ -542,8 +556,29 @@ func (c *Custodian) Resolve(ctx context.Context, team string, epoch uint64) (nip
 	return c.open(ctx, record)
 }
 
-// ResolveLatest reopens the newest key held for a team.
-func (c *Custodian) ResolveLatest(ctx context.Context, team string) (nip34.TeamEpochKey, uint64, error) {
+// ResolveLatest reopens the newest key held for a team, and refuses it if the
+// team has moved on.
+//
+// currentEpoch is the epoch the team's signed state commits to, which the
+// caller reads from the team-policy projection. It is a parameter rather than
+// something custody looks up because custody has no index and must not grow
+// one: what it can do is refuse to hand out a key the caller has just been
+// told is superseded.
+//
+// Passing it is not optional and the zero value is not a way out. nostrig-ye0e
+// named the failure: the newest epoch a workspace HOLDS and the newest epoch
+// the TEAM has are different numbers after a rotation this workspace has not
+// synced, and sealing under the held one produces a record that opens for the
+// people who were already there and for nobody who joins later. That is a
+// silent, permanent loss dressed as a successful write, so the unverified case
+// -- currentEpoch 0, meaning the caller could not name the team's epoch --
+// fails closed exactly like the stale case.
+//
+// A held epoch NEWER than the signed one is allowed. It means the local index
+// has not yet ingested the rotation whose key this workspace already received,
+// which is an ordering an honest sync produces, and the newest key the team
+// distributed is still the right one to seal under.
+func (c *Custodian) ResolveLatest(ctx context.Context, team string, currentEpoch uint64) (nip34.TeamEpochKey, uint64, error) {
 	holder, err := c.Holder(ctx)
 	if err != nil {
 		return nip34.TeamEpochKey{}, 0, err
@@ -551,6 +586,16 @@ func (c *Custodian) ResolveLatest(ctx context.Context, team string) (nip34.TeamE
 	record, err := c.store.LatestEpoch(ctx, team, holder)
 	if err != nil {
 		return nip34.TeamEpochKey{}, 0, err
+	}
+	if currentEpoch == 0 {
+		return nip34.TeamEpochKey{}, 0, fmt.Errorf(
+			"this workspace holds epoch %d for %s and the team's signed state names no epoch: %w",
+			record.Epoch, team, ErrEpochUnverified)
+	}
+	if record.Epoch < currentEpoch {
+		return nip34.TeamEpochKey{}, 0, fmt.Errorf(
+			"this workspace holds epoch %d for %s but the team's signed state has advanced to epoch %d: %w",
+			record.Epoch, team, currentEpoch, ErrStaleEpoch)
 	}
 	key, err := c.open(ctx, record)
 	if err != nil {
