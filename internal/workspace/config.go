@@ -21,7 +21,8 @@ const (
 	SchemaV1         = "manifest.workspace.v1"
 	DefaultIndexPath = ".manifest/index.db"
 	maxConfigBytes   = 64 << 10
-	maxRelays        = 16
+	maxRelays           = 16
+	maxBlossomServers   = 16
 )
 
 var signerReferencePattern = regexp.MustCompile(`^env:MANIFEST_[A-Z0-9_]+$`)
@@ -31,6 +32,7 @@ type Config struct {
 	Schema         string   `json:"schema"`
 	RepositoryAddr string   `json:"repository_addr"`
 	Relays         []string `json:"relays"`
+	BlossomServers []string `json:"blossom_servers,omitempty"`
 	SignerRef      string   `json:"signer_ref,omitempty"`
 	IndexPath      string   `json:"index_path"`
 }
@@ -98,6 +100,10 @@ func NormalizeConfig(config Config) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	blossomServers, err := normalizeBlossomServers(config.BlossomServers)
+	if err != nil {
+		return Config{}, err
+	}
 	signerRef := strings.TrimSpace(config.SignerRef)
 	if signerRef != "" && !signerReferencePattern.MatchString(signerRef) {
 		return Config{}, fmt.Errorf("signer_ref must be empty or an env:MANIFEST_* reference")
@@ -110,6 +116,7 @@ func NormalizeConfig(config Config) (Config, error) {
 		Schema:         SchemaV1,
 		RepositoryAddr: repository,
 		Relays:         relays,
+		BlossomServers: blossomServers,
 		SignerRef:      signerRef,
 		IndexPath:      indexPath,
 	}, nil
@@ -229,6 +236,61 @@ func rejectDuplicateTopLevelFields(body []byte) error {
 		return fmt.Errorf("decode workspace config: %w", err)
 	}
 	return requireJSONEOF(decoder)
+}
+
+func normalizeBlossomServers(values []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		normalized, err := normalizeBlossomServerURL(value)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := seen[normalized]; ok {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		result = append(result, normalized)
+	}
+	if len(result) > maxBlossomServers {
+		return nil, fmt.Errorf("at most %d blossom servers are allowed", maxBlossomServers)
+	}
+	sort.Strings(result)
+	return result, nil
+}
+
+func normalizeBlossomServerURL(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", fmt.Errorf("blossom server URL must not be empty")
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return "", fmt.Errorf("invalid blossom server URL %q: %w", value, err)
+	}
+	parsed.Scheme = strings.ToLower(parsed.Scheme)
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", fmt.Errorf("blossom server URL %q must use http or https", value)
+	}
+	if parsed.Opaque != "" || parsed.Hostname() == "" {
+		return "", fmt.Errorf("blossom server URL %q must include a host", value)
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("blossom server URL %q must not contain credentials, query parameters, or fragments", value)
+	}
+	hostname := strings.ToLower(parsed.Hostname())
+	if port := parsed.Port(); port != "" {
+		parsed.Host = net.JoinHostPort(hostname, port)
+	} else if strings.Contains(hostname, ":") {
+		parsed.Host = "[" + hostname + "]"
+	} else {
+		parsed.Host = hostname
+	}
+	if parsed.Path == "/" {
+		parsed.Path = ""
+	}
+	parsed.RawPath = ""
+	return parsed.String(), nil
 }
 
 func requireJSONEOF(decoder *json.Decoder) error {
