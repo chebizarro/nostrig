@@ -1395,6 +1395,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -1653,6 +1654,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -1677,6 +1679,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "reason",
         "recover_until",
         "repo_addr"
@@ -1702,6 +1705,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -1750,6 +1754,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "repo_addr"
       ],
       "AllowedRoles": [
@@ -1801,6 +1806,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "repo_addr"
       ],
       "AllowedRoles": [
@@ -1895,6 +1901,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -1943,6 +1950,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -1991,6 +1999,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "repo_addr"
       ],
       "AllowedRoles": [
@@ -2014,6 +2023,7 @@
         "task_id"
       ],
       "OptionalParams": [
+        "expected_frontier_digest",
         "repo_addr"
       ],
       "AllowedRoles": [

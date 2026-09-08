@@ -1334,6 +1334,7 @@
       ],
       "optional": [
         "repo_addr",
+        "expected_frontier_digest",
         "reason"
       ]
     },
@@ -1513,6 +1514,7 @@
       ],
       "optional": [
         "repo_addr",
+        "expected_frontier_digest",
         "reason"
       ]
     },
@@ -1528,6 +1530,7 @@
       ],
       "optional": [
         "repo_addr",
+        "expected_frontier_digest",
         "recover_until",
         "reason"
       ]
@@ -1545,6 +1548,7 @@
       ],
       "optional": [
         "repo_addr",
+        "expected_frontier_digest",
         "reason"
       ]
     },
@@ -1623,7 +1627,8 @@
         "base_event_id"
       ],
       "optional": [
-        "repo_addr"
+        "repo_addr",
+        "expected_frontier_digest"
       ]
     },
     {
@@ -1684,7 +1689,8 @@
         "base_event_id"
       ],
       "optional": [
-        "repo_addr"
+        "repo_addr",
+        "expected_frontier_digest"
       ]
     },
     {
@@ -1760,6 +1766,7 @@
       ],
       "optional": [
         "repo_addr",
+        "expected_frontier_digest",
         "reason"
       ]
     },
@@ -1821,6 +1828,7 @@
       ],
       "optional": [
         "repo_addr",
+        "expected_frontier_digest",
         "reason"
       ]
     },
@@ -1851,7 +1859,8 @@
         "base_event_id"
       ],
       "optional": [
-        "repo_addr"
+        "repo_addr",
+        "expected_frontier_digest"
       ]
     },
     {
@@ -1865,7 +1874,8 @@
         "base_event_id"
       ],
       "optional": [
-        "repo_addr"
+        "repo_addr",
+        "expected_frontier_digest"
       ]
     },
     {

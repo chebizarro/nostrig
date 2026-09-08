@@ -205,29 +205,74 @@ than a silent default.
 
 ### Who sends it
 
-`cliapp.WritesV3OnlyFields` decides, from the closed table
-`v3OnlyTaskUpdateParams`, whether a mutation reaches state the compatibility
-revision cannot see. `bd update` sends the token when it does; `bd dep add` and
+`cliapp.WritesV3OnlyFields` decides whether a mutation reaches state the
+compatibility revision cannot see. It consults two closed tables:
+`v3OnlyTaskUpdateParams` for `task/update` parameter names, and
+`v3OnlyLifecycleOperations` for lifecycle methods, which name no field at all --
+`bd pin` sends no parameter beyond its base and still writes `pinned`.
+
+`bd update` sends the token when its fields require it; `bd dep add` and
 `bd dep remove` always send it, because a dependency edge is V3-only by shape --
 `relay.go` pins `updated_at` across edge changes precisely so they cannot move
 the compatibility revision.
 
-That table fails open: a name in it that is not a real `task/update` parameter
-would silently reclassify its field as V2-only and quietly restore the defect.
-`cliapp.TestV3OnlyTaskUpdateParamsMatchesProtocolDelta` checks every name
+Both tables fail open: a name in either that is not a real parameter or
+operation would silently reclassify as V2-only and quietly restore the defect.
+`cliapp.TestV3OnlyTaskUpdateParamsMatchesProtocolDelta` and
+`cliapp.TestV3OnlyLifecycleOperationsAreDeclaredAndReachable` check every entry
 against the published method manifest for that reason.
+
+### The lifecycle methods (closed gap, nostrig-675u)
+
+Lifecycle methods write V3-only state through their own methods rather than
+through `task/update`, so `task/update`'s protection did not reach them. Which
+of them are actually exposed was settled by walking each one through the real
+preparation path and comparing the compatibility revision across the write,
+rather than by reading the field tables:
+
+| Method | Compatibility revision moves? | Protected |
+| --- | --- | --- |
+| `task/pin`, `task/unpin` | no -- `pinned` is V3-only and nothing else is written | yes |
+| `task/hook`, `task/unhook` | no -- `hooked`, same shape | yes |
+| `task/defer` | **only on the first defer** | yes |
+| `task/archive`, `task/unarchive` | no -- `archived_at` is V3-only | yes |
+| `task/delete`, `task/restore` | no -- `deleted_at`/`recover_until` are V3-only | yes |
+| `task/duplicate` | no -- `duplicate_of` is V3-only, status unchanged | yes |
+| `task/undefer`, `task/reopen` | yes -- moves the projected status | not needed |
+| `task/duplicate-merge`, `task/purge` | yes -- also closes the task | not needed |
+
+`defer_until` is the sharpest case in the whole contract, and it is sharper than
+it first looks. Deferring a task that is *not* already deferred also moves it to
+the `deferred` status, which the V2 projection carries -- so `base_event_id`
+moves with it and refuses the concurrent writer correctly. It is the **re-defer**
+-- moving the deadline on an already-deferred task -- that writes nothing V2 can
+see. And unlike `pinned` or `hooked`, which are idempotent flags whose concurrent
+writers settle on the same value, "defer to Monday" and "defer to Friday" are
+different facts. Last-writer-wins does not reconcile them; it destroys one.
+`taskfabric.TestConcurrentRedeferLosesADeadlineWithoutTheStrictBase` walks that
+exact sequence.
+
+The methods that already move the projected status are deliberately left alone.
+Each of them writes V3-only state too, but never *only* V3-only state, so
+`base_event_id` already refuses their concurrent writer. Making them cite the
+strict-V3 base would add no protection and would refuse writes they currently
+admit correctly -- the false-conflict outcome the compatibility revision exists
+to avoid. `cliapp.TestLifecycleOperationsThatMoveTheStatusAreNotClassifiedV3Only`
+pins that exclusion so it stays a decision rather than an oversight.
 
 ### Residual gaps
 
-Two remain, both narrower than the original but real. The coordinator-side
-check is method-agnostic and already landed, so both are client-side wiring
-rather than protocol work.
-
-*The lifecycle methods.* `pin`/`hook` (`pinned`, `hooked`) and
-`defer`/`undefer` (`defer_until`) write a single V3-only field through their own
-methods rather than through `task/update`. They do not yet declare or send the
-token and remain last-writer-wins. `pin` and `hook` are idempotent toggles, so
-a lost update there is recoverable by repeating it; `defer_until` is not.
+*`task/supersede`.* Surfaced while enumerating the lifecycle methods, and it is
+not merely unwired -- it is a different shape. `superseded_by` is V3-only, so the
+defect applies, but `task/supersede` links two tasks and already carries two
+bases (`base_event_id` and `replacement_base_event_id`) through the grouped
+dual-write path. One frontier digest cannot express two frontiers. Protecting it
+needs a second token (`replacement_expected_frontier_digest`) and a coordinator
+check against the replacement task's frontier, which is genuinely new machinery
+rather than an application of this convention. It is deliberately excluded from
+`v3OnlyLifecycleOperations` rather than half-protected, because sending one
+digest would protect the primary task and silently leave the replacement
+exposed -- a check that looks like coverage and is not.
 
 *The browser.* `web/src/domain/mutation/registry.ts` cites the compatibility
 revision as its base for the same reason the CLI does -- a relay-only browser
@@ -250,3 +295,11 @@ Both halves of the fix are pinned by rule tests:
 | Classification is not vacuous | `cliapp.TestWritesV3OnlyFieldsIgnoresV2VisibleWrites` |
 | A rebase never inherits a stale digest | `cliapp.TestRebaseNeverInheritsAStaleFrontierDigest` |
 | Omitting it on rebase drops it rather than keeping it | `cliapp.TestRebaseWithoutAFrontierDigestDropsIt` |
+| A concurrent re-defer cannot destroy a deadline | `taskfabric.TestConcurrentRedeferLosesADeadlineWithoutTheStrictBase` |
+| ...and without the token it still can, unchanged | `taskfabric.TestConcurrentRedeferWithoutTheStrictBaseStillLosesTheDeadline` |
+| Every protected lifecycle method refuses a stale frontier | `taskfabric.TestLifecycleV3OnlyWritesRefuseAStaleFrontier` |
+| ...and still admits a caller that omits it | `taskfabric.TestLifecycleV3OnlyWritesWithoutAStrictBaseAreStillAdmitted` |
+| The lifecycle table cannot fail open, and the methods declare the param | `cliapp.TestV3OnlyLifecycleOperationsAreDeclaredAndReachable` |
+| Status-moving lifecycle methods are excluded on purpose | `cliapp.TestLifecycleOperationsThatMoveTheStatusAreNotClassifiedV3Only` |
+| `bd` actually sends the token on the protected commands | `main.TestLifecycleCommandsSendTheStrictV3Base` |
+| ...and does not send it on the ones that do not need it | `main.TestLifecycleCommandsThatMoveTheStatusDoNotSendTheStrictV3Base` |

@@ -11,16 +11,23 @@ import (
 // Stable CLI operation labels. They are resolved to method names through the
 // unified taskfabric registry; nothing here addresses a method directly.
 const (
-	OpTaskCreate     = "task-create"
-	OpTaskUpdate     = "task-update"
-	OpTaskClaim      = "task-claim"
-	OpTaskClose      = "task-close"
-	OpTaskReopen     = "task-reopen"
-	OpTaskDefer      = "task-defer"
-	OpTaskUndefer    = "task-undefer"
-	OpTaskDelete     = "task-delete"
-	OpTaskRestore    = "task-restore"
-	OpTaskPurge      = "task-purge"
+	OpTaskCreate  = "task-create"
+	OpTaskUpdate  = "task-update"
+	OpTaskClaim   = "task-claim"
+	OpTaskClose   = "task-close"
+	OpTaskReopen  = "task-reopen"
+	OpTaskDefer   = "task-defer"
+	OpTaskUndefer = "task-undefer"
+	OpTaskDelete  = "task-delete"
+	OpTaskRestore = "task-restore"
+	OpTaskPurge   = "task-purge"
+	// Archive and duplicate have no bd command today. They are named here
+	// because they are lifecycle methods that write V3-only state, and the
+	// classification table below is a statement about the protocol surface
+	// rather than about which subset of it this CLI happens to expose.
+	OpTaskArchive    = "task-archive"
+	OpTaskUnarchive  = "task-unarchive"
+	OpTaskDuplicate  = "task-duplicate"
 	OpTaskPin        = "task-pin"
 	OpTaskUnpin      = "task-unpin"
 	OpTaskHook       = "task-hook"
@@ -139,6 +146,17 @@ func DecodeEdgeJSON(value string) (EdgeSpec, error) {
 // every operation that changes an existing task: without it the coordinator
 // cannot detect that another writer moved the task first.
 type TaskMutationRequest struct {
+	// Operation is the CLI operation label this request will be submitted as.
+	//
+	// task/update names the state it writes in its parameters, so
+	// WritesV3OnlyFields can classify it from Fields alone. A lifecycle method
+	// does not: `bd pin` sends no field at all and still writes the V3-only
+	// `pinned` scalar, and `bd defer` sends only `defer_until`, which is not a
+	// task/update parameter name. For those the operation itself is the
+	// classification, so it has to travel with the request.
+	//
+	// It is not a parameter. TaskParams never renders it.
+	Operation   string
 	TaskID      string
 	BaseEventID string
 	// ExpectedFrontierDigest is the optional strict-V3 base. BaseEventID is
@@ -187,10 +205,53 @@ var v3OnlyTaskUpdateParams = map[string]struct{}{
 	"add_edges": {}, "remove_edge_ids": {},
 }
 
+// v3OnlyLifecycleOperations is the closed set of lifecycle CLI operations whose
+// entire effect lands in V3-only state, so that the compatibility revision does
+// not move across them and base_event_id alone cannot refuse a concurrent
+// writer (nostrig-675u, extending nostrig-gsg6).
+//
+// Membership was established by walking each method through the real
+// preparation path and comparing the compatibility revision before and after;
+// TestLifecycleOperationsThatWriteV3OnlyStateDeclareTheStrictBase pins the set
+// against the method registry so the two cannot drift.
+//
+// Deliberately absent, because each one also moves the projected V2 status and
+// therefore moves the compatibility revision with it -- base_event_id already
+// refuses their concurrent writer:
+//
+//	task-undefer, task-reopen  -- move the status out of deferred/closed
+//	task-duplicate-merge       -- also closes the task
+//	task-purge                 -- also closes and redacts
+//
+// Also absent, and NOT because it is safe: task-supersede writes the V3-only
+// `superseded_by` but links two tasks under two separate bases
+// (base_event_id and replacement_base_event_id) through the grouped dual-write
+// path. One digest cannot express two frontiers, so protecting it needs a
+// second token rather than this one. See the follow-up recorded in
+// docs/designs/compatibility-revision-cas-contract.md.
+var v3OnlyLifecycleOperations = map[string]struct{}{
+	// defer_until is V3-only. Deferring an already-deferred task moves nothing
+	// the V2 projection carries, and a deadline that loses is destroyed rather
+	// than restated -- the one genuinely non-idempotent case in this set.
+	OpTaskDefer: {},
+	// pinned / hooked are V3-only booleans and these methods write nothing else.
+	OpTaskPin: {}, OpTaskUnpin: {}, OpTaskHook: {}, OpTaskUnhook: {},
+	// deleted_at, recover_until and archived_at are V3-only tombstone and
+	// archival state the V2 projection omits entirely.
+	OpTaskDelete: {}, OpTaskRestore: {},
+	OpTaskArchive: {}, OpTaskUnarchive: {},
+	// duplicate_of is V3-only, and task/duplicate -- unlike task/duplicate-merge
+	// -- does not move the status.
+	OpTaskDuplicate: {},
+}
+
 // WritesV3OnlyFields reports whether a task mutation touches state the
 // compatibility revision cannot see, and therefore whether it needs the
 // strict-V3 base to be protected against a concurrent writer.
 func WritesV3OnlyFields(request TaskMutationRequest) bool {
+	if _, only := v3OnlyLifecycleOperations[strings.TrimSpace(request.Operation)]; only {
+		return true
+	}
 	if len(request.AddEdges) > 0 || len(request.RemoveEdges) > 0 {
 		return true
 	}

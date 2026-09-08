@@ -3,6 +3,7 @@ package cliapp
 import (
 	"testing"
 
+	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/chebizarro/nostrig/sdk/go/manifest"
 )
 
@@ -47,6 +48,73 @@ func TestV3OnlyTaskUpdateParamsMatchesProtocolDelta(t *testing.T) {
 	if _, found := declared["expected_frontier_digest"]; !found {
 		t.Error("task/update no longer declares expected_frontier_digest, so the strict-V3 base " +
 			"the CLI sends would be refused as an unknown parameter")
+	}
+}
+
+// TestV3OnlyLifecycleOperationsAreDeclaredAndReachable is the lifecycle
+// counterpart of the test above (nostrig-675u), and it guards the same
+// fail-open shape from two directions at once.
+//
+// A lifecycle operation label that does not resolve to a real method silently
+// classifies as V2-only, so bd stops sending the token and the write reverts to
+// last-writer-wins with no signal -- the exact defect the table exists to
+// prevent. And a method that does not DECLARE expected_frontier_digest would
+// refuse the token as an unknown parameter, turning a protected write into a
+// hard failure. Both are invisible to every other test.
+func TestV3OnlyLifecycleOperationsAreDeclaredAndReachable(t *testing.T) {
+	if len(v3OnlyLifecycleOperations) == 0 {
+		t.Fatal("the V3-only lifecycle table is empty, so no lifecycle write would ever cite the strict-V3 base")
+	}
+	for operation := range v3OnlyLifecycleOperations {
+		method, ok := taskfabric.MethodNameForCLIOperation(operation)
+		if !ok {
+			t.Errorf("v3OnlyLifecycleOperations names %q, which resolves to no method; "+
+				"WritesV3OnlyFields would never match it and the lifecycle write would "+
+				"silently lose its concurrency protection", operation)
+			continue
+		}
+		info, found := manifest.Method(method)
+		if !found {
+			t.Errorf("the published manifest no longer declares %s", method)
+			continue
+		}
+		declared := false
+		for _, name := range info.OptionalParams {
+			if name == "expected_frontier_digest" {
+				declared = true
+				break
+			}
+		}
+		if !declared {
+			t.Errorf("%s does not declare expected_frontier_digest, so the strict-V3 base the CLI "+
+				"sends for %q would be refused as an unknown parameter rather than checked",
+				method, operation)
+		}
+	}
+}
+
+// TestLifecycleOperationsThatMoveTheStatusAreNotClassifiedV3Only is the
+// not-vacuous half of the lifecycle table.
+//
+// Every one of these writes V3-only state too -- undefer clears defer_until,
+// purge redacts -- but each also moves the projected V2 status, so the
+// compatibility revision moves with it and base_event_id already refuses the
+// concurrent writer. Classifying them V3-only would not add protection; it
+// would only make them refuse writes they used to admit correctly, which is the
+// false-conflict outcome the compatibility revision exists to avoid.
+func TestLifecycleOperationsThatMoveTheStatusAreNotClassifiedV3Only(t *testing.T) {
+	for _, operation := range []string{OpTaskUndefer, OpTaskReopen, OpTaskPurge, OpTaskClose, OpTaskClaim} {
+		if WritesV3OnlyFields(TaskMutationRequest{Operation: operation, TaskID: "task-1"}) {
+			t.Errorf("%q moves the projected V2 status, so base_event_id already refuses its "+
+				"concurrent writer; citing the strict-V3 base only adds false conflicts", operation)
+		}
+	}
+	for _, operation := range []string{OpTaskDefer, OpTaskPin, OpTaskUnpin, OpTaskHook, OpTaskUnhook,
+		OpTaskDelete, OpTaskRestore, OpTaskArchive, OpTaskUnarchive, OpTaskDuplicate} {
+		if !WritesV3OnlyFields(TaskMutationRequest{Operation: operation, TaskID: "task-1"}) {
+			t.Errorf("%q lands entirely in V3-only state, so it must cite the strict-V3 base or it "+
+				"has no concurrency protection at all", operation)
+		}
 	}
 }
 

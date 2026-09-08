@@ -467,7 +467,23 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "task/defer", CLIOperation: "task-defer", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "defer_until"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
+		// `expected_frontier_digest` is the optional strict-V3 base, declared here
+		// for the same reason it is declared on task/update
+		// (docs/designs/compatibility-revision-cas-contract.md, nostrig-675u).
+		//
+		// defer_until is the sharpest case in the whole contract. Deferring a task
+		// that is not already deferred also moves it to the `deferred` status,
+		// which the V2 projection carries, so base_event_id moves with it and
+		// refuses a concurrent writer. Re-deferring a task that is ALREADY
+		// deferred changes nothing the V2 projection can see: the status is
+		// already `deferred`, and defer_until is V3-only. The compatibility
+		// revision does not move, both writers are admitted, and the later
+		// deadline simply replaces the earlier one.
+		//
+		// Unlike pin or hook this is not an idempotent flag settling on the same
+		// value. "Defer to Monday" and "defer to Friday" are different facts, and
+		// the losing one is destroyed rather than merely restated.
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "defer_until"}, Optional: []string{"repo_addr", "expected_frontier_digest", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
 		Name: "task/undefer", CLIOperation: "task-undefer", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
@@ -482,37 +498,48 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "task/archive", CLIOperation: "task-archive", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: protectedTransitionRoles(),
+		// archived_at is V3-only and archiving does not move the projected V2
+		// status, so the compatibility revision does not move across an archive.
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "expected_frontier_digest", "reason"}}, AllowedRoles: protectedTransitionRoles(),
 	},
 	{
 		Name: "task/unarchive", CLIOperation: "task-unarchive", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: protectedTransitionRoles(),
+		// Clearing archived_at is as invisible to the compatibility revision as
+		// setting it was.
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "expected_frontier_digest", "reason"}}, AllowedRoles: protectedTransitionRoles(),
 	},
 	{
 		Name: "task/pin", CLIOperation: "task-pin", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
+		// `pinned` is V3-only, and pinning writes nothing else, so a pin moves the
+		// causal frontier and leaves the compatibility revision exactly where it
+		// was. base_event_id alone cannot refuse a concurrent pin/unpin pair.
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "expected_frontier_digest"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
 		Name: "task/unpin", CLIOperation: "task-unpin", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "expected_frontier_digest"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
 		Name: "task/hook", CLIOperation: "task-hook", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
+		// `hooked` is V3-only on exactly the same terms as `pinned`.
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "expected_frontier_digest"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
 		Name: "task/unhook", CLIOperation: "task-unhook", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueAllowed,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr"}}, AllowedRoles: allWriteRoles(),
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "expected_frontier_digest"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
 		Name: "task/duplicate", CLIOperation: "task-duplicate", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "duplicate_of"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
+		// duplicate_of is V3-only and task/duplicate -- unlike task/duplicate-merge
+		// -- deliberately does not move the status, so it writes nothing the
+		// compatibility revision can see.
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id", "duplicate_of"}, Optional: []string{"repo_addr", "expected_frontier_digest", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
 		Name: "task/duplicate-merge", CLIOperation: "task-duplicate-merge", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
@@ -522,12 +549,18 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "task/delete", CLIOperation: "task-delete", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "recover_until", "reason"}}, AllowedRoles: allWriteRoles(),
+		// deleted_at and recover_until are both V3-only. A soft delete is a
+		// tombstone the V2 projection does not carry, so like defer_until,
+		// recover_until is a value a concurrent writer can destroy rather than
+		// merely restate.
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "expected_frontier_digest", "recover_until", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
 		Name: "task/restore", CLIOperation: "task-restore", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "reason"}}, AllowedRoles: allWriteRoles(),
+		// Clearing the tombstone is as invisible to the compatibility revision as
+		// setting it was.
+		Parameters: ParameterExpectations{Required: []string{"task_id", "base_event_id"}, Optional: []string{"repo_addr", "expected_frontier_digest", "reason"}}, AllowedRoles: allWriteRoles(),
 	},
 	{
 		Name: "task/purge", CLIOperation: "task-purge", Handler: handleTaskRichMutation, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,

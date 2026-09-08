@@ -10,7 +10,7 @@
 // contract the coordinator no longer serves.
 
 /** The published v1 schema identity this SDK was generated against. */
-export const CONTRACT_SCHEMA_ID = "1423370d550ae8ea081836173fc18223567323a4915b02aa371ed9b73df54511"
+export const CONTRACT_SCHEMA_ID = "13f7141c99b111ea52ea161e9b3a1207ffc78225461fc3699faaf004419e735f"
 
 /** Names the published contract generation. */
 export const CONTRACT_VERSION = "manifest.api.schema-contract.v1"
@@ -1210,7 +1210,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "integration-bot", "maintainer", "operator"],
     requiredParams: ["base_event_id", "task_id"],
-    optionalParams: ["reason", "repo_addr"],
+    optionalParams: ["expected_frontier_digest", "reason", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },
@@ -1298,7 +1298,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "dispatcher", "integration-bot", "maintainer", "operator"],
     requiredParams: ["base_event_id", "defer_until", "task_id"],
-    optionalParams: ["reason", "repo_addr"],
+    optionalParams: ["expected_frontier_digest", "reason", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },
@@ -1309,7 +1309,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "dispatcher", "maintainer", "operator"],
     requiredParams: ["base_event_id", "task_id"],
-    optionalParams: ["reason", "recover_until", "repo_addr"],
+    optionalParams: ["expected_frontier_digest", "reason", "recover_until", "repo_addr"],
     scopeProfiles: [],
     graphqlFields: [],
   },
@@ -1320,7 +1320,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "dispatcher", "integration-bot", "maintainer", "operator"],
     requiredParams: ["base_event_id", "duplicate_of", "task_id"],
-    optionalParams: ["reason", "repo_addr"],
+    optionalParams: ["expected_frontier_digest", "reason", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },
@@ -1375,7 +1375,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "dispatcher", "integration-bot", "maintainer", "operator"],
     requiredParams: ["base_event_id", "task_id"],
-    optionalParams: ["repo_addr"],
+    optionalParams: ["expected_frontier_digest", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },
@@ -1408,7 +1408,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "dispatcher", "integration-bot", "maintainer", "operator"],
     requiredParams: ["base_event_id", "task_id"],
-    optionalParams: ["repo_addr"],
+    optionalParams: ["expected_frontier_digest", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },
@@ -1463,7 +1463,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "dispatcher", "maintainer", "operator"],
     requiredParams: ["base_event_id", "task_id"],
-    optionalParams: ["reason", "repo_addr"],
+    optionalParams: ["expected_frontier_digest", "reason", "repo_addr"],
     scopeProfiles: [],
     graphqlFields: [],
   },
@@ -1496,7 +1496,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "integration-bot", "maintainer", "operator"],
     requiredParams: ["base_event_id", "task_id"],
-    optionalParams: ["reason", "repo_addr"],
+    optionalParams: ["expected_frontier_digest", "reason", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },
@@ -1518,7 +1518,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "dispatcher", "integration-bot", "maintainer", "operator"],
     requiredParams: ["base_event_id", "task_id"],
-    optionalParams: ["repo_addr"],
+    optionalParams: ["expected_frontier_digest", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },
@@ -1529,7 +1529,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["admin", "dispatcher", "integration-bot", "maintainer", "operator"],
     requiredParams: ["base_event_id", "task_id"],
-    optionalParams: ["repo_addr"],
+    optionalParams: ["expected_frontier_digest", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },

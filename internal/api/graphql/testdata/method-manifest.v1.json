@@ -2011,6 +2011,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -2264,6 +2265,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -2287,6 +2289,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "reason",
         "recover_until",
         "repo_addr"
@@ -2310,6 +2313,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -2454,6 +2458,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "repo_addr"
       ],
       "scope_profiles": [
@@ -2551,6 +2556,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "repo_addr"
       ],
       "scope_profiles": [
@@ -2663,6 +2669,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ]
@@ -2753,6 +2760,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "reason",
         "repo_addr"
       ],
@@ -2802,6 +2810,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "repo_addr"
       ],
       "scope_profiles": [
@@ -2825,6 +2834,7 @@
         "task_id"
       ],
       "optional_params": [
+        "expected_frontier_digest",
         "repo_addr"
       ],
       "scope_profiles": [

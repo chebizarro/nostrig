@@ -13,7 +13,7 @@ package manifest
 // ContractSchemaID is the published v1 schema identity this SDK was generated
 // against. A client may report it so a mismatch with a deployment is a fact
 // somebody can see rather than a puzzle.
-const ContractSchemaID = "1423370d550ae8ea081836173fc18223567323a4915b02aa371ed9b73df54511"
+const ContractSchemaID = "13f7141c99b111ea52ea161e9b3a1207ffc78225461fc3699faaf004419e735f"
 
 // ContractVersion names the published contract generation.
 const ContractVersion = "manifest.api.schema-contract.v1"
@@ -1040,7 +1040,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"reason", "repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "reason", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},
@@ -1130,7 +1130,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "defer_until", "task_id"},
-		OptionalParams: []string{"reason", "repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "reason", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},
@@ -1142,7 +1142,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"reason", "recover_until", "repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "reason", "recover_until", "repo_addr"},
 	},
 	"task/duplicate": {
 		Method:         "task/duplicate",
@@ -1151,7 +1151,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "duplicate_of", "task_id"},
-		OptionalParams: []string{"reason", "repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "reason", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},
@@ -1211,7 +1211,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},
@@ -1247,7 +1247,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},
@@ -1300,7 +1300,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"reason", "repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "reason", "repo_addr"},
 	},
 	"task/search": {
 		Method:         "task/search",
@@ -1333,7 +1333,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"reason", "repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "reason", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},
@@ -1357,7 +1357,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},
@@ -1369,7 +1369,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"repo_addr"},
+		OptionalParams: []string{"expected_frontier_digest", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},

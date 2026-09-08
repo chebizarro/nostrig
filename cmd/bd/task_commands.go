@@ -214,11 +214,27 @@ func lifecycleCommand(options *globalOptions, name, short, operation string,
 					return "", nil, err
 				}
 			}
-			params, err := cliapp.TaskParams(cliapp.TaskMutationRequest{
+			request := cliapp.TaskMutationRequest{
+				Operation:   operation,
 				TaskID:      mutation.revision.Identifier.Key.TaskID,
 				BaseEventID: mutation.revision.BaseEventID,
 				Fields:      fields,
-			})
+			}
+			// A lifecycle method whose whole effect is V3-only cites the
+			// strict-V3 base as well, for the same reason `bd update --design`
+			// does: the compatibility revision this CLI sends as base_event_id
+			// does not move across such a write, so it cannot refuse a
+			// concurrent one. `bd defer` is the case that matters most --
+			// re-deferring an already-deferred task moves nothing V2 can see,
+			// and a deadline that loses is gone, not merely restated.
+			//
+			// Lifecycle methods that also move the projected status -- undefer,
+			// reopen, purge -- are left exactly as they were; base_event_id
+			// already refuses their concurrent writer.
+			if cliapp.WritesV3OnlyFields(request) {
+				request.ExpectedFrontierDigest = mutation.revision.FrontierDigest
+			}
+			params, err := cliapp.TaskParams(request)
 			return operation, params, err
 		})
 	}
@@ -237,9 +253,14 @@ func newLifecycleCommands(options *globalOptions) []*cobra.Command {
 	pin := &cobra.Command{Use: "pin <id>", Short: "Pin or unpin a task", Args: exactArgs(1)}
 	pin.RunE = func(cmd *cobra.Command, positional []string) error {
 		return withMutation(cmd, options, positional[0], func(mutation mutationContext) (string, map[string]any, error) {
+			// `pinned` is V3-only, so the compatibility revision does not move
+			// across a pin and cannot refuse a concurrent unpin. The strict-V3
+			// base is the only token that can.
 			params, err := cliapp.TaskParams(cliapp.TaskMutationRequest{
-				TaskID:      mutation.revision.Identifier.Key.TaskID,
-				BaseEventID: mutation.revision.BaseEventID,
+				Operation:              bdcompat.PinOperation(pinOff),
+				TaskID:                 mutation.revision.Identifier.Key.TaskID,
+				BaseEventID:            mutation.revision.BaseEventID,
+				ExpectedFrontierDigest: mutation.revision.FrontierDigest,
 			})
 			return bdcompat.PinOperation(pinOff), params, err
 		})
@@ -249,9 +270,12 @@ func newLifecycleCommands(options *globalOptions) []*cobra.Command {
 	hook := &cobra.Command{Use: "hook <id>", Short: "Hook or unhook a task", Args: exactArgs(1)}
 	hook.RunE = func(cmd *cobra.Command, positional []string) error {
 		return withMutation(cmd, options, positional[0], func(mutation mutationContext) (string, map[string]any, error) {
+			// `hooked` is V3-only on the same terms as `pinned`.
 			params, err := cliapp.TaskParams(cliapp.TaskMutationRequest{
-				TaskID:      mutation.revision.Identifier.Key.TaskID,
-				BaseEventID: mutation.revision.BaseEventID,
+				Operation:              bdcompat.HookOperation(hookOff),
+				TaskID:                 mutation.revision.Identifier.Key.TaskID,
+				BaseEventID:            mutation.revision.BaseEventID,
+				ExpectedFrontierDigest: mutation.revision.FrontierDigest,
 			})
 			return bdcompat.HookOperation(hookOff), params, err
 		})
