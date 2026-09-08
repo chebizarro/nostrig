@@ -970,12 +970,27 @@ func queueFailureCode(kind ErrorKind) string {
 	}
 }
 
+func queueEntryConflicts(flush QueueFlushResult) []QueueEntryConflict {
+	details := make([]QueueEntryConflict, 0, flush.Conflicted)
+	for _, outcome := range flush.Outcomes {
+		if outcome.State != mutationqueue.StateConflicted {
+			continue
+		}
+		reason := strings.TrimSpace(outcome.Reason)
+		if reason == "" {
+			reason = strings.TrimSpace(outcome.Code)
+		}
+		details = append(details, QueueEntryConflict{EntryID: outcome.QueueID, Reason: reason})
+	}
+	return details
+}
+
 // flushOutcomeError reports the most consequential outcome so the caller's exit
 // table can classify a mixed flush deterministically.
 func flushOutcomeError(flush QueueFlushResult) error {
 	switch {
 	case flush.Conflicted > 0:
-		return Conflict(ReasonQueueFlushConflicted,
+		return ConflictWithDetails(ReasonQueueFlushConflicted, queueEntryConflicts(flush),
 			fmt.Errorf("%d queued mutation(s) conflicted with the authoritative revision", flush.Conflicted))
 	case flush.Rejected > 0:
 		return Rejected("queue_flush_rejected",

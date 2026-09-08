@@ -69,11 +69,12 @@ type ResultEnvelope struct {
 // ErrorDetail carries a stable code plus safe remediation metadata. It never
 // contains secrets or raw remote payloads.
 type ErrorDetail struct {
-	Code           string `json:"code"`
-	Message        string `json:"message"`
-	Remediation    string `json:"remediation"`
-	Ambiguous      bool   `json:"ambiguous"`
-	RequestEventID string `json:"request_event_id"`
+	Code            string                      `json:"code"`
+	Message         string                      `json:"message"`
+	Remediation     string                      `json:"remediation"`
+	Ambiguous       bool                        `json:"ambiguous"`
+	RequestEventID  string                      `json:"request_event_id"`
+	ConflictDetails []cliapp.QueueEntryConflict `json:"conflict_details,omitempty"`
 }
 
 // ErrorEnvelope is the single object emitted on stderr when a command fails.
@@ -169,11 +170,12 @@ func NewErrorEnvelope(command string, err error) ErrorEnvelope {
 		Schema:  ErrorSchema,
 		Command: CommandOf(err, command),
 		Error: ErrorDetail{
-			Code:           code,
-			Message:        message,
-			Remediation:    remediation,
-			Ambiguous:      ambiguous,
-			RequestEventID: requestEventID,
+			Code:            code,
+			Message:         message,
+			Remediation:     remediation,
+			Ambiguous:       ambiguous,
+			RequestEventID:  requestEventID,
+			ConflictDetails: cliapp.ErrorConflictDetails(err),
 		},
 	}
 }

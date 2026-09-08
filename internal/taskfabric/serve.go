@@ -1108,12 +1108,7 @@ func (h *Handler) dispatchMemoryQuery(ctx context.Context, descriptor MethodDesc
 	if primeResult != nil {
 		return buildPrimeResponse(primeResult), nil
 	}
-	completeness, missing := memoryResultQualification(result)
-	return map[string]any{
-		"schema": "nostrig.memories.v1", "repository": result.Repository, "generation_id": result.GenerationID,
-		"evaluated_at": now.UTC(), "completeness": completeness, "missing_seed_provenance": missing,
-		"memories": result.Memories,
-	}, nil
+	return buildListResponse(result, now), nil
 }
 
 func positiveIntParam(params map[string]any, key string) (int, bool, error) {
@@ -1729,6 +1724,16 @@ func cleanTaskIDs(ids []string) []string {
 	}
 	return cleanStrings(out)
 }
+
+func buildListResponse(result memorysvc.MemoryQueryResult, evaluatedAt time.Time) map[string]any {
+	completeness, missing := memoryResultQualification(result)
+	return map[string]any{
+		"schema": "nostrig.memories.v1", "repository": result.Repository, "generation_id": result.GenerationID,
+		"evaluated_at": evaluatedAt.UTC(), "completeness": completeness, "missing_seed_provenance": missing,
+		"memories": result.Memories, "omitted_sealed": result.OmittedSealed,
+	}
+}
+
 func buildPrimeResponse(primeResult *memorysvc.PrimeResult) map[string]any {
 	return map[string]any{
 		"schema": "nostrig.memory-prime.v1", "repository": primeResult.Repository, "generation_id": primeResult.GenerationID,

@@ -18,6 +18,7 @@ import (
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	memorysvc "github.com/chebizarro/nostrig/internal/memory"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -948,6 +949,21 @@ func TestClaimRefusalCarriesTheRecordedCoordinationReason(t *testing.T) {
 	claim(t, explained)
 	if got := ledger.tasks["task-1"]; got.Status != beadspb.Status_STATUS_OPEN || got.Assignee != "" {
 		t.Fatalf("an explained refusal still mutated the task: %#v", got)
+	}
+}
+
+func TestBuildListResponseIncludesOmittedSealed(t *testing.T) {
+	result := memorysvc.MemoryQueryResult{
+		Repository: "repo", GenerationID: "gen", OmittedSealed: 7,
+		Memories: []indexstore.MemoryRecord{},
+	}
+	response := buildListResponse(result, time.Unix(1_701_000_000, 0))
+	omitted, ok := response["omitted_sealed"]
+	if !ok {
+		t.Fatal("list response missing omitted_sealed field")
+	}
+	if omitted != 7 {
+		t.Fatalf("omitted_sealed = %v, want 7", omitted)
 	}
 }
 

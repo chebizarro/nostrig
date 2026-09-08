@@ -10,6 +10,7 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	"github.com/chebizarro/nostrig/internal/bdcompat"
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/mutationqueue"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
@@ -407,6 +408,62 @@ func TestFlushConflictFreezesEntryAndRefusesSilentRetry(t *testing.T) {
 	}
 	if transport.calls != 1 {
 		t.Fatalf("transport calls = %d, want exactly one publication", transport.calls)
+	}
+}
+
+func TestQueueFlushConflictDetailsRoundTripThroughErrorWire(t *testing.T) {
+	root := t.TempDir()
+	transport := &scriptedTransport{results: []cliapp.StoredExchangeResult{
+		{
+			AcceptedRelays: 1, Acknowledged: true, ResponseEventID: revisionHex(5),
+			Error: "stale_revision: task-1 base_event_id conflict", ErrorCode: taskfabric.ConflictErrorCode,
+		},
+		{
+			AcceptedRelays: 1, Acknowledged: true, ResponseEventID: revisionHex(6),
+			Error: "active_claim: task-2 is already claimed", ErrorCode: taskfabric.ConflictErrorCode,
+		},
+	}}
+	runtime := queueRuntime(t, newScriptedSigner(t), transport, &scriptedProbe{})
+	first := queueOne(t, runtime, root, updateEvent(t, "task-1", revisionHex(2), time.Unix(1_701_002_100, 0)))
+	second := queueOne(t, runtime, root, updateEvent(t, "task-2", revisionHex(3), time.Unix(1_701_002_200, 0)))
+
+	flush, err := runtime.FlushMutationQueue(context.Background(), cliapp.FlushMutationQueueRequest{
+		WorkspaceRoot: root, IndexPath: "index.db", Relays: []string{"wss://relay.invalid"}, Timeout: time.Second,
+	})
+	if err == nil || cliapp.Classify(err) != cliapp.ErrorConflict || flush.Conflicted != 2 {
+		t.Fatalf("conflicted flush = %+v err=%v, want two conflicts", flush, err)
+	}
+	_, code, _, _, _ := cliapp.ErrorMetadata(err)
+	if code != string(cliapp.ReasonQueueFlushConflicted) {
+		t.Fatalf("code = %q, want %q", code, cliapp.ReasonQueueFlushConflicted)
+	}
+
+	wire, marshalErr := json.Marshal(bdcompat.NewErrorEnvelope("queue flush", err))
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	var roundTrip struct {
+		Error struct {
+			Code            string                      `json:"code"`
+			ConflictDetails []cliapp.QueueEntryConflict `json:"conflict_details"`
+		} `json:"error"`
+	}
+	if unmarshalErr := json.Unmarshal(wire, &roundTrip); unmarshalErr != nil {
+		t.Fatal(unmarshalErr)
+	}
+	if roundTrip.Error.Code != string(cliapp.ReasonQueueFlushConflicted) {
+		t.Fatalf("wire code = %q, want %q", roundTrip.Error.Code, cliapp.ReasonQueueFlushConflicted)
+	}
+	if len(roundTrip.Error.ConflictDetails) != 2 {
+		t.Fatalf("wire conflict_details = %#v, want two entries", roundTrip.Error.ConflictDetails)
+	}
+	got := make(map[string]string, len(roundTrip.Error.ConflictDetails))
+	for _, detail := range roundTrip.Error.ConflictDetails {
+		got[detail.EntryID] = detail.Reason
+	}
+	if got[first.QueueID] != "stale_revision: task-1 base_event_id conflict" ||
+		got[second.QueueID] != "active_claim: task-2 is already claimed" {
+		t.Fatalf("wire conflict_details = %#v", roundTrip.Error.ConflictDetails)
 	}
 }
 

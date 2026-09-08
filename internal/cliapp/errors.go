@@ -30,15 +30,23 @@ const (
 	ErrorCanceled       ErrorKind = "canceled"
 )
 
+// QueueEntryConflict identifies one queue entry that conflicted during a flush.
+// Reason is the bounded, redacted per-entry rejection retained by the queue.
+type QueueEntryConflict struct {
+	EntryID string `json:"entry_id"`
+	Reason  string `json:"reason"`
+}
+
 // OutcomeError attaches a stable category and safe remediation metadata to an
 // error without choosing a CLI's numeric exit code or output schema.
 type OutcomeError struct {
-	Kind           ErrorKind
-	Code           RefusalCode
-	Remediation    string
-	Ambiguous      bool
-	RequestEventID string
-	Err            error
+	Kind            ErrorKind
+	Code            RefusalCode
+	Remediation     string
+	Ambiguous       bool
+	RequestEventID  string
+	ConflictDetails []QueueEntryConflict
+	Err             error
 }
 
 func (e *OutcomeError) Error() string {
@@ -73,7 +81,16 @@ func Usage(code RefusalCode, err error) error {
 }
 
 func Conflict(code RefusalCode, err error) error {
-	return Outcome(ErrorConflict, code, "refresh the task and retry against its current revision", err)
+	return ConflictWithDetails(code, nil, err)
+}
+
+func ConflictWithDetails(code RefusalCode, details []QueueEntryConflict, err error) error {
+	outcome, _ := Outcome(ErrorConflict, code, "refresh the task and retry against its current revision", err).(*OutcomeError)
+	if outcome == nil {
+		return nil
+	}
+	outcome.ConflictDetails = append([]QueueEntryConflict(nil), details...)
+	return outcome
 }
 
 func NotFound(code RefusalCode, err error) error {
@@ -165,6 +182,16 @@ func Classify(err error) ErrorKind {
 	default:
 		return ErrorInternal
 	}
+}
+
+// ErrorConflictDetails returns a defensive copy of per-entry queue conflict
+// details carried by err. Non-conflict and aggregate-only errors return nil.
+func ErrorConflictDetails(err error) []QueueEntryConflict {
+	var outcome *OutcomeError
+	if !errors.As(err, &outcome) || len(outcome.ConflictDetails) == 0 {
+		return nil
+	}
+	return append([]QueueEntryConflict(nil), outcome.ConflictDetails...)
 }
 
 // ErrorMetadata returns a stable error code and optional remediation. Untyped
