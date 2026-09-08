@@ -57,7 +57,7 @@ IMAGE_METADATA ?= $(BUILD_DIR)/image-metadata.json
 IMAGE_DIGEST ?= $(BUILD_DIR)/image-digest.txt
 SBOM_GENERATOR ?= docker/buildkit-syft-scanner:stable-1@sha256:79e7b013cbec16bbb436f312819a49a4a57752b2270c1a9332ae1a10fcc82a68
 
-.PHONY: proto build install test vet race nostr-fork-verify race-load api-contract api-schema sdk-contract sdk-ts-contract sdk-contract-corpus sdk-ts-install sdk-ts-typecheck sdk-ts-test sdk-ts-check fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
+.PHONY: proto build install test vet tidy-check race nostr-fork-verify race-load api-contract api-schema sdk-contract sdk-ts-contract sdk-contract-corpus sdk-ts-install sdk-ts-typecheck sdk-ts-test sdk-ts-check fuzz-smoke acceptance-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-phase3-criteria acceptance-cross-language acceptance-smoke acceptance-live acceptance-signet-disposable acceptance-three-agent deployment-check test-full check test-binaries compat compat-live compat-live-update compat-coverage compat-update bd-name-review-gate image release-image sbom clean web-install web-typecheck web-test web-build web-e2e web-e2e-live web-check
 
 proto:
 	$(GO_CMD) generate ./...
@@ -84,6 +84,49 @@ test:
 
 vet:
 	$(GO_CMD) vet -mod=readonly ./...
+
+# Fail if `go mod tidy` would move go.mod or go.sum.
+#
+# Tidiness is a gate rather than a habit because it demonstrably does not hold
+# on its own. Two separate drifts accumulated unnoticed: the SAML dependencies
+# (beevik/etree, russellhaering/goxmldsig) sat misfiled as indirect while being
+# imported directly by internal/identitydaemon/saml, and the vendored fork's
+# `replace` left two dead fiatjaf.com/nostr hashes in go.sum. Neither broke a
+# build, so nothing ever objected.
+#
+# This tidies the real tree and restores the originals from a trap, rather than
+# tidying a throwaway copy. A copy cannot work. `go mod tidy` decides what is
+# required by reading the main module's packages, so a temp directory holding
+# only go.mod/go.sum -- even with third_party symlinked in so the `replace`
+# resolves -- matches no packages and strips every requirement, and the gate
+# reports total drift every time. Symlinking the source directories in does not
+# rescue it either: the module walker does not descend symlinked package
+# directories, so `go list ./...` there matches zero packages and tidy would
+# silently under-report imports. Only tidying in place asks about this tree.
+#
+# GOFLAGS is pinned to -mod=mod so an ambient -mod=readonly cannot turn the
+# gate into an error, and the trap restores on interrupt or tidy failure as
+# well as on success. Do not run this under `make -j`: it mutates go.mod for
+# the duration, and a concurrent -mod=readonly compile would see it.
+tidy-check:
+	@backup="$$(mktemp -d)"; \
+	cp go.mod go.sum "$$backup/"; \
+	trap 'cp "$$backup/go.mod" go.mod; cp "$$backup/go.sum" go.sum; rm -rf "$$backup"' EXIT INT TERM; \
+	if ! GOFLAGS=-mod=mod $(GO_CMD) mod tidy; then \
+		echo "FAIL: go mod tidy did not run cleanly"; \
+		exit 1; \
+	fi; \
+	rc=0; \
+	diff -u "$$backup/go.mod" go.mod > "$$backup/delta.mod" || rc=1; \
+	diff -u "$$backup/go.sum" go.sum > "$$backup/delta.sum" || rc=1; \
+	if [ "$$rc" -eq 0 ]; then \
+		echo "PASS: go.mod and go.sum are tidy"; \
+	else \
+		echo "FAIL: go mod tidy would change go.mod/go.sum."; \
+		echo "      Run 'go mod tidy' and commit the result. Delta:"; \
+		cat "$$backup/delta.mod" "$$backup/delta.sum"; \
+	fi; \
+	exit $$rc
 
 race:
 	# fiatjaf.com/nostr's pinned optimized serializer trips checkptr under -race.
@@ -481,7 +524,7 @@ acceptance-postgres:
 		$(GO_CMD) test -mod=readonly -count=1 \
 			./internal/indexer/ -run 'TestSQLiteAndPostgresProjectByteIdentically|TestStreamingRebuildIsByteIdenticalOnPostgres'
 
-check: test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-postgres
+check: tidy-check test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-postgres
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 

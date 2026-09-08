@@ -145,6 +145,29 @@ describe('the app registrations panel', () => {
   })
 })
 
+// Shared by the register and revise describes below.
+const appRow = snapshot.apps.rows[0]!
+const originsRow = {
+  sourceEventId: key('9'),
+  data: {
+    schema: 'manifest.conversation-origins.v1', repository, policy: 'policy',
+    policy_event_id: event, origins: [`${'http'}s://apps.example.com`],
+  },
+}
+// The panel's own fixture pins no allowlist, and a registration may not commit
+// to an origin nobody has signed. A revision therefore needs one observed,
+// exactly as a registration does -- which is why the register and revise
+// describes below share this snapshot rather than each building their own.
+const withOrigins: AdminSnapshot = {
+  ...snapshot,
+  customerOps: { ...snapshot.customerOps, conversationOrigins: originsRow },
+}
+const ownerContext = { online: true, signerPubkey: key('a'), configuredCoordinator: key('b'), createdAt: 100 }
+const renderApps = (model: AdminSnapshot, onAction = vi.fn()) => {
+  const result = render(<AdminScreen snapshot={model} evidence={model.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={onAction} onInstall={vi.fn()} />)
+  return { ...result, onAction }
+}
+
 /**
  * The revision surface (nostrig-4smd).
  *
@@ -154,26 +177,6 @@ describe('the app registrations panel', () => {
  * it plans names the revision the operator was actually looking at.
  */
 describe('revising an app registration', () => {
-  const appRow = snapshot.apps.rows[0]!
-  const originsRow = {
-    sourceEventId: key('9'),
-    data: {
-      schema: 'manifest.conversation-origins.v1', repository, policy: 'policy',
-      policy_event_id: event, origins: [`${'http'}s://apps.example.com`],
-    },
-  }
-  // The panel's own fixture pins no allowlist, and a registration may not
-  // commit to an origin nobody has signed. A revision therefore needs one
-  // observed, exactly as a registration does.
-  const withOrigins: AdminSnapshot = {
-    ...snapshot,
-    customerOps: { ...snapshot.customerOps, conversationOrigins: originsRow },
-  }
-  const ownerContext = { online: true, signerPubkey: key('a'), configuredCoordinator: key('b'), createdAt: 100 }
-  const renderApps = (model: AdminSnapshot, onAction = vi.fn()) => {
-    const result = render(<AdminScreen snapshot={model} evidence={model.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={onAction} onInstall={vi.fn()} />)
-    return { ...result, onAction }
-  }
 
   it('seeds the form from the observed revision and does not offer the identity', () => {
     renderApps(withOrigins)
@@ -276,6 +279,110 @@ describe('revising an app registration', () => {
     unmount()
     const refused = renderApps(snapshot)
     results = await runAxe(refused.container)
+    expect(results.violations, formatAxeViolations(results)).toEqual([])
+  })
+})
+
+/**
+ * The registration surface (nostrig-jarj).
+ *
+ * The register form planned unconditionally: a draft the planner would refuse
+ * was carried all the way into the confirmation dialog, and the operator was
+ * told only after agreeing to sign. It now shares the revision form's
+ * `appRegistrationDraftRefusal`, so both surfaces refuse the same drafts, in
+ * the planner's own words, at the field.
+ *
+ * `null` for the previous revision is what makes the helper answer as a
+ * REGISTRATION rather than a revision, which is the only way the spent-or-live
+ * id rule is reachable at all.
+ */
+describe('registering an app registration', () => {
+  const publishable = {
+    id: 'reporting', name: 'Reporting Bridge',
+    homepageUrl: `${'http'}s://apps.example.com/reporting`,
+    contactPubkey: key('c'),
+    redirectUriPatterns: [`${'http'}s://apps.example.com/callback`],
+    scopeProfiles: ['task:read'],
+  }
+  const fill = (draft: typeof publishable) => {
+    fireEvent.input(screen.getByTestId('app-id'), { target: { value: draft.id } })
+    fireEvent.input(screen.getByTestId('app-name'), { target: { value: draft.name } })
+    fireEvent.input(screen.getByTestId('app-homepage'), { target: { value: draft.homepageUrl } })
+    fireEvent.input(screen.getByTestId('app-contact'), { target: { value: draft.contactPubkey } })
+    fireEvent.input(screen.getByTestId('app-redirect-patterns'), { target: { value: draft.redirectUriPatterns.join('\n') } })
+    for (const profile of draft.scopeProfiles) fireEvent.click(screen.getByTestId(`app-profile-${profile}`))
+  }
+
+  it('refuses a bad draft at the field, before submit, and publishes nothing', () => {
+    const { onAction } = renderApps(withOrigins)
+    fireEvent.input(screen.getByTestId('app-id'), { target: { value: 'Helpdesk' } })
+    // Shown while typing, not after confirming.
+    const refusal = screen.getByTestId('app-register-refusal')
+    expect(refusal).toHaveTextContent('app id must be a canonical lowercase identifier')
+    expect(refusal).toHaveAttribute('role', 'alert')
+    expect(screen.getByTestId('app-register-submit')).toBeDisabled()
+    fireEvent.submit(screen.getByTestId('app-register-form'))
+    // The confirmation dialog is where this used to be caught. It never opens.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('refuses a claimed app id in the exact words the plan would refuse with', () => {
+    const { onAction } = renderApps(withOrigins)
+    // `helpdesk` is the registration already in the snapshot. Re-registering a
+    // live or spent id would create a new app inheriting the old one's
+    // installations, and this rule is register-only: a revision keeps its id.
+    const claimed = { ...publishable, id: appRow.id }
+    fill(claimed)
+    const refusal = screen.getByTestId('app-register-refusal')
+    expect(refusal).toHaveTextContent('that app id is already registered in this repository')
+    expect(screen.getByTestId('app-register-submit')).toBeDisabled()
+    fireEvent.submit(screen.getByTestId('app-register-form'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(onAction).not.toHaveBeenCalled()
+    // The same sentence, so the field and the plan cannot teach an operator two
+    // vocabularies for one rule.
+    expect(planAdminAction(withOrigins, { type: 'register-app', draft: claimed }, ownerContext))
+      .toEqual({ kind: 'refused', reason: refusal.textContent })
+  })
+
+  it('says why nothing can be registered before an allowlist is observed', () => {
+    // `snapshot` pins no conversation-origins allowlist. The refusal is about
+    // signed state rather than about what was typed, but it still has to be
+    // typed at before an alert about it is honest.
+    renderApps(snapshot)
+    fireEvent.input(screen.getByTestId('app-id'), { target: { value: publishable.id } })
+    expect(screen.getByTestId('app-register-refusal')).toHaveTextContent('conversation-origins allowlist')
+    expect(screen.getByTestId('app-register-submit')).toBeDisabled()
+  })
+
+  it('does not accuse an untouched form, and offers it no submit either', () => {
+    renderApps(withOrigins)
+    // An empty draft always refuses, so wiring the alert to the refusal alone
+    // would open this screen with an error about nothing the operator did.
+    expect(screen.queryByTestId('app-register-refusal')).not.toBeInTheDocument()
+    // The button is still disabled: an empty draft is genuinely unpublishable.
+    expect(screen.getByTestId('app-register-submit')).toBeDisabled()
+  })
+
+  it('still carries a publishable draft to the confirmation it always required', () => {
+    const { onAction } = renderApps(withOrigins)
+    fill(publishable)
+    expect(screen.queryByTestId('app-register-refusal')).not.toBeInTheDocument()
+    expect(screen.getByTestId('app-register-submit')).toBeEnabled()
+    fireEvent.submit(screen.getByTestId('app-register-form'))
+    // Nothing is published from a form; the confirmation is still the seam.
+    expect(onAction).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign and publish' }))
+    expect(onAction).toHaveBeenCalledTimes(1)
+    expect(onAction.mock.calls[0]![0]).toMatchObject({ type: 'register-app', draft: publishable })
+  })
+
+  it('passes axe with the registration refusal rendered', async () => {
+    const { container } = renderApps(withOrigins)
+    fireEvent.input(screen.getByTestId('app-id'), { target: { value: 'Helpdesk' } })
+    expect(screen.getByTestId('app-register-refusal')).toBeVisible()
+    const results = await runAxe(container)
     expect(results.violations, formatAxeViolations(results)).toEqual([])
   })
 })

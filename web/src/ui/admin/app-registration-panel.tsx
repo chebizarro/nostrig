@@ -50,8 +50,14 @@ export function AppRegistrationPanel({ snapshot, disabled, onConfirm, onInstall 
 }) {
   const [draft, setDraft] = useState<AppRegistrationDraft>(EMPTY_DRAFT)
   const [patterns, setPatterns] = useState('')
+  const [touched, setTouched] = useState(false)
   const owner = snapshot.repository.split(':')[1] ?? ''
   const ownerSigned = snapshot.viewer.level === 'owner'
+  // The registration draft exactly as it would be submitted: the patterns
+  // textarea is one field holding many values, and the refusal must be about
+  // the lines the planner would receive rather than the text they were typed as.
+  const registerDraft: AppRegistrationDraft = { ...draft, redirectUriPatterns: patternLines(patterns) }
+  const registerRefusal = appRegistrationDraftRefusal(snapshot, registerDraft, null)
   return <section aria-labelledby="apps-heading" data-testid="app-registrations">
     <h3 id="apps-heading">Application registrations</h3>
     <p><strong>{snapshot.apps.count}</strong> visible app registrations</p>
@@ -66,10 +72,26 @@ export function AppRegistrationPanel({ snapshot, disabled, onConfirm, onInstall 
       integrate, so only the repository owner (<code>{owner.slice(0, 12)}…</code>)
       signs one. Registrations are shown here for review and installation.
     </p>}
-    {ownerSigned && <form data-testid="app-register-form" onSubmit={(event) => {
+    {/*
+      Registration is validated by the same `appRegistrationDraftRefusal` the
+      revision form uses, passing `null` for the previous revision because there
+      is none -- which is also what makes it answer about a spent or live id.
+      The refusal is displayed and the submit is disabled while one stands, so
+      an operator learns a draft is unpublishable at the field instead of after
+      the confirmation dialog.
+
+      The alert waits for the first input. An untouched form is empty, and an
+      empty draft always refuses (an empty id is not a canonical identifier), so
+      showing it on mount would be an error message about nothing the operator
+      did -- while the native `required` attributes already say the fields are
+      needed. The submit stays disabled the whole time regardless, because an
+      empty draft is genuinely not publishable.
+    */}
+    {ownerSigned && <form data-testid="app-register-form" onInput={() => setTouched(true)} onSubmit={(event) => {
       event.preventDefault()
+      if (registerRefusal !== null) return
       onConfirm(
-        { type: 'register-app', draft: { ...draft, redirectUriPatterns: patternLines(patterns) } },
+        { type: 'register-app', draft: registerDraft },
         `Register the application ${draft.name || draft.id}`,
       )
     }}>
@@ -88,7 +110,8 @@ export function AppRegistrationPanel({ snapshot, disabled, onConfirm, onInstall 
             {profile}
           </label>)}
         </fieldset>
-        <button type="submit">Review registration</button>
+        {touched && registerRefusal !== null && <p class="error" role="alert" data-testid="app-register-refusal">{registerRefusal}</p>}
+        <button type="submit" data-testid="app-register-submit" disabled={registerRefusal !== null}>Review registration</button>
       </fieldset>
     </form>}
     {snapshot.apps.rows.length === 0
