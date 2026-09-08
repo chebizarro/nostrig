@@ -67,12 +67,14 @@ type WrappedNotificationDelivery struct {
 
 // Wrap seals one inner delivery rumor.
 //
-// The rumor is unsigned, as NIP-59 requires: what proves who sent it is the
-// seal, which the sender signs and which the recipient verifies while
-// unwrapping. The rumor carries the sender's public key and its own ID so the
-// payload still names an author, and the wrapper refuses to seal a rumor whose
-// author is not the configured signer -- otherwise a worker could relay a
-// delivery it could not have authored.
+// Operates on layer 1 (rumor, kind 1900), produces layer 3 (gift wrap,
+// kind 1059). The rumor is unsigned, as NIP-59 requires: what proves who
+// sent it is the seal, which the sender signs and which the recipient
+// verifies while unwrapping.
+//
+// The three-layer NIP-59 envelope: layer 1 rumor (unsigned) → layer 2 seal
+// (kind 13, signed + encrypted) → layer 3 gift wrap (kind 1059/21059,
+// ephemeral key). See docs/designs/web-semantic-certification.md.
 func (w *NotificationDeliveryWrapper) Wrap(ctx context.Context, inner *gonostr.Event, at time.Time) (WrappedNotificationDelivery, error) {
 	if w == nil || w.signer == nil {
 		return WrappedNotificationDelivery{}, fmt.Errorf("notification delivery wrapper is not configured")
@@ -172,11 +174,12 @@ type ReceivedNotificationDelivery struct {
 
 // Receive unwraps one gift wrap and returns the delivery it carries.
 //
-// The outer wrap proves nothing: it is signed by an ephemeral key, so anybody
-// can encrypt anything to anybody. What proves the sender is the seal inside
-// it, which NIP-59 unwrapping verifies; what this adds is that the rumor's own
-// ID is intact, that it is a well formed typed delivery, and that it names this
-// key as its recipient.
+// Operates on layer 3 (gift wrap, kind 1059), returns layer 1 (rumor,
+// kind 1900). The outer wrap proves nothing: it is signed by an ephemeral
+// key, so anybody can encrypt anything to anybody. What proves the sender
+// is the seal inside it, which NIP-59 unwrapping verifies; what this adds
+// is that the rumor's own ID is intact, that it is a well formed typed
+// delivery, and that it names this key as its recipient.
 func (r *NotificationDeliveryReceiver) Receive(ctx context.Context, outer *gonostr.Event) (ReceivedNotificationDelivery, error) {
 	if r == nil || r.signer == nil {
 		return ReceivedNotificationDelivery{}, fmt.Errorf("notification receiver is not configured")

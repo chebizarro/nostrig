@@ -384,6 +384,20 @@ from the subset fails closed.
 
 ### The envelope
 
+**NIP-59 three-layer envelope (outside-in):**
+
+```
+Layer 3 — Gift Wrap (kind 1059/21059)
+  ├─ signed by ephemeral key, addressed to recipient
+  └─ contains NIP-44 encrypted →
+    Layer 2 — Seal (kind 13)
+      ├─ signed by caller, encrypted to recipient
+      └─ contains NIP-44 encrypted →
+        Layer 1 — Rumor (kind 25910)
+          ├─ unsigned, id traceable by hash
+          └─ carries command payload (JSON-RPC, tags)
+```
+
 Rumor → kind-13 seal signed by the caller and encrypted to the coordinator →
 kind-1059 gift wrap under a freshly generated ephemeral key. The seal is the
 authorization, which is precisely why this application must never be able to

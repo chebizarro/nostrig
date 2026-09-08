@@ -41,6 +41,15 @@ function defaultRandomSeconds(): number {
   return Math.floor(Math.random() * 2 * 24 * 60 * 60)
 }
 
+/**
+ * Wraps a layer-1 rumor (kind 25910) into a full three-layer NIP-59 envelope.
+ *
+ * Operates on layer 1 (rumor, kind 25910), produces layer 2 (seal, kind 13)
+ * and layer 3 (gift wrap, kind 1059). The unsigned rumor is sealed inside a
+ * kind-13 seal (signed by the caller, encrypted to the recipient), which is
+ * in turn wrapped inside a kind-1059 gift wrap under a freshly generated
+ * ephemeral key.
+ */
 export async function wrapContextVMIntent(
   signer: Signer,
   recipient: string,
@@ -106,10 +115,18 @@ export async function wrapContextVMIntent(
 /**
  * Opens a wrap addressed to this caller.
  *
+ * Operates on layer 3 (gift wrap, kind 1059/21059), returns layer 1
+ * (rumor, kind 25910).
+ *
  * Every layer is checked rather than assumed: the wrap must decrypt, the seal
- * must be a kind-13 the *seal's own author* signed, and the rumor must be
- * unsigned and carry the id it claims. A seal whose author differs from the
- * rumor's pubkey is the impersonation this structure exists to prevent.
+ * must be a kind-13 whose author matches the rumor's pubkey, and the rumor
+ * must be unsigned and carry the id it claims. A seal whose author differs
+ * from the rumor's pubkey is the impersonation this structure exists to
+ * prevent.
+ *
+ * The seal's schnorr signature is not directly verified here; sender
+ * authentication comes from NIP-44 decryption and the author-to-rumor
+ * alignment check.
  */
 export async function unwrapGiftWrap(signer: Signer, wrap: NostrEvent): Promise<NostrEvent | null> {
   if (wrap.kind !== KIND_STORED_GIFT_WRAP && wrap.kind !== 21059) {
