@@ -98,7 +98,13 @@ func Evaluate(input EvaluationInput) (EvaluationResult, error) {
 
 		preferenceDigest, ok := digests[current.recipient]
 		if !ok {
-			preferenceDigest, err = protocol.NotificationPreferencesDigest(preferences)
+			digestPreferences := preferences
+			if facts.Preferences != nil {
+				// Routing may use router-local opened interests, but CAS evidence
+				// always commits to the sealed wire payload and its ciphertext.
+				digestPreferences = *facts.Preferences
+			}
+			preferenceDigest, err = protocol.NotificationPreferencesDigest(digestPreferences)
 			if err != nil {
 				return EvaluationResult{}, fmt.Errorf("recipient %s preferences digest: %w", current.recipient, err)
 			}

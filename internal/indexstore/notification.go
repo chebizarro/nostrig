@@ -130,6 +130,10 @@ func (r NotificationPreferencesRecord) Clone() NotificationPreferencesRecord {
 	}
 	out.Preferences.TaskSubscriptions = append([]string(nil), r.Preferences.TaskSubscriptions...)
 	out.Preferences.ProjectFollows = append([]string(nil), r.Preferences.ProjectFollows...)
+	if r.Preferences.Sealed != nil {
+		sealed := *r.Preferences.Sealed
+		out.Preferences.Sealed = &sealed
+	}
 	return out
 }
 

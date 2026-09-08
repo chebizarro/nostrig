@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -288,6 +289,26 @@ func canonicalFacts(input Facts, repository string) (Facts, error) {
 				return Facts{}, fmt.Errorf("recipient %s: signed preferences must name their event ID", recipient.Principal)
 			}
 			recipient.Preferences = &preferences
+			if recipient.OpenedPreferences != nil {
+				if preferences.Sealed == nil {
+					return Facts{}, fmt.Errorf("recipient %s carries opened preferences without sealed interests", recipient.Principal)
+				}
+				opened, err := protocol.CanonicalNotificationPreferencesV1(*recipient.OpenedPreferences)
+				if err != nil || opened.Sealed != nil {
+					return Facts{}, fmt.Errorf("recipient %s opened preferences are invalid", recipient.Principal)
+				}
+				wirePublic, openedPublic := preferences, opened
+				wirePublic.Sealed, openedPublic.Sealed = nil, nil
+				wirePublic.Mutes, openedPublic.Mutes = nil, nil
+				wirePublic.TaskSubscriptions, openedPublic.TaskSubscriptions = nil, nil
+				wirePublic.ProjectFollows, openedPublic.ProjectFollows = nil, nil
+				if !reflect.DeepEqual(wirePublic, openedPublic) {
+					return Facts{}, fmt.Errorf("recipient %s opened preferences do not match sealed public fields", recipient.Principal)
+				}
+				recipient.OpenedPreferences = &opened
+			}
+		} else if recipient.OpenedPreferences != nil {
+			return Facts{}, fmt.Errorf("recipient %s carries opened preferences with no sealed preference document", recipient.Principal)
 		} else if recipient.PreferenceEventID != "" {
 			return Facts{}, fmt.Errorf("recipient %s names a preference event with no preference document", recipient.Principal)
 		}

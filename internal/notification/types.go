@@ -255,7 +255,10 @@ type RecipientFacts struct {
 	// Preferences is the recipient's complete preference revision as of the
 	// source-event cut, or nil when they have published none and the virtual
 	// default applies.
-	Preferences       *protocol.NotificationPreferencesV1 `json:"preferences,omitempty"`
+	Preferences *protocol.NotificationPreferencesV1 `json:"preferences,omitempty"`
+	// OpenedPreferences is router-local plaintext for a sealed Preferences
+	// value. It is never serialized or hashed; evidence commits to Preferences.
+	OpenedPreferences *protocol.NotificationPreferencesV1 `json:"-"`
 	PreferenceEventID string                              `json:"preference_event_id,omitempty"`
 	// SourceVisibility is the recipient's right to read the source at the
 	// source's own instant; CurrentVisibility is that right now. Both are

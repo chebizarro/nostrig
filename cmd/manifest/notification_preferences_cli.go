@@ -81,6 +81,7 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 	opts := defaultViewSourceOptions()
 	mutation := defaultMutationOptions()
 	var expectedEventID string
+	var coordinator string
 	cmd := &cobra.Command{
 		Use: "set <file|->", Short: "Publish your complete notification preference document", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -96,11 +97,24 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 			if err != nil {
 				return exitError(exitUsage, err)
 			}
+			if strings.TrimSpace(coordinator) != "" && (len(payload.Mutes) != 0 || len(payload.TaskSubscriptions) != 0 || len(payload.ProjectFollows) != 0) {
+				encrypter, ok := signer.(nip34.NotificationInterestEncrypter)
+				if !ok {
+					return fmt.Errorf("notification preference signer does not support NIP-44 encryption")
+				}
+				payload, err = nip34.SealNotificationInterestsWithEncrypter(cmd.Context(), encrypter, strings.TrimSpace(coordinator), nip34.NotificationPreferencesBinding{
+					Owner: payload.Owner, Repository: payload.Repository, PolicyEventID: payload.PolicyEventID,
+				}, payload)
+				if err != nil {
+					return exitError(exitUsage, err)
+				}
+			}
 			return submitNotificationPreferences(cmd, payload, expectedEventID, mutation, signer)
 		},
 	}
 	addViewSourceFlags(cmd, &opts)
 	cmd.Flags().StringVar(&expectedEventID, "expected-event-id", "", "Current indexed preference event ID when replacing one")
+	cmd.Flags().StringVar(&coordinator, "coordinator", "", "Policy-pinned coordinator public key (hex) used to seal interest fields")
 	addMutationFlags(cmd, &mutation)
 	return cmd
 }

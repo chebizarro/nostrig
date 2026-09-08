@@ -20,7 +20,11 @@ import (
 // else's. The consequence that matters is not tidiness -- it is that a
 // relay-direct client can read its own preferences, evaluate the rules itself,
 // and produce the same inbox a worker would have produced for it.
-const SchemaNotificationPreferencesV1 = "manifest.notification-preferences.v1"
+const (
+	SchemaNotificationPreferencesV1          = "manifest.notification-preferences.v1"
+	SchemaNotificationPreferencesSealedV1    = "manifest.notification-preferences-sealed.v1"
+	SchemaNotificationPreferencesInterestsV1 = "manifest.notification-preferences-interests.v1"
+)
 
 // Frozen preference bounds. They are small on purpose: preferences are read on
 // every derivation, by every path, for every recipient of every source event.
@@ -190,6 +194,27 @@ type NotificationMuteV1 struct {
 	Rules       []NotificationRuleV1          `json:"rules,omitempty"`
 }
 
+// NotificationPreferencesSealedV1 is the public frame for interest fields
+// encrypted to the policy-pinned notification coordinator.
+type NotificationPreferencesSealedV1 struct {
+	Schema        string `json:"schema"`
+	Recipient     string `json:"recipient"`
+	PolicyEventID string `json:"policy_event_id"`
+	Ciphertext    string `json:"ciphertext"`
+}
+
+// NotificationPreferencesInterestsV1 is the bound plaintext carried inside a
+// NotificationPreferencesSealedV1 NIP-44 payload.
+type NotificationPreferencesInterestsV1 struct {
+	Schema            string               `json:"schema"`
+	Owner             string               `json:"owner"`
+	Repository        string               `json:"repository"`
+	PolicyEventID     string               `json:"policy_event_id"`
+	Mutes             []NotificationMuteV1 `json:"mutes,omitempty"`
+	TaskSubscriptions []string             `json:"task_subscriptions,omitempty"`
+	ProjectFollows    []string             `json:"project_follows,omitempty"`
+}
+
 // NotificationPreferencesV1 is the closed typed payload of a kind-30910
 // notification-preferences entity. Every revision carries the complete state:
 // a revision that dropped the mutes would silently unmute everything.
@@ -207,11 +232,12 @@ type NotificationPreferencesV1 struct {
 	// Enabled is the master switch. Disabling it is not the same as deleting
 	// the entity: an absent entity means the default applies, and the default
 	// is enabled.
-	Enabled           bool                  `json:"enabled"`
-	Routes            []NotificationRouteV1 `json:"routes,omitempty"`
-	Mutes             []NotificationMuteV1  `json:"mutes,omitempty"`
-	TaskSubscriptions []string              `json:"task_subscriptions,omitempty"`
-	ProjectFollows    []string              `json:"project_follows,omitempty"`
+	Enabled           bool                             `json:"enabled"`
+	Routes            []NotificationRouteV1            `json:"routes,omitempty"`
+	Mutes             []NotificationMuteV1             `json:"mutes,omitempty"`
+	TaskSubscriptions []string                         `json:"task_subscriptions,omitempty"`
+	ProjectFollows    []string                         `json:"project_follows,omitempty"`
+	Sealed            *NotificationPreferencesSealedV1 `json:"sealed_interests,omitempty"`
 }
 
 // NotificationPreferencesEntityID is the fixed entity id. A principal has one
@@ -326,6 +352,17 @@ func CanonicalNotificationPreferencesV1(input NotificationPreferencesV1) (Notifi
 		return NotificationPreferencesV1{}, fmt.Errorf("enabled preferences must declare at least one route")
 	}
 
+	if payload.Sealed != nil {
+		if len(payload.Mutes) != 0 || len(payload.TaskSubscriptions) != 0 || len(payload.ProjectFollows) != 0 {
+			return NotificationPreferencesV1{}, fmt.Errorf("sealed_interests is exclusive with plaintext mutes, task_subscriptions, and project_follows")
+		}
+		if err := ValidateNotificationPreferencesSealed(payload.Sealed, payload.PolicyEventID); err != nil {
+			return NotificationPreferencesV1{}, err
+		}
+		payload.Mutes, payload.TaskSubscriptions, payload.ProjectFollows = nil, nil, nil
+		return payload, nil
+	}
+
 	mutes, err := canonicalNotificationMutes(payload.Mutes)
 	if err != nil {
 		return NotificationPreferencesV1{}, err
@@ -359,6 +396,26 @@ func CanonicalNotificationPreferencesV1(input NotificationPreferencesV1) (Notifi
 	}
 	payload.ProjectFollows = follows
 	return payload, nil
+}
+
+// ValidateNotificationPreferencesSealed checks the keyless public frame.
+func ValidateNotificationPreferencesSealed(sealed *NotificationPreferencesSealedV1, policyEventID string) error {
+	if sealed == nil {
+		return fmt.Errorf("sealed_interests is required")
+	}
+	if sealed.Schema != SchemaNotificationPreferencesSealedV1 {
+		return fmt.Errorf("sealed_interests schema must be %s", SchemaNotificationPreferencesSealedV1)
+	}
+	if !lowerHexID(sealed.Recipient) {
+		return fmt.Errorf("sealed_interests recipient must be a lowercase public key")
+	}
+	if sealed.PolicyEventID != policyEventID {
+		return fmt.Errorf("sealed_interests policy_event_id must match notification preferences")
+	}
+	if !validSealedCiphertext(sealed.Ciphertext) {
+		return fmt.Errorf("sealed_interests ciphertext must be a NIP-44 v2 payload")
+	}
+	return nil
 }
 
 // ValidateNotificationPreferences reports whether a payload is valid and

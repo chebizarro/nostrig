@@ -261,7 +261,15 @@ func deriveViewMatches(input EvaluationInput) ([]match, []string) {
 // can be pinned: "derived under the default" then survives into the evidence
 // instead of showing up as an absent field.
 func effectivePreferences(recipient RecipientFacts, input EvaluationInput) protocol.NotificationPreferencesV1 {
+	if recipient.OpenedPreferences != nil {
+		return *recipient.OpenedPreferences
+	}
 	if recipient.Preferences != nil {
+		if recipient.Preferences.Sealed != nil {
+			// Interest fields include mutes, so treating an unopened payload as
+			// empty would risk delivery the owner explicitly refused.
+			return protocol.NotificationPreferencesV1{}
+		}
 		return *recipient.Preferences
 	}
 	preferences, err := protocol.DefaultNotificationPreferencesV1(

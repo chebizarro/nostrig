@@ -24,6 +24,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
+	nostrcrypto "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/notification"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/savedview"
@@ -92,6 +93,9 @@ type IndexFactRepository struct {
 	// from a delegated device is still themselves, and self-suppression
 	// compares roots; without this a phone would notify its owner.
 	Roots RootResolver
+	// CoordinatorSecret opens owner-to-coordinator sealed interest fields. Nil
+	// leaves ciphertext visible to the reader and routing fails closed.
+	CoordinatorSecret *gonostr.SecretKey
 }
 
 // RootResolver maps a signing key onto the principal it acts for.
@@ -505,12 +509,29 @@ func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactReq
 		}
 		if record := principals[owner]; record != nil {
 			payload := record.Clone().Preferences
-			facts.Preferences = &payload
+			facts.Preferences, facts.OpenedPreferences, err = r.notificationPreferenceFacts(payload)
+			if err != nil {
+				return nil, fmt.Errorf("open notification preferences for %s: %w", owner, err)
+			}
 			facts.PreferenceEventID = record.EventID
 		}
 		out = append(out, facts)
 	}
 	return out, nil
+}
+
+func (r IndexFactRepository) notificationPreferenceFacts(payload protocol.NotificationPreferencesV1) (*protocol.NotificationPreferencesV1, *protocol.NotificationPreferencesV1, error) {
+	wire := payload
+	if wire.Sealed == nil || r.CoordinatorSecret == nil {
+		return &wire, nil, nil
+	}
+	opened, err := nostrcrypto.OpenNotificationInterests(*r.CoordinatorSecret, wire.Sealed.Recipient, nostrcrypto.NotificationPreferencesBinding{
+		Owner: wire.Owner, Repository: wire.Repository, PolicyEventID: wire.PolicyEventID,
+	}, wire)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &wire, &opened, nil
 }
 
 // foldAssigneeAtCut reconstructs the assignee immediately before and after one

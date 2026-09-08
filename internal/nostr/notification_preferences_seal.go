@@ -1,0 +1,170 @@
+package nostr
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	gonostr "fiatjaf.com/nostr"
+	"fiatjaf.com/nostr/nip44"
+
+	"github.com/chebizarro/nostrig/internal/protocol"
+)
+
+// ErrNotificationInterests is returned for every open failure so callers
+// cannot distinguish a wrong key, malformed frame, or spliced binding.
+var ErrNotificationInterests = errors.New("notification interests could not be opened")
+
+// NotificationPreferencesBinding is the public context repeated inside the
+// ciphertext because NIP-44 v2 has no associated data.
+type NotificationPreferencesBinding struct {
+	Owner         string
+	Repository    string
+	PolicyEventID string
+}
+
+// NotificationInterestEncrypter is the NIP-44 capability shared by local and
+// NIP-46 signers.
+type NotificationInterestEncrypter interface {
+	Encrypt(context.Context, string, gonostr.PubKey) (string, error)
+}
+
+// SealNotificationInterests seals the three interest collections using the
+// symmetric owner/coordinator NIP-44 conversation key.
+func SealNotificationInterests(ownerSecret gonostr.SecretKey, coordinatorPubkey string, binding NotificationPreferencesBinding, payload protocol.NotificationPreferencesV1) (protocol.NotificationPreferencesV1, error) {
+	if ownerSecret.Public().Hex() != binding.Owner {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("notification interest owner secret does not match binding")
+	}
+	coordinator, err := notificationCoordinatorKey(coordinatorPubkey)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, err
+	}
+	conversation, err := nip44.GenerateConversationKey(coordinator, ownerSecret)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("derive notification interest conversation key: %w", err)
+	}
+	return sealNotificationInterests(binding, payload, coordinator, func(plaintext string) (string, error) {
+		return nip44.Encrypt(plaintext, conversation)
+	})
+}
+
+// SealNotificationInterestsWithEncrypter is the signer-backed writer path. It
+// preserves NIP-46 support rather than requiring production callers to export a
+// raw owner secret.
+func SealNotificationInterestsWithEncrypter(ctx context.Context, ownerSecret NotificationInterestEncrypter, coordinatorPubkey string, binding NotificationPreferencesBinding, payload protocol.NotificationPreferencesV1) (protocol.NotificationPreferencesV1, error) {
+	if ctx == nil || ownerSecret == nil {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("notification interest encrypter is required")
+	}
+	coordinator, err := notificationCoordinatorKey(coordinatorPubkey)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, err
+	}
+	return sealNotificationInterests(binding, payload, coordinator, func(plaintext string) (string, error) {
+		return ownerSecret.Encrypt(ctx, plaintext, coordinator)
+	})
+}
+
+func sealNotificationInterests(binding NotificationPreferencesBinding, payload protocol.NotificationPreferencesV1, coordinator gonostr.PubKey, encrypt func(string) (string, error)) (protocol.NotificationPreferencesV1, error) {
+	canonical, err := protocol.CanonicalNotificationPreferencesV1(payload)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, err
+	}
+	if canonical.Owner != binding.Owner || canonical.Repository != binding.Repository || canonical.PolicyEventID != binding.PolicyEventID {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("notification interest binding does not match preferences")
+	}
+	if canonical.Sealed != nil {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("notification interests are already sealed")
+	}
+	if len(canonical.Mutes) == 0 && len(canonical.TaskSubscriptions) == 0 && len(canonical.ProjectFollows) == 0 {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("notification preferences contain no interests to seal")
+	}
+	content := protocol.NotificationPreferencesInterestsV1{
+		Schema: protocol.SchemaNotificationPreferencesInterestsV1, Owner: binding.Owner,
+		Repository: binding.Repository, PolicyEventID: binding.PolicyEventID,
+		Mutes: canonical.Mutes, TaskSubscriptions: canonical.TaskSubscriptions, ProjectFollows: canonical.ProjectFollows,
+	}
+	plaintext, err := json.Marshal(content)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("encode notification interests: %w", err)
+	}
+	bucket := protocol.PadmeBucket(uint64(len(plaintext)))
+	plaintext = append(plaintext, bytes.Repeat([]byte{' '}, int(bucket)-len(plaintext))...)
+	if len(plaintext) > 65535 {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("notification interests exceed NIP-44 v2 maximum")
+	}
+	ciphertext, err := encrypt(string(plaintext))
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("seal notification interests: %w", err)
+	}
+	canonical.Mutes, canonical.TaskSubscriptions, canonical.ProjectFollows = nil, nil, nil
+	canonical.Sealed = &protocol.NotificationPreferencesSealedV1{
+		Schema: protocol.SchemaNotificationPreferencesSealedV1, Recipient: coordinator.Hex(),
+		PolicyEventID: binding.PolicyEventID, Ciphertext: ciphertext,
+	}
+	return protocol.CanonicalNotificationPreferencesV1(canonical)
+}
+
+// OpenNotificationInterests opens a sealed payload for either its owner or the
+// pinned coordinator and restores a plaintext-only canonical preference value.
+func OpenNotificationInterests(readerSecret gonostr.SecretKey, coordinatorPubkey string, binding NotificationPreferencesBinding, payload protocol.NotificationPreferencesV1) (protocol.NotificationPreferencesV1, error) {
+	canonical, err := protocol.CanonicalNotificationPreferencesV1(payload)
+	if err != nil || canonical.Sealed == nil {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	coordinator, err := notificationCoordinatorKey(coordinatorPubkey)
+	if err != nil || canonical.Sealed.Recipient != coordinator.Hex() ||
+		canonical.Owner != binding.Owner || canonical.Repository != binding.Repository || canonical.PolicyEventID != binding.PolicyEventID {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	reader := readerSecret.Public()
+	peer := coordinator
+	if reader.Hex() == coordinator.Hex() {
+		peer, err = gonostr.PubKeyFromHex(binding.Owner)
+	} else if reader.Hex() != binding.Owner {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	conversation, err := nip44.GenerateConversationKey(peer, readerSecret)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	plaintext, err := nip44.Decrypt(canonical.Sealed.Ciphertext, conversation)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	var content protocol.NotificationPreferencesInterestsV1
+	decoder := json.NewDecoder(strings.NewReader(plaintext))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&content) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
+		content.Schema != protocol.SchemaNotificationPreferencesInterestsV1 || content.Owner != binding.Owner ||
+		content.Repository != binding.Repository || content.PolicyEventID != binding.PolicyEventID {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	canonical.Sealed = nil
+	canonical.Mutes = content.Mutes
+	canonical.TaskSubscriptions = content.TaskSubscriptions
+	canonical.ProjectFollows = content.ProjectFollows
+	opened, err := protocol.CanonicalNotificationPreferencesV1(canonical)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	return opened, nil
+}
+
+func notificationCoordinatorKey(value string) (gonostr.PubKey, error) {
+	value = strings.TrimSpace(value)
+	if len(value) != 64 || strings.ToLower(value) != value {
+		return gonostr.ZeroPK, fmt.Errorf("coordinator must be a lowercase public key")
+	}
+	key, err := gonostr.PubKeyFromHex(value)
+	if err != nil || key.Hex() != value {
+		return gonostr.ZeroPK, fmt.Errorf("coordinator must be a lowercase public key")
+	}
+	return key, nil
+}

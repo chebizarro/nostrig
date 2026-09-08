@@ -213,7 +213,10 @@ func (r IndexFactRepository) BuildSLATimerEvaluationInput(ctx context.Context, r
 	for index := range preferences {
 		if preferences[index].Key.Owner == owner {
 			payload := preferences[index].Clone().Preferences
-			recipient.Preferences = &payload
+			recipient.Preferences, recipient.OpenedPreferences, err = r.notificationPreferenceFacts(payload)
+			if err != nil {
+				return notification.EvaluationInput{}, false, fmt.Errorf("open notification preferences for %s: %w", owner, err)
+			}
 			recipient.PreferenceEventID = preferences[index].EventID
 			break
 		}
