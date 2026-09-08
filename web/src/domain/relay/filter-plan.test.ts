@@ -17,10 +17,17 @@ import { WireError } from '../wire/types'
  * resumption evidence either of them recorded would name a question the other
  * never asked, and the disagreement would surface as unexplained permanent
  * incompleteness rather than as a failing test.
+ *
+ * The three below are single-purpose queries both sides build identically, so a
+ * hand-copied constant is a faithful pin for them. The ENTITY PLAN is not here,
+ * and deliberately so: a copied list of its digests went stale the moment Go's
+ * repository- and team-anchored sets grew, kept matching this plan's unchanged
+ * sets, and went on passing while `manifest:dashboard` was asked for by nobody.
+ * That agreement is now proven against a vector Go generates --
+ * `entity-plan-rule.test.ts`, `internal/indexer/testdata/web/v1/entity-query-plan.json`
+ * -- which cannot go stale without failing on the Go side first.
  */
 const REPOSITORY = `30617:${'a'.repeat(64)}:manifest/repo`
-const ORGANIZATION =
-  '30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:org:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:acme'
 const TEAM =
   '30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:team:30910%3Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%252Frepo%3Aacme:core'
 
@@ -30,17 +37,6 @@ const GO_DIGESTS = {
   checkpoints: 'adcca9d74a29d260a83c015a08dbb17af4364a76674274824d47116d7e00db34',
   checkpointsBounded: 'ad4d0243b3d4f7d16a6351fb55731ab442fa050a5aad371016ef38cda597ad0e',
   giftwrap: '2b56c3280fbbf14f842e0eaed3fdfe9ac4dd3db24d322f2bfa7563b08a77b252',
-  entityPlan: [
-    // Regenerated with the customer-requests families (customer,
-    // conversation-origins, sla-policy, routing-rules) added on both sides.
-    '3915caa7e918ae7ba5a01521a8cf8eb49aa54eb5ac1300f75aedce6514af2ff4',
-    'a47e8dd6057e76ae7cbe1caf181ced1bf099aff86a7f76bdfc27a01cdfe020d9',
-    '93f4a444940478a482eb1453fe0de4f8f880ad02d8544b1284b7a639c350b224',
-    '4e1baf463b629e9569e463adbe9d0789fb3efa4a436a84c82c7fc7c338a5abe0',
-    'cf35ca1dd88125620a6213444097c79594b3884eeaec77edf5c8c6b22d93876d',
-    '49556176d62e3404d0141498acdb978fd5f9751cba5efc9e680d029574c4abca',
-    '883370dc640a9d18469b31e3cfd5c2353c7ec2ecf5a04313069caa39b77ba5ee',
-  ],
 } as const
 
 describe('staged discovery plan', () => {
@@ -74,12 +70,6 @@ describe('staged discovery plan', () => {
     expect(notificationGiftWrapFilters('c'.repeat(64), {}).digest).toBe(GO_DIGESTS.giftwrap)
   })
 
-  it('preserves the complete Go entity query plan and its order while extending discovery', () => {
-    const plan = entityQueryPlan(REPOSITORY, { organizations: [ORGANIZATION], teams: [TEAM] }, {})
-    const digests = plan.map((set) => set.digest)
-    expect(digests.filter((digest) => GO_DIGESTS.entityPlan.includes(digest as never))).toEqual(GO_DIGESTS.entityPlan)
-  })
-
   it('discovers identity state without trusting a known author list', () => {
     const identity = entityQueryPlan(REPOSITORY, {}, {}).find((set) =>
       set.filters.some((filter) => filter.tags?.['t']?.includes('manifest:identity-binding')),
@@ -111,7 +101,7 @@ describe('staged discovery plan', () => {
     expect(withTeam.slice(0, withoutScopes.length).map((set) => set.digest)).toEqual(
       withoutScopes.map((set) => set.digest),
     )
-    expect(withTeam).toHaveLength(withoutScopes.length + 3)
+    expect(withTeam).toHaveLength(withoutScopes.length + 4)
     expect(withTeam.at(-1)?.filters[0]?.tags).toEqual({
       a: [TEAM], t: ['manifest:security'], o: ['security/delegate', 'security/grant', 'security/key-rotate', 'security/revoke'],
     })

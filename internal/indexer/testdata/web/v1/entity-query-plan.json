@@ -1,0 +1,135 @@
+{
+  "schema": "manifest.entity-query-plan.v1",
+  "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+  "organization": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:org:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:acme",
+  "team": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:team:30910%3Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%252Frepo%3Aacme:core",
+  "coverage": {
+    "organization": [
+      "manifest:team"
+    ],
+    "repository": [
+      "manifest:app-registration",
+      "manifest:conversation-origins",
+      "manifest:customer",
+      "manifest:cycle",
+      "manifest:dashboard",
+      "manifest:formula",
+      "manifest:inbox-state",
+      "manifest:initiative",
+      "manifest:intake",
+      "manifest:intake-configuration",
+      "manifest:memory-snapshot",
+      "manifest:molecule-run",
+      "manifest:notification-preferences",
+      "manifest:organization",
+      "manifest:project",
+      "manifest:routing-rules",
+      "manifest:saved-view",
+      "manifest:sla-policy",
+      "manifest:template",
+      "manifest:view-user-intent",
+      "manifest:workflow-configuration"
+    ],
+    "team": [
+      "manifest:cycle",
+      "manifest:dashboard",
+      "manifest:role-grant-snapshot",
+      "manifest:saved-view",
+      "manifest:template",
+      "manifest:workflow-configuration"
+    ]
+  },
+  "sets": [
+    {
+      "stream": "entities",
+      "anchor_family": "repository",
+      "anchor": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "kind": 30910,
+      "topics": [
+        "manifest:app-registration",
+        "manifest:conversation-origins",
+        "manifest:customer",
+        "manifest:cycle",
+        "manifest:dashboard",
+        "manifest:formula",
+        "manifest:initiative",
+        "manifest:memory-snapshot",
+        "manifest:molecule-run",
+        "manifest:organization",
+        "manifest:project",
+        "manifest:routing-rules",
+        "manifest:saved-view",
+        "manifest:sla-policy",
+        "manifest:view-user-intent",
+        "manifest:workflow-configuration"
+      ],
+      "digest": "4b6337c4ab14ddd01eb329eca7f218f4d28411cdb278b7b1de21b7f360b5edef"
+    },
+    {
+      "stream": "entities",
+      "anchor_family": "repository",
+      "anchor": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "kind": 30910,
+      "topics": [
+        "manifest:inbox-state",
+        "manifest:notification-preferences"
+      ],
+      "digest": "a47e8dd6057e76ae7cbe1caf181ced1bf099aff86a7f76bdfc27a01cdfe020d9"
+    },
+    {
+      "stream": "entities",
+      "anchor_family": "repository",
+      "anchor": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "kind": 30910,
+      "topics": [
+        "manifest:intake",
+        "manifest:intake-configuration"
+      ],
+      "digest": "93f4a444940478a482eb1453fe0de4f8f880ad02d8544b1284b7a639c350b224"
+    },
+    {
+      "stream": "entities",
+      "anchor_family": "repository",
+      "anchor": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo",
+      "kind": 30910,
+      "topics": [
+        "manifest:template"
+      ],
+      "digest": "4e1baf463b629e9569e463adbe9d0789fb3efa4a436a84c82c7fc7c338a5abe0"
+    },
+    {
+      "stream": "entities",
+      "anchor_family": "organization",
+      "anchor": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:org:30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Amanifest%2Frepo:acme",
+      "kind": 30910,
+      "topics": [
+        "manifest:team"
+      ],
+      "digest": "cf35ca1dd88125620a6213444097c79594b3884eeaec77edf5c8c6b22d93876d"
+    },
+    {
+      "stream": "entities",
+      "anchor_family": "team",
+      "anchor": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:team:30910%3Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%252Frepo%3Aacme:core",
+      "kind": 30910,
+      "topics": [
+        "manifest:cycle",
+        "manifest:dashboard",
+        "manifest:role-grant-snapshot",
+        "manifest:saved-view",
+        "manifest:workflow-configuration"
+      ],
+      "digest": "56ea02678182f673e9fea95a64585b571ae5829bcb129fe6529db40b7c2ed9f6"
+    },
+    {
+      "stream": "entities",
+      "anchor_family": "team",
+      "anchor": "30910:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:team:30910%3Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb%3Aorg%3A30617%253Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%253Amanifest%252Frepo%3Aacme:core",
+      "kind": 30910,
+      "topics": [
+        "manifest:template"
+      ],
+      "digest": "883370dc640a9d18469b31e3cfd5c2353c7ec2ecf5a04313069caa39b77ba5ee"
+    }
+  ]
+}

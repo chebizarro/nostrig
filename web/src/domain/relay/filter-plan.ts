@@ -65,16 +65,41 @@ export function repositoryAnchoredEntities(): EntityType[] {
  * App registrations, asked for in their own filter set.
  *
  * They are repository-anchored like the families above, and they are
- * deliberately NOT folded in with them: that set's digest is pinned to the Go
- * coordinator's own entity query plan, and a filter set's digest is its cursor
- * and coverage identity. Adding a family to it would change the identity under
- * which every one of those families' coverage was already proven, discarding
- * resumption evidence and stranding a superseded digest's coverage row as a
- * permanently open incompleteness -- for no reason other than that a new family
- * happens to share an anchor.
+ * deliberately NOT folded in with them: a filter set's digest is its cursor and
+ * coverage identity, so adding a family to the landed repository-anchored set
+ * would change the identity under which every one of those families' coverage
+ * was already proven, discarding resumption evidence and stranding a superseded
+ * digest's coverage row as a permanently open incompleteness -- for no reason
+ * other than that a new family happens to share an anchor.
+ *
+ * The Go coordinator folds this family into `RepositoryAnchoredEntities()`
+ * instead, so the two plans partition the same repository anchor differently.
+ * That asymmetry is permanent and it is harmless: a cursor is per-runtime local
+ * state, never shared across the Go index and a browser's IndexedDB, so the two
+ * surfaces owe each other coverage -- the same (anchor, topic) questions -- and
+ * not set layout. `entity-plan-rule.test.ts` pins exactly that, and
+ * `docs/designs/web-semantic-certification.md` records why.
  */
 export function appRegistrationRepositoryAnchoredEntities(): EntityType[] {
   return ['app-registration']
+}
+
+/**
+ * Dashboards, at the repository anchor, in their own filter set.
+ *
+ * A dashboard's scope token is the repository for a personal or repository
+ * dashboard and the team coordinate for a team one, exactly as a saved view's
+ * is, so both anchors have to be asked for or one whole scope of dashboards is
+ * fetched from nowhere. Its own set for the same cursor-identity reason as
+ * above: the repository-anchored set's digest is already landed.
+ */
+export function dashboardRepositoryAnchoredEntities(): EntityType[] {
+  return ['dashboard']
+}
+
+/** The team-scoped half of the same family. */
+export function dashboardTeamAnchoredEntities(): EntityType[] {
+  return ['dashboard']
 }
 
 /** Owner-keyed notification state: a principal's own preferences and buckets. */
@@ -268,6 +293,7 @@ export function entityQueryPlan(
     collaborationEntityFilters(repository, intakeRepositoryAnchoredEntities(), bounds),
     intakeDecisionFilters(repository, bounds),
     collaborationEntityFilters(repository, templateRepositoryAnchoredEntities(), bounds),
+    collaborationEntityFilters(repository, dashboardRepositoryAnchoredEntities(), bounds),
   ]
 
   for (const organization of canonicalEntityScopes('organization', scopes.organizations, (value) => {
@@ -281,6 +307,7 @@ export function entityQueryPlan(
   })) {
     plan.push(scopedCollaborationEntityFilters(team, teamAnchoredEntities(), bounds))
     plan.push(scopedCollaborationEntityFilters(team, templateTeamAnchoredEntities(), bounds))
+    plan.push(scopedCollaborationEntityFilters(team, dashboardTeamAnchoredEntities(), bounds))
     plan.push(securityOperationFilters(team, bounds))
   }
   return plan

@@ -516,6 +516,30 @@
    ],
    "agreement": "bi",
    "notes": "The Go SDK and the TypeScript SDK share one contract, and this is the artifact that makes that a checked statement rather than a claim. It is generated from the COORDINATOR, never from either client: a corpus derived from the Go SDK would certify the TypeScript SDK against the Go SDK's opinion, so a Go SDK defect would propagate into the second client and both would agree on the wrong answer. Both ends are then held to it -- TestTheGoSDKAgreesWithTheCertifiedCorpus in the same package, and contract-corpus.test.ts in the TypeScript project, which reads the corpus in place. The refusal matrix covers every non-empty subset of the scope vocabulary crossed with five methods, because the rendering of a SET is what a client gets wrong. The `documents` section is the one part sourced from the reference Go SDK rather than the coordinator, and it is admissible only because every document in it is parsed against the real published SDL by TestEverySDKDocumentIsValidAgainstThePublishedSchema in the same package -- which is how the TypeScript client inherits SDL validation without shipping a GraphQL parser to re-derive it."
+  },
+  {
+   "id": "entity-query-plan",
+   "subject": "The kind-30910 entity query plan: which families a relay is asked for, at which anchor, on both surfaces",
+   "corpus": "internal/indexer/testdata/web/v1/entity-query-plan.json",
+   "corpus_files": 1,
+   "go_owner": {
+    "kind": "go",
+    "package": "internal/indexer",
+    "test": "TestEntityQueryPlanWebVectorMatchesTheLivePlan",
+    "gate": "test"
+   },
+   "ts_consumers": [
+    {
+     "kind": "web",
+     "file": "web/src/domain/relay/entity-plan-rule.test.ts",
+     "gate": "web-test"
+    }
+   ],
+   "landed_by": [
+    "nostrig-zwdz"
+   ],
+   "agreement": "bi",
+   "notes": "Certifies COVERAGE rather than bytes, and that distinction is the contract. A FilterSet's digest is a cursor and coverage identity, but a cursor is per-runtime local state -- an indexstore row in Go, an IndexedDB row in the browser -- and is never exchanged between them, so each side may partition an anchor into whatever sets keep its OWN landed digests stable. Go folds app-registration and dashboard into its repository-anchored set; the browser gives each its own. What neither side may do is stop asking a question the other asks: a family fetched at no anchor is a feature whose data never arrives. The predecessor guard was a hand-copied list of Go digests asserted to appear in the browser plan. It went stale the moment Go's repository- and team-anchored sets grew, kept matching the browser's unchanged sets, and went on passing while manifest:dashboard was asked for by nobody -- projected by store/dashboards.ts, rendered by the worker and routed at /dashboards/:id, and fetched from nowhere. No other web test could see it either, because web/src/test/relay-fixtures.ts answers a subscription by stream rather than by filter. The corpus still carries every set's digest, so an anchor both sides DO partition identically is proven to canonicalize to the same bytes."
   }
  ],
  "go_only": [

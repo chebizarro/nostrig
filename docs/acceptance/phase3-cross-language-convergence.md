@@ -75,7 +75,7 @@ surface, so it is stated per surface rather than averaged into a headline:
 
 _Generated from [`test/acceptance/replacement/certifications.json`](../../test/acceptance/replacement/certifications.json). Do not edit this region by hand; run `go test ./test/acceptance/replacement -update`._
 
-**17 certified contracts: 2 three-way, 15 two-way. 1 Go-only surface. 4 invariants.** Group target: `make acceptance-cross-language` (in `make check`).
+**18 certified contracts: 2 three-way, 16 two-way. 1 Go-only surface. 4 invariants.** Group target: `make acceptance-cross-language` (in `make check`).
 
 | Contract | Subject | Go corpus | Go owner | TypeScript consumers | Agreement |
 | --- | --- | --- | --- | --- | --- |
@@ -96,6 +96,7 @@ _Generated from [`test/acceptance/replacement/certifications.json`](../../test/a
 | **roadmap**<br>`nostrig-ecy` `nostrig-23w` | Roadmap ordering and project rollups over the bounded project graph | `internal/project/testdata/web/v1/roadmap.json`<br>1 file(s) | `internal/project.TestWebRoadmapGoldenVectors · make test` | `web/src/domain/entities/roadmap-corpus.test.ts` | BI |
 | **intake-fold**<br>`nostrig-n75` `nostrig-dfn` | Intake triage fold: state and disposition as independent dimensions, quarantine | `internal/intake/testdata/web/v1/intake-fold.json`<br>1 file(s) | `internal/intake.TestWebIntakeGoldenVectors · make test` | `web/src/domain/entities/intake-fold.test.ts`<br>`web/src/domain/entities/intake-visibility.test.ts` | BI |
 | **sdk-contract**<br>`nostrig-itjl` `nostrig-firt` | The published API contract both SDKs are clients of: scope-profile table, the coordinator's exact refusal wording, error codes, NIP-98 constants, rate-limit wording, method reachability, and the GraphQL documents | `test/sdkcontract/testdata/v1`<br>1 file(s) | `test/sdkcontract.TestSDKContractCorpusIsCurrent · make acceptance-cross-language` | `sdk/ts/manifest/src/contract-corpus.test.ts` | BI |
+| **entity-query-plan**<br>`nostrig-zwdz` | The kind-30910 entity query plan: which families a relay is asked for, at which anchor, on both surfaces | `internal/indexer/testdata/web/v1/entity-query-plan.json`<br>1 file(s) | `internal/indexer.TestEntityQueryPlanWebVectorMatchesTheLivePlan · make test` | `web/src/domain/relay/entity-plan-rule.test.ts` | BI |
 
 ### Deliberately Go-only
 
