@@ -172,6 +172,7 @@ func newQueueFlushCmd() *cobra.Command {
 
 func newQueueRebaseCmd() *cobra.Command {
 	var baseEventID string
+	var expectedFrontierDigest string
 	cmd := &cobra.Command{
 		Use:   "rebase QUEUE-ID --base-event-id REV",
 		Short: "Re-sign a conflicted or rejected queued mutation against a newer revision",
@@ -187,7 +188,9 @@ func newQueueRebaseCmd() *cobra.Command {
 			result, err := cliapp.NewRuntime(cliapp.Dependencies{}).RebaseQueuedMutation(cmd.Context(),
 				cliapp.RebaseQueuedMutationRequest{
 					WorkspaceRoot: root, QueueID: strings.TrimSpace(args[0]),
-					BaseEventID: strings.TrimSpace(baseEventID), Now: time.Now().UTC(),
+					BaseEventID:            strings.TrimSpace(baseEventID),
+					ExpectedFrontierDigest: strings.TrimSpace(expectedFrontierDigest),
+					Now:                    time.Now().UTC(),
 				})
 			if err != nil {
 				return nativeMutationExit(err)
@@ -205,6 +208,10 @@ func newQueueRebaseCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&baseEventID, "base-event-id", "", "Exact canonical task event ID to rebase onto (required)")
+	cmd.Flags().StringVar(&expectedFrontierDigest, "expected-frontier-digest", "",
+		"Current causal frontier digest to rebase onto. A queued entry never inherits the one it "+
+			"was signed with, because that digest is stale by definition once the entry has conflicted. "+
+			"Omit it to rebase on base-event-id alone, which leaves V3-only fields last-writer-wins")
 	cmd.Flags().Bool("json", false, "Emit the stable machine-readable JSON schema")
 	return cmd
 }

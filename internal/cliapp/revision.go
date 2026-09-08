@@ -17,7 +17,17 @@ type ResolvedRevision struct {
 	// identifies it. A mutation that omits it cannot be checked for concurrent
 	// writes.
 	BaseEventID string
-	Evidence    indexer.TaskReadEvidence
+	// FrontierDigest is the causal frontier digest the winning checkpoint
+	// published. It is the second, optional concurrency token: BaseEventID is
+	// normally the compatibility revision, which is deliberately blind to
+	// V3-only state, so a mutation that writes a V3-only field must cite this
+	// as well or it has no concurrency protection at all
+	// (docs/designs/compatibility-revision-cas-contract.md).
+	//
+	// It is empty for a projection with no checkpoint, in which case there is
+	// no V3 state to protect and no token to send.
+	FrontierDigest string
+	Evidence       indexer.TaskReadEvidence
 }
 
 // ResolveRevisionRequest asks for the current revision of one task.
@@ -79,7 +89,12 @@ func (r *Runtime) ResolveRevision(ctx context.Context, store indexstore.Store, r
 	if compatibility := strings.TrimSpace(show.CompatibilityRevision); compatibility != "" {
 		base = compatibility
 	}
-	return ResolvedRevision{Identifier: resolved, BaseEventID: base, Evidence: show.Evidence}, nil
+	return ResolvedRevision{
+		Identifier:     resolved,
+		BaseEventID:    base,
+		FrontierDigest: strings.TrimSpace(show.FrontierDigest),
+		Evidence:       show.Evidence,
+	}, nil
 }
 
 // ResolveEdgeRemoval finds the single edge a bd `dep remove` refers to.

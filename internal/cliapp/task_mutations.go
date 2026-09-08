@@ -141,9 +141,65 @@ func DecodeEdgeJSON(value string) (EdgeSpec, error) {
 type TaskMutationRequest struct {
 	TaskID      string
 	BaseEventID string
-	Fields      map[string]any
-	AddEdges    []map[string]any
-	RemoveEdges []string
+	// ExpectedFrontierDigest is the optional strict-V3 base. BaseEventID is
+	// normally the V2 compatibility revision, which by contract does not move
+	// when a mutation writes only V3-only state -- so two writers holding the
+	// same compatibility revision can both write `design` and the later write
+	// silently discards the earlier one, with no conflict recorded. Sending
+	// this alongside BaseEventID gives a V3-only write the same fail-closed
+	// refusal a V2 field write already gets.
+	//
+	// It is optional in both directions: a V2 client omits it and behaves
+	// exactly as before, and a coordinator that receives it checks it.
+	// See docs/designs/compatibility-revision-cas-contract.md.
+	ExpectedFrontierDigest string
+	Fields                 map[string]any
+	AddEdges               []map[string]any
+	RemoveEdges            []string
+}
+
+// v3OnlyTaskUpdateParams is the closed set of task/update parameter names that
+// reach V3-only state -- state the V2 projection omits, and therefore state the
+// compatibility revision is blind to.
+//
+// It mirrors the scalar/set tables in taskfabric.richTaskUpdateDelta, which is
+// the only path by which a task mutation writes a V3-only field, and the
+// V3-only enumeration carried by
+// materializer.TestV2CompatibilityRevisionIgnoresV3OnlyState. A parameter added
+// to either belongs here; TestV3OnlyTaskUpdateParamsMatchesProtocolDelta pins
+// the correspondence.
+var v3OnlyTaskUpdateParams = map[string]struct{}{
+	"estimate_points": {}, "due_at": {}, "expires_at": {}, "design": {},
+	"set_skills": {}, "add_skills": {}, "remove_skills": {},
+	"set_spec_ids": {}, "add_spec_ids": {}, "remove_spec_ids": {},
+	"set_label_ids": {}, "add_label_ids": {}, "remove_label_ids": {},
+	"set_intake_refs": {}, "add_intake_refs": {}, "remove_intake_refs": {},
+	// team_id is V3-only state but is not a task/update parameter -- it is set
+	// at creation and through triage acceptance -- so it is deliberately absent
+	// rather than listed and never matched.
+	"workflow_state_id": {},
+	// clear_fields clears exactly the scalar surface above, so a clear is as
+	// much a V3-only write as a set.
+	"clear_fields": {},
+	// Typed edges and edge removals are dependency state the V2 projection
+	// does not carry; relay.go pins updated_at across them precisely so they
+	// cannot move the compatibility revision.
+	"add_edges": {}, "remove_edge_ids": {},
+}
+
+// WritesV3OnlyFields reports whether a task mutation touches state the
+// compatibility revision cannot see, and therefore whether it needs the
+// strict-V3 base to be protected against a concurrent writer.
+func WritesV3OnlyFields(request TaskMutationRequest) bool {
+	if len(request.AddEdges) > 0 || len(request.RemoveEdges) > 0 {
+		return true
+	}
+	for key := range request.Fields {
+		if _, only := v3OnlyTaskUpdateParams[strings.TrimSpace(key)]; only {
+			return true
+		}
+	}
+	return false
 }
 
 // TaskParams renders the shared parameter map for a task mutation.
@@ -155,6 +211,9 @@ func TaskParams(request TaskMutationRequest) (map[string]any, error) {
 	params := map[string]any{"task_id": taskID}
 	if base := strings.TrimSpace(request.BaseEventID); base != "" {
 		params["base_event_id"] = base
+	}
+	if digest := strings.TrimSpace(request.ExpectedFrontierDigest); digest != "" {
+		params["expected_frontier_digest"] = digest
 	}
 	for key, value := range request.Fields {
 		params[key] = value

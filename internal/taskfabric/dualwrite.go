@@ -1476,6 +1476,9 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 	adapter.taskRequest = TaskMutationRequest{
 		CommandID: event.ID.Hex(), Repository: repository, TaskID: stringParam(params, "task_id"),
 		At: now.UTC(), Policy: policy, DeleteReason: "task/delete", ExplicitDependencyDelta: explicitDependencyDelta,
+		// The optional strict-V3 base travels with the request. It is empty for
+		// every caller that does not send it, and an empty value is not checked.
+		ExpectedFrontierDigest: stringParam(params, "expected_frontier_digest"),
 		// The authority the request already proved travels with it. Workflow
 		// enforcement intersects configured actor requirements with this; it
 		// never resolves authority a second time, so the two can never disagree.

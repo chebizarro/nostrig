@@ -1880,6 +1880,7 @@
       ],
       "optional": [
         "repo_addr",
+        "expected_frontier_digest",
         "status",
         "assignee",
         "title",

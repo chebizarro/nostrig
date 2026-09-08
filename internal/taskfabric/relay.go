@@ -665,6 +665,28 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 		currentV3 = checkpoint.Task
 		expectedFrontierDigest = checkpoint.FrontierDigest
 	}
+	// The optional strict-V3 base. base_event_id is normally the compatibility
+	// revision, which is deliberately blind to V3-only state, so a caller that
+	// writes a V3-only field has no working compare-and-set without this: two
+	// writers holding the same compatibility revision would both be admitted
+	// and the later would discard the earlier as a last-writer-wins register,
+	// producing no conflict record because it causally descends from it.
+	//
+	// It is checked here rather than beside checkTaskBase because this is where
+	// the coordinator's own current frontier is already in hand, and it is
+	// still inside the task's relay mutation lock and ahead of every signature,
+	// so a refusal publishes nothing. Absent the parameter nothing changes,
+	// which is what keeps V2 clients working unmodified.
+	//
+	// A task with no checkpoint has no frontier to cite; a caller that cites
+	// one anyway is refused rather than admitted, because the alternative is to
+	// silently drop the only protection it asked for.
+	if expected := strings.TrimSpace(request.ExpectedFrontierDigest); expected != "" && expected != expectedFrontierDigest {
+		return nil, &ConflictError{
+			Resource: "task:" + id, Reason: "stale_frontier",
+			ExpectedEventID: expected, ActualEventID: expectedFrontierDigest,
+		}
+	}
 	at := nextTaskReplaceableTime(request.At, current)
 	if stored != nil {
 		checkpointTime := time.Unix(int64(stored.CheckpointEvent.CreatedAt), 0).UTC()

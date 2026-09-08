@@ -101,11 +101,21 @@ func newUpdateCmd(options *globalOptions) *cobra.Command {
 			if err != nil {
 				return "", nil, err
 			}
-			params, err := cliapp.TaskParams(cliapp.TaskMutationRequest{
+			request := cliapp.TaskMutationRequest{
 				TaskID:      mutation.revision.Identifier.Key.TaskID,
 				BaseEventID: mutation.revision.BaseEventID,
 				Fields:      fields,
-			})
+			}
+			// A V3-only write cites the strict-V3 base as well. The base this
+			// CLI normally sends is the compatibility revision, which does not
+			// move when only V3-only state changes, so without this a second
+			// `bd update --design` built on the same revision would be admitted
+			// and would discard the first with no conflict reported. V2-only
+			// writes are left exactly as they were.
+			if cliapp.WritesV3OnlyFields(request) {
+				request.ExpectedFrontierDigest = mutation.revision.FrontierDigest
+			}
+			params, err := cliapp.TaskParams(request)
 			return cliapp.OpTaskUpdate, params, err
 		})
 	}
@@ -361,7 +371,12 @@ func newDepAddCmd(options *globalOptions) *cobra.Command {
 			params, err := cliapp.TaskParams(cliapp.TaskMutationRequest{
 				TaskID:      mutation.revision.Identifier.Key.TaskID,
 				BaseEventID: mutation.revision.BaseEventID,
-				AddEdges:    []map[string]any{edge},
+				// A dependency edge is V3-only state: relay.go pins updated_at
+				// across edge changes precisely so they cannot move the
+				// compatibility revision, which leaves the strict-V3 base as
+				// the only token able to refuse a concurrent edge write.
+				ExpectedFrontierDigest: mutation.revision.FrontierDigest,
+				AddEdges:               []map[string]any{edge},
 			})
 			return cliapp.OpTaskUpdate, params, err
 		})
@@ -406,9 +421,10 @@ func newDepRemoveCmd(options *globalOptions) *cobra.Command {
 			return bdcompat.WithCommand("dep remove", err)
 		}
 		params, err := cliapp.TaskParams(cliapp.TaskMutationRequest{
-			TaskID:      revision.Identifier.Key.TaskID,
-			BaseEventID: revision.BaseEventID,
-			RemoveEdges: []string{resolvedEdge},
+			TaskID:                 revision.Identifier.Key.TaskID,
+			BaseEventID:            revision.BaseEventID,
+			ExpectedFrontierDigest: revision.FrontierDigest,
+			RemoveEdges:            []string{resolvedEdge},
 		})
 		if err != nil {
 			return bdcompat.WithCommand("dep remove", err)

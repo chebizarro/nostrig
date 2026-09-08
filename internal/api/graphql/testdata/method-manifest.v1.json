@@ -2879,6 +2879,7 @@
         "estimate_points",
         "evidence_ids",
         "execution_attempt_id",
+        "expected_frontier_digest",
         "expires_at",
         "feature_id",
         "issue_type",

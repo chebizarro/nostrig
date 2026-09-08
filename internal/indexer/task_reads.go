@@ -52,12 +52,18 @@ type TaskShowResult struct {
 	// coordinator can recompute from its own authoritative state, so it is what
 	// a mutation cites as the revision it is editing; ProjectionRevision is
 	// this index's own integrity digest and means nothing to anyone else.
-	CompatibilityRevision string                         `json:"compatibility_revision"`
-	Dependencies          []indexstore.DependencyRecord  `json:"dependencies"`
-	Conflicts             []indexstore.ConflictRecord    `json:"conflicts"`
-	Comments              []indexstore.CommentProjection `json:"comments"`
-	History               TaskHistorySummary             `json:"history"`
-	Evidence              TaskReadEvidence               `json:"evidence"`
+	CompatibilityRevision string `json:"compatibility_revision"`
+	// FrontierDigest is the causal frontier digest the winning checkpoint
+	// published. Unlike CompatibilityRevision it moves on every operation,
+	// including operations that write only V3-only state, so it is the token a
+	// V3-native writer cites to get the compare-and-set the compatibility
+	// revision cannot give it (docs/designs/compatibility-revision-cas-contract.md).
+	FrontierDigest string                         `json:"frontier_digest"`
+	Dependencies   []indexstore.DependencyRecord  `json:"dependencies"`
+	Conflicts      []indexstore.ConflictRecord    `json:"conflicts"`
+	Comments       []indexstore.CommentProjection `json:"comments"`
+	History        TaskHistorySummary             `json:"history"`
+	Evidence       TaskReadEvidence               `json:"evidence"`
 }
 
 type TaskQueryResult struct {
@@ -102,7 +108,7 @@ func ReadTaskShow(ctx context.Context, store indexstore.Store, key indexstore.Ta
 			if err != nil {
 				return err
 			}
-			compatibility, err := decodeCompatibilityRevision(canonical)
+			compatibility, frontierDigest, err := decodeCheckpointRevisions(canonical)
 			if err != nil {
 				return err
 			}
@@ -114,6 +120,7 @@ func ReadTaskShow(ctx context.Context, store indexstore.Store, key indexstore.Ta
 			result.Frontier = append([]string(nil), canonical.Frontier...)
 			result.ProjectionRevision = canonical.ProjectionRevision
 			result.CompatibilityRevision = compatibility
+			result.FrontierDigest = frontierDigest
 			result.Dependencies = append([]indexstore.DependencyRecord(nil), canonical.Dependencies...)
 			result.Conflicts = append([]indexstore.ConflictRecord(nil), canonical.Conflicts...)
 			result.Comments = comments
@@ -335,12 +342,20 @@ func decodeTaskState(task indexstore.TaskRecord) (protocol.TaskStateV3, error) {
 
 // decodeCompatibilityRevision reports the V2 material revision the winning
 // checkpoint published for this task.
-func decodeCompatibilityRevision(task indexstore.TaskRecord) (string, error) {
+// decodeCheckpointRevisions reads the two revisions the winning checkpoint
+// published: the V2 compatibility revision, and the causal frontier digest.
+//
+// Both are read straight off the checkpoint rather than recomputed from the
+// projection, because both are compared against values a coordinator derives
+// from its own authoritative state. A digest this index recomputed from its
+// own normalised copy of the frontier would be a different value under any
+// normalisation disagreement, and would refuse as stale a mutation that is not.
+func decodeCheckpointRevisions(task indexstore.TaskRecord) (compatibility string, frontierDigest string, err error) {
 	var checkpoint protocol.TaskCheckpointV3
 	if err := json.Unmarshal(task.CheckpointJSON, &checkpoint); err != nil {
-		return "", fmt.Errorf("%w: decode task checkpoint: %v", indexstore.ErrCorruptCanonicalJSON, err)
+		return "", "", fmt.Errorf("%w: decode task checkpoint: %v", indexstore.ErrCorruptCanonicalJSON, err)
 	}
-	return strings.TrimSpace(checkpoint.CompatibilityRevision), nil
+	return strings.TrimSpace(checkpoint.CompatibilityRevision), strings.TrimSpace(checkpoint.FrontierDigest), nil
 }
 
 func summarizeTaskAudit(inputs []indexstore.TaskAuditInput) TaskHistorySummary {

@@ -1,7 +1,8 @@
 # Compatibility-revision CAS contract
 
-Status: design decision recorded for `nostrig-py4i`. Documents behaviour that
-already exists; no runtime change accompanies it.
+Status: design decision recorded for `nostrig-py4i`. The gap it identified for
+V3-native writers was closed by `nostrig-gsg6`; the strict-V3 base described at
+the end of this document is implemented.
 
 ## The two base vocabularies
 
@@ -93,16 +94,17 @@ Both halves are pinned by rule tests:
 The first test carries the closed enumeration of V3-only state. A new
 `TaskStateV3` field that the V2 projection ignores belongs in that list.
 
-## Known gap: V3-native writers citing a compatibility base
+## The strict-V3 base (closed gap: V3-native writers citing a compatibility base)
 
-The contract above is sound for the V2/V3 boundary it was designed for. It does
-**not** protect a V3-native writer that mutates V3-only state.
+The contract above is sound for the V2/V3 boundary it was designed for. On its
+own it did **not** protect a V3-native writer that mutates V3-only state.
 
 `internal/cliapp` cites the compatibility revision as its base for every
 mutation, including mutations that carry a `TaskProtocolDelta` touching V3-only
 fields. Because the compatibility revision is blind to those fields by design,
-and because `base_event_id` is the only concurrency token a task mutation
-carries, the following sequence loses a write with no conflict reported:
+and because `base_event_id` was until `nostrig-gsg6` the only concurrency token
+a task mutation carried, the following sequence lost a write with no conflict
+reported:
 
 1. Clients A and B both read task T at compatibility revision `R`.
 2. A sets `design` (a V3-only field). The checkpoint and kind-30900 event IDs
@@ -113,25 +115,138 @@ carries, the following sequence loses a write with no conflict reported:
    sees a conflict, and no `Conflicts` entry is produced.
 
 The equivalent sequence on a V2-visible field (say `title`) is refused at step 3
-with `stale_revision`. V3-only fields therefore have strictly weaker concurrency
+with `stale_revision`. V3-only fields therefore had strictly weaker concurrency
 protection than V2 fields, through the same CLI, with no signal to either
 operator.
 
-This is not a defect in the compatibility revision — widening it would break the
-V2 contract for no benefit, per the reasoning above. It is a missing second
-token. The coordinator already computes what is needed: `MutationBundle` carries
-`ExpectedFrontier` and `ExpectedSnapshotDigest`, and the dependency validator
-already consumes a frontier digest, though today it derives that digest from the
-coordinator's own current state rather than from the caller, so it is a
-snapshot-consistency check and not a compare-and-set.
+This was never a defect in the compatibility revision -- widening it would break
+the V2 contract for no benefit, per the reasoning above. It was a missing second
+token.
 
-The proposed remedy is an **optional strict-V3 base**: an additional
-`expected_frontier_digest` mutation parameter that a V3-aware client may send
-alongside `base_event_id`, checked against the current checkpoint frontier digest
-when present and ignored when absent. Absent the parameter, behaviour is exactly
-what it is today, so no existing client changes. A client that edits V3-only
-state — the CLI, and any agent driving `--add-edge`, `design`, estimates, or
-cycle membership — would send it and get the same fail-closed guarantee V2 field
-writes already enjoy.
+### What the existing machinery was, and was not
 
-Until that exists, V3-only fields should be understood as last-writer-wins.
+The original note pointed at `MutationBundle.ExpectedFrontier` and
+`ExpectedSnapshotDigest` as the machinery to reuse. That reading needs one
+correction, because it matters for where the check belongs.
+
+Those two fields are **coordinator-derived outputs**, not caller-supplied CAS
+tokens. `finalizeMutationBundle` sets them from the checkpoint the coordinator
+has just computed, and the dual-write executor compares them against durable
+state at commit to detect drift between prepare and commit. They are an
+internal prepare/commit guard, and treating them as a caller's base would have
+been a category error.
+
+The reusable precedent is elsewhere, and it is real: `expected_frontier_digest`
+already exists as an optional caller-supplied parameter on the triage,
+retention, conversation, compaction, and project-health methods, checked in
+`dependency.ValidateMutation`, `RetentionMutationRequest`, and
+`ProjectHealthRequest`. The task path was the exception -- `relay.go` derived
+its `expectedFrontierDigest` from its own restored fold, making it a
+snapshot-consistency check rather than a compare-and-set. `nostrig-gsg6`
+extended the established caller-supplied convention to `task/update` rather
+than repurposing the bundle fields.
+
+### The contract
+
+The remedy is an **optional strict-V3 base**: an `expected_frontier_digest`
+parameter a V3-aware client sends alongside `base_event_id`, checked against the
+current checkpoint frontier digest when present and ignored when absent. Absent
+the parameter, behaviour is exactly what it was, so no existing client changes.
+
+Unlike the compatibility revision, the frontier digest moves on *every*
+operation. That is precisely what makes it able to refuse the sequence above,
+and it is also why it is opt-in: it will refuse a V3-only write that races an
+unrelated V2 edit or comment. That refusal is honest -- the caller asked to be
+fail-closed -- but it is stricter than the compatibility revision, so it is the
+caller's decision to make and not the coordinator's.
+
+The check is a plain compare-and-set on a token the caller chose to send. It is
+deliberately **not** conditional on whether the mutation writes a V3-only field:
+making it conditional would move the decision to protect a write onto the
+coordinator's side of a classification the caller is better placed to make, and
+would silently drop protection whenever the two disagreed.
+
+### Where it is enforced
+
+In `RelayLedger.prepareTaskMutationLocked`, at the point where the coordinator
+has already restored its own fold and holds the current frontier digest. That
+location is load-bearing:
+
+- it is inside the task's `relayMutationLock`, so the digest cannot move between
+  the check and the plan that depends on it;
+- it is ahead of every signature, so a refusal publishes nothing; and
+- it inherits the existing prepare-to-commit guard. The bundle's
+  `ExpectedFrontier`/`ExpectedSnapshotDigest` are still checked at commit, so
+  the strict-V3 base does not introduce a new window between planning and
+  publication -- it is protected by the same one `base_event_id` already relies
+  on.
+
+A task with no checkpoint has no frontier to cite, and a caller that cites one
+anyway is refused rather than admitted: dropping the only protection the caller
+asked for would be the same silent failure this token exists to remove.
+
+### The offline queue
+
+A stricter token interacts with the offline queue in a way that has to be
+handled explicitly, and is the one new failure mode this change introduces.
+
+A queued V3-only write signs the frontier digest as it stood when the operator
+created the entry. Once that entry has conflicted, the digest is stale by
+definition. A rebase replaces `base_event_id` and re-signs; if it also re-signed
+the inherited digest, the replacement entry would be refused `stale_frontier` on
+every flush, forever, with no operator action able to drain it. Failing closed
+is correct; failing closed with no exit is not.
+
+`RebaseQueuedMutation` therefore never inherits the token. It takes the current
+digest via `--expected-frontier-digest`, or drops it. Dropping it returns that
+entry to `base_event_id` alone -- last-writer-wins for V3-only fields -- which
+is a genuine loss of protection, so it is an explicit operator choice rather
+than a silent default.
+
+### Who sends it
+
+`cliapp.WritesV3OnlyFields` decides, from the closed table
+`v3OnlyTaskUpdateParams`, whether a mutation reaches state the compatibility
+revision cannot see. `bd update` sends the token when it does; `bd dep add` and
+`bd dep remove` always send it, because a dependency edge is V3-only by shape --
+`relay.go` pins `updated_at` across edge changes precisely so they cannot move
+the compatibility revision.
+
+That table fails open: a name in it that is not a real `task/update` parameter
+would silently reclassify its field as V2-only and quietly restore the defect.
+`cliapp.TestV3OnlyTaskUpdateParamsMatchesProtocolDelta` checks every name
+against the published method manifest for that reason.
+
+### Residual gaps
+
+Two remain, both narrower than the original but real. The coordinator-side
+check is method-agnostic and already landed, so both are client-side wiring
+rather than protocol work.
+
+*The lifecycle methods.* `pin`/`hook` (`pinned`, `hooked`) and
+`defer`/`undefer` (`defer_until`) write a single V3-only field through their own
+methods rather than through `task/update`. They do not yet declare or send the
+token and remain last-writer-wins. `pin` and `hook` are idempotent toggles, so
+a lost update there is recoverable by repeating it; `defer_until` is not.
+
+*The browser.* `web/src/domain/mutation/registry.ts` cites the compatibility
+revision as its base for the same reason the CLI does -- a relay-only browser
+never observes the kind-30900 event ID -- and its `task/update` surface includes
+`design` and `workflow_state_id`, both V3-only. It therefore still has the
+defect this document describes, on the same method that is now protected for the
+CLI. Two operators editing `design` from the browser, or one from each surface,
+can still lose a write silently. Closing it means computing the frontier digest
+browser-side from the checkpoint it already projects the task from, and sending
+it on the same condition the CLI uses.
+
+Both halves of the fix are pinned by rule tests:
+
+| Property | Test |
+| --- | --- |
+| A stale strict-V3 base is refused | `taskfabric.TestV3OnlyWriteRefusesAStaleFrontierBase` |
+| Omitting it preserves V2 behaviour | `taskfabric.TestV3OnlyWriteWithoutAFrontierBaseIsStillAdmitted` |
+| The check is unconditional, not field-selective | `taskfabric.TestFrontierBaseIsCheckedIndependentlyOfTheFieldsWritten` |
+| The V3-only parameter table cannot fail open | `cliapp.TestV3OnlyTaskUpdateParamsMatchesProtocolDelta` |
+| Classification is not vacuous | `cliapp.TestWritesV3OnlyFieldsIgnoresV2VisibleWrites` |
+| A rebase never inherits a stale digest | `cliapp.TestRebaseNeverInheritsAStaleFrontierDigest` |
+| Omitting it on rebase drops it rather than keeping it | `cliapp.TestRebaseWithoutAFrontierDigestDropsIt` |

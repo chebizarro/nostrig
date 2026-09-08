@@ -109,8 +109,16 @@ type RebaseQueuedMutationRequest struct {
 	WorkspaceRoot string
 	QueueID       string
 	BaseEventID   string
-	Signer        SignerOptions
-	Now           time.Time
+	// ExpectedFrontierDigest is the strict-V3 base to rebase onto.
+	//
+	// A queued entry that cited one cited the frontier as it stood when the
+	// entry was created, and that value is stale by definition once the entry
+	// has conflicted. Carrying it forward unchanged would make the rebased
+	// entry refuse for the same reason forever, so a rebase either replaces it
+	// with the current digest or drops it -- it never inherits it.
+	ExpectedFrontierDigest string
+	Signer                 SignerOptions
+	Now                    time.Time
 }
 
 // StoredExchangeRequest republishes exactly the bytes an entry stored.
@@ -727,6 +735,22 @@ func (r *Runtime) RebaseQueuedMutation(ctx context.Context, request RebaseQueued
 		return result, err
 	}
 	params["base_event_id"] = base
+	// The strict-V3 base is never inherited across a rebase. The digest the
+	// entry carries described the frontier the operator originally built on,
+	// and the whole premise of a rebase is that the frontier has moved since;
+	// re-signing the old digest would produce an entry that can only ever be
+	// refused `stale_frontier`, with no way to drain it.
+	//
+	// Supplying the current digest keeps the write fail-closed against anything
+	// that lands between the rebase and the flush. Omitting it returns this
+	// entry to base_event_id alone -- the pre-nostrig-gsg6 behaviour, which is
+	// last-writer-wins for V3-only fields. That is a real loss of protection,
+	// so it is the operator's explicit choice and not a silent default.
+	if digest := strings.TrimSpace(request.ExpectedFrontierDigest); digest != "" {
+		params["expected_frontier_digest"] = digest
+	} else {
+		delete(params, "expected_frontier_digest")
+	}
 	if err := taskfabric.QueueEligibilityForCLIOperation(previous.CLIOperation, params); err != nil {
 		return result, Usage("queue_ineligible", err)
 	}

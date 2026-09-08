@@ -63,10 +63,26 @@ type QueueMutation func(current *QueueRecord) (QueueMutationResult, error)
 // TaskMutationRequest supplies immutable command and policy inputs to task
 // preparation. No publication or local-state mutation occurs during preparation.
 type TaskMutationRequest struct {
-	CommandID               string
-	Repository              string
-	TaskID                  string
-	ExpectedBaseEventID     string
+	CommandID           string
+	Repository          string
+	TaskID              string
+	ExpectedBaseEventID string
+	// ExpectedFrontierDigest is the optional strict-V3 base a caller may cite
+	// alongside base_event_id.
+	//
+	// base_event_id is normally the V2 compatibility revision, which by
+	// contract does not move when a mutation writes only V3-only state. Two
+	// callers holding the same compatibility revision can therefore both write
+	// a V3-only field such as design, and the second write causally descends
+	// from the first and discards it as a last-writer-wins register without
+	// producing a conflict record. This token closes that hole: it is the
+	// causal frontier digest the winning checkpoint published, so it moves on
+	// every operation, including the ones the compatibility revision ignores.
+	//
+	// It is checked when present and ignored when absent, so a V2 client that
+	// has never heard of it behaves exactly as it did before.
+	// See docs/designs/compatibility-revision-cas-contract.md.
+	ExpectedFrontierDigest  string
 	At                      time.Time
 	Policy                  PolicyReference
 	DeleteReason            string

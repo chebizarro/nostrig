@@ -13,7 +13,7 @@ package manifest
 // ContractSchemaID is the published v1 schema identity this SDK was generated
 // against. A client may report it so a mismatch with a deployment is a fact
 // somebody can see rather than a puzzle.
-const ContractSchemaID = "6aecc1a5baeaa2bc1fd32468482bc7e53f752f3fa112707fdf3795592bde46ea"
+const ContractSchemaID = "1423370d550ae8ea081836173fc18223567323a4915b02aa371ed9b73df54511"
 
 // ContractVersion names the published contract generation.
 const ContractVersion = "manifest.api.schema-contract.v1"
@@ -1381,7 +1381,7 @@ var methodInfo = map[string]MethodInfo{
 		Read:           false,
 		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator", "worker"},
 		RequiredParams: []string{"base_event_id", "task_id"},
-		OptionalParams: []string{"acceptance_criteria", "add_dependencies", "add_edges", "add_intake_refs", "add_label_ids", "add_labels", "add_skills", "add_spec_ids", "add_typed_dependencies", "agent_session_status", "assignee", "attempt_branch", "attempt_commits", "attempt_evidence_ids", "attempt_pull_requests", "attempt_status", "attempt_status_reason", "blocker_description", "checkpoint_evidence_ids", "checkpoint_id", "checkpoint_status", "checkpoint_summary", "clear_fields", "description", "design", "due_at", "epic", "estimate_points", "evidence_ids", "execution_attempt_id", "expires_at", "feature_id", "issue_type", "nip34_event_id", "nip34_kind", "notes", "parent", "priority", "remove_dependencies", "remove_edge_ids", "remove_intake_refs", "remove_label_ids", "remove_labels", "remove_skills", "remove_spec_ids", "remove_typed_dependencies", "repo_addr", "request_validation", "review_requirements", "reviewer", "set_intake_refs", "set_label_ids", "set_labels", "set_skills", "set_spec_ids", "status", "status_reason", "title", "workflow_state_id"},
+		OptionalParams: []string{"acceptance_criteria", "add_dependencies", "add_edges", "add_intake_refs", "add_label_ids", "add_labels", "add_skills", "add_spec_ids", "add_typed_dependencies", "agent_session_status", "assignee", "attempt_branch", "attempt_commits", "attempt_evidence_ids", "attempt_pull_requests", "attempt_status", "attempt_status_reason", "blocker_description", "checkpoint_evidence_ids", "checkpoint_id", "checkpoint_status", "checkpoint_summary", "clear_fields", "description", "design", "due_at", "epic", "estimate_points", "evidence_ids", "execution_attempt_id", "expected_frontier_digest", "expires_at", "feature_id", "issue_type", "nip34_event_id", "nip34_kind", "notes", "parent", "priority", "remove_dependencies", "remove_edge_ids", "remove_intake_refs", "remove_label_ids", "remove_labels", "remove_skills", "remove_spec_ids", "remove_typed_dependencies", "repo_addr", "request_validation", "review_requirements", "reviewer", "set_intake_refs", "set_label_ids", "set_labels", "set_skills", "set_spec_ids", "status", "status_reason", "title", "workflow_state_id"},
 		ScopeProfiles: []ScopeProfile{
 			ScopeTaskWrite,
 		},
