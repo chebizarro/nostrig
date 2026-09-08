@@ -277,5 +277,43 @@ run envelope is already versioned and this is an additive optional field.
    `RoleGrantSnapshotV1` (`internal/protocol/team_policy.go:203`) carries
    `Principal`, `Roles`, `RepositoryScopes`, `WorkerIdentity` and `State`, and
    `indexstore.ListRoleGrants` already queries it. Minting
-   `manifest.dispatch-roster.v1` would be the second-signed-answer defect xnkm §4
-   refused for dispatch policy — same shape, different noun.
+    `manifest.dispatch-roster.v1` would be the second-signed-answer defect xnkm §4
+    refused for dispatch policy — same shape, different noun.
+    
+    ## Corrigendum (2026-09-08)
+    
+    ### §5 recommendation was wrong about emitted operations
+    
+    The swto memo §5 stated:
+    
+    > every claim in the plan becomes a `task/assign`
+    
+    and the implementation shape table in §6 named `buildAgentCommand("task-assign", …)`.
+    This is wrong per the frozen "dispatch names nobody" invariant recorded in
+    `TestDispatchCLINamesNoPrincipalAndSignsNothingItself`
+    (`cmd/manifest/dispatch_cli_test.go`). That test asserts that `dispatch_cli.go`
+    contains no `"assignee"` literal, no `PrivateKey`, and no `Sign` call. A `task/assign`
+    emitted from dispatch would add `"assignee"` to the file and would make dispatch an
+    assignment engine.
+    
+    **What actually shipped:**
+    
+    1. Dispatch continues to emit `task/claim` with exactly two parameters
+       (`task_id`, `base_event_id`), naming nobody. The invariant is unchanged.
+    2. `DispatchClaim` gains a decorative `Assignee string json:"assignee,omitempty"` —
+       a companion annotation set by the round-robin planner but never written into
+       the signed operation.
+    3. The CLI outputs the (task_id → assignee) mapping as a separate `assign` line
+       in text mode, or as the `assignee` field of each claim in JSON mode.
+    4. No `task/assign` is emitted by dispatch. The caller iterates the companion
+       mapping and uses the existing `task assign <id> <assignee>` command as a
+       separate step, preserving caller authority for every signed assignment.
+    
+    ### Adjacent defects (not fixed)
+    
+    - §5 line 2: "emit task/assign, never task/claim". Same defect as above.
+    - §6 `dispatch_cli.go` row: `buildAgentCommand("task-assign", …)`.
+      Never shipped; the command built is still `"task-claim"`.
+    - §6 `dispatch_registry_rule_test.go` row: "add that the CLI emits no signing
+      call" — the existing invariant test already covers this.
+    - §5 `--assign-only` flag: not implemented. Left deferred; would be a separate bead.

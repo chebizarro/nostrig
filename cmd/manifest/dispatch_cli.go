@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/indexstore"
+	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 const (
@@ -69,6 +73,7 @@ type dispatchOptions struct {
 	at         string
 	max        int
 	maxDepth   int
+	to         []string
 }
 
 func newDispatchCmd() *cobra.Command {
@@ -99,6 +104,7 @@ func addDispatchPlanningFlags(cmd *cobra.Command, opts *dispatchOptions) {
 	cmd.Flags().StringVar(&opts.at, "at", "", "Explicit RFC3339 evaluation instant (required)")
 	cmd.Flags().IntVar(&opts.max, "max", dependency.DefaultDispatchMax, "Maximum claims to plan")
 	cmd.Flags().IntVar(&opts.maxDepth, "max-depth", dependency.DefaultSwarmMaxDepth, "Maximum hierarchy depth")
+	cmd.Flags().StringSliceVar(&opts.to, "to", nil, "Explicit roster of worker principals to assign tasks across (repeatable); validated against active role grants")
 }
 
 // planDispatch runs the unchanged validator and then the pure planner. Both
@@ -123,11 +129,67 @@ func planDispatch(cmd *cobra.Command, opts *dispatchOptions, root string) (depen
 	if err != nil {
 		return dependency.DispatchPlan{}, time.Time{}, err
 	}
-	plan, err := dependency.PlanDispatch(report, dependency.DispatchRequest{Max: opts.max})
+	roster, err := resolveDispatchRoster(cmd, opts, policy, report)
+	if err != nil {
+		return dependency.DispatchPlan{}, time.Time{}, err
+	}
+	plan, err := dependency.PlanDispatch(report, dependency.DispatchRequest{Max: opts.max, Roster: roster})
 	if err != nil {
 		return dependency.DispatchPlan{}, time.Time{}, dispatchPlanningError(err)
 	}
 	return plan, instant, nil
+}
+
+// resolveDispatchRoster validates the --to roster against active role grants.
+// A nil opts.to means --to was not provided (self-claim). An empty slice means
+// --to was provided with no arguments, which is refused. Non-empty slices are
+// validated against ListRoleGrants to ensure every principal holds an active
+// worker grant for this repository.
+func resolveDispatchRoster(cmd *cobra.Command, opts *dispatchOptions, policy dependency.Policy, report dependency.SwarmReport) ([]string, error) {
+	if opts.to == nil {
+		return nil, nil
+	}
+	if len(opts.to) == 0 {
+		return nil, cliapp.Usage(cliapp.ReasonDispatchRosterEmpty, fmt.Errorf("dispatch --to roster is empty; provide at least one worker principal"))
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), opts.read.timeout)
+	defer cancel()
+	store, err := indexsqlite.OpenReadOnly(ctx, strings.TrimSpace(opts.read.indexDB), indexsqlite.Options{})
+	if err != nil {
+		return nil, exitError(exitIncomplete, fmt.Errorf("open dispatch index for roster validation: %w", err))
+	}
+	defer store.Close()
+
+	var grants []indexstore.RoleGrantRecord
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		var viewErr error
+		grants, viewErr = tx.ListRoleGrants(ctx, report.GenerationID, indexstore.RoleGrantQuery{
+			Repository: policy.Repository,
+		})
+		return viewErr
+	}); err != nil {
+		return nil, exitError(exitIncomplete, fmt.Errorf("list role grants for roster validation: %w", err))
+	}
+
+	activeWorkers := make(map[string]bool, len(grants))
+	for _, grant := range grants {
+		if grant.State != protocol.RoleGrantActive {
+			continue
+		}
+		for _, role := range grant.Roles {
+			if role == protocol.GrantRoleWorker {
+				activeWorkers[grant.Key.Principal] = true
+				break
+			}
+		}
+	}
+	for _, principal := range opts.to {
+		if !activeWorkers[strings.TrimSpace(principal)] {
+			return nil, cliapp.Rejected(cliapp.ReasonDispatchRosterUnauthorized,
+				fmt.Errorf("roster principal %q does not hold an active worker grant for repository %q", principal, policy.Repository))
+		}
+	}
+	return opts.to, nil
 }
 
 // dispatchPlanningError maps the planner's refusals onto the CLI's exit codes.
@@ -265,6 +327,9 @@ func emitDispatchPlanText(cmd *cobra.Command, plan dependency.DispatchPlan) erro
 			claim.WaveIndex, claim.BaseEventID, claim.Status); err != nil {
 			return err
 		}
+		if err := emitDispatchAssignLine(cmd, claim); err != nil {
+			return err
+		}
 	}
 	return emitDispatchExclusions(cmd, plan)
 }
@@ -278,8 +343,23 @@ func emitDispatchRunText(cmd *cobra.Command, envelope dispatchRunEnvelope) error
 			item.WaveIndex, item.BaseEventID, item.Status, item.Error); err != nil {
 			return err
 		}
+		if err := emitDispatchAssignLine(cmd, item.DispatchClaim); err != nil {
+			return err
+		}
 	}
 	return emitDispatchExclusions(cmd, envelope.DispatchPlan)
+}
+
+// emitDispatchAssignLine emits the (task_id → assignee) companion mapping as a
+// decorative annotation. It is never part of the signed operation; it is CLI
+// output the caller iterates as a separate step. A claim with no Assignee
+// (self-claim mode) is not annotated.
+func emitDispatchAssignLine(cmd *cobra.Command, claim dependency.DispatchClaim) error {
+	if claim.Assignee == "" {
+		return nil
+	}
+	_, err := fmt.Fprintf(cmd.OutOrStdout(), "assign\t%s\t%s\n", claim.TaskID, claim.Assignee)
+	return err
 }
 
 // dispatchFailureText prefers the coordinator's own refusal over the transport

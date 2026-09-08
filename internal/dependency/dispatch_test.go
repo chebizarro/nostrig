@@ -297,17 +297,93 @@ func TestDispatchConvergesOnReplayOnceTheClaimLands(t *testing.T) {
 // caller dispatch on somebody else's behalf, which is the automation-principal
 // shape the plan rules out; its absence is the structural guarantee, so it is
 // asserted rather than left to review.
+// DispatchRequest carries a bound and, when the caller supplies an explicit
+// roster, the validated principals to distribute work across. Roster is the
+// one field that may name other principals, and those names are validated by
+// the CLI against ListRoleGrants before reaching the planner.
+// DispatchClaim.Assignee is a decorative companion annotation — it is never
+// written into the emitted operation and the coordinator still derives the
+// authorized worker from the caller's own signature.
 func TestDispatchRequestCannotNameAnotherPrincipal(t *testing.T) {
 	typ := reflect.TypeOf(DispatchRequest{})
-	if typ.NumField() != 1 || typ.Field(0).Name != "Max" {
-		t.Fatalf("DispatchRequest has fields %v; dispatch claims for the caller and only for the caller", typ)
+	if typ.NumField() != 2 || typ.Field(0).Name != "Max" || typ.Field(1).Name != "Roster" {
+		t.Fatalf("DispatchRequest has fields %v; expected [Max, Roster]", typ)
 	}
 	claim := reflect.TypeOf(DispatchClaim{})
 	for i := 0; i < claim.NumField(); i++ {
 		if name := strings.ToLower(claim.Field(i).Name); strings.Contains(name, "claimer") ||
-			strings.Contains(name, "assignee") || strings.Contains(name, "principal") {
+			strings.Contains(name, "principal") {
 			t.Fatalf("DispatchClaim.%s names a principal; the coordinator derives the worker from the signature",
 				claim.Field(i).Name)
 		}
+	}
+}
+
+func claimedAssignees(plan DispatchPlan) []string {
+	out := make([]string, len(plan.Claims))
+	for i := range plan.Claims {
+		out[i] = plan.Claims[i].Assignee
+	}
+	return out
+}
+
+func TestDispatchSelfClaimHasNoAssignee(t *testing.T) {
+	plan, err := PlanDispatch(dispatchReport(), DispatchRequest{})
+	if err != nil {
+		t.Fatalf("PlanDispatch: %v", err)
+	}
+	for _, claim := range plan.Claims {
+		if claim.Assignee != "" {
+			t.Fatalf("self-claim dispatch assigned %q to %q", claim.TaskID, claim.Assignee)
+		}
+	}
+}
+
+func TestDispatchRoundRobinDeterminism(t *testing.T) {
+	roster := []string{"npub1z", "npub1a", "npub1m"}
+	first, err := PlanDispatch(dispatchReport(), DispatchRequest{Max: 8, Roster: roster})
+	if err != nil {
+		t.Fatalf("PlanDispatch: %v", err)
+	}
+	for i := 0; i < 32; i++ {
+		next, err := PlanDispatch(dispatchReport(), DispatchRequest{Max: 8, Roster: roster})
+		if err != nil {
+			t.Fatalf("PlanDispatch: %v", err)
+		}
+		if !reflect.DeepEqual(first, next) {
+			t.Fatalf("run %d differs", i)
+		}
+	}
+}
+
+func TestDispatchRoundRobinOrderCanonical(t *testing.T) {
+	jumbled := []string{"npub1z", "npub1a", "npub1m"}
+	sorted := []string{"npub1a", "npub1m", "npub1z"}
+	planJumbled, _ := PlanDispatch(dispatchReport(), DispatchRequest{Max: 8, Roster: jumbled})
+	planSorted, _ := PlanDispatch(dispatchReport(), DispatchRequest{Max: 8, Roster: sorted})
+	if !reflect.DeepEqual(claimedAssignees(planJumbled), claimedAssignees(planSorted)) {
+		t.Fatalf("jumbled roster=%v vs sorted=%v produced different assignments:\n%v\n%v",
+			jumbled, sorted, claimedAssignees(planJumbled), claimedAssignees(planSorted))
+	}
+}
+
+func TestDispatchRoundRobinAssignment(t *testing.T) {
+	roster := []string{"npub1a", "npub1b"}
+	plan, err := PlanDispatch(dispatchReport(), DispatchRequest{Max: 8, Roster: roster})
+	if err != nil {
+		t.Fatalf("PlanDispatch: %v", err)
+	}
+	want := []string{"npub1a", "npub1b"}
+	if !reflect.DeepEqual(claimedAssignees(plan), want) {
+		t.Fatalf("assignees = %v, want %v", claimedAssignees(plan), want)
+	}
+}
+
+func TestCanonicalRoster(t *testing.T) {
+	if dedup := canonicalRoster([]string{"npub1b", "npub1a", "npub1b"}); len(dedup) != 2 || dedup[0] != "npub1a" || dedup[1] != "npub1b" {
+		t.Fatalf("canonicalRoster = %v, want [npub1a npub1b]", dedup)
+	}
+	if empty := canonicalRoster([]string{"  "}); len(empty) != 0 {
+		t.Fatalf("whitespace-only roster = %v, want nil", empty)
 	}
 }

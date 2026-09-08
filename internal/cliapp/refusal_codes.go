@@ -18,11 +18,11 @@ func (c RefusalCode) Condition() ErrorKind {
 		ReasonQueueFlushConflicted, ReasonRemoteRejected:
 		return ErrorConflict
 	case ReasonFormulaInvalid, ReasonFormulaCookFailed,
-		ReasonRotationWithoutRecipients:
+		ReasonRotationWithoutRecipients, ReasonDispatchRosterEmpty:
 		return ErrorUsage
 	case ReasonEpochDistributionFailed:
 		return ErrorInternal
-	case ReasonEpochKeyNotHeld:
+	case ReasonEpochKeyNotHeld, ReasonDispatchRosterUnauthorized:
 		return ErrorRejected
 	case ReasonSnapshotPrincipal, ReasonSnapshotRoles, ReasonSnapshotRepositoryScopes,
 		ReasonSnapshotProjectScopes, ReasonSnapshotTaskScopes, ReasonSnapshotMethodScopes,
@@ -50,6 +50,7 @@ const (
 	ReasonFormulaInvalid           RefusalCode = "formula_invalid"
 	ReasonFormulaCookFailed        RefusalCode = "cook_failed"
 	ReasonRotationWithoutRecipients RefusalCode = "rotation_without_recipients"
+	ReasonDispatchRosterEmpty      RefusalCode = "dispatch_roster_empty"
 )
 
 // Internal — operational errors. Remediation: report to operator.
@@ -60,6 +61,7 @@ const (
 // Rejected — authority/capability refusals. Remediation: review policy.
 const (
 	ReasonEpochKeyNotHeld RefusalCode = "epoch_key_not_held"
+	ReasonDispatchRosterUnauthorized RefusalCode = "dispatch_roster_unauthorized"
 )
 
 // RemoteRejected — an omnibus code for remote coordinator refusals sub-classified

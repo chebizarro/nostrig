@@ -13,6 +13,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/dependency"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 // seedIncompleteSwarmCoverage degrades the fixture's coverage so the validator
@@ -298,4 +299,150 @@ func dispatchSourceLines(t *testing.T, source string) []string {
 		out = append(out, line)
 	}
 	return out
+}
+
+func seedSwarmIndexWithGrants(t *testing.T, workers []string) string {
+	t.Helper()
+	path := seedSwarmCLIIndex(t, false)
+	ctx := context.Background()
+	store, err := indexsqlite.Open(ctx, path, indexsqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
+		for _, principal := range workers {
+			grant := indexstore.RoleGrantRecord{
+				Key:                  indexstore.RoleGrantKey{Repository: cliDependencyRepository, Team: teamCoordinate(cliDependencyRepository), Principal: principal},
+				ProjectionGeneration: "generation",
+				GrantID:              "grant-" + principal,
+				State:                protocol.RoleGrantActive,
+				Roles:                []protocol.GrantRole{protocol.GrantRoleWorker},
+				RepositoryScopes:     []string{cliDependencyRepository},
+				DelegationDepth:      1,
+				IssuedAt:             200,
+				IssuedByEventID:      "grant-event-" + principal,
+				SecurityFrontier:     []string{"grant-event-" + principal},
+				Policy:               "policy",
+				PolicyEventID:        "policy-event",
+				Completeness:         indexstore.CompletenessComplete,
+			}
+			canonical, cErr := indexstore.CanonicalRoleGrantRecord(grant)
+			if cErr != nil {
+				return cErr
+			}
+			if _, cErr := tx.ReplaceRoleGrantProjection(ctx, canonical, 0); cErr != nil {
+				return cErr
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func teamCoordinate(repository string) string {
+	parts := strings.SplitN(repository, ":", 3)
+	if len(parts) != 3 {
+		panic("invalid repository coordinate")
+	}
+	owner := parts[1]
+	orgCoord, err := protocol.EntityCoordinate(protocol.EntityOrganization, owner, repository, "testorg")
+	if err != nil {
+		panic("cannot build org coordinate: " + err.Error())
+	}
+	teamCoord, err := protocol.EntityCoordinate(protocol.EntityTeam, owner, orgCoord, "testteam")
+	if err != nil {
+		panic("cannot build team coordinate: " + err.Error())
+	}
+	return teamCoord
+}
+
+func TestDispatchPlanRosterRefusesNonGrantee(t *testing.T) {
+	path := seedSwarmIndexWithGrants(t, []string{"grad"})
+	policy := writeSwarmPolicy(t, cliDependencyRepository)
+	_, err := runSwarmCLI("dispatch", "plan", "blocked", "--json", "--repo-addr", cliDependencyRepository,
+		"--index-db", path, "--dependency-policy", policy, "--at", "2026-08-30T12:00:00Z",
+		"--to", "stranger")
+	if commandErrorExitCode(err) != exitRejected {
+		t.Fatalf("non-grantee in roster: exit = %d err = %v", commandErrorExitCode(err), err)
+	}
+}
+
+func TestDispatchPlanRosterDeterministic(t *testing.T) {
+	path := seedSwarmIndexWithGrants(t, []string{"alice", "bob"})
+	policy := writeSwarmPolicy(t, cliDependencyRepository)
+	args := []string{"dispatch", "plan", "blocked", "--json", "--repo-addr", cliDependencyRepository,
+		"--index-db", path, "--dependency-policy", policy, "--at", "2026-08-30T12:00:00Z",
+		"--to", "alice", "--to", "bob"}
+	first, err := runSwarmCLI(args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		next, err := runSwarmCLI(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next != first {
+			t.Fatalf("run %d differs byte for byte", i)
+		}
+	}
+}
+
+func TestDispatchPlanRosterCompanionMapping(t *testing.T) {
+	path := seedSwarmIndexWithGrants(t, []string{"alice", "bob"})
+	policy := writeSwarmPolicy(t, cliDependencyRepository)
+	output, err := runSwarmCLI("dispatch", "plan", "blocked", "--json", "--repo-addr", cliDependencyRepository,
+		"--index-db", path, "--dependency-policy", policy, "--at", "2026-08-30T12:00:00Z",
+		"--to", "alice", "--to", "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope dispatchPlanEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if len(envelope.Roster) != 2 || envelope.Roster[0] != "alice" || envelope.Roster[1] != "bob" {
+		t.Fatalf("roster = %v, want [alice, bob]", envelope.Roster)
+	}
+	for _, claim := range envelope.Claims {
+		if claim.Assignee == "" {
+			t.Fatalf("task %q has no assignee in a roster plan", claim.TaskID)
+		}
+		if claim.Assignee != "alice" && claim.Assignee != "bob" {
+			t.Fatalf("task %q assigned to %q, not in roster", claim.TaskID, claim.Assignee)
+		}
+	}
+	// Self-claim plan has no assignee anywhere.
+	path2 := seedSwarmCLIIndex(t, false)
+	selfOutput, selfErr := runSwarmCLI("dispatch", "plan", "blocked", "--json", "--repo-addr", cliDependencyRepository,
+		"--index-db", path2, "--dependency-policy", policy, "--at", "2026-08-30T12:00:00Z")
+	if selfErr != nil {
+		t.Fatal(selfErr)
+	}
+	var selfEnv dispatchPlanEnvelope
+	if err := json.Unmarshal([]byte(selfOutput), &selfEnv); err != nil {
+		t.Fatal(err)
+	}
+	for _, claim := range selfEnv.Claims {
+		if claim.Assignee != "" {
+			t.Fatalf("self-claim plan must not name an assignee: %q -> %q", claim.TaskID, claim.Assignee)
+		}
+	}
+}
+
+func TestDispatchPlanTextCompanionMapping(t *testing.T) {
+	path := seedSwarmIndexWithGrants(t, []string{"alice"})
+	policy := writeSwarmPolicy(t, cliDependencyRepository)
+	output, err := runSwarmCLI("dispatch", "plan", "blocked", "--repo-addr", cliDependencyRepository,
+		"--index-db", path, "--dependency-policy", policy, "--at", "2026-08-30T12:00:00Z",
+		"--to", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output, "assign\tblocked-open\talice") {
+		t.Fatalf("text output missing companion mapping:\n%s", output)
+	}
 }

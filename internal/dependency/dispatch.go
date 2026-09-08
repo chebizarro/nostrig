@@ -86,18 +86,29 @@ const (
 	DispatchBoundExhausted DispatchExclusionCode = "bound_exhausted"
 )
 
-// DispatchRequest carries only the bound.
+// DispatchRequest carries the bound and, when the caller supplies an explicit
+// roster, the principals to distribute work across.
 //
 // There is deliberately no claimer field. Dispatch claims for the caller and
 // only for the caller: the emitted command omits the `claimer` parameter
 // entirely so the coordinator derives the authorized worker from the signature.
 // A dispatch that could name a claimer would be an assignment engine wearing a
 // claim's clothes, and that is the automation-principal shape the plan rules
-// out. Fan-out assignment to other workers is deferred, and deferring it is why
-// this struct has one field.
+// out.
+//
+// Roster is the one thing the caller may supply that names another principal.
+// It is validated by the CLI against ListRoleGrants before reaching the planner,
+// so the planner receives only principals the grants already confirm. The
+// planner assigns each claim a round-robin slot over the canonically sorted
+// roster but writes no `assignee` into the operation; the assignment is a
+// decorative companion mapping the caller iterates separately.
 type DispatchRequest struct {
 	// Max bounds the claims in one plan. Zero means DefaultDispatchMax.
 	Max int
+	// Roster is the canonically sorted list of principals to distribute
+	// claims across via round-robin. An empty roster means self-claim
+	// (today's behaviour).
+	Roster []string
 }
 
 // DispatchClaim is one planned `task/claim`.
@@ -113,6 +124,11 @@ type DispatchClaim struct {
 	IssueType      string                  `json:"issue_type,omitempty"`
 	Status         string                  `json:"status,omitempty"`
 	StatusCategory protocol.StatusCategory `json:"status_category,omitempty"`
+	// Assignee is a decorative companion annotation: the intended worker this
+	// claim should be assigned to. It is NOT written into the task/claim
+	// operation and is NOT a signed field. The caller iterates the
+	// (task_id, assignee) mapping as a separate step.
+	Assignee string `json:"assignee,omitempty"`
 }
 
 // DispatchExclusion is one node the plan declined, with the reason.
@@ -140,6 +156,7 @@ type DispatchPlan struct {
 	RootTaskID      string              `json:"root_task_id"`
 	HierarchyDigest string              `json:"hierarchy_digest"`
 	Max             int                 `json:"max"`
+	Roster          []string            `json:"roster,omitempty"`
 	Claims          []DispatchClaim     `json:"claims"`
 	Excluded        []DispatchExclusion `json:"excluded"`
 	Truncated       bool                `json:"truncated,omitempty"`
@@ -162,12 +179,15 @@ func PlanDispatch(report SwarmReport, request DispatchRequest) (DispatchPlan, er
 		return DispatchPlan{}, err
 	}
 
+	roster := canonicalRoster(request.Roster)
+
 	plan := DispatchPlan{
 		Repository: report.Repository, GenerationID: report.GenerationID,
 		SnapshotToken: report.SnapshotToken, PolicyRevision: report.PolicyRevision,
 		EvaluatedAt: report.EvaluatedAt, Completeness: string(report.Completeness),
 		RootTaskID: report.RootTaskID, HierarchyDigest: report.HierarchyDigest,
 		Max:    bound,
+		Roster: roster,
 		Claims: []DispatchClaim{}, Excluded: []DispatchExclusion{},
 	}
 
@@ -219,10 +239,14 @@ func PlanDispatch(report SwarmReport, request DispatchRequest) (DispatchPlan, er
 					Detail: fmt.Sprintf("plan bound of %d claims was already reached", bound),
 				})
 			default:
-				plan.Claims = append(plan.Claims, DispatchClaim{
+				claim := DispatchClaim{
 					TaskID: taskID, WaveIndex: wave.Index, BaseEventID: node.ProjectionRevision,
 					IssueType: node.IssueType, Status: node.Status, StatusCategory: node.StatusCategory,
-				})
+				}
+				if len(roster) > 0 {
+					claim.Assignee = roster[len(plan.Claims)%len(roster)]
+				}
+				plan.Claims = append(plan.Claims, claim)
 			}
 		}
 	}
@@ -273,6 +297,29 @@ func dispatchAdmitsReport(report SwarmReport) error {
 		return fmt.Errorf("%w: report is not valid", ErrDispatchStructurallyInvalid)
 	}
 	return nil
+}
+
+// canonicalRoster produces a sorted, deduplicated copy of the roster so the
+// round-robin assignment is a pure function over two canonically sorted lists.
+func canonicalRoster(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, p := range in {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 const dispatchIncompleteFinding = "dependency_incomplete"
