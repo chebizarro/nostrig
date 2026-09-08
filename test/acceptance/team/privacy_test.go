@@ -32,12 +32,25 @@ import (
 //     it and a removed member cannot either -- proved end to end in
 //     content_encryption_test.go, designed in
 //     docs/designs/content-encryption-boundary.md.
-//   - The substance DOES NOT hold for task, attachment, or search content, and
-//     this suite refuses to let that be inferred from the sentence above. A
-//     task's title still travels in plaintext event content. Any relay that
-//     stores the event can read it. The assertion below fails the day task
-//     content encryption lands, which is the signal to rewrite this comment and
-//     the inventory row rather than to discover the change later.
+//   - Task content is now sealable but is NOT sealed by default, and the
+//     difference matters. Since nostrig-bs6q a task's prose fields --
+//     description, notes, acceptance_criteria, blocker_description, design --
+//     MAY carry ciphertext, and a removed member cannot read it
+//     (task_content_encryption_test.go). Nothing writes one yet: no CLI flag
+//     seals a task field, so every task this suite builds is plaintext and any
+//     relay storing it can read the title. The assertion below therefore
+//     asserts the DEFAULT, not a limit of the protocol.
+//   - The TITLE specifically is not sealable at all, and that is a finding.
+//     internal/taskmodel -- the frozen Beads-compatible projection -- requires
+//     a plaintext title and holds no epoch key, so sealing one would break a
+//     compatibility contract rather than a privacy one.
+//   - Task STRUCTURE is not sealable at all, and that is a finding rather than
+//     an omission. Labels and every other OR-set field are refused because
+//     sealing them destroys set identity: NIP-44 draws a fresh nonce per
+//     message, so two members adding one label produce two ciphertexts, two
+//     element ids, and a set holding the same label twice forever. See
+//     docs/designs/task-content-encryption.md.
+//   - The substance DOES NOT hold for attachment or search content.
 //   - On the `bd` compatibility path, labels ARE public tags by design, because
 //     that path exists to be readable by Beads-shaped tooling. It is named here
 //     so nobody discovers it later and calls it a regression.
@@ -71,12 +84,54 @@ func TestPrivateTagsHoldAndOnlyMemoryContentIsEncrypted(t *testing.T) {
 		assertNoTagContains(t, event, secretLabel, "the label")
 	})
 
-	t.Run("but a task title is still plaintext on the wire", func(t *testing.T) {
+	t.Run("a task title written the ordinary way is still plaintext on the wire", func(t *testing.T) {
+		// This asserts the DEFAULT, not a limit. Sealing a task title is
+		// possible since nostrig-bs6q; nothing writes one, because no CLI flag
+		// seals a task field yet. The day one does, this assertion should be
+		// narrowed to "a task written without --sensitivity is plaintext"
+		// rather than deleted: the plaintext default is itself a fact worth
+		// holding, since a caller who forgets the flag must not believe they
+		// got confidentiality.
 		event := f.taskFieldOperation("task-plain", "title", secretTitle, f.at.Add(2*time.Minute))
 		if !strings.Contains(event.Content, secretTitle) {
-			t.Fatal("the title was not in plaintext content; task content encryption may have landed, " +
-				"in which case the ledger entry for criterion (h) must be upgraded and this assertion " +
-				"replaced by a confidentiality assertion like the memory one below")
+			t.Fatal("a task title written without sealing was not plaintext; if task sealing became " +
+				"the default, the ledger entry for criterion (h) must be upgraded")
+		}
+	})
+
+	t.Run("but the same prose sealed as a description is unreadable without the epoch key", func(t *testing.T) {
+		// The capability the assertion above must not be read as denying.
+		// It is a description rather than a title because title turned out NOT
+		// to be sealable: the frozen Beads-compatible projection requires a
+		// plaintext title and holds no epoch key. See
+		// docs/designs/task-content-encryption.md.
+		epochKey, err := nip34.GenerateTeamEpochKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := f.publishSealedTaskField("task-sealed", "description", epochKey, 1, secretTitle,
+			f.at.Add(2*time.Minute+30*time.Second))
+		if strings.Contains(event.Content, secretTitle) {
+			t.Fatalf("sealed task content travelled in the clear: %s", event.Content)
+		}
+		assertNoTagContains(t, event, secretTitle, "the sealed task description")
+		content, err := nip34.OpenTaskFieldContent(epochKey, sealedTaskRecordOf(t, event),
+			nip34.TaskContentBinding{Repository: f.repository, TaskID: "task-sealed",
+				Team: f.team, Epoch: 1, Field: "description"})
+		if err != nil || content.Text != secretTitle {
+			t.Fatalf("the epoch key holder read %v %q", err, content.Text)
+		}
+	})
+
+	t.Run("and a label cannot be sealed at all, by design", func(t *testing.T) {
+		epochKey, err := nip34.GenerateTeamEpochKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := nip34.SealTaskFieldContent(epochKey, nip34.TaskContentBinding{
+			Repository: f.repository, TaskID: "task-private", Team: f.team, Epoch: 1, Field: "labels",
+		}, secretLabel); err == nil {
+			t.Fatal("a label was sealed; sealing an OR-set value destroys set identity")
 		}
 	})
 

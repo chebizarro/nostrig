@@ -99,6 +99,74 @@ func SealMemoryContent(key TeamEpochKey, binding MemoryContentBinding, title, bo
 	return SealContent(key, binding.Team, binding.Epoch, plaintext)
 }
 
+// TaskContentBinding is the context a sealed task field's plaintext must agree
+// with.
+//
+// It carries one member more than MemoryContentBinding: Field. Two prose fields
+// of the same task in the same epoch are sealed under the same key, so without
+// naming the field a member could move a task's sealed `notes` into its
+// `title`. That splice never leaves the record, so a binding of
+// (repository, task_id, team, epoch) alone would open it and report success.
+type TaskContentBinding struct {
+	Repository string
+	TaskID     string
+	Team       string
+	Epoch      uint64
+	Field      string
+}
+
+// SealTaskFieldContent seals one task field's prose, binding the ciphertext to
+// the task AND the field it belongs to.
+//
+// It refuses a field the split does not allow before it touches the key. That
+// refusal is the load-bearing one: sealing a value the CRDT merges on, or that
+// a keyless router reads, does not produce a private task -- it produces a task
+// that stops converging. docs/designs/task-content-encryption.md proves that
+// for the set-valued fields.
+func SealTaskFieldContent(key TeamEpochKey, binding TaskContentBinding, text string) (protocol.SealedContentV1, error) {
+	if !protocol.TaskFieldSealable(binding.Field) {
+		if reason, ok := protocol.TaskFieldSealRefusal(binding.Field); ok {
+			return protocol.SealedContentV1{}, fmt.Errorf("field %q may not be sealed: %s", binding.Field, reason)
+		}
+		return protocol.SealedContentV1{}, fmt.Errorf("field %q may not be sealed", binding.Field)
+	}
+	content := protocol.TaskContentV1{
+		Schema: protocol.SchemaTaskContentV1, Repository: binding.Repository, TaskID: binding.TaskID,
+		Team: binding.Team, Epoch: binding.Epoch, Field: binding.Field, Text: text,
+	}
+	plaintext, err := json.Marshal(content)
+	if err != nil {
+		return protocol.SealedContentV1{}, fmt.Errorf("encode task content: %w", err)
+	}
+	return SealContent(key, binding.Team, binding.Epoch, plaintext)
+}
+
+// OpenTaskFieldContent decrypts a sealed task field and refuses any plaintext
+// whose binding does not name the task and field it was found in.
+//
+// Like every other open in this file it returns ErrSealedContent for every
+// failure mode, so no caller can distinguish "not for you" from "tampered".
+func OpenTaskFieldContent(key TeamEpochKey, sealed *protocol.SealedContentV1, binding TaskContentBinding) (protocol.TaskContentV1, error) {
+	if !protocol.TaskFieldSealable(binding.Field) {
+		return protocol.TaskContentV1{}, ErrSealedContent
+	}
+	plaintext, err := OpenContent(key, sealed, binding.Team, binding.Epoch)
+	if err != nil {
+		return protocol.TaskContentV1{}, err
+	}
+	var content protocol.TaskContentV1
+	if err := json.Unmarshal(plaintext, &content); err != nil {
+		return protocol.TaskContentV1{}, ErrSealedContent
+	}
+	if content.Schema != protocol.SchemaTaskContentV1 ||
+		content.Repository != binding.Repository || content.TaskID != binding.TaskID ||
+		content.Team != binding.Team || content.Epoch != binding.Epoch ||
+		content.Field != binding.Field {
+		return protocol.TaskContentV1{}, ErrSealedContent
+	}
+	return content, nil
+}
+
 // OpenMemoryContent decrypts a sealed memory and refuses any plaintext whose
 // binding does not name the record it was found in.
 func OpenMemoryContent(key TeamEpochKey, sealed *protocol.SealedContentV1, binding MemoryContentBinding) (protocol.MemoryContentV1, error) {

@@ -132,10 +132,15 @@ wire they have today and are still rejected if they carry `sealed`.
 
 ## Deferred, with names
 
-- **Task content** (`title`, `description`, comments). Larger because
-  `Operation.Value` for task field-set is checked per-field-type by the keyless
-  validator, and because `element_id` on an OR-set add *is* the label string —
-  encrypting label content means changing set identity, which changes merge.
+- ~~**Task content**~~ — landed partially (`nostrig-bs6q`,
+  [design](task-content-encryption.md)). Five prose fields seal. The premise
+  recorded here was wrong in a way worth keeping visible: `element_id` is not
+  the label string, it is `sha256("set" ‖ 0 ‖ field ‖ 0 ‖ value ‖ 0)` — a
+  *public digest of* the label, which makes it a confirmation oracle for a
+  guessable vocabulary rather than merely an identity problem. Set-valued fields
+  are refused on four proved grounds. `title` is refused too, and for a reason
+  nobody predicted: the frozen Beads-compatible projection requires a plaintext
+  title and holds no epoch key.
 - **Attachments** — needs encrypted Blossom objects, a different mechanism.
 - **Search over sealed content** — the local decrypted index described above.
 - **`PackPrime` over sealed memories** — prime runs over the projection, which

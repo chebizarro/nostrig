@@ -79,6 +79,11 @@ type TaskCheckpointV3 struct {
 	Conflicts             []FieldConflict `json:"conflicts,omitempty"`
 }
 
+// SealedTaskContent maps a task field name to the ciphertext its value was
+// sealed to under the team epoch key. Only the fields TaskFieldSealable admits
+// may appear; see docs/designs/task-content-encryption.md.
+type SealedTaskContent = map[string]*SealedContentV1
+
 // TaskStateV3 is the complete task materialization embedded in a checkpoint.
 type TaskStateV3 struct {
 	ID                  string                 `json:"id"`
@@ -150,6 +155,16 @@ type TaskStateV3 struct {
 	CustomerRequestRefs []string               `json:"customer_request_refs,omitempty"`
 	IntakeRequestRefs   []string               `json:"intake_request_refs,omitempty"`
 	Aliases             []string               `json:"aliases,omitempty"`
+
+	// SealedContent holds the ciphertext for prose fields sealed under the
+	// team epoch key, keyed by field name. A field appears here XOR in its
+	// plaintext member above -- never both, because a stale plaintext beside a
+	// current ciphertext would be the leak the sealing existed to prevent.
+	//
+	// It is omitempty and nil for every task that seals nothing, so a task that
+	// existed before this field did serialises byte-identically and its digests
+	// are unchanged.
+	SealedContent SealedTaskContent `json:"sealed_content,omitempty"`
 }
 
 // TaskDependency is the checkpoint projection of a stable dependency edge.
