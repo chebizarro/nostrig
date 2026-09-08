@@ -214,14 +214,14 @@ function planAppRegistration(
   }
   const allowlist = Array.isArray(origins.data['origins']) ? origins.data['origins'] as string[] : []
 
-  let payload: AppRegistrationV1
+  let canonical: AppRegistrationV1
   let cliOperation: 'app-register' | 'app-update' | 'app-revoke'
   let expectedEventId: string
   if (action.type === 'revoke-app') {
     const current = snapshot.apps.rows.find((row) => row.coordinate === action.app.coordinate && row.sourceEventId === action.app.sourceEventId)
     if (current === undefined) return refuse('the app registration revision is not in this snapshot')
     if (current.state === 'revoked') return refuse('the app registration is already revoked and accepts no further revisions')
-    payload = {
+    const payload: AppRegistrationV1 = {
       schema: 'manifest.app-registration.v1', id: current.id, app_coordinate: current.coordinate,
       repository: snapshot.repository, policy: snapshot.viewer.policy!, policy_event_id: snapshot.viewer.policyEventId!,
       previous_event_id: current.sourceEventId, action: 'revoke', name: current.name,
@@ -229,43 +229,21 @@ function planAppRegistration(
       contact_pubkey: current.contactPubkey, scope_profiles: current.scopeProfiles,
       origins_event_id: current.originsEventId, revoked_at: context.createdAt,
     }
+    canonical = canonicalPublishableAppRegistration(payload)
+    const unallowlisted = firstUnallowlistedOrigin(allowlist, canonical)
+    if (unallowlisted !== null) {
+      return refuse(`origin ${unallowlisted} is not in the signed conversation-origins allowlist`)
+    }
     cliOperation = 'app-revoke'
     expectedEventId = current.sourceEventId
   } else {
-    const draft = action.draft
-    if (!isTeamPolicyIdentifier(draft.id)) return refuse('app id must be a canonical lowercase identifier')
-    if (!isLowerHex(draft.contactPubkey, 32)) return refuse('contact_pubkey must be a lowercase public key')
-    let previous: AppRegistrationAdminRow | undefined
-    if (action.type === 'update-app') {
-      previous = snapshot.apps.rows.find((row) => row.coordinate === action.app.coordinate && row.sourceEventId === action.app.sourceEventId)
-      if (previous === undefined) return refuse('the app registration revision is not in this snapshot')
-      if (previous.state === 'revoked') return refuse('the app registration is revoked and accepts no further revisions')
-      if (previous.id !== draft.id) return refuse('an app registration revision may not change its identity')
-    } else if (snapshot.apps.rows.some((row) => row.id === draft.id)) {
-      // A spent or live id is claimed. Re-registering one would create a new
-      // app that inherits the old one's installations.
-      return refuse('that app id is already registered in this repository')
-    }
-    payload = {
-      schema: 'manifest.app-registration.v1', id: draft.id,
-      app_coordinate: `30910:${owner}:${buildDValue('app', snapshot.repository, draft.id)}`,
-      repository: snapshot.repository, policy: snapshot.viewer.policy!, policy_event_id: snapshot.viewer.policyEventId!,
-      ...(previous === undefined ? {} : { previous_event_id: previous.sourceEventId }),
-      action: previous === undefined ? 'register' : 'update', name: draft.name.trim(),
-      homepage_url: draft.homepageUrl.trim(),
-      redirect_uri_patterns: draft.redirectUriPatterns.map((pattern) => pattern.trim()).filter((pattern) => pattern.length !== 0),
-      contact_pubkey: draft.contactPubkey, scope_profiles: sortedUnique(draft.scopeProfiles),
-      origins_event_id: origins.sourceEventId,
-    }
-    cliOperation = previous === undefined ? 'app-register' : 'app-update'
-    expectedEventId = previous?.sourceEventId ?? ''
+    const outcome = planAppRegistrationDraft(snapshot, action.draft, action.type === 'update-app' ? action.app : null)
+    if ('refusal' in outcome) return refuse(outcome.refusal)
+    canonical = outcome.canonical
+    cliOperation = outcome.previous === null ? 'app-register' : 'app-update'
+    expectedEventId = outcome.previous?.sourceEventId ?? ''
   }
 
-  const canonical = canonicalPublishableAppRegistration(payload)
-  const unallowlisted = firstUnallowlistedOrigin(allowlist, canonical)
-  if (unallowlisted !== null) {
-    return refuse(`origin ${unallowlisted} is not in the signed conversation-origins allowlist`)
-  }
   descriptorFor(cliOperation)
   const content = {
     schema: 'manifest.collaboration-entity.v1', type: 'app-registration',
@@ -289,6 +267,91 @@ function planAppRegistration(
       ...(expectedEventId === '' ? {} : { expected_event_id: expectedEventId }),
     },
   }
+}
+
+type AppRegistrationDraftOutcome =
+  | { readonly refusal: string }
+  | { readonly canonical: AppRegistrationV1; readonly previous: AppRegistrationAdminRow | null }
+
+/**
+ * Everything about a drafted registration that signed state alone decides.
+ *
+ * It is separated from the plan because a form needs the answer BEFORE there is
+ * anything to sign: an operator who has to open a confirmation dialog to be told
+ * their redirect pattern is outside the grammar has been told too late. The
+ * planner delegates to it rather than repeating it, so the words a field shows
+ * are the words the plan would refuse with, and the two cannot drift into
+ * disagreeing about what is publishable.
+ *
+ * `previous` null means a registration; a row means a revision of it. The
+ * identity check is the load-bearing one: an app's id is what its installations
+ * point at, so a revision may move every other field and never that one.
+ */
+function planAppRegistrationDraft(
+  snapshot: AdminSnapshot,
+  draft: AppRegistrationDraft,
+  app: AppRegistrationAdminRow | null,
+): AppRegistrationDraftOutcome {
+  const owner = snapshot.repository.split(':')[1] ?? ''
+  const origins = snapshot.customerOps.conversationOrigins
+  if (origins === null) {
+    return { refusal: 'a signed conversation-origins allowlist must be observed before an app registration can pin one' }
+  }
+  const allowlist = Array.isArray(origins.data['origins']) ? origins.data['origins'] as string[] : []
+  if (!isTeamPolicyIdentifier(draft.id)) return { refusal: 'app id must be a canonical lowercase identifier' }
+  if (!isLowerHex(draft.contactPubkey, 32)) return { refusal: 'contact_pubkey must be a lowercase public key' }
+  let previous: AppRegistrationAdminRow | null = null
+  if (app !== null) {
+    previous = snapshot.apps.rows.find((row) => row.coordinate === app.coordinate && row.sourceEventId === app.sourceEventId) ?? null
+    if (previous === null) return { refusal: 'the app registration revision is not in this snapshot' }
+    if (previous.state === 'revoked') return { refusal: 'the app registration is revoked and accepts no further revisions' }
+    if (previous.id !== draft.id) return { refusal: 'an app registration revision may not change its identity' }
+  } else if (snapshot.apps.rows.some((row) => row.id === draft.id)) {
+    // A spent or live id is claimed. Re-registering one would create a new
+    // app that inherits the old one's installations.
+    return { refusal: 'that app id is already registered in this repository' }
+  }
+  const payload: AppRegistrationV1 = {
+    schema: 'manifest.app-registration.v1', id: draft.id,
+    app_coordinate: `30910:${owner}:${buildDValue('app', snapshot.repository, draft.id)}`,
+    repository: snapshot.repository, policy: snapshot.viewer.policy!, policy_event_id: snapshot.viewer.policyEventId!,
+    ...(previous === null ? {} : { previous_event_id: previous.sourceEventId }),
+    action: previous === null ? 'register' : 'update', name: draft.name.trim(),
+    homepage_url: draft.homepageUrl.trim(),
+    redirect_uri_patterns: draft.redirectUriPatterns.map((pattern) => pattern.trim()).filter((pattern) => pattern.length !== 0),
+    contact_pubkey: draft.contactPubkey, scope_profiles: sortedUnique(draft.scopeProfiles),
+    origins_event_id: origins.sourceEventId,
+  }
+  let canonical: AppRegistrationV1
+  try {
+    canonical = canonicalPublishableAppRegistration(payload)
+  } catch (error) {
+    return { refusal: (error as Error).message }
+  }
+  const unallowlisted = firstUnallowlistedOrigin(allowlist, canonical)
+  if (unallowlisted !== null) {
+    return { refusal: `origin ${unallowlisted} is not in the signed conversation-origins allowlist` }
+  }
+  return { canonical, previous }
+}
+
+/**
+ * The exact words this draft would be refused with, or null when it is
+ * publishable as far as signed state can tell.
+ *
+ * This is what a form calls. It deliberately answers only about the DRAFT: it
+ * cannot know whether a signer is connected, whether that signer is the
+ * repository owner, or whether the configured coordinator still matches policy,
+ * because none of those are properties of what was typed. Those refusals stay
+ * with the plan, where the context that decides them lives.
+ */
+export function appRegistrationDraftRefusal(
+  snapshot: AdminSnapshot,
+  draft: AppRegistrationDraft,
+  app: AppRegistrationAdminRow | null,
+): string | null {
+  const outcome = planAppRegistrationDraft(snapshot, draft, app)
+  return 'refusal' in outcome ? outcome.refusal : null
 }
 
 function entityPlan(

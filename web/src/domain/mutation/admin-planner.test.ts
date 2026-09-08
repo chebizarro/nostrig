@@ -4,7 +4,7 @@ import type { AdminSnapshot } from '../entities/admin-types'
 import { buildDValue } from '../protocol/coordinates'
 import { canonicalTemplate } from '../tasktemplate'
 import type { NostrEvent } from '../wire/nostr-event'
-import { planAdminAction, signAdminPlan, withSignedAdminEvent } from './admin-planner'
+import { appRegistrationDraftRefusal, planAdminAction, signAdminPlan, withSignedAdminEvent } from './admin-planner'
 
 const owner = 'a'.repeat(64), coordinator = 'b'.repeat(64), principal = 'c'.repeat(64), eventId = 'd'.repeat(64)
 const repository = `30617:${owner}:repo`, organization = `30910:${owner}:${buildDValue('org', repository, 'org')}`, team = `30910:${owner}:${buildDValue('team', organization, 'team')}`
@@ -146,6 +146,56 @@ describe('app registration planning', () => {
     // unreviewed registration.
     expect(body.data['redirect_uri_patterns']).toEqual(appRow.redirectUriPatterns)
     expect(body.data['scope_profiles']).toEqual(appRow.scopeProfiles)
+  })
+
+  it('plans a revision as app/update, compare-and-set against the observed revision', () => {
+    // Everything except the id moves. The planner takes name, homepage,
+    // redirect targets, contact key and scope profiles straight from the draft;
+    // a UI that offered fewer of them would be narrowing the contract silently.
+    const revised = {
+      ...draft, id: 'helpdesk', name: 'Helpdesk Bridge II',
+      homepageUrl: `${scheme}apps.example.com/helpdesk-v2`,
+      redirectUriPatterns: [`${scheme}apps.example.com/return`],
+      scopeProfiles: ['task:read'], contactPubkey: coordinator,
+    }
+    const plan = planAdminAction(ownerSnapshot, { type: 'update-app', app: appRow, draft: revised }, ownerContext)
+    expect(plan.kind).toBe('mutation'); if (plan.kind !== 'mutation') return
+    expect(plan.cliOperation).toBe('app-update')
+    expect(plan.eventParameter).toBe('app_event')
+    // A revision pins its predecessor: two owners revising the same observed
+    // registration must not silently overwrite one another.
+    expect(plan.expectedEventId).toBe(appRow.sourceEventId)
+    expect(plan.params['expected_event_id']).toBe(appRow.sourceEventId)
+    const body = JSON.parse(plan.unsignedEvent.content) as { data: Record<string, unknown> }
+    expect(body.data['action']).toBe('update')
+    expect(body.data['previous_event_id']).toBe(appRow.sourceEventId)
+    expect(body.data['id']).toBe('helpdesk')
+    expect(body.data['name']).toBe('Helpdesk Bridge II')
+    expect(body.data['homepage_url']).toBe(`${scheme}apps.example.com/helpdesk-v2`)
+    expect(body.data['redirect_uri_patterns']).toEqual([`${scheme}apps.example.com/return`])
+    expect(body.data['scope_profiles']).toEqual(['task:read'])
+    expect(body.data['contact_pubkey']).toBe(coordinator)
+  })
+
+  it('refuses a revision that moves the identity its installations point at', () => {
+    expect(planAdminAction(ownerSnapshot, { type: 'update-app', app: appRow, draft: { ...draft, id: 'helpdesk-renamed' } }, ownerContext))
+      .toEqual({ kind: 'refused', reason: 'an app registration revision may not change its identity' })
+  })
+
+  it('answers a form with the same words it would refuse the plan with', () => {
+    // The form validator is the planner's own draft rules, so the sentence
+    // shown at a field and the sentence a plan is refused with cannot drift.
+    const wildcard = { ...draft, id: 'helpdesk', redirectUriPatterns: [`${scheme}*.example.com/callback`] }
+    const refusal = appRegistrationDraftRefusal(ownerSnapshot, wildcard, appRow)
+    expect(refusal).toEqual(expect.stringContaining('trailing /* wildcard'))
+    expect(planAdminAction(ownerSnapshot, { type: 'update-app', app: appRow, draft: wildcard }, ownerContext))
+      .toEqual({ kind: 'refused', reason: refusal })
+    // And it says nothing at all about a draft signed state admits.
+    expect(appRegistrationDraftRefusal(ownerSnapshot, { ...draft, id: 'helpdesk' }, appRow)).toBeNull()
+    // It answers only about the DRAFT: a disconnected or wrong signer is not a
+    // property of what was typed, and stays the plan's refusal to make.
+    expect(planAdminAction(ownerSnapshot, { type: 'update-app', app: appRow, draft: { ...draft, id: 'helpdesk' } }, { ...ownerContext, signerPubkey: coordinator }))
+      .toEqual({ kind: 'refused', reason: 'app registration signer is not repository owner' })
   })
 
   it('refuses a signer who is not the repository owner, in the protocol’s words', () => {

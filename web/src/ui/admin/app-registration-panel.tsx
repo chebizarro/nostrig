@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { appRegistrationDraftRefusal } from '../../domain/mutation/admin-planner'
 import type { AdminAction, AppRegistrationDraft } from '../../domain/mutation/admin-planner'
 import type { AppInstallRequest } from '../../domain/mutation/app-install-planner'
 import { INSTALLABLE_SCOPE_PROFILES } from '../../domain/mutation/app-install-planner'
@@ -19,6 +20,14 @@ import type { AdminSnapshot, AppRegistrationAdminRow } from '../../domain/entiti
  * install button produces a CONSENT CHALLENGE the installer signs; the authority
  * arrives only when a grant referencing these scope profiles is admitted, and it
  * is bounded by the installer's own.
+ *
+ * Revision (nostrig-4smd) is offered on the row rather than in a second
+ * top-level form, because a revision is always OF something: the fields are
+ * seeded from the observed revision, and the compare-and-swap the planner builds
+ * names that revision's event id. The app id is shown and not editable -- an
+ * app's id is what its installations point at, so a revision may move every
+ * other field and never that one, and the planner refuses in those words if
+ * anything gets past this form.
  */
 
 const EMPTY_DRAFT: AppRegistrationDraft = {
@@ -85,7 +94,15 @@ export function AppRegistrationPanel({ snapshot, disabled, onConfirm, onInstall 
     {snapshot.apps.rows.length === 0
       ? <p data-testid="apps-empty">No signed app registration has been observed at this evidence frontier. That is not a claim that none exists.</p>
       : <ul data-testid="app-registration-list">
-          {snapshot.apps.rows.map((row) => <li key={row.coordinate}>
+          {/*
+            Keyed by the observed REVISION, not by the coordinate. Both the
+            revision form and the consent form are seeded from this row, and
+            when a newer revision lands those seeds are stale in a way that
+            matters: a narrowed set of scope profiles would otherwise leave a
+            half-filled consent form still offering the profiles the app no
+            longer declares. Remounting on the new event id is the refresh.
+          */}
+          {snapshot.apps.rows.map((row) => <li key={`${row.coordinate}@${row.sourceEventId}`}>
             <AppRegistrationRow row={row} snapshot={snapshot} disabled={disabled} ownerSigned={ownerSigned} onConfirm={onConfirm} onInstall={onInstall} />
           </li>)}
         </ul>}
@@ -124,6 +141,7 @@ function AppRegistrationRow({ row, snapshot, disabled, ownerSigned, onConfirm, o
       </>}
     </dl>
     {row.state === 'active' && <>
+      {ownerSigned && <AppRegistrationEditor row={row} snapshot={snapshot} disabled={disabled} onConfirm={onConfirm} />}
       {ownerSigned && <button type="button" data-testid={`app-revoke-${row.id}`} disabled={disabled}
         onClick={() => onConfirm({ type: 'revoke-app', app: row }, `Revoke the application ${row.name}`)}>Review revocation</button>}
       <form data-testid={`app-install-${row.id}`} onSubmit={(event) => {
@@ -148,4 +166,72 @@ function AppRegistrationRow({ row, snapshot, disabled, ownerSigned, onConfirm, o
       </form>
     </>}
   </article>
+}
+
+/**
+ * Revises one active registration.
+ *
+ * The refusal shown here is not a second opinion about what is publishable: it
+ * is `appRegistrationDraftRefusal`, the planner's own draft rules, so an
+ * operator reads the exact sentence the plan would have refused with and reads
+ * it at the field rather than after confirming. The submit button is disabled
+ * while a refusal stands, but the refusal is what is displayed -- a disabled
+ * button that does not say why is a refusal nobody can act on.
+ *
+ * What this form cannot decide is deliberately left to the plan: whether a
+ * signer is connected, whether it is the repository owner, and whether the
+ * configured coordinator still matches signed policy are properties of the
+ * session rather than of what was typed. The form is only offered to an
+ * owner-signed viewer, and the planner refuses a non-owner in the protocol's
+ * own words regardless of what any surface offers.
+ */
+function AppRegistrationEditor({ row, snapshot, disabled, onConfirm }: {
+  row: AppRegistrationAdminRow
+  snapshot: AdminSnapshot
+  disabled: boolean
+  onConfirm: (action: AdminAction, label: string) => void
+}) {
+  const [name, setName] = useState(row.name)
+  const [homepageUrl, setHomepageUrl] = useState(row.homepageUrl)
+  const [contactPubkey, setContactPubkey] = useState(row.contactPubkey)
+  const [patterns, setPatterns] = useState(row.redirectUriPatterns.join('\n'))
+  const [scopeProfiles, setScopeProfiles] = useState<readonly string[]>(row.scopeProfiles)
+  const draft: AppRegistrationDraft = {
+    id: row.id, name, homepageUrl, contactPubkey,
+    redirectUriPatterns: patternLines(patterns), scopeProfiles,
+  }
+  const refusal = appRegistrationDraftRefusal(snapshot, draft, row)
+  return <form data-testid={`app-update-${row.id}`} onSubmit={(event) => {
+    event.preventDefault()
+    if (refusal !== null) return
+    onConfirm({ type: 'update-app', app: row, draft }, `Publish a revision of the application ${row.name}`)
+  }}>
+    <fieldset disabled={disabled}><legend>Revise {row.name}</legend>
+      <p>
+        This revision is compare-and-swapped against the observed revision
+        <code> {row.sourceEventId.slice(0, 12)}…</code>. If a newer one lands
+        first the coordinator refuses it rather than overwriting.
+      </p>
+      <p data-testid={`app-update-id-${row.id}`}>
+        App id <code>{row.id}</code> — an app's id is what its installations
+        point at, so it is not revisable. Spend this registration and register a
+        new app instead.
+      </p>
+      <label>Display name <input data-testid={`app-update-name-${row.id}`} value={name} onInput={(event) => setName(event.currentTarget.value)} required /></label>
+      <label>Homepage URL <input data-testid={`app-update-homepage-${row.id}`} value={homepageUrl} onInput={(event) => setHomepageUrl(event.currentTarget.value)} required /></label>
+      <label>Contact public key <input data-testid={`app-update-contact-${row.id}`} value={contactPubkey} pattern="[0-9a-f]{64}" onInput={(event) => setContactPubkey(event.currentTarget.value)} required /></label>
+      <label>Redirect URI patterns, one per line
+        <textarea data-testid={`app-update-patterns-${row.id}`} rows={3} value={patterns} onInput={(event) => setPatterns(event.currentTarget.value)} required />
+      </label>
+      <fieldset><legend>Scope profiles this app may ever request</legend>
+        {INSTALLABLE_SCOPE_PROFILES.map((profile) => <label key={profile}>
+          <input type="checkbox" data-testid={`app-update-profile-${row.id}-${profile}`} checked={scopeProfiles.includes(profile)}
+            onChange={() => setScopeProfiles(toggle(scopeProfiles, profile))} />
+          {profile}
+        </label>)}
+      </fieldset>
+      {refusal !== null && <p class="error" role="alert" data-testid={`app-update-refusal-${row.id}`}>{refusal}</p>}
+      <button type="submit" data-testid={`app-update-submit-${row.id}`} disabled={refusal !== null}>Review revision</button>
+    </fieldset>
+  </form>
 }

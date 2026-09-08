@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AdminSnapshot } from '../../domain/entities/admin-types'
 import { runAxe, formatAxeViolations } from '../../test/a11y'
+import type { AdminAction } from '../../domain/mutation/admin-planner'
+import { planAdminAction } from '../../domain/mutation/admin-planner'
 import { AdminScreen } from './admin-screen'
 
 const key = (char: string) => char.repeat(64)
@@ -139,6 +141,141 @@ describe('the app registrations panel', () => {
   it('passes axe with the registration and consent forms rendered', async () => {
     const { container } = render(<AdminScreen snapshot={snapshot} evidence={snapshot.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} onInstall={vi.fn()} />)
     const results = await runAxe(container)
+    expect(results.violations, formatAxeViolations(results)).toEqual([])
+  })
+})
+
+/**
+ * The revision surface (nostrig-4smd).
+ *
+ * `update-app` was planned and tested with no way to reach it. These hold the
+ * form to the planner: what it offers is what a revision may move, what it
+ * refuses is what the planner refuses and in the planner's words, and the CAS
+ * it plans names the revision the operator was actually looking at.
+ */
+describe('revising an app registration', () => {
+  const appRow = snapshot.apps.rows[0]!
+  const originsRow = {
+    sourceEventId: key('9'),
+    data: {
+      schema: 'manifest.conversation-origins.v1', repository, policy: 'policy',
+      policy_event_id: event, origins: [`${'http'}s://apps.example.com`],
+    },
+  }
+  // The panel's own fixture pins no allowlist, and a registration may not
+  // commit to an origin nobody has signed. A revision therefore needs one
+  // observed, exactly as a registration does.
+  const withOrigins: AdminSnapshot = {
+    ...snapshot,
+    customerOps: { ...snapshot.customerOps, conversationOrigins: originsRow },
+  }
+  const ownerContext = { online: true, signerPubkey: key('a'), configuredCoordinator: key('b'), createdAt: 100 }
+  const renderApps = (model: AdminSnapshot, onAction = vi.fn()) => {
+    const result = render(<AdminScreen snapshot={model} evidence={model.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={onAction} onInstall={vi.fn()} />)
+    return { ...result, onAction }
+  }
+
+  it('seeds the form from the observed revision and does not offer the identity', () => {
+    renderApps(withOrigins)
+    expect(screen.getByTestId('app-update-name-helpdesk')).toHaveValue('Helpdesk Bridge')
+    expect(screen.getByTestId('app-update-homepage-helpdesk')).toHaveValue(appRow.homepageUrl)
+    expect(screen.getByTestId('app-update-contact-helpdesk')).toHaveValue(key('c'))
+    expect(screen.getByTestId('app-update-patterns-helpdesk')).toHaveValue(appRow.redirectUriPatterns.join('\n'))
+    expect(screen.getByTestId('app-update-profile-helpdesk-task:read')).toBeChecked()
+    expect(screen.getByTestId('app-update-profile-helpdesk-task:write')).not.toBeChecked()
+    // The id is stated and unreachable: an app's id is what its installations
+    // point at, so a form that let it be typed would be offering a change the
+    // planner exists to refuse.
+    expect(screen.getByTestId('app-update-id-helpdesk')).toHaveTextContent('helpdesk')
+    expect(screen.queryByTestId('app-update-id-input-helpdesk')).not.toBeInTheDocument()
+    // The CAS base is named, not implied.
+    expect(screen.getByTestId('app-update-helpdesk')).toHaveTextContent(appRow.sourceEventId.slice(0, 12))
+  })
+
+  it('plans a confirmed revision through the admin planner under compare-and-set', () => {
+    const { onAction } = renderApps(withOrigins)
+    fireEvent.input(screen.getByTestId('app-update-name-helpdesk'), { target: { value: 'Helpdesk Bridge II' } })
+    fireEvent.click(screen.getByTestId('app-update-profile-helpdesk-comment:write'))
+    fireEvent.submit(screen.getByTestId('app-update-helpdesk'))
+    // Nothing is published from a form. The confirmation is the seam.
+    expect(onAction).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign and publish' }))
+    expect(onAction).toHaveBeenCalledTimes(1)
+    const action = onAction.mock.calls[0]![0] as AdminAction
+    expect(action).toMatchObject({
+      type: 'update-app', app: appRow,
+      draft: { id: 'helpdesk', name: 'Helpdesk Bridge II', scopeProfiles: ['task:read'] },
+    })
+    // And it is a real plan, not a shape that merely type-checks.
+    const plan = planAdminAction(withOrigins, action, ownerContext)
+    expect(plan.kind).toBe('mutation'); if (plan.kind !== 'mutation') return
+    expect(plan.cliOperation).toBe('app-update')
+    expect(plan.expectedEventId).toBe(appRow.sourceEventId)
+    const body = JSON.parse(plan.unsignedEvent.content) as { data: Record<string, unknown> }
+    expect(body.data['action']).toBe('update')
+    expect(body.data['name']).toBe('Helpdesk Bridge II')
+    expect(body.data['scope_profiles']).toEqual(['task:read'])
+  })
+
+  it('shows the planner\'s own refusal at the field and publishes nothing', () => {
+    const { onAction } = renderApps(withOrigins)
+    fireEvent.input(screen.getByTestId('app-update-patterns-helpdesk'), { target: { value: `${'http'}s://*.example.com/callback` } })
+    const refusal = screen.getByTestId('app-update-refusal-helpdesk')
+    expect(refusal).toHaveTextContent('trailing /* wildcard')
+    expect(screen.getByTestId('app-update-submit-helpdesk')).toBeDisabled()
+    fireEvent.submit(screen.getByTestId('app-update-helpdesk'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(onAction).not.toHaveBeenCalled()
+    // The same sentence the plan would have refused with, so the two cannot
+    // teach an operator different vocabularies for one rule.
+    const planned = planAdminAction(withOrigins, {
+      type: 'update-app', app: appRow,
+      draft: { id: 'helpdesk', name: appRow.name, homepageUrl: appRow.homepageUrl, contactPubkey: appRow.contactPubkey, redirectUriPatterns: [`${'http'}s://*.example.com/callback`], scopeProfiles: appRow.scopeProfiles },
+    }, ownerContext)
+    expect(planned).toEqual({ kind: 'refused', reason: refusal.textContent })
+  })
+
+  it('says why a revision cannot be drafted before an allowlist is observed', () => {
+    renderApps(snapshot)
+    expect(screen.getByTestId('app-update-refusal-helpdesk')).toHaveTextContent('conversation-origins allowlist')
+    expect(screen.getByTestId('app-update-submit-helpdesk')).toBeDisabled()
+  })
+
+  it('reseeds onto a newer revision rather than editing against a stale one', () => {
+    const { rerender } = renderApps(withOrigins)
+    fireEvent.input(screen.getByTestId('app-update-name-helpdesk'), { target: { value: 'Half-typed' } })
+    const next = {
+      ...withOrigins,
+      apps: { rows: [{ ...appRow, name: 'Helpdesk Bridge II', scopeProfiles: ['task:read'], action: 'update' as const, previousEventId: appRow.sourceEventId, sourceEventId: key('5') }], count: 1 },
+    }
+    rerender(<AdminScreen snapshot={next} evidence={next.evidence} section="apps" busy={false} onNavigate={vi.fn()} onAction={vi.fn()} onInstall={vi.fn()} />)
+    // A newer signed revision replaces what the form was editing. Keeping the
+    // half-typed draft would let an operator publish a CAS against a revision
+    // that is no longer the observed one, and would leave the consent form
+    // still offering a profile this revision no longer declares.
+    expect(screen.getByTestId('app-update-name-helpdesk')).toHaveValue('Helpdesk Bridge II')
+    expect(screen.getByTestId('app-update-profile-helpdesk-comment:write')).not.toBeChecked()
+    expect(screen.getByTestId('app-update-helpdesk')).toHaveTextContent(key('5').slice(0, 12))
+    expect(screen.queryByTestId(`app-install-profile-helpdesk-comment:write`)).not.toBeInTheDocument()
+  })
+
+  it('offers no revision form for a spent registration or to a non-owner manager', () => {
+    const spent = { ...withOrigins, apps: { rows: [{ ...appRow, state: 'revoked' as const, revokedAt: 1, action: 'revoke' as const }], count: 1 } }
+    const { unmount } = renderApps(spent)
+    expect(screen.queryByTestId('app-update-helpdesk')).not.toBeInTheDocument()
+    unmount()
+    renderApps({ ...withOrigins, viewer: { ...withOrigins.viewer, level: 'grant' as const } })
+    expect(screen.queryByTestId('app-update-helpdesk')).not.toBeInTheDocument()
+    expect(screen.getByTestId('apps-owner-only')).toBeVisible()
+  })
+
+  it('passes axe with the revision form and its refusal rendered', async () => {
+    const { container, unmount } = renderApps(withOrigins)
+    let results = await runAxe(container)
+    expect(results.violations, formatAxeViolations(results)).toEqual([])
+    unmount()
+    const refused = renderApps(snapshot)
+    results = await runAxe(refused.container)
     expect(results.violations, formatAxeViolations(results)).toEqual([])
   })
 })
