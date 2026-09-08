@@ -40,6 +40,10 @@ export function IntakeDetail({ item, evidence, canTriage, onBack, onAction, inte
       </ul>
       <p class="notice">References only: this client never fetches these URLs; they open externally.</p>
     </section>}
+    {canTriage && <section aria-labelledby="intake-duplicates-heading">
+      <h3 id="intake-duplicates-heading">Duplicate suggestions</h3>
+      <p class="notice">Duplicate hints are derived by the Go surface and not by this console. This browser holds no port of the duplicate scorer, and adding one would be a second algorithm answering the same question; run <code>manifest intake suggest-duplicates {item.coordinate}</code> instead. What comes back is advisory: accepting a hint means signing the ordinary merge action above with reason <code>duplicate</code>, and rejecting one writes nothing at all.</p>
+    </section>}
     {!fold.completeness.decisions_settled && <p class="notice" role="status">Decision history is incomplete; actions are unavailable until evidence settles.</p>}
     {actionNames.length > 0 && <div class="dialog-actions" aria-label="Triage actions">{actionNames.map((name) => <button type="button" onClick={() => setAction(name)}>{name}</button>)}</div>}
     <section aria-labelledby="intake-history-heading"><h3 id="intake-history-heading">Decision history</h3>{(fold.history ?? []).length === 0 ? <p>No decision has been proven.</p> : <ol>{(fold.history ?? []).map((eventId) => <li><code>{eventId}</code> — {item.fold.dispositions[eventId]}{item.fold.reasons[eventId] ? `: ${item.fold.reasons[eventId]}` : ''}</li>)}</ol>}</section>

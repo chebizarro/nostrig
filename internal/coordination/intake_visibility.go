@@ -173,3 +173,33 @@ func IntakeListQuery(rule IntakeReadRule, repository string, limit int) indexsto
 	}
 	return query
 }
+
+// IntakeDuplicateSuggestionsVisible reports whether one caller may be shown the
+// triage-time duplicate hints for one intake.
+//
+// It is a SEPARATE question from whether they may see the intake, and the
+// separation is the whole point. Everything above decides who may read a
+// REQUEST -- a public kind-30910 event the submitter themselves wrote. A
+// duplicate suggestion is not about the request at all: it is a list of this
+// repository's TASKS, by identity and by title, selected because they resemble
+// the request. Answering it under the intake rule would mean the act of filing
+// a request buys the filer a keyword-shaped read of the repository's task
+// corpus, one request at a time.
+//
+// So the own-submission carve out deliberately does NOT extend here. A
+// submitter is often an outside contributor with no read authority over
+// anything in this repository; they can always learn what happened to what they
+// filed, and they can never learn what else exists by filing. Only a triager --
+// which every repository owner is -- is shown the hints, because a triager is
+// the caller who may already list the tasks the hints name, and the person the
+// hint is for.
+//
+// The withheld answer is deliberately shaped as "no hints", never as "no such
+// intake": a caller who may see their own request must still be told it exists.
+// What they are not told is what it resembles.
+func IntakeDuplicateSuggestionsVisible(rule IntakeReadRule, record indexstore.IntakeTriageRecord) bool {
+	if !VisibleIntake(rule, record) {
+		return false
+	}
+	return rule.Authority == IntakeReadTriager
+}

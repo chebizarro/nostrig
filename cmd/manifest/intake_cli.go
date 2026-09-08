@@ -38,7 +38,7 @@ const (
 func newIntakeCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "intake", Short: "Submit, withdraw, and inspect signed intake requests"}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newIntakeValidateCmd(), newIntakeSubmitCmd(), newIntakeWithdrawCmd(), newIntakeListCmd(), newIntakeShowCmd())
+	cmd.AddCommand(newIntakeValidateCmd(), newIntakeSubmitCmd(), newIntakeWithdrawCmd(), newIntakeListCmd(), newIntakeShowCmd(), newIntakeSuggestDuplicatesCmd())
 	return cmd
 }
 

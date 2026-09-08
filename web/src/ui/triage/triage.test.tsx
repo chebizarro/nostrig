@@ -36,6 +36,21 @@ describe('accessible triage console', () => {
     expect(screen.getByTestId('pending-intent')).toHaveTextContent('Certified state is unchanged')
   })
 
+  // Duplicate suggestions are Go-canonical. The console says where they come
+  // from rather than deriving them, and it says it only to the caller the hints
+  // are for -- a submitter reading their own request is not shown a route to
+  // the repository's task corpus.
+  it('names the CLI derivation for duplicate hints and shows it to triagers only', () => {
+    const { unmount } = render(<main><IntakeDetail item={row} evidence={evidence} canTriage={true} onBack={vi.fn()} onAction={vi.fn()} /></main>)
+    expect(screen.getByRole('heading', { name: 'Duplicate suggestions' })).toBeVisible()
+    expect(screen.getByText(/manifest intake suggest-duplicates/)).toBeVisible()
+    expect(screen.getByText(/derived by the Go surface and not by this console/)).toBeVisible()
+    unmount()
+    render(<main><IntakeDetail item={row} evidence={evidence} canTriage={false} onBack={vi.fn()} onAction={vi.fn()} /></main>)
+    expect(screen.queryByRole('heading', { name: 'Duplicate suggestions' })).toBeNull()
+    expect(screen.queryByText(/manifest intake suggest-duplicates/)).toBeNull()
+  })
+
   it('does not expose admission-set as an action', () => {
     render(<main><IntakeDetail item={row} evidence={evidence} canTriage={true} onBack={vi.fn()} onAction={vi.fn()} /></main>)
     expect(screen.queryByRole('button', { name: /admission/i })).toBeNull()

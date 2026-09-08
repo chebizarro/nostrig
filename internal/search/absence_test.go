@@ -40,6 +40,7 @@ func TestDuplicateDetectionRemainsLexicalWithoutEmbeddings(t *testing.T) {
 	t.Run("ScorerReachesNothingButTheStandardLibrary", assertScorerReachesNothingButTheStandardLibrary)
 	t.Run("DuplicatePathNamesNoLearnedRepresentation", assertDuplicatePathNamesNoLearnedRepresentation)
 	t.Run("EmbeddingColumnsExistOnlyForMemories", assertEmbeddingColumnsExistOnlyForMemories)
+	t.Run("IntakeSuggestionSurfaceReachesNothingButTheContractAndTheScorer", assertIntakeSuggestionSurfaceStaysLexical)
 }
 
 // The scoring version is the wire-visible identity of the algorithm: it travels
@@ -110,12 +111,16 @@ func assertScorerReachesNothingButTheStandardLibrary(t *testing.T) {
 		}
 	}
 	// The wire-connected read services may reach into the module, but not out
-	// of it to an inference or vector dependency.
-	for _, imported := range fileImports(t, filepath.Join("..", "..", "internal", "indexer", "duplicates.go")) {
-		if strings.HasPrefix(imported, searchModulePath) || !isThirdPartyImport(imported) {
-			continue
+	// of it to a learned-model or vector-store dependency. Both the task-to-task
+	// finder and the intake-side suggestion surface are read services over the
+	// same scorer, so both are held here.
+	for _, service := range []string{"duplicates.go", "intake_duplicates.go"} {
+		for _, imported := range fileImports(t, filepath.Join("..", "..", "internal", "indexer", service)) {
+			if strings.HasPrefix(imported, searchModulePath) || !isThirdPartyImport(imported) {
+				continue
+			}
+			t.Fatalf("internal/indexer/%s imports third-party package %q; the duplicate read path depends on no external library", service, imported)
 		}
-		t.Fatalf("internal/indexer/duplicates.go imports third-party package %q; the duplicate read path depends on no external library", imported)
 	}
 }
 
@@ -202,7 +207,15 @@ func assertEmbeddingColumnsExistOnlyForMemories(t *testing.T) {
 // package and the read services that expose it.
 func duplicatePathSourceFiles(t *testing.T) []string {
 	t.Helper()
-	files := []string{filepath.Join("..", "..", "internal", "indexer", "duplicates.go")}
+	files := []string{
+		filepath.Join("..", "..", "internal", "indexer", "duplicates.go"),
+		// The triage-time suggestion surface (nostrig-acwa) is the same scorer
+		// read one-sidedly. It is listed here rather than left out because a
+		// second detection mode would be just as easy to grow on the intake side
+		// as on the task side, and the ledger's declared limit covers both.
+		filepath.Join("..", "..", "internal", "indexer", "intake_duplicates.go"),
+		filepath.Join("..", "..", "internal", "intake", "duplicates.go"),
+	}
 	dir := filepath.Join("..", "..", "internal", "search")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -288,4 +301,41 @@ func fileImports(t *testing.T, path string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// The intake-side suggestion surface must reach the scorer and the protocol
+// contract, and nothing else.
+//
+// This is the mutation surface for the newest way the declared limit could
+// move. The intake fold is the one package in this system a relay-direct
+// browser client runs, so a model loaded there would ship to every reader --
+// and it would arrive by convenience rather than by decision, exactly the way
+// the fold's own purity rule describes. Naming the exact allowed layer means a
+// new one is a deliberate edit to this list.
+func assertIntakeSuggestionSurfaceStaysLexical(t *testing.T) {
+	allowed := map[string]bool{
+		searchModulePath + "/internal/protocol": true,
+		searchModulePath + "/internal/search":   true,
+	}
+	for _, imported := range packageDirectImports(t, filepath.Join("..", "..", "internal", "intake")) {
+		if strings.HasPrefix(imported, searchModulePath) {
+			if !allowed[imported] {
+				t.Fatalf("internal/intake depends on %q; the duplicate suggestion adapter is allowed the protocol contract and the frozen scorer, and a new layer here is a decision rather than an accident", imported)
+			}
+			continue
+		}
+		if isThirdPartyImport(imported) {
+			t.Fatalf("internal/intake imports third-party package %q; the triage fold and its duplicate suggestion adapter reach no external library, learned or otherwise", imported)
+		}
+	}
+	// The adapter must be calling the frozen comparison rather than restating
+	// it. A suggestion path that stopped naming CompareDuplicateDocuments would
+	// be scoring with something else.
+	body, err := os.ReadFile(filepath.Join("..", "..", "internal", "intake", "duplicates.go"))
+	if err != nil {
+		t.Fatalf("read the intake duplicate adapter: %v", err)
+	}
+	if !strings.Contains(string(body), "search.CompareDuplicateDocuments") {
+		t.Fatal("internal/intake/duplicates.go no longer calls search.CompareDuplicateDocuments; the intake surface must reuse the frozen scorer, never restate it")
+	}
 }

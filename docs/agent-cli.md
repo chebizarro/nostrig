@@ -6,6 +6,7 @@ The stable agent workflow is rooted at `manifest task` and `manifest queue`:
 manifest task get|show|history|diff|search|duplicates|find-duplicates|list|ready|children|create|assign|claim|release|update|block|close|watch
 manifest task defer|undefer|reopen|archive|unarchive|pin|unpin|hook|unhook
 manifest task duplicate|duplicate-merge|delete|restore|purge|supersede
+manifest intake validate|submit|withdraw|list|show|suggest-duplicates
 manifest task comment add|edit|delete|list
 manifest task note add|list
 manifest epic status|close-eligible
@@ -31,6 +32,7 @@ The versioned `nostrig.*.v1` envelope identifiers are retained as external compa
 - `nostrig.task-search.v1`: normalized query terms, evidence, stable score/task ordering, matched fields, snippets, V2-compatible task records, and an optional cursor.
 - `nostrig.task-duplicates.v1`: one target, its direct mark/merge sources, evidence, and an optional generation-bound cursor.
 - `nostrig.task-find-duplicates.v1`: scoring version, exact ppm threshold, evidence, deterministic unordered task pairs, and an optional generation/query-bound cursor.
+- `nostrig.intake-suggest-duplicates.v1`: scoring version, exact ppm threshold and limit, the intake coordinate and the request revision the hint was derived from, evidence, ranked task candidates, and the two advisory strings that say what the surface is and how one is accepted.
 - `nostrig.task-ready.v1`: the unchanged ready-task list envelope. Without an index it retains the legacy relay/V2 definition; with an index it contains engine-proven ready tasks projected for display.
 - `nostrig.task-ready-explain.v1`: generation, snapshot token, policy revision, evaluation time, completeness, projected ready records, structured exclusions, and coverage gaps. All collections are present as arrays.
 - `nostrig.task-children.v1`: one canonical hierarchy root, an ordered direct-child or breadth-first descendant page, generation-bound cursor, hierarchy digest, and coverage-qualified evidence.
@@ -136,6 +138,23 @@ omitted. Scoring is `lexical-duplicate-v1`; exact normalized titles score
 `1000000`, lexical pairs use symmetric weighted Dice, and ordering is score
 descending then canonical left/right task IDs. Text columns are `score_ppm
 classification left_task_id right_task_id left_title right_title`.
+
+`manifest intake suggest-duplicates <intake-coordinate>` is the triage-time
+hint: it reads the same index, adapts one intake request into the same canonical
+search document (title and body; design, notes, and comments are empty because
+an intake request has none), and scores it against every retained task with the
+same `lexical-duplicate-v1` comparison. `--threshold` defaults to exact decimal
+`0.75` -- stricter than the task-to-task default, because the intake side is
+structurally a lighter document and a false positive at triage invites merging
+away somebody's request. `--limit` defaults to `5` and is capped at `25`, and
+`--include-deleted` widens the candidate corpus. The repository is read from the
+coordinate when `--repo-addr` is not given. Text columns are `score_ppm
+classification shared_terms task_id status title`.
+
+The result decides nothing. It is not `protocol.IntakeReasonDuplicate`: that
+reason belongs to a signed `triage/merge` a person authors after reading the
+list, which is what `accept_with` names. Rejecting a suggestion writes nothing,
+because a hint nobody acted on is not a fact about the repository.
 
 Both reads accept `--limit` and opaque `--cursor`, bind cursors to generation and
 query identity, and fail rather than return partial output above 10,000 scanned

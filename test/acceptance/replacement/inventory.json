@@ -255,6 +255,12 @@
       "nostrig-ux2",
       "nostrig-mbx"
      ]
+    },
+    {
+     "workstream": "Phase 3 \u2014 Intake duplicate suggestion",
+     "beads": [
+      "nostrig-acwa"
+     ]
     }
    ],
    "acceptance_tests": [
@@ -275,12 +281,42 @@
      "package": "internal/indexer",
      "test": "TestDuplicateScanLimitsFailWithoutPartialResults",
      "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/intake",
+     "test": "TestSuggestDuplicatesClassifiesThresholdsOrdersAndBounds",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexer",
+     "test": "TestSuggestIntakeDuplicatesRanksBoundsAndCitesEvidence",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/coordination",
+     "test": "TestIntakeDuplicateSuggestionsAreTriagerOnly",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "cmd/manifest",
+     "test": "TestIntakeSuggestDuplicatesCLIEmitsAdvisoryCandidatesAndEvidence",
+     "gate": "test"
+    },
+    {
+     "kind": "web",
+     "file": "web/src/ui/triage/triage.test.tsx",
+     "gate": "web-test"
     }
    ],
    "state": "PARTIAL",
    "partial_scope": {
     "declared_limits": [
-     "Semantic/embedding duplicate detection is the declared limit; `lexical-duplicate-v1` is the shipped scorer. Detection is exact-title and lexical only, over a sparse term-weight vector, which is classical information retrieval and not a learned representation."
+     "Semantic/embedding duplicate detection is the declared limit; `lexical-duplicate-v1` is the shipped scorer. Detection is exact-title and lexical only, over a sparse term-weight vector, which is classical information retrieval and not a learned representation.",
+     "The triage-time intake suggestion surface maps a request's title and body only; structured form answers are not folded into the scored document, and the browser derives no hints at all -- it names the Go/CLI derivation instead of porting the scorer."
     ],
     "fail_if_improved": [
      {
@@ -288,13 +324,19 @@
       "package": "internal/search",
       "test": "TestDuplicateDetectionRemainsLexicalWithoutEmbeddings",
       "gate": "test"
+     },
+     {
+      "kind": "go",
+      "package": "internal/intake",
+      "test": "TestDuplicateRequestDocumentMapsOnlyTitleAndBody",
+      "gate": "test"
      }
     ]
    },
    "deferral_beads": [
     "nostrig-cs2r"
    ],
-   "notes": "The absence is asserted, not merely deferred: the fail-if-improved rule pins the scoring version and classification vocabulary, requires the scorer package to reach nothing but the standard library, admits no embedding/vector dependency into the module graph, refuses a learned-representation symbol anywhere on the duplicate path, and confines embedding columns to the memories migration in both the SQLite and PostgreSQL schemas. Embeddings landing deliberately fails that rule, and the fix is to retire it together with this declared limit in the same change."
+   "notes": "The absence is asserted, not merely deferred: the fail-if-improved rule pins the scoring version and classification vocabulary, requires the scorer package to reach nothing but the standard library, admits no embedding/vector dependency into the module graph, refuses a learned-representation symbol anywhere on the duplicate path, and confines embedding columns to the memories migration in both the SQLite and PostgreSQL schemas. Embeddings landing deliberately fails that rule, and the fix is to retire it together with this declared limit in the same change. The intake-side hint (`manifest intake suggest-duplicates`) adds a surface, never an algorithm: it adapts one request into the same canonical document and calls the same CompareDuplicateDocuments, and the rule test now covers its files and its import layer too. It suggests and never decides -- accepting a hint is an ordinary signed triage/merge carrying reason `duplicate`."
   },
   {
    "category": "memory",

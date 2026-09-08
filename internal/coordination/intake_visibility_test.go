@@ -136,3 +136,46 @@ func TestIntakeListQueryKeepsTheCarveOutNarrow(t *testing.T) {
 		t.Fatal("an unauthenticated caller got an own-submission widening")
 	}
 }
+
+// The duplicate hint is TASK data hanging off an intake, so the rule that
+// governs it is not the rule that governs the intake. These are the four
+// callers the distinction matters for.
+func TestIntakeDuplicateSuggestionsAreTriagerOnly(t *testing.T) {
+	submitter := "b45fbbc9adbce5d0bcd52a8582789672a222c58ead84bbe656cf0a7132735420"
+	stranger := "7d9fa451d60bea2158cd409d1c1cfcad20e6da815d8b8e076a09752a1ca3ffbb"
+	admitted := visibilityRecord(t, submitter, "1111111111111111111111111111111111111111111111111111111111111111", protocol.IntakeDispositionAdmitted)
+	quarantined := visibilityRecord(t, submitter, "2222222222222222222222222222222222222222222222222222222222222222", protocol.IntakeDispositionQuarantined)
+
+	// A repository owner resolves to triager authority, and a triager is the
+	// caller the hint is for.
+	triager := IntakeReadRule{Authority: IntakeReadTriager, Caller: stranger}
+	if !IntakeDuplicateSuggestionsVisible(triager, admitted) || !IntakeDuplicateSuggestionsVisible(triager, quarantined) {
+		t.Fatal("a triager must be shown duplicate hints for the queue they moderate")
+	}
+
+	// The submitter may read their own quarantined request -- and must NOT be
+	// handed the repository's task corpus by having filed it. This is the leak
+	// the separate rule exists to close.
+	own := IntakeReadRule{Authority: IntakeReadOrdinary, Caller: submitter}
+	if !VisibleIntake(own, quarantined) {
+		t.Fatal("the fixture is wrong: a submitter can always see their own request")
+	}
+	if IntakeDuplicateSuggestionsVisible(own, quarantined) || IntakeDuplicateSuggestionsVisible(own, admitted) {
+		t.Fatal("filing a request must not buy the filer a keyword-shaped read of the task corpus")
+	}
+
+	// An ordinary caller who may see an admitted intake still may not see what
+	// it resembles, and a caller who may not see the intake at all is refused
+	// at the first gate rather than the second.
+	ordinary := IntakeReadRule{Authority: IntakeReadOrdinary, Caller: stranger}
+	if IntakeDuplicateSuggestionsVisible(ordinary, admitted) {
+		t.Fatal("an ordinary reader of an admitted intake is not a triager")
+	}
+	if IntakeDuplicateSuggestionsVisible(ordinary, quarantined) {
+		t.Fatal("an intake a caller cannot see must never carry hints for them")
+	}
+	anonymous := IntakeReadRule{Authority: IntakeReadOrdinary}
+	if IntakeDuplicateSuggestionsVisible(anonymous, admitted) {
+		t.Fatal("an unauthenticated caller is shown nothing derived from the task corpus")
+	}
+}
