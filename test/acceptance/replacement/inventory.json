@@ -462,6 +462,15 @@
      "beads": [
       "nostrig-36r"
      ]
+    },
+    {
+     "workstream": "Phase 1 \u2014 Formulas/molecules/wisps",
+     "beads": [
+      "nostrig-49t",
+      "nostrig-e3l",
+      "nostrig-z47",
+      "nostrig-03q"
+     ]
     }
    ],
    "acceptance_tests": [
@@ -482,19 +491,33 @@
      "package": "cmd/manifest",
      "test": "TestSwarmValidateCLIStableJSONAndText",
      "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/taskfabric",
+     "test": "TestPrepareMoleculePourExecutesASwarmFormulaOnTheSameSignedPathAsWork",
+     "gate": "test"
     }
    ],
    "state": "PARTIAL",
    "partial_scope": {
     "declared_limits": [
-     "`manifest swarm validate` is read-only and creates no run: swarm run execution, patrol scheduling, and automatic dispatch remain outstanding per the plan's own Phase 1 row."
+     "Automatic dispatch is absent: `manifest swarm validate` computes dispatch waves and nothing acts on them unless a human asks. If it is built it must travel the ordinary signed create/claim path under the caller's own authority, as recurrence did \u2014 no dispatcher method, no dispatcher role, and specifically not an automation principal, because the caller's own create/claim authority already gates every state change dispatch would make.",
+     "Patrol scheduling is declined rather than pending: pouring a `patrol` formula is the typed refusal `patrol_scheduling_unsupported`, which the formula runtime contract freezes as an explicit deferral."
     ],
-    "fail_if_improved": []
+    "fail_if_improved": [
+     {
+      "kind": "go",
+      "package": "internal/formula",
+      "test": "TestInstantiateRejectsIncompletePatrolAndInvalidTTL",
+      "gate": "test"
+     }
+    ]
    },
    "deferral_beads": [
     "nostrig-xjlj"
    ],
-   "notes": "The validator composes hierarchy, blocks edges, SCC cycles and dispatch waves without mutating anything. No assertion pins the absence of dispatch; tracked by nostrig-xjlj."
+   "notes": "Two subsystems share the name, and conflating them is what kept this row misreported. `manifest swarm validate` is the read-only subgraph validator: it composes hierarchy, blocks edges, SCC cycles and dispatch waves and still mutates nothing. `swarm` is also one of the three formula categories, and that is what \"swarm run execution\" names \u2014 it is delivered, not outstanding: a swarm formula pours through the same durable signed path a work formula does, with the queue as the only intended difference and the category bound into the plan digest. Patrol scheduling is a declined boundary with an assertion behind it rather than an untracked absence. Automatic dispatch is the only genuine remainder, and nostrig-xjlj now tracks that alone."
   },
   {
    "category": "hygiene",
@@ -2477,20 +2500,49 @@
    "title": "Hosted/team deployment \u2014 PostgreSQL index store and a standalone indexer service",
    "origin": "linear",
    "plan_section": "internal/indexstore/postgres",
-   "delivered_by": [],
+   "delivered_by": [
+    {
+     "workstream": "Phase 3 \u2014 Hosted index backend and standalone indexer service",
+     "beads": [
+      "nostrig-2e0h"
+     ]
+    }
+   ],
    "acceptance_tests": [
     {
      "kind": "go",
      "package": "internal/indexstore/sqlite",
      "test": "TestStoreConformance",
      "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexstore/postgres",
+     "test": "TestSchemaVersionParity",
+     "gate": "test"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexstore/postgres",
+     "test": "TestStoreConformance",
+     "gate": "acceptance-postgres"
+    },
+    {
+     "kind": "go",
+     "package": "internal/indexstore/postgres",
+     "test": "TestSearchIsByteIdenticalAcrossBackendsAndSearchModes",
+     "gate": "acceptance-postgres"
+    },
+    {
+     "kind": "go",
+     "package": "cmd/manifest-indexer",
+     "test": "TestConfigRefusesIncoherentDeployments",
+     "gate": "test"
     }
    ],
-   "state": "GAP",
-   "deferral_beads": [
-    "nostrig-2e0h"
-   ],
-   "notes": "The plan commits `internal/indexstore/postgres` (hosted/team storage), `migrations/postgres/`, and `cmd/manifest-indexer` (standalone indexer service). None exist: the only store implementation is SQLite and the only services are the coordinator, the API, and the local daemon. The backend-neutral store contract is real and is what a Postgres implementation would satisfy, so the shape of the work is known; the work is not done. Multi-tenant isolation is proven for the SQLite indexer, so this is a scale/deployment gap, not a correctness one. Filed as nostrig-2e0h."
+   "state": "PASS",
+   "deferral_beads": [],
+   "notes": "Delivered by nostrig-2e0h and recorded as a GAP here long after it landed. `internal/indexstore/postgres` satisfies the same backend-neutral `storetest` conformance suite SQLite does, carries its own migration set held in lockstep with SQLite's by a schema-version parity test, and `cmd/manifest-indexer` is the standalone service. The migrations live under `internal/indexstore/postgres/migrations` rather than the top-level `migrations/postgres/` the plan sketched, which is a path difference and not a missing component. Search results are asserted byte-identical across the two backends, so the hosted path cannot quietly answer a query differently from the local one."
   }
  ]
 }

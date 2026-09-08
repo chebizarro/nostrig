@@ -837,7 +837,7 @@ threshold/elected coordination, and cross-host exclusion remain later work.
 | Duplicate detection | L | Deterministic exact/lexical detection, reverse links, and validated native mark/merge; semantic embeddings deferred | Search/indexer |
 | Memory | L | Remember/recall/forget/prime, scoped plaintext memory, Beads interchange | Policy/indexer; private encryption deferred |
 | Formulas/molecules/wisps | XL | Declarative formulas, runs, gates, cook/pour/bond/distill | Dependency/gate engine |
-| Hierarchy/swarm | L | Delivered: hierarchical display IDs, rollups, guarded close eligibility, deterministic validation; deferred: swarm runs/execution | Dependency, molecules |
+| Hierarchy/swarm | L | Delivered: hierarchical display IDs, rollups, guarded close eligibility, deterministic validation, and swarm run execution (a `swarm` formula pours through the same durable signed path a `work` formula does); declined: patrol scheduling; deferred: automatic dispatch | Dependency, molecules |
 | Hygiene | L | Delivered: read-only stale/orphan/lint/doctor/stats/preflight reports; relay-history GC/compaction N/A to this row | Indexer/history |
 | Interchange | L | Issues, dependencies, labels, comments, memories, history, import batches | All domain models |
 | Local daemon | L | Delivered for read-side index maintenance only: strict workspace discovery/init, linked-worktree sharing, verified SQLite/FTS sync, offline evidence, and foreground relay subscriptions with health/status. Mutation arbitration remains in `manifest serve`; [offline mutation queueing](#offline-mutation-rules) is deferred to a separate follow-up bead. | Indexer |
@@ -864,9 +864,28 @@ allocated aliases, scalar `ParentID`, migration-0007 hierarchy projections,
 proof-qualified children/rollup/close services, and read-only deterministic
 `manifest swarm validate`. The validator composes hierarchy and `blocks` edges,
 SCC cycles, topological dispatch waves, boundary dependencies, and existing
-readiness classifications without creating a run or mutation. Formula/molecule
-work and swarm pours now persist deterministic runs and real task groups; patrol
-scheduling and automatic dispatch remain outstanding.
+readiness classifications without creating a run or mutation.
+
+Two different things are called "swarm" here, and conflating them is what kept
+this row misreported. `manifest swarm validate` is the read-only *subgraph*
+validator described above. `swarm` is also one of the three formula categories
+(`work`, `swarm`, `patrol`), and *that* is what "swarm run execution" names:
+formula/molecule work and swarm pours now persist deterministic runs and real
+task groups through the ordinary durable signed path, so swarm run execution is
+delivered, not outstanding. The two are separate subsystems; the validator
+staying read-only says nothing about whether swarm formulas execute.
+
+Of the remaining two, patrol scheduling is **declined, not pending**: pouring a
+`patrol` formula is a typed refusal (`patrol_scheduling_unsupported`) that the
+formula runtime contract freezes as an explicit deferral and a test asserts.
+Automatic dispatch — acting on the validator's waves without a human asking —
+is the one genuinely open item, and it carries a standing constraint: it must
+travel the ordinary signed create/claim path under the caller's own authority,
+as recurrence did. Recurrence registered no `recurrence/run` method and minted
+no `recurrence-worker` role, because a dispatcher role would gate nothing that
+the caller's own create authority does not already gate; a rule test enforces
+that absence. Automatic dispatch inherits the same discipline, which rules out
+a dispatcher principal rather than leaving the choice open.
 See `hierarchy-swarm-contract.md`.
 
 ### Required `bd` surface
@@ -1125,7 +1144,7 @@ should be able to tell them apart without reading eleven rollout documents.
 | scope | Hosted PostgreSQL index store and standalone indexer service | Built. `internal/indexstore/postgres` and `cmd/manifest-indexer` exist; one shared SQL corpus in `internal/indexstore/sqlcore` serves both backends. See `docs/designs/hosted-postgres-index-store.md` | `nostrig-2e0h` | Closed. Conformance passes on Postgres and both backends fold one canonical stream to byte-identical projections. Postgres FTS built in `nostrig-n4f5`: a `tsvector`/GIN candidate accelerator. Neither backend ranks -- relevance is `internal/search.Score` in Go -- so acceleration changes speed and no answer, and all four backend/mode combinations are proven byte-identical |
 | scope | Relay-history GC and index compaction | Built. Signed owner-only `manifest.retention-policy.v1`, checkpoint-anchored planning, and a plan→prove→delete safety engine (`nostrig-jifg`); the signed append-only `retention/compact` record that authorizes deletion and the fold exclusion that makes it reproducible (`nostrig-v4zf`); and the archive/restore path that reproduces a pruning (`nostrig-2xpy`). See `docs/designs/relay-history-gc.md` and `docs/designs/backup-restore-archive-v1.md` §3b | `nostrig-jifg` `nostrig-v4zf` `nostrig-2xpy` | Closed. A compacted repository archives and restores to byte-identical projections, and a relay re-serving the pruned events does not move them. Residual limits, stated rather than closed: a compaction landing between the backup's two passes refuses the archive rather than surviving it, and two operators compacting one repository converge on projections but not on which bytes each still holds — `docs/designs/backup-restore-archive-v1.md` §9 |
 | scope | Semantic duplicate detection | Deferred by the Phase 1 duplicate-detection row; only exact and lexical landed | `nostrig-cs2r` | Implement with embeddings as a derived index property, or assert the absence so the inventory row stops resting on a bead alone |
-| scope | Swarm run execution, patrol scheduling, automatic dispatch | Named outstanding by the Phase 1 hierarchy/swarm row; validation is read-only | `nostrig-xjlj` | If built, dispatch must travel the ordinary signed create/claim path under the caller's own authority, as recurrence did |
+| scope | Automatic dispatch | Narrowed from "swarm run execution, patrol scheduling, automatic dispatch" once the terms were checked against the runtime: swarm run execution is delivered (a `swarm` formula pours through the same durable signed path as `work`), and patrol scheduling is a declined boundary the formula runtime refuses by type and a test asserts. Automatic dispatch — acting on the validator's waves unasked — is the remainder | `nostrig-xjlj` | Dispatch must travel the ordinary signed create/claim path under the caller's own authority, as recurrence did: no dispatcher method, no dispatcher role, and specifically not an automation principal, since the caller's own create/claim authority already gates every state change it would make |
 | scope | Sentry, support-desk intake and two-way Jira sync adapters | Named in §11 and unbuilt; §"What not to build" also declines integrations-as-core-code | `nostrig-m58j` | Decide explicitly: schedule them, or declare the adapter-SDK-only boundary and amend §11 |
 | scope | Multi-region coordinator replication | "Who wins when two regions diverge" is a signed coordination-authority question, not an infrastructure one | `nostrig-ntu1` | Design the coordination-authority answer first; infrastructure follows |
 | scope | Streaming indexer rebuild | Rebuild is bounded by pre-flight ceilings that refuse rather than leave a half-index | `nostrig-gcxv` | Only worth doing when a corpus outgrows the ceiling |
