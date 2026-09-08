@@ -142,6 +142,16 @@ wire they have today and are still rejected if they carry `sealed`.
   nobody predicted: the frozen Beads-compatible projection requires a plaintext
   title and holds no epoch key.
 - **Attachments** — needs encrypted Blossom objects, a different mechanism.
+  Investigated and still deferred (`nostrig-f25a`,
+  [design](attachment-encryption.md)): the byte pipeline is greenfield — the
+  vendored Blossom client has no first-party importer, and nothing in the tree
+  uploads, downloads or stores a blob. The CRDT layer, by contrast, is already
+  correct, because the evidence OR-set is keyed by the attach event's ID rather
+  than by a content digest. That design names two amendments to the mechanism
+  this line assumed (encrypted blobs defeat content-addressed dedup; the
+  plaintext digest must move inside the binding) and one question the memory
+  precedent does not answer: a blob is never re-sealed, so a removed member
+  keeps access to every attachment from before their removal.
 - **Search over sealed content** — the local decrypted index described above.
 - **`PackPrime` over sealed memories** — prime runs over the projection, which
   holds ciphertext; wiring key custody into prime is its own change. Until then

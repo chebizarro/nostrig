@@ -42,6 +42,35 @@ func (f *teamFixture) publishSealedTaskField(taskID, field string, epochKey nip3
 	return f.taskFieldOperation(taskID, field, sealed, at, parents...)
 }
 
+// taskEvidenceAttach signs and indexes one evidence/attach operation.
+//
+// The evidence OR-set is keyed by the ATTACH EVENT'S OWN ID rather than by a
+// digest of the artifact (materializer.reduceEvidence passes
+// node.context.EventID as the element id). That is why attachments do not
+// inherit the defect labels have: identity is fixed by the signature, so a
+// nondeterministic ciphertext could not split one attachment into two elements,
+// and the element id commits to nothing an attacker could guess.
+func (f *teamFixture) taskEvidenceAttach(taskID string, artifact protocol.TaskArtifact,
+	at time.Time, parents ...string) *gonostr.Event {
+
+	f.t.Helper()
+	value, err := json.Marshal(artifact)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	operation := protocol.Operation{
+		Schema: protocol.SchemaOperationV1, Domain: protocol.DomainTask, Op: protocol.OpEvidenceAttach,
+		Repository: f.repository, TaskID: taskID, Policy: f.policy, PolicyEventID: f.policyEvent,
+		Value: value, Parents: append([]string(nil), parents...),
+	}
+	event, err := nip34.BuildManifestOperationEvent(operation, at)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.ingest(f.sign(event, f.ownerKey))
+	return event
+}
+
 // sealedTaskRecordOf pulls the sealed record back out of a published operation,
 // as a reader with no key would have to.
 func sealedTaskRecordOf(t *testing.T, event *gonostr.Event) *protocol.SealedContentV1 {

@@ -50,7 +50,13 @@ import (
 //     message, so two members adding one label produce two ciphertexts, two
 //     element ids, and a set holding the same label twice forever. See
 //     docs/designs/task-content-encryption.md.
-//   - The substance DOES NOT hold for attachment or search content.
+//   - The substance DOES NOT hold for attachment or search content, and for
+//     attachments that is asserted below rather than merely written here.
+//     nostrig-f25a found the byte pipeline is greenfield -- nothing in this
+//     tree uploads, downloads, or stores a blob, and no first-party code
+//     imports the vendored Blossom client -- so attachment bytes live wherever
+//     the URL points, in the clear, and the reference that names them leaks
+//     the filename too. See docs/designs/attachment-encryption.md.
 //   - On the `bd` compatibility path, labels ARE public tags by design, because
 //     that path exists to be readable by Beads-shaped tooling. It is named here
 //     so nobody discovers it later and calls it a regression.
@@ -120,6 +126,34 @@ func TestPrivateTagsHoldAndOnlyMemoryContentIsEncrypted(t *testing.T) {
 				Team: f.team, Epoch: 1, Field: "description"})
 		if err != nil || content.Text != secretTitle {
 			t.Fatalf("the epoch key holder read %v %q", err, content.Text)
+		}
+	})
+
+	t.Run("an attachment is a plaintext reference, and the reference leaks", func(t *testing.T) {
+		// nostrig-f25a, deferred: the byte pipeline is greenfield, so an
+		// attachment is a URL and a digest in the clear. This asserts the
+		// deferred state instead of describing it, so the day encrypted blobs
+		// land, this fails and forces the ledger row to be upgraded rather
+		// than the change to be noticed later.
+		const secretFile = "northgate-term-sheet.pdf"
+		event := f.taskEvidenceAttach("task-private", protocol.TaskArtifact{
+			Kind: "evidence", URL: "https://blossom.example/" + strings.Repeat("ab", 32),
+			SHA256: strings.Repeat("ab", 32), MediaType: "application/pdf",
+			SizeBytes: 84213, Name: secretFile,
+		}, f.at.Add(4*time.Minute))
+
+		if !strings.Contains(event.Content, secretFile) {
+			t.Fatal("the attachment filename was not plaintext; encrypted attachments may have " +
+				"landed, in which case docs/designs/attachment-encryption.md and the ledger row " +
+				"for criterion (h) must be upgraded and this assertion replaced")
+		}
+		if !strings.Contains(event.Content, "https://blossom.example/") {
+			t.Fatal("the attachment URL was not plaintext")
+		}
+		// And the sealing vocabulary refuses to pretend otherwise: evidence is
+		// not a sealable field, so nothing can claim to have hidden it.
+		if protocol.TaskFieldSealable("evidence") {
+			t.Fatal("evidence is marked sealable while the byte pipeline does not exist")
 		}
 	})
 
