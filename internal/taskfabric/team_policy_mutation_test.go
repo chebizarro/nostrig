@@ -679,3 +679,230 @@ func TestGrantGroupSurvivesJournalRoundTrip(t *testing.T) {
 		t.Fatalf("the secret scan exempted %d ciphertext fields, want the one distribution wrap", opaque)
 	}
 }
+
+func (f *teamPolicyFixture) grantSnapshotPayload(grantID string) protocol.RoleGrantSnapshotV1 {
+	return protocol.RoleGrantSnapshotV1{
+		Schema: protocol.SchemaRoleGrantSnapshotV1, Team: f.team, Principal: f.member,
+		GrantID: grantID, State: protocol.RoleGrantActive,
+		Roles: []protocol.GrantRole{protocol.GrantRoleTeamMember}, RepositoryScopes: []string{f.repository},
+		MethodScopes: []string{"task/update"}, Policy: f.policy, PolicyEventID: f.policyEvent,
+		GrantOperationFrontier: []string{grantID},
+	}
+}
+
+func (f *teamPolicyFixture) grantSnapshotWith(t *testing.T, payload protocol.RoleGrantSnapshotV1) *gonostr.Event {
+	t.Helper()
+	event, err := nostrig.BuildRoleGrantSnapshotEvent(payload, f.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.sign(t, event, f.authorityKey)
+}
+
+func TestGrantSnapshotMustAgreeWithOperation(t *testing.T) {
+	ctx := context.Background()
+	f := newTeamPolicyFixture(t)
+	f.withTeam(t, protocol.VisibilityPublic, 0, "")
+	grant := f.grantEvent(t, f.member)
+	projScope, err := protocol.EntityCoordinate(protocol.EntityProject, f.owner, f.repository, "test-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	appCoord, err := protocol.EntityCoordinate(protocol.EntityAppRegistration, f.owner, f.repository, "test-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("matching snapshot accepted", func(t *testing.T) {
+		snapshot := f.grantSnapshot(t, grant.ID.Hex(), f.authorityKey)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantIssue(ctx, request); err != nil {
+			t.Fatalf("a matching snapshot was refused: %v", err)
+		}
+	})
+
+	t.Run("principal differs", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(grant.ID.Hex())
+		payload.Principal = f.device
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantIssue(ctx, request); err == nil {
+			t.Fatal("a snapshot with different principal was accepted")
+		}
+	})
+
+	t.Run("roles differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(grant.ID.Hex())
+		payload.Roles = []protocol.GrantRole{protocol.GrantRoleTeamMember, protocol.GrantRoleTeamLead}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantIssue(ctx, request); err == nil {
+			t.Fatal("a snapshot with different roles was accepted")
+		}
+	})
+
+	t.Run("repository scopes differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(grant.ID.Hex())
+		payload.RepositoryScopes = []string{"30617:" + strings.Repeat("d", 64) + ":other"}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantIssue(ctx, request); err == nil {
+			t.Fatal("a snapshot with different repository scopes was accepted")
+		}
+	})
+
+	t.Run("method scopes differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(grant.ID.Hex())
+		payload.MethodScopes = []string{"task/delete"}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantIssue(ctx, request); err == nil {
+			t.Fatal("a snapshot with different method scopes was accepted")
+		}
+	})
+
+	t.Run("task scopes differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(grant.ID.Hex())
+		payload.TaskScopes = []string{"30617:" + strings.Repeat("a", 64) + ":"}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantIssue(ctx, request); err == nil {
+			t.Fatal("a snapshot with different task scopes was accepted")
+		}
+	})
+
+	t.Run("project scopes differ", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(grant.ID.Hex())
+		payload.ProjectScopes = []string{projScope}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantIssue(ctx, request); err == nil {
+			t.Fatal("a snapshot with different project scopes was accepted")
+		}
+	})
+
+	t.Run("app differs", func(t *testing.T) {
+		payload := f.grantSnapshotPayload(grant.ID.Hex())
+		payload.Schema = protocol.SchemaRoleGrantSnapshotV3
+		payload.Roles = []protocol.GrantRole{protocol.GrantRoleIntegrationBot}
+		payload.App = &protocol.GrantAppInstallationV1{
+			AppCoordinate:    appCoord,
+			AppEventID:       strings.Repeat("f", 64),
+			ScopeProfiles:    []protocol.AppScopeProfile{protocol.AppScopeTaskWrite},
+			ChallengeEventID: strings.Repeat("c", 64),
+			InstallerPubKey:  f.owner,
+		}
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(grant)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantIssue(ctx, request); err == nil {
+			t.Fatal("a snapshot with mismatched app was accepted")
+		}
+	})
+}
+
+func TestAggregatedSnapshotAgreement(t *testing.T) {
+	ctx := context.Background()
+	f := newTeamPolicyFixture(t)
+	f.withTeam(t, protocol.VisibilityPublic, 0, "")
+	projScope, err := protocol.EntityCoordinate(protocol.EntityProject, f.owner, f.repository, "test-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	appCoord, err := protocol.EntityCoordinate(protocol.EntityAppRegistration, f.owner, f.repository, "test-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantID := strings.Repeat("a", 64)
+
+	prove := func(t *testing.T, name string, modify func(payload *protocol.RoleGrantSnapshotV1)) {
+		t.Run(name, func(t *testing.T) {
+			grant := f.grantEvent(t, f.member)
+			payload := f.grantSnapshotPayload(grant.ID.Hex())
+			modify(&payload)
+			snapshot := f.grantSnapshotWith(t, payload)
+			request := f.request(grant)
+			request.GrantSnapshotEvent = snapshot
+			if _, err := f.preparer().PrepareGrantIssue(ctx, request); err == nil {
+				t.Fatal("divergent snapshot was accepted — agreement check is missing")
+			}
+		})
+	}
+
+	prove(t, "principal", func(p *protocol.RoleGrantSnapshotV1) { p.Principal = f.device })
+	prove(t, "roles", func(p *protocol.RoleGrantSnapshotV1) { p.Roles = append(p.Roles, protocol.GrantRoleTeamLead) })
+	prove(t, "repository scopes", func(p *protocol.RoleGrantSnapshotV1) {
+		p.RepositoryScopes = []string{"30617:" + strings.Repeat("d", 64) + ":other"}
+	})
+	prove(t, "project scopes", func(p *protocol.RoleGrantSnapshotV1) {
+		p.ProjectScopes = []string{projScope}
+	})
+	prove(t, "task scopes", func(p *protocol.RoleGrantSnapshotV1) {
+		p.TaskScopes = []string{"30617:" + strings.Repeat("a", 64) + ":"}
+	})
+	prove(t, "method scopes", func(p *protocol.RoleGrantSnapshotV1) {
+		p.MethodScopes = []string{"task/delete"}
+	})
+	prove(t, "app", func(p *protocol.RoleGrantSnapshotV1) {
+		p.Schema = protocol.SchemaRoleGrantSnapshotV3
+		p.Roles = []protocol.GrantRole{protocol.GrantRoleIntegrationBot}
+		p.App = &protocol.GrantAppInstallationV1{
+			AppCoordinate:    appCoord,
+			AppEventID:       strings.Repeat("f", 64),
+			ScopeProfiles:    []protocol.AppScopeProfile{protocol.AppScopeTaskWrite},
+			ChallengeEventID: strings.Repeat("c", 64),
+			InstallerPubKey:  f.owner,
+		}
+	})
+
+	t.Run("revoke grant id differs", func(t *testing.T) {
+		revoke, err := nostrig.BuildSecurityOperationEvent(nostrig.SecurityOperationRequest{
+			Policy: f.policy, PolicyEventID: f.policyEvent, Team: f.team,
+			Parents: []string{grantID},
+			Payload: protocol.SecurityRevokeOperationV1{
+				Schema: protocol.SchemaSecurityRevokeV1, Team: f.team, GrantID: grantID,
+			},
+		}, f.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.sign(t, revoke, f.authorityKey)
+		payload := f.grantSnapshotPayload(revoke.ID.Hex())
+		payload.GrantID = strings.Repeat("b", 64)
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(revoke)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantRevoke(ctx, request); err == nil {
+			t.Fatal("a revoke snapshot with mismatched grant ID was accepted")
+		}
+	})
+
+	t.Run("revoke grant id matches is allowed", func(t *testing.T) {
+		revoke, err := nostrig.BuildSecurityOperationEvent(nostrig.SecurityOperationRequest{
+			Policy: f.policy, PolicyEventID: f.policyEvent, Team: f.team,
+			Parents: []string{grantID},
+			Payload: protocol.SecurityRevokeOperationV1{
+				Schema: protocol.SchemaSecurityRevokeV1, Team: f.team, GrantID: grantID,
+			},
+		}, f.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.sign(t, revoke, f.authorityKey)
+		payload := f.grantSnapshotPayload(revoke.ID.Hex())
+		payload.GrantID = grantID
+		snapshot := f.grantSnapshotWith(t, payload)
+		request := f.request(revoke)
+		request.GrantSnapshotEvent = snapshot
+		if _, err := f.preparer().PrepareGrantRevoke(ctx, request); err != nil {
+			t.Fatalf("a matching revoke snapshot was refused: %v", err)
+		}
+	})
+}

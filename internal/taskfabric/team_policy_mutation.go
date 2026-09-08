@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -269,6 +271,9 @@ func (p *TeamPolicyMutationPreparer) prepareGrantWorkflow(ctx context.Context, r
 	if request.GrantSnapshotEvent != nil {
 		snapshotPayload, err := validateRoleGrantSnapshotEvent(*request.GrantSnapshotEvent, request.Team)
 		if err != nil {
+			return nil, err
+		}
+		if err := validateGrantSnapshotAgreement(snapshotPayload, primaryPayload); err != nil {
 			return nil, err
 		}
 		if request.GrantSnapshotEvent.PubKey.Hex() != request.SecurityEvent.PubKey.Hex() {
@@ -635,6 +640,79 @@ func validateGrantScopeVocabulary(payload protocol.SecurityOperationPayload) err
 	default:
 		return nil
 	}
+}
+
+func validateGrantSnapshotAgreement(snapshot protocol.RoleGrantSnapshotV1, operation protocol.SecurityOperationPayload) error {
+	switch op := operation.(type) {
+	case protocol.SecurityGrantOperationV1:
+		if snapshot.Principal != op.Principal {
+			return fmt.Errorf("grant snapshot principal %q does not match operation principal %q", snapshot.Principal, op.Principal)
+		}
+		if !equalSortedStrings(grantRoleNames(snapshot.Roles), grantRoleNames(op.Roles)) {
+			return fmt.Errorf("grant snapshot roles do not match operation roles")
+		}
+		if !equalSortedStrings(snapshot.RepositoryScopes, op.RepositoryScopes) {
+			return fmt.Errorf("grant snapshot repository scopes do not match operation repository scopes")
+		}
+		if !equalSortedStrings(snapshot.ProjectScopes, op.ProjectScopes) {
+			return fmt.Errorf("grant snapshot project scopes do not match operation project scopes")
+		}
+		if !equalSortedStrings(snapshot.TaskScopes, op.TaskScopes) {
+			return fmt.Errorf("grant snapshot task scopes do not match operation task scopes")
+		}
+		if !equalSortedStrings(snapshot.MethodScopes, op.MethodScopes) {
+			return fmt.Errorf("grant snapshot method scopes do not match operation method scopes")
+		}
+		if !reflect.DeepEqual(snapshot.App, op.App) {
+			return fmt.Errorf("grant snapshot app does not match operation app")
+		}
+	case protocol.SecurityRevokeOperationV1:
+		if snapshot.GrantID != op.GrantID {
+			return fmt.Errorf("grant snapshot grant ID %q does not match revoke operation grant ID %q", snapshot.GrantID, op.GrantID)
+		}
+	case protocol.SecurityDelegateOperationV1:
+		if snapshot.Principal != op.Principal {
+			return fmt.Errorf("grant snapshot principal %q does not match operation principal %q", snapshot.Principal, op.Principal)
+		}
+		if !equalSortedStrings(grantRoleNames(snapshot.Roles), grantRoleNames(op.Roles)) {
+			return fmt.Errorf("grant snapshot roles do not match operation roles")
+		}
+		if !equalSortedStrings(snapshot.RepositoryScopes, op.RepositoryScopes) {
+			return fmt.Errorf("grant snapshot repository scopes do not match operation repository scopes")
+		}
+		if !equalSortedStrings(snapshot.ProjectScopes, op.ProjectScopes) {
+			return fmt.Errorf("grant snapshot project scopes do not match operation project scopes")
+		}
+		if !equalSortedStrings(snapshot.TaskScopes, op.TaskScopes) {
+			return fmt.Errorf("grant snapshot task scopes do not match operation task scopes")
+		}
+		if !equalSortedStrings(snapshot.MethodScopes, op.MethodScopes) {
+			return fmt.Errorf("grant snapshot method scopes do not match operation method scopes")
+		}
+	}
+	return nil
+}
+
+func equalSortedStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	sa := slices.Clone(a)
+	sb := slices.Clone(b)
+	sort.Strings(sa)
+	sort.Strings(sb)
+	return slices.Equal(sa, sb)
+}
+
+func grantRoleNames(roles []protocol.GrantRole) []string {
+	out := make([]string, len(roles))
+	for i, r := range roles {
+		out[i] = string(r)
+	}
+	return out
 }
 
 func teamfabricValidateSnapshotScopes(payload protocol.RoleGrantSnapshotV1) error {
