@@ -359,6 +359,18 @@ remaining valid and readable throughout. Nothing in the wire format needs a flag
 day: an unsealed record stays legal, and the fields are optional in both
 directions.
 
+> **Corrigendum — coordinator cutover grace period (nostrig-mh8h).** The single
+> writer now reads `NOTIFY_PREFS_REQUIRE_COORDINATOR`, a boolean environment
+> variable whose current default is `false`. During the grace period, a
+> `manifest notify-prefs set` invocation without `--coordinator` still writes the
+> unsealed document but warns on stderr that task subscriptions are published in
+> plaintext. Setting the variable to `true` makes the same invocation fail with
+> the typed usage refusal `notification_prefs_plaintext_refused`; supplying
+> `--coordinator` continues to seal the interest fields before publication. The
+> planned cutover is to flip the default to `true` after deployed writers have
+> been updated to pass the policy-pinned coordinator, making plaintext writes an
+> explicit legacy opt-out rather than the default path.
+
 ## Part 7 — Surprises
 
 Where the code contradicts the brief.

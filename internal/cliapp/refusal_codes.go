@@ -18,7 +18,8 @@ func (c RefusalCode) Condition() ErrorKind {
 		ReasonQueueFlushConflicted, ReasonRemoteRejected:
 		return ErrorConflict
 	case ReasonFormulaInvalid, ReasonFormulaCookFailed,
-		ReasonRotationWithoutRecipients, ReasonDispatchRosterEmpty:
+		ReasonRotationWithoutRecipients, ReasonDispatchRosterEmpty,
+		ReasonNotificationPrefsPlaintextRefused:
 		return ErrorUsage
 	case ReasonEpochDistributionFailed:
 		return ErrorInternal
@@ -52,6 +53,7 @@ const (
 	ReasonFormulaCookFailed        RefusalCode = "cook_failed"
 	ReasonRotationWithoutRecipients RefusalCode = "rotation_without_recipients"
 	ReasonDispatchRosterEmpty      RefusalCode = "dispatch_roster_empty"
+	ReasonNotificationPrefsPlaintextRefused RefusalCode = "notification_prefs_plaintext_refused"
 )
 
 // Internal — operational errors. Remediation: report to operator.

@@ -191,6 +191,7 @@ func TestNotifyPrefsSetRefusesAnotherOwner(t *testing.T) {
 
 // The published entity is a complete, valid preference document.
 func TestNotifyPrefsSetPublishesTheWholeDocument(t *testing.T) {
+	t.Setenv("NOTIFY_PREFS_REQUIRE_COORDINATOR", "false")
 	signer := inboxCLISigner(t)
 	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
 	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-1"}]`))
@@ -200,6 +201,11 @@ func TestNotifyPrefsSetPublishesTheWholeDocument(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err=%v output=%s", err, output)
 	}
+	warning := notificationPreferencesPlaintextWarning + "\n"
+	if !strings.HasPrefix(output, warning) {
+		t.Fatalf("plaintext write warning = %q, want prefix %q", output, warning)
+	}
+	output = strings.TrimPrefix(output, warning)
 	var envelope struct {
 		Schema string `json:"schema"`
 		Result struct {
@@ -242,6 +248,7 @@ func TestNotifyPrefsSetPublishesTheWholeDocument(t *testing.T) {
 // result reports counts, never contents, so a terminal never becomes a place
 // endpoint references are read out of.
 func TestNotifyPrefsTextRowReportsCountsNotContents(t *testing.T) {
+	t.Setenv("NOTIFY_PREFS_REQUIRE_COORDINATOR", "false")
 	signer := inboxCLISigner(t)
 	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
 	path := writeNotifyPrefsFile(t, `{"enabled":true,"routes":[{"channel":"webhook","target_ref":"ops/primary","enabled":true,"schedule":{"mode":"immediate"}}]}`)
@@ -251,7 +258,11 @@ func TestNotifyPrefsTextRowReportsCountsNotContents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err=%v output=%s", err, output)
 	}
-	row := strings.TrimSpace(output)
+	warning := notificationPreferencesPlaintextWarning + "\n"
+	if !strings.HasPrefix(output, warning) {
+		t.Fatalf("plaintext write warning = %q, want prefix %q", output, warning)
+	}
+	row := strings.TrimSpace(strings.TrimPrefix(output, warning))
 	if strings.Contains(row, "ops/primary") {
 		t.Fatalf("the text row printed an endpoint reference: %q", row)
 	}

@@ -58,6 +58,7 @@ func TestRefusalCodesCoverage(t *testing.T) {
 			{ReasonFormulaInvalid, ErrorUsage, "formula_invalid"},
 			{ReasonFormulaCookFailed, ErrorUsage, "cook_failed"},
 			{ReasonRotationWithoutRecipients, ErrorUsage, "rotation_without_recipients"},
+			{ReasonNotificationPrefsPlaintextRefused, ErrorUsage, "notification_prefs_plaintext_refused"},
 			{ReasonEpochKeyNotHeld, ErrorRejected, "epoch_key_not_held"},
 			{ReasonEpochDistributionFailed, ErrorInternal, "epoch_distribution_failed"},
 		}
@@ -179,6 +180,7 @@ func allRefusalCodes() map[RefusalCode]string {
 		ReasonFormulaInvalid:            "ReasonFormulaInvalid",
 		ReasonFormulaCookFailed:         "ReasonFormulaCookFailed",
 		ReasonRotationWithoutRecipients: "ReasonRotationWithoutRecipients",
+		ReasonNotificationPrefsPlaintextRefused: "ReasonNotificationPrefsPlaintextRefused",
 		ReasonEpochDistributionFailed:   "ReasonEpochDistributionFailed",
 		ReasonEpochKeyNotHeld:                     "ReasonEpochKeyNotHeld",
 		ReasonNotificationSubscriptionUnauthorized: "ReasonNotificationSubscriptionUnauthorized",

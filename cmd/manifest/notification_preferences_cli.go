@@ -23,6 +23,7 @@ import (
 const (
 	notificationPreferencesResultSchema     = "manifest.notification-preferences-command-result.v1"
 	notificationPreferencesValidationSchema = "manifest.notification-preferences-validation.v1"
+	notificationPreferencesPlaintextWarning = "WARNING: task subscriptions are published in plaintext; set --coordinator to seal them. This will become a refusal."
 )
 
 var sealNotificationInterests = nip34.SealNotificationInterestsWithEncrypter
@@ -91,6 +92,11 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "set <file|->", Short: "Publish your complete notification preference document", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			coordinator = strings.TrimSpace(coordinator)
+			if coordinator == "" && envBool("NOTIFY_PREFS_REQUIRE_COORDINATOR", false) {
+				return cliapp.Usage(cliapp.ReasonNotificationPrefsPlaintextRefused,
+					fmt.Errorf("--coordinator is required when NOTIFY_PREFS_REQUIRE_COORDINATOR is true"))
+			}
 			signer, _, err := signerFromOptions(cmd.Context(), signingOptions{}, true)
 			if err != nil {
 				return err
@@ -106,12 +112,17 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 			if err := validateNotificationTaskSubscriptions(cmd, payload, owner, indexDB); err != nil {
 				return err
 			}
-			if strings.TrimSpace(coordinator) != "" && (len(payload.Mutes) != 0 || len(payload.TaskSubscriptions) != 0 || len(payload.ProjectFollows) != 0) {
+			if coordinator == "" {
+				if _, err := fmt.Fprintln(cmd.ErrOrStderr(), notificationPreferencesPlaintextWarning); err != nil {
+					return err
+				}
+			}
+			if coordinator != "" && (len(payload.Mutes) != 0 || len(payload.TaskSubscriptions) != 0 || len(payload.ProjectFollows) != 0) {
 				encrypter, ok := signer.(nip34.NotificationInterestEncrypter)
 				if !ok {
 					return fmt.Errorf("notification preference signer does not support NIP-44 encryption")
 				}
-				payload, err = sealNotificationInterests(cmd.Context(), encrypter, strings.TrimSpace(coordinator), nip34.NotificationPreferencesBinding{
+				payload, err = sealNotificationInterests(cmd.Context(), encrypter, coordinator, nip34.NotificationPreferencesBinding{
 					Owner: payload.Owner, Repository: payload.Repository, PolicyEventID: payload.PolicyEventID,
 				}, payload)
 				if err != nil {
