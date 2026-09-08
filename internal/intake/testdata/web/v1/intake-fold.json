@@ -98,6 +98,8 @@
           "retained_revisions": [
             "1111111111111111111111111111111111111111111111111111111111111111"
           ],
+          "title": "Docs build fails on a clean checkout",
+          "source": "self-service",
           "baseline": {
             "disposition": "admitted",
             "mode": "anyone",
@@ -220,6 +222,8 @@
           "retained_revisions": [
             "1111111111111111111111111111111111111111111111111111111111111111"
           ],
+          "title": "Docs build fails on a clean checkout",
+          "source": "self-service",
           "baseline": {
             "disposition": "quarantined",
             "mode": "disabled",
@@ -338,6 +342,8 @@
           "retained_revisions": [
             "1111111111111111111111111111111111111111111111111111111111111111"
           ],
+          "title": "Docs build fails on a clean checkout",
+          "source": "self-service",
           "baseline": {
             "disposition": "",
             "mode": "",
@@ -624,6 +630,8 @@
             "1111111111111111111111111111111111111111111111111111111111111111",
             "1212121212121212121212121212121212121212121212121212121212121212"
           ],
+          "title": "Docs build fails on a clean checkout",
+          "source": "self-service",
           "baseline": {
             "disposition": "admitted",
             "mode": "anyone",
@@ -822,6 +830,8 @@
           "retained_revisions": [
             "1111111111111111111111111111111111111111111111111111111111111111"
           ],
+          "title": "Docs build fails on a clean checkout",
+          "source": "self-service",
           "baseline": {
             "disposition": "admitted",
             "mode": "anyone",

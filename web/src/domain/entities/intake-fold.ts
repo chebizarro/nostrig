@@ -108,6 +108,11 @@ export function foldIntakeHistory(input: IntakeFoldInput): IntakeFoldResult {
   const fold = {
     coordinate: input.coordinate, has_request: current !== undefined,
     ...(current ? { current_event_id: current.event_id, submitter: current.author, submitted_at: current.created_at, retained_revisions: sorted(revisions.map((revision) => revision.event_id)) } : {}),
+    // The current revision's own description of itself. Both are emitted only
+    // when non-empty, matching the Go fold's omitempty so the certified corpus
+    // stays byte-identical across the two implementations.
+    ...(current?.request.title ? { title: current.request.title } : {}),
+    ...(current?.request.source ? { source: current.request.source } : {}),
     baseline: admission.value, baseline_resolved: admission.resolved,
     state: stateWinner ? stateFor[stateWinner.op]! : 'new',
     ...(stateWinner ? { state_event_id: stateWinner.event_id } : {}),

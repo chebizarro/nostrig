@@ -652,6 +652,40 @@ func (s *intakeStory) readIntake(coordinate string, at time.Time) IntakeView {
 	return *shown.Intake
 }
 
+// A read identifies the submission it is about.
+//
+// Title and Source are projected from the request the submitter signed, all the
+// way through the real ingest, so a triager reading `intake/show` over the
+// service can tell one row from another. They were previously declared on the
+// view and never populated, which made every service read return a nameless
+// intake while the same field carried words in the signed event.
+//
+// The assertion is end-to-end on purpose: the value has to survive the fold,
+// the projected record, and the read command, and a unit test at any one of
+// those three would have passed while the service still answered empty.
+func TestIntakeStoryAcceptanceReadNamesTheSubmission(t *testing.T) {
+	s := newIntakeStory(t)
+	s.authorizer.applied = s.appliedPolicy(&protocol.RepositoryIntakeSettingsV1{Mode: protocol.IntakeModeAnyone})
+	const title = "Docs build fails on a clean checkout"
+	// A relayed request rather than the self-service default, so the source
+	// assertion cannot be satisfied by a hardcoded value. A relayed source may
+	// not name a principal requester, hence the opaque reference.
+	_, coordinate := s.submit(s.strangerKey, s.stranger, title, func(request *protocol.IntakeRequestV1) {
+		request.Source = protocol.IntakeSourceIntegration
+		request.Requester = protocol.IntakeRequesterV1{
+			Type: protocol.IntakeRequesterOpaque, Ref: "customer/41f2",
+		}
+	}, s.at)
+
+	view := s.readIntake(coordinate, s.at)
+	if view.Title != title {
+		t.Fatalf("the read did not carry the submitter's title: %q", view.Title)
+	}
+	if view.Source != string(protocol.IntakeSourceIntegration) {
+		t.Fatalf("the read did not carry the request's source: %q", view.Source)
+	}
+}
+
 // The conversion goes through the ordinary signed task-creation path, and the
 // task and the request name each other.
 func TestIntakeStoryAcceptanceCreatesALinkedTask(t *testing.T) {

@@ -18,6 +18,16 @@ type Fold struct {
 	SubmittedAt       int64    `json:"submitted_at,omitempty"`
 	RetainedRevisions []string `json:"retained_revisions,omitempty"`
 
+	// Title and Source are the current revision's own words about itself. They
+	// are carried on the fold so a reader can identify a submission without
+	// refetching the request event, which is the whole point of a projection.
+	//
+	// Source is descriptive, never authorizing: it says where the request came
+	// from, and a submitter picking a flattering value gains nothing, because
+	// admission is decided from evidence rather than from this field.
+	Title  string                  `json:"title,omitempty"`
+	Source protocol.IntakeSourceV1 `json:"source,omitempty"`
+
 	// Baseline is the derived admission of the current revision under the
 	// policy in force. BaselineResolved is false when no policy was supplied.
 	Baseline         protocol.IntakeAdmissionV1 `json:"baseline"`
@@ -113,6 +123,7 @@ func FoldIntake(input Input) Fold {
 		current := revisions[len(revisions)-1]
 		fold.HasRequest = true
 		fold.CurrentEventID, fold.Submitter, fold.SubmittedAt = current.EventID, current.Author, current.CreatedAt
+		fold.Title, fold.Source = current.Request.Title, current.Request.Source
 		fold.Completeness.RequestObserved = true
 		fold.Completeness.TemplateDeferred = current.Request.Form.TemplateEventID != ""
 

@@ -642,6 +642,32 @@ func TestCompletenessNamesEachDimension(t *testing.T) {
 	}
 }
 
+// The fold carries the current revision's own description of itself, so a
+// projection can identify a submission without refetching the request event.
+//
+// A coordinate with no observed request leaves both empty rather than
+// inventing a default: "no request seen yet" and "a request that says
+// self-service" are different answers, and intake's evidence discipline
+// depends on a reader being able to tell them apart.
+func TestFoldCarriesTheCurrentRevisionTitleAndSource(t *testing.T) {
+	s := newScenario(t)
+	settings := &protocol.RepositoryIntakeSettingsV1{Mode: protocol.IntakeModeAnyone}
+
+	fold := FoldIntake(s.input(nil, settings))
+	if fold.Title != s.request.Title {
+		t.Fatalf("the fold dropped the request title: %q", fold.Title)
+	}
+	if fold.Source != s.request.Source {
+		t.Fatalf("the fold dropped the request source: %q", fold.Source)
+	}
+
+	absent := s.input(nil, settings)
+	absent.Revisions = nil
+	if bare := FoldIntake(absent); bare.Title != "" || bare.Source != "" {
+		t.Fatalf("a coordinate with no request described itself: %+v", bare)
+	}
+}
+
 func TestFoldReasonsAreClosedCodes(t *testing.T) {
 	codes := []ReasonCode{
 		ReasonMissingParent, ReasonIntakeRevisionUnknown, ReasonIntakePinMismatch,

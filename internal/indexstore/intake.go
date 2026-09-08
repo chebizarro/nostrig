@@ -182,6 +182,16 @@ type IntakeTriageRecord struct {
 	SubmittedAt       int64    `json:"submitted_at,omitempty"`
 	RetainedRevisions []string `json:"retained_revisions,omitempty"`
 
+	// Title and Source are the current revision's own description of itself,
+	// projected so a triager reading a list can tell one submission from
+	// another without fetching every request event back.
+	//
+	// Both are omitempty, so a coordinate with no observed request projects
+	// byte-identically to one built before these fields existed. Source is
+	// descriptive rather than authorizing: admission is derived from evidence.
+	Title  string                  `json:"title,omitempty"`
+	Source protocol.IntakeSourceV1 `json:"source,omitempty"`
+
 	// BaselineDisposition is what the policy in force says on its own;
 	// Disposition is what stands after any triager override. Both are kept so a
 	// reader can see that a quarantine was a moderator's decision rather than
@@ -625,6 +635,13 @@ func CanonicalIntakeTriageRecord(input IntakeTriageRecord) (IntakeTriageRecord, 
 	}
 	if out.BaselineDisposition != "" && !out.BaselineDisposition.Valid() {
 		return IntakeTriageRecord{}, fmt.Errorf("unknown baseline intake disposition %q", out.BaselineDisposition)
+	}
+	// An absent source is legitimate -- a coordinate observed only through
+	// decisions has no request to describe -- but a present one must name a
+	// value from the closed vocabulary, or a rebuild would persist a row no
+	// reader can interpret.
+	if out.Source != "" && !out.Source.Valid() {
+		return IntakeTriageRecord{}, fmt.Errorf("unknown intake source %q", out.Source)
 	}
 	out.RetainedRevisions = sortedUniqueStrings(out.RetainedRevisions)
 	out.AppliedEventIDs = sortedUniqueStrings(out.AppliedEventIDs)

@@ -950,6 +950,7 @@ func intakeTriageRecord(generation, coordinate string, snapshot indexstore.Intak
 		Coordinate: coordinate, ProjectionGeneration: generation,
 		HasRequest: fold.HasRequest, CurrentEventID: fold.CurrentEventID,
 		Submitter: fold.Submitter, SubmittedAt: fold.SubmittedAt,
+		Title: fold.Title, Source: fold.Source,
 		RetainedRevisions:    fold.RetainedRevisions,
 		Disposition:          fold.Disposition,
 		DispositionEventID:   fold.DispositionEventID,
