@@ -245,11 +245,10 @@ jobs:
       - name: Build the application shell
         run: make web-build
 
-      - name: Install Playwright browser
-        run: pnpm --dir web exec playwright install --with-deps chromium
-
+      # Through the Makefile target rather than inlining its two steps, so this
+      # job and `make web-check` cannot drift into testing different things.
       - name: Prove the app runs with no backend reachable
-        run: pnpm --dir web run e2e
+        run: make web-e2e
 
       # The live tier: a real relay, real signatures, a real NIP-59 envelope.
       # It skips loudly rather than passing quietly if the relay does not come

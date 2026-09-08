@@ -2,6 +2,16 @@ import { expect, test } from '@playwright/test'
 
 const pubkey = 'a'.repeat(64)
 const checkpoint = 'c'.repeat(64)
+/**
+ * The compare-and-swap base, deliberately NOT equal to the checkpoint event id.
+ *
+ * They are different names for different things (nostrig-mdop): the checkpoint
+ * event id says which delivery this view was built from, and the base revision
+ * names the task revision the coordinator's CAS actually speaks. A fixture that
+ * set them to the same value would still pass if the two were conflated again,
+ * which is exactly the regression that broke this spec.
+ */
+const revision = '9'.repeat(64)
 const repository = `30617:${pubkey}:workspace-e2e`
 
 const evidence = {
@@ -10,7 +20,7 @@ const evidence = {
 }
 
 const workspace = {
-  generationId: `${checkpoint}:generation`, checkpointEventId: checkpoint,
+  generationId: `${checkpoint}:generation`, checkpointEventId: checkpoint, baseRevision: revision,
   stateInfo: { completeness: 'complete', applied_count: 2, pending_count: 0, rejected_count: 0 },
   frontier: ['1'.repeat(64)],
   conflicts: [{
@@ -99,17 +109,21 @@ test('signs a conflict resolution but retains projected state until local materi
     (database) => database.name === 'manifest-web' && database.version === 2,
   ))
 
-  await page.evaluate(({ repo, source }) => new Promise<void>((resolve, reject) => {
+  await page.evaluate(({ repo, source, base }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open('manifest-web')
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
       const db = request.result
       const transaction = db.transaction('projection_tasks', 'readwrite')
-      transaction.objectStore('projection_tasks').put({ repository: repo, taskId: 'task-1', sourceEventId: source })
+      // `compatibilityRevision` is what `MutationService.baseRevision` reads.
+      // Seeding only `sourceEventId` leaves the service with no base, and the
+      // resolution is refused with "no observed checkpoint for this task"
+      // before the signer is ever reached.
+      transaction.objectStore('projection_tasks').put({ repository: repo, taskId: 'task-1', sourceEventId: source, compatibilityRevision: base })
       transaction.oncomplete = () => { db.close(); resolve() }
       transaction.onerror = () => reject(transaction.error)
     }
-  }), { repo: repository, source: checkpoint })
+  }), { repo: repository, source: checkpoint, base: revision })
 
   await page.evaluate(() => { history.pushState(null, '', '/tasks/task-1'); dispatchEvent(new PopStateEvent('popstate')) })
   await expect(page.getByRole('heading', { name: 'Certified winner' })).toBeVisible()

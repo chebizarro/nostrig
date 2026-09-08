@@ -146,7 +146,13 @@ export class MutationService {
    */
   async frontierDigest(taskId: string): Promise<string | null> {
     const projection = await this.options.db.get('projection_tasks', [this.options.repository, taskId])
-    const digest = projection?.evidence.frontierDigest
+    // `evidence` is optional-chained as well as `projection`. The caller's
+    // contract, stated at the call site, is "checked when present and ignored
+    // when absent" -- and a projection record without evidence must reach that
+    // ignored branch as `null`, not throw a TypeError that surfaces to an
+    // operator as `Cannot read properties of undefined (reading
+    // 'frontierDigest')` in place of the mutation they asked for.
+    const digest = projection?.evidence?.frontierDigest
     // An empty digest is not a digest, and sending one would be a check the
     // coordinator ignores while the caller believes it is protected.
     return digest === undefined || digest === '' ? null : digest

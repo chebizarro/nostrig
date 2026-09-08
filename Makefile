@@ -524,16 +524,27 @@ acceptance-postgres:
 		$(GO_CMD) test -mod=readonly -count=1 \
 			./internal/indexer/ -run 'TestSQLiteAndPostgresProjectByteIdentically|TestStreamingRebuildIsByteIdenticalOnPostgres'
 
-check: tidy-check test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-postgres
+# `web-check` is last because it is the slowest and the most likely to fail for
+# a reason a Go change did not cause; the Go gates still report first.
+check: tidy-check test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-postgres web-check
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 
 # --- Relay-only web client -------------------------------------------------
 #
-# These targets are additive. They do not appear in `check`, `test`, `race`,
-# `api-contract`, `compat`, or `test-binaries`: the Go gates keep meaning
-# exactly what they meant, and the web gate is required alongside them rather
-# than folded into them.
+# These targets do not appear in `test`, `race`, `api-contract`, `compat`, or
+# `test-binaries`: those Go gates keep meaning exactly what they meant.
+#
+# `check` is the exception, and it is a deliberate reversal (nostrig-umte).
+# The web gate used to be "required alongside" the Go gates rather than folded
+# into them, and in CI that meant a separate `web` job with `needs: quality`.
+# The consequence was discovered rather than predicted: when `quality` failed
+# for an unrelated reason the `web` job was SKIPPED, so three e2e failures rode
+# main without ever being reported by anything. A gate that a sibling failure
+# can silently switch off is not a gate.
+#
+# The cost is real and is accepted knowingly: `make check` now needs pnpm and a
+# Playwright chromium, so a Go-only contributor pays for a browser download.
 
 web-install:
 	$(PNPM_RUN) install --frozen-lockfile
@@ -567,7 +578,10 @@ web-e2e-live:
 	@sleep 4
 	@MANIFEST_WEB_E2E_LIVE=1 $(PNPM_RUN) exec playwright test live-relay; 	  status=$$?; 	  docker stop $(WEB_E2E_RELAY_NAME) >/dev/null 2>&1 || true; 	  exit $$status
 
-web-check: web-test web-build
+# The web gate. `web-e2e` belongs here rather than only in CI: it is the only
+# target that proves the built application actually boots and runs, and while
+# it sat outside every aggregate the three specs it covers were free to rot.
+web-check: web-test web-build web-e2e
 
 # --- TypeScript SDK ---------------------------------------------------------
 #

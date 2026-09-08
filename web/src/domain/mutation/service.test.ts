@@ -537,6 +537,34 @@ describe('the strict-V3 base for V3-only writes from the browser', () => {
     expect(digest).toBe(projection?.evidence.frontierDigest)
   })
 
+  /**
+   * A projection carrying no evidence must reach the "ignored when absent"
+   * branch, not throw.
+   *
+   * The call site's contract is that the frontier digest is checked when
+   * present and ignored when absent, so that a client with no observed frontier
+   * is left exactly as it was rather than blocked. `projection?.evidence`
+   * guarded only the projection, so a record without evidence raised
+   * `Cannot read properties of undefined (reading 'frontierDigest')` -- and
+   * because this is read on the submit path, the operator got that string in
+   * place of their mutation, with no queue entry and nothing published.
+   */
+  it('omits the strict-V3 base, rather than throwing, when the projection carries no evidence', async () => {
+    await seedTask('task-1')
+    const projection = await db.get('projection_tasks', [REPOSITORY, 'task-1'])
+    const { evidence: _dropped, ...withoutEvidence } = projection as NonNullable<typeof projection>
+    await db.put('projection_tasks', withoutEvidence as NonNullable<typeof projection>)
+
+    const disposition = await service().submit({
+      cliOperation: 'task-update', params: { task_id: 'task-1', design: 'a design body' },
+    })
+
+    expect(disposition.kind, 'the write proceeds without the optional check').not.toBe('refused')
+    const [entry] = await listQueue(db)
+    expect(entry, 'the mutation was queued rather than lost to a TypeError').toBeDefined()
+    expect(entry?.params['expected_frontier_digest']).toBeUndefined()
+  })
+
   it('leaves a purely V2-visible write exactly as it was', async () => {
     await seedTask('task-1')
     await service().submit({ cliOperation: 'task-update', params: { task_id: 'task-1', title: 'renamed' } })

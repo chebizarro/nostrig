@@ -7,6 +7,15 @@ export const REALTIME_MEMBER = 'b'.repeat(64)
 export const REALTIME_REPOSITORY = `30617:${REALTIME_OWNER}:realtime-e2e`
 export const REALTIME_DIGEST = 'f'.repeat(64)
 export const REALTIME_CHECKPOINT = 'c'.repeat(64)
+/**
+ * The compare-and-swap base, deliberately NOT equal to the checkpoint event id.
+ *
+ * `checkpointEventId` identifies the delivery a view was built from and answers
+ * "did the board move under me"; `baseRevision` names the task revision the
+ * coordinator's compare-and-swap speaks (nostrig-mdop). Keeping them distinct
+ * here is what makes this fixture able to catch them being conflated again.
+ */
+export const REALTIME_REVISION = '9'.repeat(64)
 
 export type RealtimeSignerMode = 'nip07' | 'nip46'
 
@@ -24,7 +33,7 @@ export class RealtimeRelayControl {
   async install(page: Page, client: ClientName, signerMode: RealtimeSignerMode): Promise<void> {
     this.pages.set(client, page)
     const pubkey = client === 'a' ? REALTIME_OWNER : REALTIME_MEMBER
-    await page.addInitScript(({ repository, relay, digest, checkpoint, signerPubkey, mode }) => {
+    await page.addInitScript(({ repository, relay, digest, checkpoint, revision, signerPubkey, mode }) => {
       const completeEvidence = () => ({
         coverage: 'complete', offline: false, reasons: [], relays: [relay], relaysAnswering: [relay],
         filterDigests: [digest], lastSuccessAt: Date.now(), highWaterCreatedAt: 100,
@@ -34,6 +43,10 @@ export class RealtimeRelayControl {
         title: 'Realtime task', status: 'open', statusCategory: 'unstarted', workflowStateId: 'todo', assignee: null,
         cycleId: null, projectIds: [], updatedAt: 100, completeness: 'complete', completenessReason: 'complete',
         foldSource: 'history', conflictCount: 0, pendingOperationCount: 0,
+        // `BoardTask.baseRevision`. `planBoardMove` sends it as `base_event_id`
+        // and as `expectedBaseEventId`; without it the move plans `undefined`
+        // and the mutation is refused before a ghost is ever rendered.
+        baseRevision: revision,
       })
       const state: any = {
         repository, relay, digest, checkpoint, signerPubkey, mode, evidence: completeEvidence(),
@@ -65,12 +78,12 @@ export class RealtimeRelayControl {
         ],
       })
       const workspace = () => ({
-        generationId: `${checkpoint}:generation`, checkpointEventId: checkpoint,
+        generationId: `${checkpoint}:generation`, checkpointEventId: checkpoint, baseRevision: revision,
         stateInfo: { completeness: 'complete', applied_count: state.foldCount, pending_count: 0, rejected_count: 0 },
         frontier: state.applied, conflicts: [], timeline: [], historyBeforeCheckpointAvailable: true,
         relationships: { parentId: null, projectIds: [], cycleId: null, dependsOn: [], dependencies: [], duplicateOf: null, supersededBy: null },
         evidence: state.evidence, task: { ...state.task, state: {}, frontier: state.applied, frontierDigest: digest,
-          compatibilityRevision: checkpoint, sourceEventId: checkpoint, sourceCreatedAt: 100, conflicts: [], pendingOperations: [] },
+          compatibilityRevision: revision, sourceEventId: checkpoint, sourceCreatedAt: 100, conflicts: [], pendingOperations: [] },
       })
       const emptyRoadmap = () => ({ rows: [], rollups: [], unscheduled_task_ids: [], complete: true, incomplete_reasons: [] })
       const queryPayload = (query: string) => {
@@ -129,7 +142,7 @@ export class RealtimeRelayControl {
         emit(type: string, event: Event) { for (const listener of this.listeners.get(type) ?? []) listener(event) }
       }
       ;(window as any).WebSocket = SocketMock
-    }, { repository: REALTIME_REPOSITORY, relay: REALTIME_RELAY, digest: REALTIME_DIGEST, checkpoint: REALTIME_CHECKPOINT, signerPubkey: pubkey, mode: signerMode })
+    }, { repository: REALTIME_REPOSITORY, relay: REALTIME_RELAY, digest: REALTIME_DIGEST, checkpoint: REALTIME_CHECKPOINT, revision: REALTIME_REVISION, signerPubkey: pubkey, mode: signerMode })
   }
 
   async forceDisconnect(client: ClientName): Promise<void> {

@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import {
   REALTIME_CHECKPOINT,
+  REALTIME_REVISION,
   REALTIME_DIGEST,
   REALTIME_MEMBER,
   REALTIME_ORIGIN,
@@ -39,17 +40,27 @@ async function visit(page: Page, path: string): Promise<void> {
 
 async function seedTaskCAS(page: Page): Promise<void> {
   await page.waitForFunction(async () => (await indexedDB.databases()).some((database) => database.name === 'manifest-web'))
-  await page.evaluate(({ repository, source }) => new Promise<void>((resolve, reject) => {
+  await page.evaluate(({ repository, source, base, digest }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open('manifest-web')
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
       const db = request.result
       const transaction = db.transaction('projection_tasks', 'readwrite')
-      transaction.objectStore('projection_tasks').put({ repository, taskId: 'task-1', sourceEventId: source })
+      // `compatibilityRevision` is what `MutationService.baseRevision` reads,
+      // and it must match the board task's `baseRevision` or the move is
+      // refused as planned-against-a-revision-that-moved.
+      transaction.objectStore('projection_tasks').put({
+        repository, taskId: 'task-1', sourceEventId: source,
+        compatibilityRevision: base,
+        // A board move writes `status` and `workflow_state_id`, both V3-only, so
+        // the service also cites the strict-V3 base from `evidence`. A record
+        // without it exercises no CAS at all.
+        evidence: { frontierDigest: digest },
+      })
       transaction.oncomplete = () => { db.close(); resolve() }
       transaction.onerror = () => reject(transaction.error)
     }
-  }), { repository: REALTIME_REPOSITORY, source: REALTIME_CHECKPOINT })
+  }), { repository: REALTIME_REPOSITORY, source: REALTIME_CHECKPOINT, base: REALTIME_REVISION, digest: REALTIME_DIGEST })
 }
 
 async function queueId(page: Page): Promise<string> {
