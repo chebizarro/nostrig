@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # Verify that third_party/fiatjaf.com/nostr is byte-for-byte the pinned upstream
-# release plus exactly the one patch we carry (docs/designs/gonostr-subscription-race.patch).
+# release plus exactly the patches registered below.
 #
 # This is the integrity gate for the vendored fork. It answers, mechanically:
 # "does this fork contain anything beyond the change we think it does?"
 #
-# See docs/designs/gonostr-subscription-race.md for why the fork exists and the
-# criteria for retiring it.
+# See third_party/README.md for why each patch exists and its tracking issue.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FORK="$REPO/third_party/fiatjaf.com/nostr"
-PATCH="$REPO/docs/designs/gonostr-subscription-race.patch"
+PATCHES=(
+  "$REPO/docs/designs/gonostr-subscription-race.patch"
+  "$REPO/docs/designs/khatru-blossom-upload-x-tag.patch"
+)
 
-[ -d "$FORK" ]  || { echo "FAIL: fork missing at $FORK"; exit 1; }
-[ -f "$PATCH" ] || { echo "FAIL: patch missing at $PATCH"; exit 1; }
+[ -d "$FORK" ] || { echo "FAIL: fork missing at $FORK"; exit 1; }
+for patch_file in "${PATCHES[@]}"; do
+  [ -f "$patch_file" ] || { echo "FAIL: patch missing at $patch_file"; exit 1; }
+done
 
 # The version we forked from is the one still named in the require block.
 VERSION="$(awk '$1=="fiatjaf.com/nostr" {print $2; exit}' "$REPO/go.mod")"
@@ -33,20 +37,22 @@ if [ ! -d "$PRISTINE" ]; then
 fi
 [ -d "$PRISTINE" ] || { echo "FAIL: could not obtain pristine $VERSION"; exit 1; }
 
-# Reconstruct what the fork is supposed to be: pristine + our patch.
+# Reconstruct what the fork is supposed to be: pristine + registered patches.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/expected"
 cp -R "$PRISTINE"/ "$work/expected"/
 chmod -R u+w "$work/expected"
-( cd "$work/expected" && patch -p1 --silent --no-backup-if-mismatch < "$PATCH" ) \
-  || { echo "FAIL: patch does not apply to pristine $VERSION"; exit 1; }
+for patch_file in "${PATCHES[@]}"; do
+  ( cd "$work/expected" && patch -p1 --silent --no-backup-if-mismatch < "$patch_file" ) \
+    || { echo "FAIL: patch does not apply: $patch_file"; exit 1; }
+done
 
 if diff -r "$work/expected" "$FORK" > "$work/delta" 2>&1; then
-  echo "PASS: fork == upstream $VERSION + gonostr-subscription-race.patch (nothing else)"
+  echo "PASS: fork == upstream $VERSION + registered patches (nothing else)"
   exit 0
 fi
 
-echo "FAIL: fork differs from upstream + our patch:"
+echo "FAIL: fork differs from upstream + registered patches:"
 cat "$work/delta"
 exit 1
