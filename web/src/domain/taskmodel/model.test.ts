@@ -122,6 +122,13 @@ describe('taskmodel Normalize and MaterialRevision parity', () => {
       ],
     }))
     expect(normalized.evidence?.map((artifact) => artifact.sha256)).toEqual([a, b])
+    const expiring = normalizeIssueDocument(minimal({
+      evidence: [{ url: `https://blossom.test/${a}`, sha256: a, expires_at: 1_800_000_000 }],
+    }))
+    expect(encodeIssueDocument(expiring)).toContain(`"sha256":"${a}","expires_at":1800000000`)
+    expect(() => normalizeIssueDocument(minimal({
+      evidence: [{ url: `https://blossom.test/${a}`, sha256: a, expires_at: 0 }],
+    }))).toThrow(/expires_at/)
     expect(() => normalizeIssueDocument(minimal({
       patches: [{ url: '', sha256: '', reference: 'nostr:artifact' }],
     }))).toThrow(/large artifacts/)

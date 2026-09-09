@@ -140,6 +140,37 @@ func TestCanonicalRejectsUnknownStringPriorityAndNonBlossomArtifact(t *testing.T
 	}
 }
 
+func TestArtifactExpiresAtValidationAndCanonicalEncoding(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	artifact := ArtifactDocument{URL: "https://blossom.example/" + hash, SHA256: hash}
+	withoutExpiry := &IssueDocument{ID: "task-1", Title: "task", Status: "open", Evidence: []ArtifactDocument{artifact}}
+	raw, err := EncodeCanonical(withoutExpiry)
+	if err != nil {
+		t.Fatalf("artifact without expires_at was refused: %v", err)
+	}
+	if strings.Contains(string(raw), "expires_at") {
+		t.Fatalf("artifact without expires_at changed encoding: %s", raw)
+	}
+
+	expiresAt := int64(1_800_000_000)
+	artifact.ExpiresAt = &expiresAt
+	withExpiry := &IssueDocument{ID: "task-1", Title: "task", Status: "open", Evidence: []ArtifactDocument{artifact}}
+	raw, err = EncodeCanonical(withExpiry)
+	if err != nil {
+		t.Fatalf("artifact with expires_at was refused: %v", err)
+	}
+	if !strings.Contains(string(raw), `"expires_at":1800000000`) {
+		t.Fatalf("artifact expires_at was not encoded: %s", raw)
+	}
+
+	for _, invalid := range []int64{0, -1} {
+		artifact.ExpiresAt = &invalid
+		if _, err := Normalize(&IssueDocument{ID: "task-1", Title: "task", Status: "open", Evidence: []ArtifactDocument{artifact}}); err == nil || !strings.Contains(err.Error(), "expires_at") {
+			t.Fatalf("invalid expires_at %d error = %v", invalid, err)
+		}
+	}
+}
+
 func TestGiteaLinkStableAndSyncMetadataNonMaterial(t *testing.T) {
 	issue := &pb.Issue{Id: "task-1", Title: "task", Status: pb.Status_STATUS_OPEN, Metadata: &pb.Metadata{Custom: map[string]string{}}}
 	if err := SetGiteaLink(issue.Metadata.Custom, GiteaLink{BaseURL: "https://gitea.example/", Owner: "acme", Repo: "repo", IssueNumber: 42}); err != nil {

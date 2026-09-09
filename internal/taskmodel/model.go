@@ -207,6 +207,7 @@ type ArtifactDocument struct {
 	SizeBytes uint64 `json:"size_bytes,omitempty"`
 	Name      string `json:"name,omitempty"`
 	Reference string `json:"reference,omitempty"`
+	ExpiresAt *int64 `json:"expires_at,omitempty"`
 }
 
 type CheckpointDocument struct {
@@ -647,6 +648,9 @@ func sortArtifacts(refs []ArtifactDocument) {
 
 func validateArtifacts(refs []ArtifactDocument, requireBlossom bool) error {
 	for _, ref := range refs {
+		if ref.ExpiresAt != nil && *ref.ExpiresAt <= 0 {
+			return fmt.Errorf("artifact expires_at must be positive Unix seconds")
+		}
 		reference := strings.TrimSpace(ref.Reference)
 		if reference != "" {
 			if requireBlossom {

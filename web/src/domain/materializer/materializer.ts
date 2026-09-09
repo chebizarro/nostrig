@@ -2050,6 +2050,7 @@ function projectArtifact(artifact: TaskArtifact): ArtifactDocument {
     ...(artifact.size_bytes === undefined ? {} : { size_bytes: artifact.size_bytes }),
     ...(artifact.name === undefined ? {} : { name: artifact.name }),
     ...(artifact.reference === undefined ? {} : { reference: artifact.reference }),
+    ...(artifact.expires_at === undefined ? {} : { expires_at: artifact.expires_at }),
   }
 }
 

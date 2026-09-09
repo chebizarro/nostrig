@@ -41,6 +41,8 @@ type Reference struct {
 	SHA256    string                        `json:"sha256"`
 	SizeBytes uint64                        `json:"size_bytes"`
 	Envelope  protocol.AttachmentEnvelopeV1 `json:"envelope"`
+	// ExpiresAt is the clear retention copy bound to Envelope.ExpiresAt.
+	ExpiresAt *int64 `json:"expires_at,omitempty"`
 }
 
 // Descriptor is retained as an alias for callers that used the transport name
@@ -80,11 +82,15 @@ func NewClient(serverURL string, signer gonostr.Signer) (*Client, error) {
 // NIP-44 v2 does not expose associated data, so the envelope is serialized
 // inside the authenticated plaintext. Download compares that sealed copy with
 // the public copy in Reference, binding repository, attachment id, team, epoch,
-// and plaintext digest without changing the NIP-44 construction.
+// plaintext digest, and retention expiry without changing the NIP-44 construction.
 func (c *Client) Upload(ctx context.Context, envelope protocol.AttachmentEnvelopeV1, plaintext []byte, key manifestnostr.TeamEpochKey) (*Reference, error) {
 	if err := protocol.ValidateAttachmentEnvelopeV1(&envelope); err != nil {
 		return nil, fmt.Errorf("blossom upload: %w", err)
 	}
+	// Own the expiry stored in the sealed frame; retaining the caller's pointer
+	// would let later caller mutation change the public copy without changing
+	// the ciphertext it is meant to describe.
+	envelope.ExpiresAt = copyOptionalInt64(envelope.ExpiresAt)
 	plaintextHash := sha256.Sum256(plaintext)
 	actualPlaintextDigest := hex.EncodeToString(plaintextHash[:])
 	if envelope.PlaintextDigest != actualPlaintextDigest {
@@ -128,17 +134,26 @@ func (c *Client) Upload(ctx context.Context, envelope protocol.AttachmentEnvelop
 		SHA256:    bd.SHA256,
 		SizeBytes: protocol.PadmeBucket(uint64(len(stored))),
 		Envelope:  envelope,
+		ExpiresAt: copyOptionalInt64(envelope.ExpiresAt),
 	}, nil
+}
+
+func copyOptionalInt64(value *int64) *int64 {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
 }
 
 // Download fetches the ciphertext named by reference, verifies its Blossom
 // digest, authenticates and opens the NIP-44 frame, and returns plaintext only
-// when all five envelope binding fields and the plaintext digest agree.
+// when all envelope binding fields and the plaintext digest agree.
 func (c *Client) Download(ctx context.Context, reference *Reference, key manifestnostr.TeamEpochKey) ([]byte, error) {
 	if reference == nil {
 		return nil, ErrAttachmentEnvelope
 	}
-	if err := protocol.ValidateAttachmentEnvelopeV1(&reference.Envelope); err != nil {
+	if err := protocol.ValidateAttachmentEnvelopeV1Binding(&reference.Envelope, reference.ExpiresAt); err != nil {
 		return nil, ErrAttachmentEnvelope
 	}
 	decoded, err := hex.DecodeString(reference.SHA256)
@@ -168,7 +183,9 @@ func (c *Client) Download(ctx context.Context, reference *Reference, key manifes
 	if err := json.Unmarshal([]byte(opened), &frame); err != nil {
 		return nil, ErrAttachmentEnvelope
 	}
-	if frame.Schema != schemaSealedAttachmentV1 || frame.Envelope != reference.Envelope {
+	// ExpiresAt is a pointer, so compare envelope members by value rather than
+	// comparing the pointer identities produced by JSON decoding.
+	if frame.Schema != schemaSealedAttachmentV1 || !frame.Envelope.Equal(reference.Envelope) {
 		return nil, ErrAttachmentEnvelope
 	}
 	plaintextHash := sha256.Sum256(frame.Plaintext)

@@ -44,7 +44,7 @@ function raw(value: JsonValue | undefined): string | undefined {
   return value === undefined ? undefined : encodeGoJson(value)
 }
 
-const ARTIFACT_FIELDS = ['kind', 'url', 'sha256', 'media_type', 'size_bytes', 'name', 'reference']
+const ARTIFACT_FIELDS = ['kind', 'url', 'sha256', 'media_type', 'size_bytes', 'name', 'reference', 'expires_at']
 
 function decodeArtifact(value: unknown, path: string): TaskArtifact {
   const source = requireObject(value, path)
@@ -57,6 +57,7 @@ function decodeArtifact(value: unknown, path: string): TaskArtifact {
     size_bytes: optionalInteger(source['size_bytes'], `${path}.size_bytes`),
     name: optionalString(source['name'], `${path}.name`),
     reference: optionalString(source['reference'], `${path}.reference`),
+    expires_at: optionalInteger(source['expires_at'], `${path}.expires_at`),
   }
 }
 

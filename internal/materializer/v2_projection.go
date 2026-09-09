@@ -237,6 +237,6 @@ func projectArtifact(artifact protocol.TaskArtifact) taskmodel.ArtifactDocument 
 	return taskmodel.ArtifactDocument{
 		Kind: artifact.Kind, URL: artifact.URL, SHA256: artifact.SHA256,
 		MediaType: artifact.MediaType, SizeBytes: artifact.SizeBytes,
-		Name: artifact.Name, Reference: artifact.Reference,
+		Name: artifact.Name, Reference: artifact.Reference, ExpiresAt: cloneInt64(artifact.ExpiresAt),
 	}
 }

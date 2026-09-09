@@ -29,6 +29,7 @@ export interface ArtifactDocument {
   size_bytes?: number
   name?: string
   reference?: string
+  expires_at?: number
 }
 
 export interface CheckpointDocument {
@@ -347,11 +348,15 @@ function encodeArtifactObject(artifact: ArtifactDocument): JsonObject {
     size_bytes: artifact.size_bytes === undefined || artifact.size_bytes === 0 ? undefined : artifact.size_bytes,
     name: artifact.name === '' ? undefined : artifact.name,
     reference: artifact.reference === '' ? undefined : artifact.reference,
+    expires_at: artifact.expires_at,
   }
 }
 
 function validateArtifacts(values: readonly ArtifactDocument[] | undefined, requireBlossom: boolean): void {
   for (const artifact of values ?? []) {
+    if (artifact.expires_at !== undefined && (!Number.isSafeInteger(artifact.expires_at) || artifact.expires_at <= 0)) {
+      throw new Error('artifact expires_at must be positive Unix seconds')
+    }
     const reference = (artifact.reference ?? '').trim()
     if (reference !== '') {
       if (requireBlossom) {

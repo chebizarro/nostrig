@@ -92,8 +92,17 @@ describe('kind-1900 operation validation certified against the Go materializer c
   })
 
   it('canonicalizes the comment default format and the frozen gate response shape', () => {
-    const comment = validateOperationEvent(corpusEvent('comment'))
+    const commentEvent = corpusEvent('comment')
+    const comment = validateOperationEvent(commentEvent)
     expect(encodeGoJson(comment.value)).toContain('"format":"plain"')
+
+    const expiringBody = body(commentEvent)
+    const expiringValue = { ...(expiringBody['value'] as Record<string, unknown>) }
+    const sha256 = 'a'.repeat(64)
+    expiringValue['evidence'] = [{ url: `https://blossom.test/${sha256}`, sha256, expires_at: 1_800_000_000 }]
+    expiringBody['value'] = expiringValue
+    const expiringComment = validateOperationEvent(withBody(commentEvent, expiringBody))
+    expect(encodeGoJson(expiringComment.value)).toContain(`"sha256":"${sha256}","expires_at":1800000000`)
 
     const gateEvent = corpusEvent('gate')
     const gateBody = body(gateEvent)

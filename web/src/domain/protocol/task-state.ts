@@ -50,6 +50,7 @@ export interface TaskArtifact {
   size_bytes?: number
   name?: string
   reference?: string
+  expires_at?: number
 }
 
 export interface TaskDependency {
@@ -244,6 +245,7 @@ export function encodeArtifact(artifact: TaskArtifact): JsonObject {
     size_bytes: artifact.size_bytes === undefined || artifact.size_bytes === 0 ? undefined : artifact.size_bytes,
     name: str(artifact.name),
     reference: str(artifact.reference),
+    expires_at: num(artifact.expires_at),
   }
 }
 

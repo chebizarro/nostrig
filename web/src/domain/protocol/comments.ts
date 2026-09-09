@@ -59,7 +59,7 @@ function integerValue(value: JsonValue | undefined, field: string): number | und
   return number
 }
 
-const ARTIFACT_FIELDS = ['kind', 'url', 'sha256', 'media_type', 'size_bytes', 'name', 'reference'] as const
+const ARTIFACT_FIELDS = ['kind', 'url', 'sha256', 'media_type', 'size_bytes', 'name', 'reference', 'expires_at'] as const
 
 function decodeArtifact(value: JsonValue, index: number): TaskArtifact {
   const source = object(value)
@@ -69,6 +69,7 @@ function decodeArtifact(value: JsonValue, index: number): TaskArtifact {
     }
   }
   const size = integerValue(source['size_bytes'], `evidence ${index}.size_bytes`)
+  const expiresAt = integerValue(source['expires_at'], `evidence ${index}.expires_at`)
   if (size !== undefined && size < 0) {
     fail(`evidence ${index}: size_bytes must be non-negative`)
   }
@@ -88,6 +89,7 @@ function decodeArtifact(value: JsonValue, index: number): TaskArtifact {
     ...(stringValue(source['reference'], `evidence ${index}.reference`) === ''
       ? {}
       : { reference: stringValue(source['reference'], `evidence ${index}.reference`) }),
+    ...(expiresAt === undefined ? {} : { expires_at: expiresAt }),
   }
 }
 

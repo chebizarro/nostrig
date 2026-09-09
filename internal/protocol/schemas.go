@@ -188,6 +188,9 @@ type TaskArtifact struct {
 	SizeBytes uint64 `json:"size_bytes,omitempty"`
 	Name      string `json:"name,omitempty"`
 	Reference string `json:"reference,omitempty"`
+	// ExpiresAt is the author's optional retention opt-in in Unix seconds. When
+	// set, the artifact is eligible for retention sweep after this time.
+	ExpiresAt *int64 `json:"expires_at,omitempty"`
 }
 
 // TaskCheckpointRecord retains bounded legacy checkpoint records from V2.

@@ -58,6 +58,26 @@ describe('TaskStateV3 codec', () => {
     expect(checked).toBeGreaterThanOrEqual(corpus.length * 2)
   })
 
+  it('round-trips artifact expires_at without changing the absent form', () => {
+    const sha256 = 'a'.repeat(64)
+    const withoutExpiry = decodeTaskState({
+      id: 'task-1', title: 't', status: 'open', status_category: 'unstarted',
+      evidence: [{ url: `https://blossom.test/${sha256}`, sha256 }],
+    })
+    expect(encodeGoJson(encodeTaskState(withoutExpiry))).not.toContain('expires_at')
+
+    const withExpiry = decodeTaskState({
+      id: 'task-1', title: 't', status: 'open', status_category: 'unstarted',
+      evidence: [{ url: `https://blossom.test/${sha256}`, sha256, expires_at: 1_800_000_000 }],
+    })
+    expect(withExpiry.evidence?.[0]?.expires_at).toBe(1_800_000_000)
+    expect(encodeGoJson(encodeTaskState(withExpiry))).toContain(`"sha256":"${sha256}","expires_at":1800000000`)
+    expect(() => decodeTaskState({
+      id: 'task-1', title: 't', status: 'open', status_category: 'unstarted',
+      evidence: [{ url: `https://blossom.test/${sha256}`, sha256, expires_at: 1.5 }],
+    })).toThrow(/evidence\[0\]\.expires_at/)
+  })
+
   it('refuses a task state carrying a field it does not understand', () => {
     expect(() => decodeTaskState({ id: 'task-1', title: 't', status: 'open', invented: 1 })).toThrow(
       /unknown field "invented"/,

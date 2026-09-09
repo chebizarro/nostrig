@@ -149,8 +149,96 @@ func TestSealedUploadProducesValidatorCompatibleReference(t *testing.T) {
 	if reference.SizeBytes == 0 {
 		t.Fatal("padme-bucketed size should not be zero for non-empty ciphertext")
 	}
-	if reference.Envelope != envelope {
+	if !reference.Envelope.Equal(envelope) {
 		t.Fatalf("reference envelope = %#v, want %#v", reference.Envelope, envelope)
+	}
+	if reference.ExpiresAt != nil || reference.Envelope.ExpiresAt != nil {
+		t.Fatalf("upload without expires_at populated expiry copies: %#v", reference)
+	}
+}
+
+func TestSealedAttachmentExpiryMatchingRoundTrip(t *testing.T) {
+	srv, serverURL := mockBlossomServer(t)
+	defer srv.Close()
+	client, err := NewClient(serverURL, testKeySigner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plaintext := []byte("retained until its author-selected expiry")
+	expiresAt := int64(1_800_000_000)
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	envelope.ExpiresAt = &expiresAt
+	reference, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey())
+	if err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	if reference.ExpiresAt == nil || reference.Envelope.ExpiresAt == nil ||
+		*reference.ExpiresAt != expiresAt || *reference.Envelope.ExpiresAt != expiresAt {
+		t.Fatalf("upload expiry copies = reference %v envelope %v, want %d", reference.ExpiresAt, reference.Envelope.ExpiresAt, expiresAt)
+	}
+	if reference.ExpiresAt == reference.Envelope.ExpiresAt || reference.ExpiresAt == envelope.ExpiresAt || reference.Envelope.ExpiresAt == envelope.ExpiresAt {
+		t.Fatal("upload aliased caller, reference, or envelope expires_at pointers")
+	}
+	artifact := protocol.TaskArtifact{
+		URL: reference.URL, SHA256: reference.SHA256, SizeBytes: reference.SizeBytes, ExpiresAt: reference.ExpiresAt,
+	}
+	if err := protocol.ValidateAttachmentEnvelopeV1Binding(&reference.Envelope, artifact.ExpiresAt); err != nil {
+		t.Fatalf("artifact expires_at and matching envelope were refused: %v", err)
+	}
+	// Mutating the caller-owned pointer after upload must not change either copy
+	// or the sealed bytes the returned reference names.
+	expiresAt++
+	if *reference.ExpiresAt != 1_800_000_000 || *reference.Envelope.ExpiresAt != 1_800_000_000 {
+		t.Fatal("caller mutation changed an uploaded expires_at copy")
+	}
+	downloaded, err := client.Download(context.Background(), reference, testEpochKey())
+	if err != nil {
+		t.Fatalf("Download matching expires_at: %v", err)
+	}
+	if !bytes.Equal(downloaded, plaintext) {
+		t.Fatalf("downloaded content mismatch: got %q, want %q", downloaded, plaintext)
+	}
+}
+
+func TestDownloadRefusesExpiryBindingViolationsWithTypedError(t *testing.T) {
+	srv, serverURL := mockBlossomServer(t)
+	defer srv.Close()
+	client, err := NewClient(serverURL, testKeySigner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plaintext := []byte("expiry-bound attachment")
+	expiresAt := int64(1_800_000_000)
+	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	envelope.ExpiresAt = &expiresAt
+	reference, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey())
+	if err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		scratch func(*Reference)
+	}{
+		{name: "different expires_at", scratch: func(r *Reference) {
+			different := int64(1_800_000_001)
+			r.ExpiresAt = &different
+		}},
+		{name: "reference only", scratch: func(r *Reference) { r.Envelope.ExpiresAt = nil }},
+		{name: "envelope only", scratch: func(r *Reference) { r.ExpiresAt = nil }},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			scratched := *reference
+			test.scratch(&scratched)
+			if _, err := client.Download(context.Background(), &scratched, testEpochKey()); !errors.Is(err, ErrAttachmentEnvelope) {
+				t.Fatalf("expiry binding error = %v, want ErrAttachmentEnvelope", err)
+			}
+			reverted, err := client.Download(context.Background(), reference, testEpochKey())
+			if err != nil || !bytes.Equal(reverted, plaintext) {
+				t.Fatalf("reverted reference failed after %s scratch: plaintext=%q err=%v", test.name, reverted, err)
+			}
+		})
 	}
 }
 
@@ -259,12 +347,12 @@ func TestDownloadInvalidHex(t *testing.T) {
 	}
 }
 
-// TestAttachmentEnvelopeFiveAxisScratchAndRevert proves that every member of
+// TestAttachmentEnvelopeSixAxisScratchAndRevert proves that every member of
 // the AAD emulation is independently load-bearing. Each scratch starts from the
 // valid reference and changes only one public field; the ciphertext address and
 // therefore its NIP-44 ciphertext and MAC remain untouched. Reusing the original
 // reference after each scratch is the explicit revert and must still open.
-func TestAttachmentEnvelopeFiveAxisScratchAndRevert(t *testing.T) {
+func TestAttachmentEnvelopeSixAxisScratchAndRevert(t *testing.T) {
 	srv, serverURL := mockBlossomServer(t)
 	defer srv.Close()
 	client, err := NewClient(serverURL, testKeySigner(t))
@@ -272,7 +360,9 @@ func TestAttachmentEnvelopeFiveAxisScratchAndRevert(t *testing.T) {
 		t.Fatal(err)
 	}
 	plaintext := []byte("the provenance-bound attachment")
+	expiresAt := int64(1_800_000_000)
 	envelope := testAttachmentEnvelope(t, plaintext, 'a')
+	envelope.ExpiresAt = &expiresAt
 	reference, err := client.Upload(context.Background(), envelope, plaintext, testEpochKey())
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
@@ -281,18 +371,22 @@ func TestAttachmentEnvelopeFiveAxisScratchAndRevert(t *testing.T) {
 
 	axes := []struct {
 		name    string
-		scratch func(*protocol.AttachmentEnvelopeV1)
+		scratch func(*Reference)
 	}{
-		{name: "repository", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.Repository = other.Repository }},
-		{name: "id", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.ID = strings.Repeat("c", 64) }},
-		{name: "team", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.Team = other.Team }},
-		{name: "epoch", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.Epoch++ }},
-		{name: "plaintext_digest", scratch: func(e *protocol.AttachmentEnvelopeV1) { e.PlaintextDigest = strings.Repeat("d", 64) }},
+		{name: "repository", scratch: func(r *Reference) { r.Envelope.Repository = other.Repository }},
+		{name: "id", scratch: func(r *Reference) { r.Envelope.ID = strings.Repeat("c", 64) }},
+		{name: "team", scratch: func(r *Reference) { r.Envelope.Team = other.Team }},
+		{name: "epoch", scratch: func(r *Reference) { r.Envelope.Epoch++ }},
+		{name: "plaintext_digest", scratch: func(r *Reference) { r.Envelope.PlaintextDigest = strings.Repeat("d", 64) }},
+		{name: "expires_at", scratch: func(r *Reference) {
+			referenceExpiry, envelopeExpiry := int64(1_800_000_001), int64(1_800_000_001)
+			r.ExpiresAt, r.Envelope.ExpiresAt = &referenceExpiry, &envelopeExpiry
+		}},
 	}
 	for _, axis := range axes {
 		t.Run(axis.name, func(t *testing.T) {
 			scratched := *reference
-			axis.scratch(&scratched.Envelope)
+			axis.scratch(&scratched)
 			if scratched.SHA256 != reference.SHA256 {
 				t.Fatal("scratch changed the ciphertext address")
 			}
