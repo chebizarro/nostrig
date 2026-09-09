@@ -116,6 +116,7 @@ type TaskStateV3 struct {
 	ArchivedAt          *int64                 `json:"archived_at,omitempty"`
 	DeletedAt           *int64                 `json:"deleted_at,omitempty"`
 	RecoverUntil        *int64                 `json:"recover_until,omitempty"`
+	PurgedAt            *int64                 `json:"purged_at,omitempty"`
 	ExpiresAt           *int64                 `json:"expires_at,omitempty"`
 	Design              string                 `json:"design,omitempty"`
 	Skills              []string               `json:"skills,omitempty"`

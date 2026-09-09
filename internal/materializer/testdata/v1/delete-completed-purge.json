@@ -323,6 +323,7 @@
         "close_reason": "purged",
         "deleted_at": 40,
         "recover_until": 100,
+        "purged_at": 120,
         "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:manifest/repo"
       }
     },

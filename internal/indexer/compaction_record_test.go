@@ -213,7 +213,7 @@ func TestASignedRecordCannotAuthorizeDeletingALoadBearingEvent(t *testing.T) {
 	forged := protocol.CompactionRecordV1{
 		Schema:                 protocol.SchemaCompactionRecordV1,
 		Repository:             testRepository,
-		RetentionPolicyEventID: "ab" + repeatHex(62),
+		RetentionPolicyEventID: "cc" + repeatHex(62),
 		BasisCheckpoints:       []string{checkpoint.ID.Hex()},
 		PrunedEvents:           victims,
 		ProjectionDigest:       repeatHex(64),
@@ -266,7 +266,7 @@ func TestAnUnauthorizedCompactionRecordIsNotHonoured(t *testing.T) {
 	record := protocol.CompactionRecordV1{
 		Schema:                 protocol.SchemaCompactionRecordV1,
 		Repository:             testRepository,
-		RetentionPolicyEventID: "ab" + repeatHex(62),
+		RetentionPolicyEventID: "cc" + repeatHex(62),
 		BasisCheckpoints:       []string{checkpoint.ID.Hex()},
 		PrunedEvents:           []string{title.ID.Hex()},
 		ProjectionDigest:       repeatHex(64),
@@ -313,5 +313,45 @@ func TestCompactionRecordsAreNeverThemselvesPrunable(t *testing.T) {
 		if _, prunable := protocol.RetentionFamilyForDomain(domain); !prunable {
 			t.Fatalf("%s stopped being prunable; the positive cases must stay positive", domain)
 		}
+	}
+}
+
+// A compaction record that references a retention-policy revision other than
+// the currently active one is refused at apply. Survivable for events (the
+// shadow fold would catch a projection diff), but blobs have no projection
+// to compare, so the pin check is the only backstop.
+func TestApplyRefusesCompactionRecordWithStalePolicyPin(t *testing.T) {
+	ctx := context.Background()
+	engine, store := newCompactionRecordIndexer(t, &compactionRecordAuthorizer{testAuthorizer: testAuthorizer{result: allowAuthorization()}})
+	_, _, task := seedPublishableTask(t, engine, "task-stale-pin")
+	checkpoint := signedCheckpointFromTask(t, task, 30, 9)
+	if _, err := engine.Ingest(ctx, envelope(t, checkpoint, "wss://relay.example")); err != nil {
+		t.Fatal(err)
+	}
+	generation := compactionActiveGeneration(t, store, testRepository)
+	installRetentionPolicy(t, store, testRepository, generation, protocol.MinRetentionDays)
+
+	future := func() time.Time { return time.Unix(30, 0).UTC().Add(4000 * 24 * time.Hour) }
+	planned, err := engine.CompactRepository(ctx, testRepository, CompactionOptions{Now: future})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !planned.Verified || len(planned.Plan.Candidates) == 0 {
+		t.Fatal("plan must produce candidates for this test to be meaningful")
+	}
+
+	record, err := CompactionRecord(planned, 1_700_000_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.RetentionPolicyEventID = "ff" + repeatHex(62)
+
+	if _, err := engine.Ingest(ctx, envelope(t, signedCompactionRecord(t, 40, record), "wss://relay.example")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = engine.ApplyCompactionRecords(ctx, testRepository, CompactionOptions{})
+	if !errors.Is(err, ErrCompactionPolicyStale) {
+		t.Fatalf("err=%v, want a refusal naming the stale policy pin", err)
 	}
 }

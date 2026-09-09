@@ -29,6 +29,10 @@ var ErrNoRetentionPolicy = errors.New("repository has no signed retention policy
 // anything authorizing a deletion.
 var ErrNoCompactionRecord = errors.New("repository has no accepted compaction record")
 
+// ErrCompactionPolicyStale reports an apply refused because a compaction
+// record names a retention-policy revision that is not the currently active one.
+var ErrCompactionPolicyStale = errors.New("compaction record references a retention policy revision that is not current")
+
 // CompactionCandidate is one event a plan proposes to delete, and the reason it
 // is proposed.
 //
@@ -507,6 +511,30 @@ func (i *Indexer) applyCompactionRecords(ctx context.Context, repository string,
 		plan.BasisCheckpoints = append(plan.BasisCheckpoints, checkpoint)
 	}
 	sort.Strings(plan.BasisCheckpoints)
+
+	// A record whose retention_policy_event_id does not reference the currently
+	// active retention-policy revision is a record authorised under nobody's
+	// current authority. Checking it here gives blobs -- which have no projection
+	// to compare -- at least one backstop against tampering with the record's
+	// policy reference.
+	var policyRecord indexstore.RetentionPolicyRecord
+	var policyFound bool
+	if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		policyRecord, policyFound, e = tx.RetentionPolicy(ctx, repository, generation)
+		return e
+	}); err != nil {
+		return CompactionResult{}, err
+	}
+	if !policyFound {
+		return CompactionResult{}, fmt.Errorf("%w: %s", ErrNoRetentionPolicy, repository)
+	}
+	for _, accepted := range records {
+		if accepted.Record.RetentionPolicyEventID != policyRecord.EventID {
+			return CompactionResult{}, fmt.Errorf("%w: record %s references policy revision %s, current is %s",
+				ErrCompactionPolicyStale, accepted.EventID, accepted.Record.RetentionPolicyEventID, policyRecord.EventID)
+		}
+	}
 
 	// A record citing a basis checkpoint this workspace does not hold cannot be
 	// honoured: the checkpoint is the reason the events under it were prunable,

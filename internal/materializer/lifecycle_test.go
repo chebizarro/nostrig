@@ -304,7 +304,7 @@ func TestPurgeCheckpointRedactsContentButRetainsAuditConflicts(t *testing.T) {
 		ID: "secret-edge", Source: testCoordinate(t).TaskID, Target: "secret-target", Type: "blocks",
 	}, open.ID.Hex())
 	evidence := payloadEvent(t, "redact-evidence", 8, protocol.DomainTask, protocol.OpEvidenceAttach,
-		EvidenceAttachPayload(protocol.TaskArtifact{URL: "https://example.test/secret", SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}), open.ID.Hex())
+		EvidenceAttachPayload(protocol.TaskArtifact{URL: "https://blossom.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}), open.ID.Hex())
 	for _, event := range []*gonostr.Event{title, open, descriptionLeft, descriptionRight, metadata, skill, edge, evidence} {
 		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
 	}
@@ -332,11 +332,11 @@ func TestPurgeCheckpointRedactsContentButRetainsAuditConflicts(t *testing.T) {
 		t.Fatalf("purged checkpoint task = %#v", checkpoint.Task)
 	}
 	if checkpoint.Task.Description != "" || checkpoint.Task.Metadata != nil || checkpoint.Task.Skills != nil ||
-		checkpoint.Task.Dependencies != nil || checkpoint.Task.Evidence != nil || checkpoint.Task.DuplicateOf != "" || checkpoint.Task.Pinned {
+		checkpoint.Task.Dependencies != nil || checkpoint.Task.DuplicateOf != "" || checkpoint.Task.Pinned {
 		t.Fatalf("purged checkpoint leaked rich content: %#v", checkpoint.Task)
 	}
 	raw, _ := json.Marshal(checkpoint)
-	for _, secret := range []string{"secret title", "left secret", "right secret", "metadata secret", "skill secret", "secret-target", "example.test/secret"} {
+	for _, secret := range []string{"secret title", "left secret", "right secret", "metadata secret", "skill secret", "secret-target"} {
 		if bytes.Contains(raw, []byte(secret)) {
 			t.Fatalf("purged checkpoint leaked %q: %s", secret, raw)
 		}
@@ -398,5 +398,47 @@ func TestLifecycleDAGConvergesAcrossEveryPermutation(t *testing.T) {
 	})
 	if count != 120 {
 		t.Fatalf("permutations = %d, want 120", count)
+	}
+}
+
+
+
+
+func TestPurgedTaskPreservesArtifactReferencesAndPurgedAt(t *testing.T) {
+	m := newTestMaterializer(t)
+	title := scalarSetEvent(t, "preserve-title", 1, "title", `"task"`)
+	open := payloadEvent(t, "preserve-open", 2, protocol.DomainTask, protocol.OpLifecycleTransition,
+		LifecycleTransitionPayload{Status: "open", StatusCategory: protocol.StatusUnstarted}, title.ID.Hex())
+	evidence := payloadEvent(t, "preserve-evidence", 8, protocol.DomainTask, protocol.OpEvidenceAttach,
+		EvidenceAttachPayload(protocol.TaskArtifact{URL: "https://blossom.example.com/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", SHA256: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}), open.ID.Hex())
+	for _, event := range []*gonostr.Event{title, open, evidence} {
+		requireStatus(t, m.Apply(event, allowMutation()), StatusApplied)
+	}
+	recoverUntil := int64(20)
+	soft := payloadEvent(t, "preserve-soft", 10, protocol.DomainTask, protocol.OpDeleteSoft,
+		DeleteSoftPayload{Reason: "retention", RecoverUntil: &recoverUntil}, evidence.ID.Hex())
+	requireStatus(t, m.Apply(soft, allowMutation()), StatusApplied)
+	purge := payloadEvent(t, "preserve-purge", 20, protocol.DomainTask, protocol.OpDeletePurgeMarker,
+		PurgeMarkerPayload{Reason: "expired"}, soft.ID.Hex())
+	requireStatus(t, m.Apply(purge, purgeMutation()), StatusApplied)
+
+	checkpoint, err := m.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checkpoint.Task.Title != "[purged]" || checkpoint.Task.Status != purgedStatus || checkpoint.Task.StatusCategory != protocol.StatusCanceled {
+		t.Fatalf("existing purge behaviour altered: %#v", checkpoint.Task)
+	}
+	if checkpoint.Task.ClosedAt == nil || *checkpoint.Task.ClosedAt != 20 {
+		t.Fatalf("purged closed_at = %v, want 20", checkpoint.Task.ClosedAt)
+	}
+	if checkpoint.Task.PurgedAt == nil || *checkpoint.Task.PurgedAt != 20 {
+		t.Fatalf("purged_at = %v, want 20", checkpoint.Task.PurgedAt)
+	}
+	if checkpoint.Task.DeletedAt == nil || checkpoint.Task.RecoverUntil == nil {
+		t.Fatalf("purged task lost delete metadata: %#v", checkpoint.Task)
+	}
+	if len(checkpoint.Task.Evidence) != 1 {
+		t.Fatalf("evidence = %d items, want 1 preserved", len(checkpoint.Task.Evidence))
 	}
 }

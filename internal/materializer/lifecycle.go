@@ -428,5 +428,6 @@ func redactPurgedTask(task protocol.TaskStateV3) protocol.TaskStateV3 {
 		Status: purgedStatus, StatusCategory: protocol.StatusCanceled,
 		ClosedAt: cloneInt64(task.ClosedAt), CloseReason: purgedStatus,
 		DeletedAt: cloneInt64(task.DeletedAt), RecoverUntil: cloneInt64(task.RecoverUntil),
+		Evidence: task.Evidence, Patches: task.Patches, PurgedAt: cloneInt64(task.ClosedAt),
 	}
 }
