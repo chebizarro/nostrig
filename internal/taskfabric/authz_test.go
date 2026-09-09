@@ -52,6 +52,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 		{"dispatcher assign field denied", RoleDispatcher, "task/assign", map[string]any{"task_id": "task-1", "assignee": other, "base_event_id": "revision-1", "priority": "P0"}, authzTestIssue("task-1", repo, ""), false, "field_denied"},
 		{"integration bot assign field denied", RoleIntegrationBot, "task/assign", map[string]any{"task_id": "task-1", "assignee": other, "base_event_id": "revision-1", "priority": "P0"}, authzTestIssue("task-1", repo, ""), false, "field_denied"},
 		{"dispatcher reprioritize", RoleDispatcher, "task/update", map[string]any{"task_id": "task-1", "priority": "P0"}, authzTestIssue("task-1", repo, ""), true, ""},
+		{"dispatcher reprioritize with CAS", RoleDispatcher, "task/update", map[string]any{"task_id": "task-1", "base_event_id": "revision-1", "priority": "P0"}, authzTestIssue("task-1", repo, ""), true, ""},
 		{"dispatcher field denied", RoleDispatcher, "task/update", map[string]any{"task_id": "task-1", "title": "rewrite"}, authzTestIssue("task-1", repo, ""), false, "field_denied"},
 		{"worker self claim", RoleWorker, "task/claim", map[string]any{"task_id": "task-1", "claimer": caller}, authzTestIssue("task-1", repo, ""), true, ""},
 		{"worker impersonation", RoleWorker, "task/claim", map[string]any{"task_id": "task-1", "claimer": other}, authzTestIssue("task-1", repo, ""), false, "worker_identity_mismatch"},

@@ -47,6 +47,18 @@ func TestATriagerCanAlsoCreateTheTaskAcceptanceProduces(t *testing.T) {
 	}
 }
 
+// A triager inherits task/assign authority from the RoleDispatcher coupling.
+// This is intentional coupling, not accidental: a triager who can accept work
+// must also be able to assign it, or the triage surface covers only half the
+// lifecycle it authorises. See methods.go ServiceRolesForGrantRoles for the
+// mapping that carries this.
+func TestATriagerCanAlsoAssignTheTaskItAccepted(t *testing.T) {
+	roles := ServiceRolesForGrantRoles([]protocol.GrantRole{protocol.GrantRoleTriager})
+	if _, ok := allowedRole(roles, "task/assign"); !ok {
+		t.Fatal("a triager cannot assign a task, so acceptance alone cannot place work")
+	}
+}
+
 // The new service role confers triage and nothing else. Mapping the signed
 // triager role onto an existing role would have handed triage to every agent
 // that already dispatched work; this states that it did not.

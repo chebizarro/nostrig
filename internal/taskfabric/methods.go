@@ -453,7 +453,7 @@ var methodRegistry = []MethodDescriptor{
 			// alongside its deprecated `epic` spelling, so the new name cannot
 			// become a way around the old denial.
 			{Role: RoleWorker, RequireAssignee: true, DeniedFields: []string{"assignee", "priority", "title", "parent", "epic", "issue_type", "acceptance_criteria", "feature_id", "nip34_event_id", "nip34_kind", "add_dependencies", "remove_dependencies", "add_typed_dependencies", "remove_typed_dependencies", "add_edges", "remove_edge_ids", "estimate_points", "due_at", "expires_at", "design", "set_skills", "add_skills", "remove_skills", "set_spec_ids", "add_spec_ids", "remove_spec_ids", "clear_fields", "status:closed"}},
-			{Role: RoleDispatcher, AllowedFields: []string{"task_id", "repo_addr", "priority"}},
+			{Role: RoleDispatcher, AllowedFields: []string{"task_id", "repo_addr", "base_event_id", "priority"}},
 		},
 	},
 	{
@@ -1652,6 +1652,10 @@ func ServiceRolesForGrantRoles(roles []protocol.GrantRole) []Role {
 			// what the triage descriptors list; RoleDispatcher is what accepting
 			// a request needs, because acceptance converts through the ordinary
 			// task/create path rather than through a triage-only side door.
+			// Task/assign authority rides on the same RoleDispatcher coupling.
+			// This is intentional: a triager who can accept work into the ledger
+			// must also be able to assign it, or the triage surface scales only
+			// half of the lifecycle it authorises.
 			mapped[RoleDispatcher] = struct{}{}
 			mapped[RoleTriager] = struct{}{}
 		case protocol.GrantRoleWorker, protocol.GrantRoleTeamMember:
