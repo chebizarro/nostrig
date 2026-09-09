@@ -177,3 +177,54 @@ func TestNotificationDaemonBootReturnsValidatedResolvedConfiguration(t *testing.
 			resolved.NotificationCoordinatorCapabilityRef, resolved.NotificationRelayPublishURLs)
 	}
 }
+
+func TestNotificationDaemonBootRefusesSingleKeyWorkerPinMismatch(t *testing.T) {
+	owner := inboxCLISigner(t)
+	repository, policy, _, _ := inboxCLIFixture(t, owner)
+	worker := gonostr.Generate()
+	pinnedCoordinator := gonostr.Generate()
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, pinnedCoordinator.Public().Hex())
+	cmd, opts := parseNotificationDaemonBootOptions(t,
+		"--repo-addr", repository,
+		"--index-db", fixture.indexDB,
+		"--notification-worker-signer-ref", "env:MANIFEST_NOTIFICATION_WORKER",
+		"--policy", policy,
+		"--policy-event-id", policyPin)
+	deps := notificationDaemonTestDependencies(t, map[string]string{
+		"MANIFEST_NOTIFICATION_WORKER": "bunker://notification-worker",
+	}, worker)
+
+	_, err := bootNotificationDaemon(cmd, opts, deps)
+	if err == nil || !strings.Contains(err.Error(), worker.Public().Hex()) ||
+		!strings.Contains(err.Error(), "does not satisfy policy pin") ||
+		!strings.Contains(err.Error(), "single-key mode") {
+		t.Fatalf("single-key worker pin mismatch error = %v", err)
+	}
+}
+
+func TestNotificationDaemonBootAcceptsSingleKeyWorkerPinMatch(t *testing.T) {
+	owner := inboxCLISigner(t)
+	repository, policy, _, _ := inboxCLIFixture(t, owner)
+	worker := gonostr.Generate()
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, worker.Public().Hex())
+	cmd, opts := parseNotificationDaemonBootOptions(t,
+		"--repo-addr", repository,
+		"--index-db", fixture.indexDB,
+		"--notification-worker-signer-ref", "env:MANIFEST_NOTIFICATION_WORKER",
+		"--policy", policy,
+		"--policy-event-id", policyPin)
+	deps := notificationDaemonTestDependencies(t, map[string]string{
+		"MANIFEST_NOTIFICATION_WORKER": "bunker://notification-worker",
+	}, worker)
+
+	boot, err := bootNotificationDaemon(cmd, opts, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer boot.Index.Close()
+	if boot.Decrypter != nil {
+		t.Fatal("single-key mode should not create a decrypter")
+	}
+}

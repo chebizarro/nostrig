@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -194,6 +195,22 @@ func bootNotificationDaemon(cmd *cobra.Command, opts notifyOptions, deps notific
 	if err != nil {
 		_ = store.Close()
 		return notificationDaemonBoot{}, err
+	}
+	if decrypter != nil {
+		coordinatorPubkey, err := decrypter.CoordinatorPubkey()
+		if err != nil {
+			_ = store.Close()
+			return notificationDaemonBoot{}, fmt.Errorf("notification_coordinator_capability_ref decrypter cannot advertise coordinator identity: %w", err)
+		}
+		if err := cliapp.ValidateNotificationPrefsCoordinator(cmd.Context(), store, resolved.RepositoryAddr, policy, policyPin, coordinatorPubkey.Hex()); err != nil {
+			_ = store.Close()
+			return notificationDaemonBoot{}, fmt.Errorf("notification coordinator pubkey %s does not satisfy policy pin: %w", coordinatorPubkey.Hex(), err)
+		}
+	} else {
+		if err := cliapp.ValidateNotificationPrefsCoordinator(cmd.Context(), store, resolved.RepositoryAddr, policy, policyPin, workerPubKey); err != nil {
+			_ = store.Close()
+			return notificationDaemonBoot{}, fmt.Errorf("notification_worker_signer_ref pubkey %s does not satisfy policy pin (single-key mode): %w", workerPubKey, err)
+		}
 	}
 	return notificationDaemonBoot{
 		Resolved: resolved, Index: store, Signer: workerSigner, Policy: policy,

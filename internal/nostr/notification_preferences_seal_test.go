@@ -2,6 +2,7 @@ package nostr
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,6 +16,10 @@ type nilNotificationInterestDecrypter struct{}
 
 func (*nilNotificationInterestDecrypter) Decrypt(context.Context, string, gonostr.PubKey) (string, error) {
 	panic("typed-nil decrypter was called")
+}
+
+func (*nilNotificationInterestDecrypter) CoordinatorPubkey() (gonostr.PubKey, error) {
+	return gonostr.PubKey{}, errors.New("nil decrypter has no coordinator identity")
 }
 
 func notificationSealFixture(t *testing.T) (gonostr.SecretKey, gonostr.SecretKey, NotificationPreferencesBinding, protocol.NotificationPreferencesV1) {

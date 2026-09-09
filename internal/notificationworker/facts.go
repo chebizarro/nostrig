@@ -55,6 +55,10 @@ type ReadAuthorityRequest struct {
 	// still be told today.
 	SourceCreatedAt int64
 	Now             int64
+	// PinnedGeneration is the projection generation the fact pass is anchored
+	// to. When set, the authority reads against this generation rather than
+	// the active one, so a mid-pass generation swap cannot change the answer.
+	PinnedGeneration string
 }
 
 // ReadAuthorityDecision is the fail-closed answer.
@@ -267,12 +271,13 @@ func (r IndexFactRepository) BuildEvaluationInput(ctx context.Context, request F
 		return notification.EvaluationInput{}, err
 	}
 
-	recipients, err := r.recipientFacts(ctx, request, preferences, input.Source, input.Facts.ViewTransitions)
+	recipients, skippedSealed, err := r.recipientFacts(ctx, request, preferences, input.Source, input.Facts.ViewTransitions)
 	if err != nil {
 		return notification.EvaluationInput{}, err
 	}
 	input.Facts.Complete = true
 	input.Facts.Recipients = recipients
+	input.Facts.SkippedSealed = skippedSealed
 	return notification.CanonicalEvaluationInput(input)
 }
 
@@ -480,7 +485,10 @@ func grantByID(projection teampolicy.Projection, grantID string) (teampolicy.Gra
 // nobody.
 func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactRequest, preferences []indexstore.NotificationPreferencesRecord,
 	source notification.SourceEvent, transitions []notification.ViewTransitionFact,
-) ([]notification.RecipientFacts, error) {
+) ([]notification.RecipientFacts, int, error) {
+	if err := r.validateCoordinatorCapabilities(); err != nil {
+		return nil, 0, err
+	}
 	principals := map[string]*indexstore.NotificationPreferencesRecord{}
 	for index := range preferences {
 		record := preferences[index]
@@ -508,14 +516,16 @@ func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactReq
 	}
 	sort.Strings(owners)
 
+	var skippedSealed int
 	out := make([]notification.RecipientFacts, 0, len(owners))
 	for _, owner := range owners {
 		decision, err := r.Authority.ResolveRecipientRead(ctx, ReadAuthorityRequest{
 			Repository: request.Repository, Principal: owner, Team: source.Team,
 			SourceCreatedAt: source.CreatedAt, Now: request.EvaluatedAt,
+			PinnedGeneration: request.Generation,
 		})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		facts := notification.RecipientFacts{
 			Principal: owner, SourceVisibility: decision.AtSource,
@@ -525,13 +535,17 @@ func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactReq
 			payload := record.Clone().Preferences
 			facts.Preferences, facts.OpenedPreferences, err = r.notificationPreferenceFactsWithContext(ctx, payload)
 			if err != nil {
-				return nil, fmt.Errorf("open notification preferences for %s: %w", owner, err)
+				skippedSealed++
+				facts.Preferences = &payload
+				facts.PreferenceEventID = record.EventID
+				out = append(out, facts)
+				continue
 			}
 			facts.PreferenceEventID = record.EventID
 		}
 		out = append(out, facts)
 	}
-	return out, nil
+	return out, skippedSealed, nil
 }
 
 func (r IndexFactRepository) notificationPreferenceFacts(payload protocol.NotificationPreferencesV1) (*protocol.NotificationPreferencesV1, *protocol.NotificationPreferencesV1, error) {

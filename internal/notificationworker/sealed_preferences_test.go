@@ -51,18 +51,24 @@ func TestRecipientFactsOpenSealedInterestsOnlyWithCoordinatorCapability(t *testi
 	request := FactRequest{Repository: repository, EvaluatedAt: 1}
 
 	withoutSecret := IndexFactRepository{Authority: sealedPreferenceReadAuthority{}}
-	facts, err := withoutSecret.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
+	facts, skippedSealed, err := withoutSecret.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if skippedSealed != 0 {
+		t.Fatalf("no-decrypter should not skip sealed: %d", skippedSealed)
 	}
 	if len(facts) != 1 || facts[0].Preferences.Sealed == nil || facts[0].OpenedPreferences != nil {
 		t.Fatalf("unauthorized facts exposed plaintext: %#v", facts)
 	}
 
 	withSecret := IndexFactRepository{Authority: sealedPreferenceReadAuthority{}, CoordinatorSecret: &coordinator}
-	facts, err = withSecret.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
+	facts, skippedSealed, err = withSecret.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if skippedSealed != 0 {
+		t.Fatalf("coordinator-secret should not skip sealed: %d", skippedSealed)
 	}
 	if facts[0].Preferences.Sealed == nil || facts[0].OpenedPreferences == nil ||
 		len(facts[0].OpenedPreferences.TaskSubscriptions) != 1 || facts[0].OpenedPreferences.TaskSubscriptions[0] != "task-1" {
@@ -70,9 +76,12 @@ func TestRecipientFactsOpenSealedInterestsOnlyWithCoordinatorCapability(t *testi
 	}
 
 	withDecrypter := IndexFactRepository{Authority: sealedPreferenceReadAuthority{}, Decrypter: nostrcrypto.NewLocalCoordinatorDecrypter(coordinator)}
-	facts, err = withDecrypter.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
+	facts, skippedSealed, err = withDecrypter.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if skippedSealed != 0 {
+		t.Fatalf("decrypter should not skip sealed: %d", skippedSealed)
 	}
 	if facts[0].Preferences.Sealed == nil || facts[0].OpenedPreferences == nil ||
 		len(facts[0].OpenedPreferences.TaskSubscriptions) != 1 || facts[0].OpenedPreferences.TaskSubscriptions[0] != "task-1" {
@@ -83,7 +92,7 @@ func TestRecipientFactsOpenSealedInterestsOnlyWithCoordinatorCapability(t *testi
 		Authority: sealedPreferenceReadAuthority{}, CoordinatorSecret: &coordinator,
 		Decrypter: nostrcrypto.NewLocalCoordinatorDecrypter(coordinator),
 	}
-	if _, err := ambiguous.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil); err == nil ||
+	if _, _, err := ambiguous.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil); err == nil ||
 		!strings.Contains(err.Error(), "both coordinator secret and decrypter") {
 		t.Fatalf("ambiguous coordinator capabilities error = %v", err)
 	}
@@ -99,5 +108,81 @@ func TestIndexFactRepositoryRefusesAmbiguousCoordinatorCapabilities(t *testing.T
 	if _, err := repository.BuildEvaluationInput(context.Background(), FactRequest{}); err == nil ||
 		!strings.Contains(err.Error(), "both coordinator secret and decrypter") {
 		t.Fatalf("ambiguous coordinator capabilities error = %v", err)
+	}
+}
+
+func TestBuildEvaluationInputSkipsUnopenableSealedPreferencesAndContinues(t *testing.T) {
+	var owner, openableCoordinator, wrongCoordinator gonostr.SecretKey
+	owner[31], openableCoordinator[31], wrongCoordinator[31] = 91, 92, 93
+	repository := "30617:" + owner.Public().Hex() + ":manifest"
+	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskSubscription := "task-1"
+
+	openablePayload, err := protocol.CanonicalNotificationPreferencesV1(protocol.NotificationPreferencesV1{
+		Schema: protocol.SchemaNotificationPreferencesV1, Repository: repository, Owner: owner.Public().Hex(),
+		Action: protocol.NotificationPreferenceActionSet, Policy: "30910:" + owner.Public().Hex() + ":" + policyD,
+		PolicyEventID: strings.Repeat("e", 64), Enabled: true,
+		Routes: []protocol.NotificationRouteV1{{Channel: protocol.NotificationChannelInbox, Enabled: true,
+			Schedule: protocol.NotificationScheduleV1{Mode: protocol.NotificationScheduleImmediate}}},
+		TaskSubscriptions: []string{taskSubscription},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := nostrcrypto.NotificationPreferencesBinding{Owner: openablePayload.Owner, Repository: repository, PolicyEventID: openablePayload.PolicyEventID}
+	openableSealed, err := nostrcrypto.SealNotificationInterests(owner, openableCoordinator.Public().Hex(), binding, openablePayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	unopenableOwner := wrongCoordinator.Public().Hex()
+	unopenablePayload, err := protocol.CanonicalNotificationPreferencesV1(protocol.NotificationPreferencesV1{
+		Schema: protocol.SchemaNotificationPreferencesV1, Repository: repository, Owner: unopenableOwner,
+		Action: protocol.NotificationPreferenceActionSet, Policy: "30910:" + owner.Public().Hex() + ":" + policyD,
+		PolicyEventID: strings.Repeat("e", 64), Enabled: true,
+		Routes: []protocol.NotificationRouteV1{{Channel: protocol.NotificationChannelInbox, Enabled: true,
+			Schedule: protocol.NotificationScheduleV1{Mode: protocol.NotificationScheduleImmediate}}},
+		TaskSubscriptions: []string{taskSubscription},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unopenableBinding := nostrcrypto.NotificationPreferencesBinding{Owner: unopenablePayload.Owner, Repository: repository, PolicyEventID: unopenablePayload.PolicyEventID}
+	unopenableSealed, err := nostrcrypto.SealNotificationInterests(wrongCoordinator, wrongCoordinator.Public().Hex(), unopenableBinding, unopenablePayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	records := []indexstore.NotificationPreferencesRecord{
+		{Key: indexstore.NotificationPreferencesKey{Repository: repository, Owner: owner.Public().Hex()}, Preferences: openableSealed, EventID: strings.Repeat("f", 64)},
+		{Key: indexstore.NotificationPreferencesKey{Repository: repository, Owner: unopenableOwner}, Preferences: unopenableSealed, EventID: strings.Repeat("f", 64)},
+	}
+	repo := IndexFactRepository{
+		Authority: sealedPreferenceReadAuthority{},
+		Decrypter: nostrcrypto.NewLocalCoordinatorDecrypter(openableCoordinator),
+	}
+	request := FactRequest{Repository: repository, EvaluatedAt: 1, Generation: "gen-1"}
+
+	facts, skippedSealed, err := repo.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if skippedSealed != 1 {
+		t.Fatalf("SkippedSealed = %d, want 1", skippedSealed)
+	}
+	if len(facts) != 2 {
+		t.Fatalf("Recipients = %d, want 2 (both recipients included)", len(facts))
+	}
+	foundOpenable := false
+	for _, r := range facts {
+		if r.Principal == owner.Public().Hex() && r.OpenedPreferences != nil {
+			foundOpenable = true
+		}
+	}
+	if !foundOpenable {
+		t.Fatalf("openable recipient facts were not opened")
 	}
 }

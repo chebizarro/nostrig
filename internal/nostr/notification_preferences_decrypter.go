@@ -33,3 +33,7 @@ func (d LocalCoordinatorDecrypter) Decrypt(ctx context.Context, ciphertext strin
 	}
 	return nip44.Decrypt(ciphertext, conversation)
 }
+
+func (d LocalCoordinatorDecrypter) CoordinatorPubkey() (gonostr.PubKey, error) {
+	return d.secret.Public(), nil
+}

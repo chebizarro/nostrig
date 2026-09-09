@@ -75,7 +75,7 @@ func (a *GrantBacked) ResolveRecipientRead(ctx context.Context, request notifica
 		}
 	}
 
-	read, err := a.readProjection(ctx, request.Repository, request.Team)
+	read, err := a.readProjection(ctx, request.Repository, request.Team, request.PinnedGeneration)
 	if err != nil {
 		return notificationworker.ReadAuthorityDecision{}, err
 	}
@@ -118,7 +118,7 @@ func (a *GrantBacked) ResolveRoot(ctx context.Context, repository, signer string
 		return owner, nil
 	}
 
-	read, err := a.readProjection(ctx, repository, "")
+	read, err := a.readProjection(ctx, repository, "", "")
 	if err != nil {
 		return "", err
 	}
@@ -162,10 +162,20 @@ func (a *GrantBacked) ResolveRoot(ctx context.Context, repository, signer string
 	panic("unreachable")
 }
 
-func (a *GrantBacked) readProjection(ctx context.Context, repository, team string) (projectionRead, error) {
+func (a *GrantBacked) readProjection(ctx context.Context, repository, team, pinnedGeneration string) (projectionRead, error) {
 	read := projectionRead{revokedAt: map[string]int64{}, revokeKnown: map[string]bool{}}
 	err := a.Store.View(ctx, func(tx indexstore.ReadTx) error {
-		generation, found, err := tx.ActiveGeneration(ctx, repository)
+		generation := pinnedGeneration
+		var found bool
+		var err error
+		if generation != "" {
+			_, found, err = tx.Generation(ctx, repository, generation)
+			if err != nil {
+				return err
+			}
+		} else {
+			generation, found, err = tx.ActiveGeneration(ctx, repository)
+		}
 		if err != nil || !found {
 			return err
 		}

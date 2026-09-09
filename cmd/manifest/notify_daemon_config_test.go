@@ -83,9 +83,9 @@ func TestNotificationDaemonBootRefusesSealedPreferencesWithoutCapability(t *test
 func TestNotificationDaemonBootAllowsPlaintextPreferencesWithoutCapability(t *testing.T) {
 	owner := inboxCLISigner(t)
 	repository, policy, _, _ := inboxCLIFixture(t, owner)
-	worker, coordinator := gonostr.Generate(), gonostr.Generate()
+	worker := gonostr.Generate()
 	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
-	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, worker.Public().Hex())
 	cmd, opts := parseNotificationDaemonBootOptions(t,
 		"--repo-addr", repository, "--index-db", fixture.indexDB,
 		"--notification-worker-signer-ref", "env:MANIFEST_NOTIFICATION_WORKER",

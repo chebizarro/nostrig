@@ -43,6 +43,10 @@ type NotificationInterestEncrypter interface {
 // secret then remains in that service instead of the worker process or environment.
 type Decrypter interface {
 	Decrypt(context.Context, string, gonostr.PubKey) (string, error)
+	// CoordinatorPubkey returns the coordinator public key this decrypter's
+	// capability is bound to. It is the same identity the policy pin names,
+	// and callers compare the two to confirm the decrypter is authorised.
+	CoordinatorPubkey() (gonostr.PubKey, error)
 }
 
 // SealNotificationInterests seals the three interest collections using the

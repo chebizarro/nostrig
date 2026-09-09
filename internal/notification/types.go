@@ -301,6 +301,7 @@ type Facts struct {
 	Reasons         []string             `json:"reasons,omitempty"`
 	Recipients      []RecipientFacts     `json:"recipients,omitempty"`
 	ViewTransitions []ViewTransitionFact `json:"view_transitions,omitempty"`
+	SkippedSealed   int                  `json:"skipped_sealed,omitempty"`
 }
 
 // EvaluationInput is one complete, self-contained derivation question.

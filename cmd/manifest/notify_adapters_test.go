@@ -166,9 +166,9 @@ func TestNotificationDaemonConfiguredWebhookDrainsPendingJob(t *testing.T) {
 
 	owner := inboxCLISigner(t)
 	repository, policy, _, _ := inboxCLIFixture(t, owner)
-	coordinator, worker := gonostr.Generate(), gonostr.Generate()
+	worker := gonostr.Generate()
 	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
-	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, worker.Public().Hex())
 	root := filepath.Dir(fixture.indexDB)
 	writeNotificationAdapterWorkspace(t, root, workspace.Config{
 		Schema: workspace.SchemaV1, RepositoryAddr: repository, Relays: []string{"wss://relay.example"},
