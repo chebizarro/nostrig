@@ -15,7 +15,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-const defaultDependencyType = "blocks"
+const (
+	defaultDependencyType              = "blocks"
+	executionAttemptStatusSuperseded   = "superseded"
+	executionAttemptSupersededByPrefix = "superseded by "
+)
 
 type typedDependencyMutation struct {
 	TaskID   string
@@ -406,8 +410,23 @@ func recordDispatch(issue *beadspb.Issue, commandID gonostr.ID, agent, status st
 		}
 		return "", "", fmt.Errorf("execution attempt %s cannot transition from %s to %s", attemptID, attempt.Status, status)
 	}
-	if active := activeExecutionAttempt(issue); active != nil {
-		return "", "", fmt.Errorf("execution attempt %s is still active", active.Id)
+	for _, active := range issue.ExecutionAttempts {
+		if active == nil || isTerminalAttemptStatus(active.Status) {
+			continue
+		}
+		active.Status = executionAttemptStatusSuperseded
+		active.StatusReason = executionAttemptSupersededByPrefix + attemptID
+		active.EndedAt = timestamppb.New(now)
+		if active.AgentSession == "" || active.AgentSession == sessionID {
+			continue
+		}
+		for _, session := range issue.AgentSessions {
+			if session == nil || session.Id != active.AgentSession || isTerminalSessionStatus(session.Status) {
+				continue
+			}
+			session.Status = "cancelled"
+			session.EndedAt = timestamppb.New(now)
+		}
 	}
 	if active := activeAgentSession(issue); active != nil && active.Id != sessionID {
 		return "", "", fmt.Errorf("agent session %s is still active", active.Id)
@@ -556,7 +575,7 @@ func activeAgentSession(issue *beadspb.Issue) *beadspb.AgentSessionReference {
 
 func isTerminalAttemptStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "completed", "failed", "cancelled":
+	case "completed", "failed", "cancelled", executionAttemptStatusSuperseded:
 		return true
 	default:
 		return false

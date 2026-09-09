@@ -9,6 +9,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const gastownTestRepo = "30617:owner:gastown"
@@ -201,7 +202,58 @@ func TestGastownContextVMDispatchCompletionAndPerTaskCloseGates(t *testing.T) {
 	}
 }
 
-func TestGastownRejectsInvalidUpdatesAndActiveAttemptReassignmentOrClose(t *testing.T) {
+func TestGastownReassignSupersedesActiveExecutionAttempt(t *testing.T) {
+	startedAt := time.Unix(30, 0)
+	ledger := &memoryLedger{
+		tasks: map[string]*beadspb.Issue{"task-1": {
+			Id: "task-1", Title: "active", Status: beadspb.Status_STATUS_IN_PROGRESS, Assignee: "worker-a",
+			ExecutionAttempts: []*beadspb.ExecutionAttempt{{
+				Id: "attempt-active", Agent: "worker-a", AgentSession: "session-active", Status: "running",
+				StartedAt: timestamppb.New(startedAt), Branch: "worker/task-1",
+			}},
+			AgentSessions: []*beadspb.AgentSessionReference{{
+				Id: "session-active", Agent: "worker-a", Status: "active", StartedAt: timestamppb.New(startedAt),
+			}},
+			Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": gastownTestRepo}},
+		}},
+		taskEventIDs: map[string]string{"task-1": testID(30).Hex()},
+		queues:       map[string][]string{},
+	}
+	h := testHandler(ledger)
+	reassignedAt := time.Unix(33, 0)
+
+	response := gastownCommand(t, h, "task/assign", map[string]any{
+		"task_id": "task-1", "base_event_id": ledger.taskRevision("task-1"), "assignee": "worker-b",
+		"agent_session_id": "session-new", "branch": "worker/task-1-reassigned",
+	}, 1, 33, reassignedAt)
+	if strings.Contains(response.Content, "\"error\"") {
+		t.Fatalf("reassignment failed: %s", response.Content)
+	}
+
+	issue := ledger.tasks["task-1"]
+	if issue.Assignee != "worker-b" || len(issue.ExecutionAttempts) != 2 {
+		t.Fatalf("reassignment was not recorded: %#v", issue)
+	}
+	oldAttempt := issue.ExecutionAttempts[0]
+	newAttempt := issue.ExecutionAttempts[1]
+	wantAttemptID := "attempt:" + testID(33).Hex()
+	if oldAttempt.Status != "superseded" || !isTerminalAttemptStatus(oldAttempt.Status) ||
+		oldAttempt.StatusReason != "superseded by "+wantAttemptID || oldAttempt.EndedAt == nil ||
+		!oldAttempt.EndedAt.AsTime().Equal(reassignedAt) {
+		t.Fatalf("old attempt was not superseded by the replacement: %#v", oldAttempt)
+	}
+	if newAttempt.Id != wantAttemptID || newAttempt.Agent != "worker-b" || newAttempt.AgentSession != "session-new" ||
+		newAttempt.Status != "dispatched" || newAttempt.Branch != "worker/task-1-reassigned" ||
+		newAttempt.StartedAt == nil || !newAttempt.StartedAt.AsTime().Equal(reassignedAt) {
+		t.Fatalf("replacement attempt is stale or incomplete: %#v", newAttempt)
+	}
+	if len(issue.AgentSessions) != 2 || issue.AgentSessions[0].Status != "cancelled" || issue.AgentSessions[0].EndedAt == nil ||
+		!issue.AgentSessions[0].EndedAt.AsTime().Equal(reassignedAt) || issue.AgentSessions[1].Id != "session-new" || issue.AgentSessions[1].Status != "active" {
+		t.Fatalf("agent sessions did not follow reassignment: %#v", issue.AgentSessions)
+	}
+}
+
+func TestGastownRejectsInvalidUpdatesAndActiveAttemptClose(t *testing.T) {
 	ledger := &memoryLedger{
 		tasks: map[string]*beadspb.Issue{"task-1": {
 			Id: "task-1", Title: "active", Status: beadspb.Status_STATUS_IN_PROGRESS, Priority: beadspb.Priority_PRIORITY_P1, Assignee: "worker-a",
@@ -224,14 +276,6 @@ func TestGastownRejectsInvalidUpdatesAndActiveAttemptReassignmentOrClose(t *test
 	}, 1, 32, time.Unix(32, 0))
 	if !strings.Contains(response.Content, "invalid task priority") || ledger.tasks["task-1"].Priority != beadspb.Priority_PRIORITY_P1 {
 		t.Fatalf("invalid priority mutated task: task=%#v response=%s", ledger.tasks["task-1"], response.Content)
-	}
-
-	response = gastownCommand(t, h, "task/assign", map[string]any{
-		"task_id": "task-1", "base_event_id": ledger.taskRevision("task-1"), "assignee": "worker-b",
-		"execution_attempt_id": "attempt-new",
-	}, 1, 33, time.Unix(33, 0))
-	if !strings.Contains(response.Content, "still active") || ledger.tasks["task-1"].Assignee != "worker-a" {
-		t.Fatalf("reassignment orphaned active attempt: task=%#v response=%s", ledger.tasks["task-1"], response.Content)
 	}
 
 	response = gastownCommand(t, h, "task/close", map[string]any{
