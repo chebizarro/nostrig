@@ -57,8 +57,8 @@ type Config struct {
 	NotificationRelayPublishURLs []string `json:"notification_relay_publish_urls,omitempty"`
 	NotificationPolicyPin        string   `json:"notification_policy_pin,omitempty"`
 	// The coordinator secret is the epoch-authority key and must never be placed
-	// in workspace configuration. habw will supply a remote decrypter behind this
-	// capability reference; raw coordinator secrets are intentionally refused.
+	// in workspace configuration. The env reference may resolve to a local secret
+	// outside production; production requires a future remote decrypter capability.
 	NotificationCoordinatorCapabilityRef string `json:"notification_coordinator_capability_ref,omitempty"`
 }
 

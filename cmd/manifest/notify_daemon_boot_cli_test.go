@@ -11,6 +11,8 @@ import (
 	"github.com/spf13/cobra"
 
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
+	nostrcrypto "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/notificationworker"
 	"github.com/chebizarro/nostrig/internal/workspace"
 )
 
@@ -26,18 +28,22 @@ func parseNotificationDaemonBootOptions(t *testing.T, args ...string) (*cobra.Co
 	return cmd, opts
 }
 
-func notificationDaemonTestDependencies(t *testing.T, values map[string]string, workerPubKey string) notificationDaemonBootDependencies {
+func notificationDaemonTestDependencies(t *testing.T, values map[string]string, workerKey gonostr.SecretKey) notificationDaemonBootDependencies {
 	t.Helper()
+	signer, err := nostrcrypto.NewPrivateKeySigner(workerKey.Hex())
+	if err != nil {
+		t.Fatal(err)
+	}
 	return notificationDaemonBootDependencies{
 		lookupEnv: func(name string) (string, bool) {
 			value, ok := values[name]
 			return value, ok
 		},
-		resolveSignerPublicKey: func(_ context.Context, bunkerURL string) (string, error) {
+		resolveWorkerSigner: func(_ context.Context, bunkerURL string) (notificationworker.DeliverySigner, string, error) {
 			if bunkerURL != "bunker://notification-worker" {
 				t.Fatalf("resolved worker signer value = %q", bunkerURL)
 			}
-			return workerPubKey, nil
+			return signer, workerKey.Public().Hex(), nil
 		},
 		openIndex: func(ctx context.Context, path string) (notificationDaemonIndex, error) {
 			return indexsqlite.Open(ctx, path, indexsqlite.Options{})
@@ -47,13 +53,14 @@ func notificationDaemonTestDependencies(t *testing.T, values map[string]string, 
 
 func TestNotificationDaemonBootRefusesMissingSignerReferenceWithTypedError(t *testing.T) {
 	t.Chdir(t.TempDir())
-	owner := gonostr.Generate().Public().Hex()
+	ownerKey := gonostr.Generate()
+	owner := ownerKey.Public().Hex()
 	cmd, opts := parseNotificationDaemonBootOptions(t,
 		"--repo-addr", "30617:"+owner+":repo",
 		"--index-db", filepath.Join(t.TempDir(), "index.db"),
 		"--policy", "30910:"+owner+":policy",
 		"--policy-event-id", strings.Repeat("a", 64))
-	deps := notificationDaemonTestDependencies(t, nil, owner)
+	deps := notificationDaemonTestDependencies(t, nil, ownerKey)
 
 	_, err := bootNotificationDaemon(cmd, opts, deps)
 	var referenceError *workspace.EnvReferenceError
@@ -67,7 +74,8 @@ func TestNotificationDaemonBootRefusesMissingSignerReferenceWithTypedError(t *te
 
 func TestNotificationDaemonBootRefusesMalformedSignerReferenceWithObservedValue(t *testing.T) {
 	t.Chdir(t.TempDir())
-	owner := gonostr.Generate().Public().Hex()
+	ownerKey := gonostr.Generate()
+	owner := ownerKey.Public().Hex()
 	cmd, opts := parseNotificationDaemonBootOptions(t,
 		"--repo-addr", "30617:"+owner+":repo",
 		"--index-db", filepath.Join(t.TempDir(), "index.db"),
@@ -75,7 +83,7 @@ func TestNotificationDaemonBootRefusesMalformedSignerReferenceWithObservedValue(
 		"--policy-event-id", strings.Repeat("a", 64))
 	deps := notificationDaemonTestDependencies(t, map[string]string{
 		"MANIFEST_NOTIFICATION_WORKER_SIGNER_REF": "raw-secret",
-	}, owner)
+	}, ownerKey)
 
 	_, err := bootNotificationDaemon(cmd, opts, deps)
 	if err == nil || !strings.Contains(err.Error(), "MANIFEST_NOTIFICATION_WORKER_SIGNER_REF") ||
@@ -97,7 +105,7 @@ func TestNotificationDaemonBootRefusesPolicyPinMissingFromIndex(t *testing.T) {
 		"--policy-event-id", strings.Repeat("f", 64))
 	deps := notificationDaemonTestDependencies(t, map[string]string{
 		"MANIFEST_NOTIFICATION_WORKER": "bunker://notification-worker",
-	}, worker.Public().Hex())
+	}, worker)
 
 	_, err := bootNotificationDaemon(cmd, opts, deps)
 	if err == nil || !strings.Contains(err.Error(), "is not present in the local index") {
@@ -105,10 +113,11 @@ func TestNotificationDaemonBootRefusesPolicyPinMissingFromIndex(t *testing.T) {
 	}
 }
 
-func TestNotificationDaemonBootRefusesWorkerCoordinatorSelfPinMismatch(t *testing.T) {
+func TestNotificationDaemonBootRefusesCoordinatorCapabilityPinMismatch(t *testing.T) {
 	owner := inboxCLISigner(t)
 	repository, policy, _, _ := inboxCLIFixture(t, owner)
 	pinnedCoordinator := gonostr.Generate()
+	capability := gonostr.Generate()
 	worker := gonostr.Generate()
 	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
 	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, pinnedCoordinator.Public().Hex())
@@ -116,17 +125,20 @@ func TestNotificationDaemonBootRefusesWorkerCoordinatorSelfPinMismatch(t *testin
 		"--repo-addr", repository,
 		"--index-db", fixture.indexDB,
 		"--notification-worker-signer-ref", "env:MANIFEST_NOTIFICATION_WORKER",
+		"--notification-coordinator-capability-ref", "env:MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY",
 		"--policy", policy,
 		"--policy-event-id", policyPin)
 	deps := notificationDaemonTestDependencies(t, map[string]string{
-		"MANIFEST_NOTIFICATION_WORKER": "bunker://notification-worker",
-	}, worker.Public().Hex())
+		"MANIFEST_NOTIFICATION_WORKER":                 "bunker://notification-worker",
+		"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY": capability.Hex(),
+	}, worker)
 
 	_, err := bootNotificationDaemon(cmd, opts, deps)
-	if err == nil || !strings.Contains(err.Error(), worker.Public().Hex()) ||
+	if err == nil || !strings.Contains(err.Error(), capability.Public().Hex()) ||
+		strings.Contains(err.Error(), worker.Public().Hex()) ||
 		!strings.Contains(err.Error(), pinnedCoordinator.Public().Hex()) ||
-		!strings.Contains(err.Error(), "policy-pinned coordinator self-check") {
-		t.Fatalf("self-pin mismatch error = %v", err)
+		!strings.Contains(err.Error(), "does not satisfy policy pin") {
+		t.Fatalf("capability pin mismatch error = %v", err)
 	}
 }
 
@@ -134,8 +146,9 @@ func TestNotificationDaemonBootReturnsValidatedResolvedConfiguration(t *testing.
 	owner := inboxCLISigner(t)
 	repository, policy, _, _ := inboxCLIFixture(t, owner)
 	worker := gonostr.Generate()
+	coordinator := gonostr.Generate()
 	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
-	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, worker.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
 	cmd, opts := parseNotificationDaemonBootOptions(t,
 		"--repo-addr", repository,
 		"--index-db", fixture.indexDB,
@@ -146,17 +159,21 @@ func TestNotificationDaemonBootReturnsValidatedResolvedConfiguration(t *testing.
 		"--policy-event-id", policyPin)
 	deps := notificationDaemonTestDependencies(t, map[string]string{
 		"MANIFEST_NOTIFICATION_WORKER":                 "bunker://notification-worker",
-		"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY": "remote-decrypter://capability",
-	}, worker.Public().Hex())
+		"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY": coordinator.Hex(),
+	}, worker)
 
-	resolved, err := bootNotificationDaemon(cmd, opts, deps)
+	boot, err := bootNotificationDaemon(cmd, opts, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.NotificationWorkerSignerRef != "env:MANIFEST_NOTIFICATION_WORKER" ||
+	defer boot.Index.Close()
+	resolved := boot.Resolved
+	if boot.Decrypter == nil || resolved.NotificationWorkerSignerRef != "env:MANIFEST_NOTIFICATION_WORKER" ||
 		resolved.NotificationPolicyPin != policyPin ||
 		resolved.NotificationCoordinatorCapabilityRef != "env:MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY" ||
 		strings.Join(resolved.NotificationRelayPublishURLs, ",") != "wss://notify.example" {
-		t.Fatalf("validated resolved config = %#v", resolved)
+		t.Fatalf("validated boot fields: decrypter=%t signer_ref=%q policy_pin=%q capability_ref=%q relays=%q",
+			boot.Decrypter != nil, resolved.NotificationWorkerSignerRef, resolved.NotificationPolicyPin,
+			resolved.NotificationCoordinatorCapabilityRef, resolved.NotificationRelayPublishURLs)
 	}
 }

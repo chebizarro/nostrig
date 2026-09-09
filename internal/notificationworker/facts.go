@@ -97,8 +97,9 @@ type IndexFactRepository struct {
 	// local raw key. Decrypter admits an operator-owned remote capability instead;
 	// it must already be bound to the policy-verified coordinator identity.
 	// At most one may be set; neither leaves ciphertext sealed and routing closed.
-	CoordinatorSecret *gonostr.SecretKey
-	Decrypter         nostrcrypto.Decrypter
+	CoordinatorSecret         *gonostr.SecretKey
+	Decrypter                 nostrcrypto.Decrypter
+	RequireDecrypterForSealed bool
 }
 
 func (r IndexFactRepository) validateCoordinatorCapabilities() error {
@@ -542,7 +543,13 @@ func (r IndexFactRepository) notificationPreferenceFactsWithContext(ctx context.
 	if err := r.validateCoordinatorCapabilities(); err != nil {
 		return nil, nil, err
 	}
-	if wire.Sealed == nil || (r.CoordinatorSecret == nil && r.Decrypter == nil) {
+	if wire.Sealed == nil {
+		return &wire, nil, nil
+	}
+	if r.CoordinatorSecret == nil && r.Decrypter == nil {
+		if r.RequireDecrypterForSealed {
+			return nil, nil, fmt.Errorf("sealed notification preferences require a configured coordinator decrypter")
+		}
 		return &wire, nil, nil
 	}
 	binding := nostrcrypto.NotificationPreferencesBinding{

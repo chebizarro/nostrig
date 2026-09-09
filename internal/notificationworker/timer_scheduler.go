@@ -52,6 +52,12 @@ type TimerRunResult struct {
 // explicit instant, freezes its complete candidate set, and publishes through
 // the same idempotent submitter as event-driven notifications.
 func (w *Worker) RunDueTimers(ctx context.Context, request TimerRunRequest) (TimerRunResult, error) {
+	if ctx == nil {
+		return TimerRunResult{}, fmt.Errorf("notification timer context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return TimerRunResult{}, err
+	}
 	if w == nil || w.Feed == nil || w.TimerFacts == nil || w.Timers == nil || w.Submitter == nil {
 		return TimerRunResult{}, fmt.Errorf("notification timer worker is not configured")
 	}
@@ -167,6 +173,10 @@ func (w *Worker) RunDueTimers(ctx context.Context, request TimerRunRequest) (Tim
 		}
 
 		for _, candidate := range candidates {
+			if err := ctx.Err(); err != nil {
+				_ = w.Timers.Release(context.Background(), job.Source.TimerID, request.WorkerIdentity, TimerJobReady, err.Error(), now.Unix())
+				return result, err
+			}
 			submission, err := w.Submitter.SubmitNotificationDelivery(ctx, candidate)
 			if err != nil {
 				_ = w.Timers.Release(context.Background(), job.Source.TimerID, request.WorkerIdentity, TimerJobReady, err.Error(), now.Unix())

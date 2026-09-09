@@ -175,10 +175,19 @@ func AdapterBackoff(attempts uint64) time.Duration {
 // reaches the canonical delivery: by the time a job exists, the gift wrap is
 // already durable.
 func DrainAdapterJobs(ctx context.Context, feed SourceFeed, registry *AdapterRegistry, jobs []indexstore.NotificationAdapterJob, now time.Time) (delivered, dead int, err error) {
+	if ctx == nil {
+		return 0, 0, fmt.Errorf("notification adapter context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, 0, err
+	}
 	if registry == nil {
 		registry = &AdapterRegistry{}
 	}
 	for _, job := range jobs {
+		if err := ctx.Err(); err != nil {
+			return delivered, dead, err
+		}
 		if job.State != indexstore.NotificationAdapterPending {
 			continue
 		}

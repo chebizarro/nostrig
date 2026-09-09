@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -51,6 +50,7 @@ type notifyOptions struct {
 	notificationRelayPublishURLs []string
 	policy                       string
 	policyEventID                string
+	grantEventID                 string
 	coordinatorCapabilityRef     string
 	maxEvents                    int
 	dryRun                       bool
@@ -64,7 +64,8 @@ func addNotifyFlags(cmd *cobra.Command, opts *notifyOptions) {
 	cmd.Flags().StringSliceVar(&opts.notificationRelayPublishURLs, "notification-publish-relay", nil, "Relay websocket URL for notification publication (repeatable); defaults to workspace relays")
 	cmd.Flags().StringVar(&opts.policy, "policy", "", "Repository policy coordinate derivations are pinned to")
 	cmd.Flags().StringVar(&opts.policyEventID, "policy-event-id", "", "Exact repository policy revision; falls back to notification_policy_pin")
-	cmd.Flags().StringVar(&opts.coordinatorCapabilityRef, "notification-coordinator-capability-ref", "", "Non-secret remote-decrypter capability reference env:MANIFEST_*")
+	cmd.Flags().StringVar(&opts.grantEventID, "grant-event-id", "", "Exact notification-worker grant event authorizing deliveries")
+	cmd.Flags().StringVar(&opts.coordinatorCapabilityRef, "notification-coordinator-capability-ref", "", "Non-secret decrypter capability reference env:MANIFEST_*")
 	cmd.Flags().IntVar(&opts.maxEvents, "max-events", notificationworker.DefaultMaxEvents, "Maximum source events one pass derives")
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Derive and report without publishing or advancing the cursor")
 }
@@ -83,46 +84,30 @@ func newNotifyRunCmd() *cobra.Command {
 
 func newNotifyDaemonCmd() *cobra.Command {
 	var opts notifyOptions
-	var interval time.Duration
+	intervals := defaultNotificationDaemonIntervals()
 	cmd := &cobra.Command{
 		Use: "daemon", Short: "Derive and deliver continuously until cancelled", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if interval <= 0 {
+			if intervals.source <= 0 {
 				return exitError(exitUsage, fmt.Errorf("--interval must be positive"))
 			}
-			if _, err := bootNotificationDaemon(cmd, opts, defaultNotificationDaemonBootDependencies()); err != nil {
-				return exitError(exitUsage, err)
-			}
-			ctx := cmd.Context()
-			ticker := time.NewTicker(interval)
-			defer ticker.Stop()
-			for {
-				if err := runNotifyPass(cmd, opts); err != nil {
-					return err
-				}
-				select {
-				case <-ctx.Done():
-					// Cancellation stops admitting new sources. The pass that
-					// just finished is already durable, and the cursor only
-					// advanced through work it settled, so the next start
-					// resumes exactly where this one stopped.
-					return nil
-				case <-ticker.C:
-				}
-			}
+			return runNotificationDaemonCommand(cmd, opts, intervals)
 		},
 	}
 	addNotifyFlags(cmd, &opts)
-	cmd.Flags().DurationVar(&interval, "interval", defaultNotifyRunInterval, "Delay between passes")
+	cmd.Flags().DurationVar(&intervals.source, "interval", defaultNotifyRunInterval, "Delay between source derivation passes")
+	cmd.Flags().DurationVar(&intervals.timers, "timer-interval", defaultNotifyTimerInterval, "Delay between due-timer passes")
+	cmd.Flags().DurationVar(&intervals.adapters, "adapter-interval", defaultNotifyAdapterInterval, "Delay between adapter-job drains")
+	cmd.Flags().DurationVar(&intervals.shutdown, "shutdown-timeout", defaultNotifyShutdownTimeout, "Maximum time to finish in-flight work after cancellation")
 	return cmd
 }
 
 // notificationDaemonBootDependencies keep the fail-closed checks directly
 // testable without weakening the production path.
 type notificationDaemonBootDependencies struct {
-	lookupEnv              workspace.LookupEnv
-	resolveSignerPublicKey func(context.Context, string) (string, error)
-	openIndex              func(context.Context, string) (notificationDaemonIndex, error)
+	lookupEnv           workspace.LookupEnv
+	resolveWorkerSigner func(context.Context, string) (notificationworker.DeliverySigner, string, error)
+	openIndex           func(context.Context, string) (notificationDaemonIndex, error)
 }
 
 type notificationDaemonIndex interface {
@@ -132,14 +117,8 @@ type notificationDaemonIndex interface {
 
 func defaultNotificationDaemonBootDependencies() notificationDaemonBootDependencies {
 	return notificationDaemonBootDependencies{
-		lookupEnv: envutil.Lookup,
-		resolveSignerPublicKey: func(ctx context.Context, bunkerURL string) (string, error) {
-			signer, _, err := cliapp.ResolveSigner(ctx, cliapp.SignerOptions{BunkerURL: bunkerURL}, true)
-			if err != nil {
-				return "", err
-			}
-			return cliapp.PublicKeyFromSigner(ctx, signer)
-		},
+		lookupEnv:           envutil.Lookup,
+		resolveWorkerSigner: resolveNotificationWorkerSigner,
 		openIndex: func(ctx context.Context, path string) (notificationDaemonIndex, error) {
 			return indexsqlite.Open(ctx, path, indexsqlite.Options{})
 		},
@@ -165,55 +144,51 @@ func resolveNotifyWorkspaceFlags(cmd *cobra.Command, opts notifyOptions, skipDis
 	})
 }
 
-func bootNotificationDaemon(cmd *cobra.Command, opts notifyOptions, deps notificationDaemonBootDependencies) (workspace.Resolved, error) {
+func bootNotificationDaemon(cmd *cobra.Command, opts notifyOptions, deps notificationDaemonBootDependencies) (notificationDaemonBoot, error) {
 	resolved, err := resolveNotifyWorkspaceFlags(cmd, opts, false, deps.lookupEnv)
 	if err != nil {
-		return workspace.Resolved{}, err
+		return notificationDaemonBoot{}, err
 	}
 	if strings.TrimSpace(resolved.RepositoryAddr) == "" {
-		return workspace.Resolved{}, fmt.Errorf("repository address is required; use --repo-addr or initialize a workspace")
+		return notificationDaemonBoot{}, fmt.Errorf("repository address is required; use --repo-addr or initialize a workspace")
 	}
 	if strings.TrimSpace(resolved.IndexPath) == "" {
-		return workspace.Resolved{}, fmt.Errorf("index path is required; use --index-db or initialize a workspace")
+		return notificationDaemonBoot{}, fmt.Errorf("index path is required; use --index-db or initialize a workspace")
 	}
-	workerSigner, err := workspace.ResolveEnvReference(
+	workerSignerRef, err := workspace.ResolveEnvReference(
 		"notification_worker_signer_ref", resolved.NotificationWorkerSignerRef, deps.lookupEnv)
 	if err != nil {
-		return workspace.Resolved{}, err
+		return notificationDaemonBoot{}, err
 	}
-	workerPubKey, err := deps.resolveSignerPublicKey(cmd.Context(), workerSigner)
+	workerSigner, workerPubKey, err := deps.resolveWorkerSigner(cmd.Context(), workerSignerRef)
 	if err != nil {
-		return workspace.Resolved{}, fmt.Errorf("resolve notification_worker_signer_ref: %w", err)
+		return notificationDaemonBoot{}, fmt.Errorf("resolve notification_worker_signer_ref: %w", err)
 	}
 	workerPubKey = strings.ToLower(strings.TrimSpace(workerPubKey))
 	if workerPubKey == "" {
-		return workspace.Resolved{}, fmt.Errorf("notification_worker_signer_ref resolved a signer with an empty public key")
-	}
-	if resolved.NotificationCoordinatorCapabilityRef != "" {
-		if _, err := workspace.ResolveEnvReference(
-			"notification_coordinator_capability_ref", resolved.NotificationCoordinatorCapabilityRef, deps.lookupEnv); err != nil {
-			return workspace.Resolved{}, err
-		}
+		return notificationDaemonBoot{}, fmt.Errorf("notification_worker_signer_ref resolved a signer with an empty public key")
 	}
 	policyPin := strings.TrimSpace(resolved.NotificationPolicyPin)
 	if policyPin == "" {
-		return workspace.Resolved{}, fmt.Errorf("notification_policy_pin is required")
+		return notificationDaemonBoot{}, fmt.Errorf("notification_policy_pin is required")
 	}
 	policy := strings.TrimSpace(opts.policy)
 	if policy == "" {
-		return workspace.Resolved{}, fmt.Errorf("--policy is required for notification_policy_pin self-check")
+		return notificationDaemonBoot{}, fmt.Errorf("--policy is required for notification_policy_pin self-check")
 	}
 	store, err := deps.openIndex(cmd.Context(), resolved.IndexPath)
 	if err != nil {
-		return workspace.Resolved{}, fmt.Errorf("open notification index for boot validation: %w", err)
+		return notificationDaemonBoot{}, fmt.Errorf("open notification index for boot validation: %w", err)
 	}
-	defer store.Close()
-	if err := cliapp.ValidateNotificationPrefsCoordinator(cmd.Context(), store, resolved.RepositoryAddr,
-		policy, policyPin, workerPubKey); err != nil {
-		return workspace.Resolved{}, fmt.Errorf(
-			"notification worker pubkey %s does not satisfy policy-pinned coordinator self-check: %w", workerPubKey, err)
+	decrypter, err := resolveNotificationCoordinatorDecrypter(cmd.Context(), store, resolved, policy, policyPin, deps.lookupEnv)
+	if err != nil {
+		_ = store.Close()
+		return notificationDaemonBoot{}, err
 	}
-	return resolved, nil
+	return notificationDaemonBoot{
+		Resolved: resolved, Index: store, Signer: workerSigner, Policy: policy,
+		WorkerPublicKey: workerPubKey, Decrypter: decrypter,
+	}, nil
 }
 
 // runNotifyPass performs one bounded derivation pass.
@@ -275,8 +250,7 @@ func runNotifyPass(cmd *cobra.Command, opts notifyOptions) error {
 		return writeNotifyResult(cmd, result, true)
 	}
 
-	return exitError(exitUsage, fmt.Errorf(
-		"publishing notification deliveries requires a configured worker signer and relay publisher; run with --dry-run to inspect the cursor"))
+	return runNotificationWorkerOnce(cmd, opts)
 }
 
 func writeNotifyResult(cmd *cobra.Command, result notificationworker.RunResult, dryRun bool) error {

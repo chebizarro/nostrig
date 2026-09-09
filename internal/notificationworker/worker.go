@@ -106,6 +106,12 @@ type Worker struct {
 // whose evidence is incomplete becomes a pending row with the evaluator's own
 // reasons, and the cursor stops before it.
 func (w *Worker) Run(ctx context.Context, request RunRequest) (RunResult, error) {
+	if ctx == nil {
+		return RunResult{}, fmt.Errorf("notification run context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return RunResult{}, err
+	}
 	if w == nil || w.Feed == nil || w.Facts == nil || w.Submitter == nil {
 		return RunResult{}, fmt.Errorf("notification worker is not configured")
 	}
@@ -158,6 +164,9 @@ func (w *Worker) Run(ctx context.Context, request RunRequest) (RunResult, error)
 		return RunResult{}, err
 	}
 	for _, arrival := range arrivals {
+		if err := ctx.Err(); err != nil {
+			return RunResult{}, err
+		}
 		if arrival.InputSequence > cursor.InspectedSequence {
 			cursor.InspectedSequence = arrival.InputSequence
 		}
@@ -184,6 +193,9 @@ func (w *Worker) Run(ctx context.Context, request RunRequest) (RunResult, error)
 
 	through := cursor.Evaluated
 	for _, source := range sources {
+		if err := ctx.Err(); err != nil {
+			return RunResult{}, err
+		}
 		result.SourcesScanned++
 		settled, outcome, err := w.deriveOne(ctx, request, generation, source, now)
 		if err != nil {
@@ -257,6 +269,9 @@ func (w *Worker) deriveOne(ctx context.Context, request RunRequest, generation s
 	outcome.candidates = len(evaluation.Candidates)
 	outcome.omissions = len(evaluation.Omissions)
 	for _, candidate := range evaluation.Candidates {
+		if err := ctx.Err(); err != nil {
+			return false, outcome, err
+		}
 		submission, err := w.Submitter.SubmitNotificationDelivery(ctx, candidate)
 		if err != nil {
 			return false, outcome, err
