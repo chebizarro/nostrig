@@ -1050,7 +1050,7 @@ var methodInfo = map[string]MethodInfo{
 		Mutation:       "task",
 		Resource:       "task",
 		Read:           false,
-		AllowedRoles:   []string{"admin", "dispatcher", "integration-bot", "maintainer", "operator"},
+		AllowedRoles:   []string{"dispatcher", "integration-bot"},
 		RequiredParams: []string{"assignee", "base_event_id", "task_id"},
 		OptionalParams: []string{"agent_session_id", "branch", "execution_attempt_id", "repo_addr"},
 		ScopeProfiles: []ScopeProfile{

@@ -92,8 +92,12 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "set <file|->", Short: "Publish your complete notification preference document", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			requireCoordinator, err := envBoolStrict("NOTIFY_PREFS_REQUIRE_COORDINATOR", false)
+			if err != nil {
+				return err
+			}
 			coordinator = strings.TrimSpace(coordinator)
-			if coordinator == "" && envBool("NOTIFY_PREFS_REQUIRE_COORDINATOR", false) {
+			if coordinator == "" && requireCoordinator {
 				return cliapp.Usage(cliapp.ReasonNotificationPrefsPlaintextRefused,
 					fmt.Errorf("--coordinator is required when NOTIFY_PREFS_REQUIRE_COORDINATOR is true"))
 			}

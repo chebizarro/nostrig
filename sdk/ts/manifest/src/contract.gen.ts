@@ -1219,7 +1219,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     mutation: "task",
     resource: "task",
     read: false,
-    allowedRoles: ["admin", "dispatcher", "integration-bot", "maintainer", "operator"],
+    allowedRoles: ["dispatcher", "integration-bot"],
     requiredParams: ["assignee", "base_event_id", "task_id"],
     optionalParams: ["agent_session_id", "branch", "execution_attempt_id", "repo_addr"],
     scopeProfiles: ["task:write"],

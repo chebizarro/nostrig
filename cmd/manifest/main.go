@@ -64,6 +64,9 @@ func newRootCmd() *cobra.Command {
 		Short:         "Manifest relay-backed task-fabric bridge",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			return validateSecurityEnvironment()
+		},
 	}
 
 	cmd.AddCommand(newInitCmd(), newFetchCmd(), newPublishCmd(), newSyncCmd(), newDaemonCmd(), newIndexCmd(), newMigrateCmd(), newInterchangeExportCmd(), newBackupCmd(), newRestoreCmd(), newImportCmd(), newNIP34Cmd(), newTaskCmd(), newEpicCmd(), newSwarmCmd(), newDispatchCmd(), newFormulaCmd(), newMoleculeCmd(), newMemoryCmd(), newOrgCmd(), newTeamCmd(), newGrantCmd(), newWorkflowCmd(), newTemplateCmd(), newRecurrenceCmd(), newProjectCmd(), newCustomerCmd(), newConversationCmd(), newSLACmd(), newAbuseBudgetCmd(), newRetentionCmd(), newIdentityCmd(), newRoutingCmd(), newInitiativeCmd(), newRoadmapCmd(), newCycleCmd(), newViewCmd(), newDashboardCmd(), newAppCmd(), newIntakeCmd(), newTriageCmd(), newAnalyticsCmd(), newInboxCmd(), newNotifyPrefsCmd(), newNotifyCmd(), newAutomationCmd(), newCreateCmd(), newClaimCmd(), newAssignCmd(), newUpdateCmd(), newCloseCmd(), newDeleteCmd(), newQueueCmd(), newServeCmd(), newOutboxCmd(), newStaleCmd(), newLintCmd(), newOrphansCmd(), newDoctorCmd(), newStatsCmd(), newPreflightCmd())
@@ -928,15 +931,29 @@ func envDefault(name, fallback string) string {
 }
 
 func envBool(name string, fallback bool) bool {
-	value := strings.TrimSpace(envutil.Get(name))
-	if value == "" {
-		return fallback
-	}
-	parsed, err := strconv.ParseBool(value)
+	parsed, err := envBoolStrict(name, fallback)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %v; using default %t\n", err, fallback)
 		return fallback
 	}
 	return parsed
+}
+
+func envBoolStrict(name string, fallback bool) (bool, error) {
+	value := strings.TrimSpace(envutil.Get(name))
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return fallback, fmt.Errorf("%s must be a boolean, got %q", name, value)
+	}
+	return parsed, nil
+}
+
+func validateSecurityEnvironment() error {
+	_, err := envBoolStrict("NOTIFY_PREFS_REQUIRE_COORDINATOR", false)
+	return err
 }
 
 func splitPolicyReferenceEnv(value string) []string {

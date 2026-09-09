@@ -2025,11 +2025,8 @@
       "resource": "task",
       "read": false,
       "allowed_roles": [
-        "admin",
         "dispatcher",
-        "integration-bot",
-        "maintainer",
-        "operator"
+        "integration-bot"
       ],
       "required_params": [
         "assignee",

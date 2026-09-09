@@ -21,6 +21,18 @@ func TestRootCommandUsesManifestForBothInvocations(t *testing.T) {
 	}
 }
 
+func TestMalformedSecurityBooleanFailsAtBoot(t *testing.T) {
+	t.Setenv("NOTIFY_PREFS_REQUIRE_COORDINATOR", "tue")
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"notify-prefs", "set", "ignored"})
+
+	err := cmd.Execute()
+
+	if err == nil || err.Error() != `NOTIFY_PREFS_REQUIRE_COORDINATOR must be a boolean, got "tue"` {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestOutboxListCommandShowsEmptyDurableSpool(t *testing.T) {
 	cmd := newRootCmd()
 	cmd.SetArgs([]string{"outbox", "list", "--path", filepath.Join(t.TempDir(), "outbox.json")})
