@@ -17,6 +17,8 @@ import (
 	"github.com/liamg/magic"
 )
 
+const maxReportBodyBytes = 1 << 20
+
 type mirrorRequest struct {
 	URL string `json:"url"`
 }
@@ -75,7 +77,7 @@ func (bs BlossomServer) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	// read first bytes of upload so we can find out the filetype
 	b := make([]byte, min(50, size), size+1 /* the extra 1 is for checking the validity of the Content-Length */)
-	if n, err := r.Body.Read(b); err != nil && n != size {
+	if _, err := io.ReadFull(r.Body, b); err != nil {
 		blossomError(w, "failed to read initial bytes of upload body: "+err.Error(), 400)
 		return
 	}
@@ -385,8 +387,7 @@ func (bs BlossomServer) handleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (bs BlossomServer) handleReport(w http.ResponseWriter, r *http.Request) {
-	var body []byte
-	_, err := r.Body.Read(body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxReportBodyBytes))
 	if err != nil {
 		blossomError(w, "can't read request body", 400)
 		return

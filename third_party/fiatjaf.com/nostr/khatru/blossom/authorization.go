@@ -36,6 +36,9 @@ func readAuthorization(r *http.Request) (*nostr.Event, error) {
 	if expirationTag == nil {
 		return nil, fmt.Errorf("missing \"expiration\" tag")
 	}
+	if len(expirationTag) < 2 {
+		return nil, fmt.Errorf("invalid \"expiration\" tag")
+	}
 	expiration, _ := strconv.ParseInt(expirationTag[1], 10, 64)
 	if nostr.Timestamp(expiration) < nostr.Now() {
 		return nil, fmt.Errorf("event expired")

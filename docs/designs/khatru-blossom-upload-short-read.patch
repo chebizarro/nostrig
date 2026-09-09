@@ -1,0 +1,71 @@
+--- a/khatru/blossom/handlers.go
++++ b/khatru/blossom/handlers.go
+@@ -75,7 +75,7 @@ func (bs BlossomServer) handleUpload(w http.ResponseWriter, r *http.Request) {
+ 
+ 	// read first bytes of upload so we can find out the filetype
+ 	b := make([]byte, min(50, size), size+1 /* the extra 1 is for checking the validity of the Content-Length */)
+-	if n, err := r.Body.Read(b); err != nil && n != size {
++	if _, err := io.ReadFull(r.Body, b); err != nil {
+ 		blossomError(w, "failed to read initial bytes of upload body: "+err.Error(), 400)
+ 		return
+ 	}
+--- a/khatru/blossom/handlers_test.go
++++ b/khatru/blossom/handlers_test.go
+@@ -6,6 +6,7 @@ import (
+ 	"crypto/sha256"
+ 	"encoding/base64"
+ 	"encoding/json"
++	"io"
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"strconv"
+@@ -100,6 +101,49 @@ func TestHandleUploadVerifiesAuthorizationXTag(t *testing.T) {
+ 	}
+ }
+ 
++func TestHandleUploadAcceptsShortReads(t *testing.T) {
++	body := bytes.Repeat([]byte("short-read blossom upload "), 4)
++	hash := sha256.Sum256(body)
++	hashHex := nostr.HexEncodeToString(hash[:])
++	var storedBody []byte
++	server := BlossomServer{
++		ServiceURL: "https://blossom.example",
++		Store:      NewMemoryBlobIndex(),
++		StoreBlob: func(ctx context.Context, sha256 string, ext string, body []byte) error {
++			storedBody = append([]byte(nil), body...)
++			return nil
++		},
++	}
++
++	request := httptest.NewRequest(http.MethodPut, "/upload", bytes.NewReader(body))
++	request.Body = io.NopCloser(&maxChunkReader{reader: bytes.NewReader(body), max: 7})
++	request.Header.Set("Authorization", uploadAuthorization(t, hashHex))
++	request.Header.Set("Content-Length", strconv.Itoa(len(body)))
++	request.Header.Set("Content-Type", "application/octet-stream")
++	response := httptest.NewRecorder()
++
++	server.handleUpload(response, request)
++
++	if response.Code != http.StatusOK {
++		t.Fatalf("status = %d, want %d; reason: %s", response.Code, http.StatusOK, response.Header().Get("X-Reason"))
++	}
++	if !bytes.Equal(storedBody, body) {
++		t.Fatalf("stored body = %q, want %q", storedBody, body)
++	}
++}
++
++type maxChunkReader struct {
++	reader io.Reader
++	max    int
++}
++
++func (r *maxChunkReader) Read(p []byte) (int, error) {
++	if len(p) > r.max {
++		p = p[:r.max]
++	}
++	return r.reader.Read(p)
++}
++
+ func uploadAuthorization(t *testing.T, hashes ...string) string {
+ 	t.Helper()
+ 
