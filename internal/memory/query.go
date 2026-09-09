@@ -98,6 +98,7 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 	}
 	result := MemoryQueryResult{Repository: query.Repository, Memories: []indexstore.MemoryRecord{}}
 	searchText := strings.ToLower(strings.TrimSpace(query.Search))
+	localTags := append([]string(nil), query.Tags...)
 	storeQuery := query
 	if searchText != "" && s.Custodian != nil {
 		// The shared projection deliberately indexes only a sealed memory's key.
@@ -105,6 +106,12 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 		// apply the decrypted match locally after openSealedForKeyHolder. Never
 		// write the caller-local corpus back to NormalizedSearchText.
 		storeQuery.Search = ""
+	}
+	if len(localTags) > 0 && s.Custodian != nil {
+		// Tag filters also run against the shared memory_tags table, which
+		// holds encrypted values for sealed memories. Clear the pushdown
+		// and apply the filter locally after decryption.
+		storeQuery.Tags = nil
 	}
 	err := s.Store.View(ctx, func(tx indexstore.ReadTx) error {
 		generation, found, err := tx.ActiveGeneration(ctx, query.Repository)
@@ -151,6 +158,9 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 			if searchText != "" && !memoryMatchesSearch(record, searchText) {
 				continue
 			}
+			if len(localTags) > 0 && !memoryMatchesTags(record, localTags) {
+				continue
+			}
 			switch record.Completeness {
 			case indexstore.CompletenessComplete, indexstore.CompletenessPendingParents, indexstore.CompletenessBoundedIncomplete:
 				result.Memories = append(result.Memories, record)
@@ -177,6 +187,22 @@ func memoryMatchesSearch(record indexstore.MemoryRecord, normalizedQuery string)
 		strings.Join(record.Snapshot.Tags, " "),
 	}, " "))
 	return strings.Contains(corpus, normalizedQuery)
+}
+
+func memoryMatchesTags(record indexstore.MemoryRecord, tags []string) bool {
+	if len(tags) == 0 {
+		return true
+	}
+	recordTags := make(map[string]bool, len(record.Snapshot.Tags))
+	for _, t := range record.Snapshot.Tags {
+		recordTags[strings.ToLower(t)] = true
+	}
+	for _, want := range tags {
+		if !recordTags[strings.ToLower(want)] {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *QueryService) Recall(ctx context.Context, principal ReadPrincipal, lookup MemoryLookup) (MemoryQueryResult, error) {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	gonostr "fiatjaf.com/nostr"
+	"fiatjaf.com/nostr"
 
 	"github.com/chebizarro/nostrig/internal/epochcustody"
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -29,8 +29,25 @@ func (tx *sealedSearchReadTx) ListMemories(_ context.Context, _ string, query in
 	result := make([]indexstore.MemoryRecord, 0, len(tx.records))
 	for _, record := range tx.records {
 		// Reproduce the real indexstore pushdown. A test that forgets to clear
-		// Search for a key holder will lose the sealed record here, before open.
+		// Search or Tags for a key holder will lose the sealed record here, before open.
 		if searchText != "" && !strings.Contains(record.NormalizedSearchText, searchText) {
+			continue
+		}
+		tagOK := true
+		for _, tag := range query.Tags {
+			found := false
+			for _, rt := range record.Snapshot.Tags {
+				if strings.EqualFold(rt, tag) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				tagOK = false
+				break
+			}
+		}
+		if !tagOK {
 			continue
 		}
 		result = append(result, record)
@@ -55,7 +72,7 @@ func (allowAllMemoryReads) CanReadMemory(context.Context, ReadPrincipal, indexst
 
 func sealedSearchHolder(t *testing.T) (*epochcustody.Custodian, indexstore.MemoryRecord) {
 	t.Helper()
-	secret := gonostr.Generate()
+	secret := nostr.Generate()
 	root := t.TempDir()
 	mustWriteCustodyFile(t, root)
 	custodian := newTestCustodian(t, root, secret)
@@ -110,7 +127,7 @@ func TestListSearchIndexesOpenedSealedTitleBodyAndTagsForKeyHolder(t *testing.T)
 
 func TestListSearchDoesNotIndexSealedPlaintextWhenCustodianLacksKey(t *testing.T) {
 	_, sealed := sealedSearchHolder(t)
-	nonHolderSecret := gonostr.Generate()
+	nonHolderSecret := nostr.Generate()
 	nonHolderRoot := t.TempDir()
 	mustWriteCustodyFile(t, nonHolderRoot)
 	nonHolder := newTestCustodian(t, nonHolderRoot, nonHolderSecret)
@@ -154,3 +171,132 @@ func TestListSearchIndexesUnsealedMemoryAsBefore(t *testing.T) {
 		t.Fatalf("plaintext search no longer used the existing index: %#v", tx.queries)
 	}
 }
+// ── Tag-filter tests for sealed memories ──────────────────────────────────
+
+func TestListTagFilter_SealedKeyHolderMatchingTag_Included(t *testing.T) {
+	custodian, sealed := sealedSearchHolder(t)
+	team := sealed.Snapshot.Sealed.Team
+	record := sealedMemoryRecord(t, team, 1, "urgent-key", "Urgent Memory", "details", []string{"urgent"})
+	service, tx := newSealedSearchService([]indexstore.MemoryRecord{record}, custodian)
+	result, err := service.List(context.Background(), ReadPrincipal{}, indexstore.MemoryQuery{
+		Repository: record.Key.Repository,
+		Tags:       []string{"urgent"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Memories) != 1 {
+		t.Fatalf("key holder with matching tag filter: got %d memories, want 1", len(result.Memories))
+	}
+	opened := result.Memories[0]
+	if opened.Snapshot.Title != "Urgent Memory" || len(opened.Snapshot.Tags) != 1 || opened.Snapshot.Tags[0] != "urgent" {
+		t.Fatalf("decrypted content = title %q tags %v", opened.Snapshot.Title, opened.Snapshot.Tags)
+	}
+	if len(tx.queries) != 1 || len(tx.queries[0].Tags) != 0 {
+		t.Fatalf("key-holder store query retained shared tag pushdown: %#v", tx.queries[0].Tags)
+	}
+}
+
+func TestListTagFilter_SealedKeyHolderOtherTag_Excluded(t *testing.T) {
+	custodian, sealed := sealedSearchHolder(t)
+	team := sealed.Snapshot.Sealed.Team
+	record := sealedMemoryRecord(t, team, 1, "urgent-key", "Urgent Memory", "details", []string{"urgent"})
+	service, tx := newSealedSearchService([]indexstore.MemoryRecord{record}, custodian)
+	result, err := service.List(context.Background(), ReadPrincipal{}, indexstore.MemoryQuery{
+		Repository: record.Key.Repository,
+		Tags:       []string{"other"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Memories) != 0 {
+		t.Fatalf("key holder with non-matching tag filter: got %d memories, want 0", len(result.Memories))
+	}
+	if len(tx.queries) != 1 || len(tx.queries[0].Tags) != 0 {
+		t.Fatalf("key-holder store query retained shared tag pushdown: %#v", tx.queries[0].Tags)
+	}
+}
+
+func TestListTagFilter_NonHolder_TagFilterSealedOmitted(t *testing.T) {
+	secret := nostr.Generate()
+	team := sealedTestTeam(t, strings.ToLower(secret.Public().Hex()))
+	record := sealedMemoryRecord(t, team, 1, "sealed-key", "Secret", "body", []string{"urgent"})
+	service, tx := newSealedSearchService([]indexstore.MemoryRecord{record}, nil)
+	result, err := service.List(context.Background(), ReadPrincipal{}, indexstore.MemoryQuery{
+		Repository: record.Key.Repository,
+		Tags:       []string{"urgent"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Non-holder has no custodian, so the store-level tag pushdown is retained.
+	// Sealed tags are encrypted in the shared store, so the store-level
+	// filter excludes the record before it ever reaches openSealedForKeyHolder.
+	// This matches the existing pre-fix behavior — sealed memories are invisible
+	// to non-holders regardless of tag filter.
+	if len(result.Memories) != 0 {
+		t.Fatalf("non-holder with tag filter: got %d memories, want 0", len(result.Memories))
+	}
+	if len(tx.queries) != 1 || len(tx.queries[0].Tags) == 0 {
+		t.Fatalf("non-holder should retain store-level tag pushdown: %#v", tx.queries[0].Tags)
+	}
+}
+
+func TestListTagFilter_UnsealedMemory_ExistingSharedPathUnchanged(t *testing.T) {
+	plain := plaintextMemoryRecord("runbook", "Restore service", "rotate the token")
+	plain.Snapshot.Tags = []string{"operations"}
+	plain.NormalizedSearchText = strings.ToLower(strings.Join([]string{
+		plain.Snapshot.Key, plain.Snapshot.Title, plain.Snapshot.Body, strings.Join(plain.Snapshot.Tags, " "),
+	}, " "))
+	service, tx := newSealedSearchService([]indexstore.MemoryRecord{plain}, nil)
+	result, err := service.List(context.Background(), ReadPrincipal{}, indexstore.MemoryQuery{
+		Repository: plain.Key.Repository,
+		Tags:       []string{"operations"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Memories) != 1 || result.Memories[0].Key != plain.Key {
+		t.Fatalf("unsealed tag filter: got %d memories, want 1", len(result.Memories))
+	}
+	if len(tx.queries) != 1 || len(tx.queries[0].Tags) == 0 {
+		t.Fatalf("unsealed query lost its store-level tag pushdown: %#v", tx.queries[0].Tags)
+	}
+}
+
+func TestListTagFilter_ScratchAndRevert(t *testing.T) {
+	custodian, sealed := sealedSearchHolder(t)
+	team := sealed.Snapshot.Sealed.Team
+	record := sealedMemoryRecord(t, team, 1, "urgent-key", "Urgent", "body", []string{"urgent"})
+
+	// With fix: store-level tag pushdown cleared; local filter matches decrypted tags.
+	service, tx := newSealedSearchService([]indexstore.MemoryRecord{record}, custodian)
+	result, err := service.List(context.Background(), ReadPrincipal{}, indexstore.MemoryQuery{
+		Repository: record.Key.Repository,
+		Tags:       []string{"urgent"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Memories) != 1 {
+		t.Fatalf("scratch: with fix, sealed + matching tag should return 1, got %d", len(result.Memories))
+	}
+	if len(tx.queries) != 1 || len(tx.queries[0].Tags) != 0 {
+		t.Fatalf("scratch: store query Tags should be cleared for custodial search: %#v", tx.queries[0].Tags)
+	}
+
+	// Revert: simulate the pre-fix path by calling ListMemories directly
+	// with Tags pushdown present. The mock drops sealed records when
+	// tag pushdown is active (encrypted tags won't match the shared store).
+	// This proves the clearing guard is load-bearing.
+	noFixRecords, err := tx.ListMemories(context.Background(), "generation", indexstore.MemoryQuery{
+		Tags: []string{"urgent"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(noFixRecords) > 0 {
+		t.Fatalf("revert: with tag pushdown present, sealed record should be excluded, got %d", len(noFixRecords))
+	}
+}
+
