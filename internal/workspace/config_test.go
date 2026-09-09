@@ -8,11 +8,15 @@ import (
 
 func validTestConfig() Config {
 	return Config{
-		Schema:         SchemaV1,
-		RepositoryAddr: "30617:" + strings.Repeat("a", 64) + ":repo",
-		Relays:         []string{"wss://relay.example"},
-		SignerRef:      "env:MANIFEST_SIGNER_BUNKER_URL",
-		IndexPath:      DefaultIndexPath,
+		Schema:                               SchemaV1,
+		RepositoryAddr:                       "30617:" + strings.Repeat("a", 64) + ":repo",
+		Relays:                               []string{"wss://relay.example"},
+		SignerRef:                            "env:MANIFEST_SIGNER_BUNKER_URL",
+		IndexPath:                            DefaultIndexPath,
+		NotificationWorkerSignerRef:          "env:MANIFEST_NOTIFICATION_WORKER_SIGNER",
+		NotificationRelayPublishURLs:         []string{"wss://notify.example"},
+		NotificationPolicyPin:                strings.Repeat("b", 64),
+		NotificationCoordinatorCapabilityRef: "env:MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY",
 	}
 }
 
@@ -54,6 +58,9 @@ func TestDecodeConfigRejectsInvalidContracts(t *testing.T) {
 		"absolute index":       `{` + strings.Replace(base, `".manifest/index.db"`, `"/tmp/index.db"`, 1) + `}`,
 		"escaping index":       `{` + strings.Replace(base, `".manifest/index.db"`, `"../index.db"`, 1) + `}`,
 		"secret signer":        `{` + base + `,"signer_ref":"bunker://secret"}`,
+		"raw worker signer":    `{` + base + `,"notification_worker_signer_ref":"deadbeef"}`,
+		"raw coordinator":      `{` + base + `,"notification_coordinator_capability_ref":"raw-secret"}`,
+		"malformed policy pin": `{` + base + `,"notification_policy_pin":"not-an-event"}`,
 		"credential relay":     `{` + strings.Replace(base, `"wss://relay.example"`, `"wss://user:pass@relay.example"`, 1) + `}`,
 		"query relay":          `{` + strings.Replace(base, `"wss://relay.example"`, `"wss://relay.example?token=secret"`, 1) + `}`,
 		"wrong relay scheme":   `{` + strings.Replace(base, `"wss://relay.example"`, `"https://relay.example"`, 1) + `}`,

@@ -64,6 +64,59 @@ func TestResolvePrecedenceAndPathAnchoring(t *testing.T) {
 	}
 }
 
+func TestResolveNotificationDaemonPrecedence(t *testing.T) {
+	root := t.TempDir()
+	writeTestMarker(t, root, validTestConfig())
+
+	resolved, err := Resolve(ResolveOptions{StartDir: root, LookupEnv: mapLookup(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.NotificationWorkerSignerRef != "env:MANIFEST_NOTIFICATION_WORKER_SIGNER" ||
+		resolved.NotificationPolicyPin != strings.Repeat("b", 64) ||
+		resolved.Sources.NotificationWorkerSignerRef != SourceWorkspace ||
+		resolved.Sources.NotificationRelayPublishURLs != SourceWorkspace {
+		t.Fatalf("workspace notification config=%#v", resolved)
+	}
+
+	environment := map[string]string{
+		"MANIFEST_NOTIFICATION_WORKER_SIGNER_REF":          "env:MANIFEST_ENV_WORKER",
+		"MANIFEST_NOTIFICATION_RELAY_PUBLISH_URLS":         "wss://env-b.example,wss://env-a.example",
+		"MANIFEST_NOTIFICATION_POLICY_PIN":                 strings.Repeat("c", 64),
+		"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY_REF": "env:MANIFEST_ENV_CAPABILITY",
+	}
+	resolved, err = Resolve(ResolveOptions{StartDir: root, LookupEnv: mapLookup(environment)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.NotificationWorkerSignerRef != environment["MANIFEST_NOTIFICATION_WORKER_SIGNER_REF"] ||
+		resolved.NotificationPolicyPin != environment["MANIFEST_NOTIFICATION_POLICY_PIN"] ||
+		strings.Join(resolved.NotificationRelayPublishURLs, ",") != "wss://env-a.example,wss://env-b.example" ||
+		resolved.Sources.NotificationCoordinatorCapabilityRef != SourceEnvironment {
+		t.Fatalf("environment notification config=%#v", resolved)
+	}
+
+	workerRef := "env:MANIFEST_FLAG_WORKER"
+	publishURLs := []string{"wss://flag.example"}
+	policyPin := strings.Repeat("d", 64)
+	capabilityRef := "env:MANIFEST_FLAG_CAPABILITY"
+	resolved, err = Resolve(ResolveOptions{
+		StartDir: root, LookupEnv: mapLookup(environment),
+		Overrides: Overrides{
+			NotificationWorkerSignerRef: &workerRef, NotificationRelayPublishURLs: &publishURLs,
+			NotificationPolicyPin: &policyPin, NotificationCoordinatorCapabilityRef: &capabilityRef,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.NotificationWorkerSignerRef != workerRef || resolved.NotificationPolicyPin != policyPin ||
+		resolved.NotificationCoordinatorCapabilityRef != capabilityRef ||
+		resolved.Sources.NotificationRelayPublishURLs != SourceFlag {
+		t.Fatalf("flag notification config=%#v", resolved)
+	}
+}
+
 func TestResolveLegacyRelayEnvironmentTierAndSafeDefaults(t *testing.T) {
 	outside := t.TempDir()
 	resolved, err := Resolve(ResolveOptions{StartDir: outside, LookupEnv: mapLookup(map[string]string{
@@ -75,6 +128,10 @@ func TestResolveLegacyRelayEnvironmentTierAndSafeDefaults(t *testing.T) {
 	}
 	if resolved.Sources.Relays != SourceEnvironment || strings.Join(resolved.Relays, ",") != "wss://a.example,wss://b.example" {
 		t.Fatalf("resolved relays=%#v sources=%#v", resolved.Relays, resolved.Sources)
+	}
+	if resolved.Sources.NotificationRelayPublishURLs != SourceDefault ||
+		strings.Join(resolved.NotificationRelayPublishURLs, ",") != "wss://a.example,wss://b.example" {
+		t.Fatalf("default notification publish relays=%#v sources=%#v", resolved.NotificationRelayPublishURLs, resolved.Sources)
 	}
 	if resolved.RepositoryAddr != "" || resolved.IndexPath != "" || resolved.Sources.IndexPath != SourceDefault {
 		t.Fatalf("unsafe outside-workspace defaults: %#v", resolved)

@@ -18,23 +18,48 @@ import (
 )
 
 const (
-	SchemaV1         = "manifest.workspace.v1"
-	DefaultIndexPath = ".manifest/index.db"
-	maxConfigBytes   = 64 << 10
-	maxRelays           = 16
-	maxBlossomServers   = 16
+	SchemaV1          = "manifest.workspace.v1"
+	DefaultIndexPath  = ".manifest/index.db"
+	maxConfigBytes    = 64 << 10
+	maxRelays         = 16
+	maxBlossomServers = 16
 )
 
-var signerReferencePattern = regexp.MustCompile(`^env:MANIFEST_[A-Z0-9_]+$`)
+var (
+	signerReferencePattern = regexp.MustCompile(`^env:MANIFEST_[A-Z0-9_]+$`)
+	eventIDPattern         = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// EnvReferenceError identifies a fail-closed non-secret env:MANIFEST_* reference
+// failure without ever including the dereferenced value.
+type EnvReferenceError struct {
+	Field     string
+	Reference string
+	Detail    string
+}
+
+func (e *EnvReferenceError) Error() string {
+	if e.Reference == "" {
+		return fmt.Sprintf("%s: %s", e.Field, e.Detail)
+	}
+	return fmt.Sprintf("%s %q: %s", e.Field, e.Reference, e.Detail)
+}
 
 // Config is the strict, versioned .manifest/workspace.json contract.
 type Config struct {
-	Schema         string   `json:"schema"`
-	RepositoryAddr string   `json:"repository_addr"`
-	Relays         []string `json:"relays"`
-	BlossomServers []string `json:"blossom_servers,omitempty"`
-	SignerRef      string   `json:"signer_ref,omitempty"`
-	IndexPath      string   `json:"index_path"`
+	Schema                       string   `json:"schema"`
+	RepositoryAddr               string   `json:"repository_addr"`
+	Relays                       []string `json:"relays"`
+	BlossomServers               []string `json:"blossom_servers,omitempty"`
+	SignerRef                    string   `json:"signer_ref,omitempty"`
+	IndexPath                    string   `json:"index_path"`
+	NotificationWorkerSignerRef  string   `json:"notification_worker_signer_ref,omitempty"`
+	NotificationRelayPublishURLs []string `json:"notification_relay_publish_urls,omitempty"`
+	NotificationPolicyPin        string   `json:"notification_policy_pin,omitempty"`
+	// The coordinator secret is the epoch-authority key and must never be placed
+	// in workspace configuration. habw will supply a remote decrypter behind this
+	// capability reference; raw coordinator secrets are intentionally refused.
+	NotificationCoordinatorCapabilityRef string `json:"notification_coordinator_capability_ref,omitempty"`
 }
 
 // DecodeConfig rejects unknown fields, duplicate top-level fields, trailing
@@ -104,22 +129,91 @@ func NormalizeConfig(config Config) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	signerRef := strings.TrimSpace(config.SignerRef)
-	if signerRef != "" && !signerReferencePattern.MatchString(signerRef) {
-		return Config{}, fmt.Errorf("signer_ref must be empty or an env:MANIFEST_* reference")
+	signerRef, err := normalizeEnvReference("signer_ref", config.SignerRef, false)
+	if err != nil {
+		return Config{}, err
 	}
 	indexPath, err := normalizeWorkspaceIndexPath(config.IndexPath)
 	if err != nil {
 		return Config{}, err
 	}
+	workerSignerRef, err := normalizeEnvReference("notification_worker_signer_ref", config.NotificationWorkerSignerRef, false)
+	if err != nil {
+		return Config{}, err
+	}
+	publishURLs, err := normalizeRelaySet(config.NotificationRelayPublishURLs, false)
+	if err != nil {
+		return Config{}, fmt.Errorf("notification_relay_publish_urls: %w", err)
+	}
+	policyPin, err := normalizePolicyPin("notification_policy_pin", config.NotificationPolicyPin, false)
+	if err != nil {
+		return Config{}, err
+	}
+	capabilityRef, err := normalizeEnvReference("notification_coordinator_capability_ref", config.NotificationCoordinatorCapabilityRef, false)
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
-		Schema:         SchemaV1,
-		RepositoryAddr: repository,
-		Relays:         relays,
-		BlossomServers: blossomServers,
-		SignerRef:      signerRef,
-		IndexPath:      indexPath,
+		Schema:                               SchemaV1,
+		RepositoryAddr:                       repository,
+		Relays:                               relays,
+		BlossomServers:                       blossomServers,
+		SignerRef:                            signerRef,
+		IndexPath:                            indexPath,
+		NotificationWorkerSignerRef:          workerSignerRef,
+		NotificationRelayPublishURLs:         publishURLs,
+		NotificationPolicyPin:                policyPin,
+		NotificationCoordinatorCapabilityRef: capabilityRef,
 	}, nil
+}
+
+func normalizeEnvReference(field, value string, required bool) (string, error) {
+	reference := strings.TrimSpace(value)
+	if reference == "" {
+		if required {
+			return "", &EnvReferenceError{Field: field, Detail: "an env:MANIFEST_* reference is required"}
+		}
+		return "", nil
+	}
+	if !signerReferencePattern.MatchString(reference) {
+		return "", &EnvReferenceError{
+			Field: field, Reference: reference,
+			Detail: "must be an env:MANIFEST_* reference; raw secrets are refused",
+		}
+	}
+	return reference, nil
+}
+
+func normalizePolicyPin(field, value string, required bool) (string, error) {
+	pin := strings.ToLower(strings.TrimSpace(value))
+	if pin == "" {
+		if required {
+			return "", fmt.Errorf("%s is required", field)
+		}
+		return "", nil
+	}
+	if !eventIDPattern.MatchString(pin) {
+		return "", fmt.Errorf("%s must be a 64-character hex event ID, got %q", field, value)
+	}
+	return pin, nil
+}
+
+// ResolveEnvReference validates and dereferences a non-secret env reference.
+// Errors name only the field and reference, never the resolved secret or token.
+func ResolveEnvReference(field, reference string, lookup LookupEnv) (string, error) {
+	reference, err := normalizeEnvReference(field, reference, true)
+	if err != nil {
+		return "", err
+	}
+	if lookup == nil {
+		return "", &EnvReferenceError{Field: field, Reference: reference, Detail: "environment lookup is required"}
+	}
+	name := strings.TrimPrefix(reference, "env:")
+	value, ok := lookup(name)
+	if !ok || strings.TrimSpace(value) == "" {
+		return "", &EnvReferenceError{Field: field, Reference: reference, Detail: fmt.Sprintf("%s is unset or empty", name)}
+	}
+	return strings.TrimSpace(value), nil
 }
 
 func normalizeRepository(value string) (string, error) {

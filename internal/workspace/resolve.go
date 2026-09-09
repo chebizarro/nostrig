@@ -22,10 +22,14 @@ const (
 
 // Overrides uses pointers so explicitly supplied empty values remain visible.
 type Overrides struct {
-	RepositoryAddr *string
-	Relays         *[]string
-	SignerRef      *string
-	IndexPath      *string
+	RepositoryAddr                       *string
+	Relays                               *[]string
+	SignerRef                            *string
+	IndexPath                            *string
+	NotificationWorkerSignerRef          *string
+	NotificationRelayPublishURLs         *[]string
+	NotificationPolicyPin                *string
+	NotificationCoordinatorCapabilityRef *string
 }
 
 type LookupEnv func(string) (string, bool)
@@ -39,21 +43,29 @@ type ResolveOptions struct {
 }
 
 type ResolvedSources struct {
-	RepositoryAddr ValueSource `json:"repository_addr"`
-	Relays         ValueSource `json:"relays"`
-	SignerRef      ValueSource `json:"signer_ref"`
-	IndexPath      ValueSource `json:"index_path"`
+	RepositoryAddr                       ValueSource `json:"repository_addr"`
+	Relays                               ValueSource `json:"relays"`
+	SignerRef                            ValueSource `json:"signer_ref"`
+	IndexPath                            ValueSource `json:"index_path"`
+	NotificationWorkerSignerRef          ValueSource `json:"notification_worker_signer_ref"`
+	NotificationRelayPublishURLs         ValueSource `json:"notification_relay_publish_urls"`
+	NotificationPolicyPin                ValueSource `json:"notification_policy_pin"`
+	NotificationCoordinatorCapabilityRef ValueSource `json:"notification_coordinator_capability_ref"`
 }
 
 // Resolved is canonical command configuration. IndexPath is absolute.
 type Resolved struct {
-	RepositoryAddr string          `json:"repository_addr"`
-	Relays         []string        `json:"relays"`
-	SignerRef      string          `json:"signer_ref"`
-	IndexPath      string          `json:"index_path"`
-	Sources        ResolvedSources `json:"sources"`
-	Workspace      *Discovery      `json:"workspace,omitempty"`
-	Config         *Config         `json:"-"`
+	RepositoryAddr                       string          `json:"repository_addr"`
+	Relays                               []string        `json:"relays"`
+	SignerRef                            string          `json:"signer_ref"`
+	IndexPath                            string          `json:"index_path"`
+	NotificationWorkerSignerRef          string          `json:"notification_worker_signer_ref"`
+	NotificationRelayPublishURLs         []string        `json:"notification_relay_publish_urls"`
+	NotificationPolicyPin                string          `json:"notification_policy_pin"`
+	NotificationCoordinatorCapabilityRef string          `json:"notification_coordinator_capability_ref"`
+	Sources                              ResolvedSources `json:"sources"`
+	Workspace                            *Discovery      `json:"workspace,omitempty"`
+	Config                               *Config         `json:"-"`
 }
 
 // Resolve applies flag > environment > workspace > default precedence. A
@@ -133,6 +145,26 @@ func Resolve(options ResolveOptions) (Resolved, error) {
 		return Resolved{}, err
 	}
 
+	if options.Overrides.NotificationRelayPublishURLs != nil {
+		if len(*options.Overrides.NotificationRelayPublishURLs) == 0 {
+			return Resolved{}, fmt.Errorf("explicit notification relay publish URL set must not be empty")
+		}
+		resolved.NotificationRelayPublishURLs, err = normalizeRelaySet(*options.Overrides.NotificationRelayPublishURLs, true)
+		resolved.Sources.NotificationRelayPublishURLs = SourceFlag
+	} else if value, ok := lookup("MANIFEST_NOTIFICATION_RELAY_PUBLISH_URLS"); ok {
+		resolved.NotificationRelayPublishURLs, err = normalizeRelaySet(splitList(value), true)
+		resolved.Sources.NotificationRelayPublishURLs = SourceEnvironment
+	} else if config != nil && len(config.NotificationRelayPublishURLs) > 0 {
+		resolved.NotificationRelayPublishURLs = append([]string(nil), config.NotificationRelayPublishURLs...)
+		resolved.Sources.NotificationRelayPublishURLs = SourceWorkspace
+	} else {
+		resolved.NotificationRelayPublishURLs = append([]string(nil), resolved.Relays...)
+		resolved.Sources.NotificationRelayPublishURLs = SourceDefault
+	}
+	if err != nil {
+		return Resolved{}, fmt.Errorf("notification_relay_publish_urls: %w", err)
+	}
+
 	if options.Overrides.SignerRef != nil {
 		value := strings.TrimSpace(*options.Overrides.SignerRef)
 		if value == "" {
@@ -155,6 +187,60 @@ func Resolve(options ResolveOptions) (Resolved, error) {
 		resolved.Sources.SignerRef = SourceWorkspace
 	} else {
 		resolved.Sources.SignerRef = SourceDefault
+	}
+
+	if options.Overrides.NotificationWorkerSignerRef != nil {
+		resolved.NotificationWorkerSignerRef, err = normalizeEnvReference(
+			"notification_worker_signer_ref", *options.Overrides.NotificationWorkerSignerRef, true)
+		resolved.Sources.NotificationWorkerSignerRef = SourceFlag
+	} else if value, ok := lookup("MANIFEST_NOTIFICATION_WORKER_SIGNER_REF"); ok {
+		resolved.NotificationWorkerSignerRef, err = normalizeEnvReference(
+			"MANIFEST_NOTIFICATION_WORKER_SIGNER_REF", value, true)
+		resolved.Sources.NotificationWorkerSignerRef = SourceEnvironment
+	} else if config != nil {
+		resolved.NotificationWorkerSignerRef = config.NotificationWorkerSignerRef
+		resolved.Sources.NotificationWorkerSignerRef = SourceWorkspace
+	} else {
+		resolved.Sources.NotificationWorkerSignerRef = SourceDefault
+	}
+	if err != nil {
+		return Resolved{}, err
+	}
+
+	if options.Overrides.NotificationPolicyPin != nil {
+		resolved.NotificationPolicyPin, err = normalizePolicyPin(
+			"notification_policy_pin", *options.Overrides.NotificationPolicyPin, true)
+		resolved.Sources.NotificationPolicyPin = SourceFlag
+	} else if value, ok := lookup("MANIFEST_NOTIFICATION_POLICY_PIN"); ok {
+		resolved.NotificationPolicyPin, err = normalizePolicyPin(
+			"MANIFEST_NOTIFICATION_POLICY_PIN", value, true)
+		resolved.Sources.NotificationPolicyPin = SourceEnvironment
+	} else if config != nil {
+		resolved.NotificationPolicyPin = config.NotificationPolicyPin
+		resolved.Sources.NotificationPolicyPin = SourceWorkspace
+	} else {
+		resolved.Sources.NotificationPolicyPin = SourceDefault
+	}
+	if err != nil {
+		return Resolved{}, err
+	}
+
+	if options.Overrides.NotificationCoordinatorCapabilityRef != nil {
+		resolved.NotificationCoordinatorCapabilityRef, err = normalizeEnvReference(
+			"notification_coordinator_capability_ref", *options.Overrides.NotificationCoordinatorCapabilityRef, true)
+		resolved.Sources.NotificationCoordinatorCapabilityRef = SourceFlag
+	} else if value, ok := lookup("MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY_REF"); ok {
+		resolved.NotificationCoordinatorCapabilityRef, err = normalizeEnvReference(
+			"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY_REF", value, true)
+		resolved.Sources.NotificationCoordinatorCapabilityRef = SourceEnvironment
+	} else if config != nil {
+		resolved.NotificationCoordinatorCapabilityRef = config.NotificationCoordinatorCapabilityRef
+		resolved.Sources.NotificationCoordinatorCapabilityRef = SourceWorkspace
+	} else {
+		resolved.Sources.NotificationCoordinatorCapabilityRef = SourceDefault
+	}
+	if err != nil {
+		return Resolved{}, err
 	}
 
 	if options.Overrides.IndexPath != nil {
