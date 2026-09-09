@@ -81,7 +81,7 @@ func TestBeadsV103FixtureDecodesLosslessly(t *testing.T) {
 func TestCompleteProtoCanonicalRoundTrip(t *testing.T) {
 	now := time.Date(2026, 7, 22, 1, 2, 3, 4, time.UTC)
 	hash := strings.Repeat("a", 64)
-	ref := &pb.ArtifactReference{Kind: "evidence", Url: "https://blossom.example/" + hash, Sha256: hash, MediaType: "application/json", SizeBytes: 42}
+	ref := &pb.ArtifactReference{Kind: "evidence", Url: "https://blossom.example/" + hash, Sha256: hash, MediaType: "application/json", SizeBytes: 64}
 	depCount, dependentCount, commentCount := int32(1), int32(2), int32(1)
 	issue := &pb.Issue{
 		Id: "task-1", Title: "complete", Description: "body", Status: pb.Status_STATUS_BLOCKED,

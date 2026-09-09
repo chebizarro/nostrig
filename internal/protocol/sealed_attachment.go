@@ -15,6 +15,10 @@ const (
 // retention expiry carried by an attachment reference and its sealed envelope.
 var ErrAttachmentExpiryBinding = errors.New("attachment expiry binding is invalid")
 
+// ErrAttachmentNameBinding identifies a disagreement between the optional
+// attachment name carried by a reference and its sealed envelope.
+var ErrAttachmentNameBinding = errors.New("attachment name binding is invalid")
+
 // AttachmentEnvelopeV1 is the public context a sealed attachment must agree
 // with after it is opened.
 //
@@ -31,6 +35,10 @@ type AttachmentEnvelopeV1 struct {
 	Team            string `json:"team"`
 	Epoch           uint64 `json:"epoch"`
 	PlaintextDigest string `json:"plaintext_digest"`
+	// Name is the plaintext filename sealed with the attachment. When the
+	// annotation is present on a Blossom reference, the reference copy and the
+	// sealed copy must agree — changing only one side is detectable.
+	Name string `json:"name,omitempty"`
 	// ExpiresAt is the author's optional retention opt-in in Unix seconds. It
 	// is sealed with the other binding fields so removing or changing the
 	// public reference copy is detectable. Nil means no expiry.
@@ -46,6 +54,7 @@ func (envelope AttachmentEnvelopeV1) Equal(other AttachmentEnvelopeV1) bool {
 		envelope.Team == other.Team &&
 		envelope.Epoch == other.Epoch &&
 		envelope.PlaintextDigest == other.PlaintextDigest &&
+		envelope.Name == other.Name &&
 		equalOptionalInt64(envelope.ExpiresAt, other.ExpiresAt)
 }
 
@@ -65,13 +74,26 @@ func ValidateAttachmentExpiryBinding(referenceExpiresAt, envelopeExpiresAt *int6
 	return nil
 }
 
+// ValidateAttachmentNameBinding requires the reference and envelope name
+// copies to match. Both empty is valid; a mismatch between reference and
+// envelope (including one set and the other empty) is rejected.
+func ValidateAttachmentNameBinding(referenceName, envelopeName string) error {
+	if referenceName != envelopeName {
+		return fmt.Errorf("attachment reference and envelope names must agree: %w", ErrAttachmentNameBinding)
+	}
+	return nil
+}
+
 // ValidateAttachmentEnvelopeV1Binding validates the envelope and its public
-// reference-side expiry copy as one inseparable binding.
-func ValidateAttachmentEnvelopeV1Binding(envelope *AttachmentEnvelopeV1, referenceExpiresAt *int64) error {
+// reference-side expiry and name copies as one inseparable binding.
+func ValidateAttachmentEnvelopeV1Binding(envelope *AttachmentEnvelopeV1, referenceExpiresAt *int64, referenceName string) error {
 	if err := ValidateAttachmentEnvelopeV1(envelope); err != nil {
 		return err
 	}
-	return ValidateAttachmentExpiryBinding(referenceExpiresAt, envelope.ExpiresAt)
+	if err := ValidateAttachmentExpiryBinding(referenceExpiresAt, envelope.ExpiresAt); err != nil {
+		return err
+	}
+	return ValidateAttachmentNameBinding(referenceName, envelope.Name)
 }
 
 // ValidateAttachmentEnvelopeV1 checks the public attachment binding without

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	pb "github.com/chebizarro/nostrig/gen/beads"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -651,6 +652,9 @@ func validateArtifacts(refs []ArtifactDocument, requireBlossom bool) error {
 		if ref.ExpiresAt != nil && *ref.ExpiresAt <= 0 {
 			return fmt.Errorf("artifact expires_at must be positive Unix seconds")
 		}
+		if ref.SizeBytes != 0 && (!protocol.IsPadmeBucket(ref.SizeBytes) || ref.SizeBytes < protocol.MinPadmeAttachmentSize) {
+			return fmt.Errorf("artifact size_bytes %d is not a valid Padme bucket (min %d)", ref.SizeBytes, protocol.MinPadmeAttachmentSize)
+		}
 		reference := strings.TrimSpace(ref.Reference)
 		if reference != "" {
 			if requireBlossom {
@@ -877,7 +881,7 @@ func artifactsFromProto(in []*pb.ArtifactReference) []ArtifactDocument {
 	return out
 }
 func artifactFromProto(ref *pb.ArtifactReference) ArtifactDocument {
-	return ArtifactDocument{Kind: ref.Kind, URL: ref.Url, SHA256: ref.Sha256, MediaType: ref.MediaType, SizeBytes: ref.SizeBytes, Name: ref.Name, Reference: ref.Reference}
+	return ArtifactDocument{Kind: ref.Kind, URL: ref.Url, SHA256: ref.Sha256, MediaType: ref.MediaType, SizeBytes: ref.SizeBytes, Name: ref.Name, Reference: ref.Reference, ExpiresAt: ref.ExpiresAt}
 }
 func artifactsToProto(in []ArtifactDocument) []*pb.ArtifactReference {
 	out := make([]*pb.ArtifactReference, 0, len(in))
@@ -887,7 +891,7 @@ func artifactsToProto(in []ArtifactDocument) []*pb.ArtifactReference {
 	return out
 }
 func artifactToProto(ref ArtifactDocument) *pb.ArtifactReference {
-	return &pb.ArtifactReference{Kind: ref.Kind, Url: ref.URL, Sha256: ref.SHA256, MediaType: ref.MediaType, SizeBytes: ref.SizeBytes, Name: ref.Name, Reference: ref.Reference}
+	return &pb.ArtifactReference{Kind: ref.Kind, Url: ref.URL, Sha256: ref.SHA256, MediaType: ref.MediaType, SizeBytes: ref.SizeBytes, Name: ref.Name, Reference: ref.Reference, ExpiresAt: ref.ExpiresAt}
 }
 
 func ts(value *timestamppb.Timestamp) string {

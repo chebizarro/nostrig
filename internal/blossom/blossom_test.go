@@ -182,7 +182,7 @@ func TestSealedAttachmentExpiryMatchingRoundTrip(t *testing.T) {
 	artifact := protocol.TaskArtifact{
 		URL: reference.URL, SHA256: reference.SHA256, SizeBytes: reference.SizeBytes, ExpiresAt: reference.ExpiresAt,
 	}
-	if err := protocol.ValidateAttachmentEnvelopeV1Binding(&reference.Envelope, artifact.ExpiresAt); err != nil {
+	if err := protocol.ValidateAttachmentEnvelopeV1Binding(&reference.Envelope, artifact.ExpiresAt, artifact.Name); err != nil {
 		t.Fatalf("artifact expires_at and matching envelope were refused: %v", err)
 	}
 	// Mutating the caller-owned pointer after upload must not change either copy

@@ -41,6 +41,9 @@ type Reference struct {
 	SHA256    string                        `json:"sha256"`
 	SizeBytes uint64                        `json:"size_bytes"`
 	Envelope  protocol.AttachmentEnvelopeV1 `json:"envelope"`
+	// Name is the clear filename copy bound to Envelope.Name. When the
+	// annotation is present it must agree with the sealed copy.
+	Name string `json:"name,omitempty"`
 	// ExpiresAt is the clear retention copy bound to Envelope.ExpiresAt.
 	ExpiresAt *int64 `json:"expires_at,omitempty"`
 }
@@ -138,6 +141,7 @@ func (c *Client) Upload(ctx context.Context, envelope protocol.AttachmentEnvelop
 		SizeBytes: protocol.PadmeBucket(uint64(len(stored))),
 		Envelope:  envelope,
 		ExpiresAt: copyOptionalInt64(envelope.ExpiresAt),
+		Name:      envelope.Name,
 	}, nil
 }
 
@@ -156,7 +160,7 @@ func (c *Client) Download(ctx context.Context, reference *Reference, key manifes
 	if reference == nil {
 		return nil, ErrAttachmentEnvelope
 	}
-	if err := protocol.ValidateAttachmentEnvelopeV1Binding(&reference.Envelope, reference.ExpiresAt); err != nil {
+	if err := protocol.ValidateAttachmentEnvelopeV1Binding(&reference.Envelope, reference.ExpiresAt, reference.Name); err != nil {
 		return nil, ErrAttachmentEnvelope
 	}
 	decoded, err := hex.DecodeString(reference.SHA256)

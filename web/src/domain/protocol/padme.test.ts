@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadCorpus, type CorpusFile } from '../../test/corpus'
-import { padmeBucket } from './padme'
+import { isPadmeBucket, MIN_PADME_ATTACHMENT_SIZE, padmeBucket } from './padme'
 import type { JsonObject } from '../wire/types'
 
 function sharedVectors(): { plaintext_length: number; padme_bucket: number }[] {
@@ -58,5 +58,18 @@ describe('padmeBucket', () => {
   it('does not push zero to nonzero (reference artifact safety)', () => {
     expect(padmeBucket(0)).toBe(0)
     expect(padmeBucket(padmeBucket(0))).toBe(0)
+  })
+
+  it('isPadmeBucket identifies canonical bucket values', () => {
+    for (const vector of sharedVectors()) {
+      expect(isPadmeBucket(vector.padme_bucket), `isPadmeBucket(${vector.padme_bucket})`).toBe(true)
+    }
+    for (const nonBucket of [3, 5, 10, 42, 99, 100, 1000, 5000]) {
+      if (!isPadmeBucket(nonBucket)) {
+        expect(isPadmeBucket(nonBucket), `isPadmeBucket(${nonBucket})`).toBe(false)
+      }
+    }
+    expect(isPadmeBucket(64)).toBe(true)
+    expect(isPadmeBucket(MIN_PADME_ATTACHMENT_SIZE)).toBe(true)
   })
 })

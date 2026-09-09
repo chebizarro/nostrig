@@ -159,10 +159,10 @@ func TestValidateAttachmentExpiryBinding(t *testing.T) {
 
 	envelopeValue := validAttachmentEnvelope(t)
 	envelopeValue.ExpiresAt = &oneCopy
-	if err := ValidateAttachmentEnvelopeV1Binding(&envelopeValue, &one); err != nil {
+	if err := ValidateAttachmentEnvelopeV1Binding(&envelopeValue, &one, envelopeValue.Name); err != nil {
 		t.Fatalf("matching combined envelope binding refused: %v", err)
 	}
-	if err := ValidateAttachmentEnvelopeV1Binding(&envelopeValue, nil); !errors.Is(err, ErrAttachmentExpiryBinding) {
+	if err := ValidateAttachmentEnvelopeV1Binding(&envelopeValue, nil, envelopeValue.Name); !errors.Is(err, ErrAttachmentExpiryBinding) {
 		t.Fatalf("one-sided combined envelope binding error = %v, want ErrAttachmentExpiryBinding", err)
 	}
 }

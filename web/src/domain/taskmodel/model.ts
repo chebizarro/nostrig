@@ -1,6 +1,7 @@
 import { compareGoStrings, encodeGoJson } from '../wire/canonical-json'
 import { sha256HexOfString } from '../wire/digest'
 import type { JsonObject } from '../wire/types'
+import { isPadmeBucket, MIN_PADME_ATTACHMENT_SIZE } from '../protocol/padme'
 
 export const CURRENT_SCHEMA = 'cascadia.task-state.v2'
 
@@ -375,8 +376,8 @@ function validateArtifacts(values: readonly ArtifactDocument[] | undefined, requ
     if (path === undefined || pathBase(path) !== hash) {
       throw new Error('artifact must use a content-addressed Blossom URL ending in its sha256')
     }
-    if (artifact.size_bytes !== undefined && (!Number.isSafeInteger(artifact.size_bytes) || artifact.size_bytes < 0)) {
-      throw new Error('artifact size_bytes must be a non-negative safe integer')
+    if (artifact.size_bytes !== undefined && (!Number.isSafeInteger(artifact.size_bytes) || artifact.size_bytes < 0 || !isPadmeBucket(artifact.size_bytes) || artifact.size_bytes < MIN_PADME_ATTACHMENT_SIZE)) {
+      throw new Error(`artifact size_bytes ${artifact.size_bytes} is not a valid Padme bucket (min ${MIN_PADME_ATTACHMENT_SIZE})`)
     }
   }
 }

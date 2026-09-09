@@ -699,6 +699,7 @@ type ArtifactReference struct {
 	SizeBytes     uint64                 `protobuf:"varint,5,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	Name          string                 `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`
 	Reference     string                 `protobuf:"bytes,7,opt,name=reference,proto3" json:"reference,omitempty"` // Lightweight event, commit, URL, or external evidence ID.
+	ExpiresAt     *int64                 `protobuf:"varint,8,opt,name=expires_at,json=expiresAt,proto3,oneof" json:"expires_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -780,6 +781,13 @@ func (x *ArtifactReference) GetReference() string {
 		return x.Reference
 	}
 	return ""
+}
+
+func (x *ArtifactReference) GetExpiresAt() int64 {
+	if x != nil && x.ExpiresAt != nil {
+		return *x.ExpiresAt
+	}
+	return 0
 }
 
 // Checkpoint is a durable progress or handoff record.
@@ -1540,7 +1548,7 @@ const file_beads_proto_rawDesc = "" +
 	"\x06author\x18\x03 \x01(\tR\x06author\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x129\n" +
 	"\n" +
-	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xc1\x01\n" +
+	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xf4\x01\n" +
 	"\x11ArtifactReference\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x16\n" +
@@ -1550,7 +1558,10 @@ const file_beads_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x05 \x01(\x04R\tsizeBytes\x12\x12\n" +
 	"\x04name\x18\x06 \x01(\tR\x04name\x12\x1c\n" +
-	"\treference\x18\a \x01(\tR\treference\"\xd5\x01\n" +
+	"\treference\x18\a \x01(\tR\treference\x12\"\n" +
+	"\n" +
+	"expires_at\x18\b \x01(\x03H\x00R\texpiresAt\x88\x01\x01B\r\n" +
+	"\v_expires_at\"\xd5\x01\n" +
 	"\n" +
 	"Checkpoint\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -1719,6 +1730,7 @@ func file_beads_proto_init() {
 		return
 	}
 	file_beads_proto_msgTypes[0].OneofWrappers = []any{}
+	file_beads_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

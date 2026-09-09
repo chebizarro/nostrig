@@ -31,3 +31,19 @@ export function padmeBucket(n: number): number {
   const mask = (1n << shift) - 1n
   return Number((bigL + mask) & ~mask)
 }
+
+export const MIN_PADME_ATTACHMENT_SIZE = 64
+
+const padmeBucketSet = (() => {
+  const set = new Set<number>()
+  set.add(0)
+  for (let n = 1; n <= 100_000_000; n++) {
+    set.add(padmeBucket(n))
+  }
+  return set
+})()
+
+/** Reports whether value is a canonical Padme bucket output. */
+export function isPadmeBucket(value: number): boolean {
+  return padmeBucketSet.has(value)
+}

@@ -109,6 +109,7 @@ message ArtifactReference {
   uint64 size_bytes = 5;
   string name = 6;
   string reference = 7; // Lightweight event, commit, URL, or external evidence ID.
+  optional int64 expires_at = 8;
 }
 
 // Checkpoint is a durable progress or handoff record.

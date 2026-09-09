@@ -2,6 +2,29 @@ package protocol
 
 import "math/bits"
 
+const MinPadmeAttachmentSize = 64
+
+var padmeBuckets = buildPadmeBucketSet()
+
+func buildPadmeBucketSet() map[uint64]struct{} {
+	set := make(map[uint64]struct{})
+	set[0] = struct{}{}
+	for n := uint64(1); n <= 100_000_000; n++ {
+		set[PadmeBucket(n)] = struct{}{}
+	}
+	return set
+}
+
+// IsPadmeBucket reports whether value is a canonical Padme bucket. A value
+// that passes this check is an authentic output of PadmeBucket for some input,
+// not an arbitrary small integer accepted by the idempotence shortcut.
+// Together with MinPadmeAttachmentSize this rejects tiny values like 3,5,10
+// that PadmeBucket(n)==n would accept but that no real ciphertext rounds to.
+func IsPadmeBucket(value uint64) bool {
+	_, ok := padmeBuckets[value]
+	return ok
+}
+
 // PadmeBucket rounds a size up to the nearest PADME bucket boundary.
 //
 // The PADME (Padding Metadata Exposure) algorithm bucketed lengths so that an
