@@ -97,13 +97,22 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 		return MemoryQueryResult{}, fmt.Errorf("memory access policy is unavailable")
 	}
 	result := MemoryQueryResult{Repository: query.Repository, Memories: []indexstore.MemoryRecord{}}
+	searchText := strings.ToLower(strings.TrimSpace(query.Search))
+	storeQuery := query
+	if searchText != "" && s.Custodian != nil {
+		// The shared projection deliberately indexes only a sealed memory's key.
+		// A key holder must therefore fetch the authorized candidate set and
+		// apply the decrypted match locally after openSealedForKeyHolder. Never
+		// write the caller-local corpus back to NormalizedSearchText.
+		storeQuery.Search = ""
+	}
 	err := s.Store.View(ctx, func(tx indexstore.ReadTx) error {
 		generation, found, err := tx.ActiveGeneration(ctx, query.Repository)
 		if err != nil || !found {
 			return err
 		}
 		result.GenerationID = generation
-		records, err := tx.ListMemories(ctx, generation, query)
+		records, err := tx.ListMemories(ctx, generation, storeQuery)
 		if err != nil {
 			return err
 		}
@@ -113,6 +122,11 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 				continue
 			}
 			if record.Snapshot.ExpiresAt != nil && *record.Snapshot.ExpiresAt <= now {
+				continue
+			}
+			// Clearing the shared search predicate widens only sealed candidates.
+			// Preserve the old pre-authorization filtering order for plaintext.
+			if searchText != "" && storeQuery.Search == "" && record.Snapshot.Sealed == nil && !memoryMatchesSearch(record, searchText) {
 				continue
 			}
 			allowed, err := s.Access.CanReadMemory(ctx, principal, record)
@@ -134,6 +148,9 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 				}
 				record = opened
 			}
+			if searchText != "" && !memoryMatchesSearch(record, searchText) {
+				continue
+			}
 			switch record.Completeness {
 			case indexstore.CompletenessComplete, indexstore.CompletenessPendingParents, indexstore.CompletenessBoundedIncomplete:
 				result.Memories = append(result.Memories, record)
@@ -146,6 +163,20 @@ func (s *QueryService) listAt(ctx context.Context, principal ReadPrincipal, quer
 		return nil
 	})
 	return result, err
+}
+
+// memoryMatchesSearch builds the caller-local memory search corpus. Sealed
+// records reach this function only after openSealedForKeyHolder has returned an
+// opened in-memory copy. The derived plaintext is intentionally never assigned
+// to MemoryRecord.NormalizedSearchText, which belongs to the shared projection.
+func memoryMatchesSearch(record indexstore.MemoryRecord, normalizedQuery string) bool {
+	corpus := strings.ToLower(strings.Join([]string{
+		record.Snapshot.Key,
+		record.Snapshot.Title,
+		record.Snapshot.Body,
+		strings.Join(record.Snapshot.Tags, " "),
+	}, " "))
+	return strings.Contains(corpus, normalizedQuery)
 }
 
 func (s *QueryService) Recall(ctx context.Context, principal ReadPrincipal, lookup MemoryLookup) (MemoryQueryResult, error) {
@@ -384,4 +415,3 @@ func (s *QueryService) now() time.Time {
 	}
 	return time.Now().UTC().Truncate(time.Second)
 }
-
