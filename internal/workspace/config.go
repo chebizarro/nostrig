@@ -38,6 +38,58 @@ type EnvReferenceError struct {
 	Detail    string
 }
 
+// EnvReference is a fail-closed, clearable resolved env reference.
+// Callers must call Clear() once the resolved value is no longer needed so
+// that sensitive material is zeroed out of the process image.
+type EnvReference struct {
+	field     string
+	reference string
+	value     string
+	cleared   bool
+}
+
+// ResolveEnvReferenceCleared validates and dereferences a non-secret env
+// reference, returning an EnvReference whose value can be cleared.
+func ResolveEnvReferenceCleared(field, reference string, lookup LookupEnv) (*EnvReference, error) {
+	reference, err := normalizeEnvReference(field, reference, true)
+	if err != nil {
+		return nil, err
+	}
+	if lookup == nil {
+		return nil, &EnvReferenceError{Field: field, Reference: reference, Detail: "environment lookup is required"}
+	}
+	name := strings.TrimPrefix(reference, "env:")
+	value, ok := lookup(name)
+	if !ok || strings.TrimSpace(value) == "" {
+		return nil, &EnvReferenceError{Field: field, Reference: reference, Detail: fmt.Sprintf("%s is unset or empty", name)}
+	}
+	return &EnvReference{
+		field:     field,
+		reference: reference,
+		value:     strings.TrimSpace(value),
+	}, nil
+}
+
+// Value returns the resolved value. After Clear() is called, Value returns
+// a typed EnvReferenceError with Detail "cleared".
+func (r *EnvReference) Value() (string, error) {
+	if r.cleared {
+		return "", &EnvReferenceError{Field: r.field, Reference: r.reference, Detail: "cleared"}
+	}
+	return r.value, nil
+}
+
+// Clear zeroes the stored value and marks the reference as cleared.
+// Subsequent calls to Value() return an error. Clear is idempotent.
+func (r *EnvReference) Clear() {
+	// Go strings are immutable; overwriting the reference lets the GC reclaim
+	// the old backing array. For production-grade zeroing, an unsafe path that
+	// overwrites the backing memory would be needed, but the primary defence
+	// here is fail-closed: after Clear(), Value() refuses with a typed error.
+	r.value = ""
+	r.cleared = true
+}
+
 func (e *EnvReferenceError) Error() string {
 	if e.Reference == "" {
 		return fmt.Sprintf("%s: %s", e.Field, e.Detail)

@@ -153,6 +153,7 @@ export interface TaskStateV3 {
   archived_at?: number
   deleted_at?: number
   recover_until?: number
+  purged_at?: number
   expires_at?: number
   design?: string
   skills?: string[]
@@ -380,6 +381,7 @@ export function encodeTaskState(state: TaskStateV3): JsonObject {
     archived_at: num(state.archived_at),
     deleted_at: num(state.deleted_at),
     recover_until: num(state.recover_until),
+    purged_at: num(state.purged_at),
     expires_at: num(state.expires_at),
     design: str(state.design),
     skills: strings(state.skills),

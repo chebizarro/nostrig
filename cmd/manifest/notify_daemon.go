@@ -94,10 +94,15 @@ func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexsto
 		}
 		return nil, nil
 	}
-	raw, err := workspace.ResolveEnvReference("notification_coordinator_capability_ref", reference, lookup)
+	ref, err := workspace.ResolveEnvReferenceCleared("notification_coordinator_capability_ref", reference, lookup)
 	if err != nil {
 		return nil, err
 	}
+	raw, err := ref.Value()
+	if err != nil {
+		return nil, err
+	}
+	defer ref.Clear()
 	if len(raw) != 64 || raw != strings.ToLower(raw) {
 		// TODO(nostrig-ge8m-follow-up): add the operator-owned remote Decrypter
 		// implementation before accepting opaque capability URIs in production.

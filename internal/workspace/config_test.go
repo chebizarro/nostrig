@@ -47,6 +47,44 @@ func TestDecodeConfigIsStrictAndCanonical(t *testing.T) {
 	}
 }
 
+func TestEnvReferenceClearedFailsClosed(t *testing.T) {
+	lookup := func(key string) (string, bool) {
+		if key == "MANIFEST_TEST_SECRET" {
+			return "abcd", true
+		}
+		return "", false
+	}
+	ref, err := ResolveEnvReferenceCleared("test_field", "env:MANIFEST_TEST_SECRET", lookup)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	value, err := ref.Value()
+	if err != nil {
+		t.Fatalf("Value before Clear returned error: %v", err)
+	}
+	if value != "abcd" {
+		t.Fatalf("Value() = %q, want %q", value, "abcd")
+	}
+	ref.Clear()
+	_, err = ref.Value()
+	if err == nil {
+		t.Fatal("Value after Clear unexpectedly succeeded")
+	}
+	envErr, ok := err.(*EnvReferenceError)
+	if !ok {
+		t.Fatalf("error = %T %v, want *EnvReferenceError", err, err)
+	}
+	if envErr.Detail != "cleared" {
+		t.Fatalf("error detail = %q, want %q", envErr.Detail, "cleared")
+	}
+	// Clear is idempotent.
+	ref.Clear()
+	_, err = ref.Value()
+	if err == nil {
+		t.Fatal("second Value after Clear unexpectedly succeeded")
+	}
+}
+
 func TestDecodeConfigRejectsInvalidContracts(t *testing.T) {
 	owner := strings.Repeat("a", 64)
 	base := `"schema":"manifest.workspace.v1","repository_addr":"30617:` + owner + `:repo","relays":["wss://relay.example"],"index_path":".manifest/index.db"`

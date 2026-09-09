@@ -219,7 +219,7 @@ const TASK_STATE_FIELDS: readonly string[] = [
   'review', 'quality_gate', 'project', 'epic', 'queue', 'repository', 'execution_attempts',
   'agent_sessions', 'metadata', 'duplicate_of', 'superseded_by', 'pinned', 'hooked',
   'template_id', 'recurrence_rule', 'next_occurrence', 'customer_request_refs',
-  'intake_request_refs', 'aliases',
+  'intake_request_refs', 'aliases', 'purged_at',
 ]
 
 export function decodeTaskState(value: unknown, path = 'task'): TaskStateV3 {
@@ -263,6 +263,7 @@ export function decodeTaskState(value: unknown, path = 'task'): TaskStateV3 {
     archived_at: optionalInteger(source['archived_at'], `${path}.archived_at`),
     deleted_at: optionalInteger(source['deleted_at'], `${path}.deleted_at`),
     recover_until: optionalInteger(source['recover_until'], `${path}.recover_until`),
+    purged_at: optionalInteger(source['purged_at'], `${path}.purged_at`),
     expires_at: optionalInteger(source['expires_at'], `${path}.expires_at`),
     design: optionalString(source['design'], `${path}.design`),
     skills: optionalStringArray(source['skills'], `${path}.skills`),
