@@ -285,6 +285,38 @@ func (s *OutboxStore) ReleaseBundle(bundleID string) error {
 	return s.releaseBundle(strings.TrimSpace(bundleID))
 }
 
+// SpoolSignedBundle durably enqueues an immutable bundle without attempting
+// relay delivery. Every relay is authoritative for this standalone spool path;
+// background recovery is responsible for publication and retry.
+func (s *OutboxStore) SpoolSignedBundle(ctx context.Context, input SignedPublicationBundle, relays []string) (*BundleReport, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, fmt.Errorf("outbox store is nil")
+	}
+	relays = cleanRelayURLs(relays)
+	if len(relays) == 0 {
+		return nil, fmt.Errorf("at least one relay is required")
+	}
+	bundle, entries, err := prepareSignedBundle(input, time.Now().UTC(), relays, nil, len(relays))
+	if err != nil {
+		return nil, err
+	}
+	stored, err := s.enqueueBundle(bundle, entries)
+	if err != nil {
+		return nil, err
+	}
+	if !sameBundleManifest(stored, bundle) {
+		return nil, fmt.Errorf("outbox bundle %s changed during enqueue", bundle.BundleID)
+	}
+	report := bundleReport(stored)
+	return &report, nil
+}
+
 func (s *OutboxStore) DeadLetters() ([]*OutboxEntry, error) {
 	entries, err := s.List()
 	if err != nil {
@@ -1098,6 +1130,10 @@ func (p *ReliablePublisher) ReleaseBundle(bundleID string) error {
 }
 
 func (p *ReliablePublisher) prepareBundle(input SignedPublicationBundle, now time.Time) (*OutboxBundle, []*OutboxEntry, error) {
+	return prepareSignedBundle(input, now, p.opts.RequiredRelays, p.opts.MirrorRelays, p.opts.AckQuorum)
+}
+
+func prepareSignedBundle(input SignedPublicationBundle, now time.Time, requiredRelays, mirrorRelays []string, quorum int) (*OutboxBundle, []*OutboxEntry, error) {
 	input.BundleID = strings.TrimSpace(input.BundleID)
 	if input.BundleID == "" {
 		return nil, nil, fmt.Errorf("publication bundle ID is required")
@@ -1121,12 +1157,12 @@ func (p *ReliablePublisher) prepareBundle(input SignedPublicationBundle, now tim
 		entry := &OutboxEntry{
 			ID: id, BundleID: input.BundleID, Stage: publication.Stage, Ordinal: publication.Ordinal,
 			DependsOnStage: publication.DependsOnStage, EventDigest: digest, Event: event,
-			Quorum: p.opts.AckQuorum, State: OutboxPending, CreatedAt: now, UpdatedAt: now,
+			Quorum: quorum, State: OutboxPending, CreatedAt: now, UpdatedAt: now,
 		}
-		for _, url := range p.opts.RequiredRelays {
+		for _, url := range requiredRelays {
 			entry.Deliveries = append(entry.Deliveries, RelayDelivery{URL: url, Required: true, NextAttempt: now})
 		}
-		for _, url := range p.opts.MirrorRelays {
+		for _, url := range mirrorRelays {
 			entry.Deliveries = append(entry.Deliveries, RelayDelivery{URL: url, NextAttempt: now})
 		}
 		bundle.Slots = append(bundle.Slots, BundleSlotReceipt{
