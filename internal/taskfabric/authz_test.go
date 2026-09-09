@@ -45,7 +45,12 @@ func TestAuthorizationMatrix(t *testing.T) {
 	}{
 		{"admin create", RoleAdmin, "task/create", map[string]any{"repo_addr": repo, "task_id": "new", "title": "new"}, nil, true, ""},
 		{"maintainer delete", RoleMaintainer, "task/delete", map[string]any{"task_id": "task-1"}, authzTestIssue("task-1", repo, ""), true, ""},
-		{"dispatcher assign", RoleDispatcher, "task/assign", map[string]any{"task_id": "task-1", "assignee": other}, authzTestIssue("task-1", repo, ""), true, ""},
+		{"dispatcher assign", RoleDispatcher, "task/assign", map[string]any{"task_id": "task-1", "assignee": other, "base_event_id": "revision-1", "repo_addr": repo, "execution_attempt_id": "attempt-1", "agent_session_id": "session-1", "branch": "worker/task-1"}, authzTestIssue("task-1", repo, ""), true, ""},
+		{"worker assign denied", RoleWorker, "task/assign", map[string]any{"task_id": "task-1", "assignee": other, "base_event_id": "revision-1"}, authzTestIssue("task-1", repo, caller), false, "method_denied"},
+		{"admin assign denied", RoleAdmin, "task/assign", map[string]any{"task_id": "task-1", "assignee": other, "base_event_id": "revision-1"}, authzTestIssue("task-1", repo, ""), false, "method_denied"},
+		{"integration bot assign", RoleIntegrationBot, "task/assign", map[string]any{"task_id": "task-1", "assignee": other, "base_event_id": "revision-1"}, authzTestIssue("task-1", repo, ""), true, ""},
+		{"dispatcher assign field denied", RoleDispatcher, "task/assign", map[string]any{"task_id": "task-1", "assignee": other, "base_event_id": "revision-1", "priority": "P0"}, authzTestIssue("task-1", repo, ""), false, "field_denied"},
+		{"integration bot assign field denied", RoleIntegrationBot, "task/assign", map[string]any{"task_id": "task-1", "assignee": other, "base_event_id": "revision-1", "priority": "P0"}, authzTestIssue("task-1", repo, ""), false, "field_denied"},
 		{"dispatcher reprioritize", RoleDispatcher, "task/update", map[string]any{"task_id": "task-1", "priority": "P0"}, authzTestIssue("task-1", repo, ""), true, ""},
 		{"dispatcher field denied", RoleDispatcher, "task/update", map[string]any{"task_id": "task-1", "title": "rewrite"}, authzTestIssue("task-1", repo, ""), false, "field_denied"},
 		{"worker self claim", RoleWorker, "task/claim", map[string]any{"task_id": "task-1", "claimer": caller}, authzTestIssue("task-1", repo, ""), true, ""},
@@ -97,6 +102,33 @@ func TestAuthorizationMatrix(t *testing.T) {
 				t.Fatalf("audit decision=%q, want %q", audit.records[0].Decision, wantDecision)
 			}
 		})
+	}
+}
+
+func TestTaskAssignFieldAuthorizationMatchesDeclaredEnvelope(t *testing.T) {
+	descriptor, ok := methodDescriptor("task/assign")
+	if !ok {
+		t.Fatal("task/assign is not registered")
+	}
+	declared := append(append([]string(nil), descriptor.Parameters.Required...), descriptor.Parameters.Optional...)
+	for _, role := range []Role{RoleDispatcher, RoleIntegrationBot} {
+		authorization, constrained := fieldAuthorizationFor(descriptor, role)
+		if !constrained {
+			t.Fatalf("task/assign has no field authorization for %q", role)
+		}
+		if len(authorization.AllowedFields) != len(declared) {
+			t.Fatalf("task/assign fields for %q = %v, want declared envelope %v", role, authorization.AllowedFields, declared)
+		}
+		for _, field := range declared {
+			if !contains(authorization.AllowedFields, field) {
+				t.Fatalf("task/assign field %q is declared but not authorized for %q", field, role)
+			}
+		}
+		for _, field := range authorization.AllowedFields {
+			if !contains(declared, field) {
+				t.Fatalf("task/assign field %q is authorized for %q but not declared", field, role)
+			}
+		}
 	}
 }
 

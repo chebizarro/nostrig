@@ -62,7 +62,7 @@ func newDualWriteCreateFixture(t *testing.T) *dualWriteCreateFixture {
 	caller := gonostr.Generate().Public()
 	handler := &Handler{
 		Ledger: ledger, Recipient: owner, Audit: discardAudit{},
-		ACL:       map[string]CallerPolicy{caller.Hex(): {Roles: []Role{RoleAdmin}, Repositories: []string{"*"}}},
+		ACL:       map[string]CallerPolicy{caller.Hex(): {Roles: []Role{RoleAdmin, RoleDispatcher}, Repositories: []string{"*"}}},
 		DualWrite: &DualWriteConfig{Enabled: true, StrictShadowEquivalence: true, PolicyReferences: map[string]PolicyReference{repository: policy}},
 	}
 	return &dualWriteCreateFixture{

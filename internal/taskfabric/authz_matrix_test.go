@@ -56,6 +56,9 @@ func TestAuthorizationRoleMethodMatrixEveryCell(t *testing.T) {
 		RoleReviewer: allowMethods("task/quality-status", "task/close", "queue/list"),
 		RoleReadOnly: allowMethods("task/quality-status", "queue/list"),
 	}
+	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer} {
+		delete(allowed[role], "task/assign")
+	}
 	delete(allowed[RoleOperator], "task/purge")
 
 	for _, method := range methods {

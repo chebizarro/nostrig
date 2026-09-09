@@ -117,6 +117,7 @@ func TestGastownContextVMDispatchCompletionAndPerTaskCloseGates(t *testing.T) {
 	}
 	quality := staticQuality{values: map[string]QualityResult{"task-1": {State: QualityPending, Result: "pending"}}}
 	h := testHandler(ledger)
+	h.ACL[testPubKey(1).Hex()] = CallerPolicy{Roles: []Role{RoleAdmin, RoleDispatcher}, Repositories: []string{"*"}}
 	h.Quality = quality
 	h.ACL[testPubKey(2).Hex()] = CallerPolicy{Roles: []Role{RoleWorker}, WorkerID: "worker-a", Repositories: []string{gastownTestRepo}}
 	h.ACL[testPubKey(3).Hex()] = CallerPolicy{Roles: []Role{RoleReviewer}, Repositories: []string{gastownTestRepo}}
@@ -220,6 +221,7 @@ func TestGastownReassignSupersedesActiveExecutionAttempt(t *testing.T) {
 		queues:       map[string][]string{},
 	}
 	h := testHandler(ledger)
+	h.ACL[testPubKey(1).Hex()] = CallerPolicy{Roles: []Role{RoleAdmin, RoleDispatcher}, Repositories: []string{"*"}}
 	reassignedAt := time.Unix(33, 0)
 
 	response := gastownCommand(t, h, "task/assign", map[string]any{

@@ -559,6 +559,7 @@ func TestAssignedWorkerClaimsExistingDispatchAttempt(t *testing.T) {
 		queues: map[string][]string{},
 	}
 	h := testHandler(ledger)
+	h.ACL[testPubKey(1).Hex()] = CallerPolicy{Roles: []Role{RoleAdmin, RoleDispatcher}, Repositories: []string{"*"}}
 
 	assign, _ := nip34.BuildContextVMCommand("task/assign", "server", map[string]any{
 		"task_id": "task-1", "assignee": "agent-a", "base_event_id": "",

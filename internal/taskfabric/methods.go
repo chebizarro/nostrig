@@ -415,8 +415,17 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "task/assign", CLIOperation: "task-assign", Handler: handleTaskAssign, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters:   ParameterExpectations{Required: []string{"task_id", "assignee", "base_event_id"}, Optional: []string{"repo_addr", "execution_attempt_id", "agent_session_id", "branch"}},
-		AllowedRoles: allWriteRoles(),
+		Parameters: ParameterExpectations{Required: []string{"task_id", "assignee", "base_event_id"}, Optional: []string{"repo_addr", "execution_attempt_id", "agent_session_id", "branch"}},
+		// Assignment is the dispatcher's one task register. The other allowed
+		// parameters identify the task/CAS basis or record the existing dispatch
+		// attempt; adding a new parameter does not silently grant authority to set it.
+		// RoleIntegrationBot is appended from the frozen task:write profile and is
+		// constrained to the same envelope.
+		AllowedRoles: []Role{RoleDispatcher},
+		FieldAuthorization: []FieldAuthorization{
+			{Role: RoleDispatcher, AllowedFields: taskAssignAuthorizedFields()},
+			{Role: RoleIntegrationBot, AllowedFields: taskAssignAuthorizedFields()},
+		},
 	},
 	{
 		Name: "task/update", CLIOperation: "task-update", Handler: handleTaskUpdate, Mutation: MutationTask, OfflineQueue: OfflineQueueValidateParams,
@@ -1672,6 +1681,10 @@ func ServiceRolesForGrantRoles(roles []protocol.GrantRole) []Role {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
+}
+
+func taskAssignAuthorizedFields() []string {
+	return []string{"task_id", "repo_addr", "assignee", "base_event_id", "execution_attempt_id", "agent_session_id", "branch"}
 }
 
 func allWriteRoles() []Role {
