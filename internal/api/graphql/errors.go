@@ -72,10 +72,11 @@ const (
 // graphql-go looks for, so the stable code travels in the response extensions
 // rather than being parsed out of a message.
 type Error struct {
-	Code        string
-	Message     string
-	Remediation string
-	err         error
+	Code            string
+	Message         string
+	Remediation     string
+	ConflictDetails []cliapp.QueueEntryConflict
+	err             error
 }
 
 func (e *Error) Error() string {
@@ -100,6 +101,9 @@ func (e *Error) Extensions() map[string]interface{} {
 	extensions := map[string]interface{}{"code": e.Code}
 	if e.Remediation != "" {
 		extensions["remediation"] = e.Remediation
+	}
+	if len(e.ConflictDetails) > 0 {
+		extensions["conflict_details"] = e.ConflictDetails
 	}
 	return extensions
 }
@@ -143,7 +147,7 @@ func classify(err error) *Error {
 		return wrapError(CodeStaleIndexSnapshot, err)
 	}
 	kind, code, remediation, _, _ := cliapp.ErrorMetadata(err)
-	mapped := &Error{Message: err.Error(), Remediation: remediation, err: err}
+	mapped := &Error{Message: err.Error(), Remediation: remediation, ConflictDetails: cliapp.ErrorConflictDetails(err), err: err}
 	switch kind {
 	case cliapp.ErrorUsage:
 		mapped.Code = CodeBadUserInput

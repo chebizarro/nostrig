@@ -139,6 +139,7 @@ type StoredExchangeResult struct {
 	Result          json.RawMessage
 	Error           string
 	ErrorCode       int
+	ErrorData       json.RawMessage
 }
 
 // MaterializationEvidence is the local index proof of an acknowledged mutation.
@@ -625,7 +626,7 @@ func (r *Runtime) proveMaterialization(ctx context.Context, store QueueStore, en
 func (r *Runtime) recordAuthoritativeRefusal(ctx context.Context, store QueueStore, entry mutationqueue.Entry,
 	attemptID string, exchange StoredExchangeResult, outcome QueuedFlushOutcome) QueuedFlushOutcome {
 
-	refusal := RemoteRejection(exchange.Error, exchange.ErrorCode, nil)
+	refusal := RemoteRejection(exchange.Error, exchange.ErrorCode, exchange.ErrorData)
 	kind := Classify(refusal)
 	failure := mutationqueue.NewSafeError(
 		queueFailureCode(kind), string(kind), exchange.Error, r.Now().UTC())
@@ -985,6 +986,51 @@ func queueEntryConflicts(flush QueueFlushResult) []QueueEntryConflict {
 	return details
 }
 
+func queueEntryRejections(flush QueueFlushResult) []QueueEntryConflict {
+	details := make([]QueueEntryConflict, 0, flush.Rejected)
+	for _, outcome := range flush.Outcomes {
+		if outcome.State != mutationqueue.StateRejected {
+			continue
+		}
+		reason := strings.TrimSpace(outcome.Reason)
+		if reason == "" {
+			reason = strings.TrimSpace(outcome.Code)
+		}
+		details = append(details, QueueEntryConflict{EntryID: outcome.QueueID, Reason: reason})
+	}
+	return details
+}
+
+func queueEntryFailures(flush QueueFlushResult) []QueueEntryConflict {
+	details := make([]QueueEntryConflict, 0, flush.Failed)
+	for _, outcome := range flush.Outcomes {
+		if outcome.State == mutationqueue.StateConflicted || outcome.State == mutationqueue.StateRejected || outcome.Acknowledged || outcome.Materialized {
+			continue
+		}
+		reason := strings.TrimSpace(outcome.Reason)
+		if reason == "" {
+			reason = strings.TrimSpace(outcome.Code)
+		}
+		details = append(details, QueueEntryConflict{EntryID: outcome.QueueID, Reason: reason})
+	}
+	return details
+}
+
+func queueEntryUnproven(flush QueueFlushResult) []QueueEntryConflict {
+	details := make([]QueueEntryConflict, 0, flush.Published)
+	for _, outcome := range flush.Outcomes {
+		if !outcome.Acknowledged || outcome.Materialized {
+			continue
+		}
+		reason := strings.TrimSpace(outcome.Reason)
+		if reason == "" {
+			reason = strings.TrimSpace(outcome.Code)
+		}
+		details = append(details, QueueEntryConflict{EntryID: outcome.QueueID, Reason: reason})
+	}
+	return details
+}
+
 // flushOutcomeError reports the most consequential outcome so the caller's exit
 // table can classify a mixed flush deterministically.
 func flushOutcomeError(flush QueueFlushResult) error {
@@ -993,15 +1039,27 @@ func flushOutcomeError(flush QueueFlushResult) error {
 		return ConflictWithDetails(ReasonQueueFlushConflicted, queueEntryConflicts(flush),
 			fmt.Errorf("%d queued mutation(s) conflicted with the authoritative revision", flush.Conflicted))
 	case flush.Rejected > 0:
-		return Rejected("queue_flush_rejected",
+		err := Rejected("queue_flush_rejected",
 			fmt.Errorf("%d queued mutation(s) were rejected", flush.Rejected))
+		if outcome, ok := err.(*OutcomeError); ok {
+			outcome.ConflictDetails = queueEntryRejections(flush)
+		}
+		return err
 	case flush.Failed > 0:
-		return Timeout("queue_flush_incomplete",
+		err := Timeout("queue_flush_incomplete",
 			fmt.Errorf("%d queued mutation(s) could not be delivered", flush.Failed))
+		if outcome, ok := err.(*OutcomeError); ok {
+			outcome.ConflictDetails = queueEntryFailures(flush)
+		}
+		return err
 	case flush.Published > 0:
-		return Incomplete("queue_flush_unproven",
+		err := Incomplete("queue_flush_unproven",
 			"sync the index and run manifest queue flush again to reconcile",
 			fmt.Errorf("%d queued mutation(s) were acknowledged but are not proven locally", flush.Published))
+		if outcome, ok := err.(*OutcomeError); ok {
+			outcome.ConflictDetails = queueEntryUnproven(flush)
+		}
+		return err
 	default:
 		return nil
 	}
@@ -1157,7 +1215,7 @@ func (relayStoredTransport) ExchangeStored(ctx context.Context, request StoredEx
 	if response.Result != nil {
 		result.Result = append(json.RawMessage(nil), (*response.Result)...)
 	}
-	result.Error, result.ErrorCode = response.Error, response.ErrorCode
+	result.Error, result.ErrorCode, result.ErrorData = response.Error, response.ErrorCode, append(json.RawMessage(nil), response.ErrorData...)
 	return result, nil
 }
 

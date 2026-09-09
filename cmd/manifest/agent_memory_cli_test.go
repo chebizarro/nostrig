@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	gonostr "fiatjaf.com/nostr"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/spf13/cobra"
 )
 
 func TestMemoryRememberDryRunSignsOperationWithCommandIdentity(t *testing.T) {
@@ -104,5 +106,42 @@ func TestMemoryPrimeRequiresExactlyOneBudget(t *testing.T) {
 	err := cmd.Execute()
 	if err == nil || commandErrorExitCode(err) != exitUsage {
 		t.Fatalf("err=%v exit=%d", err, commandErrorExitCode(err))
+	}
+}
+
+func TestMemoryQueryEnvelopeRoundTripsOmittedSealed(t *testing.T) {
+	envelope := memoryQueryEnvelope{
+		Schema:        "nostrig.memories.v1",
+		OmittedSealed: 3,
+		Memories: []indexstore.MemoryRecord{
+			{
+				Snapshot: protocol.MemorySnapshotV1{
+					Scope: "personal", Key: "k1", Title: "Memory One", Body: "body",
+				},
+			},
+		},
+	}
+	raw, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var decoded memoryQueryEnvelope
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.OmittedSealed != 3 {
+		t.Fatalf("OmittedSealed = %d, want 3", decoded.OmittedSealed)
+	}
+
+	var buf bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&buf)
+	if err := emitMemoryList(cmd, raw, decoded); err != nil {
+		t.Fatal(err)
+	}
+	output := buf.String()
+	if !strings.Contains(output, "(omitted 3 sealed memorie(s))") {
+		t.Fatalf("text output did not mention omitted sealed: %q", output)
 	}
 }

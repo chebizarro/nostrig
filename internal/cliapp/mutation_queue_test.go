@@ -736,3 +736,94 @@ func TestQueuedViewsAreRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestAggregateFlushErrorsCarryPerEntryDetails(t *testing.T) {
+	t.Run("rejected", func(t *testing.T) {
+		root := t.TempDir()
+		transport := &scriptedTransport{results: []cliapp.StoredExchangeResult{
+			{AcceptedRelays: 1, Acknowledged: true, Error: "pid: task-1 is not yours"},
+			{AcceptedRelays: 1, Acknowledged: true, Error: "pid: task-2: scope refused"},
+		}}
+		runtime := queueRuntime(t, newScriptedSigner(t), transport, &scriptedProbe{})
+		queueOne(t, runtime, root, updateEvent(t, "task-1", revisionHex(2), time.Unix(1_701_002_100, 0)))
+		queueOne(t, runtime, root, updateEvent(t, "task-2", revisionHex(3), time.Unix(1_701_002_200, 0)))
+		flush, err := runtime.FlushMutationQueue(context.Background(), cliapp.FlushMutationQueueRequest{
+			WorkspaceRoot: root, IndexPath: "index.db", Relays: []string{"wss://relay.invalid"}, Timeout: time.Second,
+		})
+		if err == nil || cliapp.Classify(err) != cliapp.ErrorRejected || flush.Rejected != 2 {
+			t.Fatalf("rejected flush = %+v err=%v, want two rejections", flush, err)
+		}
+		details := cliapp.ErrorConflictDetails(err)
+		if len(details) != 2 {
+			t.Fatalf("rejected conflict_details = %d entries, want 2", len(details))
+		}
+	})
+
+	t.Run("failed", func(t *testing.T) {
+		root := t.TempDir()
+		transport := &scriptedTransport{
+			errors: []error{
+				errors.New("network unreachable"),
+				errors.New("connection refused"),
+			},
+		}
+		runtime := queueRuntime(t, newScriptedSigner(t), transport, &scriptedProbe{})
+		queueOne(t, runtime, root, updateEvent(t, "task-3", revisionHex(2), time.Unix(1_701_003_100, 0)))
+		queueOne(t, runtime, root, updateEvent(t, "task-4", revisionHex(3), time.Unix(1_701_003_200, 0)))
+		flush, err := runtime.FlushMutationQueue(context.Background(), cliapp.FlushMutationQueueRequest{
+			WorkspaceRoot: root, IndexPath: "index.db", Relays: []string{"wss://relay.invalid"}, Timeout: time.Second,
+		})
+		if err == nil || cliapp.Classify(err) != cliapp.ErrorTimeout || flush.Failed != 2 {
+			t.Fatalf("failed flush = %+v err=%v, want two failures", flush, err)
+		}
+		details := cliapp.ErrorConflictDetails(err)
+		if len(details) != 2 {
+			t.Fatalf("failed conflict_details = %d entries, want 2", len(details))
+		}
+	})
+
+	t.Run("unproven", func(t *testing.T) {
+		root := t.TempDir()
+		transport := &scriptedTransport{results: []cliapp.StoredExchangeResult{
+			{AcceptedRelays: 1, Acknowledged: true, Result: taskACK(revisionHex(5))},
+			{AcceptedRelays: 1, Acknowledged: true, Result: taskACK(revisionHex(6))},
+		}}
+		runtime := queueRuntime(t, newScriptedSigner(t), transport, &scriptedProbe{})
+		queueOne(t, runtime, root, updateEvent(t, "task-5", revisionHex(2), time.Unix(1_701_004_100, 0)))
+		queueOne(t, runtime, root, updateEvent(t, "task-6", revisionHex(3), time.Unix(1_701_004_200, 0)))
+		flush, err := runtime.FlushMutationQueue(context.Background(), cliapp.FlushMutationQueueRequest{
+			WorkspaceRoot: root, IndexPath: "index.db", Relays: []string{"wss://relay.invalid"}, Timeout: time.Second,
+		})
+		if err == nil || cliapp.Classify(err) != cliapp.ErrorIncomplete || flush.Published != 2 {
+			t.Fatalf("unproven flush = %+v err=%v, want two published", flush, err)
+		}
+		details := cliapp.ErrorConflictDetails(err)
+		if len(details) != 2 {
+			t.Fatalf("unproven conflict_details = %d entries, want 2", len(details))
+		}
+	})
+}
+func TestStoredExchangeThreadsCoordinatorErrorData(t *testing.T) {
+	structured := json.RawMessage(`{"reason":"revision_mismatch"}`)
+	transport := &scriptedTransport{results: []cliapp.StoredExchangeResult{{
+		AcceptedRelays: 1, Acknowledged: true, Error: "the coordinator rejected the update",
+		ErrorData: structured,
+	}}}
+	root := t.TempDir()
+	runtime := queueRuntime(t, newScriptedSigner(t), transport, &scriptedProbe{})
+	queueOne(t, runtime, root, updateEvent(t, "task-7", revisionHex(2), time.Unix(1_701_005_000, 0)))
+
+	flush, err := runtime.FlushMutationQueue(context.Background(), cliapp.FlushMutationQueueRequest{
+		WorkspaceRoot: root, IndexPath: "index.db", Relays: []string{"wss://relay.invalid"}, Timeout: time.Second,
+	})
+	if err == nil || cliapp.Classify(err) != cliapp.ErrorConflict || flush.Conflicted != 1 {
+		t.Fatalf("conflicted flush = %+v err=%v, want one conflict", flush, err)
+	}
+	details := cliapp.ErrorConflictDetails(err)
+	if len(details) != 1 {
+		t.Fatalf("conflict_details = %d entries, want 1", len(details))
+	}
+	if details[0].Reason == "" {
+		t.Fatal("per-entry reason must not be emty")
+	}
+}

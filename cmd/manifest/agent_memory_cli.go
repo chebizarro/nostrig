@@ -40,6 +40,7 @@ type memoryQueryEnvelope struct {
 	EvaluatedAt           time.Time                 `json:"evaluated_at"`
 	Completeness          indexstore.Completeness   `json:"completeness"`
 	MissingSeedProvenance bool                      `json:"missing_seed_provenance"`
+	OmittedSealed         int                       `json:"omitted_sealed,omitempty"`
 	Memories              []indexstore.MemoryRecord `json:"memories"`
 }
 
@@ -424,6 +425,11 @@ func emitMemoryList(cmd *cobra.Command, raw json.RawMessage, envelope memoryQuer
 	})
 	for _, record := range envelope.Memories {
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\n", record.Snapshot.Scope, record.Snapshot.Key, record.Key.MemoryID, record.Snapshot.Title); err != nil {
+			return err
+		}
+	}
+	if envelope.OmittedSealed > 0 {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "(omitted %d sealed memorie(s))\n", envelope.OmittedSealed); err != nil {
 			return err
 		}
 	}
