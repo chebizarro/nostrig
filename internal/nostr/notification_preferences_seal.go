@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 
 	gonostr "fiatjaf.com/nostr"
@@ -31,6 +32,17 @@ type NotificationPreferencesBinding struct {
 // NIP-46 signers.
 type NotificationInterestEncrypter interface {
 	Encrypt(context.Context, string, gonostr.PubKey) (string, error)
+}
+
+// Decrypter is the NIP-44 capability needed to open coordinator-addressed
+// notification interests. The peer is the owner's sending public key.
+//
+// A remote implementation can forward the sender key and ciphertext to a
+// NIP-46-style, operator-owned service. The capability must be bound to one
+// policy-verified coordinator identity when it is constructed; the coordinator
+// secret then remains in that service instead of the worker process or environment.
+type Decrypter interface {
+	Decrypt(context.Context, string, gonostr.PubKey) (string, error)
 }
 
 // SealNotificationInterests seals the three interest collections using the
@@ -108,6 +120,33 @@ func sealNotificationInterests(binding NotificationPreferencesBinding, payload p
 	return protocol.CanonicalNotificationPreferencesV1(canonical)
 }
 
+// OpenNotificationInterestsWithDecrypter is the capability-backed coordinator
+// reader path. It restores the same plaintext-only canonical value as the local
+// raw-secret variant without requiring the coordinator key in this process.
+func OpenNotificationInterestsWithDecrypter(ctx context.Context, decrypter Decrypter, coordinatorPubkey string, binding NotificationPreferencesBinding, payload protocol.NotificationPreferencesV1) (protocol.NotificationPreferencesV1, error) {
+	if ctx == nil || nilDecrypter(decrypter) {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	canonical, err := protocol.CanonicalNotificationPreferencesV1(payload)
+	if err != nil || canonical.Sealed == nil {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	coordinator, err := notificationCoordinatorKey(coordinatorPubkey)
+	if err != nil || canonical.Sealed.Recipient != coordinator.Hex() ||
+		canonical.Owner != binding.Owner || canonical.Repository != binding.Repository || canonical.PolicyEventID != binding.PolicyEventID {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	owner, err := gonostr.PubKeyFromHex(binding.Owner)
+	if err != nil || owner.Hex() != binding.Owner {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	plaintext, err := decrypter.Decrypt(ctx, canonical.Sealed.Ciphertext, owner)
+	if err != nil {
+		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
+	}
+	return openedNotificationInterests(canonical, binding, plaintext)
+}
+
 // OpenNotificationInterests opens a sealed payload for either its owner or the
 // pinned coordinator and restores a plaintext-only canonical preference value.
 func OpenNotificationInterests(readerSecret gonostr.SecretKey, coordinatorPubkey string, binding NotificationPreferencesBinding, payload protocol.NotificationPreferencesV1) (protocol.NotificationPreferencesV1, error) {
@@ -138,6 +177,23 @@ func OpenNotificationInterests(readerSecret gonostr.SecretKey, coordinatorPubkey
 	if err != nil {
 		return protocol.NotificationPreferencesV1{}, ErrNotificationInterests
 	}
+	return openedNotificationInterests(canonical, binding, plaintext)
+}
+
+func nilDecrypter(decrypter Decrypter) bool {
+	if decrypter == nil {
+		return true
+	}
+	value := reflect.ValueOf(decrypter)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
+}
+
+func openedNotificationInterests(canonical protocol.NotificationPreferencesV1, binding NotificationPreferencesBinding, plaintext string) (protocol.NotificationPreferencesV1, error) {
 	var content protocol.NotificationPreferencesInterestsV1
 	decoder := json.NewDecoder(strings.NewReader(plaintext))
 	decoder.DisallowUnknownFields()

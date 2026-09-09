@@ -93,9 +93,19 @@ type IndexFactRepository struct {
 	// from a delegated device is still themselves, and self-suppression
 	// compares roots; without this a phone would notify its owner.
 	Roots RootResolver
-	// CoordinatorSecret opens owner-to-coordinator sealed interest fields. Nil
-	// leaves ciphertext visible to the reader and routing fails closed.
+	// CoordinatorSecret opens owner-to-coordinator sealed interest fields with a
+	// local raw key. Decrypter admits an operator-owned remote capability instead;
+	// it must already be bound to the policy-verified coordinator identity.
+	// At most one may be set; neither leaves ciphertext sealed and routing closed.
 	CoordinatorSecret *gonostr.SecretKey
+	Decrypter         nostrcrypto.Decrypter
+}
+
+func (r IndexFactRepository) validateCoordinatorCapabilities() error {
+	if r.CoordinatorSecret != nil && r.Decrypter != nil {
+		return fmt.Errorf("notification fact repository has both coordinator secret and decrypter")
+	}
+	return nil
 }
 
 // RootResolver maps a signing key onto the principal it acts for.
@@ -118,6 +128,9 @@ func (SelfRootResolver) ResolveRoot(_ context.Context, _, signer string) (string
 // produce an answer that was never true at any instant, which is the same
 // reason a saved-view evaluation pins its generation.
 func (r IndexFactRepository) BuildEvaluationInput(ctx context.Context, request FactRequest) (notification.EvaluationInput, error) {
+	if err := r.validateCoordinatorCapabilities(); err != nil {
+		return notification.EvaluationInput{}, err
+	}
 	if r.Store == nil {
 		return notification.EvaluationInput{}, fmt.Errorf("notification fact repository has no index")
 	}
@@ -509,7 +522,7 @@ func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactReq
 		}
 		if record := principals[owner]; record != nil {
 			payload := record.Clone().Preferences
-			facts.Preferences, facts.OpenedPreferences, err = r.notificationPreferenceFacts(payload)
+			facts.Preferences, facts.OpenedPreferences, err = r.notificationPreferenceFactsWithContext(ctx, payload)
 			if err != nil {
 				return nil, fmt.Errorf("open notification preferences for %s: %w", owner, err)
 			}
@@ -521,13 +534,27 @@ func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactReq
 }
 
 func (r IndexFactRepository) notificationPreferenceFacts(payload protocol.NotificationPreferencesV1) (*protocol.NotificationPreferencesV1, *protocol.NotificationPreferencesV1, error) {
+	return r.notificationPreferenceFactsWithContext(context.Background(), payload)
+}
+
+func (r IndexFactRepository) notificationPreferenceFactsWithContext(ctx context.Context, payload protocol.NotificationPreferencesV1) (*protocol.NotificationPreferencesV1, *protocol.NotificationPreferencesV1, error) {
 	wire := payload
-	if wire.Sealed == nil || r.CoordinatorSecret == nil {
+	if err := r.validateCoordinatorCapabilities(); err != nil {
+		return nil, nil, err
+	}
+	if wire.Sealed == nil || (r.CoordinatorSecret == nil && r.Decrypter == nil) {
 		return &wire, nil, nil
 	}
-	opened, err := nostrcrypto.OpenNotificationInterests(*r.CoordinatorSecret, wire.Sealed.Recipient, nostrcrypto.NotificationPreferencesBinding{
+	binding := nostrcrypto.NotificationPreferencesBinding{
 		Owner: wire.Owner, Repository: wire.Repository, PolicyEventID: wire.PolicyEventID,
-	}, wire)
+	}
+	var opened protocol.NotificationPreferencesV1
+	var err error
+	if r.CoordinatorSecret != nil {
+		opened, err = nostrcrypto.OpenNotificationInterests(*r.CoordinatorSecret, wire.Sealed.Recipient, binding, wire)
+	} else {
+		opened, err = nostrcrypto.OpenNotificationInterestsWithDecrypter(ctx, r.Decrypter, wire.Sealed.Recipient, binding, wire)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

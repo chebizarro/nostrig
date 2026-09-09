@@ -1,6 +1,7 @@
 package nostr
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,6 +10,12 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
+
+type nilNotificationInterestDecrypter struct{}
+
+func (*nilNotificationInterestDecrypter) Decrypt(context.Context, string, gonostr.PubKey) (string, error) {
+	panic("typed-nil decrypter was called")
+}
 
 func notificationSealFixture(t *testing.T) (gonostr.SecretKey, gonostr.SecretKey, NotificationPreferencesBinding, protocol.NotificationPreferencesV1) {
 	t.Helper()
@@ -60,6 +67,25 @@ func TestNotificationInterestsRoundTripForOwnerAndCoordinatorOnly(t *testing.T) 
 	outsider := gonostr.Generate()
 	if _, err := OpenNotificationInterests(outsider, coordinator.Public().Hex(), binding, sealed); err != ErrNotificationInterests {
 		t.Fatalf("outsider error = %v", err)
+	}
+}
+
+func TestOpenNotificationInterestsWithLocalCoordinatorDecrypter(t *testing.T) {
+	owner, coordinator, binding, payload := notificationSealFixture(t)
+	sealed, err := SealNotificationInterests(owner, coordinator.Public().Hex(), binding, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := OpenNotificationInterestsWithDecrypter(context.Background(), NewLocalCoordinatorDecrypter(coordinator), coordinator.Public().Hex(), binding, sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(opened, payload) {
+		t.Fatalf("opened payload differs: %#v", opened)
+	}
+	var nilDecrypter *nilNotificationInterestDecrypter
+	if _, err := OpenNotificationInterestsWithDecrypter(context.Background(), nilDecrypter, coordinator.Public().Hex(), binding, sealed); err != ErrNotificationInterests {
+		t.Fatalf("typed-nil decrypter error = %v", err)
 	}
 }
 

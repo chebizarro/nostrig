@@ -20,7 +20,7 @@ func (sealedPreferenceReadAuthority) ResolveRecipientRead(context.Context, ReadA
 	return ReadAuthorityDecision{AtSource: visible, Current: visible, Revision: strings.Repeat("d", 64)}, nil
 }
 
-func TestRecipientFactsOpenSealedInterestsOnlyWithCoordinatorSecret(t *testing.T) {
+func TestRecipientFactsOpenSealedInterestsOnlyWithCoordinatorCapability(t *testing.T) {
 	var owner, coordinator gonostr.SecretKey
 	owner[31], coordinator[31] = 91, 92
 	repository := "30617:" + owner.Public().Hex() + ":manifest"
@@ -67,5 +67,37 @@ func TestRecipientFactsOpenSealedInterestsOnlyWithCoordinatorSecret(t *testing.T
 	if facts[0].Preferences.Sealed == nil || facts[0].OpenedPreferences == nil ||
 		len(facts[0].OpenedPreferences.TaskSubscriptions) != 1 || facts[0].OpenedPreferences.TaskSubscriptions[0] != "task-1" {
 		t.Fatalf("coordinator facts did not attach opened interests beside ciphertext: %#v", facts[0])
+	}
+
+	withDecrypter := IndexFactRepository{Authority: sealedPreferenceReadAuthority{}, Decrypter: nostrcrypto.NewLocalCoordinatorDecrypter(coordinator)}
+	facts, err = withDecrypter.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if facts[0].Preferences.Sealed == nil || facts[0].OpenedPreferences == nil ||
+		len(facts[0].OpenedPreferences.TaskSubscriptions) != 1 || facts[0].OpenedPreferences.TaskSubscriptions[0] != "task-1" {
+		t.Fatalf("decrypter facts did not attach opened interests beside ciphertext: %#v", facts[0])
+	}
+
+	ambiguous := IndexFactRepository{
+		Authority: sealedPreferenceReadAuthority{}, CoordinatorSecret: &coordinator,
+		Decrypter: nostrcrypto.NewLocalCoordinatorDecrypter(coordinator),
+	}
+	if _, err := ambiguous.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil); err == nil ||
+		!strings.Contains(err.Error(), "both coordinator secret and decrypter") {
+		t.Fatalf("ambiguous coordinator capabilities error = %v", err)
+	}
+}
+
+func TestIndexFactRepositoryRefusesAmbiguousCoordinatorCapabilities(t *testing.T) {
+	var coordinator gonostr.SecretKey
+	coordinator[31] = 92
+	repository := IndexFactRepository{
+		CoordinatorSecret: &coordinator,
+		Decrypter:         nostrcrypto.NewLocalCoordinatorDecrypter(coordinator),
+	}
+	if _, err := repository.BuildEvaluationInput(context.Background(), FactRequest{}); err == nil ||
+		!strings.Contains(err.Error(), "both coordinator secret and decrypter") {
+		t.Fatalf("ambiguous coordinator capabilities error = %v", err)
 	}
 }
