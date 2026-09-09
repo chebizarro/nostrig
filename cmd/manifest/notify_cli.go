@@ -108,6 +108,7 @@ type notificationDaemonBootDependencies struct {
 	lookupEnv           workspace.LookupEnv
 	resolveWorkerSigner func(context.Context, string) (notificationworker.DeliverySigner, string, error)
 	openIndex           func(context.Context, string) (notificationDaemonIndex, error)
+	buildAdapters       func([]workspace.AdapterConfig, workspace.LookupEnv) (*notificationworker.AdapterRegistry, error)
 }
 
 type notificationDaemonIndex interface {
@@ -122,6 +123,7 @@ func defaultNotificationDaemonBootDependencies() notificationDaemonBootDependenc
 		openIndex: func(ctx context.Context, path string) (notificationDaemonIndex, error) {
 			return indexsqlite.Open(ctx, path, indexsqlite.Options{})
 		},
+		buildAdapters: buildNotificationAdapterRegistry,
 	}
 }
 
@@ -155,6 +157,14 @@ func bootNotificationDaemon(cmd *cobra.Command, opts notifyOptions, deps notific
 	if strings.TrimSpace(resolved.IndexPath) == "" {
 		return notificationDaemonBoot{}, fmt.Errorf("index path is required; use --index-db or initialize a workspace")
 	}
+	buildAdapters := deps.buildAdapters
+	if buildAdapters == nil {
+		buildAdapters = buildNotificationAdapterRegistry
+	}
+	adapters, err := buildAdapters(resolved.NotificationAdapters, deps.lookupEnv)
+	if err != nil {
+		return notificationDaemonBoot{}, err
+	}
 	workerSignerRef, err := workspace.ResolveEnvReference(
 		"notification_worker_signer_ref", resolved.NotificationWorkerSignerRef, deps.lookupEnv)
 	if err != nil {
@@ -187,7 +197,7 @@ func bootNotificationDaemon(cmd *cobra.Command, opts notifyOptions, deps notific
 	}
 	return notificationDaemonBoot{
 		Resolved: resolved, Index: store, Signer: workerSigner, Policy: policy,
-		WorkerPublicKey: workerPubKey, Decrypter: decrypter,
+		WorkerPublicKey: workerPubKey, Decrypter: decrypter, Adapters: adapters,
 	}, nil
 }
 

@@ -51,6 +51,7 @@ type notificationDaemonBoot struct {
 	Policy          string
 	WorkerPublicKey string
 	Decrypter       nostrcrypto.Decrypter
+	Adapters        *notificationworker.AdapterRegistry
 }
 
 type notificationDaemonRuntime struct {
@@ -232,10 +233,13 @@ func assembleNotificationDaemon(ctx context.Context, boot notificationDaemonBoot
 	if err != nil {
 		return notificationDaemonRuntime{}, err
 	}
-	registry, err := notificationworker.NewAdapterRegistry()
-	if err != nil {
-		_ = timers.Close()
-		return notificationDaemonRuntime{}, err
+	registry := boot.Adapters
+	if registry == nil {
+		registry, err = notificationworker.NewAdapterRegistry()
+		if err != nil {
+			_ = timers.Close()
+			return notificationDaemonRuntime{}, err
+		}
 	}
 	worker := &notificationworker.Worker{
 		Feed: feed, Facts: facts, Timers: timers, TimerFacts: facts,

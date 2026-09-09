@@ -50,6 +50,7 @@ type ResolvedSources struct {
 	NotificationWorkerSignerRef          ValueSource `json:"notification_worker_signer_ref"`
 	NotificationRelayPublishURLs         ValueSource `json:"notification_relay_publish_urls"`
 	NotificationPolicyPin                ValueSource `json:"notification_policy_pin"`
+	NotificationAdapters                 ValueSource `json:"notification_adapters"`
 	NotificationCoordinatorCapabilityRef ValueSource `json:"notification_coordinator_capability_ref"`
 }
 
@@ -62,6 +63,7 @@ type Resolved struct {
 	NotificationWorkerSignerRef          string          `json:"notification_worker_signer_ref"`
 	NotificationRelayPublishURLs         []string        `json:"notification_relay_publish_urls"`
 	NotificationPolicyPin                string          `json:"notification_policy_pin"`
+	NotificationAdapters                 []AdapterConfig `json:"notification_adapters"`
 	NotificationCoordinatorCapabilityRef string          `json:"notification_coordinator_capability_ref"`
 	Sources                              ResolvedSources `json:"sources"`
 	Workspace                            *Discovery      `json:"workspace,omitempty"`
@@ -163,6 +165,12 @@ func Resolve(options ResolveOptions) (Resolved, error) {
 	}
 	if err != nil {
 		return Resolved{}, fmt.Errorf("notification_relay_publish_urls: %w", err)
+	}
+	if config != nil && len(config.NotificationAdapters) > 0 {
+		resolved.NotificationAdapters = append([]AdapterConfig(nil), config.NotificationAdapters...)
+		resolved.Sources.NotificationAdapters = SourceWorkspace
+	} else {
+		resolved.Sources.NotificationAdapters = SourceDefault
 	}
 
 	if options.Overrides.SignerRef != nil {

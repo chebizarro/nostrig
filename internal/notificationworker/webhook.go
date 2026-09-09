@@ -159,7 +159,10 @@ func newWebhookAdapterForChannel(config WebhookAdapterConfig, deps webhookDepend
 		if _, duplicate := targets[target.TargetRef]; duplicate {
 			return nil, fmt.Errorf("webhook target %d repeats a target_ref", index)
 		}
-		if len(target.Secret) < MinWebhookSecretBytes || len(target.Secret) > MaxWebhookSecretBytes {
+		if len(target.Secret) == 0 && channel != protocol.NotificationChannelSlack {
+			return nil, fmt.Errorf("webhook target %d requires a signing secret", index)
+		}
+		if len(target.Secret) != 0 && (len(target.Secret) < MinWebhookSecretBytes || len(target.Secret) > MaxWebhookSecretBytes) {
 			return nil, fmt.Errorf("webhook target %d secret must be between %d and %d bytes", index, MinWebhookSecretBytes, MaxWebhookSecretBytes)
 		}
 		endpoint, host, port, origin, err := canonicalWebhookEndpoint(target.Endpoint)
@@ -210,11 +213,6 @@ func (a *WebhookAdapter) Deliver(ctx context.Context, targetRef string, message 
 	if err != nil {
 		return Permanent(errors.New("webhook message encoding failed"))
 	}
-	timestamp := a.deps.now().UTC().Unix()
-	if timestamp <= 0 {
-		return Permanent(errors.New("webhook signing clock is invalid"))
-	}
-
 	request, err := http.NewRequestWithContext(attemptCtx, http.MethodPost, target.endpoint.String(), bytes.NewReader(body))
 	if err != nil {
 		return Permanent(errors.New("webhook request construction failed"))
@@ -222,8 +220,14 @@ func (a *WebhookAdapter) Deliver(ctx context.Context, targetRef string, message 
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", WebhookUserAgent)
 	request.Header.Set(WebhookIdempotencyHeader, message.IdempotencyKey)
-	request.Header.Set(WebhookTimestampHeader, strconv.FormatInt(timestamp, 10))
-	request.Header.Set(WebhookSignatureHeader, webhookSignature(target.secret, timestamp, body))
+	if len(target.secret) != 0 {
+		timestamp := a.deps.now().UTC().Unix()
+		if timestamp <= 0 {
+			return Permanent(errors.New("webhook signing clock is invalid"))
+		}
+		request.Header.Set(WebhookTimestampHeader, strconv.FormatInt(timestamp, 10))
+		request.Header.Set(WebhookSignatureHeader, webhookSignature(target.secret, timestamp, body))
+	}
 
 	var response *http.Response
 	if a.deps.doer != nil {

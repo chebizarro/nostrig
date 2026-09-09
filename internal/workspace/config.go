@@ -47,15 +47,16 @@ func (e *EnvReferenceError) Error() string {
 
 // Config is the strict, versioned .manifest/workspace.json contract.
 type Config struct {
-	Schema                       string   `json:"schema"`
-	RepositoryAddr               string   `json:"repository_addr"`
-	Relays                       []string `json:"relays"`
-	BlossomServers               []string `json:"blossom_servers,omitempty"`
-	SignerRef                    string   `json:"signer_ref,omitempty"`
-	IndexPath                    string   `json:"index_path"`
-	NotificationWorkerSignerRef  string   `json:"notification_worker_signer_ref,omitempty"`
-	NotificationRelayPublishURLs []string `json:"notification_relay_publish_urls,omitempty"`
-	NotificationPolicyPin        string   `json:"notification_policy_pin,omitempty"`
+	Schema                       string          `json:"schema"`
+	RepositoryAddr               string          `json:"repository_addr"`
+	Relays                       []string        `json:"relays"`
+	BlossomServers               []string        `json:"blossom_servers,omitempty"`
+	SignerRef                    string          `json:"signer_ref,omitempty"`
+	IndexPath                    string          `json:"index_path"`
+	NotificationWorkerSignerRef  string          `json:"notification_worker_signer_ref,omitempty"`
+	NotificationRelayPublishURLs []string        `json:"notification_relay_publish_urls,omitempty"`
+	NotificationPolicyPin        string          `json:"notification_policy_pin,omitempty"`
+	NotificationAdapters         []AdapterConfig `json:"notification_adapters,omitempty"`
 	// The coordinator secret is the epoch-authority key and must never be placed
 	// in workspace configuration. The env reference may resolve to a local secret
 	// outside production; production requires a future remote decrypter capability.
@@ -153,6 +154,10 @@ func NormalizeConfig(config Config) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	adapters, err := normalizeAdapterConfigs(config.NotificationAdapters)
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		Schema:                               SchemaV1,
 		RepositoryAddr:                       repository,
@@ -163,6 +168,7 @@ func NormalizeConfig(config Config) (Config, error) {
 		NotificationWorkerSignerRef:          workerSignerRef,
 		NotificationRelayPublishURLs:         publishURLs,
 		NotificationPolicyPin:                policyPin,
+		NotificationAdapters:                 adapters,
 		NotificationCoordinatorCapabilityRef: capabilityRef,
 	}, nil
 }
