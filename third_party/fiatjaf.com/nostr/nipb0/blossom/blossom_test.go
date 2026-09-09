@@ -47,9 +47,18 @@ func TestBlossomBasicOperations(t *testing.T) {
 	signer2 := keyer.NewPlainKeySigner(secretKey2)
 
 	// create clients
-	client1 := blossomclient.NewClient(server1.URL, signer1)
-	client2 := blossomclient.NewClient(server1.URL, signer2)
-	client2Server := blossomclient.NewClient(server2.URL, signer2)
+	client1, err := blossomclient.NewClient(server1.URL, signer1)
+	if err != nil {
+		t.Fatalf("failed to create client1: %v", err)
+	}
+	client2, err := blossomclient.NewClient(server1.URL, signer2)
+	if err != nil {
+		t.Fatalf("failed to create client2: %v", err)
+	}
+	client2Server, err := blossomclient.NewClient(server2.URL, signer2)
+	if err != nil {
+		t.Fatalf("failed to create client2Server: %v", err)
+	}
 
 	ctx := context.Background()
 
@@ -320,6 +329,20 @@ func TestBlossomBasicOperations(t *testing.T) {
 
 		t.Logf("Final state - Server1: %d blobs, Server2: %d blobs", len(blobs1), len(blobs2))
 	})
+}
+
+func TestNewClientRejectsInvalidURL(t *testing.T) {
+	signer := keyer.NewPlainKeySigner(nostr.Generate())
+
+	_, err := blossomclient.NewClient("", signer)
+	if err == nil {
+		t.Fatal("expected error for empty URL, got nil")
+	}
+
+	_, err = blossomclient.NewClient("http://valid.example", signer)
+	if err != nil {
+		t.Fatalf("unexpected error for valid URL: %v", err)
+	}
 }
 
 func setupTestServer(t *testing.T, addr string) *httptest.Server {

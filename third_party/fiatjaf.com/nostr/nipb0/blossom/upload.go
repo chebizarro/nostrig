@@ -8,6 +8,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"fiatjaf.com/nostr"
 )
@@ -43,10 +44,12 @@ func (c *Client) UploadBlob(ctx context.Context, file io.ReadSeeker, contentType
 	}
 
 	bd := BlobDescriptor{}
-	err = c.httpCall(ctx, "PUT", "upload", contentType, func() string {
+	err = c.httpCall(ctx, "PUT", "upload", contentType, func() (string, error) {
 		return c.authorizationHeader(ctx, func(evt *nostr.Event) {
+			evt.Content = "Upload blob"
 			evt.Tags = append(evt.Tags, nostr.Tag{"t", "upload"})
 			evt.Tags = append(evt.Tags, nostr.Tag{"x", nostr.HexEncodeToString(hash[:])})
+			evt.Tags = append(evt.Tags, nostr.Tag{"size", strconv.FormatInt(size, 10)})
 		})
 	}, file, size, &bd)
 	if err != nil {

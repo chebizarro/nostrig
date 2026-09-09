@@ -17,6 +17,8 @@ PATCHES=(
   "$REPO/docs/designs/khatru-blossom-report-body.patch"
   "$REPO/docs/designs/khatru-blossom-expiration-tag.patch"
   "$REPO/docs/designs/khatru-blossom-expiration-value.patch"
+  "$REPO/docs/designs/khatru-blossom-client-defects.patch"
+  "$REPO/docs/designs/khatru-blossom-auth-lifetime.patch"
 )
 
 [ -d "$FORK" ] || { echo "FAIL: fork missing at $FORK"; exit 1; }

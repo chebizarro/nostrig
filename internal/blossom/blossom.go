@@ -70,7 +70,10 @@ func NewClient(serverURL string, signer gonostr.Signer) (*Client, error) {
 	if normalized == "" {
 		return nil, fmt.Errorf("blossom server URL is not valid: %q", serverURL)
 	}
-	inner := vendored.NewClient(serverURL, signer)
+	inner, err := vendored.NewClient(serverURL, signer)
+	if err != nil {
+		return nil, fmt.Errorf("blossom client: %w", err)
+	}
 	return &Client{inner: inner}, nil
 }
 

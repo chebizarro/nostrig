@@ -20,10 +20,14 @@ func (c *Client) Download(ctx context.Context, hash [32]byte) ([]byte, error) {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	authHeader := c.authorizationHeader(ctx, func(evt *nostr.Event) {
+	authHeader, err := c.authorizationHeader(ctx, func(evt *nostr.Event) {
+		evt.Content = "Download blob"
 		evt.Tags = append(evt.Tags, nostr.Tag{"t", "get"})
 		evt.Tags = append(evt.Tags, nostr.Tag{"x", hhash})
 	})
+	if err != nil {
+		return nil, fmt.Errorf("authorization failed: %w", err)
+	}
 	req.Header.Add("Authorization", authHeader)
 
 	resp, err := http.DefaultClient.Do(req)
@@ -48,10 +52,14 @@ func (c *Client) DownloadToFile(ctx context.Context, hash [32]byte, filePath str
 		return fmt.Errorf("failed to create request: %w", err)
 	}
 
-	authHeader := c.authorizationHeader(ctx, func(evt *nostr.Event) {
+	authHeader, err := c.authorizationHeader(ctx, func(evt *nostr.Event) {
+		evt.Content = "Download blob"
 		evt.Tags = append(evt.Tags, nostr.Tag{"t", "get"})
 		evt.Tags = append(evt.Tags, nostr.Tag{"x", hhash})
 	})
+	if err != nil {
+		return fmt.Errorf("authorization failed: %w", err)
+	}
 	req.Header.Add("Authorization", authHeader)
 
 	resp, err := http.DefaultClient.Do(req)

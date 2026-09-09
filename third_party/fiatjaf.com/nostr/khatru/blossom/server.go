@@ -20,6 +20,8 @@ type BlossomServer struct {
 	DeleteBlob    func(ctx context.Context, sha256 string, ext string) error
 	ReceiveReport func(ctx context.Context, reportEvt nostr.Event) error
 
+	ReplayCache *ReplayCache
+
 	RejectUpload func(ctx context.Context, auth *nostr.Event, size int, ext string) (bool, string, int)
 	RejectGet    func(ctx context.Context, auth *nostr.Event, sha256 string, ext string) (bool, string, int)
 	RejectList   func(ctx context.Context, auth *nostr.Event, pubkey nostr.PubKey) (bool, string, int)

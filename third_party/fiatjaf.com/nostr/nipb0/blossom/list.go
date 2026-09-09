@@ -15,8 +15,9 @@ func (c *Client) List(ctx context.Context) ([]BlobDescriptor, error) {
 	}
 
 	bds := make([]BlobDescriptor, 0, 100)
-	err = c.httpCall(ctx, "GET", "list/"+nostr.HexEncodeToString(pubkey[:]), "", func() string {
+	err = c.httpCall(ctx, "GET", "list/"+nostr.HexEncodeToString(pubkey[:]), "", func() (string, error) {
 		return c.authorizationHeader(ctx, func(evt *nostr.Event) {
+			evt.Content = "List blobs"
 			evt.Tags = append(evt.Tags, nostr.Tag{"t", "list"})
 		})
 	}, nil, 0, &bds)

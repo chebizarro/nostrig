@@ -1,0 +1,315 @@
+diff -ruN a/khatru/blossom/authorization.go b/khatru/blossom/authorization.go
+--- a/khatru/blossom/authorization.go	2026-09-09 11:06:39
++++ b/khatru/blossom/authorization.go	2026-09-09 11:01:13
+@@ -6,12 +6,49 @@
+ 	"net/http"
+ 	"strconv"
+ 	"strings"
++	"sync"
+ 
+ 	"fiatjaf.com/nostr"
+ 	"github.com/mailru/easyjson"
+ )
+ 
+-func readAuthorization(r *http.Request) (*nostr.Event, error) {
++const (
++	maxAuthLifetimeSeconds = 5 * 60
++)
++
++type ReplayCache struct {
++	mu    sync.Mutex
++	cache map[string]nostr.Timestamp
++}
++
++func NewReplayCache() *ReplayCache {
++	return &ReplayCache{
++		cache: make(map[string]nostr.Timestamp),
++	}
++}
++
++func (rc *ReplayCache) CheckAndRecord(id string) bool {
++	rc.mu.Lock()
++	defer rc.mu.Unlock()
++
++	if _, exists := rc.cache[id]; exists {
++		return false
++	}
++	rc.cache[id] = nostr.Now()
++	return true
++}
++
++func (rc *ReplayCache) expire(olderThan nostr.Timestamp) {
++	rc.mu.Lock()
++	defer rc.mu.Unlock()
++	for id, seen := range rc.cache {
++		if seen < olderThan {
++			delete(rc.cache, id)
++		}
++	}
++}
++
++func (bs BlossomServer) readAuthorization(r *http.Request) (*nostr.Event, error) {
+ 	token := r.Header.Get("Authorization")
+ 	if !strings.HasPrefix(token, "Nostr ") {
+ 		return nil, nil
+@@ -45,6 +82,21 @@
+ 	}
+ 	if nostr.Timestamp(expiration) < nostr.Now() {
+ 		return nil, fmt.Errorf("event expired")
++	}
++
++	now := nostr.Now()
++	maxAge := nostr.Timestamp(maxAuthLifetimeSeconds)
++	if evt.CreatedAt < now-maxAge {
++		return nil, fmt.Errorf("event created too far in the past")
++	}
++	if evt.CreatedAt > now+maxAge {
++		return nil, fmt.Errorf("event created too far in the future")
++	}
++
++	if bs.ReplayCache != nil {
++		if !bs.ReplayCache.CheckAndRecord(evt.ID) {
++			return nil, fmt.Errorf("duplicate event: replay detected")
++		}
+ 	}
+ 
+ 	return &evt, nil
+diff -ruN a/khatru/blossom/authorization_test.go b/khatru/blossom/authorization_test.go
+--- a/khatru/blossom/authorization_test.go	2026-09-09 11:06:39
++++ b/khatru/blossom/authorization_test.go	2026-09-09 11:02:36
+@@ -5,6 +5,7 @@
+ 	"encoding/json"
+ 	"net/http"
+ 	"net/http/httptest"
++	"strconv"
+ 	"testing"
+ 
+ 	"fiatjaf.com/nostr"
+@@ -29,7 +30,8 @@
+ 	request := httptest.NewRequest(http.MethodPut, "/upload", nil)
+ 	request.Header.Set("Authorization", "Nostr "+base64.StdEncoding.EncodeToString(encoded))
+ 
+-	auth, err := readAuthorization(request)
++	server := BlossomServer{}
++	auth, err := server.readAuthorization(request)
+ 
+ 	if auth != nil {
+ 		t.Fatalf("authorization = %+v, want nil", auth)
+@@ -58,12 +60,147 @@
+ 	request := httptest.NewRequest(http.MethodPut, "/upload", nil)
+ 	request.Header.Set("Authorization", "Nostr "+base64.StdEncoding.EncodeToString(encoded))
+ 
+-	auth, err := readAuthorization(request)
++	server := BlossomServer{}
++	auth, err := server.readAuthorization(request)
+ 
+ 	if auth != nil {
+ 		t.Fatalf("authorization = %+v, want nil", auth)
+ 	}
+ 	if err == nil || err.Error() != "invalid \"expiration\" tag value" {
+ 		t.Fatalf("error = %v, want %q", err, "invalid \"expiration\" tag value")
++	}
++}
++
++func TestReadAuthorizationRejectsFarFutureEvent(t *testing.T) {
++	event := nostr.Event{
++		CreatedAt: nostr.Now() + nostr.Timestamp(maxAuthLifetimeSeconds) + 1,
++		Kind:      24242,
++		Content:   "far-future event",
++		Tags: nostr.Tags{
++			{"expiration", strconv.FormatInt(int64(nostr.Now())+600, 10)},
++		},
++	}
++	var privateKey [32]byte
++	privateKey[31] = 5
++	if err := event.Sign(privateKey); err != nil {
++		t.Fatalf("sign authorization event: %v", err)
++	}
++	encoded, err := json.Marshal(event)
++	if err != nil {
++		t.Fatalf("marshal authorization event: %v", err)
++	}
++	request := httptest.NewRequest(http.MethodPut, "/upload", nil)
++	request.Header.Set("Authorization", "Nostr "+base64.StdEncoding.EncodeToString(encoded))
++
++	server := BlossomServer{}
++	auth, err := server.readAuthorization(request)
++
++	if auth != nil {
++		t.Fatalf("authorization = %+v, want nil", auth)
++	}
++	if err == nil || err.Error() != "event created too far in the future" {
++		t.Fatalf("error = %v, want %q", err, "event created too far in the future")
++	}
++}
++
++func TestReadAuthorizationRejectsFarPastEvent(t *testing.T) {
++	event := nostr.Event{
++		CreatedAt: nostr.Now() - nostr.Timestamp(maxAuthLifetimeSeconds) - 1,
++		Kind:      24242,
++		Content:   "far-past event",
++		Tags: nostr.Tags{
++			{"expiration", strconv.FormatInt(int64(nostr.Now())+60, 10)},
++		},
++	}
++	var privateKey [32]byte
++	privateKey[31] = 6
++	if err := event.Sign(privateKey); err != nil {
++		t.Fatalf("sign authorization event: %v", err)
++	}
++	encoded, err := json.Marshal(event)
++	if err != nil {
++		t.Fatalf("marshal authorization event: %v", err)
++	}
++	request := httptest.NewRequest(http.MethodPut, "/upload", nil)
++	request.Header.Set("Authorization", "Nostr "+base64.StdEncoding.EncodeToString(encoded))
++
++	server := BlossomServer{}
++	auth, err := server.readAuthorization(request)
++
++	if auth != nil {
++		t.Fatalf("authorization = %+v, want nil", auth)
++	}
++	if err == nil || err.Error() != "event created too far in the past" {
++		t.Fatalf("error = %v, want %q", err, "event created too far in the past")
++	}
++}
++
++func TestReadAuthorizationRejectsReplay(t *testing.T) {
++	event := nostr.Event{
++		CreatedAt: nostr.Now(),
++		Kind:      24242,
++		Content:   "replay test",
++		Tags: nostr.Tags{
++			{"expiration", strconv.FormatInt(int64(nostr.Now())+60, 10)},
++		},
++	}
++	var privateKey [32]byte
++	privateKey[31] = 7
++	if err := event.Sign(privateKey); err != nil {
++		t.Fatalf("sign authorization event: %v", err)
++	}
++	encoded, err := json.Marshal(event)
++	if err != nil {
++		t.Fatalf("marshal authorization event: %v", err)
++	}
++
++	server := BlossomServer{ReplayCache: NewReplayCache()}
++
++	// first request must succeed
++	request1 := httptest.NewRequest(http.MethodPut, "/upload", nil)
++	request1.Header.Set("Authorization", "Nostr "+base64.StdEncoding.EncodeToString(encoded))
++	auth, err := server.readAuthorization(request1)
++	if auth == nil || err != nil {
++		t.Fatalf("first request: auth = %+v, err = %v, want success", auth, err)
++	}
++
++	// second request with same token must be rejected as replay
++	request2 := httptest.NewRequest(http.MethodPut, "/upload", nil)
++	request2.Header.Set("Authorization", "Nostr "+base64.StdEncoding.EncodeToString(encoded))
++	auth, err = server.readAuthorization(request2)
++	if auth != nil {
++		t.Fatalf("authorization = %+v, want nil", auth)
++	}
++	if err == nil || err.Error() != "duplicate event: replay detected" {
++		t.Fatalf("error = %v, want %q", err, "duplicate event: replay detected")
++	}
++}
++
++func TestReadAuthorizationPermitsWithoutReplayCache(t *testing.T) {
++	event := nostr.Event{
++		CreatedAt: nostr.Now(),
++		Kind:      24242,
++		Content:   "no-replay-cache test",
++		Tags: nostr.Tags{
++			{"expiration", strconv.FormatInt(int64(nostr.Now())+60, 10)},
++		},
++	}
++	var privateKey [32]byte
++	privateKey[31] = 8
++	if err := event.Sign(privateKey); err != nil {
++		t.Fatalf("sign authorization event: %v", err)
++	}
++	encoded, err := json.Marshal(event)
++	if err != nil {
++		t.Fatalf("marshal authorization event: %v", err)
++	}
++
++	// server without replay cache must not reject
++	server := BlossomServer{}
++	request := httptest.NewRequest(http.MethodPut, "/upload", nil)
++	request.Header.Set("Authorization", "Nostr "+base64.StdEncoding.EncodeToString(encoded))
++	auth, err := server.readAuthorization(request)
++	if auth == nil || err != nil {
++		t.Fatalf("auth = %+v, err = %v, want success", auth, err)
+ 	}
+ }
+diff -ruN a/khatru/blossom/handlers.go b/khatru/blossom/handlers.go
+--- a/khatru/blossom/handlers.go	2026-09-09 11:06:39
++++ b/khatru/blossom/handlers.go	2026-09-09 11:01:13
+@@ -24,7 +24,7 @@
+ }
+ 
+ func (bs BlossomServer) handleUploadCheck(w http.ResponseWriter, r *http.Request) {
+-	auth, err := readAuthorization(r)
++	auth, err := bs.readAuthorization(r)
+ 	if err != nil {
+ 		blossomError(w, err.Error(), 400)
+ 		return
+@@ -54,7 +54,7 @@
+ }
+ 
+ func (bs BlossomServer) handleUpload(w http.ResponseWriter, r *http.Request) {
+-	auth, err := readAuthorization(r)
++	auth, err := bs.readAuthorization(r)
+ 	if err != nil {
+ 		blossomError(w, "invalid \"Authorization\": "+err.Error(), 404)
+ 		return
+@@ -179,7 +179,7 @@
+ 	hhash = hhash[1:]
+ 
+ 	// check for an authorization tag, if any
+-	auth, err := readAuthorization(r)
++	auth, err := bs.readAuthorization(r)
+ 	if err != nil {
+ 		blossomError(w, err.Error(), 400)
+ 		return
+@@ -282,7 +282,7 @@
+ 
+ func (bs BlossomServer) handleList(w http.ResponseWriter, r *http.Request) {
+ 	// check for an authorization tag, if any
+-	auth, err := readAuthorization(r)
++	auth, err := bs.readAuthorization(r)
+ 	if err != nil {
+ 		blossomError(w, err.Error(), 400)
+ 		return
+@@ -321,7 +321,7 @@
+ }
+ 
+ func (bs BlossomServer) handleDelete(w http.ResponseWriter, r *http.Request) {
+-	auth, err := readAuthorization(r)
++	auth, err := bs.readAuthorization(r)
+ 	if err != nil {
+ 		blossomError(w, err.Error(), 400)
+ 		return
+@@ -418,7 +418,7 @@
+ }
+ 
+ func (bs BlossomServer) handleMirror(w http.ResponseWriter, r *http.Request) {
+-	auth, err := readAuthorization(r)
++	auth, err := bs.readAuthorization(r)
+ 	if err != nil {
+ 		blossomError(w, "invalid \"Authorization\": "+err.Error(), 400)
+ 		return
+diff -ruN a/khatru/blossom/server.go b/khatru/blossom/server.go
+--- a/khatru/blossom/server.go	2026-09-09 11:06:39
++++ b/khatru/blossom/server.go	2026-09-09 11:01:13
+@@ -20,6 +20,8 @@
+ 	DeleteBlob    func(ctx context.Context, sha256 string, ext string) error
+ 	ReceiveReport func(ctx context.Context, reportEvt nostr.Event) error
+ 
++	ReplayCache *ReplayCache
++
+ 	RejectUpload func(ctx context.Context, auth *nostr.Event, size int, ext string) (bool, string, int)
+ 	RejectGet    func(ctx context.Context, auth *nostr.Event, sha256 string, ext string) (bool, string, int)
+ 	RejectList   func(ctx context.Context, auth *nostr.Event, pubkey nostr.PubKey) (bool, string, int)

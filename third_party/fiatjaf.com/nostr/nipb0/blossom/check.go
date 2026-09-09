@@ -13,7 +13,11 @@ func (c *Client) Check(ctx context.Context, hash string) error {
 		return fmt.Errorf("%s is not a valid 32-byte hex string", hash)
 	}
 
-	err := c.httpCall(ctx, "HEAD", hash, "", nil, nil, 0, nil)
+	err := c.httpCall(ctx, "HEAD", hash, "", func() (string, error) {
+		return c.authorizationHeader(ctx, func(evt *nostr.Event) {
+			evt.Content = "Check blob existence"
+		})
+	}, nil, 0, nil)
 	if err != nil {
 		return fmt.Errorf("failed to check for %s: %w", hash, err)
 	}

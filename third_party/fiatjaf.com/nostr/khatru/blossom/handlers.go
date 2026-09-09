@@ -24,7 +24,7 @@ type mirrorRequest struct {
 }
 
 func (bs BlossomServer) handleUploadCheck(w http.ResponseWriter, r *http.Request) {
-	auth, err := readAuthorization(r)
+	auth, err := bs.readAuthorization(r)
 	if err != nil {
 		blossomError(w, err.Error(), 400)
 		return
@@ -54,7 +54,7 @@ func (bs BlossomServer) handleUploadCheck(w http.ResponseWriter, r *http.Request
 }
 
 func (bs BlossomServer) handleUpload(w http.ResponseWriter, r *http.Request) {
-	auth, err := readAuthorization(r)
+	auth, err := bs.readAuthorization(r)
 	if err != nil {
 		blossomError(w, "invalid \"Authorization\": "+err.Error(), 404)
 		return
@@ -179,7 +179,7 @@ func (bs BlossomServer) handleGetBlob(w http.ResponseWriter, r *http.Request) {
 	hhash = hhash[1:]
 
 	// check for an authorization tag, if any
-	auth, err := readAuthorization(r)
+	auth, err := bs.readAuthorization(r)
 	if err != nil {
 		blossomError(w, err.Error(), 400)
 		return
@@ -282,7 +282,7 @@ func (bs BlossomServer) handleHasBlob(w http.ResponseWriter, r *http.Request) {
 
 func (bs BlossomServer) handleList(w http.ResponseWriter, r *http.Request) {
 	// check for an authorization tag, if any
-	auth, err := readAuthorization(r)
+	auth, err := bs.readAuthorization(r)
 	if err != nil {
 		blossomError(w, err.Error(), 400)
 		return
@@ -321,7 +321,7 @@ func (bs BlossomServer) handleList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (bs BlossomServer) handleDelete(w http.ResponseWriter, r *http.Request) {
-	auth, err := readAuthorization(r)
+	auth, err := bs.readAuthorization(r)
 	if err != nil {
 		blossomError(w, err.Error(), 400)
 		return
@@ -418,7 +418,7 @@ func (bs BlossomServer) handleReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (bs BlossomServer) handleMirror(w http.ResponseWriter, r *http.Request) {
-	auth, err := readAuthorization(r)
+	auth, err := bs.readAuthorization(r)
 	if err != nil {
 		blossomError(w, "invalid \"Authorization\": "+err.Error(), 400)
 		return

@@ -1,6 +1,7 @@
 package blossom
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -17,14 +18,18 @@ type Client struct {
 }
 
 // NewClient creates a new Blossom client
-func NewClient(mediaserver string, signer nostr.Signer) *Client {
-	mediaserver = "http" + nostr.NormalizeURL(mediaserver)[2:]
+func NewClient(mediaserver string, signer nostr.Signer) (*Client, error) {
+	mediahint := nostr.NormalizeURL(mediaserver)
+	if mediahint == "" {
+		return nil, fmt.Errorf("invalid media server URL: %q", mediaserver)
+	}
+	mediaserver = "http" + mediahint[2:]
 
 	return &Client{
 		mediaserver: strings.TrimSuffix(mediaserver, "/") + "/",
 		httpClient:  createHTTPClient(),
 		signer:      signer,
-	}
+	}, nil
 }
 
 // createHTTPClient creates a properly configured HTTP client

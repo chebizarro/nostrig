@@ -6,12 +6,49 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"fiatjaf.com/nostr"
 	"github.com/mailru/easyjson"
 )
 
-func readAuthorization(r *http.Request) (*nostr.Event, error) {
+const (
+	maxAuthLifetimeSeconds = 5 * 60
+)
+
+type ReplayCache struct {
+	mu    sync.Mutex
+	cache map[string]nostr.Timestamp
+}
+
+func NewReplayCache() *ReplayCache {
+	return &ReplayCache{
+		cache: make(map[string]nostr.Timestamp),
+	}
+}
+
+func (rc *ReplayCache) CheckAndRecord(id string) bool {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+
+	if _, exists := rc.cache[id]; exists {
+		return false
+	}
+	rc.cache[id] = nostr.Now()
+	return true
+}
+
+func (rc *ReplayCache) expire(olderThan nostr.Timestamp) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	for id, seen := range rc.cache {
+		if seen < olderThan {
+			delete(rc.cache, id)
+		}
+	}
+}
+
+func (bs BlossomServer) readAuthorization(r *http.Request) (*nostr.Event, error) {
 	token := r.Header.Get("Authorization")
 	if !strings.HasPrefix(token, "Nostr ") {
 		return nil, nil
@@ -45,6 +82,21 @@ func readAuthorization(r *http.Request) (*nostr.Event, error) {
 	}
 	if nostr.Timestamp(expiration) < nostr.Now() {
 		return nil, fmt.Errorf("event expired")
+	}
+
+	now := nostr.Now()
+	maxAge := nostr.Timestamp(maxAuthLifetimeSeconds)
+	if evt.CreatedAt < now-maxAge {
+		return nil, fmt.Errorf("event created too far in the past")
+	}
+	if evt.CreatedAt > now+maxAge {
+		return nil, fmt.Errorf("event created too far in the future")
+	}
+
+	if bs.ReplayCache != nil {
+		if !bs.ReplayCache.CheckAndRecord(evt.ID) {
+			return nil, fmt.Errorf("duplicate event: replay detected")
+		}
 	}
 
 	return &evt, nil

@@ -18,7 +18,7 @@ func (c *Client) httpCall(
 	method string,
 	url string,
 	contentType string,
-	addAuthorization func() string,
+	addAuthorization func() (string, error),
 	body io.Reader,
 	contentSize int64,
 	result any,
@@ -36,7 +36,10 @@ func (c *Client) httpCall(
 	defer fasthttp.ReleaseResponse(resp)
 
 	if addAuthorization != nil {
-		auth := addAuthorization()
+		auth, err := addAuthorization()
+		if err != nil {
+			return fmt.Errorf("authorization failed: %w", err)
+		}
 		if auth != "" {
 			req.Header.Add("Authorization", auth)
 		}
@@ -78,11 +81,10 @@ func (c *Client) httpCall(
 func (c *Client) authorizationHeader(
 	ctx context.Context,
 	modify func(*nostr.Event),
-) string {
+) (string, error) {
 	evt := nostr.Event{
 		CreatedAt: nostr.Now(),
 		Kind:      24242,
-		Content:   "blossom stuff",
 		Tags: nostr.Tags{
 			nostr.Tag{"expiration", strconv.FormatInt(int64(nostr.Now())+60, 10)},
 		},
@@ -92,10 +94,14 @@ func (c *Client) authorizationHeader(
 		modify(&evt)
 	}
 
+	if evt.Content == "" {
+		evt.Content = "Blossom request"
+	}
+
 	if err := c.signer.SignEvent(ctx, &evt); err != nil {
-		return ""
+		return "", fmt.Errorf("failed to sign authorization event: %w", err)
 	}
 
 	jevt, _ := json.Marshal(evt)
-	return "Nostr " + base64.StdEncoding.EncodeToString(jevt)
+	return "Nostr " + base64.StdEncoding.EncodeToString(jevt), nil
 }

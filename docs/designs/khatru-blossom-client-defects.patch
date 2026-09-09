@@ -1,0 +1,262 @@
+diff -ruN a/nipb0/blossom/blossom_test.go b/nipb0/blossom/blossom_test.go
+--- a/nipb0/blossom/blossom_test.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/blossom_test.go	2026-09-09 11:01:13
+@@ -47,9 +47,18 @@
+ 	signer2 := keyer.NewPlainKeySigner(secretKey2)
+ 
+ 	// create clients
+-	client1 := blossomclient.NewClient(server1.URL, signer1)
+-	client2 := blossomclient.NewClient(server1.URL, signer2)
+-	client2Server := blossomclient.NewClient(server2.URL, signer2)
++	client1, err := blossomclient.NewClient(server1.URL, signer1)
++	if err != nil {
++		t.Fatalf("failed to create client1: %v", err)
++	}
++	client2, err := blossomclient.NewClient(server1.URL, signer2)
++	if err != nil {
++		t.Fatalf("failed to create client2: %v", err)
++	}
++	client2Server, err := blossomclient.NewClient(server2.URL, signer2)
++	if err != nil {
++		t.Fatalf("failed to create client2Server: %v", err)
++	}
+ 
+ 	ctx := context.Background()
+ 
+@@ -320,6 +329,20 @@
+ 
+ 		t.Logf("Final state - Server1: %d blobs, Server2: %d blobs", len(blobs1), len(blobs2))
+ 	})
++}
++
++func TestNewClientRejectsInvalidURL(t *testing.T) {
++	signer := keyer.NewPlainKeySigner(nostr.Generate())
++
++	_, err := blossomclient.NewClient("", signer)
++	if err == nil {
++		t.Fatal("expected error for empty URL, got nil")
++	}
++
++	_, err = blossomclient.NewClient("http://valid.example", signer)
++	if err != nil {
++		t.Fatalf("unexpected error for valid URL: %v", err)
++	}
+ }
+ 
+ func setupTestServer(t *testing.T, addr string) *httptest.Server {
+diff -ruN a/nipb0/blossom/check.go b/nipb0/blossom/check.go
+--- a/nipb0/blossom/check.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/check.go	2026-09-09 11:01:13
+@@ -13,7 +13,11 @@
+ 		return fmt.Errorf("%s is not a valid 32-byte hex string", hash)
+ 	}
+ 
+-	err := c.httpCall(ctx, "HEAD", hash, "", nil, nil, 0, nil)
++	err := c.httpCall(ctx, "HEAD", hash, "", func() (string, error) {
++		return c.authorizationHeader(ctx, func(evt *nostr.Event) {
++			evt.Content = "Check blob existence"
++		})
++	}, nil, 0, nil)
+ 	if err != nil {
+ 		return fmt.Errorf("failed to check for %s: %w", hash, err)
+ 	}
+diff -ruN a/nipb0/blossom/client.go b/nipb0/blossom/client.go
+--- a/nipb0/blossom/client.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/client.go	2026-09-09 11:01:13
+@@ -1,6 +1,7 @@
+ package blossom
+ 
+ import (
++	"fmt"
+ 	"strings"
+ 	"time"
+ 
+@@ -17,14 +18,18 @@
+ }
+ 
+ // NewClient creates a new Blossom client
+-func NewClient(mediaserver string, signer nostr.Signer) *Client {
+-	mediaserver = "http" + nostr.NormalizeURL(mediaserver)[2:]
++func NewClient(mediaserver string, signer nostr.Signer) (*Client, error) {
++	mediahint := nostr.NormalizeURL(mediaserver)
++	if mediahint == "" {
++		return nil, fmt.Errorf("invalid media server URL: %q", mediaserver)
++	}
++	mediaserver = "http" + mediahint[2:]
+ 
+ 	return &Client{
+ 		mediaserver: strings.TrimSuffix(mediaserver, "/") + "/",
+ 		httpClient:  createHTTPClient(),
+ 		signer:      signer,
+-	}
++	}, nil
+ }
+ 
+ // createHTTPClient creates a properly configured HTTP client
+diff -ruN a/nipb0/blossom/delete.go b/nipb0/blossom/delete.go
+--- a/nipb0/blossom/delete.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/delete.go	2026-09-09 11:01:13
+@@ -9,8 +9,9 @@
+ 
+ // Delete deletes a file from the media server by its hash
+ func (c *Client) Delete(ctx context.Context, hash string) error {
+-	err := c.httpCall(ctx, "DELETE", hash, "", func() string {
++	err := c.httpCall(ctx, "DELETE", hash, "", func() (string, error) {
+ 		return c.authorizationHeader(ctx, func(evt *nostr.Event) {
++			evt.Content = "Delete blob"
+ 			evt.Tags = append(evt.Tags, nostr.Tag{"t", "delete"})
+ 			evt.Tags = append(evt.Tags, nostr.Tag{"x", hash})
+ 		})
+diff -ruN a/nipb0/blossom/download.go b/nipb0/blossom/download.go
+--- a/nipb0/blossom/download.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/download.go	2026-09-09 11:01:13
+@@ -20,10 +20,14 @@
+ 		return nil, fmt.Errorf("failed to create request: %w", err)
+ 	}
+ 
+-	authHeader := c.authorizationHeader(ctx, func(evt *nostr.Event) {
++	authHeader, err := c.authorizationHeader(ctx, func(evt *nostr.Event) {
++		evt.Content = "Download blob"
+ 		evt.Tags = append(evt.Tags, nostr.Tag{"t", "get"})
+ 		evt.Tags = append(evt.Tags, nostr.Tag{"x", hhash})
+ 	})
++	if err != nil {
++		return nil, fmt.Errorf("authorization failed: %w", err)
++	}
+ 	req.Header.Add("Authorization", authHeader)
+ 
+ 	resp, err := http.DefaultClient.Do(req)
+@@ -48,10 +52,14 @@
+ 		return fmt.Errorf("failed to create request: %w", err)
+ 	}
+ 
+-	authHeader := c.authorizationHeader(ctx, func(evt *nostr.Event) {
++	authHeader, err := c.authorizationHeader(ctx, func(evt *nostr.Event) {
++		evt.Content = "Download blob"
+ 		evt.Tags = append(evt.Tags, nostr.Tag{"t", "get"})
+ 		evt.Tags = append(evt.Tags, nostr.Tag{"x", hhash})
+ 	})
++	if err != nil {
++		return fmt.Errorf("authorization failed: %w", err)
++	}
+ 	req.Header.Add("Authorization", authHeader)
+ 
+ 	resp, err := http.DefaultClient.Do(req)
+diff -ruN a/nipb0/blossom/http.go b/nipb0/blossom/http.go
+--- a/nipb0/blossom/http.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/http.go	2026-09-09 11:01:13
+@@ -18,7 +18,7 @@
+ 	method string,
+ 	url string,
+ 	contentType string,
+-	addAuthorization func() string,
++	addAuthorization func() (string, error),
+ 	body io.Reader,
+ 	contentSize int64,
+ 	result any,
+@@ -36,7 +36,10 @@
+ 	defer fasthttp.ReleaseResponse(resp)
+ 
+ 	if addAuthorization != nil {
+-		auth := addAuthorization()
++		auth, err := addAuthorization()
++		if err != nil {
++			return fmt.Errorf("authorization failed: %w", err)
++		}
+ 		if auth != "" {
+ 			req.Header.Add("Authorization", auth)
+ 		}
+@@ -78,11 +81,10 @@
+ func (c *Client) authorizationHeader(
+ 	ctx context.Context,
+ 	modify func(*nostr.Event),
+-) string {
++) (string, error) {
+ 	evt := nostr.Event{
+ 		CreatedAt: nostr.Now(),
+ 		Kind:      24242,
+-		Content:   "blossom stuff",
+ 		Tags: nostr.Tags{
+ 			nostr.Tag{"expiration", strconv.FormatInt(int64(nostr.Now())+60, 10)},
+ 		},
+@@ -92,10 +94,14 @@
+ 		modify(&evt)
+ 	}
+ 
++	if evt.Content == "" {
++		evt.Content = "Blossom request"
++	}
++
+ 	if err := c.signer.SignEvent(ctx, &evt); err != nil {
+-		return ""
++		return "", fmt.Errorf("failed to sign authorization event: %w", err)
+ 	}
+ 
+ 	jevt, _ := json.Marshal(evt)
+-	return "Nostr " + base64.StdEncoding.EncodeToString(jevt)
++	return "Nostr " + base64.StdEncoding.EncodeToString(jevt), nil
+ }
+diff -ruN a/nipb0/blossom/list.go b/nipb0/blossom/list.go
+--- a/nipb0/blossom/list.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/list.go	2026-09-09 11:01:13
+@@ -15,8 +15,9 @@
+ 	}
+ 
+ 	bds := make([]BlobDescriptor, 0, 100)
+-	err = c.httpCall(ctx, "GET", "list/"+nostr.HexEncodeToString(pubkey[:]), "", func() string {
++	err = c.httpCall(ctx, "GET", "list/"+nostr.HexEncodeToString(pubkey[:]), "", func() (string, error) {
+ 		return c.authorizationHeader(ctx, func(evt *nostr.Event) {
++			evt.Content = "List blobs"
+ 			evt.Tags = append(evt.Tags, nostr.Tag{"t", "list"})
+ 		})
+ 	}, nil, 0, &bds)
+diff -ruN a/nipb0/blossom/mirror.go b/nipb0/blossom/mirror.go
+--- a/nipb0/blossom/mirror.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/mirror.go	2026-09-09 11:04:51
+@@ -12,7 +12,9 @@
+ 
+ // MirrorBlob mirrors a blob from a remote URL to the media server
+ func (c *Client) MirrorBlob(ctx context.Context, remoteBlobURL string) (*BlobDescriptor, error) {
+-	bodyBytes, err := json.Marshal(struct{ URL string }{URL: remoteBlobURL})
++	bodyBytes, err := json.Marshal(struct {
++		URL string `json:"url"`
++	}{URL: remoteBlobURL})
+ 	if err != nil {
+ 		return nil, fmt.Errorf("failed to marshal mirror request: %w", err)
+ 	}
+@@ -21,8 +23,9 @@
+ 	hhash := strings.Split(spl[len(spl)-1], ".")[0]
+ 
+ 	bd := BlobDescriptor{}
+-	err = c.httpCall(ctx, "PUT", "mirror", "application/json", func() string {
++	err = c.httpCall(ctx, "PUT", "mirror", "application/json", func() (string, error) {
+ 		return c.authorizationHeader(ctx, func(evt *nostr.Event) {
++			evt.Content = "Mirror blob"
+ 			evt.Tags = append(evt.Tags, nostr.Tag{"t", "upload"})
+ 			evt.Tags = append(evt.Tags, nostr.Tag{"x", hhash})
+ 		})
+diff -ruN a/nipb0/blossom/upload.go b/nipb0/blossom/upload.go
+--- a/nipb0/blossom/upload.go	2026-09-09 11:06:39
++++ b/nipb0/blossom/upload.go	2026-09-09 11:01:13
+@@ -8,6 +8,7 @@
+ 	"mime"
+ 	"os"
+ 	"path/filepath"
++	"strconv"
+ 
+ 	"fiatjaf.com/nostr"
+ )
+@@ -43,10 +44,12 @@
+ 	}
+ 
+ 	bd := BlobDescriptor{}
+-	err = c.httpCall(ctx, "PUT", "upload", contentType, func() string {
++	err = c.httpCall(ctx, "PUT", "upload", contentType, func() (string, error) {
+ 		return c.authorizationHeader(ctx, func(evt *nostr.Event) {
++			evt.Content = "Upload blob"
+ 			evt.Tags = append(evt.Tags, nostr.Tag{"t", "upload"})
+ 			evt.Tags = append(evt.Tags, nostr.Tag{"x", nostr.HexEncodeToString(hash[:])})
++			evt.Tags = append(evt.Tags, nostr.Tag{"size", strconv.FormatInt(size, 10)})
+ 		})
+ 	}, file, size, &bd)
+ 	if err != nil {
