@@ -109,7 +109,7 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 			if err != nil {
 				return exitError(exitUsage, err)
 			}
-			if err := validateNotificationTaskSubscriptions(cmd, payload, owner, indexDB); err != nil {
+			if err := validateNotificationPreferenceWrite(cmd, payload, owner, coordinator, indexDB); err != nil {
 				return err
 			}
 			if coordinator == "" {
@@ -135,7 +135,7 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 	addViewSourceFlags(cmd, &opts)
 	cmd.Flags().StringVar(&expectedEventID, "expected-event-id", "", "Current indexed preference event ID when replacing one")
 	cmd.Flags().StringVar(&coordinator, "coordinator", "", "Policy-pinned coordinator public key (hex) used to seal interest fields")
-	cmd.Flags().StringVar(&indexDB, "index-db", "", "Read-only SQLite index used to authorize task subscriptions")
+	cmd.Flags().StringVar(&indexDB, "index-db", "", "Read-only SQLite index used to authorize notification interests and verify the coordinator")
 	addMutationFlags(cmd, &mutation)
 	return cmd
 }
@@ -255,13 +255,27 @@ func readCommandDocument(cmd *cobra.Command, path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func validateNotificationTaskSubscriptions(cmd *cobra.Command, payload protocol.NotificationPreferencesV1, writer, indexDB string) error {
-	if len(payload.TaskSubscriptions) == 0 {
+func validateNotificationPreferenceWrite(cmd *cobra.Command, payload protocol.NotificationPreferencesV1, writer, coordinator, indexDB string) error {
+	requiresIndex := coordinator != "" || len(payload.TaskSubscriptions) != 0 || len(payload.ProjectFollows) != 0
+	if !requiresIndex {
+		for _, mute := range payload.Mutes {
+			if mute.SubjectType == protocol.NotificationMuteTask || mute.SubjectType == protocol.NotificationMuteProject {
+				requiresIndex = true
+				break
+			}
+		}
+	}
+	if !requiresIndex {
 		return nil
 	}
 	indexed := indexedReadOptions{indexDB: indexDB, repoAddr: payload.Repository, timeout: indexedReadTimeout}
 	return withIndexedStore(cmd, &indexed, func(ctx context.Context, store indexstore.Store) error {
-		return cliapp.ValidateNotificationTaskSubscriptions(ctx, store, payload.Repository, writer, payload.TaskSubscriptions, time.Now().UTC())
+		if err := cliapp.ValidateNotificationInterests(ctx, store, payload.Repository, writer,
+			payload.TaskSubscriptions, payload.ProjectFollows, payload.Mutes, time.Now().UTC()); err != nil {
+			return err
+		}
+		return cliapp.ValidateNotificationPrefsCoordinator(ctx, store, payload.Repository,
+			payload.Policy, payload.PolicyEventID, coordinator)
 	})
 }
 

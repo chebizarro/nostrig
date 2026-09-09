@@ -19,7 +19,7 @@ func (c RefusalCode) Condition() ErrorKind {
 		return ErrorConflict
 	case ReasonFormulaInvalid, ReasonFormulaCookFailed,
 		ReasonRotationWithoutRecipients, ReasonDispatchRosterEmpty,
-		ReasonNotificationPrefsPlaintextRefused:
+		ReasonNotificationPrefsPlaintextRefused, ReasonNotificationPrefsCoordinatorMismatch:
 		return ErrorUsage
 	case ReasonEpochDistributionFailed:
 		return ErrorInternal
@@ -49,11 +49,12 @@ const (
 
 // Usage — bad input or precondition violation. Remediation: fix the input.
 const (
-	ReasonFormulaInvalid           RefusalCode = "formula_invalid"
-	ReasonFormulaCookFailed        RefusalCode = "cook_failed"
-	ReasonRotationWithoutRecipients RefusalCode = "rotation_without_recipients"
-	ReasonDispatchRosterEmpty      RefusalCode = "dispatch_roster_empty"
-	ReasonNotificationPrefsPlaintextRefused RefusalCode = "notification_prefs_plaintext_refused"
+	ReasonFormulaInvalid                       RefusalCode = "formula_invalid"
+	ReasonFormulaCookFailed                    RefusalCode = "cook_failed"
+	ReasonRotationWithoutRecipients            RefusalCode = "rotation_without_recipients"
+	ReasonDispatchRosterEmpty                  RefusalCode = "dispatch_roster_empty"
+	ReasonNotificationPrefsPlaintextRefused    RefusalCode = "notification_prefs_plaintext_refused"
+	ReasonNotificationPrefsCoordinatorMismatch RefusalCode = "notification_prefs_coordinator_mismatch"
 )
 
 // Internal — operational errors. Remediation: report to operator.
@@ -63,8 +64,8 @@ const (
 
 // Rejected — authority/capability refusals. Remediation: review policy.
 const (
-	ReasonEpochKeyNotHeld                     RefusalCode = "epoch_key_not_held"
-	ReasonDispatchRosterUnauthorized          RefusalCode = "dispatch_roster_unauthorized"
+	ReasonEpochKeyNotHeld                      RefusalCode = "epoch_key_not_held"
+	ReasonDispatchRosterUnauthorized           RefusalCode = "dispatch_roster_unauthorized"
 	ReasonNotificationSubscriptionUnauthorized RefusalCode = "notification_subscription_unauthorized"
 )
 

@@ -35,17 +35,21 @@ func notifyPrefsDocument(extra string) string {
 }
 
 type notificationSubscriptionFixture struct {
-	indexDB     string
-	allowedTeam string
-	deniedTeam  string
+	indexDB        string
+	allowedTeam    string
+	deniedTeam     string
+	allowedProject string
+	deniedProject  string
 }
 
 func seedNotificationSubscriptionIndex(t *testing.T, repository, writer string) notificationSubscriptionFixture {
 	t.Helper()
 	fixture := notificationSubscriptionFixture{
-		indexDB:     filepath.Join(t.TempDir(), "notification-subscriptions.db"),
-		allowedTeam: notificationSubscriptionTeam(repository, "allowed"),
-		deniedTeam:  notificationSubscriptionTeam(repository, "denied"),
+		indexDB:        filepath.Join(t.TempDir(), "notification-subscriptions.db"),
+		allowedTeam:    notificationSubscriptionTeam(repository, "allowed"),
+		deniedTeam:     notificationSubscriptionTeam(repository, "denied"),
+		allowedProject: notificationSubscriptionProject(repository, "allowed-project"),
+		deniedProject:  notificationSubscriptionProject(repository, "denied-project"),
 	}
 	store, err := indexsqlite.Open(context.Background(), fixture.indexDB, indexsqlite.Options{})
 	if err != nil {
@@ -72,8 +76,20 @@ func seedNotificationSubscriptionIndex(t *testing.T, repository, writer string) 
 				return err
 			}
 		}
+		for ordinal, project := range []struct{ coordinate, team string }{
+			{coordinate: fixture.allowedProject, team: fixture.allowedTeam},
+			{coordinate: fixture.deniedProject, team: fixture.deniedTeam},
+		} {
+			record, err := notificationSubscriptionProjectRecord(repository, project.coordinate, project.team, writer, ordinal+1)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ReplaceProjectProjection(ctx, record, 0); err != nil {
+				return err
+			}
+		}
 		grant, err := indexstore.CanonicalRoleGrantRecord(indexstore.RoleGrantRecord{
-			Key: indexstore.RoleGrantKey{Repository: repository, Team: fixture.allowedTeam, Principal: writer},
+			Key:                  indexstore.RoleGrantKey{Repository: repository, Team: fixture.allowedTeam, Principal: writer},
 			ProjectionGeneration: "notification-subscriptions", GrantID: strings.Repeat("3", 64),
 			State: protocol.RoleGrantActive, Roles: []protocol.GrantRole{protocol.GrantRoleTeamMember},
 			RepositoryScopes: []string{repository}, DelegationDepth: 1, IssuedAt: 2,
@@ -93,6 +109,18 @@ func seedNotificationSubscriptionIndex(t *testing.T, repository, writer string) 
 	return fixture
 }
 
+func notificationSubscriptionProject(repository, id string) string {
+	parts := strings.SplitN(repository, ":", 3)
+	if len(parts) != 3 {
+		panic("invalid repository coordinate")
+	}
+	coordinate, err := protocol.EntityCoordinate(protocol.EntityProject, parts[1], repository, id)
+	if err != nil {
+		panic(err)
+	}
+	return coordinate
+}
+
 func notificationSubscriptionTeam(repository, id string) string {
 	parts := strings.SplitN(repository, ":", 3)
 	if len(parts) != 3 {
@@ -109,13 +137,95 @@ func notificationSubscriptionTeam(repository, id string) string {
 	return team
 }
 
+func notificationSubscriptionProjectRecord(repository, coordinate, team, owner string, ordinal int) (indexstore.ProjectRecord, error) {
+	key, err := indexstore.ProjectKeyForCoordinate(coordinate)
+	if err != nil {
+		return indexstore.ProjectRecord{}, err
+	}
+	parts := strings.SplitN(repository, ":", 3)
+	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+	if err != nil {
+		return indexstore.ProjectRecord{}, err
+	}
+	payload := protocol.ProjectV1{
+		Schema: protocol.SchemaProjectV1, Variant: protocol.ProjectVariantProject, ID: key.ID,
+		ProjectCoordinate: coordinate, Repository: repository, Team: team,
+		Policy: "30910:" + parts[1] + ":" + policyD, PolicyEventID: strings.Repeat("4", 64),
+		Name: key.ID, Owner: owner, Status: protocol.ProjectStatusInProgress,
+		Health: protocol.ProjectHealthOnTrack, Priority: 2,
+		RollupPolicy: protocol.ProjectRollupPolicy{IncludeTasks: true, Subprojects: protocol.ProjectSubprojectRollupNone},
+	}
+	return indexstore.CanonicalProjectRecord(indexstore.ProjectRecord{
+		Key: key, Coordinate: coordinate, ProjectionGeneration: "notification-subscriptions", Project: payload,
+		EventID: strings.Repeat(string("ef"[ordinal-1]), 64), Author: owner, CreatedAt: int64(10 + ordinal),
+		Completeness: indexstore.CompletenessComplete,
+	})
+}
+
+func seedNotificationPolicyEvent(t *testing.T, indexDB, repository string, owner gonostr.SecretKey, coordinator string) string {
+	t.Helper()
+	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(protocol.RepositoryPolicy{
+		Schema: protocol.SchemaRepositoryPolicyV1, Writers: []string{}, CheckpointPublishers: []string{},
+		Coordination: protocol.RepositoryCoordinationPolicy{
+			Mode: protocol.CoordinationCoordinated, Authorities: []string{coordinator},
+			DefaultLeaseSeconds: 300, MaxLeaseSeconds: 3600,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := json.Marshal(protocol.CollaborationEntity{
+		Schema: protocol.SchemaCollaborationEntityV1, Type: protocol.EntityPolicy,
+		Scope: repository, ID: "current", Data: data,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := &gonostr.Event{
+		Kind: gonostr.Kind(protocol.KindCollaborationEntity), CreatedAt: gonostr.Timestamp(5), Content: string(content),
+		Tags: gonostr.Tags{
+			{protocol.TagSchema, protocol.SchemaCollaborationEntityV1},
+			{protocol.TagD, policyD},
+			{protocol.TagAddress, repository},
+			{protocol.TagTopic, protocol.EntityPolicy.Topic()},
+		},
+	}
+	if err := event.Sign(owner); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := indexsqlite.Open(context.Background(), indexDB, indexsqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Write(context.Background(), func(tx indexstore.WriteTx) error {
+		_, err := tx.PutValidEvent(context.Background(), indexstore.ValidEventRecord{
+			EventID: event.ID.Hex(), Kind: int(event.Kind), PubKey: event.PubKey.Hex(), CreatedAt: int64(event.CreatedAt),
+			Repository: repository, EntityType: protocol.EntityPolicy, Raw: raw, RawDigest: indexstore.DigestBytes(raw),
+			Encoding: indexstore.RawEncodingCanonicalNostrJSON, InputSequence: 3, FirstSeenAt: time.Unix(5, 0).UTC(),
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return event.ID.Hex()
+}
+
 func notificationSubscriptionTaskRecord(repository, taskID, team string, ordinal int) (indexstore.TaskRecord, error) {
 	frontier := []string{}
 	checkpoint, err := json.Marshal(protocol.TaskCheckpointV3{
 		Schema: protocol.SchemaTaskCheckpointV3, Repository: repository, ProtocolVersion: "3", MaterializerVersion: "test",
 		CompatibilityRevision: strings.Repeat(string(rune('a'+ordinal)), 64), Frontier: frontier,
 		FrontierDigest: protocol.FrontierDigest(frontier),
-		Task: protocol.TaskStateV3{ID: taskID, Repository: repository, TeamID: team, Title: taskID},
+		Task:           protocol.TaskStateV3{ID: taskID, Repository: repository, TeamID: team, Title: taskID},
 	})
 	if err != nil {
 		return indexstore.TaskRecord{}, err
@@ -194,10 +304,11 @@ func TestNotifyPrefsSetPublishesTheWholeDocument(t *testing.T) {
 	t.Setenv("NOTIFY_PREFS_REQUIRE_COORDINATOR", "false")
 	signer := inboxCLISigner(t)
 	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
-	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-1"}]`))
+	fixture := seedNotificationSubscriptionIndex(t, repository, signer.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-allowed"}]`))
 
 	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
-		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent)
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent, "--index-db", fixture.indexDB)
 	if err != nil {
 		t.Fatalf("err=%v output=%s", err, output)
 	}
@@ -239,7 +350,7 @@ func TestNotifyPrefsSetPublishesTheWholeDocument(t *testing.T) {
 	if err != nil {
 		t.Fatalf("published entity is not valid preferences: %v", err)
 	}
-	if len(payload.Mutes) != 1 || payload.Mutes[0].Subject != "task-1" {
+	if len(payload.Mutes) != 1 || payload.Mutes[0].Subject != "task-allowed" {
 		t.Fatalf("payload=%#v", payload)
 	}
 }
@@ -319,6 +430,128 @@ func TestNotifyPrefsSetAcceptsEmptyTaskSubscriptionsWithoutIndex(t *testing.T) {
 		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent)
 	if err != nil {
 		t.Fatalf("empty subscriptions required an index: err=%v output=%s", err, output)
+	}
+}
+
+func TestNotifyPrefsSetAcceptsProjectFollowWithTeamGrant(t *testing.T) {
+	signer := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+	fixture := seedNotificationSubscriptionIndex(t, repository, signer.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"project_follows":["`+fixture.allowedProject+`"]`))
+
+	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent, "--index-db", fixture.indexDB)
+	if err != nil {
+		t.Fatalf("granted project follow err=%v output=%s", err, output)
+	}
+}
+
+func TestNotifyPrefsSetRefusesProjectFollowWithoutTeamGrant(t *testing.T) {
+	signer := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+	fixture := seedNotificationSubscriptionIndex(t, repository, signer.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"project_follows":["`+fixture.deniedProject+`"]`))
+
+	_, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent, "--index-db", fixture.indexDB)
+	assertNotificationSubscriptionUnauthorized(t, err)
+}
+
+func TestNotifyPrefsSetRefusesMixedProjectFollowsAsWholeDocument(t *testing.T) {
+	signer := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+	fixture := seedNotificationSubscriptionIndex(t, repository, signer.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"project_follows":["`+fixture.allowedProject+`","`+fixture.deniedProject+`"]`))
+
+	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent, "--index-db", fixture.indexDB)
+	assertNotificationSubscriptionUnauthorized(t, err)
+	if strings.Contains(output, `"valid":true`) || strings.Contains(output, `"preference_event"`) {
+		t.Fatalf("mixed project follows produced a partial publication: %s", output)
+	}
+}
+
+func TestNotifyPrefsSetAcceptsEmptyProjectFollowsWithoutIndex(t *testing.T) {
+	signer := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"project_follows":[]`))
+
+	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent)
+	if err != nil {
+		t.Fatalf("empty project follows required an index: err=%v output=%s", err, output)
+	}
+}
+
+func TestNotifyPrefsSetAcceptsTaskAndProjectMutesWithTeamGrant(t *testing.T) {
+	signer := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+	fixture := seedNotificationSubscriptionIndex(t, repository, signer.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-allowed"},{"subject_type":"project","subject":"`+fixture.allowedProject+`"}]`))
+
+	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent, "--index-db", fixture.indexDB)
+	if err != nil {
+		t.Fatalf("granted mutes err=%v output=%s", err, output)
+	}
+}
+
+func TestNotifyPrefsSetRefusesMuteSubjectWithoutTeamGrant(t *testing.T) {
+	for name, mute := range map[string]string{
+		"task":    `{"subject_type":"task","subject":"task-denied"}`,
+		"project": `{"subject_type":"project","subject":"%s"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			signer := inboxCLISigner(t)
+			repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+			fixture := seedNotificationSubscriptionIndex(t, repository, signer.Public().Hex())
+			if name == "project" {
+				mute = strings.ReplaceAll(mute, "%s", fixture.deniedProject)
+			}
+			path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[`+mute+`]`))
+
+			_, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+				"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent, "--index-db", fixture.indexDB)
+			assertNotificationSubscriptionUnauthorized(t, err)
+		})
+	}
+}
+
+func TestNotifyPrefsSetRefusesMixedMutesAsWholeDocument(t *testing.T) {
+	signer := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+	fixture := seedNotificationSubscriptionIndex(t, repository, signer.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-allowed"},{"subject_type":"project","subject":"`+fixture.deniedProject+`"}]`))
+
+	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent, "--index-db", fixture.indexDB)
+	assertNotificationSubscriptionUnauthorized(t, err)
+	if strings.Contains(output, `"valid":true`) || strings.Contains(output, `"preference_event"`) {
+		t.Fatalf("mixed mutes produced a partial publication: %s", output)
+	}
+}
+
+func TestNotifyPrefsSetAcceptsEmptyMutesWithoutIndex(t *testing.T) {
+	signer := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[]`))
+
+	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent)
+	if err != nil {
+		t.Fatalf("empty mutes required an index: err=%v output=%s", err, output)
+	}
+}
+
+func TestNotifyPrefsSetAcceptsActorMuteWithoutIndex(t *testing.T) {
+	signer := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, signer)
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"actor","subject":"`+signer.Public().Hex()+`"}]`))
+
+	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent)
+	if err != nil {
+		t.Fatalf("actor mute required an index: err=%v output=%s", err, output)
 	}
 }
 

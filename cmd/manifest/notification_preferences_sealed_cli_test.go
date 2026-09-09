@@ -19,7 +19,8 @@ func TestNotifyPrefsSetSealsInterestFieldsForCoordinator(t *testing.T) {
 	repository, policy, policyEvent, _ := inboxCLIFixture(t, owner)
 	coordinator := gonostr.Generate()
 	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
-	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-2"}],"task_subscriptions":["task-allowed"]`))
+	policyEvent = seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"mutes":[{"subject_type":"task","subject":"task-allowed"}],"task_subscriptions":["task-allowed"]`))
 
 	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
 		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent,
@@ -41,7 +42,7 @@ func TestNotifyPrefsSetSealsInterestFieldsForCoordinator(t *testing.T) {
 	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
 		t.Fatalf("output=%s err=%v", output, err)
 	}
-	if strings.Contains(envelope.Result.PreferenceEvent.Content, "task-allowed") || strings.Contains(envelope.Result.PreferenceEvent.Content, "task-2") {
+	if strings.Contains(envelope.Result.PreferenceEvent.Content, "task-allowed") {
 		t.Fatalf("published event exposed interest identifiers: %s", envelope.Result.PreferenceEvent.Content)
 	}
 	var entity protocol.CollaborationEntity
@@ -132,6 +133,7 @@ func TestNotifyPrefsSetSealsWhenCoordinatorCutoverIsRequired(t *testing.T) {
 	repository, policy, policyEvent, _ := inboxCLIFixture(t, owner)
 	coordinator := gonostr.Generate()
 	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	policyEvent = seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
 	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"task_subscriptions":["task-allowed"]`))
 
 	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
@@ -163,6 +165,30 @@ func TestNotifyPrefsSetSealsWhenCoordinatorCutoverIsRequired(t *testing.T) {
 	}
 	if payload.Sealed == nil || payload.Sealed.Recipient != coordinator.Public().Hex() || len(payload.TaskSubscriptions) != 0 {
 		t.Fatalf("required coordinator write did not produce the sealed variant: %#v", payload)
+	}
+}
+
+func TestNotifyPrefsSetRefusesCoordinatorThatDiffersFromReferencedPolicy(t *testing.T) {
+	owner := inboxCLISigner(t)
+	repository, policy, policyEvent, _ := inboxCLIFixture(t, owner)
+	pinnedCoordinator := gonostr.Generate()
+	providedCoordinator := gonostr.Generate()
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	policyEvent = seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, pinnedCoordinator.Public().Hex())
+	path := writeNotifyPrefsFile(t, notifyPrefsDocument(`"task_subscriptions":["task-allowed"]`))
+
+	output, err := runWorkflowCLI("notify-prefs", "set", path, "--json", "--dry-run",
+		"--repo-addr", repository, "--policy", policy, "--policy-event-id", policyEvent,
+		"--coordinator", providedCoordinator.Public().Hex(), "--index-db", fixture.indexDB)
+	if commandErrorExitCode(err) != exitUsage {
+		t.Fatalf("coordinator mismatch err=%v exit=%d output=%s", err, commandErrorExitCode(err), output)
+	}
+	kind, code, _, _, _ := cliapp.ErrorMetadata(err)
+	if kind != cliapp.ErrorUsage || code != string(cliapp.ReasonNotificationPrefsCoordinatorMismatch) {
+		t.Fatalf("coordinator mismatch kind=%s code=%s err=%v", kind, code, err)
+	}
+	if strings.Contains(output, `"preference_event"`) {
+		t.Fatalf("coordinator mismatch produced an event: %s", output)
 	}
 }
 
