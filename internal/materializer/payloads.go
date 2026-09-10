@@ -72,6 +72,7 @@ type ClaimGrantPayload struct {
 	ExpiresAt      int64    `json:"expires_at"`
 	RequestEventID string   `json:"request_event_id"`
 	Frontier       []string `json:"frontier"`
+	Soft           bool     `json:"soft,omitempty"`
 }
 
 // ClaimReleasePayload releases the causally current claim lease.

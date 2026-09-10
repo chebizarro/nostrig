@@ -45,6 +45,13 @@ type EventualClaimRequest struct {
 
 // DeterministicLeaseID binds a lease to the exact policy, repository, task,
 // worker, and request event. NUL separators make the preimage unambiguous.
+//
+// The lease ID is a deterministically-derived IDENTIFIER, not a secret or
+// capability: every input is public projection data, so any observer who can
+// read the event stream can compute any live lease ID. Callers MUST NOT gate
+// access on possession of a lease ID alone. The lease ID is a freshness check
+// ("is this the current lease?") and MUST be paired with an identity check
+// (worker match or epoch-authority match) before granting access.
 func DeterministicLeaseID(policyEventID, repository, taskID, worker, requestEventID string) (string, error) {
 	values := []string{policyEventID, repository, taskID, worker, requestEventID}
 	for index, value := range values {

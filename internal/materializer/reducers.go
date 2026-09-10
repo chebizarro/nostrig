@@ -163,6 +163,9 @@ func (m *TaskMaterializer) reduceClaim(node *operationNode, state *reducerState)
 		}
 		addJSONRegister(state.registers, "assignee", node, payload.Worker, false)
 		addJSONRegister(state.registers, "claimed_at", node, node.context.CreatedAt, false)
+		if payload.Soft {
+			addJSONRegister(state.registers, "assignee_soft", node, json.RawMessage("true"), false)
+		}
 		addStreamEntry(state.streams, StreamClaim, node, canonical)
 	case protocol.OpClaimRelease:
 		var payload ClaimReleasePayload
@@ -182,6 +185,7 @@ func (m *TaskMaterializer) reduceClaim(node *operationNode, state *reducerState)
 		}
 		addRegisterVersion(state.registers, "assignee", node, json.RawMessage("null"), true)
 		addRegisterVersion(state.registers, "claimed_at", node, json.RawMessage("null"), true)
+		addRegisterVersion(state.registers, "assignee_soft", node, json.RawMessage("null"), true)
 		addStreamEntry(state.streams, StreamClaim, node, canonical)
 	}
 	return nil

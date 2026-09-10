@@ -100,6 +100,7 @@ type TaskStateV3 struct {
 	UpdatedAt           *int64                 `json:"updated_at,omitempty"`
 	StartedAt           *int64                 `json:"started_at,omitempty"`
 	ClaimedAt           *int64                 `json:"claimed_at,omitempty"`
+	AssigneeSoft        bool                   `json:"assignee_soft,omitempty"`
 	BlockedAt           *int64                 `json:"blocked_at,omitempty"`
 	ReviewedAt          *int64                 `json:"reviewed_at,omitempty"`
 	ClosedAt            *int64                 `json:"closed_at,omitempty"`

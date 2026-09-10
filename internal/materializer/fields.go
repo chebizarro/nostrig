@@ -45,7 +45,7 @@ var scalarFields = map[string]scalarKind{
 	"recover_until": scalarUnixSeconds, "expires_at": scalarUnixSeconds,
 	"next_occurrence": scalarUnixSeconds,
 
-	"pinned": scalarBool, "hooked": scalarBool,
+	"pinned": scalarBool, "hooked": scalarBool, "assignee_soft": scalarBool,
 }
 
 func normalizeScalar(field string, raw json.RawMessage, clear bool) (json.RawMessage, bool, Rejection) {
@@ -355,5 +355,7 @@ func setBoolField(task *protocol.TaskStateV3, field string, value bool) {
 		task.Pinned = value
 	case "hooked":
 		task.Hooked = value
+	case "assignee_soft":
+		task.AssigneeSoft = value
 	}
 }

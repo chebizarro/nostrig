@@ -91,6 +91,7 @@ type ReadinessRequest struct {
 	Repository string    `json:"repository"`
 	At         time.Time `json:"at"`
 	TaskIDs    []string  `json:"task_ids,omitempty"`
+	Viewer     string    `json:"viewer,omitempty"`
 }
 
 // ReadinessResult is a deterministic partition and its proof coordinates.
@@ -234,7 +235,7 @@ func (e *Engine) evaluateSnapshot(ctx context.Context, snapshot GraphSnapshot, r
 		result.PolicyRevision = policy.Revision
 		for _, taskID := range selected {
 			if task, found := tasks[taskID]; found && !duplicates[taskID] {
-				evaluateTaskState(task, policy, at, evaluations[taskID])
+				evaluateTaskState(task, policy, at, request.Viewer, evaluations[taskID])
 			}
 		}
 		if err := e.evaluateClaims(ctx, snapshot, policy, at, selected, evaluations); err != nil {
@@ -285,7 +286,7 @@ func (e *Engine) resolvePolicy(ctx context.Context, repository string) (Policy, 
 	return policy, nil
 }
 
-func evaluateTaskState(task GraphTask, policy Policy, at time.Time, evaluation *taskEvaluation) {
+func evaluateTaskState(task GraphTask, policy Policy, at time.Time, viewer string, evaluation *taskEvaluation) {
 	state := task.State
 	if !containsStatus(policy.ReadyStatusCategories, state.StatusCategory) {
 		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonStatusNotReady, State: string(state.StatusCategory), Detail: state.Status, Retryable: true})
@@ -312,7 +313,10 @@ func evaluateTaskState(task GraphTask, policy Policy, at time.Time, evaluation *
 		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonHooked, Retryable: true})
 	}
 	if strings.TrimSpace(state.Assignee) != "" {
-		evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonAssigned, State: state.Assignee, Retryable: true})
+		if state.AssigneeSoft && viewer != "" && viewer == state.Assignee {
+		} else {
+			evaluation.blocking = append(evaluation.blocking, ExclusionReason{Code: ReasonAssigned, State: state.Assignee, Retryable: true})
+		}
 	}
 	if policy.RequireReviewGate && (state.Review == nil || state.Review.State != "approved") {
 		value := "missing"

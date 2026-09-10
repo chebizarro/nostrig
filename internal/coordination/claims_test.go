@@ -1,6 +1,8 @@
 package coordination
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -77,6 +79,35 @@ func TestEventualWinnerIsDeterministicAndUnsafe(t *testing.T) {
 	again, found := SelectEventualWinner(requests, now)
 	if !found || again.EventID != winner.EventID {
 		t.Fatalf("permutation winner = %#v, %v", again, found)
+	}
+}
+
+func TestLeaseIDIsIdentifierNotCapability(t *testing.T) {
+	// Lease ID is a deterministic hash of five public-projection values.
+	// It must never be used as an authorization capability; any observer
+	// with read access to the event stream can compute any live lease ID.
+	// Authz gates MUST pair lease ID checks with worker/epoch-authority
+	// identity verification (see claim_coordinator.go:266-276).
+	policyID := strings.Repeat("a", 64)
+	requestID := strings.Repeat("b", 64)
+
+	// Any two callers with the same public inputs get the same lease ID.
+	once, err := DeterministicLeaseID(policyID, "repo", "task", "worker", requestID)
+	if err != nil || len(once) != 64 {
+		t.Fatalf("lease ID from public data: %q, %v", once, err)
+	}
+	again, err := DeterministicLeaseID(policyID, "repo", "task", "worker", requestID)
+	if err != nil || again != once {
+		t.Fatalf("lease ID not deterministic: %q vs %q, %v", again, once, err)
+	}
+
+	// All inputs are public projection data, so any external observer with
+	// the same event-stream view can compute the lease ID.
+	observer := sha256.Sum256([]byte(strings.Join(
+		[]string{policyID, "repo", "task", "worker", requestID}, "\x00")))
+	expected := hex.EncodeToString(observer[:])
+	if once != expected {
+		t.Fatalf("lease ID does not match public derivation: %q != %q", once, expected)
 	}
 }
 

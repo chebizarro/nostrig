@@ -96,6 +96,7 @@ var taskFieldSealRefusals = map[string]string{
 	"next_occurrence": "typed time recurrence reads",
 	"pinned":          "a flag ordering reads",
 	"hooked":          "a flag automation reads",
+	"assignee_soft":   "materializer lifecycle flag, not prose",
 }
 
 // TaskFieldSealable reports whether a task field's value may be sealed.

@@ -55,6 +55,17 @@ type ClaimCommand struct {
 	ProjectV2Lifecycle bool
 }
 
+type AssignCommand struct {
+	Repository         string
+	TaskID             string
+	Assignee           string
+	LeaseSeconds       time.Duration
+	CommandEventID     string
+	CallerPubKey       string
+	BaseEventID        string
+	ProjectV2Lifecycle bool
+}
+
 type ReleaseCommand struct {
 	Repository         string
 	Queue              string
@@ -187,7 +198,7 @@ func (c *ClaimCoordinator) PrepareClaim(ctx context.Context, command ClaimComman
 			}
 			return ClaimMutationResult{Bundle: unchanged}, nil
 		}
-		claimBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, worker, duration, now, false, "", command.ProjectV2Lifecycle)
+		claimBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, worker, duration, now, false, "", command.ProjectV2Lifecycle, false)
 		if err != nil {
 			return ClaimMutationResult{}, err
 		}
@@ -275,7 +286,7 @@ func (c *ClaimCoordinator) PrepareRelease(ctx context.Context, command ReleaseCo
 				return ClaimMutationResult{}, fmt.Errorf("release caller is neither lease worker nor the policy coordination authority")
 			}
 		}
-		releaseBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, grant.Worker, duration, now, true, command.LeaseID, command.ProjectV2Lifecycle)
+		releaseBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, grant.Worker, duration, now, true, command.LeaseID, command.ProjectV2Lifecycle, false)
 		if err != nil {
 			return ClaimMutationResult{}, err
 		}
@@ -305,7 +316,73 @@ func (c *ClaimCoordinator) PrepareRelease(ctx context.Context, command ReleaseCo
 	return cloneClaimPlan(plan), nil
 }
 
-func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources ClaimResources, resolved coordination.ResolvedPolicy, worker string, duration time.Duration, now time.Time, releaseOnly bool, releaseLeaseID string, projectV2Lifecycle bool) (*MutationBundle, *ClaimPlan, error) {
+func (c *ClaimCoordinator) PrepareAssign(ctx context.Context, command AssignCommand) (*ClaimPlan, error) {
+	if c == nil || c.options.Ledger == nil || c.options.Policy == nil || c.options.Signer == nil {
+		return nil, fmt.Errorf("claim coordinator ledger, policy resolver, and signer are required")
+	}
+	now := c.clock().UTC()
+	command.Repository = strings.TrimSpace(command.Repository)
+	command.TaskID = strings.TrimPrefix(strings.TrimSpace(command.TaskID), "task:")
+	command.Assignee = strings.TrimSpace(command.Assignee)
+	if command.Repository == "" || command.TaskID == "" || command.Assignee == "" || command.CommandEventID == "" {
+		return nil, fmt.Errorf("assign repository, task, assignee, and command event ID are required")
+	}
+	if err := validateCommandIdentity(command.CommandEventID, command.CallerPubKey); err != nil {
+		return nil, err
+	}
+	lock := c.repositoryLock(command.Repository)
+	lock.Lock()
+	defer lock.Unlock()
+	if cached, err := c.cachedPlan(command.CommandEventID, now); cached != nil || err != nil {
+		return cached, err
+	}
+	resolved, err := c.options.Policy.ResolveCurrent(ctx, command.Repository)
+	if err != nil {
+		return nil, err
+	}
+	duration, err := claimDuration(command.LeaseSeconds, resolved.Policy)
+	if err != nil {
+		return nil, err
+	}
+	request := ClaimMutationRequest{
+		Repository: command.Repository, TaskID: command.TaskID,
+		Worker: command.Assignee, RequestedDuration: duration, CommandEventID: command.CommandEventID,
+		CallerPubKey: command.CallerPubKey, At: now,
+	}
+	var plan *ClaimPlan
+	bundle, err := c.options.Ledger.PrepareClaimMutation(ctx, request, func(resources ClaimResources) (ClaimMutationResult, error) {
+		if resources.Task == nil || resources.StoredState == nil {
+			return ClaimMutationResult{}, fmt.Errorf("assign resources are incomplete")
+		}
+		if resources.ActiveGrant != nil && resources.ActiveGrant.ActiveAt(now) {
+			return ClaimMutationResult{}, &ConflictError{
+				Resource: "task", Reason: "active_claim", GrantEventID: resources.ActiveGrant.EventID,
+				Worker: resources.ActiveGrant.Worker, LeaseID: resources.ActiveGrant.LeaseID,
+				ExpiresAt: resources.ActiveGrant.ExpiresAt.UTC().Format(time.RFC3339Nano),
+			}
+		}
+		assignBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, command.Assignee, duration, now, false, "", command.ProjectV2Lifecycle, true)
+		if err != nil {
+			return ClaimMutationResult{}, err
+		}
+		plan = metadata
+		return ClaimMutationResult{Bundle: assignBundle}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if plan == nil {
+		return nil, fmt.Errorf("assign mutation produced no plan metadata")
+	}
+	plan.Bundle = bundle
+	c.storePlan(command.CommandEventID, plan)
+	if plan.Confirmed {
+		c.storePendingTask(command.Repository, plan.TaskID, plan)
+	}
+	return cloneClaimPlan(plan), nil
+}
+
+func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources ClaimResources, resolved coordination.ResolvedPolicy, worker string, duration time.Duration, now time.Time, releaseOnly bool, releaseLeaseID string, projectV2Lifecycle bool, soft bool) (*MutationBundle, *ClaimPlan, error) {
 	stored := resources.StoredState
 	fold, err := stored.Restore()
 	if err != nil {
@@ -416,7 +493,7 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 		expiresAt := at.Add(duration)
 		grantOperation := baseOperation(protocol.OpClaimGrant, materializer.ClaimGrantPayload{
 			Worker: worker, LeaseID: leaseID, ExpiresAt: expiresAt.Unix(),
-			RequestEventID: requestEvent.ID.Hex(), Frontier: preRequestFrontier,
+			RequestEventID: requestEvent.ID.Hex(), Frontier: preRequestFrontier, Soft: soft,
 		})
 		grantOperation.Parents = []string{requestEvent.ID.Hex()}
 		// appendOperation always uses the fold frontier, which is exactly the

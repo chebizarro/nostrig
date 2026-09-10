@@ -522,3 +522,80 @@ func claimOperations(t *testing.T, bundle *MutationBundle) (*protocol.Operation,
 	}
 	return request, grant
 }
+
+func TestSoftGrantExpiryReclaim(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+	caller := fixture.secret.Public().Hex()
+	repo := fixture.resolver.resolved.Repository
+
+	// 1) Assign a soft grant to worker-a.
+	assignA, err := fixture.coordinator.PrepareAssign(context.Background(), AssignCommand{
+		Repository: repo, TaskID: "task-1", Assignee: "worker-a",
+		CommandEventID: strings.Repeat("a1", 32), CallerPubKey: caller,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !assignA.Confirmed || assignA.ClaimStatus != ClaimStatusConfirmed || assignA.Worker != "worker-a" {
+		t.Fatalf("soft assign plan = %#v", assignA)
+	}
+	_, grant := claimOperations(t, assignA.Bundle)
+	var grantPayload materializer.ClaimGrantPayload
+	if err := json.Unmarshal(grant.Value, &grantPayload); err != nil {
+		t.Fatal(err)
+	}
+	if !grantPayload.Soft {
+		t.Fatalf("soft grant payload has Soft=false: %#v", grantPayload)
+	}
+
+	// 2) Advance past lease expiry and verify release-then-regrant to worker-b.
+	fixture.now = fixture.now.Add(10 * time.Minute)
+	fixture.applyBundle(t, assignA.Bundle)
+	assignB, err := fixture.coordinator.PrepareAssign(context.Background(), AssignCommand{
+		Repository: repo, TaskID: "task-1", Assignee: "worker-b",
+		CommandEventID: strings.Repeat("b1", 32), CallerPubKey: caller,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !assignB.Confirmed || assignB.Worker != "worker-b" {
+		t.Fatalf("reclaim assign plan = %#v, err=%v", assignB, err)
+	}
+
+	// 3) The reclaim bundle must contain a release before the new grant.
+	ops := assignB.Bundle.Operations
+	if len(ops) < 3 {
+		t.Fatalf("expected >=3 operations (release+request+grant), got %d", len(ops))
+	}
+	releaseOp, err := protocol.ValidateOperationEvent(&ops[0].Event)
+	if err != nil || releaseOp.Op != protocol.OpClaimRelease {
+		t.Fatalf("first operation is not a release: %v, %v", releaseOp, err)
+	}
+	requestOp, err := protocol.ValidateOperationEvent(&ops[1].Event)
+	if err != nil || requestOp.Op != protocol.OpClaimRequest {
+		t.Fatalf("second operation is not a request: %v, %v", requestOp, err)
+	}
+	grantOp, err := protocol.ValidateOperationEvent(&ops[2].Event)
+	if err != nil || grantOp.Op != protocol.OpClaimGrant {
+		t.Fatalf("third operation is not a grant: %v, %v", grantOp, err)
+	}
+	var newPayload materializer.ClaimGrantPayload
+	if err := json.Unmarshal(grantOp.Value, &newPayload); err != nil {
+		t.Fatal(err)
+	}
+	if !newPayload.Soft || newPayload.Worker != "worker-b" {
+		t.Fatalf("reclaim grant soft=%v worker=%s", newPayload.Soft, newPayload.Worker)
+	}
+
+	// 4) A competitor cannot claim or assign while the soft grant is live.
+	attacker := gonostr.Generate().Public().Hex()
+	fixture.workers[attacker] = ""
+	_, err = fixture.coordinator.PrepareClaim(context.Background(), ClaimCommand{
+		Repository: repo, TaskID: "task-1",
+		CommandEventID: strings.Repeat("c1", 32), CallerPubKey: attacker, Worker: "",
+	})
+	var conflict *ConflictError
+	if !errors.As(err, &conflict) || conflict.Reason != "active_claim" {
+		t.Fatalf("competitor conflict = %#v, err=%v", conflict, err)
+	}
+}

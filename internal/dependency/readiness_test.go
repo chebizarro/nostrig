@@ -368,3 +368,50 @@ func TestEvaluateSnapshotRejectsMismatchedRepositoryAndMissingTime(t *testing.T)
 		t.Fatal("a mismatched graph repository was accepted")
 	}
 }
+
+func TestSoftGrantReadinessIsViewerRelative(t *testing.T) {
+	policy := refreshPolicy(t, CompatibilityPolicyV1(testRepository))
+	at := time.Unix(100, 0).UTC()
+
+	soft := readinessTask("soft", protocol.StatusUnstarted)
+	soft.State.Assignee = "worker-a"
+	soft.State.AssigneeSoft = true
+	hard := readinessTask("hard", protocol.StatusUnstarted)
+	hard.State.Assignee = "worker-b"
+	snapshot := readinessSnapshot(policy, soft, hard)
+	engine := readinessEngine(snapshot, policy)
+
+	// No viewer: a soft grant still blocks globally (any assignee is unready).
+	result, err := engine.EvaluateSnapshot(context.Background(), snapshot, ReadinessRequest{Repository: testRepository, At: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasReason(result, "soft", ReasonAssigned) {
+		t.Fatalf("soft grant without viewer lacked ReasonAssigned: %#v", result)
+	}
+
+	// Soft-grant holder sees the task as ready; a non-holder does not.
+	result, err = engine.EvaluateSnapshot(context.Background(), snapshot, ReadinessRequest{Repository: testRepository, At: at, Viewer: "worker-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isReady(result, "soft") {
+		t.Fatalf("soft grant holder did not see the task as ready: %#v", result)
+	}
+	result, err = engine.EvaluateSnapshot(context.Background(), snapshot, ReadinessRequest{Repository: testRepository, At: at, Viewer: "someone-else"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasReason(result, "soft", ReasonAssigned) {
+		t.Fatalf("soft grant non-holder lacked ReasonAssigned: %#v", result)
+	}
+
+	// Hard grant blocks globally, including for its own worker.
+	result, err = engine.EvaluateSnapshot(context.Background(), snapshot, ReadinessRequest{Repository: testRepository, At: at, Viewer: "worker-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasReason(result, "hard", ReasonAssigned) {
+		t.Fatalf("hard grant holder did not remain excluded: %#v", result)
+	}
+}
