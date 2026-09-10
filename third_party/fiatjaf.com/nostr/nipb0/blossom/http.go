@@ -50,10 +50,19 @@ func (c *Client) httpCall(
 	}
 
 	var err error
-	if deadline, ok := ctx.Deadline(); ok {
-		err = c.httpClient.DoDeadline(req, resp, deadline)
-	} else {
-		err = c.httpClient.Do(req, resp)
+	done := make(chan error, 1)
+	go func() {
+		if deadline, ok := ctx.Deadline(); ok {
+			done <- c.httpClient.DoDeadline(req, resp, deadline)
+		} else {
+			done <- c.httpClient.Do(req, resp)
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err = <-done:
 	}
 
 	if err != nil {
@@ -71,7 +80,11 @@ func (c *Client) httpCall(
 	}
 
 	if result != nil {
-		return json.Unmarshal(resp.Body(), &result)
+		if raw, ok := result.(*[]byte); ok {
+			*raw = append([]byte(nil), resp.Body()...)
+		} else {
+			return json.Unmarshal(resp.Body(), &result)
+		}
 	}
 
 	return nil
