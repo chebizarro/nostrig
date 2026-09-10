@@ -413,6 +413,173 @@ func TestMuteAndRouteMatching(t *testing.T) {
 		t.Fatal("a route filtered to another rule must not match")
 	}
 }
+// TestNotificationPreferencesSealedIsOptInPerDocument confirms every kind-30910
+// notification-preferences consumer path decides sealed vs plaintext based on
+// the document's own schema field (Sealed), not on kind number.
+//
+// nostrig-j9a2: kind-30910 is the shared entity kind — cejx sealing choice for
+// one d-tag prefix must not force sealing on other kind-30910 consumers.
+func TestNotificationPreferencesSealedIsOptInPerDocument(t *testing.T) {
+	f := newSavedViewFixture(t)
+
+	// Consumer path 1 — CanonicalNotificationPreferencesV1
+	// This is the protocol canonicaliser: every ingress path and every
+	// re-validation path passes through it. It checks Sealed != nil on the
+	// document, never on kind number.
+	t.Run("canonical-sealed-accepted", func(t *testing.T) {
+		payload := f.preferences()
+		payload.Sealed = &NotificationPreferencesSealedV1{
+			Schema:        SchemaNotificationPreferencesSealedV1,
+			Recipient:     f.other,
+			PolicyEventID: f.policyEvent,
+			Ciphertext:    structurallyValidNotificationCiphertext(1),
+		}
+		canonical, err := CanonicalNotificationPreferencesV1(payload)
+		if err != nil {
+			t.Fatalf("a sealed notification preference document must be accepted: %v", err)
+		}
+		if canonical.Sealed == nil {
+			t.Fatal("canonical form dropped the sealed frame")
+		}
+		if len(canonical.Mutes) != 0 || len(canonical.TaskSubscriptions) != 0 || len(canonical.ProjectFollows) != 0 {
+			t.Fatal("canonical form retained plaintext fields alongside sealed frame")
+		}
+	})
+
+	t.Run("canonical-plaintext-accepted", func(t *testing.T) {
+		payload := f.preferences()
+		payload.Mutes = []NotificationMuteV1{{SubjectType: NotificationMuteAll}}
+		canonical, err := CanonicalNotificationPreferencesV1(payload)
+		if err != nil {
+			t.Fatalf("a plaintext notification preference document must be accepted: %v", err)
+		}
+		if canonical.Sealed != nil {
+			t.Fatal("plaintext document grew a sealed frame")
+		}
+		if len(canonical.Mutes) == 0 {
+			t.Fatal("plaintext document lost its mutes")
+		}
+	})
+
+	// Consumer path 2 — ValidateNotificationPreferences
+	// This is what DecodeNotificationPreferences calls, and what every
+	// strict decoder on the read path uses. It validates via the same
+	// canonicaliser, so the decision is still per-document.
+	t.Run("validate-sealed-accepted", func(t *testing.T) {
+		payload := f.preferences()
+		payload.Sealed = &NotificationPreferencesSealedV1{
+			Schema:        SchemaNotificationPreferencesSealedV1,
+			Recipient:     f.other,
+			PolicyEventID: f.policyEvent,
+			Ciphertext:    structurallyValidNotificationCiphertext(1),
+		}
+		if err := ValidateNotificationPreferences(payload); err != nil {
+			t.Fatalf("a valid sealed document must pass validation: %v", err)
+		}
+	})
+
+	t.Run("validate-plaintext-accepted", func(t *testing.T) {
+		payload := f.preferences()
+		payload.TaskSubscriptions = []string{"task-1"}
+		if err := ValidateNotificationPreferences(payload); err != nil {
+			t.Fatalf("a valid plaintext document must pass validation: %v", err)
+		}
+	})
+
+	// Consumer path 3 — NotificationPreferencesDigest
+	// The digest is what rule revisions commit to. Two documents that differ
+	// only in whether interests are sealed produce different digests, so a
+	// reader cannot conflate them by kind.
+	t.Run("digest-sealed-differs-from-plaintext", func(t *testing.T) {
+		plainPayload := f.preferences()
+		plainPayload.TaskSubscriptions = []string{"task-1"}
+		sealedPayload := f.preferences()
+		sealedPayload.Sealed = &NotificationPreferencesSealedV1{
+			Schema:        SchemaNotificationPreferencesSealedV1,
+			Recipient:     f.other,
+			PolicyEventID: f.policyEvent,
+			Ciphertext:    structurallyValidNotificationCiphertext(1),
+		}
+		plainDigest, err := NotificationPreferencesDigest(plainPayload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sealedDigest, err := NotificationPreferencesDigest(sealedPayload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plainDigest == sealedDigest {
+			t.Fatal("a sealed-interest digest MUST differ from a plaintext digest: conflating them by kind would let a reader validate the wrong commitment")
+		}
+	})
+
+	// Consumer path 4 — BuildNotificationPreferencesEntity / DecodeNotificationPreferences
+	// The entity round-trip is what the indexer uses to persist and
+	// re-validate. The Type on the entity wrapper is always
+	// EntityNotificationPreferences regardless of sealed vs plaintext, so the
+	// kind never appears and the decision is per-document.
+	t.Run("entity-roundtrip-preserves-sealed-choice", func(t *testing.T) {
+		payload := f.preferences()
+		payload.Sealed = &NotificationPreferencesSealedV1{
+			Schema:        SchemaNotificationPreferencesSealedV1,
+			Recipient:     f.other,
+			PolicyEventID: f.policyEvent,
+			Ciphertext:    structurallyValidNotificationCiphertext(1),
+		}
+		entity, err := BuildNotificationPreferencesEntity(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := DecodeNotificationPreferences(entity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if decoded.Sealed == nil {
+			t.Fatal("entity round-trip dropped the sealed frame")
+		}
+		if decoded.Sealed.Ciphertext != payload.Sealed.Ciphertext {
+			t.Fatal("entity round-trip changed the sealed ciphertext")
+		}
+	})
+
+	t.Run("entity-roundtrip-preserves-plaintext-choice", func(t *testing.T) {
+		payload := f.preferences()
+		payload.TaskSubscriptions = []string{"task-1"}
+		entity, err := BuildNotificationPreferencesEntity(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := DecodeNotificationPreferences(entity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if decoded.Sealed != nil {
+			t.Fatal("entity round-trip grew a sealed frame on a plaintext document")
+		}
+		if len(decoded.TaskSubscriptions) != 1 || decoded.TaskSubscriptions[0] != "task-1" {
+			t.Fatal("entity round-trip lost plaintext data")
+		}
+	})
+
+	// Consumer path 5 — ParseNotificationPreferencesCoordinate
+	// The coordinate parser retrieves the owner and repository from the
+	// document address. It does not read the content at all, so it cannot
+	// possibly make a sealed decision based on kind.
+	t.Run("coordinate-parser-is-content-agnostic", func(t *testing.T) {
+		coordinate, err := NotificationPreferencesCoordinate(f.owner, f.repository)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner, repository, err := ParseNotificationPreferencesCoordinate(coordinate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if owner != f.owner || repository != f.repository {
+			t.Fatalf("coordinate round-trip changed: (%s, %s)", owner, repository)
+		}
+	})
+}
+
 
 // cycleProject is a second project coordinate in the fixture repository.
 func (f savedViewFixture) cycleProject(t *testing.T) string {

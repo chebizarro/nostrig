@@ -55,11 +55,18 @@ const (
 	RetentionFamilyTaskOperation RetentionFamily = "task-operation"
 	// RetentionFamilyCommentOperation is the comment stream on tasks.
 	RetentionFamilyCommentOperation RetentionFamily = "comment-operation"
+	// RetentionFamilyEntityRevision is the kind-30910 entity revision stream:
+	// old revisions in replaceable lineages that are superseded by the
+	// current projected winner. An old notification-preferences revision
+	// exposing plaintext subscription history is prunable under this family,
+	// and so is any other replaceable entity whose historical revisions
+	// become a timeline leak once the current state has settled.
+	RetentionFamilyEntityRevision RetentionFamily = "entity-revision"
 )
 
 // RetentionFamilies returns the closed vocabulary in canonical order.
 func RetentionFamilies() []RetentionFamily {
-	return []RetentionFamily{RetentionFamilyCommentOperation, RetentionFamilyTaskOperation}
+	return []RetentionFamily{RetentionFamilyCommentOperation, RetentionFamilyTaskOperation, RetentionFamilyEntityRevision}
 }
 
 // ValidRetentionFamily reports whether a family is in the vocabulary.
@@ -90,6 +97,21 @@ func RetentionFamilyForDomain(domain OperationDomain) (RetentionFamily, bool) {
 	}
 }
 
+// RetentionFamilyForEntity maps an entity type onto a retention family,
+// and reports whether the entity type produces prunable revisions.
+//
+// Every entity type not named here has unprunable history by construction.
+// Adding an entity type to the prunable family is a deliberate decision
+// that must also teach the compaction sweep how to prove the projection is
+// unchanged without the pruned revisions.
+func RetentionFamilyForEntity(entityType EntityType) (RetentionFamily, bool) {
+	switch entityType {
+	case EntityNotificationPreferences:
+		return RetentionFamilyEntityRevision, true
+	default:
+		return "", false
+	}
+}
 // RetentionWindowV1 is one family's retention window.
 type RetentionWindowV1 struct {
 	Family RetentionFamily `json:"family"`
@@ -98,6 +120,14 @@ type RetentionWindowV1 struct {
 	// nothing is deleted unless a compaction also proves the projection is
 	// unchanged without it.
 	RetainDays int64 `json:"retain_days"`
+	// EntityTypes narrows an entity-revision window to specific entity types.
+	// An empty list means every replaceable entity type in the family. Naming
+	// entity_types on a non-entity family is rejected.
+	//
+	// This lets a policy owner write different windows for different entities:
+	// notification-preferences may retire after 30 days while cycles are kept
+	// for 365, without losing the closed-vocabulary safety of the family model.
+	EntityTypes []EntityType `json:"entity_types,omitempty"`
 }
 
 // RetentionPolicyV1 is the repository-wide signed retention table.
@@ -172,11 +202,42 @@ func CanonicalRetentionPolicyV1(input RetentionPolicyV1) (RetentionPolicyV1, err
 			return RetentionPolicyV1{}, fmt.Errorf("retention policy %s retain_days must be between %d and %d",
 				window.Family, MinRetentionDays, MaxRetentionDays)
 		}
+		if window.Family != RetentionFamilyEntityRevision && len(window.EntityTypes) > 0 {
+			return RetentionPolicyV1{}, fmt.Errorf("retention policy family %s does not accept entity_types", window.Family)
+		}
+		for _, entityType := range window.EntityTypes {
+			if !entityType.Valid() {
+				return RetentionPolicyV1{}, fmt.Errorf("retention policy entity_type %q is not in the closed vocabulary", entityType)
+			}
+		}
 	}
 	sort.Slice(windows, func(i, j int) bool { return windows[i].Family < windows[j].Family })
 	for index := 1; index < len(windows); index++ {
-		if windows[index].Family == windows[index-1].Family {
-			return RetentionPolicyV1{}, fmt.Errorf("retention policy repeats family %s", windows[index].Family)
+		prev, cur := windows[index-1], windows[index]
+		if prev.Family != cur.Family {
+			continue
+		}
+		// Non-entity families are unique per policy.
+		if prev.Family != RetentionFamilyEntityRevision {
+			return RetentionPolicyV1{}, fmt.Errorf("retention policy repeats family %s", cur.Family)
+		}
+		// Two entity-revision windows with no entity types on either side
+		// means two family-wide windows, which is a duplicate.
+		if len(prev.EntityTypes) == 0 && len(cur.EntityTypes) == 0 {
+			return RetentionPolicyV1{}, fmt.Errorf("retention policy repeats family %s", cur.Family)
+		}
+		// A family-wide window and a per-type window coexist: the per-type
+		// window narrows the family-wide one for those types.
+		if len(prev.EntityTypes) == 0 || len(cur.EntityTypes) == 0 {
+			continue
+		}
+		// Both have entity types: check for overlap.
+		for _, pt := range prev.EntityTypes {
+			for _, ct := range cur.EntityTypes {
+				if pt == ct {
+					return RetentionPolicyV1{}, fmt.Errorf("retention policy entity_type %q appears in multiple windows for family %s", pt, cur.Family)
+				}
+			}
 		}
 	}
 	if len(windows) == 0 {
@@ -237,11 +298,42 @@ func RetentionPolicyDigest(payload RetentionPolicyV1) (string, error) {
 
 // RetentionWindow returns one family's window. A missing family means the
 // family is kept forever, never a default window.
+//
+// For entity-revision windows with entity_types, the returned window is the
+// family-wide one rather than a per-type match. Call RetentionWindowForEntity
+// to match entity types.
 func RetentionWindow(payload RetentionPolicyV1, family RetentionFamily) (RetentionWindowV1, bool) {
 	for _, window := range payload.Windows {
 		if window.Family == family {
 			return window, true
 		}
+	}
+	return RetentionWindowV1{}, false
+}
+
+// RetentionWindowForEntity returns the window governing one entity type in
+// the entity-revision family. A per-type window wins over a family-wide
+// window, and a missing family means the type is kept forever.
+func RetentionWindowForEntity(payload RetentionPolicyV1, entityType EntityType) (RetentionWindowV1, bool) {
+	var familyWindow RetentionWindowV1
+	var foundFamily bool
+	for _, window := range payload.Windows {
+		if window.Family != RetentionFamilyEntityRevision {
+			continue
+		}
+		if len(window.EntityTypes) == 0 {
+			familyWindow = window
+			foundFamily = true
+			continue
+		}
+		for _, candidate := range window.EntityTypes {
+			if candidate == entityType {
+				return window, true
+			}
+		}
+	}
+	if foundFamily {
+		return familyWindow, true
 	}
 	return RetentionWindowV1{}, false
 }
