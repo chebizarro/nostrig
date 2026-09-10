@@ -267,6 +267,66 @@ func TestReliablePublisherTimeoutDeadLettersAndOperatorRetryResetsState(t *testi
 	}
 }
 
+func TestReliablePublisherRespectsMaxAttemptsAndDeadLettersAfterExhaustion(t *testing.T) {
+	clock := time.Unix(100, 0).UTC()
+	clockPtr := &clock
+	path := filepath.Join(t.TempDir(), "outbox.json")
+	advance := func(d time.Duration) { *clockPtr = clockPtr.Add(d) }
+	publisher, err := NewReliablePublisher(ReliablePublisherOptions{
+		RequiredRelays:      []string{"wss://failing"},
+		AckQuorum:           1,
+		OutboxPath:          path,
+		PublishTimeout:      5 * time.Millisecond,
+		BaseBackoff:         time.Second,
+		MaxBackoff:          time.Second,
+		MaxAttempts:         3,
+		CircuitFailureLimit: 999,
+		transport:           timeoutTransport{},
+		now:                 func() time.Time { return *clockPtr },
+		jitter:              func() float64 { return 1 },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publisher.Close()
+	event := &gonostr.Event{Kind: 30900, CreatedAt: gonostr.Timestamp(clock.Unix()), Content: "persistent"}
+	reports, err := publisher.PublishWithReport(context.Background(), outboxTestSigner{}, []*gonostr.Event{event})
+	var quorumErr *QuorumError
+	if !errors.As(err, &quorumErr) || reports[0].DeadLetter || reports[0].RequiredAcks != 0 {
+		t.Fatalf("first attempt should not dead-letter: reports=%#v err=%v", reports, err)
+	}
+	snapshot, err := publisher.Snapshot()
+	if err != nil || snapshot.DeadLetters != 0 {
+		t.Fatalf("deathless snapshot=%#v err=%v", snapshot, err)
+	}
+
+	advance(2 * time.Second)
+	if _, err := publisher.DrainOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err = publisher.Snapshot()
+	if err != nil || snapshot.DeadLetters != 0 {
+		t.Fatalf("second attempt snapshot=%#v err=%v", snapshot, err)
+	}
+
+	advance(2 * time.Second)
+	if _, err := publisher.DrainOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := publisher.store.List()
+	if err != nil || len(entries) != 1 || entries[0].Deliveries[0].Attempts != 3 {
+		t.Fatalf("expected 3 attempts: entries=%#v err=%v", entries, err)
+	}
+	snapshot, err = publisher.Snapshot()
+	if err != nil || snapshot.DeadLetters != 1 || snapshot.DeadLetterTotal != 1 {
+		t.Fatalf("dead-letter snapshot=%#v err=%v", snapshot, err)
+	}
+	dead, err := publisher.store.DeadLetters()
+	if err != nil || len(dead) != 1 {
+		t.Fatalf("dead-letter list=%#v err=%v", dead, err)
+	}
+}
+
 type orderedBundleTransport struct {
 	mu       sync.Mutex
 	failures map[string]error

@@ -113,6 +113,8 @@ type Config struct {
 	// in workspace configuration. The env reference may resolve to a local secret
 	// outside production; production requires a future remote decrypter capability.
 	NotificationCoordinatorCapabilityRef string `json:"notification_coordinator_capability_ref,omitempty"`
+
+	NotificationPublishMaxAttempts int `json:"notification_publish_max_attempts,omitempty"`
 }
 
 // DecodeConfig rejects unknown fields, duplicate top-level fields, trailing
@@ -210,6 +212,13 @@ func NormalizeConfig(config Config) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	maxAttempts := config.NotificationPublishMaxAttempts
+	if maxAttempts == 0 {
+		maxAttempts = 10
+	}
+	if maxAttempts < 0 {
+		return Config{}, fmt.Errorf("notification_publish_max_attempts must not be negative")
+	}
 	return Config{
 		Schema:                               SchemaV1,
 		RepositoryAddr:                       repository,
@@ -222,6 +231,7 @@ func NormalizeConfig(config Config) (Config, error) {
 		NotificationPolicyPin:                policyPin,
 		NotificationAdapters:                 adapters,
 		NotificationCoordinatorCapabilityRef: capabilityRef,
+		NotificationPublishMaxAttempts:       maxAttempts,
 	}, nil
 }
 

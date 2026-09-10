@@ -126,8 +126,10 @@ func (r IndexFactRepository) validateCoordinatorCapabilities() error {
 }
 
 // RootResolver maps a signing key onto the principal it acts for.
+// An empty revision selects the active generation; a non-empty revision
+// anchors resolution to a specific projection generation.
 type RootResolver interface {
-	ResolveRoot(ctx context.Context, repository, signer string) (string, error)
+	ResolveRoot(ctx context.Context, repository, signer, revision string) (string, error)
 }
 
 // SelfRootResolver treats every key as its own root. It is correct for a
@@ -135,7 +137,7 @@ type RootResolver interface {
 // it is named for what it assumes rather than offered as a default.
 type SelfRootResolver struct{}
 
-func (SelfRootResolver) ResolveRoot(_ context.Context, _, signer string) (string, error) {
+func (SelfRootResolver) ResolveRoot(_ context.Context, _, signer, _ string) (string, error) {
 	return signer, nil
 }
 
@@ -160,7 +162,7 @@ func (r IndexFactRepository) BuildEvaluationInput(ctx context.Context, request F
 	}
 
 	source := request.Source
-	actorRoot, err := roots.ResolveRoot(ctx, request.Repository, source.Actor)
+	actorRoot, err := roots.ResolveRoot(ctx, request.Repository, source.Actor, request.Generation)
 	if err != nil {
 		return notification.EvaluationInput{}, err
 	}
@@ -676,7 +678,7 @@ func resolvePrincipal(ctx context.Context, roots RootResolver, repository, value
 		// this workstream can address.
 		return "", nil
 	}
-	return roots.ResolveRoot(ctx, repository, value)
+	return roots.ResolveRoot(ctx, repository, value, "")
 }
 
 func decodeStoredOperation(record indexstore.ValidEventRecord) (*protocol.Operation, error) {

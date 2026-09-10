@@ -191,7 +191,7 @@ func (r IndexFactRepository) BuildSLATimerEvaluationInput(ctx context.Context, r
 	}
 
 	submitter, _, _, _ := protocol.ParseIntakeRequestCoordinate(source.Intake)
-	actorRoot, err := r.Roots.ResolveRoot(ctx, request.Repository, submitter)
+	actorRoot, err := r.Roots.ResolveRoot(ctx, request.Repository, submitter, request.Generation)
 	if err != nil {
 		return notification.EvaluationInput{}, false, err
 	}

@@ -98,10 +98,14 @@ func (a *GrantBacked) ResolveRecipientRead(ctx context.Context, request notifica
 }
 
 // ResolveRoot maps an owner or delegated signing key to the root principal it
-// acts for in the active projection. The repository owner is syntactically its
-// own root; every other key must have one complete, live, repository-scoped
-// grant chain. Distinct roots across teams are refused as ambiguous.
-func (a *GrantBacked) ResolveRoot(ctx context.Context, repository, signer string) (string, error) {
+// acts for in the pinned or active projection. The repository owner is
+// syntactically its own root; every other key must have one complete, live,
+// repository-scoped grant chain. Distinct roots across teams are refused as
+// ambiguous.
+//
+// An empty revision uses the active generation; a non-empty revision reads
+// from the specified projection generation.
+func (a *GrantBacked) ResolveRoot(ctx context.Context, repository, signer, revision string) (string, error) {
 	if a == nil || a.Store == nil {
 		return "", fmt.Errorf("notification root resolver requires an index store")
 	}
@@ -118,7 +122,7 @@ func (a *GrantBacked) ResolveRoot(ctx context.Context, repository, signer string
 		return owner, nil
 	}
 
-	read, err := a.readProjection(ctx, repository, "", "")
+	read, err := a.readProjection(ctx, repository, "", revision)
 	if err != nil {
 		return "", err
 	}
