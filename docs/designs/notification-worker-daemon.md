@@ -88,6 +88,52 @@ Recommendation: implement (C) as the boot policy now, file (B) as the
 capability that makes production sealed reads possible, and file (A) as the
 protocol correction that makes it safe rather than merely possible.
 
+### S1b. Remote coordinator decrypter wire protocol (production read path)
+
+Option (B) is now partially landed as `RemoteCoordinatorDecrypter`
+(`internal/nostr/notification_preferences_decrypter.go`). When
+`notification_coordinator_capability_ref` is an absolute `https://` (or `http://`
+for local development) URL rather than `env:MANIFEST_*`, the daemon dispatches to
+the remote implementation instead of refusing in production. The remote service
+is operator-owned and holds the coordinator's secret; the worker holds only the
+transport URL and the policy-pinned coordinator pubkey.
+
+**Binding.** The daemon resolves the policy-pinned coordinator pubkey via
+`cliapp.PinnedNotificationPrefsCoordinator` (reads the exact policy revision
+named by `notification_policy_pin` and returns its `Coordination.EpochAuthority()`),
+then constructs `RemoteCoordinatorDecrypter{TransportURL, PolicyBoundCoordinatorPubkey}`.
+`CoordinatorPubkey()` returns the pinned pubkey, which the existing boot check
+verifies against the policy pin — the split-key check: the worker holds no secret
+and cannot be convinced to open ciphertext addressed to any key but the pinned one.
+
+**Request.** `POST <transportURL>/decrypt` with a JSON body:
+
+```json
+{
+  "ciphertext": "<NIP-44 ciphertext>",
+  "sender_pubkey": "<64-lowercase-hex owner sending pubkey>"
+}
+```
+
+`Content-Type: application/json`. The request honours the caller's context, so a
+cancelled pass cancels the HTTP request. The client timeout is 15 seconds.
+
+**Success.** `200 OK` with:
+
+```json
+{ "plaintext": "<unpadded plaintext interest document>" }
+```
+
+Empty plaintext is an error. The transport is responsible for deriving the
+owner/coordinator NIP-44 conversation key from `sender_pubkey` and its held
+secret and for returning the decrypted, unpadded plaintext.
+
+**Failure.** Any non-`200` status is refused. If the body carries a JSON
+`{"error": "..."}` envelope, the message is included verbatim (normalized).
+Network failure and context timeouts are returned as wrapped errors matching
+the local decrypter's error shape, so callers cannot distinguish a remote
+refusal from a local key error.
+
 ### S2. `coordinator_secret_ref: env:MANIFEST_*` contradicts the 3n7j precedent it cites
 
 The bead models the new field on `signer_ref`. But `signer_ref` is a reference to

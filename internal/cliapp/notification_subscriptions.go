@@ -224,6 +224,57 @@ func ValidateNotificationPrefsCoordinator(ctx context.Context, store indexstore.
 	})
 }
 
+// PinnedNotificationPrefsCoordinator resolves the single coordination authority
+// named by the exact repository policy revision. It returns that public key
+// (lowercase) so an operator-owned remote decrypter can be bound to it without
+// the worker holding the authority's secret.
+func PinnedNotificationPrefsCoordinator(ctx context.Context, store indexstore.Store, repository, policyCoordinate, policyEventID string) (string, error) {
+	repository = strings.TrimSpace(repository)
+	policyCoordinate = strings.TrimSpace(policyCoordinate)
+	policyEventID = strings.ToLower(strings.TrimSpace(policyEventID))
+	if store == nil || repository == "" || policyCoordinate == "" || policyEventID == "" {
+		return "", fmt.Errorf("pinned coordinator resolution requires a store, repository, policy coordinate, and policy event ID")
+	}
+
+	var pinned string
+	err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		record, found, err := tx.ValidEvent(ctx, policyEventID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("referenced policy event %s is not present in the local index", policyEventID)
+		}
+		if record.Repository != repository {
+			return fmt.Errorf("referenced policy event belongs to repository %s, not %s", record.Repository, repository)
+		}
+		var event gonostr.Event
+		if err := json.Unmarshal(record.Raw, &event); err != nil {
+			return fmt.Errorf("decode referenced policy event: %w", err)
+		}
+		entity, err := protocol.ValidateCollaborationEntityEvent(&event)
+		if err != nil {
+			return fmt.Errorf("validate referenced policy event: %w", err)
+		}
+		if entity.Scope != repository {
+			return fmt.Errorf("referenced policy event scope is %s, not %s", entity.Scope, repository)
+		}
+		policy, err := protocol.DecodeRepositoryPolicy(*entity)
+		if err != nil {
+			return fmt.Errorf("decode referenced repository policy: %w", err)
+		}
+		pinned, err = policy.Coordination.EpochAuthority()
+		if err != nil {
+			return fmt.Errorf("referenced policy has no usable pinned coordinator: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.ToLower(strings.TrimSpace(pinned)), nil
+}
+
 func notificationSubscriptionUnauthorized(detail string) error {
 	return Rejected(ReasonNotificationSubscriptionUnauthorized,
 		fmt.Errorf("notification interest is unauthorized: %s", detail))

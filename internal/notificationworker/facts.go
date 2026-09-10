@@ -16,8 +16,12 @@ package notificationworker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
+	"time"
+
+	"github.com/chebizarro/nostrig/internal/cliapp"
 
 	gonostr "fiatjaf.com/nostr"
 
@@ -30,6 +34,12 @@ import (
 	"github.com/chebizarro/nostrig/internal/savedview"
 	"github.com/chebizarro/nostrig/internal/teampolicy"
 	"github.com/chebizarro/nostrig/internal/viewquery"
+)
+
+var (
+	// ErrNotificationInterestUnauthorized is returned when the coordinator opens a
+	// sealed preference whose interests the writer is not authorized to hold.
+	ErrNotificationInterestUnauthorized = errors.New("sealed notification interest is unauthorized")
 )
 
 // ReadAuthority answers whether one principal may read one source, at the
@@ -547,7 +557,7 @@ func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactReq
 		}
 		if record := principals[owner]; record != nil {
 			payload := record.Clone().Preferences
-			facts.Preferences, facts.OpenedPreferences, err = r.notificationPreferenceFactsWithContext(ctx, payload)
+			facts.Preferences, facts.OpenedPreferences, err = r.notificationPreferenceFactsWithContext(ctx, payload, request.EvaluatedAt)
 			if err != nil {
 				skippedSealed++
 				facts.Preferences = &payload
@@ -562,11 +572,11 @@ func (r IndexFactRepository) recipientFacts(ctx context.Context, request FactReq
 	return out, skippedSealed, nil
 }
 
-func (r IndexFactRepository) notificationPreferenceFacts(payload protocol.NotificationPreferencesV1) (*protocol.NotificationPreferencesV1, *protocol.NotificationPreferencesV1, error) {
-	return r.notificationPreferenceFactsWithContext(context.Background(), payload)
+func (r IndexFactRepository) notificationPreferenceFacts(payload protocol.NotificationPreferencesV1, evaluatedAt int64) (*protocol.NotificationPreferencesV1, *protocol.NotificationPreferencesV1, error) {
+	return r.notificationPreferenceFactsWithContext(context.Background(), payload, evaluatedAt)
 }
 
-func (r IndexFactRepository) notificationPreferenceFactsWithContext(ctx context.Context, payload protocol.NotificationPreferencesV1) (*protocol.NotificationPreferencesV1, *protocol.NotificationPreferencesV1, error) {
+func (r IndexFactRepository) notificationPreferenceFactsWithContext(ctx context.Context, payload protocol.NotificationPreferencesV1, evaluatedAt int64) (*protocol.NotificationPreferencesV1, *protocol.NotificationPreferencesV1, error) {
 	wire := payload
 	if err := r.validateCoordinatorCapabilities(); err != nil {
 		return nil, nil, err
@@ -589,6 +599,11 @@ func (r IndexFactRepository) notificationPreferenceFactsWithContext(ctx context.
 		opened, err = nostrcrypto.OpenNotificationInterests(*r.CoordinatorSecret, wire.Sealed.Recipient, binding, wire)
 	} else if r.Decrypter != nil {
 		opened, err = nostrcrypto.OpenNotificationInterestsWithDecrypter(ctx, r.Decrypter, wire.Sealed.Recipient, binding, wire)
+		if err == nil && r.Store != nil {
+			if validErr := cliapp.ValidateNotificationInterests(ctx, r.Store, opened.Repository, opened.Owner, opened.TaskSubscriptions, opened.ProjectFollows, opened.Mutes, time.Unix(evaluatedAt, 0)); validErr != nil {
+				return nil, nil, fmt.Errorf("%w: %v", ErrNotificationInterestUnauthorized, validErr)
+			}
+		}
 	} else {
 		opened, err = nostrcrypto.OpenNotificationInterests(*r.OwnerSecret, wire.Sealed.Recipient, binding, wire)
 	}

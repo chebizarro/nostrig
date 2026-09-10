@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -94,6 +95,17 @@ func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexsto
 		}
 		return nil, nil
 	}
+	if isRemoteCoordinatorCapabilityURL(reference) {
+		pinned, err := cliapp.PinnedNotificationPrefsCoordinator(ctx, store, resolved.RepositoryAddr, policy, policyPin)
+		if err != nil {
+			return nil, fmt.Errorf("resolve pinned notification coordinator for remote decrypter: %w", err)
+		}
+		remote, err := nostrcrypto.NewRemoteCoordinatorDecrypter(reference, pinned)
+		if err != nil {
+			return nil, err
+		}
+		return remote, nil
+	}
 	ref, err := workspace.ResolveEnvReferenceCleared("notification_coordinator_capability_ref", reference, lookup)
 	if err != nil {
 		return nil, err
@@ -104,12 +116,10 @@ func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexsto
 	}
 	defer ref.Clear()
 	if len(raw) != 64 || raw != strings.ToLower(raw) {
-		// TODO(nostrig-ge8m-follow-up): add the operator-owned remote Decrypter
-		// implementation before accepting opaque capability URIs in production.
-		return nil, fmt.Errorf("remote notification coordinator decrypter capabilities are not implemented; configure a local 64-lowercase-hex secret only outside production")
+		return nil, fmt.Errorf("notification_coordinator_capability_ref must resolve to a 64-lowercase-hex secret or a remote decrypter URL")
 	}
 	if cliapp.IsProductionEnv() {
-		return nil, fmt.Errorf("raw notification coordinator secrets are forbidden when MANIFEST_ENV=production; a remote decrypter capability is required")
+		return nil, fmt.Errorf("raw notification coordinator secrets are forbidden when MANIFEST_ENV=production; configure a remote decrypter URL")
 	}
 	secret, err := gonostr.SecretKeyFromHex(raw)
 	if err != nil {
@@ -120,6 +130,16 @@ func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexsto
 		return nil, fmt.Errorf("notification coordinator pubkey %s does not satisfy policy pin: %w", coordinator, err)
 	}
 	return nostrcrypto.NewLocalCoordinatorDecrypter(secret), nil
+}
+
+// isRemoteCoordinatorCapabilityURL reports whether a capability reference is an
+// operator-owned remote decrypter transport rather than an env:MANIFEST_* secret.
+func isRemoteCoordinatorCapabilityURL(reference string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(reference))
+	if err != nil || !parsed.IsAbs() {
+		return false
+	}
+	return parsed.Scheme == "https" || parsed.Scheme == "http"
 }
 
 func requireNotificationPolicyPin(ctx context.Context, store indexstore.Store, repository, eventID string) error {

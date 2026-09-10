@@ -2,6 +2,7 @@ package notificationworker_test
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
-
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	nostrcrypto "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/notification"
@@ -103,6 +103,51 @@ func completeDaemonGrantProjection(t *testing.T, store indexstore.Store, f accep
 	}
 }
 
+// completeDaemonTaskProjection writes a task checkpoint projection directly so
+// the coordinator's membership validation finds a complete task with the correct
+// team membership.
+func completeDaemonTaskProjection(t *testing.T, store indexstore.Store, f acceptanceFixture, taskID, team string) {
+	t.Helper()
+	checkpoint, err := json.Marshal(protocol.TaskCheckpointV3{
+		Schema: protocol.SchemaTaskCheckpointV3, Repository: f.repository,
+		ProtocolVersion: "3", MaterializerVersion: "daemon-test", Task: protocol.TaskStateV3{
+			ID: taskID, Repository: f.repository, Title: taskID, Status: "open",
+			StatusCategory: protocol.StatusUnstarted, TeamID: team,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := indexstore.CanonicalTaskRecord(indexstore.TaskRecord{
+		Key:                  indexstore.TaskKey{Repository: f.repository, TaskID: taskID},
+		ProjectionGeneration: "live-v1", CheckpointJSON: checkpoint,
+		MaterializerCompleteness: indexstore.CompletenessComplete,
+		ProtocolVersion:          "3", MaterializerVersion: "daemon-test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var revision uint64
+	if err := store.View(context.Background(), func(tx indexstore.ReadTx) error {
+		current, found, err := tx.Task(context.Background(), record.Key, "live-v1")
+		if err != nil {
+			return err
+		}
+		if found {
+			revision = current.RowRevision
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Write(context.Background(), func(tx indexstore.WriteTx) error {
+		_, err := tx.ReplaceTaskProjection(context.Background(), record, revision)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestNotificationDaemonSpoolsGrantNotificationFromSealedPreferences(t *testing.T) {
 	ctx := context.Background()
 	f := newAcceptanceFixture(t)
@@ -161,6 +206,10 @@ func TestNotificationDaemonSpoolsGrantNotificationFromSealedPreferences(t *testi
 	ingest(t, index, grantEvent)
 	completeDaemonGrantProjection(t, store, f, organization, team, grantEvent)
 
+	// The sealed subscription names task-1, which must exist and belong to the
+	// granted team for the coordinator's membership validation to accept it.
+	completeDaemonTaskProjection(t, store, f, "task-1", team)
+
 	outbox, err := nostrcrypto.OpenOutbox(filepath.Join(t.TempDir(), "outbox.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +236,7 @@ func TestNotificationDaemonSpoolsGrantNotificationFromSealedPreferences(t *testi
 	generation, source := notificationSourceForEvent(t, store, f.repository, grantEvent.ID.Hex())
 	input, err := facts.BuildEvaluationInput(ctx, notificationworker.FactRequest{
 		Repository: f.repository, Generation: generation, Source: source,
-		Policy: notification.PolicyPin{Coordinate: f.policy, EventID: f.policyEvent},
+		Policy:      notification.PolicyPin{Coordinate: f.policy, EventID: f.policyEvent},
 		EvaluatedAt: f.at.Add(time.Minute).Unix(),
 	})
 	if err != nil {
