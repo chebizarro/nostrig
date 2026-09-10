@@ -65,6 +65,9 @@ func ValidateNotificationInterests(ctx context.Context, store indexstore.Store, 
 			if !taskFound {
 				return notificationSubscriptionUnauthorized(fmt.Sprintf("task %s is not present in the active local projection", taskID))
 			}
+			if record.MaterializerCompleteness != indexstore.CompletenessComplete {
+				return notificationSubscriptionUnauthorized(fmt.Sprintf("task %s projection is incomplete", taskID))
+			}
 			state, err := indexer.DecodeTaskState(record)
 			if err != nil {
 				return err
@@ -94,6 +97,9 @@ func ValidateNotificationInterests(ctx context.Context, store indexstore.Store, 
 			}
 			if !projectFound {
 				return notificationSubscriptionUnauthorized(fmt.Sprintf("project %s is not present in the active local projection", coordinate))
+			}
+			if record.Completeness != indexstore.CompletenessComplete {
+				return notificationSubscriptionUnauthorized(fmt.Sprintf("project %s projection is incomplete", coordinate))
 			}
 			team := strings.TrimSpace(record.Project.Team)
 			if team == "" {
@@ -200,6 +206,19 @@ func ValidateNotificationPrefsCoordinator(ctx context.Context, store indexstore.
 		}
 		if coordinator != pinned {
 			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("--coordinator %s does not match policy-pinned coordinator %s", coordinator, pinned))
+		}
+		generation, found, err := tx.ActiveGeneration(ctx, repository)
+		if err != nil {
+			return err
+		}
+		if found {
+			proj, found, err := tx.RetentionPolicy(ctx, repository, generation)
+			if err != nil {
+				return err
+			}
+			if found && proj.EventID != policyEventID {
+				return notificationPrefsCoordinatorMismatch(fmt.Sprintf("referenced policy event %s is not the current projected revision %s", policyEventID, proj.EventID))
+			}
 		}
 		return nil
 	})

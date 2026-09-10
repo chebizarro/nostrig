@@ -100,15 +100,27 @@ type IndexFactRepository struct {
 	// CoordinatorSecret opens owner-to-coordinator sealed interest fields with a
 	// local raw key. Decrypter admits an operator-owned remote capability instead;
 	// it must already be bound to the policy-verified coordinator identity.
-	// At most one may be set; neither leaves ciphertext sealed and routing closed.
+	// OwnerSecret opens sealed interests from the owner side (e.g. inbox derive).
+	// One of the three must be set; otherwise ciphertext stays sealed.
 	CoordinatorSecret         *gonostr.SecretKey
 	Decrypter                 nostrcrypto.Decrypter
+	OwnerSecret               *gonostr.SecretKey
 	RequireDecrypterForSealed bool
 }
 
 func (r IndexFactRepository) validateCoordinatorCapabilities() error {
-	if r.CoordinatorSecret != nil && r.Decrypter != nil {
-		return fmt.Errorf("notification fact repository has both coordinator secret and decrypter")
+	set := 0
+	if r.CoordinatorSecret != nil {
+		set++
+	}
+	if r.Decrypter != nil {
+		set++
+	}
+	if r.OwnerSecret != nil {
+		set++
+	}
+	if set > 1 {
+		return fmt.Errorf("notification fact repository has multiple decryption capabilities; at most one may be set")
 	}
 	return nil
 }
@@ -560,7 +572,7 @@ func (r IndexFactRepository) notificationPreferenceFactsWithContext(ctx context.
 	if wire.Sealed == nil {
 		return &wire, nil, nil
 	}
-	if r.CoordinatorSecret == nil && r.Decrypter == nil {
+	if r.CoordinatorSecret == nil && r.Decrypter == nil && r.OwnerSecret == nil {
 		if r.RequireDecrypterForSealed {
 			return nil, nil, fmt.Errorf("sealed notification preferences require a configured coordinator decrypter")
 		}
@@ -573,8 +585,10 @@ func (r IndexFactRepository) notificationPreferenceFactsWithContext(ctx context.
 	var err error
 	if r.CoordinatorSecret != nil {
 		opened, err = nostrcrypto.OpenNotificationInterests(*r.CoordinatorSecret, wire.Sealed.Recipient, binding, wire)
-	} else {
+	} else if r.Decrypter != nil {
 		opened, err = nostrcrypto.OpenNotificationInterestsWithDecrypter(ctx, r.Decrypter, wire.Sealed.Recipient, binding, wire)
+	} else {
+		opened, err = nostrcrypto.OpenNotificationInterests(*r.OwnerSecret, wire.Sealed.Recipient, binding, wire)
 	}
 	if err != nil {
 		return nil, nil, err

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	gonostr "fiatjaf.com/nostr"
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
@@ -347,9 +348,15 @@ func newInboxDeriveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ownerKey, _ := cliapp.ResolvePrivateKey("")
 			facts := notificationworker.IndexFactRepository{
 				Store: store, Roots: notificationworker.SelfRootResolver{},
 				Authority: notificationworker.OwnPrincipalReadAuthority{Principal: owner},
+			}
+			if ownerKey != "" {
+				if sk, err := gonostr.SecretKeyFromHex(ownerKey); err == nil {
+					facts.OwnerSecret = &sk
+				}
 			}
 			feed := notificationworker.IndexSourceFeed{Store: store}
 			generation, ok, err := feed.ActiveGeneration(ctx, repository)

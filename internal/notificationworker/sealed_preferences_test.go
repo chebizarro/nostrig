@@ -93,7 +93,7 @@ func TestRecipientFactsOpenSealedInterestsOnlyWithCoordinatorCapability(t *testi
 		Decrypter: nostrcrypto.NewLocalCoordinatorDecrypter(coordinator),
 	}
 	if _, _, err := ambiguous.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil); err == nil ||
-		!strings.Contains(err.Error(), "both coordinator secret and decrypter") {
+		!strings.Contains(err.Error(), "multiple decryption capabilities") {
 		t.Fatalf("ambiguous coordinator capabilities error = %v", err)
 	}
 }
@@ -106,8 +106,76 @@ func TestIndexFactRepositoryRefusesAmbiguousCoordinatorCapabilities(t *testing.T
 		Decrypter:         nostrcrypto.NewLocalCoordinatorDecrypter(coordinator),
 	}
 	if _, err := repository.BuildEvaluationInput(context.Background(), FactRequest{}); err == nil ||
-		!strings.Contains(err.Error(), "both coordinator secret and decrypter") {
+		!strings.Contains(err.Error(), "multiple decryption capabilities") {
 		t.Fatalf("ambiguous coordinator capabilities error = %v", err)
+	}
+}
+
+func TestOwnerSecretOpensSealedPreferences(t *testing.T) {
+	var owner, coordinator gonostr.SecretKey
+	owner[31], coordinator[31] = 91, 92
+	repository := "30617:" + owner.Public().Hex() + ":manifest"
+	projectCoordinate, err := protocol.EntityCoordinate(protocol.EntityProject, owner.Public().Hex(), repository, "followed-project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := protocol.CanonicalNotificationPreferencesV1(protocol.NotificationPreferencesV1{
+		Schema: protocol.SchemaNotificationPreferencesV1, Repository: repository, Owner: owner.Public().Hex(),
+		Action: protocol.NotificationPreferenceActionSet, Policy: "30910:" + owner.Public().Hex() + ":" + policyD,
+		PolicyEventID: strings.Repeat("e", 64), Enabled: true,
+		Routes: []protocol.NotificationRouteV1{{Channel: protocol.NotificationChannelInbox, Enabled: true,
+			Schedule: protocol.NotificationScheduleV1{Mode: protocol.NotificationScheduleImmediate}}},
+		TaskSubscriptions: []string{"task-1"}, ProjectFollows: []string{projectCoordinate},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := nostrcrypto.NotificationPreferencesBinding{Owner: payload.Owner, Repository: repository, PolicyEventID: payload.PolicyEventID}
+	sealed, err := nostrcrypto.SealNotificationInterests(owner, coordinator.Public().Hex(), binding, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := []indexstore.NotificationPreferencesRecord{{
+		Key:         indexstore.NotificationPreferencesKey{Repository: repository, Owner: payload.Owner},
+		Preferences: sealed, EventID: strings.Repeat("f", 64),
+	}}
+	request := FactRequest{Repository: repository, EvaluatedAt: 1}
+
+	withOwner := IndexFactRepository{Authority: sealedPreferenceReadAuthority{}, OwnerSecret: &owner}
+	facts, skippedSealed, err := withOwner.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if skippedSealed != 0 {
+		t.Fatalf("owner-key should not skip sealed: %d", skippedSealed)
+	}
+	if len(facts) != 1 || facts[0].OpenedPreferences == nil {
+		t.Fatalf("owner-key facts did not open sealed interests: %#v", facts)
+	}
+	if len(facts[0].OpenedPreferences.TaskSubscriptions) != 1 || facts[0].OpenedPreferences.TaskSubscriptions[0] != "task-1" {
+		t.Fatalf("owner-key opened TaskSubscriptions = %#v", facts[0].OpenedPreferences.TaskSubscriptions)
+	}
+	if len(facts[0].OpenedPreferences.ProjectFollows) != 1 || facts[0].OpenedPreferences.ProjectFollows[0] != projectCoordinate {
+		t.Fatalf("owner-key opened ProjectFollows = %#v", facts[0].OpenedPreferences.ProjectFollows)
+	}
+
+	// Scratch: wrong key must refuse.
+	var wrongKey gonostr.SecretKey
+	wrongKey[31] = 93
+	withWrong := IndexFactRepository{Authority: sealedPreferenceReadAuthority{}, OwnerSecret: &wrongKey}
+	facts, skippedSealed, err = withWrong.recipientFacts(context.Background(), request, records, notification.SourceEvent{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if skippedSealed != 1 {
+		t.Fatalf("wrong-key should skip sealed: skipped=%d", skippedSealed)
+	}
+	if len(facts) != 1 || facts[0].OpenedPreferences != nil {
+		t.Fatalf("wrong-key must not expose plaintext: %#v", facts)
 	}
 }
 
