@@ -2191,6 +2191,7 @@ function redactPurgedTask(task: TaskStateV3): TaskStateV3 {
     close_reason: PURGED_STATUS,
     ...(task.deleted_at === undefined ? {} : { deleted_at: task.deleted_at }),
     ...(task.recover_until === undefined ? {} : { recover_until: task.recover_until }),
+    purged_at: task.closed_at,
   } as TaskStateV3
 }
 

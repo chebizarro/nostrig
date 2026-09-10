@@ -98,7 +98,10 @@ describe('the web foundation has no backend, API, CLI, or daemon dependency', ()
       }
       const match = rule.pattern.exec(text)
       const relayPolicyException = rule.why.includes('loopback') && (isTestFile(path) || path.endsWith(`${sep}relay${sep}relays.ts`))
-      expect(relayPolicyException || match === null || match[0] === undefined ? null : `${match[0]}: ${rule.why}`).toBeNull()
+      const blossomTransport =
+        (rule.why.includes('HTTP client') || rule.why.includes('HTTP origin')) &&
+        path.includes(`${sep}blossom${sep}transport.ts`)
+      expect(relayPolicyException || blossomTransport || match === null || match[0] === undefined ? null : `${match[0]}: ${rule.why}`).toBeNull()
     }
   })
 

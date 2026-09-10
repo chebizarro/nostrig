@@ -1,0 +1,100 @@
+[
+  {
+    "name": "valid-envelope-no-expiry",
+    "envelope": {
+      "schema": "manifest.attachment-envelope.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:attachment-tests",
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aattachment-tests%3Aacme:fleet",
+      "epoch": 7,
+      "plaintext_digest": "cb1d0776c037adcf13fbd6e93c7a5535e76579734b51256596594d343ab01025",
+      "name": "",
+      "expires_at": null
+    },
+    "valid": true
+  },
+  {
+    "name": "invalid-schema",
+    "envelope": {
+      "schema": "wrong.schema.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:attachment-tests",
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aattachment-tests%3Aacme:fleet",
+      "epoch": 7,
+      "plaintext_digest": "cb1d0776c037adcf13fbd6e93c7a5535e76579734b51256596594d343ab01025",
+      "name": "",
+      "expires_at": null
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid-repository-kind",
+    "envelope": {
+      "schema": "manifest.attachment-envelope.v1",
+      "repository": "30618:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:attachment-tests",
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aattachment-tests%3Aacme:fleet",
+      "epoch": 7,
+      "plaintext_digest": "cb1d0776c037adcf13fbd6e93c7a5535e76579734b51256596594d343ab01025",
+      "name": "",
+      "expires_at": null
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid-id-uppercase",
+    "envelope": {
+      "schema": "manifest.attachment-envelope.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:attachment-tests",
+      "id": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aattachment-tests%3Aacme:fleet",
+      "epoch": 7,
+      "plaintext_digest": "cb1d0776c037adcf13fbd6e93c7a5535e76579734b51256596594d343ab01025",
+      "name": "",
+      "expires_at": null
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid-epoch-zero",
+    "envelope": {
+      "schema": "manifest.attachment-envelope.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:attachment-tests",
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aattachment-tests%3Aacme:fleet",
+      "epoch": 0,
+      "plaintext_digest": "cb1d0776c037adcf13fbd6e93c7a5535e76579734b51256596594d343ab01025",
+      "name": "",
+      "expires_at": null
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid-expires-at-negative",
+    "envelope": {
+      "schema": "manifest.attachment-envelope.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:attachment-tests",
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aattachment-tests%3Aacme:fleet",
+      "epoch": 7,
+      "plaintext_digest": "cb1d0776c037adcf13fbd6e93c7a5535e76579734b51256596594d343ab01025",
+      "name": "",
+      "expires_at": -1
+    },
+    "valid": false
+  },
+  {
+    "name": "valid-envelope-with-expiry-and-name",
+    "envelope": {
+      "schema": "manifest.attachment-envelope.v1",
+      "repository": "30617:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:attachment-tests",
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "team": "30910:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:team:30910%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aorg%3A30617%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%3Aattachment-tests%3Aacme:fleet",
+      "epoch": 7,
+      "plaintext_digest": "cb1d0776c037adcf13fbd6e93c7a5535e76579734b51256596594d343ab01025",
+      "name": "report.pdf",
+      "expires_at": 1800000000
+    },
+    "valid": true
+  }
+]
