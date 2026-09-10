@@ -49,12 +49,16 @@ const (
 type RetentionFamily string
 
 const (
+	// RetentionFamilyBlob is the attachment blob stream. Its window measures the
+	// citing operation's created_at, not the blob's upload time: a BUD-04 mirror
+	// resets the latter and would silently extend or shorten every window.
+	RetentionFamilyBlob RetentionFamily = "blob"
+	// RetentionFamilyCommentOperation is the comment stream on tasks.
+	RetentionFamilyCommentOperation RetentionFamily = "comment-operation"
 	// RetentionFamilyTaskOperation is the task operation stream: the field
 	// sets, lifecycle transitions, and relations that a task checkpoint folds
 	// into a single signed state.
 	RetentionFamilyTaskOperation RetentionFamily = "task-operation"
-	// RetentionFamilyCommentOperation is the comment stream on tasks.
-	RetentionFamilyCommentOperation RetentionFamily = "comment-operation"
 	// RetentionFamilyEntityRevision is the kind-30910 entity revision stream:
 	// old revisions in replaceable lineages that are superseded by the
 	// current projected winner. An old notification-preferences revision
@@ -66,7 +70,7 @@ const (
 
 // RetentionFamilies returns the closed vocabulary in canonical order.
 func RetentionFamilies() []RetentionFamily {
-	return []RetentionFamily{RetentionFamilyCommentOperation, RetentionFamilyTaskOperation, RetentionFamilyEntityRevision}
+	return []RetentionFamily{RetentionFamilyBlob, RetentionFamilyCommentOperation, RetentionFamilyTaskOperation, RetentionFamilyEntityRevision}
 }
 
 // ValidRetentionFamily reports whether a family is in the vocabulary.

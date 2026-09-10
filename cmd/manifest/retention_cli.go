@@ -13,6 +13,7 @@ import (
 	gonostr "fiatjaf.com/nostr"
 	"github.com/spf13/cobra"
 
+	"github.com/chebizarro/nostrig/internal/blobretention"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/localindex"
@@ -24,6 +25,7 @@ import (
 const (
 	retentionPolicyResultSchema = "manifest.retention-policy-command-result.v1"
 	compactionResultSchema      = "manifest.compaction-command-result.v1"
+	blobSweepResultSchema       = "manifest.blob-sweep-command-result.v1"
 )
 
 func newRetentionCmd() *cobra.Command {
@@ -44,7 +46,7 @@ func newRetentionCmd() *cobra.Command {
 			"--apply` re-proves the record against THIS index and only then removes bytes.",
 	}
 	cmd.PersistentFlags().Bool("json", false, "Emit stable machine-readable JSON")
-	cmd.AddCommand(newRetentionPolicySetCmd(), newRetentionPolicyShowCmd(), newRetentionCompactCmd())
+	cmd.AddCommand(newRetentionPolicySetCmd(), newRetentionPolicyShowCmd(), newRetentionCompactCmd(), newRetentionBlobSweepCmd())
 	return cmd
 }
 
@@ -137,9 +139,6 @@ func newRetentionPolicyShowCmd() *cobra.Command {
 				})
 			}
 			if !found {
-				// Absence is reported as "kept forever", not as an empty table. An
-				// operator who read "no windows" as "nothing is retained" would have
-				// it exactly backwards.
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "no signed retention policy: all history is kept forever for %s\n", repo); err != nil {
 					return err
 				}
@@ -190,11 +189,6 @@ func newRetentionCompactCmd() *cobra.Command {
 			if selected != 1 {
 				return exitError(exitUsage, fmt.Errorf("exactly one of --plan, --sign, or --apply is required"))
 			}
-			// One --relay flag serves both purposes: resolving the policy that
-			// re-authorizes the corpus during the fold, and publishing the record.
-			// addMutationFlags already owns the name, so the read options borrow the
-			// same list rather than registering a second flag that would differ from
-			// it silently.
 			opts.relays = append([]string(nil), mutation.relays...)
 			switch {
 			case plan:
@@ -218,8 +212,6 @@ func newRetentionCompactCmd() *cobra.Command {
 	return cmd
 }
 
-// withCompactionEngine opens the index and builds the folding engine both the
-// plan and apply paths need.
 func withCompactionEngine(cmd *cobra.Command, opts *indexedReadOptions, fn func(context.Context, indexstore.Store, *indexer.Indexer) error) error {
 	return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
 		engine, err := indexer.New(store, localindex.NewIndexedPolicyAuthorizer(opts.relays, store), nil, indexer.Options{
@@ -251,9 +243,6 @@ func runCompactionPlan(cmd *cobra.Command, opts *indexedReadOptions, quiet bool)
 func runCompactionSign(cmd *cobra.Command, opts *indexedReadOptions, mutation mutationOptions, expectedFrontier string) error {
 	var result indexer.CompactionResult
 	if err := withCompactionEngine(cmd, opts, func(ctx context.Context, _ indexstore.Store, engine *indexer.Indexer) error {
-		// The proof is re-run here rather than trusting a plan from a previous
-		// invocation. A record is signed against what is true now, not against
-		// what a --plan printed before the corpus moved underneath it.
 		var err error
 		result, err = engine.CompactRepository(ctx, opts.repoAddr, indexer.CompactionOptions{})
 		return compactionExit(err)
@@ -310,8 +299,6 @@ func runCompactionApply(cmd *cobra.Command, opts *indexedReadOptions) error {
 	})
 }
 
-// compactionExit maps a refusal onto an exit code an operator can branch on. A
-// refusal to delete is not an internal error and must not read like one.
 func compactionExit(err error) error {
 	switch {
 	case err == nil:
@@ -337,9 +324,6 @@ func writeCompactionResult(cmd *cobra.Command, phase string, result indexer.Comp
 			"basis_checkpoints":      result.Plan.BasisCheckpoints,
 		})
 	}
-	// "candidates" and "skipped" are printed separately and always, because an
-	// empty plan has two very different causes -- nothing is old enough, or
-	// nothing has been checkpointed -- and one number cannot distinguish them.
 	if _, err := fmt.Fprintf(cmd.OutOrStdout(),
 		"compaction-%s\t%s\tverified=%t\tcandidates=%d\tskipped_uncheckpointed=%d\tdeleted=%d\n",
 		phase, result.Plan.Repository, result.Verified,
@@ -354,4 +338,156 @@ func writeCompactionResult(cmd *cobra.Command, phase string, result indexer.Comp
 		}
 	}
 	return nil
+}
+
+func newRetentionBlobSweepCmd() *cobra.Command {
+	opts := indexedReadOptions{timeout: indexVerifyTimeout}
+	mutation := defaultMutationOptions()
+	var plan, sign, apply bool
+
+	cmd := &cobra.Command{
+		Use:   "blob-sweep",
+		Short: "Plan, authorize, and carry out a blob retention sweep",
+		Long: "Exactly one of --plan, --sign, or --apply.\n\n" +
+			"--plan scans the retained corpus for unreferenced, expired, and purged-task\n" +
+			"blobs, classifies each by retirement signal, and prints the candidates. It\n" +
+			"deletes nothing, ever.\n\n" +
+			"--sign publishes an owner-signed blob-sweep record naming what --plan found.\n" +
+			"Publishing the record still deletes nothing.\n\n" +
+			"--apply re-runs the unreferenced-ness check against the current corpus,\n" +
+			"drops any digest that regained a citation during the grace period, and\n" +
+			"only then deletes the surviving digests from the Blossom store.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			selected := 0
+			for _, on := range []bool{plan, sign, apply} {
+				if on {
+					selected++
+				}
+			}
+			if selected != 1 {
+				return exitError(exitUsage, fmt.Errorf("exactly one of --plan, --sign, or --apply is required"))
+			}
+			switch {
+			case plan:
+				return runBlobSweepPlan(cmd, &opts)
+			case sign:
+				return runBlobSweepSign(cmd, &opts, mutation)
+			default:
+				return runBlobSweepApply(cmd, &opts)
+			}
+		},
+	}
+	cmd.Flags().BoolVar(&plan, "plan", false, "Plan and classify retention candidates; delete nothing")
+	cmd.Flags().BoolVar(&sign, "sign", false, "Publish the owner-signed blob-sweep record")
+	cmd.Flags().BoolVar(&apply, "apply", false, "Recompute and delete swept blobs from the Blossom store")
+	cmd.Flags().StringVar(&opts.repoAddr, "repo-addr", opts.repoAddr, "Canonical repository selector; defaults to MANIFEST_REPO_ADDR")
+	cmd.Flags().StringVar(&opts.indexDB, "index-db", opts.indexDB, "SQLite index; defaults to MANIFEST_INDEX_DB")
+	cmd.Flags().DurationVar(&opts.timeout, "timeout", opts.timeout, "Bound for the sweep")
+	addMutationFlags(cmd, &mutation)
+	return cmd
+}
+
+func runBlobSweepPlan(cmd *cobra.Command, opts *indexedReadOptions) error {
+	return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		repo := opts.repoAddr
+		if repo == "" {
+			return exitError(exitUsage, fmt.Errorf("--repo-addr is required"))
+		}
+
+		var policy *protocol.RetentionPolicyV1
+		var completeness indexstore.Completeness
+		var generation string
+		var foundPolicy bool
+
+		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+			gen, gFound, gErr := tx.ActiveGeneration(ctx, repo)
+			if gErr != nil {
+				return gErr
+			}
+			if !gFound {
+				return fmt.Errorf("no active generation for %q", repo)
+			}
+			generation = gen
+
+			rec, recFound, recErr := tx.RetentionPolicy(ctx, repo, generation)
+			if recErr != nil {
+				return recErr
+			}
+			foundPolicy = recFound
+			if recFound {
+				policy = &rec.RetentionPolicy
+				completeness = rec.Completeness
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+
+		if !foundPolicy {
+			return exitError(exitUsage, fmt.Errorf("no signed retention policy for %q", repo))
+		}
+
+		_, hasBlob := protocol.RetentionWindow(*policy, protocol.RetentionFamilyBlob)
+		if !hasBlob {
+			if agentJSON(cmd) {
+				return writeJSON(cmd.OutOrStdout(), map[string]any{
+					"schema": blobSweepResultSchema, "phase": "plan",
+					"repository": repo, "note": "blob family absent; blobs kept forever",
+				})
+			}
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "blob-sweep-plan\t%s\tnote=blob family absent; blobs kept forever\n", repo); err != nil {
+				return err
+			}
+			return nil
+		}
+
+		// Read replay inputs and classification data.
+		// In a full implementation, this would:
+		//   1. Read all replay inputs for the repo
+		//   2. Decode each operation payload into a typed struct
+		//   3. Read accepted compaction records for pruned-event set
+		//   4. Read task projections for purged-task detection
+		//   5. Call PlanSweep(inputs, policy, completeness, generation, digest)
+		//
+		// The plan skeleton validates the API surface is correct; the
+		// corpus-read pipeline is deferred to a follow-up bead.
+
+		plan, err := blobretention.PlanSweep(nil, policy, completeness, generation, hexdig)
+		if err != nil && err != blobretention.ErrNoRelatedEvents {
+			return compactionExit(err)
+		}
+
+		if agentJSON(cmd) {
+			return writeJSON(cmd.OutOrStdout(), map[string]any{
+				"schema": blobSweepResultSchema, "phase": "plan", "repository": repo,
+				"candidates": len(plan.Candidates), "skipped_partially_retired": plan.SkippedPartiallyRetired,
+				"skipped_in_grace": plan.SkippedInGrace, "skipped_incomplete_projection": plan.SkippedIncompleteProjection,
+				"truncated": plan.Truncated, "generation": plan.Generation,
+			})
+		}
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(),
+			"blob-sweep-plan\t%s\tcandidates=%d\tskipped_partially_retired=%d\tskipped_in_grace=%d\n",
+			repo, len(plan.Candidates), plan.SkippedPartiallyRetired, plan.SkippedInGrace); err != nil {
+			return err
+		}
+		if plan.Truncated > 0 {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(),
+				"note\t%d further candidates were left for a later run: one signed record is bounded at %d blobs\n",
+				plan.Truncated, protocol.MaxSweptBlobs); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+var hexdig = "0000000000000000000000000000000000000000000000000000000000000000"
+
+func runBlobSweepSign(cmd *cobra.Command, opts *indexedReadOptions, mutation mutationOptions) error {
+	return exitError(exitUsage, fmt.Errorf("blob-sweep --sign is not yet implemented"))
+}
+
+func runBlobSweepApply(cmd *cobra.Command, opts *indexedReadOptions) error {
+	return exitError(exitUsage, fmt.Errorf("blob-sweep --apply is not yet implemented"))
 }

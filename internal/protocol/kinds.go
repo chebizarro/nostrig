@@ -234,6 +234,13 @@ const (
 	// being a deletion primitive: a reader that folds one still re-proves the
 	// byte-identity criterion before it removes a single event.
 	OpRetentionCompact OperationName = "retention/compact"
+	// OpRetentionBlobSweep records one completed blob retention sweep under the
+	// same retention policy that authorizes compaction. It names which ciphertext
+	// blobs were deleted, why (orphaned/expired/purged), and when. A blob-sweep
+	// record is signed, published, and then honoured at --apply time after a
+	// grace period, imitating compaction's plan/sign/apply cadence but without
+	// the shadow-fold proof that is vacuous for blobs.
+	OpRetentionBlobSweep OperationName = "retention/blob-sweep"
 )
 
 var operationDomains = map[OperationName]OperationDomain{
@@ -265,7 +272,8 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpTriageRoute:           DomainTriage,
 	OpTriageWithdraw:        DomainTriage,
 	OpTriageAdmissionSet:    DomainTriage,
-	OpRetentionCompact:      DomainRetention,
+	OpRetentionCompact:    DomainRetention,
+	OpRetentionBlobSweep:  DomainRetention,
 }
 
 // TaskDomainOperations lists every operation in the task domain, sorted, so a

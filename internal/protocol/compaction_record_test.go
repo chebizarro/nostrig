@@ -123,11 +123,73 @@ func TestRetentionDomainIsInTheClosedVocabulary(t *testing.T) {
 	if !ok || family != FamilyRetention {
 		t.Fatalf("family=%q ok=%v", family, ok)
 	}
-	if ops := DomainOperations(DomainRetention); len(ops) != 1 || ops[0] != OpRetentionCompact {
+	if ops := DomainOperations(DomainRetention); len(ops) != 2 || ops[0] != OpRetentionBlobSweep || ops[1] != OpRetentionCompact {
 		t.Fatalf("retention operations=%v", ops)
 	}
 	if DomainRetention.Topic() != "manifest:retention" {
 		t.Fatalf("topic=%q", DomainRetention.Topic())
+	}
+}
+
+func validEntityRevisionCompactionRecord() CompactionRecordV1 {
+	return CompactionRecordV1{
+		Schema:                 SchemaCompactionRecordV1,
+		Repository:             "30617:" + hexID('a') + ":manifest",
+		RetentionPolicyEventID: hexID('b'),
+		PrunedEvents:           []string{hexID('d'), hexID('e')},
+		ProjectionDigest:       hexID('f'),
+		CompactedAt:            1_700_000_000,
+		EntityFamily:           RetentionFamilyEntityRevision,
+		EntityTypes:            []EntityType{EntityNotificationPreferences},
+		SupersededBy: map[string]string{
+			hexID('d'): hexID('1'),
+			hexID('e'): hexID('2'),
+		},
+	}
+}
+
+func TestEntityRevisionCompactionRecordAcceptsACanonicalVector(t *testing.T) {
+	if err := ValidateCompactionRecord(validEntityRevisionCompactionRecord()); err != nil {
+		t.Fatalf("a canonical entity-revision compaction record was refused: %v", err)
+	}
+	digest, err := CompactionRecordDigest(validEntityRevisionCompactionRecord())
+	if err != nil || len(digest) != 64 {
+		t.Fatalf("digest=%q err=%v", digest, err)
+	}
+}
+
+func TestEntityRevisionCompactionRecordRefusesInvalidVectors(t *testing.T) {
+	for name, mutate := range map[string]func(*CompactionRecordV1){
+		"wrong entity family": func(r *CompactionRecordV1) {
+			r.EntityFamily = RetentionFamilyTaskOperation
+		},
+		"no entity types": func(r *CompactionRecordV1) {
+			r.EntityTypes = nil
+		},
+		"invalid entity type": func(r *CompactionRecordV1) {
+			r.EntityTypes = []EntityType{"bogus-type"}
+		},
+		"empty superseded_by": func(r *CompactionRecordV1) {
+			r.SupersededBy = nil
+		},
+		"superseded_by key not in pruned": func(r *CompactionRecordV1) {
+			r.SupersededBy = map[string]string{hexID('3'): hexID('1')}
+		},
+		"superseded_by winner is pruned": func(r *CompactionRecordV1) {
+			r.SupersededBy = map[string]string{hexID('d'): hexID('d')}
+		},
+		"superseded_by key not lowercase": func(r *CompactionRecordV1) {
+			r.SupersededBy = map[string]string{strings.ToUpper(hexID('d')): hexID('1')}
+		},
+		"entity record with basis checkpoints cross-declares": func(r *CompactionRecordV1) {
+			r.BasisCheckpoints = []string{hexID('c')}
+		},
+	} {
+		record := validEntityRevisionCompactionRecord()
+		mutate(&record)
+		if err := ValidateCompactionRecord(record); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
 	}
 }
 

@@ -193,6 +193,12 @@ type TaskArtifact struct {
 	// ExpiresAt is the author's optional retention opt-in in Unix seconds. When
 	// set, the artifact is eligible for retention sweep after this time.
 	ExpiresAt *int64 `json:"expires_at,omitempty"`
+	// Envelope is the public attachment binding (bc4z). Present only for
+	// Blossom-transported attachments. It carries the plaintext digest, epoch,
+	// and sealed expiry so the sweeper can plan without decrypting a single
+	// ciphertext. The sweeper reads epoch for the audit trail only (§4.2 of
+	// the blob-retention design), never for a decision.
+	Envelope *AttachmentEnvelopeV1 `json:"envelope,omitempty"`
 }
 
 // TaskCheckpointRecord retains bounded legacy checkpoint records from V2.

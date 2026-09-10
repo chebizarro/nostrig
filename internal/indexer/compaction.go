@@ -46,9 +46,15 @@ type CompactionCandidate struct {
 	// Family is the retention family whose signed window admitted this event.
 	Family protocol.RetentionFamily `json:"family"`
 	// BasisCheckpoint is the checkpoint event whose replay basis already
-	// incorporates this event.
+	// incorporates this event. Empty for entity-revision candidates.
 	BasisCheckpoint string `json:"basis_checkpoint"`
 	CreatedAt       int64  `json:"created_at"`
+	// SupersededBy is the winning entity revision that supersedes this one,
+	// set only for entity-revision candidates. The winner is never itself a
+	// candidate.
+	SupersededBy string `json:"superseded_by,omitempty"`
+	// EntityType is the kind-30910 entity type for entity-revision candidates.
+	EntityType protocol.EntityType `json:"entity_type,omitempty"`
 }
 
 // CompactionPlan is what a compaction proposes, before anything is proven.
@@ -79,6 +85,14 @@ type CompactionPlan struct {
 	// cannot carry them all. It is reported rather than silent so an operator who
 	// expected one compaction to finish the job learns that it did not.
 	Truncated int `json:"truncated,omitempty"`
+	// EntityFamily is the retention family for entity-revision sweeps.
+	// It is empty for task-operation compactions.
+	EntityFamily protocol.RetentionFamily `json:"entity_family,omitempty"`
+	// EntityTypes is the set of entity types this sweep covered.
+	EntityTypes []protocol.EntityType `json:"entity_types,omitempty"`
+	// SupersededBy maps each pruned entity-revision event to the winning
+	// revision that supersedes it.
+	SupersededBy map[string]string `json:"superseded_by,omitempty"`
 }
 
 // CompactionResult is what a compaction did, and the evidence that it was safe.
@@ -194,6 +208,20 @@ func (i *Indexer) planCompaction(ctx context.Context, repository, generation str
 		return CompactionPlan{}, err
 	}
 
+	// Entity-revision scan: enumerate kind-30910 events whose entity type
+	// maps to the entity-revision retention family, group by entity identity,
+	// and propose superseded revisions past their per-type window.
+	entityPlan, err := i.planEntityRevisionCompaction(ctx, repository, policy, evaluatedAt, alreadyPruned)
+	if err != nil {
+		return CompactionPlan{}, err
+	}
+	plan.Candidates = append(plan.Candidates, entityPlan.Candidates...)
+	if len(entityPlan.EntityTypes) > 0 {
+		plan.EntityFamily = entityPlan.EntityFamily
+		plan.EntityTypes = entityPlan.EntityTypes
+		plan.SupersededBy = entityPlan.SupersededBy
+	}
+
 	// A record's deletion set is bounded by the wire, so a plan larger than one
 	// record can carry is truncated to its OLDEST candidates rather than refused.
 	// Refusing would make compaction stop working at exactly the corpus size that
@@ -217,12 +245,99 @@ func (i *Indexer) planCompaction(ctx context.Context, repository, generation str
 	sort.Slice(plan.Candidates, func(a, b int) bool { return plan.Candidates[a].EventID < plan.Candidates[b].EventID })
 	used := map[string]struct{}{}
 	for _, candidate := range plan.Candidates {
-		used[candidate.BasisCheckpoint] = struct{}{}
+		if candidate.BasisCheckpoint != "" {
+			used[candidate.BasisCheckpoint] = struct{}{}
+		}
 	}
 	for checkpoint := range used {
 		plan.BasisCheckpoints = append(plan.BasisCheckpoints, checkpoint)
 	}
 	sort.Strings(plan.BasisCheckpoints)
+	return plan, nil
+}
+
+// planEntityRevisionCompaction enumerates kind-30910 entity events whose entity
+// type maps to the entity-revision retention family, groups them by entity
+// identity, and proposes superseded revisions past their per-type window.
+//
+// The fold-supersedence criterion: an old revision is safe to expire iff a
+// LATER revision of the same (entity_type, pubkey) coordinate exists within the
+// retained set AND the window boundary has passed. The CURRENT (newest)
+// revision of any coordinate is NEVER expired.
+func (i *Indexer) planEntityRevisionCompaction(ctx context.Context, repository string, policy protocol.RetentionPolicyV1, evaluatedAt time.Time, alreadyPruned map[string]struct{}) (CompactionPlan, error) {
+	plan := CompactionPlan{
+		EntityFamily: protocol.RetentionFamilyEntityRevision,
+		SupersededBy: map[string]string{},
+	}
+	entityTypes := map[protocol.EntityType]struct{}{}
+
+	// entityRevision maps each entity identity to its revisions in (created_at, event_id) order.
+	type entityRevision struct {
+		EventID   string
+		CreatedAt int64
+	}
+	type entityIdentity struct {
+		EntityType protocol.EntityType
+		PubKey     string
+	}
+	identityRevisions := map[entityIdentity][]entityRevision{}
+
+	if err := i.streamReplayInputs(ctx, repository, indexstore.ReplayOrderArrival, alreadyPruned, func(input indexstore.ReplayInput) error {
+		if input.Event.Kind != protocol.KindCollaborationEntity || input.Event.EntityType == "" {
+			return nil
+		}
+		family, prunable := protocol.RetentionFamilyForEntity(input.Event.EntityType)
+		if !prunable || family != protocol.RetentionFamilyEntityRevision {
+			return nil
+		}
+		identity := entityIdentity{EntityType: input.Event.EntityType, PubKey: input.Event.PubKey}
+		identityRevisions[identity] = append(identityRevisions[identity], entityRevision{
+			EventID: input.Event.EventID, CreatedAt: input.Event.CreatedAt,
+		})
+		entityTypes[input.Event.EntityType] = struct{}{}
+		return nil
+	}); err != nil {
+		return CompactionPlan{}, err
+	}
+
+	plan.EntityTypes = make([]protocol.EntityType, 0, len(entityTypes))
+	for et := range entityTypes {
+		plan.EntityTypes = append(plan.EntityTypes, et)
+	}
+	sort.Slice(plan.EntityTypes, func(a, b int) bool { return plan.EntityTypes[a] < plan.EntityTypes[b] })
+
+	for identity, revisions := range identityRevisions {
+		if len(revisions) < 2 {
+			continue
+		}
+		sort.Slice(revisions, func(a, b int) bool {
+			if revisions[a].CreatedAt != revisions[b].CreatedAt {
+				return revisions[a].CreatedAt < revisions[b].CreatedAt
+			}
+			return revisions[a].EventID < revisions[b].EventID
+		})
+		winner := revisions[len(revisions)-1]
+		// The winner is NEVER expired. Only superseded revisions past the window
+		// for this entity type are candidates.
+		window, declared := protocol.RetentionWindowForEntity(policy, identity.EntityType)
+		if !declared {
+			continue
+		}
+		for _, r := range revisions[:len(revisions)-1] {
+			age := evaluatedAt.Sub(time.Unix(r.CreatedAt, 0).UTC())
+			if age < time.Duration(window.RetainDays)*24*time.Hour {
+				continue
+			}
+			plan.Candidates = append(plan.Candidates, CompactionCandidate{
+				EventID:      r.EventID,
+				Family:       protocol.RetentionFamilyEntityRevision,
+				SupersededBy: winner.EventID,
+				EntityType:   identity.EntityType,
+				CreatedAt:    r.CreatedAt,
+			})
+			plan.SupersededBy[r.EventID] = winner.EventID
+		}
+	}
 	return plan, nil
 }
 
@@ -438,6 +553,9 @@ func CompactionRecord(result CompactionResult, compactedAt int64) (protocol.Comp
 		PrunedEvents:           pruned,
 		ProjectionDigest:       result.ProjectionDigest,
 		CompactedAt:            compactedAt,
+		EntityFamily:           result.Plan.EntityFamily,
+		EntityTypes:            result.Plan.EntityTypes,
+		SupersededBy:           result.Plan.SupersededBy,
 	}
 	if err := protocol.ValidateCompactionRecord(record); err != nil {
 		return protocol.CompactionRecordV1{}, err
@@ -497,6 +615,16 @@ func (i *Indexer) applyCompactionRecords(ctx context.Context, repository string,
 		plan.PolicyEventID = accepted.Record.RetentionPolicyEventID
 		for _, checkpoint := range accepted.Record.BasisCheckpoints {
 			basis[checkpoint] = struct{}{}
+		}
+		if accepted.Record.EntityFamily != "" {
+			plan.EntityFamily = accepted.Record.EntityFamily
+			plan.EntityTypes = append(plan.EntityTypes, accepted.Record.EntityTypes...)
+			if plan.SupersededBy == nil {
+				plan.SupersededBy = map[string]string{}
+			}
+			for prunedID, winnerID := range accepted.Record.SupersededBy {
+				plan.SupersededBy[prunedID] = winnerID
+			}
 		}
 		for _, eventID := range accepted.Record.PrunedEvents {
 			if _, seen := retained[eventID]; seen {

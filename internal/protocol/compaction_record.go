@@ -77,6 +77,21 @@ type CompactionRecordV1 struct {
 	ProjectionDigest string `json:"projection_digest"`
 	// CompactedAt is the instant the retention windows were measured against.
 	CompactedAt int64 `json:"compacted_at"`
+	// EntityFamily is set when the record is an entity-revision sweep. It
+	// declares which retention family governed this record and separates
+	// entity-revision compactions from task-operation ones at the wire level
+	// without touching the event-ID-based PrunedEvents set.
+	EntityFamily RetentionFamily `json:"entity_family,omitempty"`
+	// EntityTypes is the non-empty set of entity types this sweep covered. An
+	// entity-revision record without entity_types is refused: a reader needs to
+	// know which types were swept to verify that the policy's per-type windows
+	// admitted them.
+	EntityTypes []EntityType `json:"entity_types,omitempty"`
+	// SupersededBy maps each pruned entity-revision event to the winning
+	// revision whose fold projection proves it was superseded. The winning
+	// revision is always RETAINED — a sweep that prunes the winner would leave
+	// no current projection from which the fold could be re-derived.
+	SupersededBy map[string]string `json:"superseded_by,omitempty"`
 }
 
 // CanonicalCompactionRecordV1 validates one record and returns it in canonical
@@ -100,10 +115,6 @@ func CanonicalCompactionRecordV1(input CompactionRecordV1) (CompactionRecordV1, 
 	if out.CompactedAt <= 0 {
 		return CompactionRecordV1{}, fmt.Errorf("compacted_at must be positive")
 	}
-	// An empty record is refused rather than accepted as a harmless no-op. A
-	// compaction that removed nothing has nothing to tell a restore, and a
-	// vocabulary that admits empty records invites publishing them as a way of
-	// asserting a projection digest nobody proved anything about.
 	if len(out.PrunedEvents) == 0 {
 		return CompactionRecordV1{}, fmt.Errorf("compaction record must name at least one pruned event")
 	}
@@ -113,26 +124,56 @@ func CanonicalCompactionRecordV1(input CompactionRecordV1) (CompactionRecordV1, 
 	if !sortedUniqueHexIDs(out.PrunedEvents) {
 		return CompactionRecordV1{}, fmt.Errorf("pruned_events must be sorted unique event IDs")
 	}
-	if len(out.BasisCheckpoints) == 0 {
-		return CompactionRecordV1{}, fmt.Errorf("compaction record must cite at least one basis checkpoint")
-	}
-	if len(out.BasisCheckpoints) > MaxCompactionBasisCheckpoints {
-		return CompactionRecordV1{}, fmt.Errorf("compaction record must cite at most %d basis checkpoints", MaxCompactionBasisCheckpoints)
-	}
-	if !sortedUniqueHexIDs(out.BasisCheckpoints) {
-		return CompactionRecordV1{}, fmt.Errorf("basis_checkpoints must be sorted unique event IDs")
-	}
-	// A checkpoint that is also being pruned would remove the basis its own
-	// record cites as the reason the pruning was safe. The store refuses this
-	// independently; refusing it at the wire keeps a record that could never be
-	// honoured from being signed and published in the first place.
+
 	pruned := make(map[string]struct{}, len(out.PrunedEvents))
 	for _, id := range out.PrunedEvents {
 		pruned[id] = struct{}{}
 	}
-	for _, checkpoint := range out.BasisCheckpoints {
-		if _, collides := pruned[checkpoint]; collides {
-			return CompactionRecordV1{}, fmt.Errorf("compaction record prunes basis checkpoint %s", checkpoint)
+
+	hasEntityField := out.EntityFamily != "" || len(out.EntityTypes) > 0 || len(out.SupersededBy) > 0
+	if hasEntityField {
+		if out.EntityFamily != RetentionFamilyEntityRevision {
+			return CompactionRecordV1{}, fmt.Errorf("compaction record entity family must be %s", RetentionFamilyEntityRevision)
+		}
+		if len(out.BasisCheckpoints) > 0 {
+			return CompactionRecordV1{}, fmt.Errorf("compaction record entity-revision sweep must not declare basis checkpoints")
+		}
+		if len(out.EntityTypes) == 0 {
+			return CompactionRecordV1{}, fmt.Errorf("compaction record entity_types must name at least one entity type")
+		}
+		for _, et := range out.EntityTypes {
+			if !et.Valid() {
+				return CompactionRecordV1{}, fmt.Errorf("compaction record entity type %q is not in the closed vocabulary", et)
+			}
+		}
+		if len(out.SupersededBy) == 0 {
+			return CompactionRecordV1{}, fmt.Errorf("compaction record superseded_by must be non-empty for entity-revision records")
+		}
+		for prunedID, winnerID := range out.SupersededBy {
+			if !lowerHexID(prunedID) || !lowerHexID(winnerID) {
+				return CompactionRecordV1{}, fmt.Errorf("compaction record superseded_by key and value must be lowercase event IDs")
+			}
+			if _, isPruned := pruned[prunedID]; !isPruned {
+				return CompactionRecordV1{}, fmt.Errorf("compaction record superseded_by key %s is not in pruned_events", prunedID)
+			}
+			if _, isPruned := pruned[winnerID]; isPruned {
+				return CompactionRecordV1{}, fmt.Errorf("compaction record superseded_by winner %s is also pruned", winnerID)
+			}
+		}
+	} else {
+		if len(out.BasisCheckpoints) == 0 {
+			return CompactionRecordV1{}, fmt.Errorf("compaction record must cite at least one basis checkpoint")
+		}
+		if len(out.BasisCheckpoints) > MaxCompactionBasisCheckpoints {
+			return CompactionRecordV1{}, fmt.Errorf("compaction record must cite at most %d basis checkpoints", MaxCompactionBasisCheckpoints)
+		}
+		if !sortedUniqueHexIDs(out.BasisCheckpoints) {
+			return CompactionRecordV1{}, fmt.Errorf("basis_checkpoints must be sorted unique event IDs")
+		}
+		for _, checkpoint := range out.BasisCheckpoints {
+			if _, collides := pruned[checkpoint]; collides {
+				return CompactionRecordV1{}, fmt.Errorf("compaction record prunes basis checkpoint %s", checkpoint)
+			}
 		}
 	}
 	return out, nil
