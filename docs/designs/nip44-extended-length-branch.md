@@ -431,3 +431,38 @@ of it. Item 4 above preserves the decision without prematurely making it.
   original risk note
 * `web/node_modules/.pnpm/nostr-tools@2.16.2/.../lib/esm/nip44.js` —
   `maxPlaintextSize = 65535` and the strict rejection
+
+---
+
+## Vectors (nostrig-b9xu)
+
+The NIP-44 >= 2^16 (≥ 64 KiB) extended-length branch has **no**
+cross-implementation vector coverage. The official `nip44_test.go`
+vectors (`TestCryptLong001`, `TestCryptLong002`, `TestCryptLong003`) all
+stay within the 2-byte length path; no test vector in any known NIP-44
+implementation exercises the 6-byte extended-length path.
+
+**This is moot for nostrig.** The `c6t5` tripwire (`MaxSealedContentBytes =
+48 KiB`) constrains every sealed record's ciphertext to a base64 payload
+well under 65536 bytes, which means plaintext never exceeds ~36 KiB.
+Additionally, `SealContent` in `internal/nostr/sealed_content.go` refuses
+plaintext ≥ 65536 bytes before the call to `nip44.Encrypt`, and
+`TestMaxSealedContentBytesTripwire` in `internal/protocol/protocol_test.go`
+fires if `MaxSealedContentBytes` is ever raised past the threshold that
+would produce sealed records above the 65535-byte plaintext ceiling.
+
+Cross-implementation vectors for the extended-length branch are deferred
+until an architectural need re-emerges — specifically, any of:
+
+* `MaxSealedContentBytes` or `MaxOperationBytes` being raised past ~87 KiB
+  of base64 (~64 KiB plaintext)
+* Blossom transport landing, which would make chunked encryption required
+  work and could motivate a vectored conformance suite
+* An upstream re-sync altering `nip44.go`'s length handling in a way that
+  makes the extended branch conformance-relevant
+
+If any of these triggers fire, the work is: draft 5–10 concrete
+plaintexts ≥ 65536 bytes with expected ciphertexts produced by the vendored
+library, run a round-trip test, and file the vectors as a spec proposal /
+upstream advocacy issue against the NIP-44 reference. Until then, adding
+vectors for an unreachable code path is documentation of a non-problem.
