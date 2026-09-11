@@ -184,7 +184,7 @@ export function intakeDecisionFilters(repository: string, bounds: QueryBounds): 
   return newFilterSet('entities', [filter])
 }
 
-const SECURITY_OPERATIONS = ['security/delegate', 'security/grant', 'security/key-rotate', 'security/revoke'] as const
+export const SECURITY_OPERATIONS = ['security/delegate', 'security/grant', 'security/key-rotate', 'security/revoke'] as const
 
 export function securityOperationFilters(team: string, bounds: QueryBounds): FilterSet {
   teamAnchorRepository(team)

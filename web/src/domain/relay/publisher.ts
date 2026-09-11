@@ -21,6 +21,7 @@ export interface RelayPublisherOptions {
 export class RelayPublisher implements Publisher {
   private readonly options: RelayPublisherOptions
   private readonly waiting = new Map<string, (event: Extract<PoolEvent, { type: 'ok' }>) => void>()
+  private readonly publishing = new Map<string, Promise<PublishOutcome>>()
   private readonly listeners = new Map<string, (event: NostrEvent) => void>()
 
   constructor(options: RelayPublisherOptions) {
@@ -48,45 +49,52 @@ export class RelayPublisher implements Publisher {
   }
 
   async publish(event: NostrEvent): Promise<PublishOutcome> {
-    const asked = this.options.pool.publishToAll(event)
+    const existing = this.publishing.get(event.id)
+    if (existing !== undefined) return existing
+    const pending = this.publishOnce(event)
+    this.publishing.set(event.id, pending)
+    try {
+      return await pending
+    } finally {
+      if (this.publishing.get(event.id) === pending) this.publishing.delete(event.id)
+    }
+  }
+
+  private async publishOnce(event: NostrEvent): Promise<PublishOutcome> {
+    const asked = [...new Set(this.options.pool.publishToAll(event))]
     if (asked.length === 0) {
       // Nothing heard it, so nothing can be holding it. This is the one
       // outcome that is safely a refusal.
       return { kind: 'refused', reason: 'no relay is connected' }
     }
-    const accepted: string[] = []
-    const refused: string[] = []
+    const states = new Map<string, 'pending' | 'accepted' | 'refused'>(asked.map((relay) => [relay, 'pending']))
+    const refusalReasons = new Map<string, string>()
     await new Promise<void>((resolve) => {
       const setTimeoutFn = this.options.setTimeoutFn ?? globalThis.setTimeout
       const clearTimeoutFn = this.options.clearTimeoutFn ?? globalThis.clearTimeout
       let settled = false
+      let timer: unknown = null
       const finish = () => {
-        if (settled) {
-          return
-        }
+        if (settled) return
         settled = true
         this.waiting.delete(event.id)
-        clearTimeoutFn(timer as never)
+        if (timer !== null) clearTimeoutFn(timer as never)
         resolve()
       }
       this.waiting.set(event.id, (ok) => {
-        if (ok.accepted) {
-          accepted.push(ok.relay)
-        } else {
-          refused.push(`${ok.relay}: ${ok.reason}`)
-        }
-        if (accepted.length + refused.length >= asked.length) {
-          finish()
-        }
+        if (states.get(ok.relay) !== 'pending') return
+        states.set(ok.relay, ok.accepted ? 'accepted' : 'refused')
+        if (!ok.accepted) refusalReasons.set(ok.relay, ok.reason)
+        if (![...states.values()].includes('pending')) finish()
       })
-      const timer = setTimeoutFn(finish, this.options.okTimeoutMs ?? 5_000)
+      timer = setTimeoutFn(finish, this.options.okTimeoutMs ?? 5_000)
     })
 
-    if (accepted.length === asked.length) {
-      return { kind: 'accepted', relays: accepted }
-    }
-    if (accepted.length === 0 && refused.length === asked.length) {
-      return { kind: 'refused', reason: refused.join('; ') }
+    const accepted = asked.filter((relay) => states.get(relay) === 'accepted')
+    const refused = asked.filter((relay) => states.get(relay) === 'refused')
+    if (accepted.length === asked.length) return { kind: 'accepted', relays: accepted }
+    if (refused.length === asked.length) {
+      return { kind: 'refused', reason: refused.map((relay) => `${relay}: ${refusalReasons.get(relay) ?? ''}`).join('; ') }
     }
     // Partial, or some relay never answered: some relay may hold the command.
     return {

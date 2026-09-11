@@ -36,6 +36,8 @@ import type { OperationAuthorizationResolver } from '../materializer'
 import { validateIntakeRequestEvent } from '../protocol/intake-events'
 import { validateTriageDecisionEvent } from '../protocol/triage-events'
 import { firstTagValue } from '../wire/nostr-event'
+import { decodeOperationEnvelope } from '../protocol/operation-envelope'
+import { SECURITY_OPERATIONS } from '../relay/filter-plan'
 
 /**
  * Ingestion.
@@ -418,7 +420,22 @@ export class IngestSession {
         return outcome.reason === 'superseded by a newer entity revision' ? 'skipped' : 'refused'
       }
       case KIND_OPERATION: {
-        if (round.set.stream === 'entities') {
+        const topic = firstTagValue(event, 't')
+        if (topic === 'manifest:security') {
+          const operation = decodeOperationEnvelope(event.content)
+          const op = firstTagValue(event, 'o')
+          const value = operation.value
+          const payload = value !== null && typeof value === 'object' && !Array.isArray(value)
+            ? value as Record<string, unknown>
+            : null
+          if (
+            operation.schema !== 'manifest.operation.v1' || operation.domain !== 'security' ||
+            operation.op !== op || !SECURITY_OPERATIONS.includes(op as typeof SECURITY_OPERATIONS[number]) ||
+            operation.targets?.length !== 1 || operation.targets[0] !== round.scope || payload?.['team'] !== round.scope
+          ) return 'refused'
+          return 'applied'
+        }
+        if (topic === 'manifest:triage') {
           validateTriageDecisionEvent(event)
           return 'applied'
         }

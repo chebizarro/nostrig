@@ -2,10 +2,11 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { IngestSession } from './pipeline'
 import { bootstrapRepository, discoverEntities } from './discovery'
-import { checkpointFilters, materializedOperationFilters, notificationGiftWrapFilters } from '../relay/filter-plan'
+import { checkpointFilters, intakeDecisionFilters, materializedOperationFilters, notificationGiftWrapFilters, securityOperationFilters } from '../relay/filter-plan'
 import { openManifestDatabase, type ManifestDatabase } from '../store/schema'
 import { allowSignedOperation, rebuildProjections } from '../store/repository'
 import {
+  POLICY,
   REPOSITORY,
   TestSigner,
   buildCheckpointEvent,
@@ -19,6 +20,7 @@ import {
 } from '../../test/relay-fixtures'
 import type { NostrEvent } from '../wire/nostr-event'
 import { applyEvent, createMaterializer, snapshot, type AuthorizationDecision } from '../materializer'
+import { frontierDigest } from '../protocol/validate'
 
 const coordinator = new TestSigner(11)
 const outsider = new TestSigner(23)
@@ -594,6 +596,41 @@ describe('staged entity discovery', () => {
     expect(scopes.has(team)).toBe(true)
     // Every scope has its own digest, so none inherits another's evidence.
     expect(new Set(rows.map((row) => row.filterDigest)).size).toBe(rows.length)
+  })
+})
+
+describe('kind-1900 protocol dispatch', () => {
+  it('retains valid security evidence, still validates triage, and completes both rounds', async () => {
+    const organization = organizationCoordinate(coordinator.pubkey, 'acme')
+    const team = teamCoordinate(coordinator.pubkey, organization, 'core')
+    const security = coordinator.sign({
+      kind: 1900, created_at: 50,
+      tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:security'], ['o', 'security/grant'], ['a', REPOSITORY], ['a', POLICY], ['a', team]],
+      content: JSON.stringify({
+        schema: 'manifest.operation.v1', domain: 'security', op: 'security/grant', repository: REPOSITORY,
+        targets: [team], policy: POLICY, policy_event_id: 'c'.repeat(64),
+        value: { schema: 'manifest.security-grant.v1', team, principal: reader.pubkey, roles: ['team-member'], repository_scopes: [REPOSITORY] },
+      }),
+    })
+    const intake = `30910:${outsider.pubkey}:manifest/intake:${'1'.repeat(64)}`
+    const triage = coordinator.sign({
+      kind: 1900, created_at: 60,
+      tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:triage'], ['o', 'triage/decline'], ['a', REPOSITORY], ['a', POLICY], ['a', intake]],
+      content: JSON.stringify({
+        schema: 'manifest.operation.v1', domain: 'triage', op: 'triage/decline', repository: REPOSITORY,
+        targets: [intake], policy: POLICY, policy_event_id: 'c'.repeat(64),
+        value: { schema: 'manifest.intake-decision.v1', intake, intake_event_id: '1'.repeat(64), previous_frontier_digest: frontierDigest([]), reason: 'out-of-scope' },
+      }),
+    })
+    const { ingest } = session([{ url: RELAY_A, script: { events: [security, triage] } }])
+    const securityRound = await ingest.run(securityOperationFilters(team, {}), team)
+    const triageRound = await ingest.run(intakeDecisionFilters(REPOSITORY, {}), REPOSITORY)
+    ingest.close()
+
+    expect(securityRound).toMatchObject({ accepted: 1, refused: 0, relaysAnswering: [RELAY_A] })
+    expect(triageRound).toMatchObject({ accepted: 1, refused: 0, relaysAnswering: [RELAY_A] })
+    expect(await db.get('raw_events', security.id)).toBeDefined()
+    expect(await db.get('raw_events', triage.id)).toBeDefined()
   })
 })
 

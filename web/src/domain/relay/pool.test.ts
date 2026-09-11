@@ -153,6 +153,80 @@ describe('relay pool', () => {
     expect(relays.get('wss://relay.a')?.connections).toBe(1)
   })
 
+  it('retries a temporary CLOSED with the inclusive relay cursor retained', async () => {
+    let handlers: RelaySocketHandlers | undefined
+    const sent: unknown[][] = []
+    const timers: (() => void)[] = []
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'], onEvent: () => undefined, random: () => 0.5,
+      socketFactory: ((url: string, next: RelaySocketHandlers) => {
+        handlers = next
+        queueMicrotask(next.onOpen)
+        return { url, send: (payload: string) => sent.push(JSON.parse(payload) as unknown[]), close: () => undefined }
+      }) as never,
+      setTimeoutFn: (handler) => { timers.push(handler); return handler }, clearTimeoutFn: () => undefined,
+    })
+    const logical = checkpointFilters(REPOSITORY, {})
+    const id = pool.subscribe(logical, {
+      wireSetForRelay: (_relay, set) => ({ ...set, filters: set.filters.map((filter) => ({ ...filter, since: 41 })) }),
+    })
+    pool.connect()
+    await flush()
+    handlers!.onMessage(JSON.stringify(['CLOSED', id, 'rate-limited: slow down']))
+    expect(timers).toHaveLength(1)
+    timers.shift()?.()
+    expect(sent.filter((frame) => frame[0] === 'REQ')).toHaveLength(2)
+    expect(sent.filter((frame) => frame[0] === 'REQ').map((frame) => (frame[2] as { since: number }).since)).toEqual([41, 41])
+    pool.close()
+  })
+
+  it('classifies auth-required CLOSED without a blind retry', async () => {
+    let handlers: RelaySocketHandlers | undefined
+    const events: string[] = []
+    const timers: (() => void)[] = []
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'], onEvent: (event) => events.push(event.type),
+      socketFactory: ((url: string, next: RelaySocketHandlers) => {
+        handlers = next; queueMicrotask(next.onOpen)
+        return { url, send: () => undefined, close: () => undefined }
+      }) as never,
+      setTimeoutFn: (handler) => { timers.push(handler); return handler }, clearTimeoutFn: () => undefined,
+    })
+    const set = checkpointFilters(REPOSITORY, {})
+    const id = pool.subscribe(set)
+    pool.connect()
+    await flush()
+    handlers!.onMessage(JSON.stringify(['CLOSED', id, 'auth-required: sign a challenge']))
+    expect(events).toContain('auth-required')
+    expect(events).not.toContain('closed')
+    expect(timers).toHaveLength(0)
+    expect(pool.healthSnapshot()[0]).toMatchObject({ activeFilterDigests: [], lastErrorCode: 'relay-auth-required' })
+    pool.close()
+  })
+
+  it('makes a non-retryable CLOSED terminal and visibly non-active', async () => {
+    let handlers: RelaySocketHandlers | undefined
+    const timers: (() => void)[] = []
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'], onEvent: () => undefined,
+      socketFactory: ((url: string, next: RelaySocketHandlers) => {
+        handlers = next; queueMicrotask(next.onOpen)
+        return { url, send: () => undefined, close: () => undefined }
+      }) as never,
+      setTimeoutFn: (handler) => { timers.push(handler); return handler }, clearTimeoutFn: () => undefined,
+    })
+    const set = checkpointFilters(REPOSITORY, {})
+    const id = pool.subscribe(set)
+    pool.connect()
+    await flush()
+    handlers!.onMessage(JSON.stringify(['CLOSED', id, 'blocked: policy']))
+    expect(timers).toHaveLength(0)
+    expect(pool.healthSnapshot()[0]).toMatchObject({
+      activeFilterDigests: [], openGapCodes: ['relay-closed-subscription'], lastErrorCode: 'relay-closed-subscription',
+    })
+    pool.close()
+  })
+
   it('reports a relay message it cannot parse instead of acting on it', async () => {
     const events: string[] = []
     const { factory } = fakeRelayFleet([

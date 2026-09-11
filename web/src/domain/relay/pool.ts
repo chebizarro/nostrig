@@ -23,6 +23,7 @@ export type PoolEvent =
   | { readonly type: 'event'; readonly relay: string; readonly digest: string; readonly event: NostrEvent }
   | { readonly type: 'eose'; readonly relay: string; readonly digest: string }
   | { readonly type: 'closed'; readonly relay: string; readonly digest: string; readonly reason: string }
+  | { readonly type: 'auth-required'; readonly relay: string; readonly digest: string; readonly reason: string }
   | { readonly type: 'relay-open'; readonly relay: string }
   | { readonly type: 'relay-down'; readonly relay: string; readonly reason: string }
   | { readonly type: 'malformed'; readonly relay: string; readonly reason: string }
@@ -70,6 +71,9 @@ interface Connection {
   disconnectedGap: boolean
   readonly live: Map<string, Subscription>
   readonly settledDurable: Set<string>
+  readonly closedAttempts: Map<string, number>
+  readonly closedRetryHandles: Map<string, unknown>
+  readonly terminalSubscriptions: Set<string>
 }
 
 const BASE_BACKOFF_MS = 1_000
@@ -95,7 +99,8 @@ export class RelayPool {
         url, socket: null, phase: this.online ? 'idle' : 'offline', attempts: 0,
         retryHandle: null, nextAttemptAt: null, generation: 0,
         lastMessageAt: null, lastEOSEAt: null, lastErrorCode: null, disconnectedGap: false,
-        live: new Map(), settledDurable: new Set(),
+        live: new Map(), settledDurable: new Set(), closedAttempts: new Map(),
+        closedRetryHandles: new Map(), terminalSubscriptions: new Set(),
       })
     }
     options.signal?.addEventListener('abort', () => this.close(), { once: true })
@@ -144,6 +149,8 @@ export class RelayPool {
     this.subscriptions.delete(id)
     for (const connection of this.connections.values()) {
       connection.settledDurable.delete(id)
+      connection.terminalSubscriptions.delete(id)
+      this.cancelSubscriptionRetries(connection, id)
       if (connection.live.delete(id) && connection.socket !== null) connection.socket.send(JSON.stringify(['CLOSE', id]))
       this.resetAttemptsIfSettled(connection)
     }
@@ -162,6 +169,8 @@ export class RelayPool {
         connection.socket = null
         connection.live.clear()
         connection.settledDurable.clear()
+        connection.terminalSubscriptions.clear()
+        this.cancelSubscriptionRetries(connection)
         connection.phase = 'offline'
         connection.nextAttemptAt = null
         connection.lastErrorCode = 'relay-disconnected'
@@ -189,6 +198,8 @@ export class RelayPool {
       connection.socket = null
       connection.live.clear()
       connection.settledDurable.clear()
+      connection.terminalSubscriptions.clear()
+      this.cancelSubscriptionRetries(connection)
       connection.phase = 'stopped'
       connection.nextAttemptAt = null
     }
@@ -204,9 +215,12 @@ export class RelayPool {
       nextAttemptAt: connection.nextAttemptAt,
       lastMessageAt: connection.lastMessageAt,
       lastEOSEAt: connection.lastEOSEAt,
-      activeFilterDigests: sortedUnique(durable.map((subscription) => subscription.digest)),
+      activeFilterDigests: sortedUnique(durable.filter((subscription) => connection.live.has(subscription.id)).map((subscription) => subscription.digest)),
       settledFilterDigests: sortedUnique(durable.filter((subscription) => connection.settledDurable.has(subscription.id)).map((subscription) => subscription.digest)),
-      openGapCodes: connection.disconnectedGap ? ['relay-disconnected'] : [],
+      openGapCodes: [
+        ...(connection.disconnectedGap ? ['relay-disconnected'] : []),
+        ...(connection.terminalSubscriptions.size === 0 ? [] : ['relay-closed-subscription']),
+      ],
       lastErrorCode: connection.lastErrorCode,
     })).sort((left, right) => left.relay.localeCompare(right.relay))
   }
@@ -226,6 +240,17 @@ export class RelayPool {
     connection.nextAttemptAt = null
   }
 
+  private cancelSubscriptionRetries(connection: Connection, subscriptionId?: string, resetAttempts = true): void {
+    const ids = subscriptionId === undefined ? [...connection.closedRetryHandles.keys()] : [subscriptionId]
+    for (const id of ids) {
+      const handle = connection.closedRetryHandles.get(id)
+      if (handle !== undefined) this.clearTimeout(handle)
+      connection.closedRetryHandles.delete(id)
+      if (resetAttempts) connection.closedAttempts.delete(id)
+    }
+    if (subscriptionId === undefined && resetAttempts) connection.closedAttempts.clear()
+  }
+
   private openConnection(connection: Connection): void {
     if (this.stopped || !this.online || connection.socket !== null || connection.phase === 'connecting') return
     this.cancelRetry(connection)
@@ -238,6 +263,8 @@ export class RelayPool {
         connection.phase = 'subscribed'
         connection.live.clear()
         connection.settledDurable.clear()
+        connection.terminalSubscriptions.clear()
+        this.cancelSubscriptionRetries(connection)
         this.options.onEvent({ type: 'relay-open', relay: connection.url })
         for (const subscription of this.subscriptions.values()) this.sendRequest(connection, subscription)
         this.resetAttemptsIfSettled(connection)
@@ -269,6 +296,8 @@ export class RelayPool {
     connection.socket = null
     connection.live.clear()
     connection.settledDurable.clear()
+    connection.terminalSubscriptions.clear()
+    this.cancelSubscriptionRetries(connection)
     connection.lastErrorCode = 'relay-disconnected'
     connection.disconnectedGap = this.hasDurableSubscriptions()
     this.options.onEvent({ type: 'relay-down', relay: connection.url, reason })
@@ -346,6 +375,8 @@ export class RelayPool {
         if (subscription !== undefined) {
           connection.lastEOSEAt = this.now()
           if (!subscription.volatile) connection.settledDurable.add(subscription.id)
+          connection.closedAttempts.delete(subscription.id)
+          connection.terminalSubscriptions.delete(subscription.id)
           this.options.onEvent({ type: 'eose', relay: connection.url, digest: subscription.digest })
           this.resetAttemptsIfSettled(connection)
         }
@@ -354,9 +385,31 @@ export class RelayPool {
       case 'CLOSED': {
         const subscription = this.lookup(connection, subscriptionId)
         if (subscription !== undefined) {
+          const reason = typeof message[2] === 'string' ? message[2] : 'closed'
           connection.live.delete(subscription.id)
-          connection.lastErrorCode = 'relay-closed-subscription'
-          this.options.onEvent({ type: 'closed', relay: connection.url, digest: subscription.digest, reason: typeof message[2] === 'string' ? message[2] : 'closed' })
+          connection.settledDurable.delete(subscription.id)
+          this.cancelSubscriptionRetries(connection, subscription.id, false)
+          if (reason.startsWith('auth-required:')) {
+            connection.terminalSubscriptions.add(subscription.id)
+            connection.lastErrorCode = 'relay-auth-required'
+            this.options.onEvent({ type: 'auth-required', relay: connection.url, digest: subscription.digest, reason })
+          } else {
+            connection.lastErrorCode = 'relay-closed-subscription'
+            this.options.onEvent({ type: 'closed', relay: connection.url, digest: subscription.digest, reason })
+            if (!subscription.volatile && (reason.startsWith('error:') || reason.startsWith('rate-limited:'))) {
+              const attempt = connection.closedAttempts.get(subscription.id) ?? 0
+              const bound = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * (2 ** Math.min(attempt, 16)))
+              const delay = Math.floor(this.random() * bound)
+              connection.closedAttempts.set(subscription.id, attempt + 1)
+              const handle = this.setTimeout(() => {
+                connection.closedRetryHandles.delete(subscription.id)
+                if (this.online && this.subscriptions.get(subscription.id) === subscription) this.sendRequest(connection, subscription)
+              }, delay)
+              connection.closedRetryHandles.set(subscription.id, handle)
+            } else {
+              connection.terminalSubscriptions.add(subscription.id)
+            }
+          }
         }
         break
       }
