@@ -59,10 +59,42 @@ func giftWrapSince(observed gonostr.Timestamp) gonostr.Timestamp {
 	return 0
 }
 
+type ContextVMResponseSubscription interface {
+	Events() <-chan gonostr.RelayEvent
+	Ready() <-chan struct{}
+}
+
 type ContextVMResponseSource interface {
 	FetchMany(ctx context.Context, relays []string, filters []gonostr.Filter) ([]*gonostr.Event, error)
-	Subscribe(ctx context.Context, relays []string, filter gonostr.Filter) (<-chan gonostr.RelayEvent, error)
+	Subscribe(ctx context.Context, relays []string, filter gonostr.Filter) (ContextVMResponseSubscription, error)
 }
+
+type clientContextVMResponseSource struct{ client *nip34.Client }
+
+type clientContextVMResponseSubscription struct {
+	events <-chan gonostr.RelayEvent
+	ready  <-chan struct{}
+}
+
+func (s clientContextVMResponseSource) FetchMany(ctx context.Context, relays []string, filters []gonostr.Filter) ([]*gonostr.Event, error) {
+	return s.client.FetchMany(ctx, relays, filters)
+}
+
+func (s clientContextVMResponseSource) Subscribe(ctx context.Context, relays []string, filter gonostr.Filter) (ContextVMResponseSubscription, error) {
+	events, err := s.client.Subscribe(ctx, relays, filter)
+	if err != nil {
+		return nil, err
+	}
+	// Client.Subscribe returns after SubscribeMany has launched its per-relay
+	// goroutines. The pool exposes no acknowledgement that their REQ reached the
+	// wire, so this is deliberately a best-effort startup boundary.
+	ready := make(chan struct{})
+	close(ready)
+	return &clientContextVMResponseSubscription{events: events, ready: ready}, nil
+}
+
+func (s *clientContextVMResponseSubscription) Events() <-chan gonostr.RelayEvent { return s.events }
+func (s *clientContextVMResponseSubscription) Ready() <-chan struct{}            { return s.ready }
 
 // ContextVMResponseWaiter owns subscribe-before-publish response observation.
 // PrepareContextVMResponseWait must be called before publishing the command.
@@ -85,7 +117,7 @@ type ContextVMResponseWaiter struct {
 // publication, performs a bounded EOSE preflight, and pins the expected server
 // author. Wait then reconciles stored responses with the live subscriptions.
 func PrepareContextVMResponseWait(ctx context.Context, relays []string, command *gonostr.Event, expectedAuthor string, timeout time.Duration) (*ContextVMResponseWaiter, error) {
-	return prepareContextVMResponseWaitWithSource(ctx, relays, command, expectedAuthor, timeout, nil, nip34.NewClient())
+	return prepareContextVMResponseWaitWithSource(ctx, relays, command, expectedAuthor, timeout, nil, clientContextVMResponseSource{client: nip34.NewClient()})
 }
 
 // PrepareWrappedContextVMResponseWait observes NIP-59 responses addressed to
@@ -95,7 +127,7 @@ func PrepareWrappedContextVMResponseWait(ctx context.Context, relays []string, c
 	if signer == nil {
 		return nil, fmt.Errorf("ContextVM unwrap signer is nil")
 	}
-	return prepareContextVMResponseWaitWithSource(ctx, relays, command, expectedAuthor, timeout, signer, nip34.NewClient())
+	return prepareContextVMResponseWaitWithSource(ctx, relays, command, expectedAuthor, timeout, signer, clientContextVMResponseSource{client: nip34.NewClient()})
 }
 
 func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string, command *gonostr.Event, expectedAuthor string, timeout time.Duration, unwrapSigner casnostr.Signer, source ContextVMResponseSource) (*ContextVMResponseWaiter, error) {
@@ -149,15 +181,32 @@ func prepareContextVMResponseWaitWithSource(ctx context.Context, relays []string
 		}
 	}
 	subscriptions := make([]<-chan gonostr.RelayEvent, 0, len(filters))
+	readiness := make([]<-chan struct{}, 0, len(filters))
 	for _, filter := range filters {
-		ch, err := source.Subscribe(waitCtx, relays, filter)
+		subscription, err := source.Subscribe(waitCtx, relays, filter)
 		if err != nil {
 			cancel()
 			return nil, err
 		}
-		subscriptions = append(subscriptions, ch)
+		if subscription == nil || subscription.Events() == nil || subscription.Ready() == nil {
+			cancel()
+			return nil, fmt.Errorf("ContextVM response subscription is incomplete")
+		}
+		subscriptions = append(subscriptions, subscription.Events())
+		readiness = append(readiness, subscription.Ready())
 	}
 	live, closed := mergeContextVMResponseSubscriptions(waitCtx, subscriptions...)
+	for _, ready := range readiness {
+		select {
+		case <-ready:
+		case <-waitCtx.Done():
+			cancel()
+			return nil, fmt.Errorf("prepare ContextVM response subscription: %w", waitCtx.Err())
+		}
+	}
+	// FetchMany is EOSE-proven. Together with Wait's post-publication reconcile,
+	// this closes the startup window for stored responses. Ephemeral responses
+	// still have a residual window because the pool exposes no live-REQ wire ack.
 	preflight, err := source.FetchMany(waitCtx, relays, filters)
 	if err != nil && !nip34.IsPartialFetch(err) {
 		cancel()

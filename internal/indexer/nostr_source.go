@@ -179,17 +179,18 @@ func (s *nostrSubscription) Close() error {
 
 func (s *nostrSubscription) run(ctx context.Context, request SubscribeRequest, inputs []<-chan gonostr.RelayEvent) {
 	merged := make(chan gonostr.RelayEvent)
-	var readers sync.WaitGroup
-	readers.Add(len(inputs))
-	for _, input := range inputs {
-		go func(channel <-chan gonostr.RelayEvent) {
-			defer readers.Done()
+	ended := make(chan int, len(inputs))
+	for filterIndex, input := range inputs {
+		go func(index int, channel <-chan gonostr.RelayEvent) {
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case event, ok := <-channel:
 					if !ok {
+						if ctx.Err() == nil {
+							ended <- index
+						}
 						return
 					}
 					select {
@@ -199,9 +200,8 @@ func (s *nostrSubscription) run(ctx context.Context, request SubscribeRequest, i
 					}
 				}
 			}
-		}(input)
+		}(filterIndex, input)
 	}
-	go func() { readers.Wait(); close(merged) }()
 
 	terminal := RelaySessionResult{
 		Relay: request.Relay, Repository: request.Repository, Stream: request.Query.Stream,
@@ -209,6 +209,8 @@ func (s *nostrSubscription) run(ctx context.Context, request SubscribeRequest, i
 		Reason: indexstore.ReasonSubscriptionLost,
 	}
 	defer func() {
+		// Cancelling here terminates every other constituent subscription before
+		// the logical FilterSet publishes its terminal evidence.
 		s.closeOnce.Do(s.cancel)
 		terminal.CompletedAt = time.Now().UTC()
 		close(s.events)
@@ -221,11 +223,16 @@ func (s *nostrSubscription) run(ctx context.Context, request SubscribeRequest, i
 		case <-ctx.Done():
 			terminal.Err = ctx.Err()
 			return
-		case relayEvent, ok := <-merged:
-			if !ok {
-				terminal.Err = fmt.Errorf("relay subscription closed")
-				return
-			}
+		case filterIndex := <-ended:
+			failedFilter := request.Query.Filters[filterIndex].Clone()
+			terminal.FailedFilterIndex = &filterIndex
+			terminal.FailedFilter = &failedFilter
+			// Client.Subscribe currently exposes only an event channel, not the
+			// relay's CLOSED reason. Once the vendored pool stops hiding CLOSED via
+			// auto-resubscribe, that channel closure reaches this terminal path.
+			terminal.Err = fmt.Errorf("relay subscription filter %d closed without terminal reason", filterIndex)
+			return
+		case relayEvent := <-merged:
 			event := relayEvent.Event
 			raw, err := json.Marshal(&event)
 			if err != nil {

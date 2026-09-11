@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	gonostr "fiatjaf.com/nostr"
+
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -331,18 +333,20 @@ type BackfillRequest struct {
 
 // RelaySessionResult is terminal, evidence-qualified scan/subscription metadata.
 type RelaySessionResult struct {
-	Relay          string                  `json:"relay"`
-	Repository     string                  `json:"repository"`
-	Stream         indexstore.RelayStream  `json:"stream"`
-	FilterDigest   string                  `json:"filter_digest"`
-	ScanGeneration string                  `json:"scan_generation"`
-	LowerBound     int64                   `json:"lower_bound"`
-	UpperBound     int64                   `json:"upper_bound"`
-	Cursor         *indexstore.RelayCursor `json:"cursor,omitempty"`
-	Truncated      bool                    `json:"truncated"`
-	Reason         indexstore.ReasonCode   `json:"reason,omitempty"`
-	CompletedAt    time.Time               `json:"completed_at"`
-	Err            error                   `json:"-"`
+	Relay             string                  `json:"relay"`
+	Repository        string                  `json:"repository"`
+	Stream            indexstore.RelayStream  `json:"stream"`
+	FilterDigest      string                  `json:"filter_digest"`
+	FailedFilterIndex *int                    `json:"failed_filter_index,omitempty"`
+	FailedFilter      *gonostr.Filter         `json:"failed_filter,omitempty"`
+	ScanGeneration    string                  `json:"scan_generation"`
+	LowerBound        int64                   `json:"lower_bound"`
+	UpperBound        int64                   `json:"upper_bound"`
+	Cursor            *indexstore.RelayCursor `json:"cursor,omitempty"`
+	Truncated         bool                    `json:"truncated"`
+	Reason            indexstore.ReasonCode   `json:"reason,omitempty"`
+	CompletedAt       time.Time               `json:"completed_at"`
+	Err               error                   `json:"-"`
 }
 
 // BackfillResult contains bounded events plus its terminal session evidence.

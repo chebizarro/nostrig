@@ -29,9 +29,19 @@ func TestMatchContextVMResponseByEventTag(t *testing.T) {
 	}
 }
 
+type responseWaitSubscription struct {
+	events chan gonostr.RelayEvent
+	ready  chan struct{}
+}
+
+func (s *responseWaitSubscription) Events() <-chan gonostr.RelayEvent { return s.events }
+func (s *responseWaitSubscription) Ready() <-chan struct{}            { return s.ready }
+
 type responseWaitSource struct {
 	subscriptions []chan gonostr.RelayEvent
 	fetchCalls    int
+	readyGate     <-chan struct{}
+	subscribed    chan<- struct{}
 }
 
 func (s *responseWaitSource) FetchMany(context.Context, []string, []gonostr.Filter) ([]*gonostr.Event, error) {
@@ -39,10 +49,22 @@ func (s *responseWaitSource) FetchMany(context.Context, []string, []gonostr.Filt
 	return nil, nil
 }
 
-func (s *responseWaitSource) Subscribe(_ context.Context, _ []string, _ gonostr.Filter) (<-chan gonostr.RelayEvent, error) {
-	ch := make(chan gonostr.RelayEvent, 4)
-	s.subscriptions = append(s.subscriptions, ch)
-	return ch, nil
+func (s *responseWaitSource) Subscribe(ctx context.Context, _ []string, _ gonostr.Filter) (ContextVMResponseSubscription, error) {
+	sub := &responseWaitSubscription{events: make(chan gonostr.RelayEvent, 4), ready: make(chan struct{})}
+	s.subscriptions = append(s.subscriptions, sub.events)
+	if s.subscribed != nil {
+		s.subscribed <- struct{}{}
+	}
+	go func() {
+		if s.readyGate != nil {
+			select {
+			case <-s.readyGate:
+			case <-ctx.Done():
+			}
+		}
+		close(sub.ready)
+	}()
+	return sub, nil
 }
 
 func TestPreparedResponseWaiterObservesFastResponseAndRejectsWrongAuthor(t *testing.T) {
@@ -78,6 +100,56 @@ func TestPreparedResponseWaiterObservesFastResponseAndRejectsWrongAuthor(t *test
 	}
 	if response.Result == nil || !strings.Contains(string(*response.Result), "right") {
 		t.Fatalf("wrong-author response was accepted or right response lost: %#v", response)
+	}
+}
+
+func TestPreparedResponseWaitWaitsForReadinessAndKeepsEarlyResponse(t *testing.T) {
+	command, err := nip34.BuildClaimDispatch("task-1", "agent-a", fmt.Sprintf("%064x", 9), time.Unix(1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Sign(gonostr.Generate()); err != nil {
+		t.Fatal(err)
+	}
+	serverKey := gonostr.Generate()
+	readyGate := make(chan struct{})
+	subscribed := make(chan struct{}, 3)
+	source := &responseWaitSource{readyGate: readyGate, subscribed: subscribed}
+	type prepareResult struct {
+		waiter *ContextVMResponseWaiter
+		err    error
+	}
+	prepared := make(chan prepareResult, 1)
+	go func() {
+		waiter, prepareErr := prepareContextVMResponseWaitWithSource(
+			context.Background(), []string{"wss://relay.example"}, command,
+			serverKey.Public().Hex(), time.Second, nil, source,
+		)
+		prepared <- prepareResult{waiter: waiter, err: prepareErr}
+	}()
+	for range responseFilters(command, command.CreatedAt) {
+		<-subscribed
+	}
+	source.subscriptions[0] <- gonostr.RelayEvent{Event: *signedResponseEvent(t, command, serverKey, "before-ready")}
+	select {
+	case result := <-prepared:
+		if result.waiter != nil {
+			result.waiter.Close()
+		}
+		t.Fatalf("prepare returned before subscription readiness: %v", result.err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(readyGate)
+	result := <-prepared
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	response, err := result.waiter.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Result == nil || !strings.Contains(string(*response.Result), "before-ready") {
+		t.Fatalf("response arriving before readiness was lost: %#v", response)
 	}
 }
 
@@ -211,11 +283,12 @@ func (s *relayFilteringSource) FetchMany(_ context.Context, _ []string, filters 
 	return matched, nil
 }
 
-func (s *relayFilteringSource) Subscribe(_ context.Context, _ []string, filter gonostr.Filter) (<-chan gonostr.RelayEvent, error) {
+func (s *relayFilteringSource) Subscribe(_ context.Context, _ []string, filter gonostr.Filter) (ContextVMResponseSubscription, error) {
 	s.since = filter.Since
-	ch := make(chan gonostr.RelayEvent, 4)
-	s.subscriptions = append(s.subscriptions, ch)
-	return ch, nil
+	sub := &responseWaitSubscription{events: make(chan gonostr.RelayEvent, 4), ready: make(chan struct{})}
+	close(sub.ready)
+	s.subscriptions = append(s.subscriptions, sub.events)
+	return sub, nil
 }
 
 // NIP-59 requires a sender to randomize the gift wrap's created_at into the

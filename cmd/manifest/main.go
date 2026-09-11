@@ -1034,6 +1034,14 @@ func publishContextVMCommand(cmd *cobra.Command, event *gonostr.Event, relays []
 	if err != nil {
 		return err
 	}
+	var resp *taskfabric.ContextVMResponseWaiter
+	if response.wait {
+		resp, err = taskfabric.PrepareWrappedContextVMResponseWait(ctx, relays, (*gonostr.Event)(inner), recipient, response.timeout, contextSigner)
+		if err != nil {
+			return err
+		}
+		defer resp.Close()
+	}
 	accepted, err := casnostr.Publish(ctx, relays, *outer)
 	if err != nil {
 		return err
@@ -1047,11 +1055,6 @@ func publishContextVMCommand(cmd *cobra.Command, event *gonostr.Event, relays []
 	if !response.wait {
 		return nil
 	}
-	resp, err := taskfabric.PrepareWrappedContextVMResponseWait(cmd.Context(), relays, (*gonostr.Event)(inner), recipient, response.timeout, contextSigner)
-	if err != nil {
-		return err
-	}
-	defer resp.Close()
 	result, err := resp.Wait()
 	if err != nil {
 		return err
