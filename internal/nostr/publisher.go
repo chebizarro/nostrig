@@ -32,37 +32,52 @@ type Publisher struct{ pool *gonostr.Pool }
 
 func NewPublisher() *Publisher { return &Publisher{pool: gonostr.NewPool()} }
 
-func (p *Publisher) Publish(ctx context.Context, relays []string, signer Signer, events []*gonostr.Event) error {
+func (p *Publisher) Publish(ctx context.Context, relays []string, signer Signer, events []*gonostr.Event) ([]RelayPublishResult, error) {
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return nil, fmt.Errorf("context is nil")
 	}
 	if p == nil || p.pool == nil {
-		return fmt.Errorf("publisher is not initialized")
+		return nil, fmt.Errorf("publisher is not initialized")
 	}
 	if len(relays) == 0 {
-		return fmt.Errorf("no relays provided")
+		return nil, fmt.Errorf("no relays provided")
 	}
 	if signer == nil {
-		return fmt.Errorf("signer is nil")
+		return nil, fmt.Errorf("signer is nil")
 	}
-	for _, ev := range events {
-		if ev == nil {
+	results := make([]RelayPublishResult, 0, len(relays))
+	for _, relayURL := range relays {
+		result := RelayPublishResult{Relay: relayURL}
+		relay, err := p.pool.EnsureRelay(relayURL)
+		if err != nil {
+			result.Error = fmt.Sprintf("connect: %v", err)
+			results = append(results, result)
 			continue
 		}
-		if err := signer.SignEvent(ctx, ev); err != nil {
-			return fmt.Errorf("sign event kind %d: %w", ev.Kind, err)
-		}
-		for _, relayURL := range relays {
-			relay, err := p.pool.EnsureRelay(relayURL)
-			if err != nil {
-				return fmt.Errorf("connect relay %s: %w", relayURL, err)
+		relayFailed := false
+		for _, ev := range events {
+			if ev == nil {
+				continue
+			}
+			if ev.ID == gonostr.ZeroID {
+				if err := signer.SignEvent(ctx, ev); err != nil {
+					result.Error = fmt.Sprintf("sign event kind %d: %v", ev.Kind, err)
+					relayFailed = true
+					break
+				}
 			}
 			if err := relay.Publish(ctx, *ev); err != nil {
-				return fmt.Errorf("publish event kind %d to %s: %w", ev.Kind, relayURL, err)
+				result.Error = err.Error()
+				relayFailed = true
+				break
 			}
 		}
+		if !relayFailed {
+			result.OK = true
+		}
+		results = append(results, result)
 	}
-	return nil
+	return results, nil
 }
 
 // RelayPublishResult is the outcome of publishing one already-signed event to

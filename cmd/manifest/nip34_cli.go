@@ -234,7 +234,8 @@ func (w *nip34RepairWriter) UpdateNIP34Status(ctx context.Context, task *pb.Issu
 	if event == nil {
 		return fmt.Errorf("task %s has no valid NIP-34 status link", task.GetId())
 	}
-	return w.publisher.Publish(ctx, w.relays, w.signer, []*gonostr.Event{event})
+	_, err := w.publisher.Publish(ctx, w.relays, w.signer, []*gonostr.Event{event})
+	return err
 }
 
 func (w *nip34RepairWriter) UpdateTaskState(ctx context.Context, task *pb.Issue, baseEventID string) error {
@@ -251,7 +252,8 @@ func (w *nip34RepairWriter) UpdateTaskState(ctx context.Context, task *pb.Issue,
 	if err != nil {
 		return err
 	}
-	return w.publisher.Publish(ctx, w.relays, w.signer, []*gonostr.Event{event})
+	_, err = w.publisher.Publish(ctx, w.relays, w.signer, []*gonostr.Event{event})
+	return err
 }
 
 func fetchNIP34Statuses(ctx context.Context, client *nip34.Client, relays, rootIDs []string) ([]*gonostr.Event, error) {

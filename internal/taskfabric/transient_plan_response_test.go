@@ -159,7 +159,7 @@ type capturingPublisher struct {
 	after     func()
 }
 
-func (p *capturingPublisher) Publish(_ context.Context, _ []string, _ nip34.Signer, events []*gonostr.Event) error {
+func (p *capturingPublisher) Publish(_ context.Context, _ []string, _ nip34.Signer, events []*gonostr.Event) ([]nip34.RelayPublishResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, event := range events {
@@ -169,7 +169,7 @@ func (p *capturingPublisher) Publish(_ context.Context, _ []string, _ nip34.Sign
 	if p.after != nil {
 		p.after()
 	}
-	return nil
+	return nil, nil
 }
 
 func (p *capturingPublisher) events() []*gonostr.Event {
@@ -209,7 +209,7 @@ type cancelingPublisher struct {
 	err    error
 }
 
-func (p cancelingPublisher) Publish(context.Context, []string, nip34.Signer, []*gonostr.Event) error {
+func (p cancelingPublisher) Publish(context.Context, []string, nip34.Signer, []*gonostr.Event) ([]nip34.RelayPublishResult, error) {
 	p.cancel()
-	return p.err
+	return nil, p.err
 }

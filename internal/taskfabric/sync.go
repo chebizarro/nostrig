@@ -15,7 +15,7 @@ import (
 
 // SyncOptions configure relay-backed canonical task-state synchronization.
 type EventPublisher interface {
-	Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) error
+	Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) ([]nip34.RelayPublishResult, error)
 }
 
 type SyncOptions struct {

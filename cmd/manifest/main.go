@@ -158,7 +158,7 @@ func newPublishCmd() *cobra.Command {
 				return writeEvents(cmd, events)
 			}
 
-			if err := nip34.NewPublisher().Publish(ctx, result.Relays, signer, events); err != nil {
+			if _, err := nip34.NewPublisher().Publish(ctx, result.Relays, signer, events); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "published %d event(s) to %d relay(s)\n", len(events), len(result.Relays))
@@ -351,7 +351,7 @@ func newClaimCmd() *cobra.Command {
 			if len(relays) == 0 {
 				return fmt.Errorf("at least one --relay or NOSTR_RELAY is required")
 			}
-			if err := nip34.NewPublisher().Publish(ctx, relays, signer, events); err != nil {
+			if _, err := nip34.NewPublisher().Publish(ctx, relays, signer, events); err != nil {
 				return err
 			}
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "published claim for %s to %d relay(s)\n", taskID, len(relays)); err != nil {
@@ -418,7 +418,7 @@ func newAssignCmd() *cobra.Command {
 			if len(relays) == 0 {
 				return fmt.Errorf("at least one --relay or NOSTR_RELAY is required")
 			}
-			if err := nip34.NewPublisher().Publish(ctx, relays, signer, events); err != nil {
+			if _, err := nip34.NewPublisher().Publish(ctx, relays, signer, events); err != nil {
 				return err
 			}
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "published assignment for %s to %d relay(s)\n", taskID, len(relays)); err != nil {
@@ -529,7 +529,7 @@ func newUpdateCmd() *cobra.Command {
 			if len(relays) == 0 {
 				return fmt.Errorf("at least one --relay or NOSTR_RELAY is required")
 			}
-			if err := nip34.NewPublisher().Publish(ctx, relays, signer, events); err != nil {
+			if _, err := nip34.NewPublisher().Publish(ctx, relays, signer, events); err != nil {
 				return err
 			}
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "published update for %s to %d relay(s)\n", taskID, len(relays)); err != nil {

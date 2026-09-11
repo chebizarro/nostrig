@@ -22,7 +22,7 @@ import (
 )
 
 type EventPublisher interface {
-	Publish(context.Context, []string, nip34.Signer, []*gonostr.Event) error
+	Publish(context.Context, []string, nip34.Signer, []*gonostr.Event) ([]nip34.RelayPublishResult, error)
 }
 
 type Options struct {
@@ -148,7 +148,7 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 		if publisher == nil {
 			publisher = nip34.NewPublisher()
 		}
-		if err := publisher.Publish(ctx, clean(opts.Relays), opts.Signer, events); err != nil {
+		if _, err := publisher.Publish(ctx, clean(opts.Relays), opts.Signer, events); err != nil {
 			return nil, err
 		}
 		report.Published = len(events)

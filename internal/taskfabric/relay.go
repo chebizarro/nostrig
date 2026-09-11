@@ -1210,6 +1210,21 @@ func (l *RelayLedger) publishOne(ctx context.Context, ev *gonostr.Event) (*gonos
 	return l.publishEvents(ctx, []*gonostr.Event{ev})
 }
 
+func publishResultError(results []nip34.RelayPublishResult, err error) error {
+	if err != nil {
+		return err
+	}
+	for _, r := range results {
+		if r.OK {
+			return nil
+		}
+	}
+	if len(results) > 0 {
+		return fmt.Errorf("publish to all relays failed")
+	}
+	return nil
+}
+
 func (l *RelayLedger) publishEvents(ctx context.Context, events []*gonostr.Event) (*gonostr.Event, error) {
 	if l.Signer == nil {
 		return nil, fmt.Errorf("signer is required")
@@ -1218,8 +1233,19 @@ func (l *RelayLedger) publishEvents(ctx context.Context, events []*gonostr.Event
 	if publisher == nil {
 		publisher = nip34.NewPublisher()
 	}
-	if err := publisher.Publish(ctx, cleanStrings(l.Relays), l.Signer, events); err != nil {
+	results, err := publisher.Publish(ctx, cleanStrings(l.Relays), l.Signer, events)
+	if err != nil {
 		return nil, err
+	}
+	succeeded := false
+	for _, r := range results {
+		if r.OK {
+			succeeded = true
+			break
+		}
+	}
+	if !succeeded && len(results) > 0 {
+		return nil, fmt.Errorf("publish to all relays failed")
 	}
 	if len(events) == 0 {
 		return nil, nil
@@ -1739,7 +1765,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 			}
 			return err
 		}
-		return responsePublisher.Publish(ctx, relays, opts.Signer, []*gonostr.Event{response})
+		return publishResultError(responsePublisher.Publish(ctx, relays, opts.Signer, []*gonostr.Event{response}))
 	}
 	var journal *CommandJournal
 	if path := strings.TrimSpace(opts.CommandJournalPath); path != "" {
@@ -1977,7 +2003,7 @@ func serveRelayEvent(ctx context.Context, relays []string, signer nip34.Signer, 
 		}
 		return nil
 	}
-	if err := responsePublisher.Publish(ctx, relays, signer, []*gonostr.Event{resp}); err != nil {
+	if err := publishResultError(responsePublisher.Publish(ctx, relays, signer, []*gonostr.Event{resp})); err != nil {
 		reportError("publish_response", err, resp)
 		return fmt.Errorf("publish ContextVM response: %w", err)
 	}

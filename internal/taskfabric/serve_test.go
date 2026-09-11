@@ -314,8 +314,8 @@ func (testServeSigner) PublicKey(context.Context) (string, error) {
 
 type errPublisher struct{ err error }
 
-func (p errPublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) error {
-	return p.err
+func (p errPublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) ([]nip34.RelayPublishResult, error) {
+	return nil, p.err
 }
 
 func (m *memoryLedger) nextIDLocked() gonostr.ID {

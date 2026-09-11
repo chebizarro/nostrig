@@ -15,9 +15,9 @@ import (
 
 type capturePublisher struct{ events []*gonostr.Event }
 
-func (p *capturePublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) error {
+func (p *capturePublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) ([]nip34.RelayPublishResult, error) {
 	p.events = append(p.events, events...)
-	return nil
+	return nil, nil
 }
 
 type noopSigner struct{}

@@ -333,7 +333,19 @@ export class IngestSession {
         }
         return
       }
-      case 'malformed':
+      case 'malformed': {
+        if (event.digest !== undefined) {
+          const active = this.durable.get(event.digest)
+          if (active !== undefined) {
+            const round = this.rounds.get(event.digest)
+            if (round !== undefined) round.refused += 1
+            this.work.push(this.updateCoverage(event.relay, active.set, active.scope, (record) =>
+              observeRejection(record, this.now(), `malformed frame: ${event.reason}`),
+            ))
+          }
+        }
+        return
+      }
       case 'ok':
         return
       case 'closed': {
@@ -388,7 +400,16 @@ export class IngestSession {
       this.highWater.set(key, { createdAt: event.created_at, eventId: event.id })
     }
 
-    const projection = await this.project(active, event, at)
+    let projection: 'applied' | 'skipped' | 'refused'
+    try {
+      projection = await this.project(active, event, at)
+    } catch (error) {
+      if (round !== undefined) round.refused += 1
+      await this.updateCoverage(relay, active.set, active.scope, (record) =>
+        observeRejection(record, at, `event ${event.id} projection threw: ${(error as Error).message}`),
+      )
+      return
+    }
     if (projection === 'refused') {
       if (round !== undefined) round.refused += 1
       await this.updateCoverage(relay, active.set, active.scope, (record) =>

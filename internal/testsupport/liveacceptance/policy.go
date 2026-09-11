@@ -144,7 +144,7 @@ func PublishCoordinationPolicy(ctx context.Context, relays []string, owner Actor
 	if err := owner.Signer.SignEvent(publishCtx, event); err != nil {
 		return PolicyEvidence{}, fmt.Errorf("sign policy for %s: %w", repository, err)
 	}
-	if err := manifestnostr.NewPublisher().Publish(publishCtx, relays, owner.Signer, []*gonostr.Event{event}); err != nil {
+	if _, err := manifestnostr.NewPublisher().Publish(publishCtx, relays, owner.Signer, []*gonostr.Event{event}); err != nil {
 		return PolicyEvidence{}, fmt.Errorf("publish policy for %s: %w", repository, err)
 	}
 	return PolicyEvidence{

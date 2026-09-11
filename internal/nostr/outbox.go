@@ -848,6 +848,8 @@ type ReliablePublisherOptions struct {
 	Health      *PoolHealth
 	HealthStore *RelayHealthStore
 
+	Signer Signer
+
 	transport RelayTransport
 	now       func() time.Time
 	jitter    func() float64
@@ -983,6 +985,9 @@ func NewReliablePublisher(opts ReliablePublisherOptions) (*ReliablePublisher, er
 		p.transport = opts.transport
 	} else {
 		p.pool = gonostr.NewPool()
+		if opts.Signer != nil {
+			p.pool.AuthRequiredHandler = AuthHandlerFromSigner(opts.Signer)
+		}
 		p.transport = poolRelayTransport{pool: p.pool}
 	}
 	return p, nil
@@ -1036,17 +1041,28 @@ func (p *ReliablePublisher) Snapshot() (PublisherSnapshot, error) {
 
 // Publish satisfies EventPublisher. Quorum failures are returned while signed
 // events remain durably queued for background recovery.
-func (p *ReliablePublisher) Publish(ctx context.Context, _ []string, signer Signer, events []*gonostr.Event) error {
+func (p *ReliablePublisher) Publish(ctx context.Context, _ []string, signer Signer, events []*gonostr.Event) ([]RelayPublishResult, error) {
 	reports, err := p.PublishWithReport(ctx, signer, events)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	results := make([]RelayPublishResult, 0, len(reports))
+	quorumReached := false
 	for _, report := range reports {
-		if !report.QuorumReached {
-			return &QuorumError{Reports: reports}
+		for _, ack := range report.AcknowledgedRelays {
+			results = append(results, RelayPublishResult{Relay: ack, OK: true})
+		}
+		for _, pending := range report.PendingRelays {
+			results = append(results, RelayPublishResult{Relay: pending})
+		}
+		if report.QuorumReached || report.Published {
+			quorumReached = true
 		}
 	}
-	return nil
+	if !quorumReached && len(reports) > 0 {
+		return results, &QuorumError{Reports: reports}
+	}
+	return results, nil
 }
 
 func (p *ReliablePublisher) PublishWithReport(ctx context.Context, signer Signer, events []*gonostr.Event) ([]PublicationReport, error) {

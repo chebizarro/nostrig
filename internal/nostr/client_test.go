@@ -9,6 +9,7 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	"github.com/chebizarro/nostrig/internal/testsupport/fakerelay"
 )
 
 func TestFetchManyReturnsPartialFetchErrorOnInternalTimeout(t *testing.T) {
@@ -155,6 +156,65 @@ func numberedID(n int) gonostr.ID {
 	var id gonostr.ID
 	binary.BigEndian.PutUint64(id[24:], uint64(n))
 	return id
+}
+
+// TestAuthHandlerSignsAndSubscriptionProceedsAfterAUTH proves that when a
+// relay challenges with auth-required, the pool's AuthRequiredHandler signs a
+// kind-22242 event carrying the relay's challenge and the relay URL, and the
+// subscription is retried successfully.
+func TestAuthHandlerSignsAndSubscriptionProceedsAfterAUTH(t *testing.T) {
+	secret := gonostr.Generate()
+	event := fakerelay.SignedEvent(t, secret, gonostr.Event{Kind: 1, Content: "authed"})
+	relay := fakerelay.Start(t, fakerelay.Script{
+		Events:             []gonostr.Event{event},
+		AuthChallengeCount: 1,
+	})
+	client := NewClient()
+	signer, err := NewPrivateKeySigner(gonostr.Generate().Hex())
+	if err != nil {
+		t.Fatalf("create signer: %v", err)
+	}
+	client.WithSigner(signer)
+
+	events, err := client.Fetch(context.Background(), []string{relay.URL()}, gonostr.Filter{Kinds: []gonostr.Kind{1}})
+	if err != nil {
+		t.Fatalf("err=%v, want a successful fetch after AUTH", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("events=%d, want the one event the relay held", len(events))
+	}
+
+	authEvents := relay.AuthEvents()
+	if len(authEvents) != 1 {
+		t.Fatalf("auth events=%d, want exactly one kind-22242 event", len(authEvents))
+	}
+	authEvent := authEvents[0]
+	if authEvent.Kind != gonostr.KindClientAuthentication {
+		t.Fatalf("auth kind=%d, want %d", authEvent.Kind, gonostr.KindClientAuthentication)
+	}
+	if relayTag := authEvent.Tags.Find("relay"); relayTag == nil || relayTag[1] == "" {
+		t.Fatalf("auth event missing relay tag: %v", authEvent.Tags)
+	}
+	if challengeTag := authEvent.Tags.Find("challenge"); challengeTag == nil || challengeTag[1] == "" {
+		t.Fatalf("auth event missing challenge tag: %v", authEvent.Tags)
+	}
+}
+
+// TestSignerlessFetchDoesNotRetryAfterAuthRequired proves the fallback: with no
+// signer attached the client must not hang and must not loop forever. The
+// auth-required CLOSED is reported as an ordinary closed-subscription failure.
+func TestSignerlessFetchDoesNotRetryAfterAuthRequired(t *testing.T) {
+	relay := fakerelay.Start(t, fakerelay.Script{AuthChallengeCount: 1})
+	client := NewClient()
+
+	_, err := client.Fetch(context.Background(), []string{relay.URL()}, gonostr.Filter{Kinds: []gonostr.Kind{1}})
+	var failure *RelayQueryFailure
+	if !errors.As(err, &failure) || failure.Stage != RelayStageClosed {
+		t.Fatalf("err=%v, want a closed-subscription failure without a signer", err)
+	}
+	if len(relay.AuthEvents()) != 0 {
+		t.Fatal("a signerless client must not send an AUTH event")
+	}
 }
 
 func mustID(n byte) gonostr.ID {

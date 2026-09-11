@@ -16,9 +16,13 @@ type capturePublisher struct {
 	events []*gonostr.Event
 }
 
-func (p *capturePublisher) Publish(_ context.Context, _ []string, _ nip34.Signer, events []*gonostr.Event) error {
+func (p *capturePublisher) Publish(_ context.Context, relays []string, _ nip34.Signer, events []*gonostr.Event) ([]nip34.RelayPublishResult, error) {
 	p.events = append(p.events, events...)
-	return nil
+	results := make([]nip34.RelayPublishResult, 0, len(relays))
+	for _, relay := range relays {
+		results = append(results, nip34.RelayPublishResult{Relay: relay, OK: true})
+	}
+	return results, nil
 }
 
 type noopSigner struct{}

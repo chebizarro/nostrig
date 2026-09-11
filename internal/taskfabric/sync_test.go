@@ -347,7 +347,7 @@ func receiveTaskChange(t *testing.T, changes <-chan TaskChange) TaskChange {
 
 type statusCapturePublisher struct{ events []*gonostr.Event }
 
-func (p *statusCapturePublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) error {
+func (p *statusCapturePublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) ([]nip34.RelayPublishResult, error) {
 	p.events = append(p.events, events...)
-	return nil
+	return nil, nil
 }

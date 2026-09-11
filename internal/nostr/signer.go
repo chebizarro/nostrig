@@ -206,6 +206,20 @@ func (s *NIP46Signer) Nip04Decrypt(ctx context.Context, ciphertext string, sende
 	return s.client.NIP04Decrypt(ctx, sender, ciphertext)
 }
 
+// AuthHandlerFromSigner returns a go-nostr AuthRequiredHandler that signs a
+// kind-22242 auth event with the given signer. A nil signer returns nil,
+// which is the vendored pool's signal for "no auth handler available" — the
+// pool will not hang; it will close the subscription with the original
+// auth-required reason instead.
+func AuthHandlerFromSigner(signer Signer) func(ctx context.Context, ev *gonostr.Event) error {
+	if signer == nil {
+		return nil
+	}
+	return func(ctx context.Context, ev *gonostr.Event) error {
+		return signer.SignEvent(ctx, ev)
+	}
+}
+
 func (s *NIP46Signer) PublicKey(ctx context.Context) (string, error) {
 	if ctx == nil {
 		return "", fmt.Errorf("context is nil")

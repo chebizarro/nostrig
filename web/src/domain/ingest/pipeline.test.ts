@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { IngestSession } from './pipeline'
 import { bootstrapRepository, discoverEntities } from './discovery'
-import { checkpointFilters, intakeDecisionFilters, materializedOperationFilters, notificationGiftWrapFilters, securityOperationFilters } from '../relay/filter-plan'
+import { checkpointFilters, collaborationEntityFilters, intakeDecisionFilters, materializedOperationFilters, notificationGiftWrapFilters, securityOperationFilters } from '../relay/filter-plan'
 import { openManifestDatabase, type ManifestDatabase } from '../store/schema'
 import { allowSignedOperation, rebuildProjections } from '../store/repository'
 import {
@@ -691,6 +691,29 @@ describe('projections are disposable', () => {
     const projection = await db.get('projection_tasks', [REPOSITORY, 'task-1'])
     expect(projection?.state.title).toBe('new')
     expect(await db.get('projection_entities', organization)).toBeDefined()
+  })
+
+  it('records a malformed EVENT frame as a rejection on the coverage chain', async () => {
+    const checkpoint = buildCheckpointEvent(coordinator, { taskId: 'task-1', createdAt: 100 })
+    const { ingest } = session([{ url: RELAY_A, script: { events: [checkpoint], malformedEventPayload: true } }])
+    const result = await ingest.run(checkpointFilters(REPOSITORY, {}), REPOSITORY)
+    ingest.close()
+    expect(result.refused).toBeGreaterThan(0)
+    const coverage = await db.get('coverage', [RELAY_A, checkpointFilters(REPOSITORY, {}).digest])
+    expect(coverage?.rejected).toBeGreaterThan(0)
+  })
+
+  it('traps a throwing projection as a refusal rather than letting the promise reject', async () => {
+    const event = coordinator.sign({
+      kind: 30910,
+      created_at: 100,
+      tags: [['s', 'manifest.collaboration-entity.v1'], ['t', 'manifest:intake'], ['d', 'dummy']],
+      content: JSON.stringify({ not: 'valid' }),
+    })
+    const { ingest } = session([{ url: RELAY_A, script: { unsolicitedEvents: [event] } }])
+    const result = await ingest.run(collaborationEntityFilters(REPOSITORY, ['intake'], {}), REPOSITORY)
+    ingest.close()
+    expect(result.refused).toBeGreaterThan(0)
   })
 
   it('boots offline from the cache and presents it as stale, not fresh', async () => {

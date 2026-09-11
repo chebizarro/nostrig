@@ -246,6 +246,100 @@ describe('relay pool', () => {
     expect(events).toContain('eose')
   })
 
+  it('handles an AUTH challenge frame from the relay without crashing', async () => {
+    const events: string[] = []
+    const { factory } = fakeRelayFleet([
+      { url: 'wss://relay.a', script: { authChallenge: true, events: [] } },
+    ])
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'],
+      socketFactory: factory,
+      onEvent: (event) => events.push(event.type),
+    })
+    pool.connect()
+    pool.subscribe(checkpointFilters(REPOSITORY, {}))
+    await flush()
+    pool.close()
+    expect(events).toContain('eose')
+    expect(pool.healthSnapshot()[0]?.phase).toBe('stopped')
+  })
+
+
+  it('signs and sends a kind-22242 AUTH event and retries the auth-required REQ once', async () => {
+    const sent: string[] = []
+    const timers: (() => void)[] = []
+    let handlers: RelaySocketHandlers | undefined
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'],
+      onEvent: () => undefined,
+      random: () => 0.5,
+      signer: (unsigned) => signer.sign(unsigned),
+      socketFactory: ((url: string, next: RelaySocketHandlers) => {
+        handlers = next
+        queueMicrotask(() => {
+          next.onOpen()
+          next.onMessage(JSON.stringify(['AUTH', 'challenge-token']))
+        })
+        return { url, send: (payload: string) => sent.push(payload), close: () => undefined }
+      }) as never,
+      setTimeoutFn: (handler) => { timers.push(handler); return handler }, clearTimeoutFn: () => undefined,
+    })
+    const set = checkpointFilters(REPOSITORY, {})
+    const subId = pool.subscribe(set)
+    pool.connect()
+    await flush()
+
+    handlers!.onMessage(JSON.stringify(['CLOSED', subId, 'auth-required: sign a challenge']))
+    await flush()
+
+    handlers!.onMessage(JSON.stringify(['CLOSED', subId, 'auth-required: sign a challenge']))
+    await flush()
+
+    const frames = sent.map((payload) => JSON.parse(payload) as unknown[])
+    const authFrames = frames.filter((frame) => frame[0] === 'AUTH')
+    expect(authFrames).toHaveLength(1)
+    const authEvent = (authFrames[0] as unknown[])[1] as Record<string, unknown>
+    expect(authEvent['kind']).toBe(22242)
+    expect((authEvent['tags'] as string[][]).some((tag) => tag[0] === 'relay' && tag[1] === 'wss://relay.a')).toBe(true)
+    expect((authEvent['tags'] as string[][]).some((tag) => tag[0] === 'challenge' && tag[1] === 'challenge-token')).toBe(true)
+
+    const reqFrames = frames.filter((frame) => frame[0] === 'REQ')
+    expect(reqFrames).toHaveLength(2) // initial + one retry after AUTH
+
+    expect(pool.healthSnapshot()[0]?.lastErrorCode).toBe('relay-auth-required')
+    pool.close()
+  })
+
+  it('a signerless pool does not retry auth-required subscriptions', async () => {
+    const sent: string[] = []
+    let handlers: RelaySocketHandlers | undefined
+    const pool = new RelayPool({
+      relays: ['wss://relay.a'],
+      onEvent: () => undefined,
+      socketFactory: ((url: string, next: RelaySocketHandlers) => {
+        handlers = next
+        queueMicrotask(() => {
+          next.onOpen()
+          next.onMessage(JSON.stringify(['AUTH', 'challenge-token']))
+        })
+        return { url, send: (payload: string) => sent.push(payload), close: () => undefined }
+      }) as never,
+    })
+    const set = checkpointFilters(REPOSITORY, {})
+    const subId = pool.subscribe(set)
+    pool.connect()
+    await flush()
+
+    handlers!.onMessage(JSON.stringify(['CLOSED', subId, 'auth-required: sign a challenge']))
+    await flush()
+
+    const frames = sent.map((payload) => JSON.parse(payload) as unknown[])
+    expect(frames.filter((frame) => frame[0] === 'AUTH')).toHaveLength(0)
+    expect(frames.filter((frame) => frame[0] === 'REQ')).toHaveLength(1) // no retry
+
+    pool.close()
+  })
+
   it('ignores an event for a subscription it does not hold', async () => {
     const stray = buildCheckpointEvent(signer, { taskId: 'task-1', createdAt: 10 })
     const captured: string[] = []

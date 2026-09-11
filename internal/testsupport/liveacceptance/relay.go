@@ -67,7 +67,7 @@ func WaitRelay(ctx context.Context, relayURL string, signer manifestnostr.Signer
 			CreatedAt: gonostr.Timestamp(time.Now().Unix()),
 			Content:   relayProbeContent,
 		}
-		lastErr = publisher.Publish(probeCtx, []string{url}, signer, []*gonostr.Event{probe})
+		_, lastErr = publisher.Publish(probeCtx, []string{url}, signer, []*gonostr.Event{probe})
 		probeCancel()
 		if lastErr == nil {
 			return nil

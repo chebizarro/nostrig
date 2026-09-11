@@ -24,6 +24,7 @@ type Client struct {
 	subscribeMany subscribeManyFunc
 	queryTimeout  time.Duration
 	health        *PoolHealth
+	signer        Signer
 }
 
 // WithHealth attaches a per-relay state machine.
@@ -48,6 +49,22 @@ func (c *Client) Health() *PoolHealth {
 		return nil
 	}
 	return c.health
+}
+
+// WithSigner attaches a workspace signer for NIP-42 AUTH. When set, the
+// vendored pool's AuthRequiredHandler is wired to sign kind-22242 auth
+// challenges with this key so subscriptions survive an auth-required CLOSED.
+// A nil signer leaves the handler unset – the pool will close the
+// subscription with the original reason rather than hanging.
+func (c *Client) WithSigner(signer Signer) *Client {
+	if c == nil {
+		return nil
+	}
+	c.signer = signer
+	if c.pool != nil && signer != nil {
+		c.pool.AuthRequiredHandler = AuthHandlerFromSigner(signer)
+	}
+	return c
 }
 
 // RelayQueryOutcome is one relay's contribution to one fan-out.
@@ -824,6 +841,7 @@ func (c *Client) fetchFromRelay(ctx context.Context, relayURL string, filter gon
 		return nil, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageSubscribe, Cause: err}
 	}
 	events := make([]gonostr.Event, 0, 64)
+	authed := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -831,6 +849,21 @@ func (c *Client) fetchFromRelay(ctx context.Context, relayURL string, filter gon
 		case <-subscription.EndOfStoredEvents:
 			return events, nil
 		case reason := <-subscription.ClosedReason:
+			if strings.HasPrefix(reason, "auth-required:") && c.signer != nil && !authed {
+				authErr := relay.Auth(ctx, func(authCtx context.Context, ev *gonostr.Event) error {
+					return c.signer.SignEvent(authCtx, ev)
+				})
+				if authErr != nil {
+					return events, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageClosed, Cause: fmt.Errorf("auth failed: %w", authErr)}
+				}
+				authed = true
+				var subErr error
+				subscription, subErr = relay.Subscribe(subscriptionCtx, filter, gonostr.SubscriptionOptions{MaxWaitForEOSE: time.Duration(math.MaxInt64)})
+				if subErr != nil {
+					return events, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageSubscribe, Cause: subErr}
+				}
+				continue
+			}
 			return events, &RelayQueryFailure{Relay: relayURL, Stage: RelayStageClosed, Cause: fmt.Errorf("relay closed the subscription: %s", reason)}
 		case event, more := <-subscription.Events:
 			if !more {

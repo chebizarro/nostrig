@@ -29,7 +29,7 @@ type EventFetcher interface {
 
 // EventPublisher is satisfied by internal/nostr.Publisher and by tests.
 type EventPublisher interface {
-	Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) error
+	Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) ([]nip34.RelayPublishResult, error)
 }
 
 // RelayBackendOptions configure the relay-as-source-of-truth beads store.
@@ -207,7 +207,8 @@ func (b *RelayBackend) publish(ctx context.Context, events []*gonostr.Event) err
 	if publisher == nil {
 		return fmt.Errorf("direct relay writes require an explicit publisher; use the ContextVM task API for production mutations")
 	}
-	return publisher.Publish(ctx, relays, b.opts.Signer, events)
+	_, err := publisher.Publish(ctx, relays, b.opts.Signer, events)
+	return err
 }
 
 func (b *RelayBackend) now() time.Time {

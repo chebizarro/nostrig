@@ -73,6 +73,9 @@ type Script struct {
 	// reason. Empty accepts. It exists so "the relay said no" can be told apart
 	// from "the relay was not there", which are different facts about a write.
 	RefusePublishReason string
+	// AuthChallengeCount is how many REQs per connection get a CLOSED
+	// auth-required challenge before the relay answers normally.
+	AuthChallengeCount int
 }
 
 // Relay is a running in-process relay.
@@ -84,12 +87,14 @@ type Relay struct {
 	mu           sync.Mutex
 	live         []*websocket.Conn
 	killed       bool
+	authCounts   map[*websocket.Conn]int
+	authEvents   []gonostr.Event
 }
 
 // Start runs a relay for the lifetime of the test.
 func Start(t testing.TB, script Script) *Relay {
 	t.Helper()
-	relay := &Relay{script: script}
+	relay := &Relay{script: script, authCounts: make(map[*websocket.Conn]int)}
 	relay.server = httptest.NewServer(http.HandlerFunc(relay.handle))
 	t.Cleanup(relay.server.Close)
 	return relay
@@ -186,6 +191,23 @@ func (r *Relay) handle(writer http.ResponseWriter, request *http.Request) {
 		if json.Unmarshal(frame[0], &label) != nil {
 			continue
 		}
+		if label == "AUTH" {
+			// Accept AUTH frames and acknowledge with OK: the pool's relay.Auth()
+			// sends an AUTH envelope and waits for an OK callback keyed by event ID.
+			var authEvent gonostr.Event
+			_ = json.Unmarshal(frame[1], &authEvent)
+			r.mu.Lock()
+			r.authEvents = append(r.authEvents, authEvent)
+			r.mu.Unlock()
+			payload, err := json.Marshal([]any{"OK", authEvent.ID.Hex(), true, ""})
+			if err != nil {
+				return
+			}
+			if connection.Write(ctx, websocket.MessageText, payload) != nil {
+				return
+			}
+			continue
+		}
 		if label == "EVENT" {
 			// A published EVENT is acknowledged so a publish path can be tested
 			// over a real socket. Without this a relay silently swallowed every
@@ -240,11 +262,37 @@ func (r *Relay) acknowledge(ctx context.Context, connection *websocket.Conn, raw
 // Publications is how many EVENT frames this relay has been sent.
 func (r *Relay) Publications() int { return int(r.publications.Load()) }
 
+// AuthEvents returns the kind-22242 AUTH events the relay has received.
+func (r *Relay) AuthEvents() []gonostr.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]gonostr.Event(nil), r.authEvents...)
+}
+
 // answer plays the script for one subscription and reports whether the
 // connection should stay open.
 func (r *Relay) answer(ctx context.Context, connection *websocket.Conn, subscriptionID string) bool {
 	r.mu.Lock()
 	script := r.script
+	if script.AuthChallengeCount > 0 && r.authCounts[connection] < script.AuthChallengeCount {
+		r.authCounts[connection]++
+		r.mu.Unlock()
+		// NIP-42: send AUTH challenge first so the vendored relay's r.challenge is populated,
+		// then send CLOSED auth-required so the pool knows auth is needed.
+		authPayload, err := json.Marshal([]any{"AUTH", "test challenge " + subscriptionID})
+		if err != nil {
+			return false
+		}
+		if connection.Write(ctx, websocket.MessageText, authPayload) != nil {
+			return false
+		}
+		reason := "auth-required: challenge " + subscriptionID
+		payload, err := json.Marshal([]any{"CLOSED", subscriptionID, reason})
+		if err != nil {
+			return false
+		}
+		return connection.Write(ctx, websocket.MessageText, payload) == nil
+	}
 	r.mu.Unlock()
 
 	for _, event := range script.Events {

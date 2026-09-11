@@ -3,6 +3,8 @@ import { parseStrictJson } from '../wire/canonical-json'
 import { filterToWire, type FilterSet } from '../nostr/filter'
 import type { RelaySocket, RelaySocketFactory } from './socket'
 
+export type AuthSigner = (unsigned: Omit<NostrEvent, 'id' | 'sig' | 'pubkey'>) => NostrEvent
+
 /** Socket lifecycle only. Completeness remains a FreshnessEvidence decision. */
 export type RelayPhase = 'idle' | 'connecting' | 'subscribed' | 'backing-off' | 'offline' | 'stopped'
 
@@ -26,7 +28,7 @@ export type PoolEvent =
   | { readonly type: 'auth-required'; readonly relay: string; readonly digest: string; readonly reason: string }
   | { readonly type: 'relay-open'; readonly relay: string }
   | { readonly type: 'relay-down'; readonly relay: string; readonly reason: string }
-  | { readonly type: 'malformed'; readonly relay: string; readonly reason: string }
+  | { readonly type: 'malformed'; readonly relay: string; readonly reason: string; readonly digest?: string }
   | { readonly type: 'ok'; readonly relay: string; readonly eventId: string; readonly accepted: boolean; readonly reason: string }
 
 export interface RelayPoolOptions {
@@ -40,6 +42,7 @@ export interface RelayPoolOptions {
   readonly random?: () => number
   readonly online?: boolean
   readonly signal?: AbortSignal
+  readonly signer?: AuthSigner
 }
 
 export interface RelaySubscriptionOptions {
@@ -74,6 +77,8 @@ interface Connection {
   readonly closedAttempts: Map<string, number>
   readonly closedRetryHandles: Map<string, unknown>
   readonly terminalSubscriptions: Set<string>
+  readonly authRetried: Set<string>
+  authChallenge?: string
 }
 
 const BASE_BACKOFF_MS = 1_000
@@ -101,6 +106,7 @@ export class RelayPool {
         lastMessageAt: null, lastEOSEAt: null, lastErrorCode: null, disconnectedGap: false,
         live: new Map(), settledDurable: new Set(), closedAttempts: new Map(),
         closedRetryHandles: new Map(), terminalSubscriptions: new Set(),
+        authRetried: new Set(),
       })
     }
     options.signal?.addEventListener('abort', () => this.close(), { once: true })
@@ -170,6 +176,8 @@ export class RelayPool {
         connection.live.clear()
         connection.settledDurable.clear()
         connection.terminalSubscriptions.clear()
+        connection.authRetried.clear()
+        connection.authChallenge = undefined
         this.cancelSubscriptionRetries(connection)
         connection.phase = 'offline'
         connection.nextAttemptAt = null
@@ -199,9 +207,27 @@ export class RelayPool {
       connection.live.clear()
       connection.settledDurable.clear()
       connection.terminalSubscriptions.clear()
+      connection.authRetried.clear()
+      connection.authChallenge = undefined
       this.cancelSubscriptionRetries(connection)
       connection.phase = 'stopped'
       connection.nextAttemptAt = null
+    }
+    this.emitHealth()
+  }
+
+  private retryAfterAuth(connection: Connection): void {
+    const retry = new Map<string, Subscription>()
+    for (const [id, subscription] of this.subscriptions) {
+      if (connection.terminalSubscriptions.has(id) && !connection.authRetried.has(id)) {
+        connection.authRetried.add(id)
+        connection.closedAttempts.delete(id)
+        retry.set(id, subscription)
+      }
+    }
+    for (const [id, subscription] of retry) {
+      connection.terminalSubscriptions.delete(id)
+      this.sendRequest(connection, subscription)
     }
     this.emitHealth()
   }
@@ -264,6 +290,8 @@ export class RelayPool {
         connection.live.clear()
         connection.settledDurable.clear()
         connection.terminalSubscriptions.clear()
+        connection.authRetried.clear()
+        connection.authChallenge = undefined
         this.cancelSubscriptionRetries(connection)
         this.options.onEvent({ type: 'relay-open', relay: connection.url })
         for (const subscription of this.subscriptions.values()) this.sendRequest(connection, subscription)
@@ -297,6 +325,8 @@ export class RelayPool {
     connection.live.clear()
     connection.settledDurable.clear()
     connection.terminalSubscriptions.clear()
+    connection.authRetried.clear()
+    connection.authChallenge = undefined
     this.cancelSubscriptionRetries(connection)
     connection.lastErrorCode = 'relay-disconnected'
     connection.disconnectedGap = this.hasDurableSubscriptions()
@@ -366,7 +396,7 @@ export class RelayPool {
         try {
           this.options.onEvent({ type: 'event', relay: connection.url, digest: subscription.digest, event: decodeNostrEvent(message[2]) })
         } catch (error) {
-          this.options.onEvent({ type: 'malformed', relay: connection.url, reason: `EVENT payload: ${(error as Error).message}` })
+          this.options.onEvent({ type: 'malformed', relay: connection.url, reason: `EVENT payload: ${(error as Error).message}`, digest: subscription.digest })
         }
         break
       }
@@ -377,6 +407,7 @@ export class RelayPool {
           if (!subscription.volatile) connection.settledDurable.add(subscription.id)
           connection.closedAttempts.delete(subscription.id)
           connection.terminalSubscriptions.delete(subscription.id)
+          connection.authRetried.delete(subscription.id)
           this.options.onEvent({ type: 'eose', relay: connection.url, digest: subscription.digest })
           this.resetAttemptsIfSettled(connection)
         }
@@ -393,6 +424,9 @@ export class RelayPool {
             connection.terminalSubscriptions.add(subscription.id)
             connection.lastErrorCode = 'relay-auth-required'
             this.options.onEvent({ type: 'auth-required', relay: connection.url, digest: subscription.digest, reason })
+            if (connection.authChallenge !== undefined) {
+              this.retryAfterAuth(connection)
+            }
           } else {
             connection.lastErrorCode = 'relay-closed-subscription'
             this.options.onEvent({ type: 'closed', relay: connection.url, digest: subscription.digest, reason })
@@ -416,8 +450,22 @@ export class RelayPool {
       case 'OK':
         this.options.onEvent({ type: 'ok', relay: connection.url, eventId: typeof message[1] === 'string' ? message[1] : '', accepted: message[2] === true, reason: typeof message[3] === 'string' ? message[3] : '' })
         break
+      case 'AUTH': {
+        const challenge = typeof message[1] === 'string' ? message[1] : ''
+        if (this.options.signer === undefined || challenge === '') break
+        connection.authChallenge = challenge
+        const unsignedAuth: Omit<NostrEvent, 'id' | 'sig' | 'pubkey'> = {
+          kind: 22242,
+          created_at: Math.floor(this.now() / 1000),
+          tags: [['relay', connection.url], ['challenge', challenge]],
+          content: '',
+        }
+        const signed = this.options.signer(unsignedAuth)
+        connection.socket?.send(JSON.stringify(['AUTH', signed]))
+        this.retryAfterAuth(connection)
+        break
+      }
       case 'NOTICE':
-      case 'AUTH':
         break
       default:
         this.options.onEvent({ type: 'malformed', relay: connection.url, reason: `unknown relay verb ${JSON.stringify(verb)}` })

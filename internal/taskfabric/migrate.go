@@ -95,7 +95,7 @@ func Migrate(ctx context.Context, opts MigrateOptions) (*MigrateResult, error) {
 	if len(relays) == 0 {
 		return nil, fmt.Errorf("migrate requires at least one relay")
 	}
-	if err := publisher.Publish(ctx, relays, opts.Signer, events); err != nil {
+	if err := publishResultError(publisher.Publish(ctx, relays, opts.Signer, events)); err != nil {
 		return nil, err
 	}
 	result.PublishedCount = len(events)

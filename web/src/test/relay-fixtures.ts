@@ -342,6 +342,14 @@ export interface RelayScript {
   readonly reverse?: boolean
   /** Emit a frame the client cannot parse before anything else. */
   readonly garbageFirst?: boolean
+  /** How the relay responds to EVENT (publish) frames. */
+  readonly okMode?: 'accept' | 'refuse' | 'duplicate' | 'silent' | 'disconnect'
+  /** The reason string for a refusal OK frame. */
+  readonly okRefuseReason?: string
+  /** Emit an AUTH challenge frame after connection opens. */
+  readonly authChallenge?: boolean
+  /** Send a deliberately malformed EVENT frame (triggers EVENT-decode catch). */
+  readonly malformedEventPayload?: boolean
 }
 
 export interface FakeRelay {
@@ -430,6 +438,27 @@ export function fakeRelayFleet(specs: readonly { url: string; script: RelayScrip
         }
         const frame = JSON.parse(payload) as unknown[]
         if (frame[0] !== 'REQ') {
+          if (frame[0] === 'EVENT') {
+            queueMicrotask(() => {
+              if (closed) return
+              const okMode = relay.script.okMode ?? 'accept'
+              const eventId = typeof frame[1] === 'object' && frame[1] !== null && typeof (frame[1] as Record<string, unknown>)['id'] === 'string'
+                ? (frame[1] as Record<string, unknown>)['id'] as string
+                : ''
+              if (okMode === 'silent') return
+              if (okMode === 'disconnect') {
+                closed = true
+                handlers.onClose('relay dropped the connection')
+                return
+              }
+              const reason = okMode === 'refuse' ? (relay.script.okRefuseReason ?? 'blocked') : ''
+              const accepted = okMode !== 'refuse'
+              handlers.onMessage(JSON.stringify(['OK', eventId, accepted, reason]))
+              if (okMode === 'duplicate') {
+                handlers.onMessage(JSON.stringify(['OK', eventId, accepted, reason]))
+              }
+            })
+          }
           return
         }
         const subscriptionId = frame[1] as string
@@ -457,7 +486,11 @@ export function fakeRelayFleet(specs: readonly { url: string; script: RelayScrip
               if (closed) {
                 return
               }
-              handlers.onMessage(JSON.stringify(['EVENT', subscriptionId, event]))
+                if (script.malformedEventPayload === true) {
+                handlers.onMessage(JSON.stringify(['EVENT', subscriptionId, 'not-a-valid-event-object']))
+              } else {
+                handlers.onMessage(JSON.stringify(['EVENT', subscriptionId, event]))
+              }
               delivered += 1
               if (script.dropAfterEvents !== undefined && delivered >= script.dropAfterEvents) {
                 closed = true
@@ -482,6 +515,9 @@ export function fakeRelayFleet(specs: readonly { url: string; script: RelayScrip
       }
       if (!closed) {
         handlers.onOpen()
+        if (relay.script.authChallenge === true) {
+          handlers.onMessage(JSON.stringify(['AUTH', 'challenge-token']))
+        }
       }
     })
     return socket

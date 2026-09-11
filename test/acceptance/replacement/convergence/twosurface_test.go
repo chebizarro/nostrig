@@ -302,7 +302,7 @@ func (s *twoSurfaceScenario) publishCommand(t *testing.T, actor convergenceActor
 		t.Fatal(err)
 	}
 	defer waiter.Close()
-	if err := manifestnostr.NewPublisher().Publish(context.Background(), relays, actor.Signer, []*gonostr.Event{command}); err != nil {
+	if _, err := manifestnostr.NewPublisher().Publish(context.Background(), relays, actor.Signer, []*gonostr.Event{command}); err != nil {
 		t.Fatalf("publish %s: %v", method, err)
 	}
 	response, err := waiter.Wait()

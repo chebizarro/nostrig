@@ -372,17 +372,17 @@ type observedPublisher struct {
 	observer *serviceObserver
 }
 
-func (p observedPublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) error {
+func (p observedPublisher) Publish(ctx context.Context, relays []string, signer nip34.Signer, events []*gonostr.Event) ([]nip34.RelayPublishResult, error) {
 	started := time.Now()
-	err := p.next.Publish(ctx, relays, signer, events)
+	results, err := p.next.Publish(ctx, relays, signer, events)
 	elapsed := time.Since(started)
 	if err == nil {
 		p.observer.recordPublished(events, elapsed)
 	} else {
 		p.observer.observePublishLatency(elapsed)
 	}
-	p.observer.recordPublishMetrics(err, elapsed)
-	return err
+	p.observer.recordPublishMetrics(results, err, elapsed)
+	return results, err
 }
 
 // recordPublishMetrics reports per-relay reach.
@@ -392,11 +392,29 @@ func (p observedPublisher) Publish(ctx context.Context, relays []string, signer 
 // is the same two-answer honesty the publication report carries: collapsing it
 // to one outcome would make a partially available pool indistinguishable from a
 // total one on a graph.
-func (o *serviceObserver) recordPublishMetrics(err error, elapsed time.Duration) {
+func (o *serviceObserver) recordPublishMetrics(results []nip34.RelayPublishResult, err error, elapsed time.Duration) {
 	if o == nil {
 		return
 	}
 	repository := o.metricsRepository()
+	if len(results) > 0 {
+		var acknowledged, pending []string
+		for _, r := range results {
+			if r.OK {
+				acknowledged = append(acknowledged, r.Relay)
+			} else {
+				pending = append(pending, r.Relay)
+			}
+		}
+		outcome := "incomplete"
+		if len(acknowledged) == len(results) {
+			outcome = "ok"
+		} else if len(acknowledged) == 0 {
+			outcome = "error"
+		}
+		o.operational.RecordPublish(repository, outcome, acknowledged, pending, elapsed)
+		return
+	}
 	var quorum *nip34.QuorumError
 	if errors.As(err, &quorum) {
 		for _, report := range quorum.Reports {
