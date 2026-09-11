@@ -20,6 +20,7 @@ PATCHES=(
   "$REPO/docs/designs/khatru-blossom-client-defects.patch"
   "$REPO/docs/designs/khatru-blossom-auth-lifetime.patch"
   "$REPO/docs/designs/khatru-blossom-http-unification.patch"
+  "$REPO/docs/designs/gonostr-reconnect-cursor.patch"
 )
 
 [ -d "$FORK" ] || { echo "FAIL: fork missing at $FORK"; exit 1; }

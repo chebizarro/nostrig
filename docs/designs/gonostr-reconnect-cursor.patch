@@ -1,0 +1,17 @@
+--- a/pool.go
++++ b/pool.go
+@@ -546,10 +546,10 @@
+ 					select {
+ 					case evt, more := <-sub.Events:
+ 						if !more {
+-							// this means the connection was closed for weird reasons, like the server shut down
+-							// so we will update the filters here to include only events seem from now on
+-							// and try to reconnect until we succeed
+-							filter.Since = Now()
++							// The filter's since bound is inclusive. Keep the caller's original cursor
++							// so reconnect covers events created during the outage, including events
++							// whose timestamps are intentionally backdated. Replaying the inclusive
++							// window lets duplicate handling absorb overlap without excluding events.
+ 							debugLogf("[pool] retrying %s because sub.Events is broken\n", nm)
+ 							goto reconnect
+ 						}
