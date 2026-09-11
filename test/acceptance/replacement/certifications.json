@@ -206,6 +206,32 @@
    "notes": "A branch name is an identity: the association between a merged pull request and a task is derived from it, so a browser that generated a different name from the same task would be proposing work nothing could ever associate back."
   },
   {
+   "id": "padme",
+   "subject": "Padme bucket function: deterministic attachment-size padding for apparent-size obfuscation",
+   "corpus": "internal/protocol/testdata/v1",
+   "corpus_files": 2,
+   "go_owner": {
+    "kind": "go",
+    "package": "internal/protocol",
+    "test": "TestPadmeBucketSharedVectors",
+    "gate": "test"
+   },
+   "ts_consumers": [
+    {
+     "kind": "web",
+     "file": "web/src/domain/protocol/padme.test.ts",
+     "gate": "web-test"
+    }
+   ],
+   "landed_by": [
+    "nostrig-d8yt",
+    "nostrig-nlxe",
+    "nostrig-1sw7"
+   ],
+   "agreement": "bi",
+   "notes": "A shared numerical function the coordinator uses to pad attachment plaintexts so their observed size on a Blossom server reveals only a bucket, never the actual byte count. Two clients that disagreed on the bucket would pad differently and an observer could cross-reference the two sizes to recover the plaintext length. One of the two files — attachment-envelope-vectors.json — has no Go or TS consumer and is a dead artifact left from intermediate work on nostrig-1sw7; it is carried in the directory count for honesty but noted here so a future sweep can remove it."
+  },
+  {
    "id": "presence",
    "subject": "Ephemeral presence: device collapse, typing precedence, future-skew refusal",
    "corpus": "internal/protocol/testdata/web/v1/presence.json",

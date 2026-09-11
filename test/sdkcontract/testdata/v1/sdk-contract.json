@@ -2,7 +2,7 @@
   "schema": "manifest.sdk-contract-corpus.v1",
   "note": "Generated from the coordinator by test/sdkcontract. Read in place by sdk/ts/manifest; never copied. Regenerate with `make sdk-contract-corpus`.",
   "contract_version": "manifest.api.schema-contract.v1",
-  "contract_schema_id": "8fddb398f6c76cb912bd4d93f591c0f6e1939ae6668293677600d3baa3b67659",
+  "contract_schema_id": "32f38ee0bfec014ab07071ae2d90eea7bb04b93442eb4e1bc5a46e6e4d2ad1df",
   "method_manifest_version": "manifest.api.method-manifest.v1",
   "scope_profiles": [
     {

@@ -88,8 +88,14 @@ func (a *GrantBacked) ResolveRecipientRead(ctx context.Context, request notifica
 		}, nil
 	}
 
-	atSource := a.resolvePermission(read, request.Principal, request.Team, request.SourceCreatedAt, teampolicy.AuthorityCheckIngestHistorical)
-	current := a.resolvePermission(read, request.Principal, request.Team, request.Now, teampolicy.AuthorityCheckDispatchLive)
+	atSource := a.resolveReadAtSource(read, request.Principal, request.Team, request.SourceCreatedAt)
+	current := a.resolvePermission(read, teampolicy.PermissionRequest{
+		Repository: read.snapshot.Repository,
+		Signer:     request.Principal,
+		CommandAt:  request.Now,
+		Check:      teampolicy.AuthorityCheckDispatchLive,
+		Team:       request.Team,
+	})
 	return notificationworker.ReadAuthorityDecision{
 		AtSource: visibility(atSource),
 		Current:  visibility(current),
@@ -143,7 +149,13 @@ func (a *GrantBacked) ResolveRoot(ctx context.Context, repository, signer, revis
 	}
 	roots := map[string]struct{}{}
 	for _, team := range teams {
-		decision := a.resolvePermission(read, signer, team, instant, teampolicy.AuthorityCheckDispatchLive)
+		decision := a.resolvePermission(read, teampolicy.PermissionRequest{
+			Repository: read.snapshot.Repository,
+			Signer:     signer,
+			CommandAt:  instant,
+			Check:      teampolicy.AuthorityCheckDispatchLive,
+			Team:       team,
+		})
 		switch decision.Resolution {
 		case indexstore.AuthorizationAllowed:
 			if decision.RootPrincipal == "" {
@@ -213,10 +225,10 @@ func (a *GrantBacked) readProjection(ctx context.Context, repository, team, pinn
 	return read, nil
 }
 
-func (a *GrantBacked) resolvePermission(read projectionRead, signer, team string, instant int64, check teampolicy.AuthorityCheckKind) teampolicy.PermissionDecision {
-	snapshot := snapshotAt(read, instant)
+func (a *GrantBacked) resolvePermission(read projectionRead, req teampolicy.PermissionRequest) teampolicy.PermissionDecision {
+	snapshot := snapshotAt(read, req.CommandAt)
 	resolver, err := teampolicy.NewEffectivePermissionResolver(a.Store, teampolicy.ResolverOptions{
-		Clock: func() time.Time { return time.Unix(instant, 0).UTC() },
+		Clock: func() time.Time { return time.Unix(req.CommandAt, 0).UTC() },
 	})
 	if err != nil {
 		return teampolicy.PermissionDecision{
@@ -226,13 +238,7 @@ func (a *GrantBacked) resolvePermission(read projectionRead, signer, team string
 			Detail:       err.Error(),
 		}
 	}
-	decision := resolver.ResolveSnapshot(snapshot, teampolicy.PermissionRequest{
-		Repository: read.snapshot.Repository,
-		Signer:     signer,
-		CommandAt:  instant,
-		Check:      check,
-		Team:       team,
-	})
+	decision := resolver.ResolveSnapshot(snapshot, req)
 	decision.Generation = read.generation
 	return decision
 }

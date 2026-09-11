@@ -13,7 +13,7 @@ package manifest
 // ContractSchemaID is the published v1 schema identity this SDK was generated
 // against. A client may report it so a mismatch with a deployment is a fact
 // somebody can see rather than a puzzle.
-const ContractSchemaID = "8fddb398f6c76cb912bd4d93f591c0f6e1939ae6668293677600d3baa3b67659"
+const ContractSchemaID = "32f38ee0bfec014ab07071ae2d90eea7bb04b93442eb4e1bc5a46e6e4d2ad1df"
 
 // ContractVersion names the published contract generation.
 const ContractVersion = "manifest.api.schema-contract.v1"

@@ -65,6 +65,10 @@ var authorityCheckLedger = map[string]AuthorityCheckKind{
 	"internal/coordination/team_policy.go":   AuthorityCheckIngestHistorical,
 	"internal/coordination/template.go":      AuthorityCheckIngestHistorical,
 	"internal/coordination/workflow.go":      AuthorityCheckIngestHistorical,
+	// read_ingest.go: ingest — it answers whether a signer was authorized to
+	// read the source event at the instant that event was created; the
+	// reader's current clock is not evidence about the past.
+	"internal/notificationauthority/read_ingest.go": AuthorityCheckIngestHistorical,
 
 	// --- dispatch: a fresh request to act or read, judged against the clock --
 	"internal/coordination/intake_visibility.go": AuthorityCheckDispatchLive,
@@ -76,6 +80,13 @@ var authorityCheckLedger = map[string]AuthorityCheckKind{
 	"internal/taskfabric/team_policy_query.go":   AuthorityCheckDispatchLive,
 	"cmd/manifest/automation_planning.go":        AuthorityCheckDispatchLive,
 	"cmd/manifest/grant_cli.go":                  AuthorityCheckDispatchLive,
+	// authority.go: dispatch — it resolves current read authority and root
+	// mappings against the live clock, applying skew-window replay defence.
+	"internal/notificationauthority/authority.go": AuthorityCheckDispatchLive,
+	// notify_daemon.go: dispatch — the notification daemon verifies at
+	// startup that the signer is currently authorized to deliver
+	// notifications; a revoked or lapsed grant must be refused now.
+	"cmd/manifest/notify_daemon.go": AuthorityCheckDispatchLive,
 }
 
 // TestEveryPermissionRequestNamesItsAuthorityCheck reads the tree rather than
