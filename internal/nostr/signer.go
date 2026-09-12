@@ -155,6 +155,19 @@ func ConnectNIP46Signer(ctx context.Context, bunkerURL, clientSecretKey string) 
 	return NewNIP46Signer(client)
 }
 
+// ConnectNIP46SignerStable is ConnectNIP46Signer for capabilities that bind
+// policy to the client pubkey, such as the notification coordinator decrypter.
+// Signet and like bunkers authorize per client identity, so a freshly generated
+// ephemeral key would silently establish a session no operator configured. The
+// raw-key path in ConnectNIP46Signer keeps its generate-on-empty fallback for
+// interactive callers; this entry point refuses it.
+func ConnectNIP46SignerStable(ctx context.Context, bunkerURL, clientSecretKey string) (*NIP46Signer, error) {
+	if strings.TrimSpace(clientSecretKey) == "" {
+		return nil, fmt.Errorf("a stable nip46 client secret key is required; refusing to generate an ephemeral key")
+	}
+	return ConnectNIP46Signer(ctx, bunkerURL, clientSecretKey)
+}
+
 func (s *NIP46Signer) SignEvent(ctx context.Context, ev *gonostr.Event) error {
 	if ctx == nil {
 		return fmt.Errorf("context is nil")

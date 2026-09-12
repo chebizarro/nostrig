@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
 	gonostr "fiatjaf.com/nostr"
+	"github.com/spf13/cobra"
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
@@ -15,6 +15,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
+	nostrcrypto "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/notification"
 	"github.com/chebizarro/nostrig/internal/notificationworker"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -107,10 +108,11 @@ func newNotifyDaemonCmd() *cobra.Command {
 // notificationDaemonBootDependencies keep the fail-closed checks directly
 // testable without weakening the production path.
 type notificationDaemonBootDependencies struct {
-	lookupEnv           workspace.LookupEnv
-	resolveWorkerSigner func(context.Context, string) (notificationworker.DeliverySigner, string, error)
-	openIndex           func(context.Context, string) (notificationDaemonIndex, error)
-	buildAdapters       func([]workspace.AdapterConfig, workspace.LookupEnv) (*notificationworker.AdapterRegistry, error)
+	lookupEnv                workspace.LookupEnv
+	resolveWorkerSigner      func(context.Context, string) (notificationworker.DeliverySigner, string, error)
+	openIndex                func(context.Context, string) (notificationDaemonIndex, error)
+	buildAdapters            func([]workspace.AdapterConfig, workspace.LookupEnv) (*notificationworker.AdapterRegistry, error)
+	connectCoordinatorBunker func(context.Context, string, string) (nostrcrypto.BunkerDecryptClient, error)
 }
 
 type notificationDaemonIndex interface {
@@ -126,6 +128,9 @@ func defaultNotificationDaemonBootDependencies() notificationDaemonBootDependenc
 			return indexsqlite.Open(ctx, path, indexsqlite.Options{})
 		},
 		buildAdapters: buildNotificationAdapterRegistry,
+		connectCoordinatorBunker: func(ctx context.Context, bunkerURL, clientSecretKey string) (nostrcrypto.BunkerDecryptClient, error) {
+			return nostrcrypto.ConnectNIP46SignerStable(ctx, bunkerURL, clientSecretKey)
+		},
 	}
 }
 
@@ -192,7 +197,8 @@ func bootNotificationDaemon(cmd *cobra.Command, opts notifyOptions, deps notific
 	if err != nil {
 		return notificationDaemonBoot{}, fmt.Errorf("open notification index for boot validation: %w", err)
 	}
-	decrypter, err := resolveNotificationCoordinatorDecrypter(cmd.Context(), store, resolved, policy, policyPin, deps.lookupEnv)
+	decrypter, err := resolveNotificationCoordinatorDecrypter(cmd.Context(), store, resolved, policy, policyPin, deps.lookupEnv,
+		resolved.NotificationCoordinatorCanaryProbe, deps.connectCoordinatorBunker)
 	if err != nil {
 		_ = store.Close()
 		return notificationDaemonBoot{}, err

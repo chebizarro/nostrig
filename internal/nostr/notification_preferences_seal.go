@@ -20,6 +20,15 @@ import (
 // cannot distinguish a wrong key, malformed frame, or spliced binding.
 var ErrNotificationInterests = errors.New("notification interests could not be opened")
 
+// MaxCoordinatorSealedInterestsBytes is the largest padded plaintext a
+// coordinator-addressed seal may carry. Over NIP-46 the ciphertext travels
+// inside a NIP-44-encrypted request that must itself stay under the standard
+// 65,535-byte cap: 40,960 bytes of padded plaintext produces a ~54.7 KB
+// request, while the next Padme bucket (49,152) produces ~65.6 KB and is
+// rejected by Signet and any standard bunker. See
+// docs/designs/notification-architecture-correction.md S7 (nostrig-bsyh).
+const MaxCoordinatorSealedInterestsBytes = 40_960
+
 // NotificationPreferencesBinding is the public context repeated inside the
 // ciphertext because NIP-44 v2 has no associated data.
 type NotificationPreferencesBinding struct {
@@ -108,10 +117,14 @@ func sealNotificationInterests(binding NotificationPreferencesBinding, payload p
 		return protocol.NotificationPreferencesV1{}, fmt.Errorf("encode notification interests: %w", err)
 	}
 	bucket := protocol.PadmeBucket(uint64(len(plaintext)))
-	plaintext = append(plaintext, bytes.Repeat([]byte{' '}, int(bucket)-len(plaintext))...)
-	if len(plaintext) > 65535 {
-		return protocol.NotificationPreferencesV1{}, fmt.Errorf("notification interests exceed NIP-44 v2 maximum")
+	if bucket > MaxCoordinatorSealedInterestsBytes {
+		// The ceiling is a transport limit, not a crypto one: the NIP-46
+		// request that carries this ciphertext must fit the standard NIP-44
+		// 65,535-byte cap. Refuse before the encrypt so an oversized seal never
+		// pays the encryption cost. See S7.
+		return protocol.NotificationPreferencesV1{}, fmt.Errorf("notification interests exceed the %d-byte NIP-46 transport ceiling", MaxCoordinatorSealedInterestsBytes)
 	}
+	plaintext = append(plaintext, bytes.Repeat([]byte{' '}, int(bucket)-len(plaintext))...)
 	ciphertext, err := encrypt(string(plaintext))
 	if err != nil {
 		return protocol.NotificationPreferencesV1{}, fmt.Errorf("seal notification interests: %w", err)

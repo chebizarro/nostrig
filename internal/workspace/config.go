@@ -114,6 +114,12 @@ type Config struct {
 	// outside production; production requires a future remote decrypter capability.
 	NotificationCoordinatorCapabilityRef string `json:"notification_coordinator_capability_ref,omitempty"`
 
+	// NotificationCoordinatorCanaryProbe opts in to the negative-capability
+	// sign_event canary at boot. It defaults to false because the owner has not
+	// decided whether the probe is required in production (correction memo open
+	// question Q5, nostrig-bsyh).
+	NotificationCoordinatorCanaryProbe bool `json:"notification_coordinator_canary_probe,omitempty"`
+
 	NotificationPublishMaxAttempts int `json:"notification_publish_max_attempts,omitempty"`
 }
 
@@ -231,6 +237,7 @@ func NormalizeConfig(config Config) (Config, error) {
 		NotificationPolicyPin:                policyPin,
 		NotificationAdapters:                 adapters,
 		NotificationCoordinatorCapabilityRef: capabilityRef,
+		NotificationCoordinatorCanaryProbe:   config.NotificationCoordinatorCanaryProbe,
 		NotificationPublishMaxAttempts:       maxAttempts,
 	}, nil
 }

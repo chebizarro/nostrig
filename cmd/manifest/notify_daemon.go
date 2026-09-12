@@ -79,7 +79,8 @@ func resolveNotificationWorkerSigner(ctx context.Context, bunkerURL string) (not
 }
 
 func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexstore.Store, resolved workspace.Resolved,
-	policy, policyPin string, lookup workspace.LookupEnv,
+	policy, policyPin string, lookup workspace.LookupEnv, canaryProbe bool,
+	connectBunker func(context.Context, string, string) (nostrcrypto.BunkerDecryptClient, error),
 ) (nostrcrypto.Decrypter, error) {
 	if err := requireNotificationPolicyPin(ctx, store, resolved.RepositoryAddr, policyPin); err != nil {
 		return nil, err
@@ -95,17 +96,6 @@ func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexsto
 		}
 		return nil, nil
 	}
-	if isRemoteCoordinatorCapabilityURL(reference) {
-		pinned, err := cliapp.PinnedNotificationPrefsCoordinator(ctx, store, resolved.RepositoryAddr, policy, policyPin)
-		if err != nil {
-			return nil, fmt.Errorf("resolve pinned notification coordinator for remote decrypter: %w", err)
-		}
-		remote, err := nostrcrypto.NewRemoteCoordinatorDecrypter(reference, pinned)
-		if err != nil {
-			return nil, err
-		}
-		return remote, nil
-	}
 	ref, err := workspace.ResolveEnvReferenceCleared("notification_coordinator_capability_ref", reference, lookup)
 	if err != nil {
 		return nil, err
@@ -115,11 +105,26 @@ func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexsto
 		return nil, err
 	}
 	defer ref.Clear()
+
+	if isCoordinatorBunkerReference(raw) {
+		return resolveBunkerCoordinatorDecrypter(ctx, store, resolved, policy, policyPin, raw, canaryProbe, connectBunker)
+	}
+	if isRemoteCoordinatorCapabilityURL(raw) {
+		pinned, err := cliapp.PinnedNotificationPrefsCoordinator(ctx, store, resolved.RepositoryAddr, policy, policyPin)
+		if err != nil {
+			return nil, fmt.Errorf("resolve pinned notification coordinator for remote decrypter: %w", err)
+		}
+		remote, err := nostrcrypto.NewRemoteCoordinatorDecrypter(raw, pinned)
+		if err != nil {
+			return nil, err
+		}
+		return remote, nil
+	}
 	if len(raw) != 64 || raw != strings.ToLower(raw) {
-		return nil, fmt.Errorf("notification_coordinator_capability_ref must resolve to a 64-lowercase-hex secret or a remote decrypter URL")
+		return nil, fmt.Errorf("notification_coordinator_capability_ref must resolve to a 64-lowercase-hex secret, a bunker:// URL, or a remote decrypter URL")
 	}
 	if cliapp.IsProductionEnv() {
-		return nil, fmt.Errorf("raw notification coordinator secrets are forbidden when MANIFEST_ENV=production; configure a remote decrypter URL")
+		return nil, fmt.Errorf("raw notification coordinator secrets are forbidden when MANIFEST_ENV=production; configure a bunker:// or remote decrypter capability")
 	}
 	secret, err := gonostr.SecretKeyFromHex(raw)
 	if err != nil {
@@ -130,6 +135,41 @@ func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexsto
 		return nil, fmt.Errorf("notification coordinator pubkey %s does not satisfy policy pin: %w", coordinator, err)
 	}
 	return nostrcrypto.NewLocalCoordinatorDecrypter(secret), nil
+}
+
+// resolveBunkerCoordinatorDecrypter connects the NIP-46 transport and performs
+// the boot-time split-key check: the bunker's advertised public key must equal
+// the policy-pinned coordinator. The worker holds no coordinator secret.
+func resolveBunkerCoordinatorDecrypter(ctx context.Context, store indexstore.Store, resolved workspace.Resolved,
+	policy, policyPin, bunkerURL string, canaryProbe bool,
+	connectBunker func(context.Context, string, string) (nostrcrypto.BunkerDecryptClient, error),
+) (nostrcrypto.Decrypter, error) {
+	if connectBunker == nil {
+		return nil, fmt.Errorf("notification coordinator bunker transport is not configured")
+	}
+	pinned, err := cliapp.PinnedNotificationPrefsCoordinator(ctx, store, resolved.RepositoryAddr, policy, policyPin)
+	if err != nil {
+		return nil, fmt.Errorf("resolve pinned notification coordinator for bunker decrypter: %w", err)
+	}
+	clientSecretKey, err := cliapp.ResolveClientSecretKey("")
+	if err != nil {
+		return nil, fmt.Errorf("resolve notification coordinator client key: %w", err)
+	}
+	client, err := connectBunker(ctx, bunkerURL, clientSecretKey)
+	if err != nil {
+		return nil, fmt.Errorf("connect notification coordinator bunker: %w", err)
+	}
+	return nostrcrypto.NewBunkerCoordinatorDecrypter(ctx, client, pinned, nostrcrypto.BunkerCoordinatorOptions{CanarySignEventProbe: canaryProbe})
+}
+
+// isCoordinatorBunkerReference reports whether a resolved capability value is a
+// NIP-46 bunker URL.
+func isCoordinatorBunkerReference(value string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(parsed.Scheme, "bunker")
 }
 
 // isRemoteCoordinatorCapabilityURL reports whether a capability reference is an

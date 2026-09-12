@@ -228,3 +228,119 @@ func TestNotificationDaemonBootAcceptsSingleKeyWorkerPinMatch(t *testing.T) {
 		t.Fatal("single-key mode should not create a decrypter")
 	}
 }
+
+type stubCoordinatorBunker struct {
+	pubkey  gonostr.PubKey
+	signErr error
+}
+
+func (s stubCoordinatorBunker) Decrypt(context.Context, string, gonostr.PubKey) (string, error) {
+	return "", errors.New("decrypt is not exercised at boot")
+}
+
+func (s stubCoordinatorBunker) GetPublicKey(context.Context) (gonostr.PubKey, error) {
+	return s.pubkey, nil
+}
+
+func (s stubCoordinatorBunker) SignEvent(context.Context, *gonostr.Event) error {
+	return s.signErr
+}
+
+func TestNotificationDaemonBootAcceptsBunkerCoordinatorCapability(t *testing.T) {
+	t.Setenv("MANIFEST_SIGNER_CLIENT_SECRET_KEY", "772266dca45c8e38f1f5dcdd3b7c4a2ea2b0e8b4c6a4d0e2f0a1b2c3d4e5f607")
+	owner := inboxCLISigner(t)
+	repository, policy, _, _ := inboxCLIFixture(t, owner)
+	worker := gonostr.Generate()
+	coordinator := gonostr.Generate()
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
+	cmd, opts := parseNotificationDaemonBootOptions(t,
+		"--repo-addr", repository,
+		"--index-db", fixture.indexDB,
+		"--notification-worker-signer-ref", "env:MANIFEST_NOTIFICATION_WORKER",
+		"--notification-coordinator-capability-ref", "env:MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY",
+		"--policy", policy,
+		"--policy-event-id", policyPin)
+	deps := notificationDaemonTestDependencies(t, map[string]string{
+		"MANIFEST_NOTIFICATION_WORKER":                 "bunker://notification-worker",
+		"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY": "bunker://coordinator.example?relay=wss://relay.example",
+	}, worker)
+	var gotURL, gotKey string
+	deps.connectCoordinatorBunker = func(_ context.Context, bunkerURL, clientSecretKey string) (nostrcrypto.BunkerDecryptClient, error) {
+		gotURL, gotKey = bunkerURL, clientSecretKey
+		return stubCoordinatorBunker{pubkey: coordinator.Public()}, nil
+	}
+
+	boot, err := bootNotificationDaemon(cmd, opts, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer boot.Index.Close()
+	if boot.Decrypter == nil {
+		t.Fatal("bunker capability did not configure a decrypter")
+	}
+	if gotURL != "bunker://coordinator.example?relay=wss://relay.example" || gotKey != "772266dca45c8e38f1f5dcdd3b7c4a2ea2b0e8b4c6a4d0e2f0a1b2c3d4e5f607" {
+		t.Fatalf("bunker connect args url=%q key=%q", gotURL, gotKey)
+	}
+}
+
+func TestNotificationDaemonBootRefusesBunkerCoordinatorPinMismatch(t *testing.T) {
+	t.Setenv("MANIFEST_SIGNER_CLIENT_SECRET_KEY", "772266dca45c8e38f1f5dcdd3b7c4a2ea2b0e8b4c6a4d0e2f0a1b2c3d4e5f607")
+	owner := inboxCLISigner(t)
+	repository, policy, _, _ := inboxCLIFixture(t, owner)
+	worker := gonostr.Generate()
+	coordinator := gonostr.Generate()
+	impostor := gonostr.Generate()
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
+	cmd, opts := parseNotificationDaemonBootOptions(t,
+		"--repo-addr", repository,
+		"--index-db", fixture.indexDB,
+		"--notification-worker-signer-ref", "env:MANIFEST_NOTIFICATION_WORKER",
+		"--notification-coordinator-capability-ref", "env:MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY",
+		"--policy", policy,
+		"--policy-event-id", policyPin)
+	deps := notificationDaemonTestDependencies(t, map[string]string{
+		"MANIFEST_NOTIFICATION_WORKER":                 "bunker://notification-worker",
+		"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY": "bunker://coordinator.example?relay=wss://relay.example",
+	}, worker)
+	deps.connectCoordinatorBunker = func(context.Context, string, string) (nostrcrypto.BunkerDecryptClient, error) {
+		return stubCoordinatorBunker{pubkey: impostor.Public()}, nil
+	}
+
+	_, err := bootNotificationDaemon(cmd, opts, deps)
+	if err == nil || !strings.Contains(err.Error(), "does not match policy-pinned coordinator") ||
+		!strings.Contains(err.Error(), coordinator.Public().Hex()) {
+		t.Fatalf("bunker pin mismatch error = %v", err)
+	}
+}
+
+func TestNotificationDaemonBootCanaryProbeIsOptIn(t *testing.T) {
+	t.Setenv("MANIFEST_SIGNER_CLIENT_SECRET_KEY", "772266dca45c8e38f1f5dcdd3b7c4a2ea2b0e8b4c6a4d0e2f0a1b2c3d4e5f607")
+	owner := inboxCLISigner(t)
+	repository, policy, _, _ := inboxCLIFixture(t, owner)
+	worker := gonostr.Generate()
+	coordinator := gonostr.Generate()
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
+	cmd, opts := parseNotificationDaemonBootOptions(t,
+		"--repo-addr", repository,
+		"--index-db", fixture.indexDB,
+		"--notification-worker-signer-ref", "env:MANIFEST_NOTIFICATION_WORKER",
+		"--notification-coordinator-capability-ref", "env:MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY",
+		"--policy", policy,
+		"--policy-event-id", policyPin)
+	deps := notificationDaemonTestDependencies(t, map[string]string{
+		"MANIFEST_NOTIFICATION_WORKER":                   "bunker://notification-worker",
+		"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY":   "bunker://coordinator.example?relay=wss://relay.example",
+		"MANIFEST_NOTIFICATION_COORDINATOR_CANARY_PROBE": "true",
+	}, worker)
+	deps.connectCoordinatorBunker = func(context.Context, string, string) (nostrcrypto.BunkerDecryptClient, error) {
+		return stubCoordinatorBunker{pubkey: coordinator.Public()}, nil
+	}
+
+	_, err := bootNotificationDaemon(cmd, opts, deps)
+	if err == nil || !strings.Contains(err.Error(), "canary") {
+		t.Fatalf("canary probe error = %v", err)
+	}
+}

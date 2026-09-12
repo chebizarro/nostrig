@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/chebizarro/nostrig/internal/envutil"
@@ -52,6 +53,7 @@ type ResolvedSources struct {
 	NotificationPolicyPin                ValueSource `json:"notification_policy_pin"`
 	NotificationAdapters                 ValueSource `json:"notification_adapters"`
 	NotificationCoordinatorCapabilityRef ValueSource `json:"notification_coordinator_capability_ref"`
+	NotificationCoordinatorCanaryProbe   ValueSource `json:"notification_coordinator_canary_probe"`
 }
 
 // Resolved is canonical command configuration. IndexPath is absolute.
@@ -65,6 +67,7 @@ type Resolved struct {
 	NotificationPolicyPin                string          `json:"notification_policy_pin"`
 	NotificationAdapters                 []AdapterConfig `json:"notification_adapters"`
 	NotificationCoordinatorCapabilityRef string          `json:"notification_coordinator_capability_ref"`
+	NotificationCoordinatorCanaryProbe   bool            `json:"notification_coordinator_canary_probe"`
 	Sources                              ResolvedSources `json:"sources"`
 	Workspace                            *Discovery      `json:"workspace,omitempty"`
 	Config                               *Config         `json:"-"`
@@ -249,6 +252,20 @@ func Resolve(options ResolveOptions) (Resolved, error) {
 	}
 	if err != nil {
 		return Resolved{}, err
+	}
+
+	if value, ok := lookup("MANIFEST_NOTIFICATION_COORDINATOR_CANARY_PROBE"); ok {
+		parsed, parseErr := strconv.ParseBool(strings.TrimSpace(value))
+		if parseErr != nil {
+			return Resolved{}, fmt.Errorf("MANIFEST_NOTIFICATION_COORDINATOR_CANARY_PROBE must be a boolean: %w", parseErr)
+		}
+		resolved.NotificationCoordinatorCanaryProbe = parsed
+		resolved.Sources.NotificationCoordinatorCanaryProbe = SourceEnvironment
+	} else if config != nil {
+		resolved.NotificationCoordinatorCanaryProbe = config.NotificationCoordinatorCanaryProbe
+		resolved.Sources.NotificationCoordinatorCanaryProbe = SourceWorkspace
+	} else {
+		resolved.Sources.NotificationCoordinatorCanaryProbe = SourceDefault
 	}
 
 	if options.Overrides.IndexPath != nil {
