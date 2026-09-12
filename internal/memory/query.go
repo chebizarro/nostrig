@@ -327,7 +327,7 @@ func (s *QueryService) Prime(ctx context.Context, principal ReadPrincipal, reque
 	if err != nil {
 		return PrimeResult{}, err
 	}
-	prime, err := PackPrime(result.Memories, request, result.GenerationID, at, s.Custodian)
+	prime, err := PackPrime(ctx, result.Memories, request, result.GenerationID, at, s.Custodian)
 	if err != nil {
 		return PrimeResult{}, err
 	}
@@ -337,7 +337,7 @@ func (s *QueryService) Prime(ctx context.Context, principal ReadPrincipal, reque
 
 // PackPrime deterministically ranks and atomically packs an already authorized
 // candidate set. Its result is independent of input row order.
-func PackPrime(records []indexstore.MemoryRecord, request PrimeRequest, generationID string, at time.Time, custodian *epochcustody.Custodian) (PrimeResult, error) {
+func PackPrime(ctx context.Context, records []indexstore.MemoryRecord, request PrimeRequest, generationID string, at time.Time, custodian *epochcustody.Custodian) (PrimeResult, error) {
 	if (request.MaxBytes > 0) == (request.MaxTokens > 0) {
 		return PrimeResult{}, fmt.Errorf("exactly one of max_bytes or max_tokens is required")
 	}
@@ -345,7 +345,7 @@ func PackPrime(records []indexstore.MemoryRecord, request PrimeRequest, generati
 	opened := records[:0]
 	for _, record := range records {
 		if record.Snapshot.Sensitivity.RequiresSealing() && record.Snapshot.Sealed != nil {
-			decrypted, include, err := openSealedForKeyHolder(context.Background(), custodian, record)
+			decrypted, include, err := openSealedForKeyHolder(ctx, custodian, record)
 			if err != nil || !include {
 				omittedSealed++
 				continue

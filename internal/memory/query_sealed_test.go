@@ -94,8 +94,8 @@ func sealedMemoryRecord(t *testing.T, team string, epoch uint64, keyName, title,
 		Key: indexstore.MemoryKey{Repository: repo, MemoryID: memID},
 		Snapshot: protocol.MemorySnapshotV1{
 			Key: keyName, Sensitivity: protocol.MemorySensitivityPrivate,
-			Sealed:     &sealed,
-			UpdatedAt:  1,
+			Sealed:    &sealed,
+			UpdatedAt: 1,
 		},
 		Completeness: indexstore.CompletenessComplete,
 	}
@@ -236,7 +236,7 @@ func TestPackPrime_SealedWithNoCustodian_Omitted(t *testing.T) {
 	sealed := sealedMemoryRecord(t, team, 1, "sealed-key", "Sealed", "secret body", nil)
 	plain := plaintextMemoryRecord("plain-key", "Plain", "clear body")
 
-	result, err := PackPrime([]indexstore.MemoryRecord{sealed, plain},
+	result, err := PackPrime(context.Background(), []indexstore.MemoryRecord{sealed, plain},
 		PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -272,7 +272,7 @@ func TestPackPrime_SealedKeyHolder_OmittedBecauseWrongKey(t *testing.T) {
 	sealed := sealedMemoryRecord(t, team2, 1, "sealed-key", "Should not open", "body", nil)
 	plain := plaintextMemoryRecord("plain-key", "Plain", "clear body")
 
-	result, err := PackPrime([]indexstore.MemoryRecord{sealed, plain},
+	result, err := PackPrime(context.Background(), []indexstore.MemoryRecord{sealed, plain},
 		PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), custodian)
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +322,7 @@ func TestPackPrime_SealedKeyHolderMatching_DecryptedInPack(t *testing.T) {
 	}
 	plainRecord := plaintextMemoryRecord("plain-key", "Plain", "clear body")
 
-	result, err := PackPrime([]indexstore.MemoryRecord{plainRecord, sealedRecord},
+	result, err := PackPrime(context.Background(), []indexstore.MemoryRecord{plainRecord, sealedRecord},
 		PrimeRequest{Repository: "repo", Query: "Secret", MaxBytes: 1000}, "gen", time.Unix(1, 0), custodian)
 	if err != nil {
 		t.Fatal(err)
@@ -338,6 +338,24 @@ func TestPackPrime_SealedKeyHolderMatching_DecryptedInPack(t *testing.T) {
 	}
 	if !hasDecrypted {
 		t.Fatalf("decrypted sealed memory should be in pack; entries=%+v", result.Entries)
+	}
+}
+
+func TestPackPrime_SealedOpenUsesCallerContext(t *testing.T) {
+	custodian, sealed := sealedSearchHolder(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	result, err := PackPrime(ctx, []indexstore.MemoryRecord{sealed},
+		PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), custodian)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.OmittedSealed != 1 {
+		t.Fatalf("canceled sealed open omitted %d records, want 1", result.OmittedSealed)
+	}
+	if len(result.Entries) != 0 {
+		t.Fatalf("canceled sealed open packed entries: %+v", result.Entries)
 	}
 }
 
@@ -357,7 +375,7 @@ func TestFourWayConsistency_AllPathsSkipOrOpenSame(t *testing.T) {
 	plain := plaintextMemoryRecord("plain-key", "Plain Title", "clear body")
 
 	// Path 1: PackPrime with nil custodian (non-holder)
-	result1, err := PackPrime([]indexstore.MemoryRecord{sealed, plain},
+	result1, err := PackPrime(context.Background(), []indexstore.MemoryRecord{sealed, plain},
 		PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +385,7 @@ func TestFourWayConsistency_AllPathsSkipOrOpenSame(t *testing.T) {
 	}
 
 	// Path 2: PackPrime with wrong-key custodian (non-holder via key mismatch)
-	result2, err := PackPrime([]indexstore.MemoryRecord{sealed, plain},
+	result2, err := PackPrime(context.Background(), []indexstore.MemoryRecord{sealed, plain},
 		PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), custodian)
 	if err != nil {
 		t.Fatal(err)
@@ -395,9 +413,9 @@ func TestFourWayConsistency_AllPathsSkipOrOpenSame(t *testing.T) {
 			t.Fatalf("%s: plain record should be included", name)
 		}
 	}
-	r, _ := PackPrime([]indexstore.MemoryRecord{plain}, PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), nil)
+	r, _ := PackPrime(context.Background(), []indexstore.MemoryRecord{plain}, PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), nil)
 	checkInclude("path1 pack", len(r.Entries) == 1)
-	r, _ = PackPrime([]indexstore.MemoryRecord{plain}, PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), custodian)
+	r, _ = PackPrime(context.Background(), []indexstore.MemoryRecord{plain}, PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), custodian)
 	checkInclude("path2 pack", len(r.Entries) == 1)
 	_, inc, _ := openSealedForKeyHolder(context.Background(), nil, plain)
 	checkInclude("path3 openSeal", inc)
@@ -414,7 +432,7 @@ func TestEmptyScopeSealedIsSkippedLikeNonHolder(t *testing.T) {
 	team := sealedTestTeam(t, strings.ToLower(secret.Public().Hex()))
 	sealed := sealedMemoryRecord(t, team, 1, "sealed-key", "Sealed", "body", nil)
 
-	result, err := PackPrime([]indexstore.MemoryRecord{sealed},
+	result, err := PackPrime(context.Background(), []indexstore.MemoryRecord{sealed},
 		PrimeRequest{MaxBytes: 1000}, "gen", time.Unix(1, 0), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -438,7 +456,7 @@ func TestNonHolderSingleSealedDoesNotBreakRest(t *testing.T) {
 	plain1 := plaintextMemoryRecord("alpha", "Alpha", "first")
 	plain2 := plaintextMemoryRecord("beta", "Beta", "second")
 
-	result, err := PackPrime([]indexstore.MemoryRecord{plain1, sealed, plain2},
+	result, err := PackPrime(context.Background(), []indexstore.MemoryRecord{plain1, sealed, plain2},
 		PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), nil)
 	if err != nil {
 		t.Fatal(err)

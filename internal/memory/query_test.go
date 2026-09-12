@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -18,7 +19,7 @@ func TestPackPrimeDeterministicAndAtomicBudgets(t *testing.T) {
 	records := []indexstore.MemoryRecord{large, small}
 	_, smallText := RenderPrimeEntry(small)
 	request := PrimeRequest{Repository: "repo", Query: "alpha beta", MaxBytes: len(smallText), At: at}
-	first, err := PackPrime(records, request, "generation", at, nil)
+	first, err := PackPrime(context.Background(), records, request, "generation", at, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func TestPackPrimeDeterministicAndAtomicBudgets(t *testing.T) {
 		t.Fatalf("atomic byte packing=%#v", first)
 	}
 	slices.Reverse(records)
-	second, err := PackPrime(records, request, "generation", at, nil)
+	second, err := PackPrime(context.Background(), records, request, "generation", at, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ func TestPackPrimeDeterministicAndAtomicBudgets(t *testing.T) {
 func TestPackPrimeTokenBoundaryAndRanking(t *testing.T) {
 	key := primeRecord("exact", "title", "one two", 1, "c")
 	title := primeRecord("other", "exact", "body", 99, "d")
-	result, err := PackPrime([]indexstore.MemoryRecord{title, key}, PrimeRequest{Repository: "repo", Query: "exact", MaxTokens: 4}, "g", time.Unix(20, 0), nil)
+	result, err := PackPrime(context.Background(), []indexstore.MemoryRecord{title, key}, PrimeRequest{Repository: "repo", Query: "exact", MaxTokens: 4}, "g", time.Unix(20, 0), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func TestPackPrimeTokenBoundaryAndRanking(t *testing.T) {
 func TestPackPrimeFailsClosed(t *testing.T) {
 	incomplete := primeRecord("incomplete", "", "body", 1, "e")
 	incomplete.Completeness = indexstore.CompletenessBoundedIncomplete
-	if _, err := PackPrime([]indexstore.MemoryRecord{incomplete}, PrimeRequest{Repository: "repo", MaxBytes: 100}, "g", time.Unix(1, 0), nil); err == nil {
+	if _, err := PackPrime(context.Background(), []indexstore.MemoryRecord{incomplete}, PrimeRequest{Repository: "repo", MaxBytes: 100}, "g", time.Unix(1, 0), nil); err == nil {
 		t.Fatal("incomplete memory was packed")
 	}
 	unsupported := primeRecord("private", "", "body", 1, "f")
@@ -69,7 +70,7 @@ func TestPackPrimeFailsClosed(t *testing.T) {
 		Epoch:      1,
 		Ciphertext: "inZTaUltjQ3BSfcLnEyLsFTsl4RfKKE7MfbSbvbjNIRIS4WdCzEJxPDd2OqQfAVLRRtHAPpVb097FUyurX9RwAAABDFgc=",
 	}
-	result, err := PackPrime([]indexstore.MemoryRecord{unsupported}, PrimeRequest{Repository: "repo", MaxBytes: 100}, "g", time.Unix(1, 0), nil)
+	result, err := PackPrime(context.Background(), []indexstore.MemoryRecord{unsupported}, PrimeRequest{Repository: "repo", MaxBytes: 100}, "g", time.Unix(1, 0), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
