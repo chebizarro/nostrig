@@ -286,9 +286,10 @@ func IdentityBindingRepositoryAnchoredEntities() []protocol.EntityType {
 	return []protocol.EntityType{protocol.EntityIdentityBinding}
 }
 
-// EnforcementRepositoryAnchoredEntities is the pair of owner-signed,
-// repository-wide tables that exist only so that something is refused: the
-// abuse budget's ceilings and the retention policy's windows. Both are anchored
+// EnforcementRepositoryAnchoredEntities is the owner-signed, repository-wide
+// replaceable family that exists only so that something is refused: the
+// abuse budget's ceilings, the retention policy's windows, and the repository
+// policy every other authorization decides against. Both are anchored
 // at the repository with a fixed entity id (AbuseBudgetEntityID,
 // RetentionPolicyEntityID), so a workspace that knows nothing but its
 // repository can ask for them.
@@ -336,7 +337,7 @@ func IdentityBindingRepositoryAnchoredEntities() []protocol.EntityType {
 // resumption evidence of everything already fetched through it, and strand the
 // superseded digest's coverage row as a permanently open incompleteness.
 func EnforcementRepositoryAnchoredEntities() []protocol.EntityType {
-	return []protocol.EntityType{protocol.EntityAbuseBudget, protocol.EntityRetentionPolicy}
+	return []protocol.EntityType{protocol.EntityAbuseBudget, protocol.EntityRetentionPolicy, protocol.EntityPolicy}
 }
 
 // TemplateTeamAnchoredEntities is the team-scoped template family. A template

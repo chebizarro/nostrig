@@ -460,6 +460,9 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		case protocol.EntityRetentionPolicy:
 			payload, _ := protocol.DecodeRetentionPolicy(*body)
 			return i.processRetentionPolicy(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityPolicy:
+			payload, _ := protocol.DecodeRepositoryPolicy(*body)
+			return i.processPolicy(ctx, source, record, *body, payload, attempt)
 		case protocol.EntityIdentityAuthority:
 			payload, _ := protocol.DecodeIdentityAuthority(*body)
 			return i.processIdentityAuthority(ctx, source, record, *body, payload, attempt)

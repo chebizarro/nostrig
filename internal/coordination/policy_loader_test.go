@@ -10,6 +10,7 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
@@ -160,6 +161,64 @@ func TestPolicyLoaderNetworkFailureIsUnresolved(t *testing.T) {
 	resolved, err := loader.ResolveRevision(context.Background(), repository, event.ID.Hex())
 	if err != nil || resolved.EventID != event.ID.Hex() {
 		t.Fatalf("exact revision with partial relay availability = %#v, %v", resolved, err)
+	}
+}
+
+// fakePolicyFloor is an in-memory PolicyFloorStore that mirrors the durable
+// index semantics: an advance only ever raises the floor.
+type fakePolicyFloor struct {
+	records map[string]indexstore.PolicyRevisionFloorRecord
+}
+
+func (f *fakePolicyFloor) PolicyRevisionFloor(_ context.Context, repository string) (indexstore.PolicyRevisionFloorRecord, bool, error) {
+	record, found := f.records[repository]
+	return record, found, nil
+}
+
+func (f *fakePolicyFloor) AdvancePolicyRevisionFloor(_ context.Context, candidate indexstore.PolicyRevisionFloorRecord) (indexstore.PolicyRevisionFloorRecord, error) {
+	if f.records == nil {
+		f.records = map[string]indexstore.PolicyRevisionFloorRecord{}
+	}
+	current, found := f.records[candidate.Repository]
+	if found && (current.CreatedAt > candidate.CreatedAt ||
+		(current.CreatedAt == candidate.CreatedAt && current.EventID >= candidate.EventID)) {
+		return current, nil
+	}
+	f.records[candidate.Repository] = candidate
+	return candidate, nil
+}
+
+// TestPolicyLoaderRefusesToRegressBelowThePersistedFloor proves that once a
+// newer policy has been resolved, a relay set that withholds it cannot move
+// "current policy" backwards after the TTL expires.
+func TestPolicyLoaderRefusesToRegressBelowThePersistedFloor(t *testing.T) {
+	owner := gonostr.Generate()
+	repository := nip34.RepoAddress(owner.Public().Hex(), "repo")
+	older := signedPolicyEvent(t, owner, repository, 10, coordinatedPolicy(gonostr.Generate().Public().Hex()))
+	newer := signedPolicyEvent(t, owner, repository, 20, coordinatedPolicy(gonostr.Generate().Public().Hex()))
+
+	now := time.Unix(100, 0)
+	floor := &fakePolicyFloor{}
+	fetcher := &fakePolicyFetcher{events: map[string][]*gonostr.Event{"wss://relay": {older, newer}}}
+	loader := NewPolicyLoader(PolicyLoaderOptions{
+		Fetcher: fetcher, Relays: []string{"wss://relay"}, CurrentTTL: time.Second,
+		Now: func() time.Time { return now }, Floor: floor,
+	})
+	resolved, err := loader.ResolveCurrent(context.Background(), repository)
+	if err != nil || resolved.EventID != newer.ID.Hex() {
+		t.Fatalf("newer resolution = %#v, %v", resolved, err)
+	}
+	if stored, found := floor.records[repository]; !found || stored.EventID != newer.ID.Hex() {
+		t.Fatalf("floor = %+v found=%v, want %s", stored, found, newer.ID.Hex())
+	}
+
+	now = now.Add(time.Second)
+	fetcher.events = map[string][]*gonostr.Event{"wss://relay": {older}}
+	if _, err := loader.ResolveCurrent(context.Background(), repository); !errors.Is(err, ErrPolicyBelowFloor) || !errors.Is(err, ErrPolicyUnresolved) {
+		t.Fatalf("regression error = %v, want ErrPolicyBelowFloor", err)
+	}
+	if stored, _ := floor.records[repository]; stored.EventID != newer.ID.Hex() {
+		t.Fatalf("floor regressed to %+v", stored)
 	}
 }
 

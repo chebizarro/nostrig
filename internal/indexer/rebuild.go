@@ -426,6 +426,9 @@ func (i *Indexer) buildGeneration(ctx context.Context, generation string, mode i
 	if err := i.rebuildAbuseBudgetProjections(ctx, generation, corpus.entityInputs); err != nil {
 		return stats, err
 	}
+	if err := i.rebuildPolicyProjections(ctx, generation, corpus.entityInputs); err != nil {
+		return stats, err
+	}
 	if err := i.rebuildRetentionPolicyProjections(ctx, generation, corpus.entityInputs); err != nil {
 		return stats, err
 	}

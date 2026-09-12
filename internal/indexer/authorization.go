@@ -155,6 +155,15 @@ func (i *Indexer) decideRetentionPolicy(ctx context.Context, event AuthorizedEve
 	return FailClosedAuthorization(result, err)
 }
 
+func (i *Indexer) decidePolicy(ctx context.Context, event AuthorizedEvent, payload protocol.RepositoryPolicy) AuthorizationResult {
+	authorizer, ok := i.authorizer.(PolicyAuthorizer)
+	if !ok {
+		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("policy authorization resolver is unavailable"))
+	}
+	result, err := authorizer.DecidePolicy(ctx, event, payload)
+	return FailClosedAuthorization(result, err)
+}
+
 func (i *Indexer) decideCompactionRecord(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.CompactionRecordV1) AuthorizationResult {
 	authorizer, ok := i.authorizer.(CompactionRecordAuthorizer)
 	if !ok {
@@ -615,6 +624,12 @@ func (i *Indexer) RetryAuthorization(ctx context.Context, eventID string) (Inges
 				return IngestResult{}, fmt.Errorf("%w: revalidate stored inbox state %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
 			}
 			return i.processInboxState(ctx, source, record, *body, payload, attempt)
+		case protocol.EntityPolicy:
+			payload, err := protocol.DecodeRepositoryPolicy(*body)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("%w: revalidate stored repository policy %s: %v", indexstore.ErrIntegrityViolation, eventID, err)
+			}
+			return i.processPolicy(ctx, source, record, *body, payload, attempt)
 		}
 	default:
 		return IngestResult{}, fmt.Errorf("stored event %s has unsupported type %T", eventID, decoded)

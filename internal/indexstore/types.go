@@ -88,6 +88,13 @@ const (
 	// event, and it is not permanent: the same event re-presented once the
 	// clock has caught up to its instant is admitted normally.
 	ReasonFutureAdmissionInstant ReasonCode = "future_admission_instant"
+	// ReasonPolicyBelowFloor reports a repository-policy revision older than the
+	// durable revision floor this workspace has already accepted. Replaceable
+	// resolution would otherwise let a rebuilt fold -- or a withholding relay
+	// set -- move "current policy" backwards and re-pin a coordinator the owner
+	// has rotated away from. The floor never moves down, so the refusal is
+	// durable rather than a transient relay failure.
+	ReasonPolicyBelowFloor ReasonCode = "policy_below_floor"
 
 	// Team-policy reason codes. Each one distinguishes "the evidence does not
 	// support this" from "the evidence says no", so no caller can read an

@@ -40,9 +40,16 @@ func NewIndexedPolicyAuthorizer(relays []string, store indexstore.Store) indexer
 // authorship, coordinate, and signature on whatever it is handed, so an archive
 // can transport policy but never assert it.
 func NewIndexedPolicyAuthorizerWithFetcher(fetcher coordination.PolicyEventFetcher, relays []string, store indexstore.Store) indexer.Authorizer {
-	loader := coordination.NewPolicyLoader(coordination.PolicyLoaderOptions{
+	options := coordination.PolicyLoaderOptions{
 		Fetcher: fetcher, Relays: append([]string(nil), relays...),
-	})
+	}
+	if store != nil {
+		// The durable revision floor lives in the same index the authorizer
+		// writes to, so a relay set that withholds the newest revision cannot
+		// move current policy backwards after a cache expiry.
+		options.Floor = coordination.IndexstorePolicyFloor{Store: store}
+	}
+	loader := coordination.NewPolicyLoader(options)
 	authorizer := coordination.NewIndexerAuthorizer(loader)
 	if store == nil {
 		return authorizer

@@ -65,6 +65,10 @@ const vector = JSON.parse(readFileSync(vectorPath, 'utf8')) as PlanVector
  * rather than through its relay plan. A browser has no loader: relays are its
  * only source, so it asks for the policy family itself.
  *
+ * Repository policy used to be the one entry here. The Go plan now fetches it
+ * too -- the indexer folds it into an EntityPolicy projection and must observe
+ * owner-signed revisions to do so -- which leaves no browser-only families.
+ *
  * The identity families were excused here too, on the claim that Go reached
  * them "through the coordinator's own write path". That path never existed --
  * `internal/indexer` is the only writer of the identity projections and the
@@ -74,9 +78,7 @@ const vector = JSON.parse(readFileSync(vectorPath, 'utf8')) as PlanVector
  * for it in exactly the right way: an entry here has to name a mechanism that
  * exists.
  */
-const DECLARED_BROWSER_ONLY: Readonly<Record<string, readonly string[]>> = {
-  repository: ['manifest:policy'],
-}
+const DECLARED_BROWSER_ONLY: Readonly<Record<string, readonly string[]>> = {}
 
 /**
  * Families the Go plan asks for that this client does not.

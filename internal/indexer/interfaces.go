@@ -179,6 +179,14 @@ type RetentionPolicyAuthorizer interface {
 	DecideRetentionPolicy(context.Context, AuthorizedEvent, protocol.RetentionPolicyV1) (AuthorizationResult, error)
 }
 
+// PolicyAuthorizer independently authorizes repository-policy revisions during
+// live ingest and replay. It is owner-only: the repository owner's coordinate is
+// the anchor the policy itself establishes, so the decision needs no other
+// policy to resolve against.
+type PolicyAuthorizer interface {
+	DecidePolicy(context.Context, AuthorizedEvent, protocol.RepositoryPolicy) (AuthorizationResult, error)
+}
+
 // CompactionRecordAuthorizer independently authorizes one signed compaction
 // record during live ingest and replay.
 //

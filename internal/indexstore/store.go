@@ -92,6 +92,17 @@ type ReadTx interface {
 	RetentionPolicy(context.Context, string, string) (RetentionPolicyRecord, bool, error)
 	RetentionPolicyRevision(context.Context, string, string, string) (RetentionPolicyRecord, bool, error)
 	ListRetentionPolicyRevisions(context.Context, string, RetentionPolicyQuery) ([]RetentionPolicyRecord, error)
+	// Policy returns the current owner-signed repository policy projection for a
+	// repository, and PolicyRevision one exact retained revision. An absent
+	// projection means the workspace has not settled a policy, which a freshness
+	// check must refuse rather than treat as an absence of policy.
+	Policy(context.Context, string, string) (PolicyRecord, bool, error)
+	PolicyRevision(context.Context, string, string, string) (PolicyRecord, bool, error)
+	ListPolicyRevisions(context.Context, string, PolicyQuery) ([]PolicyRecord, error)
+	// PolicyRevisionFloor returns the durable newest-policy watermark for one
+	// repository. It is deliberately not generation-scoped: it survives rebuild
+	// and generation swap so "current policy" cannot move backwards.
+	PolicyRevisionFloor(context.Context, string) (PolicyRevisionFloorRecord, bool, error)
 	IdentityAuthority(context.Context, string, string) (IdentityAuthorityRecord, bool, error)
 	IdentityAuthorityRevision(context.Context, string, string, string) (IdentityAuthorityRecord, bool, error)
 	ListIdentityAuthorityRevisions(context.Context, string, IdentityAuthorityQuery) ([]IdentityAuthorityRecord, error)
@@ -320,6 +331,14 @@ type WriteTx interface {
 	ReplaceAbuseBudgetProjection(context.Context, AbuseBudgetRecord, uint64) (uint64, error)
 	PutRetentionPolicyRevision(context.Context, RetentionPolicyRecord) error
 	ReplaceRetentionPolicyProjection(context.Context, RetentionPolicyRecord, uint64) (uint64, error)
+	// PutPolicyRevision retains one authorized repository-policy revision. It is
+	// idempotent on the exact event ID.
+	PutPolicyRevision(context.Context, PolicyRecord) error
+	ReplacePolicyProjection(context.Context, PolicyRecord, uint64) (uint64, error)
+	// AdvancePolicyRevisionFloor raises the durable floor to candidate when it
+	// is newer than the stored floor, and returns the resulting floor. It never
+	// lowers the floor, so a replayed older revision cannot reopen a rollback.
+	AdvancePolicyRevisionFloor(context.Context, PolicyRevisionFloorRecord) (PolicyRevisionFloorRecord, error)
 	PutIdentityAuthorityRevision(context.Context, IdentityAuthorityRecord) error
 	ReplaceIdentityAuthorityProjection(context.Context, IdentityAuthorityRecord, uint64) (uint64, error)
 	PutIdentityBindingRevision(context.Context, IdentityBindingRecord) error

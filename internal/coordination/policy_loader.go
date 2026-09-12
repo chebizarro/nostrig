@@ -12,11 +12,19 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+	"github.com/chebizarro/nostrig/internal/indexstore"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 var ErrPolicyUnresolved = errors.New("repository policy unresolved")
+
+// ErrPolicyBelowFloor reports a relay-selected current policy older than the
+// durable revision floor this workspace has already accepted. It is the
+// rollback-resistance sentinel behind ErrPolicyUnresolved: a withholding relay
+// set cannot move "current policy" backwards across a TTL expiry once a floor
+// has been persisted.
+var ErrPolicyBelowFloor = errors.New("repository policy is below the persisted revision floor")
 
 // RepositoryPolicyResolver resolves either the deterministic current policy or
 // one exact immutable event revision.
@@ -47,6 +55,51 @@ type PolicyLoaderOptions struct {
 	Relays     []string
 	CurrentTTL time.Duration
 	Now        func() time.Time
+	// Floor persists the newest accepted policy revision across restarts and
+	// generation swaps. A nil floor leaves the loader memory-only, which is the
+	// behavior every caller that has no index store keeps.
+	Floor PolicyFloorStore
+}
+
+// PolicyFloorStore is the durable revision-floor seam. IndexstorePolicyFloor
+// adapts an indexstore.Store to it.
+type PolicyFloorStore interface {
+	PolicyRevisionFloor(context.Context, string) (indexstore.PolicyRevisionFloorRecord, bool, error)
+	AdvancePolicyRevisionFloor(context.Context, indexstore.PolicyRevisionFloorRecord) (indexstore.PolicyRevisionFloorRecord, error)
+}
+
+// IndexstorePolicyFloor adapts an indexstore.Store to the PolicyFloorStore
+// seam. The projection methods live on the store's transaction interfaces, so
+// the adapter opens one short transaction per call.
+type IndexstorePolicyFloor struct {
+	Store indexstore.Store
+}
+
+func (f IndexstorePolicyFloor) PolicyRevisionFloor(ctx context.Context, repository string) (indexstore.PolicyRevisionFloorRecord, bool, error) {
+	var record indexstore.PolicyRevisionFloorRecord
+	var found bool
+	if f.Store == nil {
+		return record, false, nil
+	}
+	err := f.Store.View(ctx, func(tx indexstore.ReadTx) error {
+		var e error
+		record, found, e = tx.PolicyRevisionFloor(ctx, repository)
+		return e
+	})
+	return record, found, err
+}
+
+func (f IndexstorePolicyFloor) AdvancePolicyRevisionFloor(ctx context.Context, candidate indexstore.PolicyRevisionFloorRecord) (indexstore.PolicyRevisionFloorRecord, error) {
+	var record indexstore.PolicyRevisionFloorRecord
+	if f.Store == nil {
+		return record, fmt.Errorf("policy floor store is nil")
+	}
+	err := f.Store.Write(ctx, func(tx indexstore.WriteTx) error {
+		var e error
+		record, e = tx.AdvancePolicyRevisionFloor(ctx, candidate)
+		return e
+	})
+	return record, err
 }
 
 type currentPolicyCacheEntry struct {
@@ -61,6 +114,7 @@ type PolicyLoader struct {
 	relays     []string
 	currentTTL time.Duration
 	now        func() time.Time
+	floor      PolicyFloorStore
 
 	mu        sync.RWMutex
 	current   map[string]currentPolicyCacheEntry
@@ -82,7 +136,7 @@ func NewPolicyLoader(options PolicyLoaderOptions) *PolicyLoader {
 	}
 	relays := sortedUniqueNonEmpty(options.Relays)
 	return &PolicyLoader{
-		fetcher: fetcher, relays: relays, currentTTL: ttl, now: now,
+		fetcher: fetcher, relays: relays, currentTTL: ttl, now: now, floor: options.Floor,
 		current: make(map[string]currentPolicyCacheEntry), revisions: make(map[string]ResolvedPolicy),
 	}
 }
@@ -105,6 +159,9 @@ func (l *PolicyLoader) ResolveCurrent(ctx context.Context, repository string) (R
 		return ResolvedPolicy{}, err
 	}
 	winner := candidates[len(candidates)-1]
+	if err := l.applyFloor(ctx, repository, winner); err != nil {
+		return ResolvedPolicy{}, err
+	}
 	now := l.now()
 	l.mu.Lock()
 	for _, candidate := range candidates {
@@ -249,6 +306,37 @@ func resolvePolicyCandidate(event *gonostr.Event, repository, expectedD string) 
 
 func unresolvedError(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrPolicyUnresolved, fmt.Sprintf(format, args...))
+}
+
+// applyFloor refuses a relay-selected current policy that is older than the
+// persisted floor and otherwise advances the floor to the winner. It fails
+// closed on any floor read or write error: an unverifiable floor is treated the
+// same as a stale one.
+func (l *PolicyLoader) applyFloor(ctx context.Context, repository string, winner ResolvedPolicy) error {
+	if l.floor == nil {
+		return nil
+	}
+	floor, found, err := l.floor.PolicyRevisionFloor(ctx, repository)
+	if err != nil {
+		return unresolvedError("read policy revision floor: %v", err)
+	}
+	if found && !resolvedAtOrAboveFloor(floor, winner) {
+		return fmt.Errorf("%w: revision %s is below the persisted floor %s: %w",
+			ErrPolicyUnresolved, winner.EventID, floor.EventID, ErrPolicyBelowFloor)
+	}
+	if _, err := l.floor.AdvancePolicyRevisionFloor(ctx, indexstore.PolicyRevisionFloorRecord{
+		Repository: repository, CreatedAt: int64(winner.Event.CreatedAt), EventID: winner.EventID,
+	}); err != nil {
+		return unresolvedError("advance policy revision floor: %v", err)
+	}
+	return nil
+}
+
+func resolvedAtOrAboveFloor(floor indexstore.PolicyRevisionFloorRecord, winner ResolvedPolicy) bool {
+	if floor.CreatedAt != int64(winner.Event.CreatedAt) {
+		return int64(winner.Event.CreatedAt) > floor.CreatedAt
+	}
+	return winner.EventID >= floor.EventID
 }
 
 func revisionCacheKey(repository, eventID string) string { return repository + "\x00" + eventID }

@@ -208,6 +208,10 @@ var projectedEntityFamilies = map[protocol.EntityType]string{
 	// window that is never observed makes compaction refuse forever.
 	protocol.EntityAbuseBudget:     "repository",
 	protocol.EntityRetentionPolicy: "repository",
+	// The repository policy is the anchor every other authorization decides
+	// against. It is repository-anchored with the fixed entity id "current", so
+	// a workspace that knows only its repository can ask for it.
+	protocol.EntityPolicy: "repository",
 	// A cycle is anchored at whichever scope it is planned in, exactly as a
 	// workflow configuration is, and a dashboard follows the saved-view rule.
 	// Both anchors have to be asked for or one whole scope is fetched from

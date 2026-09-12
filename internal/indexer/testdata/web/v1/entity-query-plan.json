@@ -25,6 +25,7 @@
       "manifest:molecule-run",
       "manifest:notification-preferences",
       "manifest:organization",
+      "manifest:policy",
       "manifest:project",
       "manifest:retention-policy",
       "manifest:routing-rules",
@@ -128,9 +129,10 @@
       "kind": 30910,
       "topics": [
         "manifest:abuse-budget",
+        "manifest:policy",
         "manifest:retention-policy"
       ],
-      "digest": "e3103eb9f94ead76d7d1c0a81f17c85d8b5b600fe43392443f83e99062d9e072"
+      "digest": "de975a34ca538dbc0a9998b2aef355fadb147d33d919c32c5dd215644a87ed4d"
     },
     {
       "stream": "entities",
