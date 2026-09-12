@@ -4,6 +4,16 @@ Bead: `nostrig-swto` (P3). Parent deferral: `nostrig-xnkm`
 (`docs/designs/dispatch-caller-authority.md`), which shipped self-claim dispatch
 and named this as the one thing it would not decide.
 
+> **Corrigendum — historical authorization policy (2026-09-12).** This memo
+> preserves the design context that existed when it was written. Its references
+> to `task/assign` using broad `allWriteRoles()` authorization are not current.
+> `nostrig-x7fs` (commit `635e76d`) narrowed the runtime descriptor to
+> dispatcher authority plus the scoped integration-bot path and added a
+> fail-closed field allowlist for the assignment envelope. `nostrig-anys`
+> (commit `5888fda`) then aligned the published method manifest and SDK contract
+> copies with those narrower roles. The historical analysis below is unchanged;
+> current policy is narrower than it describes.
+
 This document answers: when dispatch acts on more than one worker's behalf, who
 becomes the assignee of each unit, and what rule chooses. It answers it against
 what the code already does, and the code turns out to have most of an answer

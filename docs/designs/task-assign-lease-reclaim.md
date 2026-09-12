@@ -2,6 +2,16 @@
 
 Bead: `nostrig-pn6i` (P3). Design only — no code changed by this document.
 
+> **Corrigendum — historical authorization policy (2026-09-12).** This memo
+> preserves the design context that existed when it was written. Its references
+> to `task/assign` using broad `allWriteRoles()` authorization are not current.
+> `nostrig-x7fs` (commit `635e76d`) narrowed the runtime descriptor to
+> dispatcher authority plus the scoped integration-bot path and added a
+> fail-closed field allowlist for the assignment envelope. `nostrig-anys`
+> (commit `5888fda`) then aligned the published method manifest and SDK contract
+> copies with those narrower roles. The historical analysis below is unchanged;
+> current policy is narrower than it describes.
+
 ## 1. Scope and problem
 
 `task/assign` writes an assignee with no expiry and no lease. `task/claim` mints
