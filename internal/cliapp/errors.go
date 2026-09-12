@@ -6,7 +6,6 @@ package cliapp
 import (
 	"context"
 	"errors"
-	"log"
 	"strings"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -165,19 +164,15 @@ func Classify(err error) ErrorKind {
 	message := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(message, "unknown flag"), strings.Contains(message, "required"), strings.Contains(message, "invalid argument"):
-		log.Printf("cliapp.Classify: substring-fallback classified %q as usage", message)
 		return ErrorUsage
 	case strings.Contains(message, "stale_revision"), strings.Contains(message, "already_claimed"),
 		strings.Contains(message, "generation_stale"), strings.Contains(message, "hierarchy_stale"), strings.Contains(message, "projection_stale"):
 		return ErrorConflict
 	case strings.Contains(message, "not found"):
-		log.Printf("cliapp.Classify: substring-fallback classified %q as not_found", message)
 		return ErrorNotFound
 	case strings.Contains(message, "incomplete"):
-		log.Printf("cliapp.Classify: substring-fallback classified %q as incomplete", message)
 		return ErrorIncomplete
 	case strings.Contains(message, "deadline exceeded"), strings.Contains(message, "timed out"), strings.Contains(message, "timeout"):
-		log.Printf("cliapp.Classify: substring-fallback classified %q as timeout", message)
 		return ErrorTimeout
 	default:
 		return ErrorInternal
