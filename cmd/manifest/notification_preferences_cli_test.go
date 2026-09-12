@@ -168,13 +168,14 @@ func seedNotificationPolicyEvent(t *testing.T, indexDB, repository string, owner
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := json.Marshal(protocol.RepositoryPolicy{
+	payload := protocol.RepositoryPolicy{
 		Schema: protocol.SchemaRepositoryPolicyV1, Writers: []string{}, CheckpointPublishers: []string{},
 		Coordination: protocol.RepositoryCoordinationPolicy{
 			Mode: protocol.CoordinationCoordinated, Authorities: []string{coordinator},
 			DefaultLeaseSeconds: 300, MaxLeaseSeconds: 3600,
 		},
-	})
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,12 +207,41 @@ func seedNotificationPolicyEvent(t *testing.T, indexDB, repository string, owner
 		t.Fatal(err)
 	}
 	defer store.Close()
+	generation := ""
+	if err := store.View(context.Background(), func(tx indexstore.ReadTx) error {
+		var found bool
+		var readErr error
+		generation, found, readErr = tx.ActiveGeneration(context.Background(), repository)
+		if readErr != nil {
+			return readErr
+		}
+		if !found {
+			generation = ""
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Write(context.Background(), func(tx indexstore.WriteTx) error {
-		_, err := tx.PutValidEvent(context.Background(), indexstore.ValidEventRecord{
+		if _, err := tx.PutValidEvent(context.Background(), indexstore.ValidEventRecord{
 			EventID: event.ID.Hex(), Kind: int(event.Kind), PubKey: event.PubKey.Hex(), CreatedAt: int64(event.CreatedAt),
 			Repository: repository, EntityType: protocol.EntityPolicy, Raw: raw, RawDigest: indexstore.DigestBytes(raw),
 			Encoding: indexstore.RawEncodingCanonicalNostrJSON, InputSequence: 3, FirstSeenAt: time.Unix(5, 0).UTC(),
+		}); err != nil {
+			return err
+		}
+		if generation == "" {
+			return nil
+		}
+		record, err := indexstore.CanonicalPolicyRecord(indexstore.PolicyRecord{
+			Repository: repository, ProjectionGeneration: generation, Policy: payload,
+			EventID: event.ID.Hex(), Author: owner.Public().Hex(), CreatedAt: int64(event.CreatedAt),
+			Completeness: indexstore.CompletenessComplete,
 		})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ReplacePolicyProjection(context.Background(), record, 0)
 		return err
 	}); err != nil {
 		t.Fatal(err)

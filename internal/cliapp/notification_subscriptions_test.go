@@ -86,6 +86,36 @@ func seedRetentionPolicyProjection(t *testing.T, store *indexsqlite.Store, repos
 	}
 }
 
+func seedPolicyProjection(t *testing.T, store *indexsqlite.Store, repository, policyEventID string) {
+	t.Helper()
+	owner := strings.SplitN(repository, ":", 3)[1]
+	if err := store.Write(context.Background(), func(tx indexstore.WriteTx) error {
+		record, err := indexstore.CanonicalPolicyRecord(indexstore.PolicyRecord{
+			Repository:           repository,
+			ProjectionGeneration: "gen-1",
+			EventID:              policyEventID,
+			Author:               owner,
+			CreatedAt:            10,
+			Completeness:         indexstore.CompletenessComplete,
+			Policy: protocol.RepositoryPolicy{
+				Schema:  protocol.SchemaRepositoryPolicyV1,
+				Writers: []string{}, CheckpointPublishers: []string{},
+				Coordination: protocol.RepositoryCoordinationPolicy{
+					Mode: protocol.CoordinationCoordinated, Authorities: []string{owner},
+					DefaultLeaseSeconds: 300, MaxLeaseSeconds: 3600,
+				},
+			},
+		})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ReplacePolicyProjection(context.Background(), record, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func seedNotificationGrant(t *testing.T, store *indexsqlite.Store, repository, team, writer string) {
 	t.Helper()
 	if err := store.Write(context.Background(), func(tx indexstore.WriteTx) error {
@@ -131,7 +161,7 @@ func TestValidateCoordinatorRefusesStalePolicyPointer(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	seedRetentionPolicyProjection(t, store, repository, policy, currentProjectionEventID)
+	seedPolicyProjection(t, store, repository, currentProjectionEventID)
 
 	err := ValidateNotificationPrefsCoordinator(context.Background(), store, repository, policy, staleEventID, owner.Public().Hex())
 	if err == nil {
@@ -166,7 +196,7 @@ func TestValidateCoordinatorAcceptsCurrentPolicyPointer(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	seedRetentionPolicyProjection(t, store, repository, policy, currentEventID)
+	seedPolicyProjection(t, store, repository, currentEventID)
 
 	err := ValidateNotificationPrefsCoordinator(context.Background(), store, repository, policy, currentEventID, owner.Public().Hex())
 	if err != nil {
@@ -174,7 +204,7 @@ func TestValidateCoordinatorAcceptsCurrentPolicyPointer(t *testing.T) {
 	}
 }
 
-func TestValidateCoordinatorDefersWhenProjectionAbsent(t *testing.T) {
+func TestValidateCoordinatorRefusesWhenProjectionAbsent(t *testing.T) {
 	var owner gonostr.SecretKey
 	owner[31] = 91
 	repository, policy, _ := notificationTestRepository(t, owner)
@@ -194,11 +224,95 @@ func TestValidateCoordinatorDefersWhenProjectionAbsent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// No retention policy projection seeded -- the check defers silently.
+	// No repository policy projection seeded -- the check must refuse rather
+	// than skip, because an unverifiable revision is not a current one.
+
+	err := ValidateNotificationPrefsCoordinator(context.Background(), store, repository, policy, policyEventID, owner.Public().Hex())
+	if err == nil {
+		t.Fatal("absent policy projection was not refused")
+	}
+	if !strings.Contains(err.Error(), "unverifiable") {
+		t.Fatalf("error should name the unverifiable revision: %v", err)
+	}
+	kind, code, _, _, _ := ErrorMetadata(err)
+	if kind != ErrorUsage || code != string(ReasonNotificationPrefsCoordinatorMismatch) {
+		t.Fatalf("absent projection kind=%s code=%s err=%v", kind, code, err)
+	}
+}
+
+// Regression (nostrig-0hyz): a repository WITH a retention policy must still
+// accept a valid coordinator seal. The buggy check compared the referenced
+// policy event against the retention-policy projection -- a different entity --
+// so once any retention policy existed every --coordinator seal and every
+// local-secret daemon boot failed the freshness check.
+func TestValidateCoordinatorAcceptsWithRetentionPolicyPresent(t *testing.T) {
+	var owner gonostr.SecretKey
+	owner[31] = 91
+	repository, policy, _ := notificationTestRepository(t, owner)
+	var policyEventID string
+
+	store := openNotificationTestStore(t)
+	policyEventID = seedValidPolicyEvent(t, store, repository, owner, policy)
+
+	if err := store.Write(context.Background(), func(tx indexstore.WriteTx) error {
+		if err := tx.CreateGeneration(context.Background(), indexstore.GenerationRecord{
+			Repository: repository, GenerationID: "gen-1", Status: indexstore.GenerationStaging,
+			Mode: indexstore.RebuildFullHistory, StartedAt: time.Unix(1, 0).UTC(),
+		}); err != nil {
+			return err
+		}
+		return tx.ActivateGeneration(context.Background(), repository, "gen-1", "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A retention policy exists, with a completely unrelated event ID.
+	seedRetentionPolicyProjection(t, store, repository, policy, strings.Repeat("d", 64))
+	seedPolicyProjection(t, store, repository, policyEventID)
 
 	err := ValidateNotificationPrefsCoordinator(context.Background(), store, repository, policy, policyEventID, owner.Public().Hex())
 	if err != nil {
-		t.Fatalf("absent projection should defer silently, but got: %v", err)
+		t.Fatalf("valid coordinator seal refused with a retention policy present: %v", err)
+	}
+}
+
+// Regression (nostrig-0hyz): a stale policy revision must be refused even when
+// a retention policy is present. The bug skipped the freshness check entirely
+// in that case, so a writer could seal to a coordinator named by any historical
+// revision it supplied.
+func TestValidateCoordinatorRefusesStaleRevisionWithRetentionPolicyPresent(t *testing.T) {
+	var owner gonostr.SecretKey
+	owner[31] = 91
+	repository, policy, _ := notificationTestRepository(t, owner)
+	var staleEventID string
+	currentProjectionEventID := strings.Repeat("e", 64)
+
+	store := openNotificationTestStore(t)
+	staleEventID = seedValidPolicyEvent(t, store, repository, owner, policy)
+
+	if err := store.Write(context.Background(), func(tx indexstore.WriteTx) error {
+		if err := tx.CreateGeneration(context.Background(), indexstore.GenerationRecord{
+			Repository: repository, GenerationID: "gen-1", Status: indexstore.GenerationStaging,
+			Mode: indexstore.RebuildFullHistory, StartedAt: time.Unix(1, 0).UTC(),
+		}); err != nil {
+			return err
+		}
+		return tx.ActivateGeneration(context.Background(), repository, "gen-1", "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seedRetentionPolicyProjection(t, store, repository, policy, strings.Repeat("f", 64))
+	seedPolicyProjection(t, store, repository, currentProjectionEventID)
+
+	err := ValidateNotificationPrefsCoordinator(context.Background(), store, repository, policy, staleEventID, owner.Public().Hex())
+	if err == nil {
+		t.Fatal("stale policy revision was not refused")
+	}
+	if !strings.Contains(err.Error(), currentProjectionEventID) {
+		t.Fatalf("error should name the current projected revision %s: %v", currentProjectionEventID, err)
+	}
+	kind, code, _, _, _ := ErrorMetadata(err)
+	if kind != ErrorUsage || code != string(ReasonNotificationPrefsCoordinatorMismatch) {
+		t.Fatalf("stale revision kind=%s code=%s err=%v", kind, code, err)
 	}
 }
 

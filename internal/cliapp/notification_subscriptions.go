@@ -155,14 +155,30 @@ func ValidateNotificationPrefsCoordinator(ctx context.Context, store indexstore.
 	if coordinator == "" {
 		return nil
 	}
+	pinned, err := PinnedNotificationPrefsCoordinator(ctx, store, repository, policyCoordinate, policyEventID)
+	if err != nil {
+		return err
+	}
+	if coordinator != pinned {
+		return notificationPrefsCoordinatorMismatch(fmt.Sprintf("--coordinator %s does not match policy-pinned coordinator %s", coordinator, pinned))
+	}
+	return nil
+}
+
+// PinnedNotificationPrefsCoordinator resolves the single coordination authority
+// named by the exact repository policy revision. It returns that public key
+// (lowercase) so an operator-owned remote decrypter can be bound to it without
+// the worker holding the authority's secret.
+func PinnedNotificationPrefsCoordinator(ctx context.Context, store indexstore.Store, repository, policyCoordinate, policyEventID string) (string, error) {
 	repository = strings.TrimSpace(repository)
 	policyCoordinate = strings.TrimSpace(policyCoordinate)
 	policyEventID = strings.ToLower(strings.TrimSpace(policyEventID))
 	if store == nil || repository == "" || policyCoordinate == "" || policyEventID == "" {
-		return notificationPrefsCoordinatorMismatch("verification requires a store, repository, policy coordinate, and policy event ID")
+		return "", fmt.Errorf("pinned coordinator resolution requires a store, repository, policy coordinate, and policy event ID")
 	}
 
-	return store.View(ctx, func(tx indexstore.ReadTx) error {
+	var pinned string
+	err := store.View(ctx, func(tx indexstore.ReadTx) error {
 		record, found, err := tx.ValidEvent(ctx, policyEventID)
 		if err != nil {
 			return err
@@ -188,10 +204,6 @@ func ValidateNotificationPrefsCoordinator(ctx context.Context, store indexstore.
 		if entity.Scope != repository {
 			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("referenced policy event scope is %s, not %s", entity.Scope, repository))
 		}
-		policy, err := protocol.DecodeRepositoryPolicy(*entity)
-		if err != nil {
-			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("decode referenced repository policy: %v", err))
-		}
 		policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
 		if err != nil {
 			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("derive referenced policy coordinate: %v", err))
@@ -200,79 +212,50 @@ func ValidateNotificationPrefsCoordinator(ctx context.Context, store indexstore.
 		if indexedCoordinate != policyCoordinate {
 			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("referenced policy event identifies %s, not %s", indexedCoordinate, policyCoordinate))
 		}
-		pinned, err := policy.Coordination.EpochAuthority()
-		if err != nil {
-			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("referenced policy has no usable pinned coordinator: %v", err))
-		}
-		if coordinator != pinned {
-			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("--coordinator %s does not match policy-pinned coordinator %s", coordinator, pinned))
-		}
-		generation, found, err := tx.ActiveGeneration(ctx, repository)
-		if err != nil {
-			return err
-		}
-		if found {
-			proj, found, err := tx.RetentionPolicy(ctx, repository, generation)
-			if err != nil {
-				return err
-			}
-			if found && proj.EventID != policyEventID {
-				return notificationPrefsCoordinatorMismatch(fmt.Sprintf("referenced policy event %s is not the current projected revision %s", policyEventID, proj.EventID))
-			}
-		}
-		return nil
-	})
-}
-
-// PinnedNotificationPrefsCoordinator resolves the single coordination authority
-// named by the exact repository policy revision. It returns that public key
-// (lowercase) so an operator-owned remote decrypter can be bound to it without
-// the worker holding the authority's secret.
-func PinnedNotificationPrefsCoordinator(ctx context.Context, store indexstore.Store, repository, policyCoordinate, policyEventID string) (string, error) {
-	repository = strings.TrimSpace(repository)
-	policyCoordinate = strings.TrimSpace(policyCoordinate)
-	policyEventID = strings.ToLower(strings.TrimSpace(policyEventID))
-	if store == nil || repository == "" || policyCoordinate == "" || policyEventID == "" {
-		return "", fmt.Errorf("pinned coordinator resolution requires a store, repository, policy coordinate, and policy event ID")
-	}
-
-	var pinned string
-	err := store.View(ctx, func(tx indexstore.ReadTx) error {
-		record, found, err := tx.ValidEvent(ctx, policyEventID)
-		if err != nil {
-			return err
-		}
-		if !found {
-			return fmt.Errorf("referenced policy event %s is not present in the local index", policyEventID)
-		}
-		if record.Repository != repository {
-			return fmt.Errorf("referenced policy event belongs to repository %s, not %s", record.Repository, repository)
-		}
-		var event gonostr.Event
-		if err := json.Unmarshal(record.Raw, &event); err != nil {
-			return fmt.Errorf("decode referenced policy event: %w", err)
-		}
-		entity, err := protocol.ValidateCollaborationEntityEvent(&event)
-		if err != nil {
-			return fmt.Errorf("validate referenced policy event: %w", err)
-		}
-		if entity.Scope != repository {
-			return fmt.Errorf("referenced policy event scope is %s, not %s", entity.Scope, repository)
-		}
 		policy, err := protocol.DecodeRepositoryPolicy(*entity)
 		if err != nil {
-			return fmt.Errorf("decode referenced repository policy: %w", err)
+			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("decode referenced repository policy: %v", err))
 		}
 		pinned, err = policy.Coordination.EpochAuthority()
 		if err != nil {
-			return fmt.Errorf("referenced policy has no usable pinned coordinator: %w", err)
+			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("referenced policy has no usable pinned coordinator: %v", err))
 		}
-		return nil
+		return verifyCurrentPolicyProjection(ctx, tx, repository, policyEventID)
 	})
 	if err != nil {
 		return "", err
 	}
 	return strings.ToLower(strings.TrimSpace(pinned)), nil
+}
+
+// verifyCurrentPolicyProjection refuses unless the referenced policy revision is
+// the current projected revision. It is the single freshness check both the
+// local-secret and remote/bunker pin verification paths use, so neither can
+// accept a stale revision that names a coordinator the owner has rotated away
+// from. An absent or incomplete projection fails closed rather than skipping the
+// check.
+func verifyCurrentPolicyProjection(ctx context.Context, tx indexstore.ReadTx, repository, policyEventID string) error {
+	generation, found, err := tx.ActiveGeneration(ctx, repository)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return notificationPrefsCoordinatorMismatch(fmt.Sprintf("repository %s has no active local projection, so referenced policy event %s cannot be verified as current", repository, policyEventID))
+	}
+	projected, found, err := tx.Policy(ctx, repository, generation)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return notificationPrefsCoordinatorMismatch(fmt.Sprintf("the index holds no current repository policy projection, so referenced policy event %s is unverifiable", policyEventID))
+	}
+	if projected.Completeness != indexstore.CompletenessComplete {
+		return notificationPrefsCoordinatorMismatch(fmt.Sprintf("the current repository policy projection is %s (%s), so referenced policy event %s cannot be verified as current", projected.Completeness, projected.Reason, policyEventID))
+	}
+	if projected.EventID != policyEventID {
+		return notificationPrefsCoordinatorMismatch(fmt.Sprintf("referenced policy event %s is not the current projected revision %s", policyEventID, projected.EventID))
+	}
+	return nil
 }
 
 func notificationSubscriptionUnauthorized(detail string) error {
