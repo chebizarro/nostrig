@@ -109,22 +109,17 @@ func resolveNotificationCoordinatorDecrypter(ctx context.Context, store indexsto
 	if isCoordinatorBunkerReference(raw) {
 		return resolveBunkerCoordinatorDecrypter(ctx, store, resolved, policy, policyPin, raw, canaryProbe, connectBunker)
 	}
-	if isRemoteCoordinatorCapabilityURL(raw) {
-		pinned, err := cliapp.PinnedNotificationPrefsCoordinator(ctx, store, resolved.RepositoryAddr, policy, policyPin)
-		if err != nil {
-			return nil, fmt.Errorf("resolve pinned notification coordinator for remote decrypter: %w", err)
-		}
-		remote, err := nostrcrypto.NewRemoteCoordinatorDecrypter(raw, pinned)
-		if err != nil {
-			return nil, err
-		}
-		return remote, nil
+	if isHTTPCoordinatorCapabilityURL(raw) {
+		// SECURITY (memo S5): the retired POST /decrypt transport had no client
+		// authentication, so anyone who could reach the URL could decrypt every
+		// sealed preference. Refuse it outright instead of silently accepting.
+		return nil, fmt.Errorf("http(s) notification coordinator capabilities are no longer supported: the unauthenticated POST /decrypt transport was removed; configure a bunker:// capability")
 	}
 	if len(raw) != 64 || raw != strings.ToLower(raw) {
-		return nil, fmt.Errorf("notification_coordinator_capability_ref must resolve to a 64-lowercase-hex secret, a bunker:// URL, or a remote decrypter URL")
+		return nil, fmt.Errorf("notification_coordinator_capability_ref must resolve to a 64-lowercase-hex secret or a bunker:// URL")
 	}
 	if cliapp.IsProductionEnv() {
-		return nil, fmt.Errorf("raw notification coordinator secrets are forbidden when MANIFEST_ENV=production; configure a bunker:// or remote decrypter capability")
+		return nil, fmt.Errorf("raw notification coordinator secrets are forbidden when MANIFEST_ENV=production; configure a bunker:// capability")
 	}
 	secret, err := gonostr.SecretKeyFromHex(raw)
 	if err != nil {
@@ -172,10 +167,10 @@ func isCoordinatorBunkerReference(value string) bool {
 	return strings.EqualFold(parsed.Scheme, "bunker")
 }
 
-// isRemoteCoordinatorCapabilityURL reports whether a capability reference is an
-// operator-owned remote decrypter transport rather than an env:MANIFEST_* secret.
-func isRemoteCoordinatorCapabilityURL(reference string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(reference))
+// isHTTPCoordinatorCapabilityURL reports whether a resolved capability value
+// names the retired http(s) POST /decrypt transport, which must be refused.
+func isHTTPCoordinatorCapabilityURL(value string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
 	if err != nil || !parsed.IsAbs() {
 		return false
 	}

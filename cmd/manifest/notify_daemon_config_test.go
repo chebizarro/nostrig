@@ -129,3 +129,26 @@ func TestNotificationDaemonBootRefusesRawCoordinatorSecretInProductionWithoutLea
 		t.Fatal("production refusal leaked the coordinator secret")
 	}
 }
+
+func TestNotificationDaemonBootRefusesHTTPCoordinatorCapability(t *testing.T) {
+	owner := inboxCLISigner(t)
+	repository, policy, _, _ := inboxCLIFixture(t, owner)
+	worker, coordinator := gonostr.Generate(), gonostr.Generate()
+	fixture := seedNotificationSubscriptionIndex(t, repository, owner.Public().Hex())
+	policyPin := seedNotificationPolicyEvent(t, fixture.indexDB, repository, owner, coordinator.Public().Hex())
+	cmd, opts := parseNotificationDaemonBootOptions(t,
+		"--repo-addr", repository, "--index-db", fixture.indexDB,
+		"--notification-worker-signer-ref", "env:MANIFEST_NOTIFICATION_WORKER",
+		"--notification-coordinator-capability-ref", "env:MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY",
+		"--policy", policy, "--policy-event-id", policyPin)
+	deps := notificationDaemonTestDependencies(t, map[string]string{
+		"MANIFEST_NOTIFICATION_WORKER":                 "bunker://notification-worker",
+		"MANIFEST_NOTIFICATION_COORDINATOR_CAPABILITY": "https://decrypt.example/",
+	}, worker)
+
+	_, err := bootNotificationDaemon(cmd, opts, deps)
+	if err == nil || !strings.Contains(err.Error(), "no longer supported") ||
+		!strings.Contains(err.Error(), "bunker://") {
+		t.Fatalf("http capability error = %v", err)
+	}
+}

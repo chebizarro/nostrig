@@ -88,9 +88,20 @@ Recommendation: implement (C) as the boot policy now, file (B) as the
 capability that makes production sealed reads possible, and file (A) as the
 protocol correction that makes it safe rather than merely possible.
 
-### S1b. Remote coordinator decrypter wire protocol (production read path)
+### S1b. Remote coordinator decrypter wire protocol (production read path) — SUPERSEDED
 
-Option (B) is now partially landed as `RemoteCoordinatorDecrypter`
+**Superseded by NIP-46 (nostrig-2zvj).** The `http(s)://` `POST /decrypt`
+protocol described below was removed because it had **no client
+authentication**: anyone who could reach the URL could decrypt every sealed
+preference (correction memo S5). The replacement is the `bunker://` NIP-46
+transport (`BunkerCoordinatorDecrypter`, nostrig-bsyh / correction memo §2.1):
+every request is signed by a stable client key, the bunker enforces per-client
+method policy, and boot requires the bunker's `get_public_key` to equal the
+policy-pinned coordinator. A capability value resolving to `http(s)://` is now a
+fail-closed configuration error. The historical wire contract is retained below
+for archaeology only.
+
+Option (B) was partially landed as `RemoteCoordinatorDecrypter`
 (`internal/nostr/notification_preferences_decrypter.go`). When
 `notification_coordinator_capability_ref` is an absolute `https://` (or `http://`
 for local development) URL rather than `env:MANIFEST_*`, the daemon dispatches to
