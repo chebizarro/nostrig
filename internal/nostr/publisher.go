@@ -22,6 +22,10 @@ const (
 	TaskStateSchema     = TaskStateSchemaV2
 	TaskIntentSchema    = "cascadia.task.v1"
 	TaskTombstoneSchema = "cascadia.task-tombstone.v1"
+	// ApprovalStateSchemaV1 is defined locally for the same reason as the task
+	// state schemas above: nostrig consumes cascadia-go v1.3.0, which does not
+	// yet export the approval-state binding.
+	ApprovalStateSchemaV1 = "cascadia.approval-state.v1"
 )
 
 type Signer interface {

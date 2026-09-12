@@ -1253,6 +1253,32 @@ func (l *RelayLedger) publishEvents(ctx context.Context, events []*gonostr.Event
 	return events[0], nil
 }
 
+// PublishApprovalState builds, signs, and publishes the kind-30900
+// approval-state projection for one Tier-2 approval coordinate. The event is
+// authored by the coordinator canonical author, exactly as task-state
+// projections are; the approver's detached signature travels inside the content
+// payload and is never the event pubkey. No new signer plumbing is introduced:
+// this uses l.Signer under l.CanonicalAuthor.
+func (l *RelayLedger) PublishApprovalState(ctx context.Context, approval nip34.ApprovalState) (*gonostr.Event, error) {
+	if l == nil {
+		return nil, fmt.Errorf("relay ledger is required")
+	}
+	if l.Signer == nil {
+		return nil, fmt.Errorf("signer is required")
+	}
+	lock := relayMutationLock("approval|" + strings.TrimSpace(approval.Method) + "|" + strings.TrimSpace(approval.PathsHash))
+	lock.Lock()
+	defer lock.Unlock()
+	event, err := nip34.BuildApprovalStateEvent(approval, l.CanonicalAuthor, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	if err := l.Signer.SignEvent(ctx, event); err != nil {
+		return nil, fmt.Errorf("sign approval state: %w", err)
+	}
+	return l.publishOne(ctx, event)
+}
+
 func (l *RelayLedger) client() *nip34.Client {
 	if l != nil && l.Client != nil {
 		return l.Client
