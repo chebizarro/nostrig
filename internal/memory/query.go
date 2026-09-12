@@ -342,7 +342,7 @@ func PackPrime(ctx context.Context, records []indexstore.MemoryRecord, request P
 		return PrimeResult{}, fmt.Errorf("exactly one of max_bytes or max_tokens is required")
 	}
 	omittedSealed := 0
-	opened := records[:0]
+	opened := make([]indexstore.MemoryRecord, 0, len(records))
 	for _, record := range records {
 		if record.Snapshot.Sensitivity.RequiresSealing() && record.Snapshot.Sealed != nil {
 			decrypted, include, err := openSealedForKeyHolder(ctx, custodian, record)

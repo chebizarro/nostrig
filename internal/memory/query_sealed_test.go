@@ -249,6 +249,23 @@ func TestPackPrime_SealedWithNoCustodian_Omitted(t *testing.T) {
 	}
 }
 
+func TestPackPrime_DoesNotMutateCallerRecords(t *testing.T) {
+	secret := gonostr.Generate()
+	team := sealedTestTeam(t, strings.ToLower(secret.Public().Hex()))
+	sealed := sealedMemoryRecord(t, team, 1, "sealed-key", "Sealed", "secret body", nil)
+	plain := plaintextMemoryRecord("plain-key", "Plain", "clear body")
+	records := []indexstore.MemoryRecord{sealed, plain}
+
+	if _, err := PackPrime(context.Background(), records,
+		PrimeRequest{Repository: "repo", MaxBytes: 1000}, "gen", time.Unix(1, 0), nil); err != nil {
+		t.Fatal(err)
+	}
+	if records[0].Key != sealed.Key || records[1].Key != plain.Key {
+		t.Fatalf("PackPrime mutated caller records: got [%s, %s], want [%s, %s]",
+			records[0].Key.MemoryID, records[1].Key.MemoryID, sealed.Key.MemoryID, plain.Key.MemoryID)
+	}
+}
+
 func TestPackPrime_SealedKeyHolder_OmittedBecauseWrongKey(t *testing.T) {
 	secret := gonostr.Generate()
 	root := t.TempDir()
