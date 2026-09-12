@@ -220,11 +220,11 @@ func TestEveryDedupOrExcludeTitleReaderConsultsSentinel(t *testing.T) {
 	}{
 		{
 			"internal/search/duplicates.go", "CompareDuplicateDocuments",
-			"exact-title shortcut tokenizes sentinel titles; skips sentinel via local isSentinelTitle",
+			"exact-title shortcut tokenizes sentinel titles; skips sentinel via local isSentinelTitle mirror of internal/sentinel (stdlib-only purity fold)",
 		},
 		{
 			"internal/intake/duplicates.go", "DuplicateRequestDocument",
-			"suggestion pipeline passes sentinel titles into search.Build; refuses via local isSentinelTitle",
+			"suggestion pipeline passes sentinel titles into search.Build; refused via sentinel.IsSentinelTitle",
 		},
 		{
 			"internal/indexer/duplicates.go", "isPurgedDuplicateState",
@@ -232,7 +232,7 @@ func TestEveryDedupOrExcludeTitleReaderConsultsSentinel(t *testing.T) {
 		},
 		{
 			"internal/protocol/intake_request.go", "CanonicalIntakeRequestV1",
-			"no sentinel check on intake title; added local isSentinelTitle validation refusal",
+			"intake submission refused via sentinel.IsSentinelTitle (local mirror replaced with shared helper)",
 		},
 		{
 			"internal/reconcile/reconcile.go", "reconcile",

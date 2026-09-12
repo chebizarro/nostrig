@@ -94,7 +94,7 @@ func (bs BlossomServer) readAuthorization(r *http.Request) (*nostr.Event, error)
 	}
 
 	if bs.ReplayCache != nil {
-		if !bs.ReplayCache.CheckAndRecord(evt.ID) {
+		if !bs.ReplayCache.CheckAndRecord(evt.ID.Hex()) {
 			return nil, fmt.Errorf("duplicate event: replay detected")
 		}
 	}

@@ -155,7 +155,7 @@ func ValidateNotificationPrefsCoordinator(ctx context.Context, store indexstore.
 	if coordinator == "" {
 		return nil
 	}
-	pinned, err := PinnedNotificationPrefsCoordinator(ctx, store, repository, policyCoordinate, policyEventID)
+	pinned, err := PinnedNotificationPrefsCoordinator(ctx, store, repository, policyCoordinate, policyEventID, "")
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func ValidateNotificationPrefsCoordinator(ctx context.Context, store indexstore.
 // named by the exact repository policy revision. It returns that public key
 // (lowercase) so an operator-owned remote decrypter can be bound to it without
 // the worker holding the authority's secret.
-func PinnedNotificationPrefsCoordinator(ctx context.Context, store indexstore.Store, repository, policyCoordinate, policyEventID string) (string, error) {
+func PinnedNotificationPrefsCoordinator(ctx context.Context, store indexstore.Store, repository, policyCoordinate, policyEventID, generation string) (string, error) {
 	repository = strings.TrimSpace(repository)
 	policyCoordinate = strings.TrimSpace(policyCoordinate)
 	policyEventID = strings.ToLower(strings.TrimSpace(policyEventID))
@@ -220,7 +220,7 @@ func PinnedNotificationPrefsCoordinator(ctx context.Context, store indexstore.St
 		if err != nil {
 			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("referenced policy has no usable pinned coordinator: %v", err))
 		}
-		return verifyCurrentPolicyProjection(ctx, tx, repository, policyEventID)
+		return verifyCurrentPolicyProjection(ctx, tx, repository, policyEventID, generation)
 	})
 	if err != nil {
 		return "", err
@@ -234,14 +234,20 @@ func PinnedNotificationPrefsCoordinator(ctx context.Context, store indexstore.St
 // accept a stale revision that names a coordinator the owner has rotated away
 // from. An absent or incomplete projection fails closed rather than skipping the
 // check.
-func verifyCurrentPolicyProjection(ctx context.Context, tx indexstore.ReadTx, repository, policyEventID string) error {
-	generation, found, err := tx.ActiveGeneration(ctx, repository)
-	if err != nil {
-		return err
+func verifyCurrentPolicyProjection(ctx context.Context, tx indexstore.ReadTx, repository, policyEventID, preResolvedGeneration string) error {
+	generation := strings.TrimSpace(preResolvedGeneration)
+	if generation == "" {
+		var found bool
+		var err error
+		generation, found, err = tx.ActiveGeneration(ctx, repository)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return notificationPrefsCoordinatorMismatch(fmt.Sprintf("repository %s has no active local projection, so referenced policy event %s cannot be verified as current", repository, policyEventID))
+		}
 	}
-	if !found {
-		return notificationPrefsCoordinatorMismatch(fmt.Sprintf("repository %s has no active local projection, so referenced policy event %s cannot be verified as current", repository, policyEventID))
-	}
+
 	projected, found, err := tx.Policy(ctx, repository, generation)
 	if err != nil {
 		return err

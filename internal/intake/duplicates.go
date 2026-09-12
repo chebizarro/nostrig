@@ -3,10 +3,10 @@ package intake
 import (
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/search"
+	"github.com/chebizarro/nostrig/internal/sentinel"
 )
 
 // Duplicate suggestion is a HINT a triager reads, and nothing else.
@@ -135,7 +135,7 @@ func (o DuplicateSuggestionOptions) Normalized() (DuplicateSuggestionOptions, er
 // score task-to-task. This surface is quieter than the task-to-task one by
 // construction, and that is the intended trade rather than an accident.
 func DuplicateRequestDocument(request protocol.IntakeRequestV1) (search.Document, error) {
-	if isSentinelTitle(request.Title) {
+	if sentinel.IsSentinelTitle(request.Title) {
 		return search.Document{}, fmt.Errorf("cannot build duplicate document for sentinel title")
 	}
 	document, err := search.Build(request.Title, request.Body, "", "", nil)
@@ -193,11 +193,4 @@ func SuggestDuplicates(request protocol.IntakeRequestV1, candidates []DuplicateC
 		suggestions = suggestions[:bounds.Limit]
 	}
 	return suggestions, nil
-}
-
-// isSentinelTitle mirrors taskmodel.IsSentinelTitle so the intake suggestion
-// surface remains self-contained. When a new sentinel is added to taskmodel it
-// must be duplicated here.
-func isSentinelTitle(s string) bool {
-	return strings.TrimSpace(s) == "[purged]"
 }

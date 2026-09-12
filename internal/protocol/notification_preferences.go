@@ -23,7 +23,11 @@ import (
 const (
 	SchemaNotificationPreferencesV1          = "manifest.notification-preferences.v1"
 	SchemaNotificationPreferencesSealedV1    = "manifest.notification-preferences-sealed.v1"
-	SchemaNotificationPreferencesInterestsV1 = "manifest.notification-preferences-interests.v1"
+	SchemaNotificationPreferencesInterestsV1              = "manifest.notification-preferences-interests.v1"
+	SchemaNotificationPreferencesSealedV2                 = "manifest.notification-preferences-sealed.v2"
+	SchemaNotificationPreferencesInterestsV2              = "manifest.notification-preferences-interests.v2"
+	SchemaNotificationPreferencesOwnerInterestsV1         = "manifest.notification-preferences-owner-interests.v1"
+	SchemaNotificationPreferencesOwnerInterestsContentsV1 = "manifest.notification-preferences-owner-interests-contents.v1"
 )
 
 // Frozen preference bounds. They are small on purpose: preferences are read on
@@ -199,7 +203,7 @@ type NotificationMuteV1 struct {
 type NotificationPreferencesSealedV1 struct {
 	Schema        string `json:"schema"`
 	Recipient     string `json:"recipient"`
-	PolicyEventID string `json:"policy_event_id"`
+	PolicyEventID string `json:"policy_event_id,omitempty"`
 	Ciphertext    string `json:"ciphertext"`
 }
 
@@ -210,6 +214,49 @@ type NotificationPreferencesInterestsV1 struct {
 	Owner             string               `json:"owner"`
 	Repository        string               `json:"repository"`
 	PolicyEventID     string               `json:"policy_event_id"`
+	Mutes             []NotificationMuteV1 `json:"mutes,omitempty"`
+	TaskSubscriptions []string             `json:"task_subscriptions,omitempty"`
+	ProjectFollows    []string             `json:"project_follows,omitempty"`
+}
+
+// NotificationPreferencesSealedV2 is the public frame for interest fields
+// encrypted to the policy-pinned notification coordinator. The seal binds
+// (owner, repository, recipient) and drops policy_event_id so a policy revision
+// rotation does not orphan or invalidate an existing seal.
+type NotificationPreferencesSealedV2 struct {
+	Schema    string `json:"schema"`
+	Recipient string `json:"recipient"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+// NotificationPreferencesInterestsV2 is the bound plaintext carried inside a
+// NotificationPreferencesSealedV2 NIP-44 payload.
+type NotificationPreferencesInterestsV2 struct {
+	Schema            string               `json:"schema"`
+	Owner             string               `json:"owner"`
+	Repository        string               `json:"repository"`
+	Recipient         string               `json:"recipient"`
+	Mutes             []NotificationMuteV1 `json:"mutes,omitempty"`
+	TaskSubscriptions []string             `json:"task_subscriptions,omitempty"`
+	ProjectFollows    []string             `json:"project_follows,omitempty"`
+}
+
+// NotificationPreferencesOwnerInterestsV1 is the self-sealed "owner_interests"
+// frame. The owner encrypts their full in-protocol interests to their own
+// public key so only they can read them, satisfying the multi-device sync
+// requirement without disclosing interests to the coordinator.
+type NotificationPreferencesOwnerInterestsV1 struct {
+	Schema string `json:"schema"`
+	Recipient string `json:"recipient"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+// NotificationPreferencesOwnerInterestsContentsV1 is the bound plaintext
+// carried inside a self-sealed owner_interests NIP-44 payload.
+type NotificationPreferencesOwnerInterestsContentsV1 struct {
+	Schema            string               `json:"schema"`
+	Owner             string               `json:"owner"`
+	Repository        string               `json:"repository"`
 	Mutes             []NotificationMuteV1 `json:"mutes,omitempty"`
 	TaskSubscriptions []string             `json:"task_subscriptions,omitempty"`
 	ProjectFollows    []string             `json:"project_follows,omitempty"`
@@ -237,7 +284,8 @@ type NotificationPreferencesV1 struct {
 	Mutes             []NotificationMuteV1             `json:"mutes,omitempty"`
 	TaskSubscriptions []string                         `json:"task_subscriptions,omitempty"`
 	ProjectFollows    []string                         `json:"project_follows,omitempty"`
-	Sealed            *NotificationPreferencesSealedV1 `json:"sealed_interests,omitempty"`
+	Sealed            *NotificationPreferencesSealedV1       `json:"sealed_interests,omitempty"`
+	OwnerInterests    *NotificationPreferencesOwnerInterestsV1 `json:"owner_interests,omitempty"`
 }
 
 // NotificationPreferencesEntityID is the fixed entity id. A principal has one
@@ -352,12 +400,20 @@ func CanonicalNotificationPreferencesV1(input NotificationPreferencesV1) (Notifi
 		return NotificationPreferencesV1{}, fmt.Errorf("enabled preferences must declare at least one route")
 	}
 
-	if payload.Sealed != nil {
+	hasSealed := payload.Sealed != nil || payload.OwnerInterests != nil
+	if hasSealed {
 		if len(payload.Mutes) != 0 || len(payload.TaskSubscriptions) != 0 || len(payload.ProjectFollows) != 0 {
-			return NotificationPreferencesV1{}, fmt.Errorf("sealed_interests is exclusive with plaintext mutes, task_subscriptions, and project_follows")
+			return NotificationPreferencesV1{}, fmt.Errorf("sealed_interests and owner_interests are exclusive with plaintext mutes, task_subscriptions, and project_follows")
 		}
-		if err := ValidateNotificationPreferencesSealed(payload.Sealed, payload.PolicyEventID); err != nil {
-			return NotificationPreferencesV1{}, err
+		if payload.Sealed != nil {
+			if err := ValidateNotificationPreferencesSealed(payload.Sealed.Schema, payload.Sealed.PolicyEventID, payload.Sealed.Recipient, payload.Sealed.Ciphertext); err != nil {
+				return NotificationPreferencesV1{}, err
+			}
+		}
+		if payload.OwnerInterests != nil {
+			if err := ValidateNotificationOwnerInterests(payload.OwnerInterests); err != nil {
+				return NotificationPreferencesV1{}, err
+			}
 		}
 		payload.Mutes, payload.TaskSubscriptions, payload.ProjectFollows = nil, nil, nil
 		return payload, nil
@@ -399,21 +455,43 @@ func CanonicalNotificationPreferencesV1(input NotificationPreferencesV1) (Notifi
 }
 
 // ValidateNotificationPreferencesSealed checks the keyless public frame.
-func ValidateNotificationPreferencesSealed(sealed *NotificationPreferencesSealedV1, policyEventID string) error {
-	if sealed == nil {
-		return fmt.Errorf("sealed_interests is required")
+// It accepts both v1 and v2 schemas.
+func ValidateNotificationPreferencesSealed(schema, policyEventID, recipient, ciphertext string) error {
+	switch schema {
+	case SchemaNotificationPreferencesSealedV1:
+		if !lowerHexID(policyEventID) {
+			return fmt.Errorf("sealed_interests policy_event_id must be a lowercase event ID")
+		}
+	case SchemaNotificationPreferencesSealedV2:
+		if policyEventID != "" {
+			return fmt.Errorf("sealed_interests v2 forbids policy_event_id")
+		}
+	default:
+		return fmt.Errorf("sealed_interests schema must be %s or %s", SchemaNotificationPreferencesSealedV1, SchemaNotificationPreferencesSealedV2)
 	}
-	if sealed.Schema != SchemaNotificationPreferencesSealedV1 {
-		return fmt.Errorf("sealed_interests schema must be %s", SchemaNotificationPreferencesSealedV1)
-	}
-	if !lowerHexID(sealed.Recipient) {
+	if !lowerHexID(recipient) {
 		return fmt.Errorf("sealed_interests recipient must be a lowercase public key")
 	}
-	if sealed.PolicyEventID != policyEventID {
-		return fmt.Errorf("sealed_interests policy_event_id must match notification preferences")
+	if !validSealedCiphertext(ciphertext) {
+		return fmt.Errorf("sealed_interests ciphertext must be a NIP-44 v2 payload")
+	}
+	return nil
+}
+
+// ValidateNotificationOwnerInterests checks the keyless public frame for
+// self-sealed owner interests.
+func ValidateNotificationOwnerInterests(sealed *NotificationPreferencesOwnerInterestsV1) error {
+	if sealed == nil {
+		return fmt.Errorf("owner_interests is required")
+	}
+	if sealed.Schema != SchemaNotificationPreferencesOwnerInterestsV1 {
+		return fmt.Errorf("owner_interests schema must be %s", SchemaNotificationPreferencesOwnerInterestsV1)
+	}
+	if !lowerHexID(sealed.Recipient) {
+		return fmt.Errorf("owner_interests recipient must be a lowercase public key")
 	}
 	if !validSealedCiphertext(sealed.Ciphertext) {
-		return fmt.Errorf("sealed_interests ciphertext must be a NIP-44 v2 payload")
+		return fmt.Errorf("owner_interests ciphertext must be a NIP-44 v2 payload")
 	}
 	return nil
 }

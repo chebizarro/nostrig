@@ -24,6 +24,7 @@ type ClaimGrant struct {
 	RequestEventID string    `json:"request_event_id"`
 	Frontier       []string  `json:"frontier"`
 	CreatedAt      time.Time `json:"created_at"`
+	Soft           bool      `json:"soft,omitempty"`
 }
 
 // ActiveAt implements the strict lease boundary: a grant is active only while
@@ -96,7 +97,7 @@ func CurrentClaimGrant(basis materializer.ReplayBasis, snapshot protocol.TaskSta
 			EventID: node.Context.EventID, TaskID: operation.TaskID, Worker: payload.Worker,
 			LeaseID: payload.LeaseID, ExpiresAt: time.Unix(payload.ExpiresAt, 0).UTC(),
 			RequestEventID: payload.RequestEventID, Frontier: append([]string(nil), payload.Frontier...),
-			CreatedAt: time.Unix(node.Context.CreatedAt, 0).UTC(),
+			CreatedAt: time.Unix(node.Context.CreatedAt, 0).UTC(), Soft: payload.Soft,
 		}
 		if !found || candidate.CreatedAt.After(winner.CreatedAt) ||
 			(candidate.CreatedAt.Equal(winner.CreatedAt) && candidate.EventID > winner.EventID) {

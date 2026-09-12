@@ -30,7 +30,7 @@ func seedSealedNotificationPreference(t *testing.T, path, repository, policy, po
 		t.Fatal(err)
 	}
 	binding := nostrcrypto.NotificationPreferencesBinding{
-		Owner: payload.Owner, Repository: repository, PolicyEventID: policyEvent,
+		Owner: payload.Owner, Repository: repository, Recipient: coordinator.Public().Hex(),
 	}
 	sealed, err := nostrcrypto.SealNotificationInterests(owner, coordinator.Public().Hex(), binding, payload)
 	if err != nil {

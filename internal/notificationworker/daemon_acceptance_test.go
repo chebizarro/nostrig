@@ -167,7 +167,7 @@ func TestNotificationDaemonSpoolsGrantNotificationFromSealedPreferences(t *testi
 		t.Fatal(err)
 	}
 	binding := nostrcrypto.NotificationPreferencesBinding{
-		Owner: f.recipientID, Repository: f.repository, PolicyEventID: f.policyEvent,
+		Owner: f.recipientID, Repository: f.repository, Recipient: coordinator.Public().Hex(),
 	}
 	sealed, err := nostrcrypto.SealNotificationInterests(f.recipient, coordinator.Public().Hex(), binding, preferences)
 	if err != nil {

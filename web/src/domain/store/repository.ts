@@ -337,12 +337,14 @@ export async function refoldRepositoryTasks(
 }
 
 /**
- * The idempotency key a received delivery coalesces on.
+ * The idempotency key for a sealed, unopened gift wrap.
  *
  * It is derived from the sealed wrap itself, so the same delivery observed on
- * three relays is one inbox item. When local derivation lands it computes the
- * same key from the source facts, and the two halves of the dual-derivation
- * contract meet here rather than producing two entries for one notification.
+ * three relays is one inbox item. THIS IS A PLACEHOLDER: the correct key is
+ * the delivery's own idempotency_key, but computing it requires opening the
+ * wrap through the signer (which the worker cannot do). Once the delivery is
+ * opened on the main thread, the row is re-keyed by the delivery's key so
+ * that a re-published delivery produces the same inbox entry. See S9.
  */
 export function giftWrapIdempotencyKey(event: NostrEvent, recipient: string): string {
   return sha256HexOfString(`nip59:${recipient}:${event.id}`)
@@ -353,6 +355,10 @@ export async function receiveGiftWrap(
   event: NostrEvent,
   recipient: string,
   at: number,
+  /** The delivery's own idempotency_key, when the wrap has already been opened
+   * (main thread, through the signer). When omitted the wrap-id-based key is
+   * used as a placeholder, to be re-keyed when the delivery is opened. */
+  deliveryIdempotencyKey?: string,
 ): Promise<ProjectionOutcome> {
   const addressed = firstTagValue(event, 'p')
   if (addressed !== recipient) {
@@ -361,7 +367,7 @@ export async function receiveGiftWrap(
     // routing metadata in this browser for no purpose it could serve.
     return { applied: false, reason: 'gift wrap is not addressed to this recipient' }
   }
-  const idempotencyKey = giftWrapIdempotencyKey(event, recipient)
+  const idempotencyKey = deliveryIdempotencyKey ?? giftWrapIdempotencyKey(event, recipient)
   const transaction = db.transaction('inbox', 'readwrite')
   const store = transaction.objectStore('inbox')
   const existing = await store.get(idempotencyKey)

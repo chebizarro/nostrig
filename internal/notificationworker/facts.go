@@ -591,7 +591,7 @@ func (r IndexFactRepository) notificationPreferenceFactsWithContext(ctx context.
 		return &wire, nil, nil
 	}
 	binding := nostrcrypto.NotificationPreferencesBinding{
-		Owner: wire.Owner, Repository: wire.Repository, PolicyEventID: wire.PolicyEventID,
+		Owner: wire.Owner, Repository: wire.Repository, Recipient: wire.Sealed.Recipient,
 	}
 	var opened protocol.NotificationPreferencesV1
 	var err error

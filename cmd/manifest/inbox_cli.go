@@ -31,7 +31,7 @@ func newInboxCmd() *cobra.Command {
 	cmd.AddCommand(newInboxListCmd(),
 		newInboxActionCmd(protocol.InboxActionRead),
 		newInboxActionCmd(protocol.InboxActionSnooze),
-		newInboxActionCmd(protocol.InboxActionDismiss), newInboxDeriveCmd())
+		newInboxActionCmd(protocol.InboxActionDismiss), newInboxDeriveCmd(), newInboxSyncCmd(), newInboxWatchCmd())
 	return cmd
 }
 

@@ -225,7 +225,7 @@ func normalizeSecretKey(key string) (string, error) { return strings.TrimSpace(k
 
 // IsProductionEnv reports whether raw local-dev keys must be refused.
 func IsProductionEnv() bool {
-	env := strings.ToLower(strings.TrimSpace(envutil.Get("MANIFEST_ENV")))
+	env := strings.ToLower(strings.TrimSpace(envutil.Get(envutil.ManifestEnvName)))
 	return env == "production" || env == "prod"
 }
 

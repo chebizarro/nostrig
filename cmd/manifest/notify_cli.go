@@ -6,17 +6,13 @@ import (
 	"strings"
 	"time"
 
-	gonostr "fiatjaf.com/nostr"
 	"github.com/spf13/cobra"
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/envutil"
-	"github.com/chebizarro/nostrig/internal/indexer"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
-	"github.com/chebizarro/nostrig/internal/materializer"
 	nostrcrypto "github.com/chebizarro/nostrig/internal/nostr"
-	"github.com/chebizarro/nostrig/internal/notification"
 	"github.com/chebizarro/nostrig/internal/notificationworker"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/workspace"
@@ -254,13 +250,14 @@ func runNotifyPass(cmd *cobra.Command, opts notifyOptions) error {
 	}
 
 	ctx := cmd.Context()
-	store, err := indexsqlite.Open(ctx, resolved.IndexPath, indexsqlite.Options{})
-	if err != nil {
-		return fmt.Errorf("open notification index: %w", err)
-	}
-	defer store.Close()
 
 	if opts.dryRun {
+		store, err := indexsqlite.Open(ctx, resolved.IndexPath, indexsqlite.Options{})
+		if err != nil {
+			return fmt.Errorf("open notification index: %w", err)
+		}
+		defer store.Close()
+
 		// A dry run derives nothing and publishes nothing. It reports what the
 		// cursor would resume from, which is the question an operator actually
 		// has before letting a worker loose on a backlog.
@@ -348,83 +345,18 @@ func newInboxDeriveCmd() *cobra.Command {
 			}
 			defer store.Close()
 
-			index, err := indexer.New(store, nil, nil, indexer.Options{
-				Materializer: materializer.Config{ProtocolVersion: "v3", MaterializerVersion: "derive"},
-			})
-			if err != nil {
-				return err
-			}
-			ownerKey, _ := cliapp.ResolvePrivateKey("")
-			facts := notificationworker.IndexFactRepository{
-				Store: store, Roots: notificationworker.SelfRootResolver{},
-				Authority: notificationworker.OwnPrincipalReadAuthority{Principal: owner},
-			}
-			if ownerKey != "" {
-				if sk, err := gonostr.SecretKeyFromHex(ownerKey); err == nil {
-					facts.OwnerSecret = &sk
-				}
-			}
-			feed := notificationworker.IndexSourceFeed{Store: store}
-			generation, ok, err := feed.ActiveGeneration(ctx, repository)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return exitError(exitUsage, fmt.Errorf("repository %s has no active generation", repository))
-			}
-			sources, err := feed.ScanSemantic(ctx, repository, generation,
-				indexstore.NotificationSourceCursor{}, maxDeriveSources(opts.maxEvents))
-			if err != nil {
-				return err
+			now := time.Now().UTC()
+			policyCoord := strings.TrimSpace(opts.policy)
+			policyEventID := strings.TrimSpace(opts.policyEventID)
+			generation, notifications, incomplete, skipped, deriveErr := runInboxDerivation(ctx, store, owner, identity, repository, policyCoord, policyEventID, maxDeriveSources(opts.maxEvents), record)
+			if deriveErr != nil {
+				return deriveErr
 			}
 
-			now := time.Now().UTC()
 			envelope := inboxDeriveEnvelope{
 				Schema: inboxDeriveResultSchema, Repository: repository, Owner: owner,
 				Generation: generation, EvaluatedAt: now.Unix(), Recorded: record,
-				Notifications: []inboxDerivedNotification{},
-			}
-			for _, source := range sources {
-				input, err := facts.BuildEvaluationInput(ctx, notificationworker.FactRequest{
-					Repository: repository, Generation: generation, Source: source,
-					Policy:      notification.PolicyPin{Coordinate: strings.TrimSpace(opts.policy), EventID: strings.TrimSpace(opts.policyEventID)},
-					EvaluatedAt: now.Unix(),
-				})
-				if err != nil {
-					envelope.Skipped++
-					continue
-				}
-				evaluation, err := notification.Evaluate(input)
-				if err != nil {
-					// Incomplete evidence derives nothing, exactly as it does in
-					// the worker. It is counted rather than raised: a client
-					// with a partial index is an ordinary state, not a failure.
-					envelope.Incomplete++
-					continue
-				}
-				for _, candidate := range evaluation.Candidates {
-					if candidate.Recipient != owner {
-						// A client derives its own inbox. Other people's
-						// notifications are not this command's business even
-						// when the facts to derive them are present.
-						continue
-					}
-					delivery, err := candidate.Delivery(identity)
-					if err != nil {
-						return err
-					}
-					if record {
-						if _, err := index.RecordDerivedNotification(ctx, delivery, now.Unix()); err != nil {
-							return err
-						}
-					}
-					envelope.Notifications = append(envelope.Notifications, inboxDerivedNotification{
-						IdempotencyKey: candidate.IdempotencyKey, Rule: candidate.Rule,
-						Channel: candidate.Channel, Subject: candidate.Subject,
-						SourceEventID: candidate.SourceEventID, OccurredAt: candidate.SourceCreatedAt,
-						RuleRevision: candidate.RuleRevision,
-					})
-				}
+				Notifications: notifications, Incomplete: incomplete, Skipped: skipped,
 			}
 			if agentJSON(cmd) {
 				return writeJSON(cmd.OutOrStdout(), envelope)

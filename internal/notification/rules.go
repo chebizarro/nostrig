@@ -265,7 +265,7 @@ func effectivePreferences(recipient RecipientFacts, input EvaluationInput) proto
 		return *recipient.OpenedPreferences
 	}
 	if recipient.Preferences != nil {
-		if recipient.Preferences.Sealed != nil {
+		if recipient.Preferences.Sealed != nil || recipient.Preferences.OwnerInterests != nil {
 			// Interest fields include mutes, so treating an unopened payload as
 			// empty would risk delivery the owner explicitly refused.
 			return protocol.NotificationPreferencesV1{}

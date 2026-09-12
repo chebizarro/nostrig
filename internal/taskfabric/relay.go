@@ -2086,6 +2086,6 @@ func contextVMSigner(s nip34.Signer) (casnostr.Signer, error) {
 }
 
 func serveProductionMode() bool {
-	env := strings.ToLower(strings.TrimSpace(envutil.Get("MANIFEST_ENV")))
+	env := strings.ToLower(strings.TrimSpace(envutil.Get(envutil.ManifestEnvName)))
 	return env == "production" || env == "prod"
 }

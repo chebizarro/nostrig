@@ -31,13 +31,14 @@ func notificationSealFixture(t *testing.T) (gonostr.SecretKey, gonostr.SecretKey
 	if err != nil {
 		t.Fatal(err)
 	}
+	policyEventID := strings.Repeat("a", 64)
 	binding := NotificationPreferencesBinding{
-		Owner: owner.Public().Hex(), Repository: repository, PolicyEventID: strings.Repeat("a", 64),
+		Owner: owner.Public().Hex(), Repository: repository, Recipient: coordinator.Public().Hex(),
 	}
 	payload, err := protocol.CanonicalNotificationPreferencesV1(protocol.NotificationPreferencesV1{
 		Schema: protocol.SchemaNotificationPreferencesV1, Repository: repository, Owner: binding.Owner,
 		Action: protocol.NotificationPreferenceActionSet, Policy: "30910:" + binding.Owner + ":" + policyD,
-		PolicyEventID: binding.PolicyEventID, Enabled: true,
+		PolicyEventID: policyEventID, Enabled: true,
 		Routes: []protocol.NotificationRouteV1{{Channel: protocol.NotificationChannelInbox, Enabled: true,
 			Schedule: protocol.NotificationScheduleV1{Mode: protocol.NotificationScheduleImmediate}}},
 		Mutes:             []protocol.NotificationMuteV1{{SubjectType: protocol.NotificationMuteTask, Subject: "task-2"}},

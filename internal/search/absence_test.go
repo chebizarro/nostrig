@@ -316,6 +316,7 @@ func assertIntakeSuggestionSurfaceStaysLexical(t *testing.T) {
 	allowed := map[string]bool{
 		searchModulePath + "/internal/protocol": true,
 		searchModulePath + "/internal/search":   true,
+		searchModulePath + "/internal/sentinel": true,
 	}
 	for _, imported := range packageDirectImports(t, filepath.Join("..", "..", "internal", "intake")) {
 		if strings.HasPrefix(imported, searchModulePath) {

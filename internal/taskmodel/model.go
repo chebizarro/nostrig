@@ -17,6 +17,7 @@ import (
 
 	pb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/sentinel"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -1050,14 +1051,8 @@ func materialDocument(doc *IssueDocument) (*IssueDocument, error) {
 	return n, nil
 }
 
-var sentinelTitles = map[string]bool{
-	"[purged]": true,
-}
-
-// IsSentinelTitle reports whether a title is a redaction or sealing sentinel
-// that must not be overwritten by external sources.
 func IsSentinelTitle(s string) bool {
-	return sentinelTitles[s]
+	return sentinel.IsSentinelTitle(s)
 }
 
 // PriorityFromRaw accepts the integer representation emitted by Beads.

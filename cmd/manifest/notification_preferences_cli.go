@@ -23,7 +23,7 @@ import (
 const (
 	notificationPreferencesResultSchema     = "manifest.notification-preferences-command-result.v1"
 	notificationPreferencesValidationSchema = "manifest.notification-preferences-validation.v1"
-	notificationPreferencesPlaintextWarning = "WARNING: task subscriptions are published in plaintext; set --coordinator to seal them. This will become a refusal."
+	notificationPreferencesPlaintextWarning = "WARNING: task subscriptions, project follows, and mutes are published in plaintext; set --coordinator to seal them. This will become a refusal."
 )
 
 var sealNotificationInterests = nip34.SealNotificationInterestsWithEncrypter
@@ -127,7 +127,7 @@ func newNotifyPrefsSetCmd() *cobra.Command {
 					return fmt.Errorf("notification preference signer does not support NIP-44 encryption")
 				}
 				payload, err = sealNotificationInterests(cmd.Context(), encrypter, coordinator, nip34.NotificationPreferencesBinding{
-					Owner: payload.Owner, Repository: payload.Repository, PolicyEventID: payload.PolicyEventID,
+					Owner: payload.Owner, Repository: payload.Repository, Recipient: coordinator,
 				}, payload)
 				if err != nil {
 					return exitError(exitUsage, err)

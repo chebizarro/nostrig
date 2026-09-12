@@ -64,14 +64,15 @@ func Encrypt(plaintext string, conversationKey [32]byte, applyOptions ...func(op
 		return "", fmt.Errorf("plaintext can't be empty")
 	}
 
-	padding := calcPadding(size)
 	var padded []byte
 
 	if size < (1 << 16) {
+		padding := calcPadding(size)
 		padded = make([]byte, 2+padding)
 		binary.BigEndian.PutUint16(padded[0:2], uint16(size))
 		copy(padded[2:], plain)
 	} else {
+		padding := calcPadding(size + 4)
 		padded = make([]byte, 6+padding)
 		binary.BigEndian.PutUint32(padded[2:6], uint32(size))
 		copy(padded[6:], plain)
@@ -149,7 +150,11 @@ func Decrypt(b64ciphertextWrapped string, conversationKey [32]byte) (string, err
 		offset = 6
 	}
 
-	if unpaddedLen < 1 || len(padded) != offset+calcPadding(unpaddedLen) {
+	paddingBase := unpaddedLen
+	if offset == 6 {
+		paddingBase += 4
+	}
+	if unpaddedLen < 1 || len(padded) != offset+calcPadding(paddingBase) {
 		return "", fmt.Errorf("invalid padding")
 	}
 

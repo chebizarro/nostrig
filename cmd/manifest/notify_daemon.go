@@ -142,7 +142,7 @@ func resolveBunkerCoordinatorDecrypter(ctx context.Context, store indexstore.Sto
 	if connectBunker == nil {
 		return nil, fmt.Errorf("notification coordinator bunker transport is not configured")
 	}
-	pinned, err := cliapp.PinnedNotificationPrefsCoordinator(ctx, store, resolved.RepositoryAddr, policy, policyPin)
+	pinned, err := cliapp.PinnedNotificationPrefsCoordinator(ctx, store, resolved.RepositoryAddr, policy, policyPin, "")
 	if err != nil {
 		return nil, fmt.Errorf("resolve pinned notification coordinator for bunker decrypter: %w", err)
 	}

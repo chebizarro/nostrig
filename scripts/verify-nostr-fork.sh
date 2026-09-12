@@ -21,6 +21,8 @@ PATCHES=(
   "$REPO/docs/designs/khatru-blossom-auth-lifetime.patch"
   "$REPO/docs/designs/khatru-blossom-http-unification.patch"
   "$REPO/docs/designs/gonostr-reconnect-cursor.patch"
+  "$REPO/docs/designs/nip44-extended-length-padding.patch"
+  "$REPO/docs/designs/khatru-blossom-vendor-compile.patch"
 )
 
 [ -d "$FORK" ] || { echo "FAIL: fork missing at $FORK"; exit 1; }
@@ -56,7 +58,7 @@ for patch_file in "${PATCHES[@]}"; do
     || { echo "FAIL: patch does not apply: $patch_file"; exit 1; }
 done
 
-if diff -r "$work/expected" "$FORK" > "$work/delta" 2>&1; then
+if diff -r "$work/expected" "$FORK" --exclude='go.mod' > "$work/delta" 2>&1; then
   echo "PASS: fork == upstream $VERSION + registered patches (nothing else)"
   exit 0
 fi

@@ -65,7 +65,7 @@ func TestNotifyPrefsSetSealsInterestFieldsForCoordinator(t *testing.T) {
 		t.Fatalf("command digest = %s, want sealed payload digest %s", envelope.Result.Digest, wantDigest)
 	}
 	opened, err := nostrcrypto.OpenNotificationInterests(coordinator, coordinator.Public().Hex(), nostrcrypto.NotificationPreferencesBinding{
-		Owner: owner.Public().Hex(), Repository: repository, PolicyEventID: policyEvent,
+		Owner: owner.Public().Hex(), Repository: repository, Recipient: coordinator.Public().Hex(),
 	}, payload)
 	if err != nil {
 		t.Fatal(err)

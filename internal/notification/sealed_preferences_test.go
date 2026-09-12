@@ -17,7 +17,7 @@ func TestSealedNotificationInterestsFailClosedUntilOpenedAndKeepWireDigest(t *te
 		payload.TaskSubscriptions = []string{"task-1"}
 	})
 	binding := nostrcrypto.NotificationPreferencesBinding{
-		Owner: plain.Owner, Repository: plain.Repository, PolicyEventID: plain.PolicyEventID,
+		Owner: plain.Owner, Repository: plain.Repository, Recipient: coordinator.Public().Hex(),
 	}
 	sealed, err := nostrcrypto.SealNotificationInterests(owner, coordinator.Public().Hex(), binding, plain)
 	if err != nil {

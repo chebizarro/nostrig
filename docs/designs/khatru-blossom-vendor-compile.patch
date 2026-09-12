@@ -1,0 +1,26 @@
+diff --git a/khatru/blossom/authorization.go b/khatru/blossom/authorization.go
+index a5dd79f..aced5ec 100644
+--- a/khatru/blossom/authorization.go
++++ b/khatru/blossom/authorization.go
+@@ -94,7 +94,7 @@ func (bs BlossomServer) readAuthorization(r *http.Request) (*nostr.Event, error)
+ 	}
+ 
+ 	if bs.ReplayCache != nil {
+-		if !bs.ReplayCache.CheckAndRecord(evt.ID) {
++		if !bs.ReplayCache.CheckAndRecord(evt.ID.Hex()) {
+ 			return nil, fmt.Errorf("duplicate event: replay detected")
+ 		}
+ 	}
+diff --git a/khatru/relay.go b/khatru/relay.go
+index b0342df..6f4a813 100644
+--- a/khatru/relay.go
++++ b/khatru/relay.go
+@@ -33,7 +33,7 @@ func NewRelay() *Relay {
+ 		Info: &nip11.RelayInformationDocument{
+ 			Software:      "https://pkg.go.dev/fiatjaf.com/nostr/khatru",
+ 			Version:       "n/a",
+-			SupportedNIPs: []string{"1", "11", "42", "70", "86"},
++			SupportedNIPs: []any{"1", "11", "42", "70", "86"},
+ 		},
+ 
+ 		upgrader: websocket.Upgrader{

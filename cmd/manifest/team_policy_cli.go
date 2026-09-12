@@ -222,7 +222,7 @@ func teamPolicyExitCode(envelope teamPolicyEnvelope) int {
 	}
 	lowered := strings.ToLower(envelope.Error)
 	switch {
-	case strings.Contains(lowered, "stale") || strings.Contains(lowered, "conflict") || strings.Contains(lowered, "fork") || strings.Contains(lowered, "rotation_required"):
+	case strings.Contains(lowered, "stale") || strings.Contains(lowered, "fork") || strings.Contains(lowered, "rotation_required"):
 		return exitConflict
 	case strings.Contains(lowered, "incomplete"):
 		return exitIncomplete

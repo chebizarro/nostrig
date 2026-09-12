@@ -410,7 +410,7 @@ const (
 )
 
 var entityNamespaces = map[EntityType]string{
-	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityAbuseBudget: "abuse-budget", EntityRetentionPolicy: "retention-policy", EntityInitiative: "initiative",
+	EntityPolicy: "policy", EntityProject: "project", EntityCustomer: "customer", EntityConversationOrigins: "conversation-origins", EntitySLAPolicy: "sla-policy", EntityRoutingRules: "routing-rules", EntityAbuseBudget: "abuse-budget", EntityRetentionPolicy: "policy", EntityInitiative: "initiative",
 	EntityIdentityAuthority: "identity-authority", EntityIdentityBinding: "identity-binding",
 	EntityCycle: "cycle", EntitySavedView: "view", EntityViewUserIntent: "view-intent",
 	EntityDashboard: "dashboard", EntityAppRegistration: "app",

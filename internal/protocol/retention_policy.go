@@ -23,7 +23,7 @@ const (
 	// against a revision the owner published.
 	SchemaRetentionPolicyV1 = "manifest.retention-policy.v1"
 	// RetentionPolicyEntityID is the single replaceable lineage per repository.
-	RetentionPolicyEntityID = "current"
+	RetentionPolicyEntityID = "retention"
 	// MaxRetentionWindows bounds the table at the closed family vocabulary.
 	MaxRetentionWindows = 16
 	// MinRetentionDays is the shortest window any signed policy may declare.

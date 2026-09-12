@@ -39,7 +39,7 @@ func TestRecipientFactsOpenSealedInterestsOnlyWithCoordinatorCapability(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := nostrcrypto.NotificationPreferencesBinding{Owner: payload.Owner, Repository: repository, PolicyEventID: payload.PolicyEventID}
+	binding := nostrcrypto.NotificationPreferencesBinding{Owner: payload.Owner, Repository: repository, Recipient: coordinator.Public().Hex()}
 	sealed, err := nostrcrypto.SealNotificationInterests(owner, coordinator.Public().Hex(), binding, payload)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestOwnerSecretOpensSealedPreferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := nostrcrypto.NotificationPreferencesBinding{Owner: payload.Owner, Repository: repository, PolicyEventID: payload.PolicyEventID}
+	binding := nostrcrypto.NotificationPreferencesBinding{Owner: payload.Owner, Repository: repository, Recipient: coordinator.Public().Hex()}
 	sealed, err := nostrcrypto.SealNotificationInterests(owner, coordinator.Public().Hex(), binding, payload)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestBuildEvaluationInputSkipsUnopenableSealedPreferencesAndContinues(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := nostrcrypto.NotificationPreferencesBinding{Owner: openablePayload.Owner, Repository: repository, PolicyEventID: openablePayload.PolicyEventID}
+	binding := nostrcrypto.NotificationPreferencesBinding{Owner: openablePayload.Owner, Repository: repository, Recipient: openableCoordinator.Public().Hex()}
 	openableSealed, err := nostrcrypto.SealNotificationInterests(owner, openableCoordinator.Public().Hex(), binding, openablePayload)
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestBuildEvaluationInputSkipsUnopenableSealedPreferencesAndContinues(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	unopenableBinding := nostrcrypto.NotificationPreferencesBinding{Owner: unopenablePayload.Owner, Repository: repository, PolicyEventID: unopenablePayload.PolicyEventID}
+	unopenableBinding := nostrcrypto.NotificationPreferencesBinding{Owner: unopenablePayload.Owner, Repository: repository, Recipient: wrongCoordinator.Public().Hex()}
 	unopenableSealed, err := nostrcrypto.SealNotificationInterests(wrongCoordinator, wrongCoordinator.Public().Hex(), unopenableBinding, unopenablePayload)
 	if err != nil {
 		t.Fatal(err)

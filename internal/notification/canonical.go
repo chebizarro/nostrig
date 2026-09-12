@@ -290,15 +290,16 @@ func canonicalFacts(input Facts, repository string) (Facts, error) {
 			}
 			recipient.Preferences = &preferences
 			if recipient.OpenedPreferences != nil {
-				if preferences.Sealed == nil {
+				if preferences.Sealed == nil && preferences.OwnerInterests == nil {
 					return Facts{}, fmt.Errorf("recipient %s carries opened preferences without sealed interests", recipient.Principal)
 				}
 				opened, err := protocol.CanonicalNotificationPreferencesV1(*recipient.OpenedPreferences)
-				if err != nil || opened.Sealed != nil {
+				if err != nil || opened.Sealed != nil || opened.OwnerInterests != nil {
 					return Facts{}, fmt.Errorf("recipient %s opened preferences are invalid", recipient.Principal)
 				}
 				wirePublic, openedPublic := preferences, opened
 				wirePublic.Sealed, openedPublic.Sealed = nil, nil
+				wirePublic.OwnerInterests, openedPublic.OwnerInterests = nil, nil
 				wirePublic.Mutes, openedPublic.Mutes = nil, nil
 				wirePublic.TaskSubscriptions, openedPublic.TaskSubscriptions = nil, nil
 				wirePublic.ProjectFollows, openedPublic.ProjectFollows = nil, nil

@@ -176,7 +176,6 @@ func (c *ClaimCoordinator) PrepareClaim(ctx context.Context, command ClaimComman
 			}
 			unchanged := &MutationBundle{BundleID: resources.PendingBundleID, Repository: command.Repository, TaskID: resources.Task.Issue.Id, Unchanged: true}
 			plan = cloneClaimPlan(pending)
-			plan.Bundle = unchanged
 			plan.ClaimStatus = ClaimStatusExisting
 			return ClaimMutationResult{Bundle: unchanged}, nil
 		}
@@ -188,15 +187,17 @@ func (c *ClaimCoordinator) PrepareClaim(ctx context.Context, command ClaimComman
 					ExpiresAt: resources.ActiveGrant.ExpiresAt.UTC().Format(time.RFC3339Nano),
 				}
 			}
-			unchanged := &MutationBundle{BundleID: resources.PendingBundleID, Repository: command.Repository, TaskID: resources.Task.Issue.Id, Unchanged: true}
-			plan = &ClaimPlan{
-				Bundle: unchanged, Policy: policyReference(resolved), Mode: resolved.Policy.Coordination.Mode,
-				Confirmed: true, ClaimStatus: ClaimStatusExisting, Worker: worker, TaskID: resources.Task.Issue.Id,
-				LeaseID: resources.ActiveGrant.LeaseID, LeaseExpiresAt: resources.ActiveGrant.ExpiresAt,
-				RequestEventID: resources.ActiveGrant.RequestEventID, GrantEventID: resources.ActiveGrant.EventID,
-				GrantFrontier: append([]string(nil), resources.ActiveGrant.Frontier...),
+			if !resources.ActiveGrant.Soft {
+				unchanged := &MutationBundle{BundleID: resources.PendingBundleID, Repository: command.Repository, TaskID: resources.Task.Issue.Id, Unchanged: true}
+				plan = &ClaimPlan{
+					Bundle: unchanged, Policy: policyReference(resolved), Mode: resolved.Policy.Coordination.Mode,
+					Confirmed: true, ClaimStatus: ClaimStatusExisting, Worker: worker, TaskID: resources.Task.Issue.Id,
+					LeaseID: resources.ActiveGrant.LeaseID, LeaseExpiresAt: resources.ActiveGrant.ExpiresAt,
+					RequestEventID: resources.ActiveGrant.RequestEventID, GrantEventID: resources.ActiveGrant.EventID,
+					GrantFrontier: append([]string(nil), resources.ActiveGrant.Frontier...),
+				}
+				return ClaimMutationResult{Bundle: unchanged}, nil
 			}
-			return ClaimMutationResult{Bundle: unchanged}, nil
 		}
 		claimBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, worker, duration, now, false, "", command.ProjectV2Lifecycle, false)
 		if err != nil {
@@ -439,7 +440,7 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 		}
 	}
 
-	if resources.ActiveGrant != nil && (!resources.ActiveGrant.ActiveAt(now) || releaseOnly) {
+	if resources.ActiveGrant != nil && (!resources.ActiveGrant.ActiveAt(now) || releaseOnly || (resources.ActiveGrant.Soft && !soft)) {
 		leaseID := resources.ActiveGrant.LeaseID
 		if releaseLeaseID != "" {
 			leaseID = releaseLeaseID

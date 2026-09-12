@@ -377,3 +377,181 @@ The returned `30900` event should have `d=task:smoke-1` and show the updated sta
 ```bash
 go test ./internal/taskfabric -run TestTaskCreateUpdateDeleteIntentRoundTrip -v
 ```
+
+## Notification-coordinator identity: Signet policies.toml and key ceremony
+
+The notification daemon decrypts sealed preference documents through a decrypter backed by a NIP-46 bunker. The coordination authority itself must run behind Signet with a restrictive, enforced method policy so that the daemon can call `nip44_decrypt` and `get_public_key` — and nothing else. This section documents the identity provisioning, Signet policy configuration, client key deployment, boot verification, and Frostr readiness gates for that coordination identity. It implements §2.1 and §2.2 of [the notification architecture correction memo](designs/notification-architecture-correction.md) (bead B7).
+
+### Identity provisioning
+
+Use `signetctl` to provision a dedicated identity for the notification-coordinator daemon. This identity is distinct from the `manifest-serve` identity described above; they must use separate Signet identities and separate client keys.
+
+```bash
+signetctl provision notify-coordinator
+```
+
+Record the returned `bunker://` URL and identity pubkey. The `bunker://` URL must **not** include a `secret=` query parameter — Signet's management protocol uses the persistent client key for reconnection, and inline secrets defeat per-client method policy enforcement and stable identity binding.
+
+### Signet policies.toml entry
+
+Create a Signet policy identity for the coordination authority. Signet's policy engine uses TOML sections keyed by identity nickname. The policy file lives on Signet's durable data volume (e.g. `/data/policies.toml`; set `policy_file = /data/policies.toml` in Signet's `signet.conf` under `[policy_defaults]`). The daemon re-reads it on `SIGHUP` without restart.
+
+**Worker daemon entry** — scoped to `nip44_decrypt` and `get_public_key` only:
+
+```toml
+[notify-coordinator]
+# Allow only the daemon's stable client pubkey
+allow_clients = "<daemon-client-pubkey-hex>"
+
+# nip44_decrypt opens sealed preferences; get_public_key verifies pin == bunker key
+allow_methods = "nip44_decrypt,get_public_key"
+
+# No signing, no other methods
+deny_methods = "sign_event,nip44_encrypt,nip04_encrypt,nip04_decrypt,get_relays"
+
+# No event kinds — this identity signs nothing
+allow_kinds = ""
+deny_kinds = "*"
+
+default = "deny"
+```
+
+**Admin entry** — permits `sign_event` for grant, revocation, and rotation kinds. This is a separate client identity used by the operator, not the daemon:
+
+```toml
+[notify-coordinator-admin]
+allow_clients = "<admin-client-pubkey-hex>"
+
+# sign_event and get_public_key only; the kinds restriction limits what can be signed
+allow_methods = "sign_event,get_public_key"
+
+# Restrict to coordination policy kinds (30910) and notification-specific admin kinds
+allow_kinds = "30910"
+
+deny_methods = "nip44_decrypt,nip44_encrypt,nip04_encrypt,nip04_decrypt,get_relays"
+deny_kinds = ""
+default = "deny"
+```
+
+The daemon entry is the scoped authority described in the correction memo (§2.1). A compromised daemon process can use the bunker as an oracle for an owner's seal to **this** coordinator while the compromise lasts, but Signet's per-call audit and the rate limit make that observable and slow. The egress-only scope (correction memo §3) shrinks the set of owners whose seals the daemon ever opens.
+
+### Client key generation and deployment
+
+The notification daemon's NIP-46 client key must be **stable across restarts**. Signet binds its policy to the client pubkey; a fresh `Generate()` per boot would appear as an unknown client and be denied.
+
+Generate a persistent client secret key:
+
+```bash
+openssl rand -hex 32 > notify-coord-client.key
+chmod 0400 notify-coord-client.key
+```
+
+Never embed the key in environment variables, image layers, or compose files. Mount it through Compose secrets or systemd `LoadCredential=`:
+
+```yaml
+# docker-compose.yml (addition)
+secrets:
+  notify-coord-client-key:
+    file: ./secrets/notify-coord-client.key
+services:
+  manifest-serve:
+    secrets:
+      - notify-coord-client-key
+    environment:
+      - MANIFEST_COORDINATOR_CLIENT_SECRET_KEY_FILE=/run/secrets/notify-coord-client-key
+```
+
+### Daemon configuration
+
+The coordination decrypter capability is selected through the coordinate reference scheme. In deployment configuration:
+
+```bash
+# Bunker URL for the notification-coordinator Signet identity (no secret= parameter)
+MANIFEST_COORDINATOR_BUNKER_URL=bunker://<notify-coordinator-pubkey>?relay=wss://relay.sharegap.net
+
+# Stable client key path — must survive container restart
+MANIFEST_COORDINATOR_CLIENT_SECRET_KEY_FILE=/run/secrets/notify-coord-client-key
+```
+
+When `MANIFEST_COORDINATOR_BUNKER_URL` is a `bunker://` URL and `MANIFEST_COORDINATOR_CLIENT_SECRET_KEY_FILE` is set, the daemon uses the `BunkerCoordinatorDecrypter` path. The `env:` and `https://` schemes remain for development and deprecated HTTP decrypter access respectively. Boot fails closed if the `bunker://` URL contains an inline `secret=` parameter.
+
+### Boot sequence verification
+
+At startup, after the coordination policy projection resolves (§1.3 of the correction memo), the daemon connects the bunker and performs these checks in order. Any failure refuses boot:
+
+1. **Key match.** Call `get_public_key` and require the result to equal the pinned coordination authority pubkey from the resolved policy. This is the split-key check: a bunker holding a different key is a misconfiguration, not a tolerance.
+2. **Negative-capability canary.** Ask the bunker to `sign_event` a canary event of a kind no Manifest verifier accepts (content is fixed, non-authorizing, and discarded in-process). The daemon **refuses to boot** if the bunker signs it. This proves the operator configured the deny-`sign_event` policy rather than trusting that they did. Skippable in development with `--skip-coordinator-canary`; the flag is rejected with `MANIFEST_ENV=production`.
+3. **Bunker relay log.** Record the bunker's advertised relay set and the daemon client pubkey in the structured boot log. No key material is logged.
+
+The canary check exists because Signet's default for a missing `policies.toml` identity is `default = "allow"`. Relying on an operator to remember a deny entry without proof is fragile; the canary provides that proof automatically.
+
+### Post-deployment verification
+
+1. Observe the daemon boot log for the `canary_passed` and `key_match_verified` messages.
+2. Verify `signetctl logs` or the Signet audit output shows `nip44_decrypt` calls from the daemon's client pubkey, and **no** `sign_event` or connection-denied entries.
+3. Confirm `manifest inbox` CLI commands produce expected delivery output — a silent failure after deployment often means the decrypter cannot open seals (wrong client key, missing policy, or relay connectivity).
+4. Rotate the policy identity: stop the daemon, temporarily change the `policies.toml` `deny_methods` to include `nip44_decrypt`, restart, and confirm the daemon refuses to boot with a clear policy-denial message. Revert and verify recovery.
+
+## Frostr readiness checklist
+
+Frostr (Flexible Round-Optimized Schnorr Threshold Signatures) can front the coordination root key behind a NIP-46 bunker without any Manifest code changes — a FROST group key is an ordinary x-only secp256k1 public key, and `bunker://` speaks standard NIP-46. The deployment swaps the `MANIFEST_COORDINATOR_BUNKER_URL` to a Frostr-aware bunker and leaves Manifest untouched.
+
+However, Frostr introduces maturity, operational, and security gates that must be met before the swap. This checklist tracks those gates using the criteria from §2.2 of the correction memo.
+
+### Gate 1: FROSTR v2 ships without the alpha warning
+
+As of 2026-09-10, the FROSTR GitHub org banner states: *"FROSTR is still alpha software. You should not be using it yet for real keys or production workflows. V2 is coming soon."*
+
+- [ ] FROSTR v2 is released with the alpha banner removed.
+- [ ] `bifrost-rs` promotes from "Beta" to a stable release.
+- [ ] The release includes documentation for threshold ECDH (`node.req.ecdh` / `ecdh_batch`), which `nip44_decrypt` requires.
+- [ ] A security audit is published or the audited release is tagged.
+
+**Do not deploy the coordination root behind Frostr while the org banner carries an alpha warning.**
+
+### Gate 2: Per-client method policy in the Frostr-aware bunker
+
+Signet's per-client method policy (`policies.toml` `deny_methods = "sign_event,..."`) is what enforces the scoped `nip44_decrypt`-only authority. A Frostr-aware bunker must provide equivalent enforcement.
+
+- [ ] The candidate bunker (e.g. [igloo-server](https://github.com/FROSTR-ORG/igloo-server)) demonstrably supports per-client method policy: `nip44_decrypt` and `get_public_key` only for the daemon's client pubkey.
+- [ ] The policy survives bunker restart without an in-memory-only window.
+- [ ] Policy violation (e.g. a `sign_event` attempt) is audited and denied, not silently allowed.
+- [ ] A negative-capability canary against the Frostr bunker proves the deny-`sign_event` policy before the deployment is accepted.
+
+**Do not deploy if the Frostr bunker lacks per-client method policy — the scoped-authority property of §2.1 would be lost.**
+
+### Gate 3: t-of-n availability for routine decrypts
+
+Every threshold operation requires **t shares online**. For `nip44_decrypt`, the coordinating node runs collaborative threshold ECDH: the combining node receives partial results from t signers and assembles the per-owner conversation key. This means every preference-seal open also needs t signers online.
+
+- [ ] t-of-n quorum is continuously available on the management network or through the bunker's relay path.
+- [ ] Latency of a threshold ECDH round is measured and documented. Under the daemon's per-process decrypt memo (LRU bounded by principal count, plaintext in memory only), this cost is amortized but not zero.
+- [ ] A threshold decrypt failure (timeout, missing share) is surfaced as a read-side soft-fail with per-owner counters, not a daemon crash.
+- [ ] If operators want the root on Frostr but cannot accept t-of-n latency for routine notification decrypts, a separate notification-coordinator key (bead kk4q, narrowed triggers) becomes the correct path. The correction memo triggers are: (i) broad egress adoption, (ii) no bunker with per-client policy, or **(iii) t-of-n availability for routine decrypts is unacceptable.** Treat (iii) as the primary trigger for re-scoping kk4q.
+
+### Gate 4: Root key rotation and the conversation-key residual
+
+Under threshold custody, the combining node holds the per-owner conversation keys it computes (S13 of the correction memo). A compromised combining node retains decryption capability for every owner whose seal it opened until the root key rotates.
+
+- [ ] Root key rotation is automated or documented as a procedural drill, with measured RTO.
+- [ ] Post-rotation, all historical coordinator-readable ciphertexts are bound to the retired key. If that key was also thresholded, the retired shares contribute no new opens. If the key was compromised, this is the hard stop.
+- [ ] The daemon's §1.2 grace set (accepted-coordinator set = current ∪ previous, until grace expiry) supports one-transition coexistence, so seals bound to the new key and the old key coexist without a flag day.
+
+### Gate 5: Threshold ceremony is not notification-specific
+
+The coordination root is the authority that signs grants, revocations, and policy revisions — not just notification operations. If the root goes threshold, every grant, revocation, and rotation also requires t signers online.
+
+- [ ] The root threshold ceremony is planned and drilled for the full coordination authority scope, not only notification operations.
+- [ ] The operator canister for emergency revocation (no t-of-n ceremony to revoke a compromised agent) is either a separate single-key path or a pre-coordinated threshold session window.
+- [ ] Policy rotation — the most frequent coordination operation after grants — is measured under threshold latency and confirmed to stay within the configured rotation window.
+
+### Deployment progression
+
+| Stage | Coordinator custody | Deploy action |
+|-------|-------------------|---------------|
+| **Current** | Single-key Signet bunker with §2.1 policy | Deploy `policies.toml` above; verify canary |
+| **Gate-check** | Frostr on test relay with disposable keys | Confirm all five gates on a non-production identity |
+| **Production** | Frostr behind igloo-server (or equivalent) | Swap `MANIFEST_COORDINATOR_BUNKER_URL`; run negative-capability canary against the Frostr bunker; confirm gate 3 latency profile |
+| **Post-swap** | Retired single-key | Rotate root after all owners re-seal to egress-only v2 frames (§3.6 step 4 of the correction memo) |
+
+The swap from single-key to Frostr changes nothing in Manifest. Only the bunker URL and the operator-side key ceremony change. Nothing in this deployment design depends on Frostr's timeline.

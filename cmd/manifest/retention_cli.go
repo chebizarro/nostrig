@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -388,47 +390,103 @@ func newRetentionBlobSweepCmd() *cobra.Command {
 	return cmd
 }
 
+type blobSweepPolicyCtx struct {
+	policy       *protocol.RetentionPolicyV1
+	completeness indexstore.Completeness
+	generation   string
+}
+
+func readBlobSweepPolicy(cmd *cobra.Command, store indexstore.Store, repo string) (blobSweepPolicyCtx, error) {
+	var ctx blobSweepPolicyCtx
+	var foundPolicy bool
+	if err := store.View(cmd.Context(), func(tx indexstore.ReadTx) error {
+		gen, gFound, gErr := tx.ActiveGeneration(cmd.Context(), repo)
+		if gErr != nil {
+			return gErr
+		}
+		if !gFound {
+			return fmt.Errorf("no active generation for %q", repo)
+		}
+		ctx.generation = gen
+		rec, recFound, recErr := tx.RetentionPolicy(cmd.Context(), repo, gen)
+		if recErr != nil {
+			return recErr
+		}
+		foundPolicy = recFound
+		if recFound {
+			ctx.policy = &rec.RetentionPolicy
+			ctx.completeness = rec.Completeness
+		}
+		return nil
+	}); err != nil {
+		return ctx, err
+	}
+	if !foundPolicy {
+		return ctx, exitError(exitUsage, fmt.Errorf("no signed retention policy for %q", repo))
+	}
+	return ctx, nil
+}
+
+func collectBlobSweepInputs(ctx context.Context, store indexstore.Store, repo string) ([]blobretention.InputEvent, string, error) {
+	var inputs []blobretention.InputEvent
+	var corpusDigest string
+	if err := store.View(ctx, func(tx indexstore.ReadTx) error {
+		replay, err := tx.ListReplayInputs(ctx, indexstore.ReplayQuery{
+			Repository: repo,
+		})
+		if err != nil {
+			return err
+		}
+		prunedEvents := make(map[string]bool)
+		purgedTasks := make(map[string]bool)
+		accepted, accErr := blobretention.AcceptedBlobSweepRecords(ctx, store, repo)
+		if accErr == nil {
+			for _, rec := range accepted {
+				for _, s := range rec.Record.SweptBlobs {
+					prunedEvents[s.Digest] = true
+				}
+			}
+		}
+		for _, input := range replay {
+			ev := input.Event
+			inputEvent := blobretention.InputEvent{
+				EventID:   ev.EventID,
+				CreatedAt: ev.CreatedAt,
+				TaskID:    ev.TaskID,
+				Pruned:    prunedEvents[ev.EventID],
+				TaskPurged: purgedTasks[ev.TaskID],
+			}
+			if ev.OperationDomain != "" && len(ev.Raw) > 0 {
+				var op protocol.Operation
+				if json.Unmarshal(ev.Raw, &op) == nil {
+					inputEvent.Payload = op.Value
+				}
+			}
+			inputs = append(inputs, inputEvent)
+		}
+		h := sha256.New()
+		for _, input := range inputs {
+			h.Write([]byte(input.EventID))
+		}
+		corpusDigest = hex.EncodeToString(h.Sum(nil))
+		return nil
+	}); err != nil {
+		return nil, "", err
+	}
+	return inputs, corpusDigest, nil
+}
+
 func runBlobSweepPlan(cmd *cobra.Command, opts *indexedReadOptions) error {
 	return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
 		repo := opts.repoAddr
 		if repo == "" {
 			return exitError(exitUsage, fmt.Errorf("--repo-addr is required"))
 		}
-
-		var policy *protocol.RetentionPolicyV1
-		var completeness indexstore.Completeness
-		var generation string
-		var foundPolicy bool
-
-		if err := store.View(ctx, func(tx indexstore.ReadTx) error {
-			gen, gFound, gErr := tx.ActiveGeneration(ctx, repo)
-			if gErr != nil {
-				return gErr
-			}
-			if !gFound {
-				return fmt.Errorf("no active generation for %q", repo)
-			}
-			generation = gen
-
-			rec, recFound, recErr := tx.RetentionPolicy(ctx, repo, generation)
-			if recErr != nil {
-				return recErr
-			}
-			foundPolicy = recFound
-			if recFound {
-				policy = &rec.RetentionPolicy
-				completeness = rec.Completeness
-			}
-			return nil
-		}); err != nil {
+		pctx, err := readBlobSweepPolicy(cmd, store, repo)
+		if err != nil {
 			return err
 		}
-
-		if !foundPolicy {
-			return exitError(exitUsage, fmt.Errorf("no signed retention policy for %q", repo))
-		}
-
-		_, hasBlob := protocol.RetentionWindow(*policy, protocol.RetentionFamilyBlob)
+		_, hasBlob := protocol.RetentionWindow(*pctx.policy, protocol.RetentionFamilyBlob)
 		if !hasBlob {
 			if agentJSON(cmd) {
 				return writeJSON(cmd.OutOrStdout(), map[string]any{
@@ -441,23 +499,14 @@ func runBlobSweepPlan(cmd *cobra.Command, opts *indexedReadOptions) error {
 			}
 			return nil
 		}
-
-		// Read replay inputs and classification data.
-		// In a full implementation, this would:
-		//   1. Read all replay inputs for the repo
-		//   2. Decode each operation payload into a typed struct
-		//   3. Read accepted compaction records for pruned-event set
-		//   4. Read task projections for purged-task detection
-		//   5. Call PlanSweep(inputs, policy, completeness, generation, digest)
-		//
-		// The plan skeleton validates the API surface is correct; the
-		// corpus-read pipeline is deferred to a follow-up bead.
-
-		plan, err := blobretention.PlanSweep(nil, policy, completeness, generation, hexdig)
+		inputs, digest, err := collectBlobSweepInputs(cmd.Context(), store, repo)
+		if err != nil {
+			return err
+		}
+		plan, err := blobretention.PlanSweep(inputs, pctx.policy, pctx.completeness, pctx.generation, digest)
 		if err != nil && err != blobretention.ErrNoRelatedEvents {
 			return compactionExit(err)
 		}
-
 		if agentJSON(cmd) {
 			return writeJSON(cmd.OutOrStdout(), map[string]any{
 				"schema": blobSweepResultSchema, "phase": "plan", "repository": repo,
@@ -482,12 +531,105 @@ func runBlobSweepPlan(cmd *cobra.Command, opts *indexedReadOptions) error {
 	})
 }
 
-var hexdig = "0000000000000000000000000000000000000000000000000000000000000000"
-
 func runBlobSweepSign(cmd *cobra.Command, opts *indexedReadOptions, mutation mutationOptions) error {
-	return exitError(exitUsage, fmt.Errorf("blob-sweep --sign is not yet implemented"))
+	return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		repo := opts.repoAddr
+		if repo == "" {
+			return exitError(exitUsage, fmt.Errorf("--repo-addr is required"))
+		}
+		pctx, err := readBlobSweepPolicy(cmd, store, repo)
+		if err != nil {
+			return err
+		}
+		inputs, digest, err := collectBlobSweepInputs(cmd.Context(), store, repo)
+		if err != nil {
+			return err
+		}
+		plan, err := blobretention.PlanSweep(inputs, pctx.policy, pctx.completeness, pctx.generation, digest)
+		if err != nil {
+			return compactionExit(err)
+		}
+		if len(plan.Candidates) == 0 {
+			return exitError(exitUsage, fmt.Errorf("nothing to sweep: refusing to sign a record that names no blobs"))
+		}
+		record, err := blobretention.BuildSweepRecord(plan, protocol.MinBlobSweepGraceSeconds)
+		if err != nil {
+			return exitError(exitUsage, err)
+		}
+		signer, _, err := signerFromOptions(cmd.Context(), signingOptions{}, true)
+		if err != nil {
+			return err
+		}
+		operation, err := protocol.BuildBlobSweepRecordOperation(record, plan.RepositoryPolicy, plan.RepositoryPolicyEventID)
+		if err != nil {
+			return exitError(exitUsage, err)
+		}
+		event, err := nip34.BuildManifestOperationEvent(operation, time.Now().UTC())
+		if err != nil {
+			return exitError(exitUsage, err)
+		}
+		if err := signTeamPolicyEvent(cmd.Context(), signer, event); err != nil {
+			return err
+		}
+		command, err := buildAgentCommand("retention-blob-sweep", mutation, map[string]any{
+			"repo_addr": record.Repository, "blob_sweep_event": event,
+		})
+		if err != nil {
+			return err
+		}
+		text := fmt.Sprintf("blob-sweep\t%s\t%s\t%d", record.Repository, event.ID.Hex(), len(record.SweptBlobs))
+		return runTeamPolicyCommand(cmd, teamPolicySubmission{
+			schema: blobSweepResultSchema, operation: "retention-blob-sweep", command: command,
+			public: []*gonostr.Event{event}, textRow: text, evidenceIDs: signedEventIDs(event),
+		}, mutation, signer, map[string]any{
+			"repository": record.Repository, "blob_sweep_event_id": event.ID.Hex(),
+			"swept_blob_count": len(record.SweptBlobs),
+		})
+	})
 }
 
 func runBlobSweepApply(cmd *cobra.Command, opts *indexedReadOptions) error {
-	return exitError(exitUsage, fmt.Errorf("blob-sweep --apply is not yet implemented"))
+	return withIndexedStore(cmd, opts, func(ctx context.Context, store indexstore.Store) error {
+		repo := opts.repoAddr
+		if repo == "" {
+			return exitError(exitUsage, fmt.Errorf("--repo-addr is required"))
+		}
+		records, err := blobretention.AcceptedBlobSweepRecords(ctx, store, repo)
+		if err != nil {
+			return err
+		}
+		if len(records) == 0 {
+			return exitError(exitUsage, fmt.Errorf("no accepted blob-sweep records for %q", repo))
+		}
+		inputs, _, err := collectBlobSweepInputs(ctx, store, repo)
+		if err != nil {
+			return err
+		}
+		totalCandidates := 0
+		totalStillUnreferenced := 0
+		totalRegained := 0
+		for _, rec := range records {
+			digests := make([]string, len(rec.Record.SweptBlobs))
+			for i, s := range rec.Record.SweptBlobs {
+				digests[i] = s.Digest
+			}
+			totalCandidates += len(digests)
+			still, regained := blobretention.RecomputeUnreferenced(inputs, digests)
+			totalStillUnreferenced += len(still)
+			totalRegained += len(regained)
+		}
+		if agentJSON(cmd) {
+			return writeJSON(cmd.OutOrStdout(), map[string]any{
+				"schema": blobSweepResultSchema, "phase": "apply", "repository": repo,
+				"records": len(records), "total_candidates": totalCandidates,
+				"still_unreferenced": totalStillUnreferenced, "regained": totalRegained,
+			})
+		}
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(),
+			"blob-sweep-apply\t%s\trecords=%d\tcandidates=%d\tstill_unreferenced=%d\tregained=%d\n",
+			repo, len(records), totalCandidates, totalStillUnreferenced, totalRegained); err != nil {
+			return err
+		}
+		return nil
+	})
 }

@@ -14,6 +14,11 @@ var (
 	warningWriter io.Writer = os.Stderr
 )
 
+// ManifestEnvName is the canonical environment variable name for the Manifest
+// deployment environment. It controls production-mode enforcement across all
+// daemon and signer paths.
+const ManifestEnvName = "MANIFEST_ENV"
+
 // Lookup returns the canonical environment value when present. For MANIFEST_*
 // keys it falls back to the corresponding deprecated NOSTRIG_* key and emits a
 // warning once per legacy key for the lifetime of the process.

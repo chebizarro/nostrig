@@ -53,6 +53,7 @@ func TestDerivationDependsOnNoIndexOrService(t *testing.T) {
 		modulePath + "/internal/protocol":  true,
 		modulePath + "/internal/savedview": true,
 		modulePath + "/internal/search":    true,
+		modulePath + "/internal/sentinel": true,
 	}
 	for _, imported := range closure {
 		if strings.HasPrefix(imported, modulePath) && !allowed[imported] {

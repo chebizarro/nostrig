@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	gonostr "fiatjaf.com/nostr"
+
+	"github.com/chebizarro/nostrig/internal/sentinel"
 )
 
 // An intake request is what somebody outside the writer list can say.
@@ -360,7 +362,7 @@ func CanonicalIntakeRequestV1(input IntakeRequestV1) (IntakeRequestV1, error) {
 	if !intakeText(payload.Title, MaxIntakeTitleBytes) {
 		return IntakeRequestV1{}, fmt.Errorf("title must be canonical non-empty UTF-8 no longer than %d bytes", MaxIntakeTitleBytes)
 	}
-	if isSentinelTitle(payload.Title) {
+	if sentinel.IsSentinelTitle(payload.Title) {
 		return IntakeRequestV1{}, fmt.Errorf("sentinel titles are reserved and must not be submitted as new content")
 	}
 	if payload.Body != "" && !intakeText(payload.Body, MaxIntakeBodyBytes) {
@@ -652,13 +654,6 @@ func intakeText(value string, maxBytes int) bool {
 		return false
 	}
 	return !strings.ContainsRune(value, '\x00')
-}
-
-// isSentinelTitle mirrors taskmodel.IsSentinelTitle for the intake validation
-// layer, which cannot import taskmodel without creating a cycle. When a new
-// sentinel is added to taskmodel it must be duplicated here.
-func isSentinelTitle(s string) bool {
-	return strings.TrimSpace(s) == "[purged]"
 }
 
 // intakeFormKey bounds a form key. Keys are machine-readable, because a

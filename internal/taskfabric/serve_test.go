@@ -36,6 +36,10 @@ func (c *countingClaimCoordinator) PrepareRelease(context.Context, ReleaseComman
 	c.calls++
 	return nil, errors.New("coordinator called")
 }
+func (c *countingClaimCoordinator) PrepareAssign(context.Context, AssignCommand) (*ClaimPlan, error) {
+	c.calls++
+	return nil, errors.New("coordinator called")
+}
 
 func b3ClaimHandler(fixture *claimFixture) *Handler {
 	repository := fixture.resolver.resolved.Repository

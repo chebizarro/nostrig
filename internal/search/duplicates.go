@@ -184,9 +184,9 @@ func equalTokenSequence(left, right []string) bool {
 	return true
 }
 
-// isSentinelTitle mirrors taskmodel.IsSentinelTitle so the duplicate scorer
-// remains a self-contained pure package. When a new sentinel is added to
-// taskmodel it must be duplicated here.
+// isSentinelTitle mirrors sentinel.IsSentinelTitle. The search package is a
+// stdlib-only purity fold, so it cannot import internal/sentinel directly.
+// When a new sentinel is added to internal/sentinel it must be duplicated here.
 func isSentinelTitle(s string) bool {
 	return s == "[purged]"
 }

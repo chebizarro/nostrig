@@ -135,9 +135,9 @@ type AdapterRegistry struct {
 // NewAdapterRegistry constructs a registry over explicitly enabled adapters.
 func NewAdapterRegistry(adapters ...DeliveryAdapter) (*AdapterRegistry, error) {
 	registry := &AdapterRegistry{adapters: map[protocol.NotificationChannelV1]DeliveryAdapter{}}
-	for _, adapter := range adapters {
+	for index, adapter := range adapters {
 		if adapter == nil {
-			continue
+			return nil, fmt.Errorf("adapter at index %d is nil", index)
 		}
 		channel := adapter.Channel()
 		if !channel.Valid() || channel == protocol.NotificationChannelInbox {

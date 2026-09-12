@@ -1,7 +1,8 @@
 import { schnorr } from '@noble/curves/secp256k1'
 import { bytesToHex } from '@noble/hashes/utils'
+import { generateSecretKey, getPublicKey, nip44 as nostrToolsNip44 } from 'nostr-tools'
 import { computeEventId } from '../domain/nostr/serialize'
-import { ZERO_HEX_128, type NostrEvent } from '../domain/wire/nostr-event'
+import { ZERO_HEX_128, ZERO_HEX_64, type NostrEvent } from '../domain/wire/nostr-event'
 import { frontierDigest, taskCheckpointJson, type TaskCheckpointV3 } from '../domain/protocol/validate'
 import { buildDValue, taskCheckpointDValue } from '../domain/protocol/coordinates'
 import { ENTITY_NAMESPACES, type EntityType } from '../domain/relay/entity-types'
@@ -201,6 +202,95 @@ export function buildGiftWrapEvent(
     tags: [['p', recipient]],
     content: sealed,
   })
+}
+
+/**
+ * Builds a full three-layer NIP-59 notification delivery wrap.
+ *
+ * Layer 1: rumor (kind 1900, unsigned) — the operation envelope carrying the
+ *   NotificationDeliveryV1 payload.
+ * Layer 2: seal (kind 13, signed by the worker, NIP-44 encrypted to the
+ *   recipient).
+ * Layer 3: gift wrap (kind 1059, ephemeral key).
+ *
+ * This mirrors the Go notificationworker delivery path so that tests exercise
+ * the real NIP-59 structure rather than a stripped-down convenience.
+ */
+export async function buildNotificationDeliveryWrap(
+  worker: { sign(event: { kind: number; created_at: number; tags: readonly (readonly string[])[]; content: string }): Promise<NostrEvent>; nip44Encrypt(peerPubkey: string, plaintext: string): Promise<string>; pubkey: string },
+  recipient: string,
+  deliveryPayload: Record<string, unknown>,
+  repository: string,
+  policyEventId: string,
+  options: { createdAt: number; randomSeconds?: () => number },
+): Promise<{ wrap: NostrEvent; rumor: NostrEvent }> {
+  const random = options.randomSeconds ?? (() => Math.floor(Math.random() * 2 * 24 * 60 * 60))
+  const now = Math.floor(options.createdAt / 1000)
+
+  const operationEnvelope: Record<string, unknown> = {
+    schema: 'manifest.operation.v1',
+    domain: 'notification',
+    op: 'notification/deliver',
+    repository,
+    policy: `30910:${'c'.repeat(64)}:${repository}:policy:current`,
+    policy_event_id: policyEventId,
+    value: deliveryPayload,
+  }
+  const operationTags: string[][] = [
+    ['s', 'manifest.operation.v1'],
+    ['t', 'manifest:notification'],
+    ['o', 'notification/deliver'],
+    ['a', repository],
+    ['a', operationEnvelope['policy'] as string],
+  ]
+
+  const rumorBase: NostrEvent = {
+    kind: 1900,
+    id: ZERO_HEX_64,
+    pubkey: worker.pubkey,
+    created_at: options.createdAt,
+    tags: operationTags,
+    content: JSON.stringify(operationEnvelope),
+    sig: ZERO_HEX_128,
+  }
+  const rumorId = computeEventId(rumorBase)
+  const rumor: NostrEvent = { ...rumorBase, id: rumorId }
+
+  const sealContent = await worker.nip44Encrypt(recipient, JSON.stringify({
+    id: rumor.id,
+    pubkey: rumor.pubkey,
+    created_at: rumor.created_at,
+    kind: rumor.kind,
+    tags: rumor.tags,
+    content: rumor.content,
+  }))
+  const seal = await worker.sign({
+    kind: 13,
+    created_at: Math.max(0, now - random()),
+    tags: [],
+    content: sealContent,
+  })
+
+  const ephemeralSecret = generateSecretKey()
+  const ephemeralPubkey = getPublicKey(ephemeralSecret)
+  const conversation = nostrToolsNip44.getConversationKey(ephemeralSecret, recipient)
+  const wrapContent = nostrToolsNip44.encrypt(JSON.stringify(seal), conversation)
+  const unsignedWrap: NostrEvent = {
+    kind: 1059,
+    id: ZERO_HEX_64,
+    pubkey: ephemeralPubkey,
+    created_at: Math.max(0, now - random()),
+    tags: [['p', recipient]],
+    content: wrapContent,
+    sig: ZERO_HEX_128,
+  }
+const wrapId = computeEventId(unsignedWrap)
+  const wrap: NostrEvent = {
+    ...unsignedWrap,
+    id: wrapId,
+    sig: bytesToHex(schnorr.sign(wrapId, ephemeralSecret)),
+  }
+  return { wrap, rumor }
 }
 
 /**

@@ -540,7 +540,7 @@ func runAgentQuery(cmd *cobra.Command, operation string, params map[string]any) 
 	if result.remoteError != "" {
 		code := exitRejected
 		lower := strings.ToLower(result.remoteError)
-		if result.remoteCode == taskfabric.ConflictErrorCode || strings.Contains(lower, "ambiguous") || strings.Contains(lower, "conflict") {
+		if result.remoteCode == taskfabric.ConflictErrorCode || strings.Contains(lower, "ambiguous") {
 			code = exitConflict
 		} else if strings.Contains(lower, "not found") {
 			code = exitNotFound
@@ -606,7 +606,7 @@ func runSignedMemoryCommand(cmd *cobra.Command, operation string, event, operati
 	if envelope.Error != "" {
 		code := exitRejected
 		lower := strings.ToLower(envelope.Error)
-		if envelope.ErrorCode == taskfabric.ConflictErrorCode || strings.Contains(lower, "conflict") || strings.Contains(lower, "stale") {
+		if envelope.ErrorCode == taskfabric.ConflictErrorCode || strings.Contains(lower, "stale") {
 			code = exitConflict
 		} else if strings.Contains(lower, "not found") {
 			code = exitNotFound
