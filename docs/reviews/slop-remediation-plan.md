@@ -298,3 +298,56 @@ Not scheduled: nostrig-6xq9 (design decision, not executable), nostrig-5ms
 migrations that would straddle A's area), and the correction-memo protocol
 items (nostrig-lxzf, nz9j, 4ml0, 5omn, b3e4, sq7x, kk4q, d1pv, ntu1), which are
 feature work rather than slop.
+
+---
+
+# Round 4
+
+Same isolation model: one worktree and branch per agent, no pushing, no
+rebasing onto master, no regenerating API contract artifacts.
+
+**The backlog has changed character.** After three rounds the executable slop is
+largely gone. Of the 30 open issues, roughly half are design decisions
+(nostrig-6xq9 dual-write cutover, m58j adapter boundary, kk4q, sq7x, 7a3f) or
+correction-memo protocol features (4ml0, 5omn, lxzf, nz9j, b3e4, d1pv, ntu1) —
+neither is slop, and neither should be handed to an agent as a cleanup task.
+This round takes the remaining genuine slop and bugs, including the deferred
+items that now have a concrete resolution.
+
+- [ ] **A — taskfabric**: nostrig-jbmq (the *safe partial* only, see below),
+      nostrig-z56b, nostrig-1d6n, nostrig-4nbq
+- [ ] **B — cmd/manifest + envutil**: nostrig-hqgr, nostrig-3bvx,
+      nostrig-mknd, nostrig-y9ef, nostrig-ku96
+- [ ] **C — typed kind migration**: nostrig-tjbg (`internal/nostr`,
+      `internal/converter`, `internal/api/graphql`)
+- [ ] **D — NIP-01 completion**: nostrig-9xac (`internal/indexer`,
+      `internal/protocol`, `internal/formula`)
+- [ ] **E — web**: nostrig-g76k
+
+## Deferred items being revisited, and why they are actionable now
+
+- **nostrig-jbmq** was declined twice, correctly: registry-driving
+  `resolveAuthorizationRepo` is relocation on the authorization path, and
+  hoisting `validateProjectedReadParams` would convert a test-time class rule
+  into a runtime rejection gate. But the first review recorded a **safe
+  partial** — collapse the 28 identical `repo_addr is required` guards into one
+  local require-arm helper, leaving the three deriving arms
+  (`ResourceTask`, `ResourceMemory` mutation, `ResourceFormula`) alone. That is
+  subtraction with no behaviour change. Do only that.
+- **nostrig-tjbg** was blocked on retyping kinds to `gonostr.Kind` rippling
+  through `strconv.Itoa` call sites. That migration is now this round's Item C
+  rather than a blocker.
+- **nostrig-ku96** and **nostrig-y9ef** were blocked on `cmd/manifest`
+  signature changes owned by another agent; Item B owns that package outright.
+- **nostrig-9xac** came out of the round-3 NIP-01 work with a specific question
+  to answer rather than a guess to apply.
+
+## Staying deferred, deliberately
+
+- **nostrig-0vtx** (registry-drive `PrepareIntent`): two agents independently
+  judged it relocation rather than subtraction on the mutation-authorization
+  path, with concrete hazards recorded. Leave it.
+- **nostrig-va4y**: the fix is inside `third_party/fiatjaf.com/nostr`, which is
+  integrity-gated by `make nostr-fork-verify`. Any change there must be
+  registered as a patch in `scripts/verify-nostr-fork.sh` with a
+  `third_party/README.md` entry. Not a drive-by.
