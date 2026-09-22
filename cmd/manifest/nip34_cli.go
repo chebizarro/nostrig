@@ -320,7 +320,7 @@ func loadGiteaToken(flag string) (string, error) {
 		return strings.TrimSpace(string(raw)), nil
 	}
 	token := strings.TrimSpace(envutil.Get("MANIFEST_GITEA_TOKEN"))
-	if token != "" && strings.EqualFold(strings.TrimSpace(envutil.Get(envutil.ManifestEnvName)), "production") {
+	if token != "" && isProductionEnv() {
 		return "", fmt.Errorf("MANIFEST_GITEA_TOKEN is forbidden in production; use --gitea-token-file")
 	}
 	return token, nil
