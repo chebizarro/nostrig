@@ -85,8 +85,8 @@ func TestCompileTaskMutationRichSetsUseObservedDots(t *testing.T) {
 	}{
 		{protocol.OpSetRemove, "skills", "skill-go", []string{goDot}},
 		{protocol.OpSetRemove, "spec_ids", "spec-old-id", []string{specDot}},
-		{protocol.OpSetAdd, "skills", stableMutationID("set", intent.CommandID, "skills", "rust"), nil},
-		{protocol.OpSetAdd, "spec_ids", stableMutationID("set", intent.CommandID, "spec_ids", "spec-new"), nil},
+		{protocol.OpSetAdd, "skills", frozenElementID(t, "set", intent.CommandID, "skills", "rust"), nil},
+		{protocol.OpSetAdd, "spec_ids", frozenElementID(t, "set", intent.CommandID, "spec_ids", "spec-new"), nil},
 	}
 	for index, expected := range want {
 		operation := operations[index]
@@ -207,9 +207,9 @@ func TestCompileTaskMutationRichDeltaIsCanonicalAndOrdered(t *testing.T) {
 		"set/remove:skills:a",
 		"set/remove:skills:b",
 		"set/remove:spec_ids:c",
-		"set/add:skills:" + stableMutationID("set", left.CommandID, "skills", "go"),
-		"set/add:skills:" + stableMutationID("set", left.CommandID, "skills", "rust"),
-		"set/add:spec_ids:" + stableMutationID("set", left.CommandID, "spec_ids", "spec-new"),
+		"set/add:skills:" + frozenElementID(t, "set", left.CommandID, "skills", "go"),
+		"set/add:skills:" + frozenElementID(t, "set", left.CommandID, "skills", "rust"),
+		"set/add:spec_ids:" + frozenElementID(t, "set", left.CommandID, "spec_ids", "spec-new"),
 		"lifecycle/transition::",
 		"delete/soft::",
 	}

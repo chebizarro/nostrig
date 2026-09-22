@@ -53,22 +53,24 @@ func (c DualWriteConfig) Validate(repositories []string, outboxPath, journalPath
 	if c.MigrationAuthorization.Outcome != materializer.AuthorizationAllow {
 		return fmt.Errorf("dual-write migration authorization must allow mutations")
 	}
-	configuredCapabilities := append([]materializer.AuthorityCapability(nil), c.MigrationAuthorization.Capabilities...)
-	capabilities := append([]materializer.AuthorityCapability(nil), configuredCapabilities...)
-	sort.Slice(capabilities, func(i, j int) bool { return capabilities[i] < capabilities[j] })
+	// The capabilities must arrive sorted and unique. A single pass over the
+	// configured slice enforces that shape -- an adjacent descending pair is
+	// unsorted, an adjacent equal pair is a duplicate -- and confirms mutation is
+	// present, without sorting a second copy to compare against.
+	capabilities := c.MigrationAuthorization.Capabilities
 	hasMutationCapability := false
 	for i, capability := range capabilities {
-		if capability == materializer.CapabilityMutation {
-			hasMutationCapability = true
-		}
-		if configuredCapabilities[i] != capability {
-			return fmt.Errorf("dual-write migration capabilities must be sorted")
-		}
 		if !validMigrationCapability(capability) {
 			return fmt.Errorf("dual-write migration capability %q is invalid", capability)
 		}
+		if i > 0 && capabilities[i-1] > capability {
+			return fmt.Errorf("dual-write migration capabilities must be sorted")
+		}
 		if i > 0 && capabilities[i-1] == capability {
 			return fmt.Errorf("dual-write migration capabilities must be unique")
+		}
+		if capability == materializer.CapabilityMutation {
+			hasMutationCapability = true
 		}
 	}
 	if !hasMutationCapability {
@@ -188,8 +190,13 @@ func auxiliaryEventID(bundle *MutationBundle, stage BundleStage) string {
 	return ""
 }
 
-// PrepareIntent runs the existing registry handler against a preparation
-// adapter. This preserves every callback validation and legacy result field.
+// PrepareIntent decodes a signed mutation intent and prepares its durable
+// bundle without publishing it. Only a couple of resource families delegate to
+// the registry handler through a preparation adapter, which preserves their
+// callback validation and legacy result fields; the rest dispatch by resource
+// family below and re-derive the request prologue -- unmarshal, method-tag
+// fallback, descriptor lookup, param decode, and authorization -- that serve.go
+// runs for the live path.
 func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now time.Time) (*PreparedIntent, error) {
 	if h == nil || h.Ledger == nil || event == nil {
 		return nil, fmt.Errorf("handler, ledger, and intent are required")

@@ -278,17 +278,7 @@ func (r IndexstoreCycleTaskReader) TaskCycle(ctx context.Context, repository, ta
 
 // cycleMembershipResult renders the deterministic command result.
 func cycleMembershipResult(request CycleMembershipRequest, revision string, plan *CycleMembershipPlan, add bool) map[string]any {
-	operation := "remove"
-	if add {
-		operation = "add"
-	}
-	result := map[string]any{
-		"repository": request.Repository, "cycle": request.Cycle, "task_id": request.TaskID,
-		"operation": operation, "unchanged": plan.Unchanged,
-	}
-	if revision != "" {
-		result["task_revision"] = revision
-	}
+	result := membershipResult(request.Repository, "cycle", request.Cycle, request.TaskID, revision, add, plan.Unchanged)
 	if plan.PreviousCycle != "" && plan.PreviousCycle != request.Cycle {
 		// A move names what it left, because the cycle losing the task has a
 		// velocity record that just changed too.
