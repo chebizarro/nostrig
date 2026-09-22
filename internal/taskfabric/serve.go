@@ -1335,13 +1335,25 @@ func applyTaskReferenceParams(issue *beadspb.Issue, params map[string]any) error
 	return nil
 }
 
-func (h *Handler) annotateQuality(ctx context.Context, r map[string]any, ids []string) {
+// loadQuality fetches quality for ids, recording quality_error on r and
+// reporting ok=false when there is nothing to annotate.
+func (h *Handler) loadQuality(ctx context.Context, r map[string]any, ids []string) (map[string]QualityResult, bool) {
 	if h == nil || h.Quality == nil || len(ids) == 0 {
-		return
+		return nil, false
 	}
 	quality, err := h.Quality.GetQuality(ctx, ids)
 	if err != nil {
 		r["quality_error"] = err.Error()
+		return nil, false
+	}
+	return quality, true
+}
+
+// annotateQuality attaches quality for a single-task result: one task unwraps to
+// that task's quality directly. See annotateQueueQuality for the collection form.
+func (h *Handler) annotateQuality(ctx context.Context, r map[string]any, ids []string) {
+	quality, ok := h.loadQuality(ctx, r, ids)
+	if !ok {
 		return
 	}
 	if len(ids) == 1 {
@@ -1353,16 +1365,14 @@ func (h *Handler) annotateQuality(ctx context.Context, r map[string]any, ids []s
 	r["quality"] = quality
 }
 
+// annotateQueueQuality attaches a queue's quality as a map keyed by task id. It
+// deliberately does not unwrap a single task the way annotateQuality does: a
+// queue result is a collection even when it holds one task, and unwrapping would
+// give a one-task queue a different response shape from a many-task queue.
 func (h *Handler) annotateQueueQuality(ctx context.Context, r map[string]any, ids []string) {
-	if h == nil || h.Quality == nil || len(ids) == 0 {
-		return
+	if quality, ok := h.loadQuality(ctx, r, ids); ok {
+		r["quality"] = quality
 	}
-	quality, err := h.Quality.GetQuality(ctx, ids)
-	if err != nil {
-		r["quality_error"] = err.Error()
-		return
-	}
-	r["quality"] = quality
 }
 
 func queueResult(q string, record *QueueRecord, now time.Time) map[string]any {

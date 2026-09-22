@@ -135,20 +135,27 @@ func (h *Handler) projectMembershipSettled(ctx context.Context, request ProjectM
 	return present == add, nil
 }
 
-// projectMembershipResult renders the deterministic command result.
-func projectMembershipResult(request ProjectMembershipRequest, revision string, add, unchanged bool) map[string]any {
+// membershipResult renders the deterministic add/remove command result shared by
+// cycle and project membership. scopeKey is "cycle" or "project" and scope is
+// the coordinate the task moved into or out of.
+func membershipResult(repository, scopeKey, scope, taskID, revision string, add, unchanged bool) map[string]any {
 	operation := "remove"
 	if add {
 		operation = "add"
 	}
 	result := map[string]any{
-		"repository": request.Repository, "project": request.Project, "task_id": request.TaskID,
+		"repository": repository, scopeKey: scope, "task_id": taskID,
 		"operation": operation, "unchanged": unchanged,
 	}
 	if revision != "" {
 		result["task_revision"] = revision
 	}
 	return result
+}
+
+// projectMembershipResult renders the deterministic command result.
+func projectMembershipResult(request ProjectMembershipRequest, revision string, add, unchanged bool) map[string]any {
+	return membershipResult(request.Repository, "project", request.Project, request.TaskID, revision, add, unchanged)
 }
 
 // projectResourceContext derives the team and project a request acts on.
