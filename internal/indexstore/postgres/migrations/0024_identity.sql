@@ -1,7 +1,9 @@
 -- PostgreSQL mirror of 0024_identity.sql
 --
--- Generated from the SQLite migration of the same version and kept in lockstep
--- with it: the two sets must always have the same count, because a store's
+-- Hand-maintained in lockstep with the SQLite migration of the same version.
+-- TestMigrationDialectParity (internal/indexstore) fails the build if the two
+-- diverge by anything other than the dialect deltas below. The two sets must
+-- always have the same count, because a store's
 -- schema version is the number of its migrations and both backends must report
 -- the same one.
 --
