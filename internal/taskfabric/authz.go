@@ -696,6 +696,20 @@ func (h *Handler) authorizeClosePolicy(ctx context.Context, method string, p map
 	return ""
 }
 
+// requireRepoAddr rejects an absent repo_addr. It is the single home for the
+// guard that opened 28 arms of resolveAuthorizationRepo verbatim. Only the
+// require-arms call it: the three deriving families (ResourceTask,
+// ResourceFormula, and the ResourceMemory mutation) validate the repository
+// against their signed entity instead, and an unconfigured resource still falls
+// through to the switch default so the errUnconfiguredMethodResource rule test
+// keeps its teeth.
+func requireRepoAddr(requestedRepo string) error {
+	if requestedRepo == "" {
+		return fmt.Errorf("repo_addr is required")
+	}
+	return nil
+}
+
 func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p map[string]any) (string, *beadIssue, error) {
 	descriptor, ok := methodDescriptor(method)
 	if !ok {
@@ -704,8 +718,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 	requestedRepo := stringParam(p, "repo_addr")
 	switch descriptor.Resource {
 	case ResourceQueue, ResourceQueueTask:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Resource == ResourceQueueTask {
 			issue, err := h.lookupAuthzTask(ctx, stringParam(p, "task_id"))
@@ -718,13 +732,13 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceTaskCreate, ResourceImport, ResourceMolecule:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		return requestedRepo, nil, nil
 	case ResourceTaskSet:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		ids := paramList(p, "task_ids")
 		if id := stringParam(p, "task_id"); id != "" {
@@ -743,16 +757,16 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		// authorization fact rather than a caller assertion: a caller authorized
 		// for one repository cannot publish an organization, define a team, or
 		// move a grant that belongs to another.
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if err := teamPolicyAuthorizationAnchors(descriptor, p, requestedRepo); err != nil {
 			return "", nil, err
 		}
 		return requestedRepo, nil, nil
 	case ResourceGate:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		event, err := decodeGateOperationParam(p)
 		if err != nil || event == nil {
@@ -767,8 +781,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceCustomer:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		event, err := decodeSignedEventParam(p, "customer_event")
 		if err != nil {
@@ -786,8 +800,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceRoutingRules:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationRoutingRules {
 			event, err := decodeSignedEventParam(p, "routing_rules_event")
@@ -805,8 +819,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceSLAPolicy:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationSLAPolicy {
 			event, err := decodeSignedEventParam(p, "sla_policy_event")
@@ -824,8 +838,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceAbuseBudget:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationAbuseBudget {
 			event, err := decodeSignedEventParam(p, "abuse_budget_event")
@@ -843,8 +857,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceRetentionPolicy:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationRetentionPolicy {
 			event, err := decodeSignedEventParam(p, "retention_policy_event")
@@ -862,8 +876,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceCompaction:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		// The repository under authorization is the one the signed record itself
 		// names, in BOTH the operation envelope and the payload, so a caller
@@ -887,8 +901,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceIdentityAuthority, ResourceIdentityBinding:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		param, typ := "identity_binding_event", protocol.EntityIdentityBinding
 		if descriptor.Resource == ResourceIdentityAuthority {
@@ -913,8 +927,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceConversationOrigins:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		event, err := decodeSignedEventParam(p, "origins_event")
 		if err != nil {
@@ -930,8 +944,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceConversation:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationConversation {
 			event, err := decodeSignedEventParam(p, "conversation_event")
@@ -966,8 +980,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceProject:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationProject {
 			// The repository under authorization is the one the signed entity
@@ -994,8 +1008,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceCycle:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationCycleRollover {
 			// A rollover names its repository through both signed entities, so a
@@ -1034,8 +1048,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceSavedView:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationSavedView {
 			// The repository under authorization is the one the signed entity
@@ -1062,8 +1076,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceDashboard:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationDashboard {
 			// The repository under authorization is the one the signed entity
@@ -1088,8 +1102,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceAppRegistration:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationAppRegistration {
 			// The repository under authorization is the one the signed entity
@@ -1117,13 +1131,13 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		// The intake read commands are repository-scoped. What a caller
 		// actually sees inside that repository is decided by the visibility
 		// rule against their own key, not here.
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		return requestedRepo, nil, nil
 	case ResourceTriage:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		// The repository under authorization is the one the signed decision
 		// itself names, so a caller cannot have one repository authorized
@@ -1157,8 +1171,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceViewIntent:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationViewIntent {
 			event, err := decodeSignedEventParam(p, "intent_event")
@@ -1178,8 +1192,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceNotificationDelivery:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationNotificationDelivery {
 			event, err := decodeSignedEventParam(p, "delivery_event")
@@ -1200,8 +1214,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceNotificationPreferences:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationNotificationPreferences {
 			// The repository under authorization is the one the signed document
@@ -1221,8 +1235,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceInbox:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationInboxState {
 			event, err := decodeSignedEventParam(p, "inbox_event")
@@ -1242,8 +1256,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceWorkflow:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationWorkflowConfiguration {
 			// The repository under authorization is the one the signed
@@ -1263,8 +1277,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 		}
 		return requestedRepo, nil, nil
 	case ResourceTemplate:
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		if descriptor.Mutation == MutationTemplate {
 			// The repository under authorization is the one the signed template
@@ -1303,8 +1317,8 @@ func (h *Handler) resolveAuthorizationRepo(ctx context.Context, method string, p
 			}
 			return operation.Repository, nil, nil
 		}
-		if requestedRepo == "" {
-			return "", nil, fmt.Errorf("repo_addr is required")
+		if err := requireRepoAddr(requestedRepo); err != nil {
+			return "", nil, err
 		}
 		return requestedRepo, nil, nil
 	case ResourceTask:
