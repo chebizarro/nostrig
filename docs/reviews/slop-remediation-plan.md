@@ -351,3 +351,29 @@ items that now have a concrete resolution.
   integrity-gated by `make nostr-fork-verify`. Any change there must be
   registered as a patch in `scripts/verify-nostr-fork.sh` with a
   `third_party/README.md` entry. Not a drive-by.
+
+---
+
+# Round 5 — hardening close-out
+
+The executable slop is largely gone. This round finishes the P3/P4 hardening
+tail. Design decisions (dual-write cutover, adapter boundary, accessibility
+document, multi-region replication) and correction-memo protocol features
+(4ml0, 5omn, b3e4, kk4q, lxzf, nz9j, sq7x, d1pv) are deliberately excluded —
+those are feature work, not slop. nostrig-6xq9 and nostrig-va4y stay deferred
+for the reasons already recorded. nostrig-ku96 was declined twice on merit and
+stays that way. nostrig-5ms is external ops.
+
+Same isolation model: worktree per agent, no push, no rebase onto master, no
+regenerating API contract artifacts.
+
+- [ ] **A — molecule rebuild convergence**: nostrig-38sr
+      (`internal/indexer`, `internal/protocol`)
+- [ ] **B — stableMutationID NUL collision**: nostrig-90gl
+      (`internal/taskfabric`)
+- [ ] **C — production-mode structural rule + adapter-registry boot check**:
+      nostrig-jecf, nostrig-74iy (`internal/envutil`,
+      `internal/notificationworker`, `cmd/manifest-api`)
+
+Already closed on master this round: nostrig-g6y6 (live tier drift — fixed in
+commits 64a7899 + 792680d during round 4 close-out).
