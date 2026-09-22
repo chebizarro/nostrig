@@ -1987,59 +1987,6 @@ func allowedMethod(ev *gonostr.Event) bool {
 	return supportedMethod(method)
 }
 
-func serveRelayEvent(ctx context.Context, relays []string, signer nip34.Signer, contextSigner casnostr.Signer, handler *Handler, unwrap serveUnwrapper, wrap serveWrapper, publishWrapped serveWrappedPublisher, responsePublisher EventPublisher, reportError serveErrorReporter, verify serveVerifier, event *gonostr.Event) error {
-	if event == nil {
-		return nil
-	}
-	inner := event
-	wrapped := isContextVMGiftWrap(event.Kind)
-	if verify == nil {
-		verify = func(candidate *gonostr.Event) bool { return casnostr.VerifyEvent((*casnostr.Event)(candidate)) }
-	}
-	if !verify(event) {
-		reportError("verify", fmt.Errorf("invalid event id or signature"), event)
-		return nil
-	}
-	if wrapped {
-		unwrapped, err := unwrap(ctx, contextSigner, event)
-		if err != nil {
-			reportError("unwrap", err, event)
-			return nil
-		}
-		inner = unwrapped
-	}
-	if err := validateIntentEvent(inner, handler.Recipient, verify, wrapped); err != nil {
-		reportError("validate_intent", err, inner)
-		return nil
-	}
-	resp, err := handler.HandleIntent(ctx, inner, time.Now().UTC())
-	if err != nil {
-		reportError("handle_intent", err, inner)
-		return nil
-	}
-	if wrapped {
-		outer, err := wrap(ctx, contextSigner, inner.PubKey.Hex(), resp)
-		if err != nil {
-			reportError("wrap_response", err, inner)
-			return fmt.Errorf("wrap ContextVM response: %w", err)
-		}
-		if err := publishWrapped(ctx, relays, outer); err != nil {
-			reportError("publish_wrapped_response", err, outer)
-			return fmt.Errorf("publish wrapped ContextVM response: %w", err)
-		}
-		return nil
-	}
-	if err := publishResultError(responsePublisher.Publish(ctx, relays, signer, []*gonostr.Event{resp})); err != nil {
-		reportError("publish_response", err, resp)
-		return fmt.Errorf("publish ContextVM response: %w", err)
-	}
-	return nil
-}
-
-func validateIntent(ev *gonostr.Event, recipient string, verify serveVerifier) error {
-	return validateIntentEvent(ev, recipient, verify, false)
-}
-
 func validateIntentEvent(ev *gonostr.Event, recipient string, verify serveVerifier, sealed bool) error {
 	if ev == nil || ev.Kind != gonostr.Kind(nip34.KindContextVMIntent) {
 		return fmt.Errorf("expected ContextVM intent")

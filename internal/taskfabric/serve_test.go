@@ -676,10 +676,10 @@ func TestValidateIntentRejectsSignatureRecipientAndMethodMismatch(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateIntent(ev, recipient, func(*gonostr.Event) bool { return false }); err == nil {
+	if err := validateIntentEvent(ev, recipient, func(*gonostr.Event) bool { return false }, false); err == nil {
 		t.Fatal("expected invalid signature rejection")
 	}
-	if err := validateIntent(ev, testPubKey(8).Hex(), func(*gonostr.Event) bool { return true }); err == nil {
+	if err := validateIntentEvent(ev, testPubKey(8).Hex(), func(*gonostr.Event) bool { return true }, false); err == nil {
 		t.Fatal("expected recipient mismatch rejection")
 	}
 	for _, tag := range ev.Tags {
@@ -687,7 +687,7 @@ func TestValidateIntentRejectsSignatureRecipientAndMethodMismatch(t *testing.T) 
 			tag[1] = "task/delete"
 		}
 	}
-	if err := validateIntent(ev, recipient, func(*gonostr.Event) bool { return true }); err == nil {
+	if err := validateIntentEvent(ev, recipient, func(*gonostr.Event) bool { return true }, false); err == nil {
 		t.Fatal("expected method tag mismatch rejection")
 	}
 }
