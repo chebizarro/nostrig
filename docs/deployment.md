@@ -132,7 +132,14 @@ sudo install -d -m 0750 /etc/manifest
 sudo mv /etc/nostrig/<i>.env             /etc/manifest/<i>.env
 sudo mv /etc/nostrig/<i>.acl.json        /etc/manifest/<i>.acl.json
 sudo mv /etc/nostrig/<i>.signer-client-secret /etc/manifest/<i>.signer-client-secret
-sudo mv /var/lib/nostrig-<i> /var/lib/manifest-<i>   # outbox.json, commands.json, instance.lock
+# Both units set DynamicUser=yes alongside StateDirectory=, so systemd keeps
+# the real state under /var/lib/private/ and leaves /var/lib/nostrig-<i> as a
+# symlink to it. Move the private directory, not the link: `mv` on the symlink
+# would rename only the link, systemd would then replace it and create an empty
+# state directory, and the service would start healthy with an empty outbox
+# while the queued events sat orphaned in /var/lib/private/nostrig-<i>.
+sudo mv /var/lib/private/nostrig-<i> /var/lib/private/manifest-<i>  # outbox.json, commands.json, instance.lock
+sudo rm -f /var/lib/nostrig-<i>                                     # stale symlink; systemd recreates it
 sudo rm -f /etc/systemd/system/nostrig-serve@.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now manifest-serve@<i>

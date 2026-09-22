@@ -54,6 +54,15 @@ fi
 # installed in this checkout and their presence is not what this proves. The
 # tool is Linux-only; where it is absent (developer macOS) the units are left to
 # be verified in CI, which runs on Linux.
+#
+# In CI the tool is required rather than optional: gating unit validation purely
+# on `command -v` means that if it ever disappeared from the runner image, the
+# whole systemd check would vanish silently with no signal -- a gate that stops
+# gating without anyone noticing.
+if [ -n "${CI:-}" ] && ! command -v systemd-analyze >/dev/null 2>&1; then
+  echo "FAIL: systemd-analyze is required in CI but was not found" >&2
+  exit 1
+fi
 if command -v systemd-analyze >/dev/null 2>&1; then
   unit_work=$(mktemp -d)
   trap 'rm -rf "$unit_work"' EXIT
