@@ -9,7 +9,7 @@ import (
 func TestTrustedMaintainersIncludesOwnerAndAllTagValues(t *testing.T) {
 	owner, maintainer := gonostr.Generate(), gonostr.Generate()
 	event := &gonostr.Event{
-		Kind: KindRepositoryAnnouncement,
+		Kind: gonostr.Kind(KindRepositoryAnnouncement),
 		Tags: gonostr.Tags{
 			{"d", "repo"},
 			{"maintainers", maintainer.Public().Hex(), "invalid", maintainer.Public().Hex()},

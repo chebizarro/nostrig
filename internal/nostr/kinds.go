@@ -1,32 +1,38 @@
 package nostr
 
-import cascadia "git.sharegap.net/cascadia/cascadia-go"
+import (
+	gonostr "fiatjaf.com/nostr"
+	cascadia "git.sharegap.net/cascadia/cascadia-go"
+)
 
 // Kind numbers used across the task fabric.
 //
 // The first three are sourced from the generated cascadia-go registry. The
-// NIP-34 git kinds are deliberately not: cascadia-go does not carry them. They
-// are hardcoded here as untyped integer literals, each with a trailing comment
-// naming the vendored fork's gonostr.Kind constant it mirrors by value. The
-// fork's typed constants remain the upstream source of truth; these are
-// hand-copied duplicates, so the pin is documentation, not a reference that
-// prevents drift. They stay untyped so one symbol serves both as an event kind
-// and, where the wire needs a decimal string, as an int. Sourcing them from the
-// fork's typed constants instead of copying by value is tracked in nostrig-tjbg.
+// NIP-34 git kinds are not in that registry, so they are sourced from the
+// vendored gonostr fork's typed constants rather than hand-copied by value:
+// the fork is the single source of truth, and if a kind number changes there it
+// changes here, so the two encodings can no longer drift.
+//
+// Each is converted to int rather than kept as gonostr.Kind so one symbol
+// serves both as an event kind and, where the wire needs a decimal string, as
+// an int -- the same reason, and the same technique, as the NIP-34 anchor in
+// internal/protocol/kinds.go. Sites that read a raw gonostr.Event.Kind convert
+// it to int at the boundary; sites that build one convert these back with
+// gonostr.Kind(...).
 const (
 	KindContextVMIntent = cascadia.CAS_INTENT
 	KindNamedList       = cascadia.NIP51_TASK_COLLECTION
 	KindCanonicalState  = cascadia.CAS_CP_STATE
 
-	KindRepositoryAnnouncement = 30617 // gonostr.KindRepositoryAnnouncement
-	KindRepositoryState        = 30618 // gonostr.KindRepositoryState
+	KindRepositoryAnnouncement = int(gonostr.KindRepositoryAnnouncement)
+	KindRepositoryState        = int(gonostr.KindRepositoryState)
 
-	KindPatch         = 1617 // gonostr.KindPatch
-	KindPullRequest   = 1618 // gonostr.KindGitPullRequest
-	KindPRUpdate      = 1619 // gonostr.KindGitPullRequestUpdate
-	KindIssue         = 1621 // gonostr.KindIssue
-	KindStatusOpen    = 1630 // gonostr.KindStatusOpen
-	KindStatusApplied = 1631 // gonostr.KindStatusApplied
-	KindStatusClosed  = 1632 // gonostr.KindStatusClosed
-	KindStatusDraft   = 1633 // gonostr.KindStatusDraft
+	KindPatch         = int(gonostr.KindPatch)
+	KindPullRequest   = int(gonostr.KindGitPullRequest)
+	KindPRUpdate      = int(gonostr.KindGitPullRequestUpdate)
+	KindIssue         = int(gonostr.KindIssue)
+	KindStatusOpen    = int(gonostr.KindStatusOpen)
+	KindStatusApplied = int(gonostr.KindStatusApplied)
+	KindStatusClosed  = int(gonostr.KindStatusClosed)
+	KindStatusDraft   = int(gonostr.KindStatusDraft)
 )

@@ -163,7 +163,7 @@ func ParseRepoAnnouncement(ev *gonostr.Event) (*RepoAnnouncement, error) {
 	if ev == nil {
 		return nil, fmt.Errorf("event is nil")
 	}
-	if ev.Kind != KindRepositoryAnnouncement {
+	if int(ev.Kind) != KindRepositoryAnnouncement {
 		return nil, fmt.Errorf("unexpected kind %d (expected %d)", ev.Kind, KindRepositoryAnnouncement)
 	}
 
@@ -217,7 +217,7 @@ func ParseRepoState(ev *gonostr.Event) (*RepoState, error) {
 	if ev == nil {
 		return nil, fmt.Errorf("event is nil")
 	}
-	if ev.Kind != KindRepositoryState {
+	if int(ev.Kind) != KindRepositoryState {
 		return nil, fmt.Errorf("unexpected kind %d (expected %d)", ev.Kind, KindRepositoryState)
 	}
 
@@ -278,7 +278,7 @@ func ParseRootItem(ev *gonostr.Event) (*RootItem, error) {
 	if ev == nil {
 		return nil, fmt.Errorf("event is nil")
 	}
-	switch ev.Kind {
+	switch int(ev.Kind) {
 	case KindPatch, KindPullRequest, KindIssue:
 	default:
 		return nil, fmt.Errorf("unsupported root kind %d", ev.Kind)
@@ -328,7 +328,7 @@ func ParseStatusEvent(ev *gonostr.Event) (*StatusEvent, error) {
 	if ev == nil {
 		return nil, fmt.Errorf("event is nil")
 	}
-	switch ev.Kind {
+	switch int(ev.Kind) {
 	case KindStatusOpen, KindStatusApplied, KindStatusClosed, KindStatusDraft:
 	default:
 		return nil, fmt.Errorf("unsupported status kind %d", ev.Kind)

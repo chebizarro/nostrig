@@ -21,7 +21,7 @@ func testPubKey(n byte) gonostr.PubKey {
 
 func TestTagHelpers(t *testing.T) {
 	ev := &gonostr.Event{
-		Kind:      KindRepositoryAnnouncement,
+		Kind:      gonostr.Kind(KindRepositoryAnnouncement),
 		CreatedAt: 100,
 		Tags: gonostr.Tags{
 			{"d", "my-repo"},
@@ -87,7 +87,7 @@ func TestParseRepoAnnouncement(t *testing.T) {
 	ev := &gonostr.Event{
 		ID:        testID(1),
 		PubKey:    testPubKey(1),
-		Kind:      KindRepositoryAnnouncement,
+		Kind:      gonostr.Kind(KindRepositoryAnnouncement),
 		CreatedAt: 123,
 		Tags: gonostr.Tags{
 			{"d", "my-repo"},
@@ -143,7 +143,7 @@ func TestParseRepoState(t *testing.T) {
 	ev := &gonostr.Event{
 		ID:        testID(2),
 		PubKey:    testPubKey(1),
-		Kind:      KindRepositoryState,
+		Kind:      gonostr.Kind(KindRepositoryState),
 		CreatedAt: 200,
 		Tags: gonostr.Tags{
 			{"d", "my-repo"},
@@ -176,7 +176,7 @@ func TestParseRootItemAndStatusEvent(t *testing.T) {
 	rootEv := &gonostr.Event{
 		ID:        testID(3),
 		PubKey:    testPubKey(2),
-		Kind:      KindIssue,
+		Kind:      gonostr.Kind(KindIssue),
 		CreatedAt: 300,
 		Content:   "Hello world\nMore text",
 		Tags: gonostr.Tags{
@@ -206,7 +206,7 @@ func TestParseRootItemAndStatusEvent(t *testing.T) {
 	statusEv := &gonostr.Event{
 		ID:        testID(4),
 		PubKey:    testPubKey(3),
-		Kind:      KindStatusDraft,
+		Kind:      gonostr.Kind(KindStatusDraft),
 		CreatedAt: 400,
 		Content:   "drafting",
 		Tags: gonostr.Tags{
