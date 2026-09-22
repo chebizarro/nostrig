@@ -367,13 +367,53 @@ stays that way. nostrig-5ms is external ops.
 Same isolation model: worktree per agent, no push, no rebase onto master, no
 regenerating API contract artifacts.
 
-- [ ] **A — molecule rebuild convergence**: nostrig-38sr
-      (`internal/indexer`, `internal/protocol`)
-- [ ] **B — stableMutationID NUL collision**: nostrig-90gl
-      (`internal/taskfabric`)
-- [ ] **C — production-mode structural rule + adapter-registry boot check**:
-      nostrig-jecf, nostrig-74iy (`internal/envutil`,
-      `internal/notificationworker`, `cmd/manifest-api`)
+- [x] **A — molecule rebuild convergence** (nostrig-38sr) — done.
+      Reproduced: rebuild's permissive `>=` on lifecycle revision accepted a
+      same-revision content change the live fold rejects as molecule_plan_conflict.
+      Live fold authoritative per docs/designs/formula-molecule-runtime-contract.md.
+      Both paths now fold through one shared moleculeRunSupersedes predicate;
+      byte-identical same-revision duplicate still recorded as applied no-op
+      (preserved via bytes.Equal disjunct). TestMoleculeConvergenceLiveVsRebuild-
+      SameRevision reddens on a single-site revert.
+- [x] **B — stableMutationID NUL collision** (nostrig-90gl) — done.
+      Reject-at-construction fail-closed. Found (unmentioned in brief): two
+      production sites pre-joined with NUL and passed the result as a single
+      part -- refactored both to pass components separately; hash is byte-
+      identical (verified by hand-computing the frozen vector id), so no wire
+      drift and no golden regeneration needed.
+- [x] **C — rule test structural + adapter boot check** (nostrig-jecf,
+      nostrig-74iy) -- done.
+      Rule test: chose form 2 (pin the accepted VALUE set to {"prod","production"})
+      over form 1 (single canonical predicate) because form 1 would have required
+      refactoring taskfabric.serveProductionMode outside the agent's area.
+      Reviewer flagged three ast forms the analyzer misses (named consts,
+      strings.Contains/HasPrefix, indirect envutil.Get helpers) -- filed as
+      nostrig-ijoz for a later pass.
+      Adapter boot: optional bootValidator interface rejects adapters whose
+      configuration cannot possibly succeed regardless of network state.
+      failingAdapter test double correctly still boots.
 
 Already closed on master this round: nostrig-g6y6 (live tier drift — fixed in
 commits 64a7899 + 792680d during round 4 close-out).
+
+## Round 5 outcome
+
+Three agents in isolated worktrees, zero merge conflicts, one adversarial
+reviewer -- SHIP. One low-severity follow-up filed (nostrig-ijoz: rule test
+ast blind spots). Whole tree green: go build, make vet (untagged + tagged),
+go test ./... with MANIFEST_CONVERGENCE_BROWSER=skip, make nostr-fork-verify,
+make web-check (typecheck, 1300 unit tests, 31/31 e2e). Contract artifact
+regeneration produces no drift.
+
+Also closed with evidence: nostrig-g6y6 (already fixed in round 4 close-out,
+just needed closure).
+
+Backlog: 22 -> 17 open. What remains is genuinely not slop: design decisions
+(dual-write cutover, integration-adapter boundary, accessibility document,
+multi-region replication), correction-memo protocol features (worker cut-over,
+preferences schema re-split, evaluator V4, coordinator key rotation, view-intent
+privacy, notification-coordinator key, thin-client fan-out), the third_party
+SupportedNIPs incompatibility (needs fork-patch registration), the twice-
+declined PrepareIntent registry-drive, and the twice-declined
+ValidateNotificationPrefsCoordinator generation sharing. The mechanical de-
+slopping is done.
