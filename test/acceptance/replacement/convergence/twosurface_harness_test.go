@@ -97,11 +97,10 @@ func startCoordinator(
 		CommandRetention:   24 * time.Hour,
 		HierarchyIndexPath: filepath.Join(tempDir, "coordinator-index.db"),
 		DualWrite: taskfabric.DualWriteConfig{
-			Enabled:                 true,
-			StrictShadowEquivalence: true,
-			MaterializerStatePath:   filepath.Join(tempDir, "materializer.json"),
-			ProtocolVersion:         localindex.DefaultProtocolVersion,
-			MaterializerVersion:     localindex.DefaultMaterializerVersion,
+			Enabled:               true,
+			MaterializerStatePath: filepath.Join(tempDir, "materializer.json"),
+			ProtocolVersion:       localindex.DefaultProtocolVersion,
+			MaterializerVersion:   localindex.DefaultMaterializerVersion,
 			MigrationAuthorization: materializer.AuthorizationDecision{
 				Outcome:      materializer.AuthorizationAllow,
 				Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation},

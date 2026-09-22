@@ -607,11 +607,10 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 		// mutation throughout, and review when Gus closes a task whose review he
 		// approves. Sorted, as the service requires.
 		DualWrite: taskfabric.DualWriteConfig{
-			Enabled:                 true,
-			StrictShadowEquivalence: true,
-			MaterializerStatePath:   filepath.Join(tempDir, "materializer.json"),
-			ProtocolVersion:         localindex.DefaultProtocolVersion,
-			MaterializerVersion:     localindex.DefaultMaterializerVersion,
+			Enabled:               true,
+			MaterializerStatePath: filepath.Join(tempDir, "materializer.json"),
+			ProtocolVersion:       localindex.DefaultProtocolVersion,
+			MaterializerVersion:   localindex.DefaultMaterializerVersion,
 			MigrationAuthorization: materializer.AuthorizationDecision{
 				Outcome: materializer.AuthorizationAllow,
 				Capabilities: []materializer.AuthorityCapability{

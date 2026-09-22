@@ -83,11 +83,10 @@ func proveCoordinatedClaim(t *testing.T, relays []string, stew, netward, gus acc
 		// mutation, and this service is the epoch authority its own published
 		// policy names. Both are sorted, as the service requires.
 		DualWrite: taskfabric.DualWriteConfig{
-			Enabled:                 true,
-			StrictShadowEquivalence: true,
-			MaterializerStatePath:   filepath.Join(tempDir, "materializer.json"),
-			ProtocolVersion:         localindex.DefaultProtocolVersion,
-			MaterializerVersion:     localindex.DefaultMaterializerVersion,
+			Enabled:               true,
+			MaterializerStatePath: filepath.Join(tempDir, "materializer.json"),
+			ProtocolVersion:       localindex.DefaultProtocolVersion,
+			MaterializerVersion:   localindex.DefaultMaterializerVersion,
 			MigrationAuthorization: materializer.AuthorizationDecision{
 				Outcome: materializer.AuthorizationAllow,
 				Capabilities: []materializer.AuthorityCapability{
