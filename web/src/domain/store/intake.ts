@@ -1,6 +1,6 @@
 import { foldIntakeHistory } from '../entities/intake-fold';
 import { visibleIntakeRows, type IntakeDecision, type IntakeFoldInput, type IntakePolicy, type IntakeQueueItem, type TriageQueueModel } from '../entities/intake-types';
-import { coordinateParts } from '../protocol/coordinates';
+import { coordinateParts, KIND_COLLABORATION_ENTITY, KIND_OPERATION } from '../protocol/coordinates';
 import { validateIntakeRequestEvent } from '../protocol/intake-events';
 import { validateTriageDecisionEvent } from '../protocol/triage-events';
 import {
@@ -28,8 +28,8 @@ export async function assembleTriageCorpus(db: ManifestDatabase, repository: str
   const transaction = db.transaction(['raw_events', 'projection_entities'], 'readonly');
   const [raw, entities] = await Promise.all([transaction.objectStore('raw_events').getAll(), transaction.objectStore('projection_entities').getAll()]);
   await transaction.done;
-  const revisions = raw.flatMap((row) => { try { return row.kind === 30910 ? [validateIntakeRequestEvent(event(row))] : []; } catch { return []; } }).filter((revision) => revision.request.repository === repository);
-  const decisions = raw.flatMap((row) => { try { return row.kind === 1900 ? [validateTriageDecisionEvent(event(row))] : []; } catch { return []; } });
+  const revisions = raw.flatMap((row) => { try { return row.kind === KIND_COLLABORATION_ENTITY ? [validateIntakeRequestEvent(event(row))] : []; } catch { return []; } }).filter((revision) => revision.request.repository === repository);
+  const decisions = raw.flatMap((row) => { try { return row.kind === KIND_OPERATION ? [validateTriageDecisionEvent(event(row))] : []; } catch { return []; } });
   const policyEntity = entities.find((entity) => entity.type === 'policy' && entity.scope === repository && entity.entityId === 'current');
   const policyData = data(policyEntity);
   const policy: IntakePolicy = policyData === null ? { Repository: '', Policy: '', PolicyEventID: '', Settings: { writers: null } } : { Repository: repository, Policy: policyEntity!.coordinate, PolicyEventID: policyEntity!.sourceEventId, Settings: policyData as IntakePolicy['Settings'] };

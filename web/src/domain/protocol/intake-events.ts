@@ -2,13 +2,13 @@ import type { IntakeRevision, IntakeRequest } from '../entities/intake-types';
 import { firstTagValue, type NostrEvent } from '../wire/nostr-event';
 import { parseStrictJson } from '../wire/canonical-json';
 import { WireError } from '../wire/types';
-import { assertPolicyCoordinate, parseDValue } from './coordinates';
+import { assertPolicyCoordinate, KIND_COLLABORATION_ENTITY, parseDValue } from './coordinates';
 
 function fail(message: string): never { throw new WireError('intake', message); }
 
 /** Validates the signed intake entity envelope and returns the fold revision. */
 export function validateIntakeRequestEvent(event: NostrEvent): IntakeRevision {
-  if (event.kind !== 30910) fail('intake request must be kind 30910');
+  if (event.kind !== KIND_COLLABORATION_ENTITY) fail('intake request must be kind 30910');
   if (firstTagValue(event, 't') !== 'manifest:intake') fail('intake request topic must be manifest:intake');
   const scope = firstTagValue(event, 'a'); const d = firstTagValue(event, 'd');
   if (!scope || !d) fail('intake request requires repository and d tags');

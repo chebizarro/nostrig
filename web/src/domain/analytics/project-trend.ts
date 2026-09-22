@@ -14,6 +14,7 @@
  * One schema serves both variants. An initiative differs from a project only
  * in what the roadmap graph nests beneath it, never in the shape of a sample.
  */
+import { KIND_OPERATION } from '../protocol/coordinates'
 import { decodeOperationEnvelope } from '../protocol/operation-envelope'
 import { frontierDigest } from '../protocol/validate'
 import { encodeGoJson } from '../wire/canonical-json'
@@ -189,7 +190,7 @@ function resolveRoot(
 function healthPoints(events: readonly NostrEvent[], root: string, cut: number): ProjectHealthPoint[] {
   const points: ProjectHealthPoint[] = []
   for (const event of events) {
-    if (event.kind !== 1900) continue
+    if (event.kind !== KIND_OPERATION) continue
     if (event.created_at >= cut) continue
     if (firstTagValue(event, 'o') !== 'project-health/append') continue
     let envelope

@@ -1,5 +1,5 @@
 import type { TaskSummary } from '../../worker/messages'
-import { assertRepositoryCoordinate, coordinateParts, parseProjectCoordinate } from '../protocol/coordinates'
+import { assertRepositoryCoordinate, coordinateParts, KIND_OPERATION, parseProjectCoordinate } from '../protocol/coordinates'
 import { buildAdminSnapshot } from './admin'
 import type { FreshnessEvidence } from './evidence'
 import type { EntityProjection, StoredEvent } from './schema'
@@ -69,7 +69,7 @@ function directGrantAgrees(
   try { snapshot = JSON.parse(snapshotRow.data) as Record<string, unknown> } catch { return false }
   if (snapshot['parent_grant_id'] !== undefined || snapshot['delegated_key'] !== undefined || snapshot['worker_identity'] !== undefined || snapshot['reviewer_identity'] !== undefined) return false
   const operations = events.flatMap((event) => {
-    if (event.kind !== 1900 || event.pubkey.toLowerCase() !== grant.authority) return []
+    if (event.kind !== KIND_OPERATION || event.pubkey.toLowerCase() !== grant.authority) return []
     try {
       const body = JSON.parse(event.content) as Record<string, unknown>
       const value = body['value'] as Record<string, unknown> | undefined

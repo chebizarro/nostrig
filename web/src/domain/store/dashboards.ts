@@ -19,6 +19,7 @@ import { deriveBurnup } from '../analytics/burnup'
 import { deriveProjectTrend } from '../analytics/project-trend'
 import { deriveSeries, type SeriesBucket, type SeriesDimension, type SeriesMeasure } from '../analytics/series'
 import { validateDashboardData, type DashboardWidget } from '../entities/dashboard-entities'
+import { KIND_COLLABORATION_ENTITY, KIND_OPERATION } from '../protocol/coordinates'
 import { canonicalSavedViewV1 } from '../savedview/canonical'
 import { evaluate } from '../savedview/evaluator'
 import type { SavedViewV1 } from '../savedview/types'
@@ -212,7 +213,7 @@ export async function assembleDashboardRender(
   // projection store keeps only the revision in force now, which cannot
   // answer any of the three.
   const derivationEvents: NostrEvent[] = rawEvents
-    .filter((event: StoredEvent) => event.kind === 1900 || event.kind === 30910)
+    .filter((event: StoredEvent) => event.kind === KIND_OPERATION || event.kind === KIND_COLLABORATION_ENTITY)
     .map(asNostrEvent)
   const taskCounts = new Map<string, { total: number; completed: number }>()
   for (const task of tasks) {

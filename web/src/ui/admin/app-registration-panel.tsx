@@ -4,6 +4,7 @@ import type { AdminAction, AppRegistrationDraft } from '../../domain/mutation/ad
 import type { AppInstallRequest } from '../../domain/mutation/app-install-planner'
 import { INSTALLABLE_SCOPE_PROFILES } from '../../domain/mutation/app-install-planner'
 import type { AdminSnapshot, AppRegistrationAdminRow } from '../../domain/entities/admin-types'
+import { repositoryOwner } from '../../app/view-models'
 
 /**
  * The app registrations surface: read every signed registration, open one,
@@ -51,7 +52,7 @@ export function AppRegistrationPanel({ snapshot, disabled, onConfirm, onInstall 
   const [draft, setDraft] = useState<AppRegistrationDraft>(EMPTY_DRAFT)
   const [patterns, setPatterns] = useState('')
   const [touched, setTouched] = useState(false)
-  const owner = snapshot.repository.split(':')[1] ?? ''
+  const owner = repositoryOwner(snapshot.repository)
   const ownerSigned = snapshot.viewer.level === 'owner'
   // The registration draft exactly as it would be submitted: the patterns
   // textarea is one field holding many values, and the refusal must be about

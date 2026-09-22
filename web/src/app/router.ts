@@ -1,4 +1,4 @@
-import { coordinateParts, parseDValue } from '../domain/protocol/coordinates'
+import { coordinateParts, KIND_COLLABORATION_ENTITY, parseDValue } from '../domain/protocol/coordinates'
 import { ADMIN_SECTIONS, SETTINGS_SECTIONS, type AdminSection, type SettingsSection } from './route-sections'
 
 /** A closed set of product locations. Routes never imply that data exists. */
@@ -70,7 +70,7 @@ function isIntakeCoordinate(value: string): boolean {
   try {
     const parts = coordinateParts(value)
     const d = parseDValue(parts.d)
-    return parts.kind === 30910 && /^[0-9a-f]{64}$/.test(parts.author) && d.namespace === 'intake' && /^[0-9a-f]{64}$/.test(d.id)
+    return parts.kind === KIND_COLLABORATION_ENTITY && /^[0-9a-f]{64}$/.test(parts.author) && d.namespace === 'intake' && /^[0-9a-f]{64}$/.test(d.id)
   } catch { return false }
 }
 

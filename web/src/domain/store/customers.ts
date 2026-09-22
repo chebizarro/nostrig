@@ -1,5 +1,5 @@
 import { foldConversationHistory, type ConversationEvidenceVerdict, type ConversationFoldEvent, type ConversationReferenceState } from '../entities/conversation-fold'
-import { coordinateParts } from '../protocol/coordinates'
+import { coordinateParts, KIND_OPERATION } from '../protocol/coordinates'
 import {
   conversationUrlOrigin, slaClockStates, slaPolicyTierTarget,
   SLA_RESOLUTION_OPERATIONS, SLA_RESPONSE_OPERATIONS,
@@ -134,7 +134,7 @@ export function intakeConversationReferences(
 
 export function conversationEventsFromRaw(raw: readonly StoredEvent[]): ConversationFoldEvent[] {
   return raw.flatMap((row) => {
-    if (row.kind !== 1900) return []
+    if (row.kind !== KIND_OPERATION) return []
     try {
       return [validateConversationOperationEvent({ id: row.id, pubkey: row.pubkey, created_at: row.created_at, kind: row.kind, tags: row.tags, content: row.content, sig: row.sig } as NostrEvent)]
     } catch { return [] }

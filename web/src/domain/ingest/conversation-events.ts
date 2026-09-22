@@ -1,4 +1,5 @@
 import type { ConversationFoldEvent } from '../entities/conversation-fold'
+import { KIND_OPERATION } from '../protocol/coordinates'
 import { decodeOperationEnvelope } from '../protocol/operation-envelope'
 import { frontierDigest } from '../protocol/validate'
 import { encodeGoJson } from '../wire/canonical-json'
@@ -13,7 +14,7 @@ function fail(message: string): never { throw new WireError('conversation', mess
  * ever dereferences a conversation URL.
  */
 export function validateConversationOperationEvent(event: NostrEvent): ConversationFoldEvent {
-  if (event.kind !== 1900) fail('conversation operation must be kind 1900')
+  if (event.kind !== KIND_OPERATION) fail('conversation operation must be kind 1900')
   const envelope = decodeOperationEnvelope(event.content)
   if (envelope.domain !== 'conversation' || (envelope.op !== 'conversation/link' && envelope.op !== 'conversation/unlink')) {
     fail('unknown conversation operation')

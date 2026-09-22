@@ -46,48 +46,52 @@ export function planTriageAction(item: IntakeQueueItem, choice: TriageChoice, co
   const withdraw = choice.action === 'withdraw'
   if (withdraw ? context.signerPubkey !== item.submitter : !context.canTriage) return refusal(withdraw ? 'only the exact request submitter may withdraw it' : 'this identity is not an authorized triager')
 
-  const parents = [...(item.fold.fold.observed_frontier ?? [])].sort()
-  const digest = frontierDigest(parents)
-  const payload: IntakeDecisionPayload = {
-    schema: withdraw ? 'manifest.intake-decision.v2' : 'manifest.intake-decision.v1',
-    intake: item.coordinate,
-    intake_event_id: item.currentRevision,
-    reason: withdraw ? 'requester-withdrawal' : choice.action === 'accept' ? 'actionable' : choice.action === 'merge' ? 'duplicate' : choice.reason,
-    ...(!withdraw && choice.note?.trim() ? { note: choice.note.trim() } : {}),
-    ...(choice.action === 'accept' ? { linked_task: text(choice.taskId, 'task id') } : {}),
-    ...(choice.action === 'merge' ? { merge_target: { type: 'task', task: text(choice.taskId, 'merge task') } } : {}),
-    ...(choice.action === 'snooze' ? { snooze_until: choice.until } : {}),
-    ...(choice.action === 'route' ? { route_target: { type: 'queue', queue: text(choice.queue, 'queue') } } : {}),
-    previous_frontier_digest: digest,
-  }
-  if (choice.action === 'snooze' && (choice.until <= context.createdAt || choice.until - context.createdAt > 365 * 24 * 60 * 60)) return refusal('snooze must end after signing and within 365 days')
-  const policy = item.fold.fold.baseline.policy_event_id
-  if (!/^[0-9a-f]{64}$/.test(policy)) return refusal('the applied policy revision is unavailable')
-  const owner = coordinateParts(context.repository).author
-  const policyCoordinate = `${KIND_COLLABORATION_ENTITY}:${owner}:${buildDValue('policy', context.repository, 'current')}`
-  const op = `triage/${choice.action}`
-  const operation = {
-    schema: 'manifest.operation.v1', domain: 'triage', op, repository: context.repository,
-    targets: [item.coordinate], policy: policyCoordinate, policy_event_id: policy,
-    ...(parents.length ? { parents } : {}), value: payload,
-  }
-  const unsignedEvent: UnsignedEvent = {
-    kind: KIND_OPERATION, created_at: context.createdAt,
-    tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:triage'], ['o', op], ['a', context.repository], ['a', policyCoordinate], ['a', item.coordinate]],
-    content: encodeGoJson(operation),
-  }
-  if (withdraw) return { kind: 'direct', unsignedEvent }
-  const cliOperation = `triage-${choice.action}`
-  const descriptor = descriptorFor(cliOperation)
-  const eventKey = choice.action === 'accept' ? 'accept_event' : 'decision_event'
-  return {
-    kind: 'coordinated', cliOperation: descriptor.cliOperation, expectedFrontierDigest: digest, unsignedEvent,
-    params: {
-      repo_addr: context.repository,
-      [eventKey]: null,
-      expected_frontier_digest: digest,
-      ...(choice.action === 'accept' ? { task_id: text(choice.taskId, 'task id'), title: text(choice.title, 'title') } : {}),
-    },
+  try {
+    const parents = [...(item.fold.fold.observed_frontier ?? [])].sort()
+    const digest = frontierDigest(parents)
+    const payload: IntakeDecisionPayload = {
+      schema: withdraw ? 'manifest.intake-decision.v2' : 'manifest.intake-decision.v1',
+      intake: item.coordinate,
+      intake_event_id: item.currentRevision,
+      reason: withdraw ? 'requester-withdrawal' : choice.action === 'accept' ? 'actionable' : choice.action === 'merge' ? 'duplicate' : choice.reason,
+      ...(!withdraw && choice.note?.trim() ? { note: choice.note.trim() } : {}),
+      ...(choice.action === 'accept' ? { linked_task: text(choice.taskId, 'task id') } : {}),
+      ...(choice.action === 'merge' ? { merge_target: { type: 'task', task: text(choice.taskId, 'merge task') } } : {}),
+      ...(choice.action === 'snooze' ? { snooze_until: choice.until } : {}),
+      ...(choice.action === 'route' ? { route_target: { type: 'queue', queue: text(choice.queue, 'queue') } } : {}),
+      previous_frontier_digest: digest,
+    }
+    if (choice.action === 'snooze' && (choice.until <= context.createdAt || choice.until - context.createdAt > 365 * 24 * 60 * 60)) return refusal('snooze must end after signing and within 365 days')
+    const policy = item.fold.fold.baseline.policy_event_id
+    if (!/^[0-9a-f]{64}$/.test(policy)) return refusal('the applied policy revision is unavailable')
+    const owner = coordinateParts(context.repository).author
+    const policyCoordinate = `${KIND_COLLABORATION_ENTITY}:${owner}:${buildDValue('policy', context.repository, 'current')}`
+    const op = `triage/${choice.action}`
+    const operation = {
+      schema: 'manifest.operation.v1', domain: 'triage', op, repository: context.repository,
+      targets: [item.coordinate], policy: policyCoordinate, policy_event_id: policy,
+      ...(parents.length ? { parents } : {}), value: payload,
+    }
+    const unsignedEvent: UnsignedEvent = {
+      kind: KIND_OPERATION, created_at: context.createdAt,
+      tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:triage'], ['o', op], ['a', context.repository], ['a', policyCoordinate], ['a', item.coordinate]],
+      content: encodeGoJson(operation),
+    }
+    if (withdraw) return { kind: 'direct', unsignedEvent }
+    const cliOperation = `triage-${choice.action}`
+    const descriptor = descriptorFor(cliOperation)
+    const eventKey = choice.action === 'accept' ? 'accept_event' : 'decision_event'
+    return {
+      kind: 'coordinated', cliOperation: descriptor.cliOperation, expectedFrontierDigest: digest, unsignedEvent,
+      params: {
+        repo_addr: context.repository,
+        [eventKey]: null,
+        expected_frontier_digest: digest,
+        ...(choice.action === 'accept' ? { task_id: text(choice.taskId, 'task id'), title: text(choice.title, 'title') } : {}),
+      },
+    }
+  } catch (error) {
+    return refusal((error as Error).message)
   }
 }
 

@@ -4,6 +4,7 @@ import {
   coordinateParts,
   isLowerHex,
   isTeamPolicyIdentifier,
+  KIND_COLLABORATION_ENTITY,
   parseDValue,
   parseProjectCoordinate,
   parseTeamCoordinate,
@@ -155,7 +156,7 @@ function opaqueReference(value: string, maxBytes: number): boolean {
 
 function assertSavedViewCoordinate(value: string): string {
   const { kind, author, d } = coordinateParts(value)
-  if (kind !== 30910) throw new Error('saved view coordinate must use kind 30910')
+  if (kind !== KIND_COLLABORATION_ENTITY) throw new Error('saved view coordinate must use kind 30910')
   if (!isLowerHex(author, 32)) throw new Error('view coordinate owner must be a lowercase public key')
   const parsed = parseDValue(d)
   if (parsed.namespace !== 'view') throw new Error('saved view coordinate must use the view namespace')

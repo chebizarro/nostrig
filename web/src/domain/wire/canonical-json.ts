@@ -1,4 +1,4 @@
-import { JsonNumber, RawJson, WireError, type JsonObject, type JsonValue } from './types'
+import { JsonNumber, RawJson, WireError, type JsonObject, type JsonValue, type ReadonlyJsonValue } from './types'
 
 /**
  * A Go-equivalent JSON encoder.
@@ -106,7 +106,7 @@ interface EncodeOptions {
   readonly sortKeys: boolean
 }
 
-function encode(value: JsonValue | undefined, options: EncodeOptions): string {
+function encode(value: ReadonlyJsonValue | undefined, options: EncodeOptions): string {
   if (value === undefined || value === null) {
     return 'null'
   }
@@ -129,7 +129,7 @@ function encode(value: JsonValue | undefined, options: EncodeOptions): string {
   if (Array.isArray(value)) {
     return `[${value.map((entry) => encode(entry, options)).join(',')}]`
   }
-  const source = value as JsonObject
+  const source = value as { readonly [key: string]: ReadonlyJsonValue | undefined }
   let keys = Object.keys(source).filter((key) => source[key] !== undefined)
   if (options.sortKeys) {
     keys = keys.sort(compareGoStrings)
@@ -156,12 +156,12 @@ export function compareGoStrings(left: string, right: string): number {
 }
 
 /** Encodes in Go struct order: keys stay in insertion order. */
-export function encodeGoJson(value: JsonValue | undefined): string {
+export function encodeGoJson(value: ReadonlyJsonValue | undefined): string {
   return encode(value, { sortKeys: false })
 }
 
 /** Encodes with sorted keys, the way Go marshals a decoded `map[string]any`. */
-export function encodeGoJsonSorted(value: JsonValue | undefined): string {
+export function encodeGoJsonSorted(value: ReadonlyJsonValue | undefined): string {
   return encode(value, { sortKeys: true })
 }
 
