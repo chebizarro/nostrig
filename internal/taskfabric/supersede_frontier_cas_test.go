@@ -178,9 +178,7 @@ func (f *supersedeCASFixture) commitAll(t *testing.T, prepared *PreparedIntent) 
 	for _, event := range f.published {
 		events = append(events, event)
 	}
-	f.ledger.taskStateEvents = func(context.Context, string) ([]*gonostr.Event, error) {
-		return events, nil
-	}
+	f.ledger.Relays = []string{serveCanonicalRelay(t, events...)}
 }
 
 // frontier reports one task's current causal frontier digest, as the

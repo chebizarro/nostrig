@@ -52,17 +52,6 @@ type RelayLedger struct {
 	// CycleAutoAssignment derives the cycle a task entering started joins. It is
 	// nil until a deployment indexes cycles, and a nil hook assigns nothing.
 	CycleAutoAssignment *cycle.AutoAssignmentHook
-
-	claimTaskLoader  func(context.Context, string) (*TaskRecord, error)
-	claimQueueLoader func(context.Context, string, string) (*QueueRecord, error)
-	// taskStateEvents replaces the relay fetch of canonical task-state events.
-	// It exists so a preparation test can drive the real mutation handlers,
-	// planner, and shadow-equivalence gate without a relay. The seam is the
-	// fetch rather than the assembled record, so a test still reads through
-	// the interchange reader and the content-authoritative reconciliation
-	// metadata exactly as the coordinator does; production leaves it nil and
-	// reads from the configured relays.
-	taskStateEvents func(context.Context, string) ([]*gonostr.Event, error)
 }
 
 var relayMutationLocks sync.Map
@@ -112,13 +101,7 @@ func (l *RelayLedger) getTaskRecord(ctx context.Context, id string) (*TaskRecord
 	if id == "" {
 		return nil, fmt.Errorf("task id is required")
 	}
-	fetch := l.taskStateEvents
-	if fetch == nil {
-		fetch = func(ctx context.Context, id string) ([]*gonostr.Event, error) {
-			return FetchTaskStateEvents(ctx, l.client(), SyncOptions{Relays: l.Relays, TaskIDs: []string{id}, Authors: []string{l.CanonicalAuthor}})
-		}
-	}
-	events, err := fetch(ctx, id)
+	events, err := FetchTaskStateEvents(ctx, l.client(), SyncOptions{Relays: l.Relays, TaskIDs: []string{id}, Authors: []string{l.CanonicalAuthor}})
 	if err != nil {
 		return nil, err
 	}
@@ -898,7 +881,7 @@ func (l *RelayLedger) PrepareClaimMutation(ctx context.Context, request ClaimMut
 		queueLock.Lock()
 		defer queueLock.Unlock()
 		var err error
-		currentQueue, err = l.loadClaimQueue(ctx, repository, queue)
+		currentQueue, err = l.GetQueue(ctx, repository, queue)
 		if err != nil {
 			return nil, err
 		}
@@ -926,7 +909,7 @@ func (l *RelayLedger) PrepareClaimMutation(ctx context.Context, request ClaimMut
 	taskLock := relayMutationLock(author + "|task|" + taskID)
 	taskLock.Lock()
 	defer taskLock.Unlock()
-	currentTask, err := l.loadClaimTask(ctx, taskID)
+	currentTask, err := l.getTaskRecord(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -1005,20 +988,6 @@ func (l *RelayLedger) PrepareClaimMutation(ctx context.Context, request ClaimMut
 		}
 	}
 	return cloneMutationBundle(result.Bundle), nil
-}
-
-func (l *RelayLedger) loadClaimTask(ctx context.Context, taskID string) (*TaskRecord, error) {
-	if l.claimTaskLoader != nil {
-		return l.claimTaskLoader(ctx, taskID)
-	}
-	return l.getTaskRecord(ctx, taskID)
-}
-
-func (l *RelayLedger) loadClaimQueue(ctx context.Context, repository, queue string) (*QueueRecord, error) {
-	if l.claimQueueLoader != nil {
-		return l.claimQueueLoader(ctx, repository, queue)
-	}
-	return l.GetQueue(ctx, repository, queue)
 }
 
 func validateClaimQueueCoupling(bundle *MutationBundle, queue *QueueRecord, taskID string) error {

@@ -89,7 +89,7 @@ func newWorkflowAcceptanceFixture(t *testing.T, mode protocol.WorkflowMode) *wor
 		PolicyReferences:       map[string]PolicyReference{repository: policy},
 		MigrationAuthorization: allowA1Mutation(),
 		Workflow:               &WorkflowEnforcer{Configurations: resolver, Policies: policies},
-		taskStateEvents:        func(context.Context, string) ([]*gonostr.Event, error) { return nil, nil },
+		Relays:                 []string{serveCanonicalRelay(t)},
 	}
 	caller := gonostr.Generate().Public()
 	handler := &Handler{
@@ -193,9 +193,7 @@ func (f *workflowAcceptanceFixture) commit(t *testing.T, prepared *PreparedInten
 		t.Fatal(err)
 	}
 	published := cloneBundleEventPointer(bundle.CompatibilityEvent)
-	f.ledger.taskStateEvents = func(context.Context, string) ([]*gonostr.Event, error) {
-		return []*gonostr.Event{published}, nil
-	}
+	f.ledger.Relays = []string{serveCanonicalRelay(t, published)}
 }
 
 func (f *workflowAcceptanceFixture) baseEventID(prepared *PreparedIntent) string {

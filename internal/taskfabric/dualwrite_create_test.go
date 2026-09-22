@@ -56,7 +56,7 @@ func newDualWriteCreateFixture(t *testing.T) *dualWriteCreateFixture {
 		PolicyReferences:       map[string]PolicyReference{repository: policy},
 		MigrationAuthorization: allowA1Mutation(),
 		// A fresh create: no canonical state exists yet.
-		taskStateEvents: func(context.Context, string) ([]*gonostr.Event, error) { return nil, nil },
+		Relays: []string{serveCanonicalRelay(t)},
 	}
 	caller := gonostr.Generate().Public()
 	handler := &Handler{
@@ -196,9 +196,7 @@ func (f *dualWriteCreateFixture) commit(t *testing.T, prepared *PreparedIntent) 
 	// test that substituted the projection instead would never see what that
 	// reader adds to it.
 	published := cloneBundleEventPointer(bundle.CompatibilityEvent)
-	ledger.taskStateEvents = func(context.Context, string) ([]*gonostr.Event, error) {
-		return []*gonostr.Event{published}, nil
-	}
+	ledger.Relays = []string{serveCanonicalRelay(t, published)}
 }
 
 func (f *dualWriteCreateFixture) prepare(t *testing.T, method string, params map[string]any) *PreparedIntent {
