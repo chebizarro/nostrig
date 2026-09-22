@@ -13,19 +13,9 @@ type BoundObservationSource struct {
 	Name   string
 	Source ObservationSource
 }
-type ObservationEvidenceFunc func(context.Context, Observation) (RepositoryEvidence, error)
-
-type DecisionPlanner interface {
-	PlanDecisions(context.Context, Observation) ([]ActionDecision, error)
-}
-
-type RevisionedDecisionPlanner interface {
-	DecisionPlanner
-	RuleRevision() string
-}
-
 type DigestDecisionPlanner interface {
-	RevisionedDecisionPlanner
+	PlanDecisions(context.Context, Observation) ([]ActionDecision, error)
+	RuleRevision() string
 	PlannerID() string
 	ObservationDigest(Observation) (string, bool, error)
 }
@@ -40,12 +30,9 @@ type MaterializedDecisionPlanner interface {
 type Watcher struct {
 	Sources              []BoundObservationSource
 	Store                *SQLiteStore
-	Planner              Planner
-	DecisionPlanner      DecisionPlanner
 	Planners             []DigestDecisionPlanner
 	MaterializedPlanners []MaterializedDecisionPlanner
 	ForgeWriters         []BoundForgeWriter
-	Evidence             ObservationEvidenceFunc
 	Runtime              *Runtime
 	Decisions            []ActionDecision
 	Now                  func() time.Time
@@ -133,77 +120,6 @@ func (w *Watcher) run(ctx context.Context, sourceName string) error {
 	}
 	if len(w.Planners) != 0 {
 		if err := w.runDigestPlanners(ctx, now()); err != nil {
-			return err
-		}
-	}
-	if w.Planner == nil && w.DecisionPlanner == nil {
-		return w.runPostMaterialization(ctx, now())
-	}
-	if w.Planner != nil && w.Evidence == nil {
-		return errors.New("automation watcher evidence provider is required")
-	}
-	ruleRevision := ""
-	pending, err := w.Store.PendingObservations(ctx)
-	if planner, ok := w.DecisionPlanner.(RevisionedDecisionPlanner); ok {
-		ruleRevision = planner.RuleRevision()
-		pending, err = w.Store.PendingObservationsForRule(ctx, ruleRevision)
-	}
-	if err != nil {
-		return err
-	}
-	w.Decisions = nil
-	for _, observation := range pending {
-		var actions []PlannedAction
-		retryIncomplete := false
-		if w.DecisionPlanner != nil {
-			decisions, err := w.DecisionPlanner.PlanDecisions(ctx, observation)
-			if err != nil {
-				return err
-			}
-			w.Decisions = append(w.Decisions, decisions...)
-			for _, decision := range decisions {
-				if decision.Action != nil {
-					actions = append(actions, *decision.Action)
-				}
-				if decision.Action == nil && retryableSuppression(decision.Suppression) {
-					retryIncomplete = true
-				}
-			}
-		} else {
-			evidence, err := w.Evidence(ctx, observation)
-			if err != nil {
-				return err
-			}
-			actions, err = w.Planner.Plan(ctx, observation, evidence)
-			if err != nil {
-				return err
-			}
-		}
-		for _, action := range actions {
-			if w.Runtime != nil {
-				existing, err := w.Store.GetAction(ctx, action.ActionKey)
-				if err == nil && existing.Artifact != nil {
-					continue
-				}
-				if err != nil && !errors.Is(err, ErrNotFound) {
-					return err
-				}
-				if _, err := w.Runtime.Execute(ctx, action); err != nil {
-					return err
-				}
-			} else if _, _, err := w.Store.PutObserved(ctx, action, now()); err != nil {
-				return err
-			}
-		}
-		if retryIncomplete {
-			continue
-		}
-		if ruleRevision != "" {
-			err = w.Store.MarkObservationPlannedForRule(ctx, observation.LogicalKey, ruleRevision)
-		} else {
-			err = w.Store.MarkObservationPlanned(ctx, observation.LogicalKey)
-		}
-		if err != nil {
 			return err
 		}
 	}

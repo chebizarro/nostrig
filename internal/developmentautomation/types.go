@@ -183,11 +183,6 @@ var (
 	ErrDuplicateKey = errors.New("automation action key already stores different input")
 )
 
-// Planner converts complete local observations into existing operations.
-type Planner interface {
-	Plan(context.Context, Observation, RepositoryEvidence) ([]PlannedAction, error)
-}
-
 // ActionStore owns only operational recovery state, never projection authority.
 type ActionStore interface {
 	PutObserved(context.Context, PlannedAction, time.Time) (ActionRecord, bool, error)

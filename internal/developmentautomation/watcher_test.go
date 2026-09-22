@@ -19,8 +19,6 @@ func (s *watcherSource) Poll(context.Context, ObservationCursor) (ObservationBat
 	return ObservationBatch{Observations: s.observations, Cursor: ObservationCursor(s.next)}, s.err
 }
 
-type countingPlanner struct{ calls int }
-
 type digestCountingPlanner struct{ calls int }
 
 func (p *digestCountingPlanner) PlannerID() string    { return "ci" }
@@ -62,6 +60,10 @@ func (p *countingMaterializedPlanner) PlanMaterialized(context.Context, ActionRe
 type eventualDecisionPlanner struct{ calls int }
 
 func (p *eventualDecisionPlanner) RuleRevision() string { return "rule-v1" }
+func (p *eventualDecisionPlanner) PlannerID() string    { return "eventual" }
+func (p *eventualDecisionPlanner) ObservationDigest(observation Observation) (string, bool, error) {
+	return observation.Reference.Revision, true, nil
+}
 func (p *eventualDecisionPlanner) PlanDecisions(_ context.Context, observation Observation) ([]ActionDecision, error) {
 	p.calls++
 	if p.calls == 1 {
@@ -70,11 +72,6 @@ func (p *eventualDecisionPlanner) PlanDecisions(_ context.Context, observation O
 	action := testAction("eventual-action", observation.Reference.ExternalID)
 	action.Source = observation.Reference
 	return []ActionDecision{{Reference: "task-1", CanonicalTaskID: "task-1", Action: &action}}, nil
-}
-
-func (p *countingPlanner) Plan(context.Context, Observation, RepositoryEvidence) ([]PlannedAction, error) {
-	p.calls++
-	return nil, nil
 }
 
 func landingObservation(t *testing.T, source, binding, sha string, at time.Time, pr *ForgePullRequest, nip *NIP34Landing) Observation {
@@ -212,7 +209,7 @@ func TestWatcherRetriesObservationAfterIncompleteProjection(t *testing.T) {
 	observation := landingObservation(t, "forge", "primary", "abcdef", at, nil, nil)
 	source := &watcherSource{observations: []Observation{observation}, next: "one"}
 	planner := &eventualDecisionPlanner{}
-	watcher := Watcher{Sources: []BoundObservationSource{{Name: "forge", Source: source}}, Store: store, DecisionPlanner: planner, Now: func() time.Time { return at }}
+	watcher := Watcher{Sources: []BoundObservationSource{{Name: "forge", Source: source}}, Store: store, Planners: []DigestDecisionPlanner{planner}, Now: func() time.Time { return at }}
 	if err := watcher.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -263,10 +260,8 @@ func TestWatcherAtomicTraversalCoalescesOriginsAndPlansOnceAcrossRestart(t *test
 	n := landingObservation(t, "nip34", "primary", sha, at, nil, &NIP34Landing{RootEventID: "root", StatusEventID: "status"})
 	forge := &watcherSource{observations: []Observation{g, g}, next: "forge-next"}
 	relay := &watcherSource{err: errors.New("partial relay traversal")}
-	planner := &countingPlanner{}
-	watcher := Watcher{Sources: []BoundObservationSource{{Name: "forge", Source: forge}, {Name: "relay", Source: relay}}, Store: store, Planner: planner, Evidence: func(context.Context, Observation) (RepositoryEvidence, error) {
-		return RepositoryEvidence{Complete: true}, nil
-	}, Now: func() time.Time { return at }}
+	planner := &digestCountingPlanner{}
+	watcher := Watcher{Sources: []BoundObservationSource{{Name: "forge", Source: forge}, {Name: "relay", Source: relay}}, Store: store, Planners: []DigestDecisionPlanner{planner}, Now: func() time.Time { return at }}
 	if err := watcher.RunOnce(ctx); err == nil {
 		t.Fatal("expected partial traversal failure")
 	}

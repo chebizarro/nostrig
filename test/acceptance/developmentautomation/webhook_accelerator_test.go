@@ -45,6 +45,10 @@ func (s *acceleratingSource) Poll(context.Context, integrationsdk.Cursor) (integ
 type revisionedObservationSignalPlanner struct{ seen chan struct{} }
 
 func (*revisionedObservationSignalPlanner) RuleRevision() string { return "webhook-acceptance-v1" }
+func (*revisionedObservationSignalPlanner) PlannerID() string     { return "webhook-acceptance" }
+func (*revisionedObservationSignalPlanner) ObservationDigest(observation integrationsdk.Observation) (string, bool, error) {
+	return observation.Reference.Revision, true, nil
+}
 func (p *revisionedObservationSignalPlanner) PlanDecisions(context.Context, integrationsdk.Observation) ([]da.ActionDecision, error) {
 	select {
 	case p.seen <- struct{}{}:
@@ -93,7 +97,7 @@ func TestVerifiedWebhookAcceleratesOrdinaryPollWithoutPayloadAuthority(t *testin
 	source := &acceleratingSource{called: make(chan int, 2), observation: observation}
 	accelerated := newWatcher(t, source)
 	planned := make(chan struct{}, 1)
-	accelerated.DecisionPlanner = &revisionedObservationSignalPlanner{seen: planned}
+	accelerated.Planners = []da.DigestDecisionPlanner{&revisionedObservationSignalPlanner{seen: planned}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
