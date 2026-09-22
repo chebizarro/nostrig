@@ -424,7 +424,9 @@ func (i *Indexer) persistNonMaterialized(ctx context.Context, source SourceEnvel
 		return IngestResult{}, err
 	}
 	if decision.Resolution != indexstore.AuthorizationUnresolved {
-		_ = i.closeGap(ctx, eventGapID(record.EventID, "authorization"))
+		if err := i.closeGap(ctx, eventGapID(record.EventID, "authorization")); err != nil {
+			return IngestResult{}, err
+		}
 	}
 	return IngestResult{
 		Status: status, EventID: record.EventID, RawDigest: record.RawDigest,

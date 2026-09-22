@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { installAcceptAllRelay } from './support/browser-fixtures'
 
 const owner = 'a'.repeat(64), submitter = 'b'.repeat(64)
 const repository = `30617:${owner}:manifest`
@@ -21,18 +22,10 @@ test('direct withdrawal remains old until the signed operation is observed and f
       terminate() {}
     }
     ;(window as any).Worker = WorkerMock
-    class SocketMock {
-      static OPEN = 1; readyState = 1; listeners = new Map<string, Array<(event: any) => void>>()
-      constructor() { queueMicrotask(() => this.emit('open', new Event('open'))) }
-      addEventListener(type: string, listener: (event: any) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]) }
-      send(raw: string) { const message = JSON.parse(raw); if (message[0] === 'EVENT') this.emit('message', new MessageEvent('message', { data: JSON.stringify(['OK', message[1].id, true, 'saved']) })) }
-      close() {}
-      emit(type: string, event: any) { for (const listener of this.listeners.get(type) ?? []) listener(event) }
-    }
-    ;(window as any).WebSocket = SocketMock
     ;(window as any).nostr = { async getPublicKey() { return signerPubkey }, async signEvent(event: any) { (window as any).__signCount += 1; return { ...event, pubkey: signerPubkey, id: 'd'.repeat(64), sig: 'e'.repeat(128) } }, nip44: { async encrypt(_: string, value: string) { return value }, async decrypt(_: string, value: string) { return value } } }
   }, { settings: { repository, relays: ['wss://relay.invalid'], coordinator: owner, signerMode: 'nip07', staleAfterSeconds: 300, theme: 'system', reducedMotion: false, nip46BunkerUrl: null }, repo: repository, intake: coordinate, signerPubkey: submitter, qualifiedEvidence: evidence })
 
+  await installAcceptAllRelay(page)
   await page.goto('/settings/identity'); await page.getByTestId('connect-nip07').click()
   await page.getByRole('link', { name: 'Triage' }).click(); await page.getByRole('button', { name: /Outside report/ }).click()
   await expect(page.getByText('new', { exact: true })).toBeVisible()

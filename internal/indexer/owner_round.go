@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -336,14 +337,21 @@ func (i *Indexer) persistFoldStandings(ctx context.Context, generation string, f
 }
 
 // closeStandingGaps closes the coverage gaps of every event a refold settled.
-func (i *Indexer) closeStandingGaps(ctx context.Context, records []indexstore.DispositionRecord) {
+//
+// closeGap already treats a gap that was never opened as success, so any error
+// returned here is a real write failure that left a gap open. Because open gaps
+// feed the repository completeness verdict, it is surfaced rather than dropped.
+func (i *Indexer) closeStandingGaps(ctx context.Context, records []indexstore.DispositionRecord) error {
+	var err error
 	for _, record := range records {
 		if record.Disposition == indexstore.DispositionPendingParent {
 			continue
 		}
-		_ = i.closeGap(ctx, eventGapID(record.EventID, "authorization"))
-		_ = i.closeGap(ctx, eventGapID(record.EventID, "pending"))
+		err = errors.Join(err,
+			i.closeGap(ctx, eventGapID(record.EventID, "authorization")),
+			i.closeGap(ctx, eventGapID(record.EventID, "pending")))
 	}
+	return err
 }
 
 // singleEventClassification is the classification of an owner that interprets
@@ -362,15 +370,18 @@ func singleEventClassification(disposition indexstore.EventDisposition) ingestCl
 // Gaps are closed after the projection transaction commits, not inside it,
 // because closing a gap that was never opened is not an error here and must not
 // roll back the projection.
-func (i *Indexer) closeSettledGaps(ctx context.Context, eventID string, class ingestClassification) {
+func (i *Indexer) closeSettledGaps(ctx context.Context, eventID string, class ingestClassification) error {
+	var err error
 	if class.incoming.settled() {
-		_ = i.closeGap(ctx, eventGapID(eventID, "authorization"))
+		err = errors.Join(err, i.closeGap(ctx, eventGapID(eventID, "authorization")))
 	}
 	for _, sibling := range class.siblings {
 		if sibling.Disposition == indexstore.DispositionPendingParent {
 			continue
 		}
-		_ = i.closeGap(ctx, eventGapID(sibling.EventID, "authorization"))
-		_ = i.closeGap(ctx, eventGapID(sibling.EventID, "pending"))
+		err = errors.Join(err,
+			i.closeGap(ctx, eventGapID(sibling.EventID, "authorization")),
+			i.closeGap(ctx, eventGapID(sibling.EventID, "pending")))
 	}
+	return err
 }

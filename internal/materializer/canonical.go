@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -100,9 +101,14 @@ func sortedCopy(values []string) []string {
 	return out
 }
 
+// kindRepositoryAnnouncementDecimal is the decimal wire form of
+// protocol.KindRepositoryAnnouncement, computed once so coordinate validation
+// compares against a precomputed string instead of allocating one per call.
+var kindRepositoryAnnouncementDecimal = strconv.Itoa(protocol.KindRepositoryAnnouncement)
+
 func validTaskCoordinate(coordinate TaskCoordinate) error {
 	parts := strings.SplitN(coordinate.Repository, ":", 3)
-	if len(parts) != 3 || parts[0] != "30617" || parts[2] == "" {
+	if len(parts) != 3 || parts[0] != kindRepositoryAnnouncementDecimal || parts[2] == "" {
 		return fmt.Errorf("repository must be a kind 30617 coordinate")
 	}
 	if len(parts[1]) != 64 {

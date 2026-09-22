@@ -1,7 +1,8 @@
+import type { UnsignedEvent } from '../auth/signer'
 import { encodeGoJson, parseStrictJson } from '../wire/canonical-json'
 import { sha256HexOfString } from '../wire/digest'
 import { requireObject, requireString } from '../wire/strict-json'
-import { WireError, type JsonObject } from '../wire/types'
+import { WireError, type JsonObject, type JsonValue } from '../wire/types'
 import { firstTagValue, tagValues, type NostrEvent } from '../wire/nostr-event'
 import {
   KIND_COLLABORATION_ENTITY,
@@ -410,6 +411,32 @@ export interface CollaborationEntity {
   readonly id: string
   /** The raw canonical `data` object, carried verbatim. */
   readonly data: string
+}
+
+/**
+ * The unsigned kind-30910 collaboration entity a planner publishes -- the exact
+ * inverse of `validateCollaborationEntityEvent`, deriving the `d` namespace and
+ * `t` topic from `ENTITY_NAMESPACES`/`entityTopic` so the envelope has one source.
+ */
+export function unsignedCollaborationEntity(
+  type: EntityType,
+  scope: string,
+  id: string,
+  data: JsonValue,
+  createdAt: number,
+): UnsignedEvent {
+  const content: JsonObject = { schema: SCHEMA_COLLABORATION_ENTITY_V1, type, scope, id, data }
+  return {
+    kind: KIND_COLLABORATION_ENTITY,
+    created_at: createdAt,
+    tags: [
+      ['s', SCHEMA_COLLABORATION_ENTITY_V1],
+      ['d', buildDValue(ENTITY_NAMESPACES[type], scope, id)],
+      ['t', entityTopic(type)],
+      ['a', scope],
+    ],
+    content: encodeGoJson(content),
+  }
 }
 
 /**

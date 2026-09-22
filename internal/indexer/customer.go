@@ -89,7 +89,9 @@ func (i *Indexer) processCustomer(ctx context.Context, source SourceEnvelope, ev
 	if err := i.refreshRepositoryConversations(ctx, generation, event.Repository); err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	digest := ""
 	if fold.hasWinner {
 		digest = fold.winner.ProjectionDigest

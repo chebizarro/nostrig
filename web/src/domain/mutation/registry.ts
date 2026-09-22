@@ -1,3 +1,4 @@
+import type { EntityType } from '../relay/entity-types'
 import { WireError } from '../wire/types'
 
 /**
@@ -19,6 +20,12 @@ import { WireError } from '../wire/types'
 export type OfflineQueuePolicy = 'never' | 'allowed' | 'validate-params'
 export type RevisionExpectation = 'none' | 'task' | 'queue'
 
+/** The coordinator parameter that carries a mutation's signed event, where it has one. */
+export type MutationEventParameter =
+  | 'security_event' | 'workflow_event' | 'template_event'
+  | 'routing_rules_event' | 'sla_policy_event' | 'origins_event'
+  | 'app_event' | 'dashboard_event'
+
 export interface MutationDescriptor {
   readonly cliOperation: string
   readonly method: string
@@ -26,6 +33,9 @@ export interface MutationDescriptor {
   readonly offlineQueue: OfflineQueuePolicy
   readonly required: readonly string[]
   readonly optional: readonly string[]
+  /** The parameter carrying the signed event, and -- for a kind-30910 entity -- its family. */
+  readonly eventParameter?: MutationEventParameter
+  readonly entityType?: EntityType
 }
 
 /**
@@ -92,20 +102,24 @@ export const MUTATIONS: readonly MutationDescriptor[] = [
   })),
   {
     cliOperation: 'grant-issue', method: 'grant/issue', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'security_event',
     required: ['repo_addr', 'team', 'security_event'],
     optional: ['grant_snapshot_event', 'rotation_event', 'team_snapshot_event', 'distribution_events'],
   },
   {
     cliOperation: 'grant-revoke', method: 'grant/revoke', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'security_event',
     required: ['repo_addr', 'team', 'security_event'],
     optional: ['grant_snapshot_event', 'rotation_event', 'team_snapshot_event', 'distribution_events'],
   },
   {
     cliOperation: 'workflow-publish', method: 'workflow/publish', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'workflow_event', entityType: 'workflow-configuration',
     required: ['repo_addr', 'workflow_event'], optional: ['expected_event_id'],
   },
   {
     cliOperation: 'template-publish', method: 'template/publish', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'template_event', entityType: 'template',
     required: ['repo_addr', 'template_event'], optional: ['expected_event_id'],
   },
   // The customer-requests configuration surface: the ordered routing table,
@@ -113,14 +127,17 @@ export const MUTATIONS: readonly MutationDescriptor[] = [
   // are singleton owner-or-admin entities published under CAS.
   {
     cliOperation: 'routing-rules-set', method: 'routing/rules-set', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'routing_rules_event', entityType: 'routing-rules',
     required: ['repo_addr', 'routing_rules_event'], optional: ['expected_event_id'],
   },
   {
     cliOperation: 'sla-policy-set', method: 'sla/policy-set', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'sla_policy_event', entityType: 'sla-policy',
     required: ['repo_addr', 'sla_policy_event'], optional: ['expected_event_id'],
   },
   {
     cliOperation: 'conversation-origins-set', method: 'conversation/origins-set', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'origins_event', entityType: 'conversation-origins',
     required: ['repo_addr', 'origins_event'], optional: ['expected_event_id'],
   },
   // The app-registration lineage: open one, revise one, and spend one. Three
@@ -130,15 +147,34 @@ export const MUTATIONS: readonly MutationDescriptor[] = [
   // been revoked, and which had not, is the worst possible lie for this surface.
   {
     cliOperation: 'app-register', method: 'app/register', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'app_event', entityType: 'app-registration',
     required: ['repo_addr', 'app_event'], optional: [],
   },
   {
     cliOperation: 'app-update', method: 'app/update', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'app_event', entityType: 'app-registration',
     required: ['repo_addr', 'app_event', 'expected_event_id'], optional: [],
   },
   {
     cliOperation: 'app-revoke', method: 'app/revoke', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'app_event', entityType: 'app-registration',
     required: ['repo_addr', 'app_event', 'expected_event_id'], optional: [],
+  },
+  // The typed dashboard registry surface: owner/admin CAS singletons, never queueable.
+  {
+    cliOperation: 'dashboard-create', method: 'dashboard/create', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'dashboard_event', entityType: 'dashboard',
+    required: ['repo_addr', 'dashboard_event'], optional: [],
+  },
+  {
+    cliOperation: 'dashboard-update', method: 'dashboard/update', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'dashboard_event', entityType: 'dashboard',
+    required: ['repo_addr', 'dashboard_event', 'expected_event_id'], optional: [],
+  },
+  {
+    cliOperation: 'dashboard-delete', method: 'dashboard/delete', revision: 'none', offlineQueue: 'never',
+    eventParameter: 'dashboard_event', entityType: 'dashboard',
+    required: ['repo_addr', 'dashboard_event', 'expected_event_id'], optional: [],
   },
 ]
 

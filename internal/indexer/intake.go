@@ -2,6 +2,8 @@ package indexer
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -112,8 +114,12 @@ func (i *Indexer) processIntakeRequest(ctx context.Context, source SourceEnvelop
 	// Closed only now: the arrival's work includes the dependents it released,
 	// and a gap closed before them would report settled a projection that is
 	// still missing part of what this revision implies.
-	_ = i.closeGap(ctx, intakeGapID(coordinate, "refold"))
-	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	if err := errors.Join(
+		i.closeGap(ctx, intakeGapID(coordinate, "refold")),
+		i.closeGap(ctx, eventGapID(event.EventID, "authorization")),
+	); err != nil {
+		return IngestResult{}, err
+	}
 	return IngestResult{
 		Status: IngestApplied, EventID: event.EventID, RawDigest: event.RawDigest,
 		Disposition: indexstore.DispositionApplied, ProjectionRevision: fold.ProjectionDigest,
@@ -254,8 +260,12 @@ func (i *Indexer) processIntakeConfiguration(ctx context.Context, source SourceE
 	if err := i.refreshRepositoryIntakes(ctx, generation, event.Repository); err != nil {
 		return IngestResult{}, err
 	}
-	_ = i.closeGap(ctx, intakeGapID(event.Repository, "refresh"))
-	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	if err := errors.Join(
+		i.closeGap(ctx, intakeGapID(event.Repository, "refresh")),
+		i.closeGap(ctx, eventGapID(event.EventID, "authorization")),
+	); err != nil {
+		return IngestResult{}, err
+	}
 	return IngestResult{
 		Status: IngestApplied, EventID: event.EventID, RawDigest: event.RawDigest,
 		Disposition: indexstore.DispositionApplied, ProjectionRevision: winner.ProjectionDigest,
@@ -324,9 +334,12 @@ func (i *Indexer) processTriageDecision(ctx context.Context, source SourceEnvelo
 	incoming := standing.of(event.EventID)
 	disposition, reason := incoming.disposition, incoming.reason
 	status := incoming.status()
-	_ = i.closeGap(ctx, intakeGapID(payload.Intake, "refold"))
+	gapErr := i.closeGap(ctx, intakeGapID(payload.Intake, "refold"))
 	if incoming.settled() {
-		_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+		gapErr = errors.Join(gapErr, i.closeGap(ctx, eventGapID(event.EventID, "authorization")))
+	}
+	if gapErr != nil {
+		return IngestResult{}, gapErr
 	}
 	return IngestResult{
 		Status: status, EventID: event.EventID, RawDigest: event.RawDigest,
@@ -394,7 +407,9 @@ func (i *Indexer) refoldIntakeWithFold(ctx context.Context, generation, reposito
 	if err != nil {
 		return indexstore.IntakeTriageRecord{}, foldStanding{}, err
 	}
-	i.closeStandingGaps(ctx, records)
+	if err := i.closeStandingGaps(ctx, records); err != nil {
+		return indexstore.IntakeTriageRecord{}, foldStanding{}, err
+	}
 	return record, standing, nil
 }
 
@@ -737,7 +752,9 @@ func (i *Indexer) refreshRepositoryIntakes(ctx context.Context, generation, repo
 		// A sweep is also the repair: a coordinate whose fold never ran, because
 		// a process stopped between retaining its input and deriving from it,
 		// has just been derived, so its declared gap is answered.
-		_ = i.closeGap(ctx, intakeGapID(coordinate, "refold"))
+		if err := i.closeGap(ctx, intakeGapID(coordinate, "refold")); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -768,14 +785,12 @@ func (i *Indexer) RefreshIntakeAdmission(ctx context.Context, repository string)
 	if err := i.installIntakePolicySnapshot(ctx, generation, repository); err != nil {
 		// Nothing moved, so nothing is in flight and the declaration is
 		// withdrawn. The refresh still failed, and its caller is told so.
-		_ = i.closeGap(ctx, intakeGapID(repository, "policy-epoch"))
-		return err
+		return errors.Join(err, i.closeGap(ctx, intakeGapID(repository, "policy-epoch")))
 	}
 	if err := i.refreshRepositoryIntakes(ctx, generation, repository); err != nil {
 		return err
 	}
-	_ = i.closeGap(ctx, intakeGapID(repository, "policy-epoch"))
-	return nil
+	return i.closeGap(ctx, intakeGapID(repository, "policy-epoch"))
 }
 
 // openIntakeEpochGap declares that a repository's derived admission is midway
@@ -810,7 +825,12 @@ func (i *Indexer) installIntakePolicySnapshot(ctx context.Context, generation, r
 func (i *Indexer) putIntakePolicySnapshot(ctx context.Context, generation, repository string, replace bool) error {
 	resolver, ok := i.authorizer.(IntakePolicyResolver)
 	if !ok {
-		return nil
+		// The fail-closed doctrine (interfaces.go IntakePolicyResolver): a
+		// resolver that cannot answer leaves admission unresolved and never
+		// falls back to a permissive default. Returning nil here would record
+		// no snapshot yet report success, which reads downstream as a resolved
+		// empty admission rather than an unresolved one.
+		return fmt.Errorf("intake policy resolver is unavailable")
 	}
 	applied, err := resolver.ResolveIntakePolicy(ctx, repository)
 	if err != nil {

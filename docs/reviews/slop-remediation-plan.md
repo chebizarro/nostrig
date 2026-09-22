@@ -1,0 +1,196 @@
+# Slop remediation — working plan
+
+Source of truth for findings: the seven reports in `docs/reviews/slop-*.md`.
+Issue tracker: `bd show <id>` for every ID below.
+
+## Ground rules for every work item
+
+- **Fix by subtraction.** delete > inline > call an existing primitive >
+  implement the missing feature > (last resort) new abstraction.
+  Net lines should go down.
+- **Do not add slop while removing slop.** No new wrappers, no new util
+  packages, no new config flags, no one-line forwarders left behind where a
+  duplicate used to be, no drive-by reformatting of untouched files.
+- **Behaviour is preserved** unless the issue explicitly says otherwise.
+- **Verify before you change.** Every issue below was written from a review
+  report. Read the cited lines first. If a finding does not hold up, say so
+  and skip it — do not invent work to fill the item.
+- **Do not `git add`, `git commit`, or `git push`.** Leave changes in the
+  working tree and report what you touched. The orchestrator reviews all
+  items together and lands one commit.
+- Run the tests for the packages you touch before reporting done.
+
+## Status
+
+- [x] SSRF blocklist unified behind `internal/netpolicy` (nostrig-ytwy) — landed `394e620`
+- [x] `nostr-fork-verify` wired into `make check` (nostrig-xsks) — landed `394e620`
+- [x] Agent instruction block deduplicated (nostrig-iqjw) — landed `394e620`
+- [x] **Item 1 — red tests on master** (nostrig-lujw P0, nostrig-432n P1, nostrig-9orw P4) — done.
+      Cause of the P0 was NOT the 30900 publisher merge but `26cb7f0` (kpvi
+      soft-grant), which rerouted `task/assign` dispatch onto an unconditionally
+      dereferenced `h.Coordinator` and dropped assign's recordDispatch contract.
+      Reverted the dispatch wiring; `PrepareAssign` itself left in place and
+      still tested. Follow-up recorded on nostrig-kpvi.
+      Purity gate: `internal/sentinel` added to the allowed layer with a written
+      rationale (it is a dependency-free leaf), not muted.
+- [x] **Item 2 — internal/protocol duplication** (nostrig-6kyx P1, nostrig-nia3 P2,
+      plus nostrig-t3mg and nostrig-zbge filed+closed) — done, net −66 lines.
+      Five owner-scoped parsers collapsed onto one shared helper; the sixth
+      (notification_preferences) was deliberately NOT folded in — its author is
+      the preference owner, any repo member, not the repository owner, so the
+      "missing" authorship proof was correct all along. Divergence now documented
+      in place. 6 of 8 set canonicalizers collapsed; 2 left with stated reasons.
+- [x] **Item 3 — internal/indexer error handling** (nostrig-v845 P1, nostrig-pmib P2,
+      nostrig-cyuo P2) — done, net +175 (error propagation adds lines; justified).
+      Fail-open closed; corroborated by docs/acceptance/phase2 §3.3 recording that
+      this exact silent success once made "every disposition empty". Two 26-arm
+      switches collapsed to one, bringing EntityPolicy/IdentityAuthority/
+      IdentityBinding onto the checked path, with a test that fails pre-fix.
+      32 closeGap discards propagated (report said 33).
+- [x] **Item 4 — web/src TypeScript** (nostrig-q3yr P1, nostrig-et6r P2,
+      nostrig-oicg P2, nostrig-r8qx P2; nostrig-h7bm partial, remainder in
+      nostrig-r0ip) — done, net +97.
+      Found and fixed a LATENT RUNTIME BUG: dashboard-create/update/delete were
+      missing from the TS MUTATIONS registry, so descriptorFor('dashboard-create')
+      threw for every valid input. entityPlan 10 params -> 6.
+      Two report claims did NOT hold up and were corrected: the "interface->type
+      deletes all 14 casts" premise fails for readonly payloads (7 removed, 7-8
+      cannot be without weakening JsonValue), and "six copies" of the e2e relay
+      was really two byte-identical ones plus four genuinely different harnesses.
+- [x] **Item 5 — nostr edge packages** (nostrig-i585 P2, nostrig-velg P2) — done.
+      One `durable.FileLock` primitive replaces four hand-rolled flocks; the
+      previously-uncancellable epochcustody call site now cancels, with a test
+      that fails if it regresses. All seven `requireSameOrigin(x, x)` tautologies
+      replaced; the two genuine same-origin checks (oidc.go:93, :216) left alone.
+      Six genuinely dead ContextVM builders deleted; two reported as dead were not.
+- [ ] **nostrig-tjbg still open** — the doc comment lying about registry
+      provenance is fixed, but the ten NIP-34 kinds cannot be re-sourced yet:
+      cascadia-go does not export the git kinds, and retyping them to
+      `gonostr.Kind` breaks `strconv.Itoa` sites in internal/converter and
+      internal/taskfabric. Must ride with the 67-site typed migration.
+
+## Item detail
+
+### Item 1 — the two failures on master (blocker)
+
+Both reproduce on clean `HEAD`; neither is caused by audit work.
+
+- `nostrig-lujw` (P0): `TestTheCeremonySequencePreparesUnderDualWrite` panics,
+  SIGSEGV nil dereference at `internal/taskfabric/serve.go:598` in
+  `(*Handler).dispatch`, reached from `PrepareIntent`
+  (`internal/taskfabric/dualwrite.go:1498`) via `dualwrite_create_test.go:213`
+  and `ceremony_dualwrite_test.go:51`. Suspect the approval-state 30900
+  publisher merge (`f44bbae` / `b8487af`) left a `Handler` field unset on the
+  ceremony prepare path.
+- `nostrig-432n` (P1): `internal/tasktemplate` purity gate fails —
+  `purity_test.go:56`, the reference evaluator now depends on
+  `internal/sentinel`. Either the dependency is deliberate (add it to the
+  allowed layer with a stated reason) or the evaluator should not reach into
+  sentinel. Related: `nostrig-9orw` records that three local mirrors of
+  `taskmodel.IsSentinelTitle` exist *because* this gate blocks the shared
+  helper — the right fix here probably resolves that P4 too.
+
+Done when: `go test ./internal/taskfabric/ ./internal/tasktemplate/` passes,
+and the fix addresses the cause rather than muting the assertion.
+
+### Item 2 — internal/protocol semantic duplication
+
+- `nostrig-6kyx` (P1, authorization path): six drifted copies of the
+  singleton-entity coordinate parser — `conversation_origins.go:41`,
+  `intake_configuration.go:100`, `retention_policy.go:164`,
+  `sla_policy.go:61`, `abuse_budget.go:138`, `notification_preferences.go:345`.
+  Four byte-identical modulo a noun, a fifth rewords the rule, and the sixth
+  **omits the owner-is-repository-owner proof entirely**. Correct shape:
+  `parseEntityCoordinate` (`team_policy.go:500`) already computes the author at
+  `:505` and discards it — widen it to return the author, collapse the six.
+  Decide deliberately whether the sixth's missing proof was a bug or intended,
+  and say which.
+- `nostrig-nia3` (P2): eight literal `30617` sites plus two *string* encodings
+  (`internal/materializer/canonical.go:105`, `internal/formula/compiler.go:524`).
+  `gonostr.KindRepositoryAnnouncement` exists at
+  `third_party/fiatjaf.com/nostr/kinds.go:538` and `internal/protocol` already
+  imports `gonostr`. The tell: `cycle.go:586-588` has `case 30617:` and
+  `case KindCollaborationEntity:` in adjacent arms of one switch.
+- Also in the report and worth doing if they hold up: the eight-member
+  sorted-unique-set clone family (`team_policy.go:1201/1225/1245/1269`,
+  `notification.go:1202`, `notification_preferences.go:796`,
+  `template.go:1046`, `saved_view.go:1445`) collapsing to one
+  `canonicalSet(field, values, max, valid)`; and `cloneFormula`
+  (`protocol/formula.go:606,612`) swallowing a validating canonicalizer's error
+  — a `clone*` that silently erases the bindings map, where the fix is deletion.
+
+### Item 3 — internal/indexer error handling
+
+- `nostrig-v845` (P1, security): `putIntakePolicySnapshot`
+  (`internal/indexer/intake.go:810-814`) returns `nil` — success, admitted —
+  when the authorizer does not satisfy `IntakePolicyResolver`. Its 32 sibling
+  capability assertions return `FailClosedAuthorization`, and
+  `interfaces.go:124-126` explicitly documents "never falls back to a
+  permissive default". Note the signature returns plain `error`, so the fix is
+  an error return, not `FailClosedAuthorization`. Check the test authorizers —
+  several test types implement `ResolveIntakePolicy`, but confirm none rely on
+  the permissive path.
+- `nostrig-pmib` (P2): `verify.go` writes the same 26-arm entity switch twice
+  in one function; the second copy (`:416-502`) discards every decode error.
+  `EntityPolicy`, `EntityIdentityAuthority` and `EntityIdentityBinding` appear
+  **only** in the second switch, so a malformed one becomes a zero-value
+  payload fed into `processPolicy`.
+- `nostrig-cyuo` (P2): 33 `_ = i.closeGap(...)` sites discard real write
+  failures. `closeGap` already converts `sql.ErrNoRows` to `nil` — precisely
+  the case the justifying comment comments cites — so what is actually
+  swallowed is everything else. Open gaps feed the completeness verdict at
+  `coverage.go:31-37`.
+
+### Item 4 — web/src TypeScript
+
+- `nostrig-q3yr` (P1): `descriptorFor()` is called at four sites and its result
+  discarded (`admin-planner.ts:173,294,419`, `dashboard-planner.ts:91`) — the
+  Go-certified registry used as a throw-assertion — then the correlated
+  4-tuple it holds (`cliOperation`/`eventParameter`/`entityType`/`namespace`)
+  is re-typed by hand into a 10-positional-parameter `entityPlan` call.
+  `registry.ts:4-16` says the module exists to prevent exactly this. This is
+  the structural root of several other web findings — do it first.
+- `nostrig-h7bm` (P1): 14 `encodeGoJson(x as never)` casts on the
+  event-signing path. Root cause is compiler-verified: TS `interface`
+  declarations lack an implicit index signature and so are not assignable to
+  `JsonValue`, while a structurally identical `type` alias is. Fix the
+  declarations, delete the casts. `dashboard-planner.ts:79` is provably dead —
+  `payload` is already `JsonObject` and compiles cast-free.
+- `nostrig-oicg` (P2): `triage-planner.ts:67` reimplements `buildDValue`
+  inline; `split(':')[1] ?? ''` at ten sites replaces `coordinateParts().author`;
+  ~30 numeric kind literals bypass existing `KIND_*` constants. The `?? ''`
+  fallback turns a corrupt coordinate into a well-formed `30910::…` that
+  matches nothing on any relay while every layer reports success — make it a
+  typed failure.
+- `nostrig-et6r` (P2): three hand-rolled kind-30910 event builders
+  (`admin-planner.ts:419-426,294-309`, `dashboard-planner.ts:91-106`) should
+  delegate the way `app-install-planner.ts:177` already does, via
+  `unsignedAppInstallChallenge` (`protocol/app-install.ts:615`).
+- `nostrig-r8qx` (P2): six copies each of `WorkerMock` and `SocketMock` across
+  `web/e2e/*.spec.ts`, the `OK`-frame line byte-identical across all six, while
+  `web/e2e/support/` already exists and holds two more. Plus
+  `e2e/support/realtime-relay.ts:221` returns `Promise<any>`, which makes every
+  realtime assertion unchecked.
+
+### Item 5 — nostr edge packages
+
+- `nostrig-i585` (P2): four hand-rolled flock implementations, two already
+  diverged. `internal/epochcustody/custody.go:435`'s `time.Sleep` is the poll
+  interval of a lock loop whose byte-identical twin at
+  `internal/mutationqueue/store.go:626-633` already received the context-aware
+  `select` fix. `internal/durable` exists for exactly this and already owns the
+  write half of all four call sites.
+- `nostrig-velg` (P2): seven `requireSameOrigin(x, x)` self-comparisons in
+  `internal/identitydaemon` — a tautology standing in for "is this a valid
+  HTTPS URL", on SAML ACS URLs, entity IDs and SSO URLs. Five sites enforce
+  nothing and are textually indistinguishable from the two genuine same-origin
+  checks. `canonicalHTTPS` (`identitydaemon/network.go:121`) is the real
+  primitive. Note `network.go` was edited recently for the SSRF unification.
+- `nostrig-tjbg` (P2): `internal/nostr/kinds.go:11-21` hardcodes ten NIP-34
+  kinds beside three registry-sourced ones; all ten exist as typed constants at
+  `third_party/fiatjaf.com/nostr/kinds.go:428-436,538-539`. The file's doc
+  comment claims registry provenance that holds for 3 of 13.
+- Also worth doing if it holds up: `internal/nostr/publisher.go:645-699`
+  exports 14 ContextVM command builders — eight with zero callers anywhere, six
+  referenced only from `internal/taskfabric/*_test.go`, meaning the conformance
+  tests certify the server against commands no shipping path produces.

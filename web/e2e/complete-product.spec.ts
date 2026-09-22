@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { installAcceptAllRelay } from './support/browser-fixtures'
 
 const origin = 'http://127.0.0.1:4173'
 const owner = 'a'.repeat(64)
@@ -32,9 +33,8 @@ for (const signerMode of ['nip07', 'nip46'] as const) {
       const signer = { pubkey, async sign(event: any) { (window as any).__signCount += 1; (window as any).__published = true; return { ...event, pubkey, id: '1'.repeat(64), sig: '2'.repeat(128) } }, async nip44Encrypt(_peer: string, value: string) { return value }, async nip44Decrypt(_peer: string, value: string) { return value }, async close() {} }
       ;(window as any).nostr = { getPublicKey: async () => pubkey, signEvent: signer.sign, nip44: { encrypt: signer.nip44Encrypt, decrypt: signer.nip44Decrypt } }
       ;(window as any).nostrBunker = { connect: async () => signer }
-      class SocketMock { static OPEN = 1; readyState = 1; listeners = new Map<string, Function[]>(); constructor() { queueMicrotask(() => this.emit('open', new Event('open'))) } addEventListener(type: string, listener: Function) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]) } send(raw: string) { const message = JSON.parse(raw); if (message[0] === 'EVENT') this.emit('message', new MessageEvent('message', { data: JSON.stringify(['OK', message[1].id, true, 'saved']) })) } close() {} emit(type: string, event: Event) { for (const listener of this.listeners.get(type) ?? []) listener(event) } }
-      ;(window as any).WebSocket = SocketMock
     }, { repo: repository, pubkey: owner, qualified: evidence })
+    await installAcceptAllRelay(page)
 
     await page.goto('/settings/connection')
     await page.getByTestId('repository-input').fill(repository); await page.getByTestId('relays-input').fill('wss://relay.invalid'); await page.getByTestId('coordinator-input').fill(owner); await page.getByTestId('save-settings').click()

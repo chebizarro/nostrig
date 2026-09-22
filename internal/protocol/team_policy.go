@@ -453,7 +453,7 @@ func grantRoleStrings(roles []GrantRole) []string {
 // ParseOrganizationCoordinate decomposes a kind-30910 organization coordinate
 // into its anchor repository coordinate and organization ID.
 func ParseOrganizationCoordinate(coordinate string) (anchorRepository, organizationID string, err error) {
-	scope, id, err := parseEntityCoordinate(coordinate, EntityOrganization)
+	_, scope, id, err := parseEntityCoordinate(coordinate, EntityOrganization)
 	if err != nil {
 		return "", "", err
 	}
@@ -469,7 +469,7 @@ func ParseOrganizationCoordinate(coordinate string) (anchorRepository, organizat
 // ParseTeamCoordinate decomposes a kind-30910 team coordinate into its owning
 // organization coordinate and team ID.
 func ParseTeamCoordinate(coordinate string) (organizationCoordinate, teamID string, err error) {
-	scope, id, err := parseEntityCoordinate(coordinate, EntityTeam)
+	_, scope, id, err := parseEntityCoordinate(coordinate, EntityTeam)
 	if err != nil {
 		return "", "", err
 	}
@@ -497,27 +497,57 @@ func TeamAnchorRepository(teamCoordinate string) (string, error) {
 	return repository, nil
 }
 
-func parseEntityCoordinate(coordinate string, entityType EntityType) (scope, id string, err error) {
+// parseEntityCoordinate decomposes a kind-30910 collaboration-entity coordinate
+// into the author that signed it and the scope/id its d value names. The author
+// is parts[1], which coordinateKind has already proven is a lowercase-hex public
+// key, so callers that must check authorship no longer re-split the coordinate
+// to recover it.
+func parseEntityCoordinate(coordinate string, entityType EntityType) (author, scope, id string, err error) {
 	namespace, ok := entityType.Namespace()
 	if !ok {
-		return "", "", fmt.Errorf("unknown entity type %q", entityType)
+		return "", "", "", fmt.Errorf("unknown entity type %q", entityType)
 	}
 	parts := strings.SplitN(coordinate, ":", 3)
 	kind, err := coordinateKind(coordinate)
 	if err != nil {
-		return "", "", fmt.Errorf("invalid %s coordinate", entityType)
+		return "", "", "", fmt.Errorf("invalid %s coordinate", entityType)
 	}
 	if kind != KindCollaborationEntity {
-		return "", "", fmt.Errorf("%s coordinate must use kind %d", entityType, KindCollaborationEntity)
+		return "", "", "", fmt.Errorf("%s coordinate must use kind %d", entityType, KindCollaborationEntity)
 	}
 	value, err := ParseDValue(parts[2])
 	if err != nil {
-		return "", "", fmt.Errorf("%s coordinate d value: %w", entityType, err)
+		return "", "", "", fmt.Errorf("%s coordinate d value: %w", entityType, err)
 	}
 	if value.Namespace != namespace {
-		return "", "", fmt.Errorf("%s coordinate must use the %q namespace", entityType, namespace)
+		return "", "", "", fmt.Errorf("%s coordinate must use the %q namespace", entityType, namespace)
 	}
-	return value.Scope, value.ID, nil
+	return parts[1], value.Scope, value.ID, nil
+}
+
+// parseOwnerScopedEntityCoordinate decomposes a per-repository singleton entity
+// coordinate whose only legitimate author is the owner of the repository it is
+// scoped to, and proves that authorship. It backs the policy coordinate parsers
+// (abuse budget, SLA, retention, conversation origins, intake configuration)
+// that were previously six near-identical copies. Notification preferences is
+// deliberately not one of them: its coordinate is authored by the preference
+// owner, who is any repository member, not the repository owner.
+func parseOwnerScopedEntityCoordinate(coordinate string, entityType EntityType, entityID string) (owner, repository string, err error) {
+	author, repository, id, err := parseEntityCoordinate(coordinate, entityType)
+	if err != nil {
+		return "", "", err
+	}
+	if id != entityID {
+		return "", "", fmt.Errorf("%s coordinate id must be %s", entityType, entityID)
+	}
+	owner, err = RepositoryCoordinateOwner(repository)
+	if err != nil {
+		return "", "", err
+	}
+	if author != owner {
+		return "", "", fmt.Errorf("%s coordinate author is not the repository owner", entityType)
+	}
+	return owner, repository, nil
 }
 
 // CanonicalOrganizationTeamV1 validates and normalizes an organization or team
@@ -580,7 +610,7 @@ func CanonicalOrganizationTeamV1(input OrganizationTeamV1, entityType EntityType
 		}
 	}
 
-	repositoryScopes, err := canonicalCoordinateSet("repository_scopes", payload.RepositoryScopes, MaxTeamRepositoryScopes, 30617)
+	repositoryScopes, err := canonicalCoordinateSet("repository_scopes", payload.RepositoryScopes, MaxTeamRepositoryScopes, KindRepositoryAnnouncement)
 	if err != nil {
 		return OrganizationTeamV1{}, err
 	}
@@ -597,7 +627,7 @@ func CanonicalOrganizationTeamV1(input OrganizationTeamV1, entityType EntityType
 		return OrganizationTeamV1{}, err
 	}
 	for _, scope := range projectScopes {
-		if _, _, err := parseEntityCoordinate(scope, EntityProject); err != nil {
+		if _, _, _, err := parseEntityCoordinate(scope, EntityProject); err != nil {
 			return OrganizationTeamV1{}, fmt.Errorf("project_scopes: %w", err)
 		}
 	}
@@ -1117,7 +1147,7 @@ type grantScopeOutput struct {
 }
 
 func canonicalGrantScopes(input grantScopeInput) (grantScopeOutput, error) {
-	repositoryScopes, err := canonicalCoordinateSet("repository_scopes", input.repositoryScopes, MaxGrantRepositoryScopes, 30617)
+	repositoryScopes, err := canonicalCoordinateSet("repository_scopes", input.repositoryScopes, MaxGrantRepositoryScopes, KindRepositoryAnnouncement)
 	if err != nil {
 		return grantScopeOutput{}, err
 	}
@@ -1129,7 +1159,7 @@ func canonicalGrantScopes(input grantScopeInput) (grantScopeOutput, error) {
 		return grantScopeOutput{}, err
 	}
 	for _, scope := range projectScopes {
-		if _, _, err := parseEntityCoordinate(scope, EntityProject); err != nil {
+		if _, _, _, err := parseEntityCoordinate(scope, EntityProject); err != nil {
 			return grantScopeOutput{}, fmt.Errorf("project_scopes: %w", err)
 		}
 	}
@@ -1198,7 +1228,12 @@ func canonicalGrantRoles(input []GrantRole) ([]GrantRole, error) {
 	return roles, nil
 }
 
-func canonicalCoordinateSet(field string, values []string, max, requiredKind int) ([]string, error) {
+// canonicalSet returns values sorted ascending and de-duplicated, rejecting the
+// collection when it holds more than max entries or when valid rejects an
+// element. An empty input canonicalizes to nil. This is the one bounded
+// sorted-unique set normalizer; only the field name, the bound, and the
+// per-element rule vary between the sets that use it.
+func canonicalSet(field string, values []string, max int, valid func(string) error) ([]string, error) {
 	if len(values) == 0 {
 		return nil, nil
 	}
@@ -1208,58 +1243,45 @@ func canonicalCoordinateSet(field string, values []string, max, requiredKind int
 	out := append([]string(nil), values...)
 	sort.Strings(out)
 	for index, value := range out {
-		kind, err := coordinateKind(value)
-		if err != nil {
-			return nil, fmt.Errorf("%s contains an invalid coordinate", field)
-		}
-		if kind != requiredKind {
-			return nil, fmt.Errorf("%s must contain kind-%d coordinates", field, requiredKind)
+		if err := valid(value); err != nil {
+			return nil, err
 		}
 		if index > 0 && out[index-1] == value {
-			return nil, fmt.Errorf("%s contains a duplicate coordinate", field)
+			return nil, fmt.Errorf("%s contains a duplicate value %q", field, value)
 		}
 	}
 	return out, nil
+}
+
+func canonicalCoordinateSet(field string, values []string, max, requiredKind int) ([]string, error) {
+	return canonicalSet(field, values, max, func(value string) error {
+		kind, err := coordinateKind(value)
+		if err != nil {
+			return fmt.Errorf("%s contains an invalid coordinate", field)
+		}
+		if kind != requiredKind {
+			return fmt.Errorf("%s must contain kind-%d coordinates", field, requiredKind)
+		}
+		return nil
+	})
 }
 
 func canonicalEventIDSet(field string, values []string, max int) ([]string, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	if len(values) > max {
-		return nil, fmt.Errorf("%s must contain at most %d values", field, max)
-	}
-	out := append([]string(nil), values...)
-	sort.Strings(out)
-	for index, value := range out {
+	return canonicalSet(field, values, max, func(value string) error {
 		if !lowerHexID(value) {
-			return nil, fmt.Errorf("%s must contain lowercase event IDs", field)
+			return fmt.Errorf("%s must contain lowercase event IDs", field)
 		}
-		if index > 0 && out[index-1] == value {
-			return nil, fmt.Errorf("%s contains a duplicate event ID", field)
-		}
-	}
-	return out, nil
+		return nil
+	})
 }
 
 func canonicalTaskScopes(values []string) ([]string, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	if len(values) > MaxGrantTaskScopes {
-		return nil, fmt.Errorf("task_scopes must contain at most %d values", MaxGrantTaskScopes)
-	}
-	out := append([]string(nil), values...)
-	sort.Strings(out)
-	for index, value := range out {
+	return canonicalSet("task_scopes", values, MaxGrantTaskScopes, func(value string) error {
 		if !validIdentifier(value) {
-			return nil, fmt.Errorf("task_scopes contains an invalid task id")
+			return fmt.Errorf("task_scopes contains an invalid task id")
 		}
-		if index > 0 && out[index-1] == value {
-			return nil, fmt.Errorf("task_scopes contains a duplicate task id %q", value)
-		}
-	}
-	return out, nil
+		return nil
+	})
 }
 
 // canonicalMethodScopes normalizes registry method names. Aliases are not
@@ -1267,23 +1289,12 @@ func canonicalTaskScopes(values []string) ([]string, error) {
 // token here keeps this wire contract free of a service-registry import, and
 // the registry itself rejects alias values at publication time.
 func canonicalMethodScopes(values []string) ([]string, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	if len(values) > MaxGrantMethodScopes {
-		return nil, fmt.Errorf("method_scopes must contain at most %d values", MaxGrantMethodScopes)
-	}
-	out := append([]string(nil), values...)
-	sort.Strings(out)
-	for index, value := range out {
+	return canonicalSet("method_scopes", values, MaxGrantMethodScopes, func(value string) error {
 		if !canonicalMethodName(value) {
-			return nil, fmt.Errorf("method_scopes contains a non-canonical method name %q", value)
+			return fmt.Errorf("method_scopes contains a non-canonical method name %q", value)
 		}
-		if index > 0 && out[index-1] == value {
-			return nil, fmt.Errorf("method_scopes contains a duplicate method %q", value)
-		}
-	}
-	return out, nil
+		return nil
+	})
 }
 
 func canonicalMethodName(value string) bool {

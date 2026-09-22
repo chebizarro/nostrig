@@ -5,11 +5,17 @@ package protocol
 import (
 	"sort"
 	"strings"
+
+	gonostr "fiatjaf.com/nostr"
 )
 
 const (
 	// KindOperation is a regular, immutable event containing a durable operation.
 	KindOperation = 1900
+	// KindRepositoryAnnouncement is the NIP-34 kind-30617 repository anchor,
+	// sourced from the gonostr registry so this package and the wire never carry
+	// two encodings of the same kind that can drift apart.
+	KindRepositoryAnnouncement = int(gonostr.KindRepositoryAnnouncement)
 	// KindCollaborationEntity is a parameterized-replaceable collaboration entity.
 	KindCollaborationEntity = 30910
 	// KindTaskCheckpoint is a parameterized-replaceable TaskCheckpointV3.

@@ -791,7 +791,7 @@ func SavedViewCoordinate(owner string, scope ViewScope, scopeToken, id string) (
 // the anchor repository, the governing team, and the stable view id.
 func ParseSavedViewCoordinate(coordinate string) (owner string, scope ViewScope, scopeToken, repository, team, id string, err error) {
 	parts := strings.SplitN(coordinate, ":", 3)
-	scopeToken, entityID, err := parseEntityCoordinate(coordinate, EntitySavedView)
+	_, scopeToken, entityID, err := parseEntityCoordinate(coordinate, EntitySavedView)
 	if err != nil {
 		return "", "", "", "", "", "", err
 	}

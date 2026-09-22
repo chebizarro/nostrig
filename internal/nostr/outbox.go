@@ -8,13 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
@@ -206,22 +203,7 @@ func (s *OutboxStore) loadLocked() (outboxDisk, error) {
 }
 
 func (s *OutboxStore) lockFile() (func(), error) {
-	dir := filepath.Dir(s.file.Path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create outbox lock directory: %w", err)
-	}
-	file, err := os.OpenFile(s.file.Path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("open outbox lock: %w", err)
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("lock outbox: %w", err)
-	}
-	return func() {
-		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-		_ = file.Close()
-	}, nil
+	return durable.FileLock(context.Background(), s.file.Path+".lock", 0)
 }
 
 // List returns a snapshot ordered by creation time and event ID.

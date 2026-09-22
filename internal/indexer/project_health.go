@@ -100,7 +100,9 @@ func (i *Indexer) processProjectHealth(ctx context.Context, source SourceEnvelop
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	return IngestResult{
 		Status: status, EventID: event.EventID, RawDigest: event.RawDigest,
 		Disposition: disposition, Reason: reason,

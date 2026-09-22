@@ -289,7 +289,7 @@ func TemplateAnchor(scope string) (repository, team string, err error) {
 		return "", "", fmt.Errorf("template scope: %w", err)
 	}
 	switch kind {
-	case 30617:
+	case KindRepositoryAnnouncement:
 		return scope, "", nil
 	case KindCollaborationEntity:
 		anchor, anchorErr := TeamAnchorRepository(scope)
@@ -330,7 +330,7 @@ func TemplateCoordinate(author, scope, templateID string) (string, error) {
 // ParseTemplateCoordinate decomposes a template coordinate into its author,
 // scope, anchor repository, team, and template id.
 func ParseTemplateCoordinate(coordinate string) (author, scope, repository, team, templateID string, err error) {
-	scope, templateID, err = parseEntityCoordinate(coordinate, EntityTemplate)
+	author, scope, templateID, err = parseEntityCoordinate(coordinate, EntityTemplate)
 	if err != nil {
 		return "", "", "", "", "", err
 	}
@@ -341,7 +341,6 @@ func ParseTemplateCoordinate(coordinate string) (author, scope, repository, team
 	if !templateIdentifier(templateID) {
 		return "", "", "", "", "", fmt.Errorf("template coordinate id must be a canonical lowercase identifier")
 	}
-	author = strings.SplitN(coordinate, ":", 3)[1]
 	if !lowerHexID(author) {
 		return "", "", "", "", "", fmt.Errorf("template coordinate author must be a lowercase public key")
 	}
@@ -1044,23 +1043,12 @@ func canonicalTemplateFormField(input TemplateFormFieldV1) (TemplateFormFieldV1,
 }
 
 func canonicalTemplateIdentifierSet(name string, input []string, limit int) ([]string, error) {
-	if len(input) == 0 {
-		return nil, nil
-	}
-	if len(input) > limit {
-		return nil, fmt.Errorf("%s must contain at most %d entries", name, limit)
-	}
-	values := append([]string(nil), input...)
-	sort.Strings(values)
-	for index, value := range values {
+	return canonicalSet(name, input, limit, func(value string) error {
 		if !templateIdentifier(value) {
-			return nil, fmt.Errorf("%s value %q is not a canonical lowercase identifier", name, value)
+			return fmt.Errorf("%s value %q is not a canonical lowercase identifier", name, value)
 		}
-		if index > 0 && values[index-1] == value {
-			return nil, fmt.Errorf("%s repeats %q", name, value)
-		}
-	}
-	return values, nil
+		return nil
+	})
 }
 
 // TemplateIdentifierValue reports whether value is a canonical template-family

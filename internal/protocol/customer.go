@@ -114,7 +114,7 @@ func CustomerCoordinate(author, repository, id string) (string, error) {
 
 func ParseCustomerCoordinate(coordinate string) (author, repository, id string, err error) {
 	parts := strings.SplitN(coordinate, ":", 3)
-	repository, id, err = parseEntityCoordinate(coordinate, EntityCustomer)
+	_, repository, id, err = parseEntityCoordinate(coordinate, EntityCustomer)
 	if err != nil {
 		return "", "", "", fmt.Errorf("invalid customer coordinate: %w", err)
 	}

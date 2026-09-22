@@ -178,15 +178,18 @@ func (i *Indexer) processOperation(ctx context.Context, source SourceEnvelope, r
 	if err := i.refreshRepositoryConversations(ctx, generation, key.Repository); err != nil {
 		return IngestResult{}, err
 	}
-	_ = i.closeGap(ctx, eventGapID(record.EventID, "authorization"))
+	gapErr := i.closeGap(ctx, eventGapID(record.EventID, "authorization"))
 	if result.Status != materializer.StatusPendingParent {
-		_ = i.closeGap(ctx, eventGapID(record.EventID, "pending"))
+		gapErr = errors.Join(gapErr, i.closeGap(ctx, eventGapID(record.EventID, "pending")))
 	}
 	for _, cascade := range result.Cascade {
-		_ = i.closeGap(ctx, eventGapID(cascade.EventID, "pending"))
+		gapErr = errors.Join(gapErr, i.closeGap(ctx, eventGapID(cascade.EventID, "pending")))
 	}
 	if projectionAvailable {
-		_ = i.closeGap(ctx, taskGapID(key, "projection"))
+		gapErr = errors.Join(gapErr, i.closeGap(ctx, taskGapID(key, "projection")))
+	}
+	if gapErr != nil {
+		return IngestResult{}, gapErr
 	}
 	released := make([]string, 0, len(result.Cascade))
 	for _, cascade := range result.Cascade {

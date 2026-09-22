@@ -115,7 +115,9 @@ func (i *Indexer) processTemplate(ctx context.Context, source SourceEnvelope, ev
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	// An intake request that pinned this exact revision has been sitting on an
 	// unprovable form. Now that the definition exists, refold exactly those --
 	// by index lookup, never by scanning the repository.

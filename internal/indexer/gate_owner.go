@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -114,10 +115,11 @@ func (i *Indexer) processGateResponse(ctx context.Context, source SourceEnvelope
 	if err != nil {
 		return IngestResult{}, err
 	}
+	var gapErr error
 	if accepted {
 		for _, candidate := range state.Responses {
 			if gateResponseApplied(candidate.EventID, state.Responses, map[string]bool{}) {
-				_ = i.closeGap(ctx, eventGapID(candidate.EventID, "pending"))
+				gapErr = errors.Join(gapErr, i.closeGap(ctx, eventGapID(candidate.EventID, "pending")))
 			}
 		}
 	}
@@ -126,7 +128,10 @@ func (i *Indexer) processGateResponse(ctx context.Context, source SourceEnvelope
 			return tx.OpenGap(ctx, eventGap(event.EventID, "pending", key.Repository, source, indexstore.ReasonMissingParent, "gate frontier parent is missing"))
 		})
 	}
-	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	gapErr = errors.Join(gapErr, i.closeGap(ctx, eventGapID(event.EventID, "authorization")))
+	if gapErr != nil {
+		return IngestResult{}, gapErr
+	}
 	return IngestResult{Status: status, EventID: event.EventID, RawDigest: event.RawDigest, Task: indexstore.TaskKey{Repository: key.Repository, TaskID: key.SourceTaskID}, Disposition: disposition, Reason: reason, ProjectionRevision: state.ProofRevision}, nil
 }
 

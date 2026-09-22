@@ -28,7 +28,6 @@ import (
 type ClaimCoordinatorService interface {
 	PrepareClaim(context.Context, ClaimCommand) (*ClaimPlan, error)
 	PrepareRelease(context.Context, ReleaseCommand) (*ClaimPlan, error)
-	PrepareAssign(context.Context, AssignCommand) (*ClaimPlan, error)
 }
 
 type Handler struct {
@@ -571,39 +570,38 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 		return h.claimResult(ctx, plan, get("repo_addr"), claimQueue, now)
 	case handleTaskAssign:
-		repository, _, err := h.resolveAuthorizationRepo(ctx, descriptor.Name, p)
-		if err != nil {
-			return nil, err
-		}
-		worker := h.workerIdentity(caller)
-		taskID := strings.TrimPrefix(get("task_id"), "task:")
-		assignee := get("assignee")
+		id, assignee := strings.TrimPrefix(get("task_id"), "task:"), get("assignee")
 		if assignee == "" {
 			return nil, fmt.Errorf("assignee is required")
 		}
-		leaseDuration := time.Duration(0)
-		if lv, present := p["lease_seconds"]; present && lv != nil {
-			lvStr := strings.TrimSpace(fmt.Sprint(lv))
-			if lvStr != "" {
-				seconds, parseErr := strconv.Atoi(lvStr)
-				if parseErr != nil || seconds < 1 || seconds > 3600 {
-					return nil, fmt.Errorf("lease_seconds must be between 1 and 3600")
-				}
-				leaseDuration = time.Duration(seconds) * time.Second
+		base, err := requireBaseParam(p)
+		if err != nil {
+			return nil, err
+		}
+		record, err := h.Ledger.MutateTask(ctx, id, func(current *TaskRecord) (TaskMutationResult, error) {
+			if current == nil || current.Issue == nil {
+				return TaskMutationResult{}, fmt.Errorf("task %s not found", id)
 			}
-		}
-		if strings.EqualFold(strings.TrimSpace(assignee), strings.TrimSpace(caller)) {
-			assignee = worker
-		}
-		plan, err := h.Coordinator.PrepareAssign(ctx, AssignCommand{
-			Repository: repository, TaskID: taskID, Assignee: assignee,
-			LeaseSeconds: leaseDuration, CommandEventID: ev.ID.Hex(), CallerPubKey: caller,
-			BaseEventID: stringParam(p, "base_event_id"), ProjectV2Lifecycle: true,
+			if err := checkTaskBase(current, base); err != nil {
+				return TaskMutationResult{}, err
+			}
+			issue := cloneIssue(current.Issue)
+			issue.Assignee, issue.Updated = assignee, timestamppb.New(now)
+			if _, _, err := recordDispatch(issue, ev.ID, assignee, "dispatched", p, now); err != nil {
+				return TaskMutationResult{}, err
+			}
+			normalizedIssue, normalizeErr := normalizeTaskIssue(issue)
+			if normalizeErr != nil {
+				return TaskMutationResult{}, normalizeErr
+			}
+			return TaskMutationResult{Issue: normalizedIssue}, nil
 		})
 		if err != nil {
 			return nil, err
 		}
-		return h.claimResult(ctx, plan, get("repo_addr"), "", now)
+		r := taskResult(record.Issue, record.EventID)
+		h.annotateQuality(ctx, r, []string{record.Issue.Id})
+		return r, nil
 	case handleTaskUpdate:
 		id := strings.TrimPrefix(get("task_id"), "task:")
 		statusParam := strings.ReplaceAll(strings.ToLower(get("status")), "-", "_")

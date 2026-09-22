@@ -25,7 +25,7 @@ import { deriveGuestVisibility, guestCanReadProject, guestCanReadTask, guestTask
 import { derivePresenceRecipients, type PresenceVisibilityEvidence } from '../domain/identity/presence-authority'
 import { presenceDisplayDecision, unsignedPresence, validatePresenceEvent } from '../domain/protocol/presence'
 import { resolveRelaySet, type RelayEnvironment } from '../domain/relay/relays'
-import { assertRepositoryCoordinate } from '../domain/protocol/coordinates'
+import { assertRepositoryCoordinate, coordinateParts } from '../domain/protocol/coordinates'
 import { webSocketFactory, type RelaySocketFactory } from '../domain/relay/socket'
 import type { FreshnessEvidence } from '../domain/store/evidence'
 import type { NostrEvent } from '../domain/wire/nostr-event'
@@ -279,7 +279,7 @@ export class WorkerCore {
       taskTeam = task.state.team_id ?? ''
     }
     const entities = await state.db.getAll('projection_entities')
-    const owner = state.repository.split(':')[1] ?? ''
+    const owner = coordinateParts(state.repository).author
     const policy = entities.find((row) => row.type === 'policy' && row.scope === state.repository && row.author.toLowerCase() === owner)
     const principals: Array<PresenceVisibilityEvidence['principals'][number]> = []
     if (policy !== undefined) principals.push({ rootPubkey: owner, readable: true, evidenceEventIds: [policy.sourceEventId] })

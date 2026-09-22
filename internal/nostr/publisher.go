@@ -658,40 +658,16 @@ func BuildAssignCommandAtRevision(taskID, assignee, baseEventID, recipient strin
 	return BuildContextVMCommand("task/assign", recipient, map[string]string{"task_id": taskID, "assignee": assignee, "base_event_id": baseEventID}, now)
 }
 
-func BuildCloseCommand(taskID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildCloseCommandAtRevision(taskID, "", recipient, now)
-}
-
 func BuildCloseCommandAtRevision(taskID, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
 	return BuildContextVMCommand("task/close", recipient, map[string]string{"task_id": taskID, "base_event_id": baseEventID}, now)
-}
-
-func BuildQueueEnqueueCommand(queue, taskID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildQueueEnqueueCommandForRepo("", queue, taskID, recipient, now)
-}
-
-func BuildQueueEnqueueCommandForRepo(repoAddr, queue, taskID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildQueueEnqueueCommandAtRevision(repoAddr, queue, taskID, "", recipient, now)
 }
 
 func BuildQueueEnqueueCommandAtRevision(repoAddr, queue, taskID, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
 	return BuildContextVMCommand("queue/enqueue", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue, "task_id": taskID, "base_event_id": baseEventID}, now)
 }
 
-func BuildQueueDequeueCommand(queue, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildQueueDequeueCommandForRepo("", queue, recipient, now)
-}
-
-func BuildQueueDequeueCommandForRepo(repoAddr, queue, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildQueueDequeueCommandAtRevision(repoAddr, queue, "", recipient, now)
-}
-
 func BuildQueueDequeueCommandAtRevision(repoAddr, queue, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
 	return BuildContextVMCommand("queue/dequeue", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue, "base_event_id": baseEventID}, now)
-}
-
-func BuildQueueListCommand(queue, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildQueueListCommandForRepo("", queue, recipient, now)
 }
 
 func BuildQueueListCommandForRepo(repoAddr, queue, recipient string, now time.Time) (*gonostr.Event, error) {

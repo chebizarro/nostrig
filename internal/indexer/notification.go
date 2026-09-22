@@ -119,7 +119,9 @@ func (i *Indexer) processNotificationPreferences(ctx context.Context, source Sou
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest
@@ -355,7 +357,9 @@ func (i *Indexer) processInboxState(ctx context.Context, source SourceEnvelope, 
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest
@@ -703,7 +707,9 @@ func (i *Indexer) processNotificationDelivery(ctx context.Context, source Source
 	if err != nil {
 		return IngestResult{}, err
 	}
-	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	if err := i.closeGap(ctx, eventGapID(event.EventID, "authorization")); err != nil {
+		return IngestResult{}, err
+	}
 	projectionDigest := ""
 	if fold.hasItem {
 		projectionDigest = fold.item.ProjectionDigest

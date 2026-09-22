@@ -160,7 +160,9 @@ func (i *Indexer) processAppRegistration(ctx context.Context, source SourceEnvel
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	digest := ""
 	if fold.hasWinner {
 		digest = fold.winner.ProjectionDigest

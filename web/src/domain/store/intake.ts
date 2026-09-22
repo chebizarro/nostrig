@@ -1,5 +1,6 @@
 import { foldIntakeHistory } from '../entities/intake-fold';
 import { visibleIntakeRows, type IntakeDecision, type IntakeFoldInput, type IntakePolicy, type IntakeQueueItem, type TriageQueueModel } from '../entities/intake-types';
+import { coordinateParts } from '../protocol/coordinates';
 import { validateIntakeRequestEvent } from '../protocol/intake-events';
 import { validateTriageDecisionEvent } from '../protocol/triage-events';
 import {
@@ -11,7 +12,7 @@ import type { EntityProjection, ManifestDatabase, StoredEvent } from './schema';
 import type { NostrEvent } from '../wire/nostr-event';
 
 function event(row: StoredEvent): NostrEvent { return { id: row.id, pubkey: row.pubkey, created_at: row.created_at, kind: row.kind, tags: row.tags, content: row.content, sig: row.sig }; }
-function owner(repository: string): string { return repository.split(':')[1] ?? ''; }
+function owner(repository: string): string { return coordinateParts(repository).author; }
 function data(entity: EntityProjection | undefined): Record<string, unknown> | null {
   if (!entity) return null;
   try { const value = JSON.parse(entity.data) as unknown; return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null; } catch { return null; }

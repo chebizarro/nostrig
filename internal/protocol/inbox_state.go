@@ -224,7 +224,7 @@ func InboxStateCoordinate(owner, repository, bucket string) (string, error) {
 // anchor repository, and bucket.
 func ParseInboxStateCoordinate(coordinate string) (owner, repository, bucket string, err error) {
 	parts := strings.SplitN(coordinate, ":", 3)
-	repository, bucket, err = parseEntityCoordinate(coordinate, EntityInboxState)
+	_, repository, bucket, err = parseEntityCoordinate(coordinate, EntityInboxState)
 	if err != nil {
 		return "", "", "", err
 	}

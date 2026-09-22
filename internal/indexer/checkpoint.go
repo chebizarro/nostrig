@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -189,8 +190,9 @@ func (i *Indexer) processCheckpoint(ctx context.Context, source SourceEnvelope, 
 	if err != nil {
 		return IngestResult{}, err
 	}
+	var gapErr error
 	if decision.Resolution != indexstore.AuthorizationUnresolved {
-		_ = i.closeGap(ctx, eventGapID(record.EventID, "authorization"))
+		gapErr = errors.Join(gapErr, i.closeGap(ctx, eventGapID(record.EventID, "authorization")))
 	}
 	seedGapID := taskGapID(key, "checkpoint-seed")
 	if projectionAvailable && projection.MissingSeedProvenance {
@@ -198,7 +200,10 @@ func (i *Indexer) processCheckpoint(ctx context.Context, source SourceEnvelope, 
 			return tx.OpenGap(ctx, taskGap(key, "checkpoint-seed", source, indexstore.ReasonMissingSeedProvenance, "checkpoint has no exact local replay basis"))
 		})
 	} else if projectionAvailable {
-		_ = i.closeGap(ctx, seedGapID)
+		gapErr = errors.Join(gapErr, i.closeGap(ctx, seedGapID))
+	}
+	if gapErr != nil {
+		return IngestResult{}, gapErr
 	}
 	return IngestResult{
 		Status: status, EventID: record.EventID, RawDigest: record.RawDigest, Task: key,

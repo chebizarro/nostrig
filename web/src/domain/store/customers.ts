@@ -1,4 +1,5 @@
 import { foldConversationHistory, type ConversationEvidenceVerdict, type ConversationFoldEvent, type ConversationReferenceState } from '../entities/conversation-fold'
+import { coordinateParts } from '../protocol/coordinates'
 import {
   conversationUrlOrigin, slaClockStates, slaPolicyTierTarget,
   SLA_RESOLUTION_OPERATIONS, SLA_RESPONSE_OPERATIONS,
@@ -163,7 +164,7 @@ export async function assembleCustomerDirectory(
   const transaction = db.transaction('projection_entities', 'readonly')
   const entities = await transaction.store.getAll()
   await transaction.done
-  const owner = repository.split(':')[1] ?? ''
+  const owner = coordinateParts(repository).author
   const hidden = (reason: string): CustomerDirectoryModel => ({
     visible: false, reason, count: 0, rows: [], slaTiers: null, slaPolicyEventId: null,
     requests: [], evaluatedAt: at,

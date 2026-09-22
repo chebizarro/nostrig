@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
-	"strings"
 )
 
 const (
@@ -162,22 +161,7 @@ func RetentionPolicyCoordinate(repository string) (string, error) {
 }
 
 func ParseRetentionPolicyCoordinate(coordinate string) (owner, repository string, err error) {
-	parts := strings.SplitN(coordinate, ":", 3)
-	repository, id, err := parseEntityCoordinate(coordinate, EntityRetentionPolicy)
-	if err != nil {
-		return "", "", err
-	}
-	if id != RetentionPolicyEntityID {
-		return "", "", fmt.Errorf("retention policy coordinate id must be current")
-	}
-	owner, err = RepositoryCoordinateOwner(repository)
-	if err != nil {
-		return "", "", err
-	}
-	if len(parts) < 2 || parts[1] != owner {
-		return "", "", fmt.Errorf("retention policy coordinate author is not repository owner")
-	}
-	return owner, repository, nil
+	return parseOwnerScopedEntityCoordinate(coordinate, EntityRetentionPolicy, RetentionPolicyEntityID)
 }
 
 func CanonicalRetentionPolicyV1(input RetentionPolicyV1) (RetentionPolicyV1, error) {

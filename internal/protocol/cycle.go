@@ -583,7 +583,7 @@ func CycleScopeAnchor(scope string) (repository, team string, err error) {
 		return "", "", fmt.Errorf("cycle scope: %w", err)
 	}
 	switch kind {
-	case 30617:
+	case KindRepositoryAnnouncement:
 		return scope, "", nil
 	case KindCollaborationEntity:
 		anchor, anchorErr := TeamAnchorRepository(scope)
@@ -620,7 +620,7 @@ func CycleCoordinate(author, scope, cycleID string) (string, error) {
 // ParseCycleCoordinate decomposes a cycle coordinate into its scope, anchor
 // repository, governed team, and cycle id.
 func ParseCycleCoordinate(coordinate string) (scope, repository, team, id string, err error) {
-	scope, id, err = parseEntityCoordinate(coordinate, EntityCycle)
+	_, scope, id, err = parseEntityCoordinate(coordinate, EntityCycle)
 	if err != nil {
 		return "", "", "", "", err
 	}

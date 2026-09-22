@@ -61,10 +61,10 @@ type SAMLServiceConfig struct {
 // ResolveSAMLService intersects local service-provider coordinates with the
 // issuer allowlist carried by owner-signed identity-authority state.
 func ResolveSAMLService(config SAMLServiceConfig, authority protocol.IdentityAuthorityV1) (*SAMLService, error) {
-	if requireSameOrigin(config.EntityID, config.EntityID) != nil {
+	if !isCanonicalHTTPS(config.EntityID) {
 		return nil, errors.New("SAML entity_id must be a canonical HTTPS origin URL")
 	}
-	if requireSameOrigin(config.ACSURL, config.ACSURL) != nil {
+	if !isCanonicalHTTPS(config.ACSURL) {
 		return nil, errors.New("SAML acs_url must be a canonical HTTPS URL")
 	}
 	// An empty signed allowlist is refused rather than read as "no restriction".

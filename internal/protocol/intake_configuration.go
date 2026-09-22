@@ -8,7 +8,6 @@ import (
 	"math"
 	"reflect"
 	"sort"
-	"strings"
 )
 
 // Intake configuration is the owner's operational statement about intake:
@@ -98,23 +97,7 @@ func IntakeConfigurationCoordinate(repository string) (string, error) {
 // ParseIntakeConfigurationCoordinate decomposes a configuration coordinate and
 // proves that its author is the repository owner it claims to configure.
 func ParseIntakeConfigurationCoordinate(coordinate string) (owner, repository string, err error) {
-	parts := strings.SplitN(coordinate, ":", 3)
-	repository, id, err := parseEntityCoordinate(coordinate, EntityIntakeConfiguration)
-	if err != nil {
-		return "", "", err
-	}
-	if id != IntakeConfigurationEntityID {
-		return "", "", fmt.Errorf("intake configuration coordinate id must be %s", IntakeConfigurationEntityID)
-	}
-	repositoryOwner, err := RepositoryCoordinateOwner(repository)
-	if err != nil {
-		return "", "", fmt.Errorf("intake configuration coordinate scope: %w", err)
-	}
-	owner = parts[1]
-	if owner != repositoryOwner {
-		return "", "", fmt.Errorf("intake configuration coordinate author is not the repository owner")
-	}
-	return owner, repository, nil
+	return parseOwnerScopedEntityCoordinate(coordinate, EntityIntakeConfiguration, IntakeConfigurationEntityID)
 }
 
 // CanonicalIntakeConfigurationV1 validates a configuration payload and returns

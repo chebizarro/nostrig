@@ -113,6 +113,11 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 	var selector protocol.OperationName
 	var importMetadata *protocol.ImportMetadata
 	var entityType protocol.EntityType
+	// dispatch routes this event to exactly one processing call, chosen while
+	// its payload is decoded once below. The second pass that used to re-decode
+	// every entity -- discarding the decode error, so a family present only in
+	// that pass fed a zero-value payload into processing -- is gone.
+	var dispatch func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error)
 	switch body := decoded.(type) {
 	case *protocol.Operation:
 		if body.Domain == protocol.DomainNotification {
@@ -146,10 +151,19 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			}
 			memoryID = payload.MemoryID
 		}
+		operation := *body
+		dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+			return i.processOperation(ctx, source, record, operation, attempt)
+		}
 	case *protocol.TaskCheckpointV3:
 		repository, taskID = body.Repository, body.Task.ID
+		checkpoint := *body
+		dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+			return i.processCheckpoint(ctx, source, record, checkpoint, attempt)
+		}
 	case *protocol.CollaborationEntity:
 		entityType = body.Type
+		entity := *body
 		switch body.Type {
 		case protocol.EntityMemorySnapshot:
 			snapshot, decodeErr := protocol.DecodeMemorySnapshot(*body)
@@ -157,19 +171,27 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository, memoryID = snapshot.Repository, snapshot.MemoryID
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processMemorySnapshot(ctx, source, record, snapshot, attempt)
+			}
 		case protocol.EntityFormula:
 			formula, decodeErr := protocol.DecodeFormula(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = body.Scope
-			_ = formula
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processFormula(ctx, source, record, formula, attempt)
+			}
 		case protocol.EntityMoleculeRun:
 			run, decodeErr := protocol.DecodeMoleculeRun(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = run.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processMoleculeRun(ctx, source, record, run, attempt)
+			}
 		case protocol.EntityOrganization, protocol.EntityTeam:
 			payload, decodeErr := protocol.DecodeOrganizationTeam(*body)
 			if decodeErr != nil {
@@ -185,6 +207,9 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			} else {
 				organizationCoordinate, teamCoordinate = payload.Organization, coordinate
 			}
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processOrganizationTeam(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityWorkflowConfiguration:
 			payload, decodeErr := protocol.DecodeWorkflowConfiguration(*body)
 			if decodeErr != nil {
@@ -198,6 +223,9 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 				if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
 					organizationCoordinate = organization
 				}
+			}
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processWorkflowConfiguration(ctx, source, record, entity, payload, attempt)
 			}
 		case protocol.EntityTemplate:
 			payload, decodeErr := protocol.DecodeTemplate(*body)
@@ -215,6 +243,9 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processTemplate(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityProject, protocol.EntityInitiative:
 			payload, decodeErr := protocol.DecodeProject(*body)
 			if decodeErr != nil {
@@ -230,42 +261,63 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processProject(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityCustomer:
 			payload, decodeErr := protocol.DecodeCustomer(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processCustomer(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityConversationOrigins:
 			payload, decodeErr := protocol.DecodeConversationOrigins(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processConversationOrigins(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntitySLAPolicy:
 			payload, decodeErr := protocol.DecodeSLAPolicy(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processSLAPolicy(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityAbuseBudget:
 			payload, decodeErr := protocol.DecodeAbuseBudget(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processAbuseBudget(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityRetentionPolicy:
 			payload, decodeErr := protocol.DecodeRetentionPolicy(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processRetentionPolicy(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityRoutingRules:
 			payload, decodeErr := protocol.DecodeRoutingRules(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processRoutingRules(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntitySavedView:
 			payload, decodeErr := protocol.DecodeSavedView(*body)
 			if decodeErr != nil {
@@ -282,6 +334,9 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processSavedView(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityDashboard:
 			payload, decodeErr := protocol.DecodeDashboard(*body)
 			if decodeErr != nil {
@@ -297,12 +352,18 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processDashboard(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityAppRegistration:
 			payload, decodeErr := protocol.DecodeAppRegistration(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processAppRegistration(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityViewUserIntent:
 			payload, decodeErr := protocol.DecodeViewUserIntent(*body)
 			if decodeErr != nil {
@@ -311,6 +372,9 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			// An intent is always repository-anchored and owner-scoped: it says
 			// nothing about a team even when the view it names is a team view.
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processViewUserIntent(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityIntake:
 			payload, decodeErr := protocol.DecodeIntakeRequest(*body)
 			if decodeErr != nil {
@@ -320,12 +384,18 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			// requester is asking which team should own it, so making them name
 			// one would be asking for the answer.
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processIntakeRequest(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityIntakeConfiguration:
 			payload, decodeErr := protocol.DecodeIntakeConfiguration(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processIntakeConfiguration(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityNotificationPreferences:
 			payload, decodeErr := protocol.DecodeNotificationPreferences(*body)
 			if decodeErr != nil {
@@ -335,12 +405,18 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			// owner-scoped, exactly as a view intent is. They belong to a
 			// principal, never to a team, even when what they mute is a team's.
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processNotificationPreferences(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityInboxState:
 			payload, decodeErr := protocol.DecodeInboxState(*body)
 			if decodeErr != nil {
 				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
 			}
 			repository = payload.Repository
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processInboxState(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityCycle:
 			payload, decodeErr := protocol.DecodeCycle(*body)
 			if decodeErr != nil {
@@ -356,6 +432,9 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 					organizationCoordinate = organization
 				}
 			}
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processCycle(ctx, source, record, entity, payload, attempt)
+			}
 		case protocol.EntityRoleGrantSnapshot:
 			payload, decodeErr := protocol.DecodeRoleGrantSnapshot(*body)
 			if decodeErr != nil {
@@ -369,8 +448,41 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 			if organization, _, coordErr := protocol.ParseTeamCoordinate(payload.Team); coordErr == nil {
 				organizationCoordinate = organization
 			}
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processRoleGrantSnapshot(ctx, source, record, payload, attempt)
+			}
+		case protocol.EntityPolicy:
+			payload, decodeErr := protocol.DecodeRepositoryPolicy(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = body.Scope
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processPolicy(ctx, source, record, entity, payload, attempt)
+			}
+		case protocol.EntityIdentityAuthority:
+			payload, decodeErr := protocol.DecodeIdentityAuthority(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = body.Scope
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processIdentityAuthority(ctx, source, record, entity, payload, attempt)
+			}
+		case protocol.EntityIdentityBinding:
+			payload, decodeErr := protocol.DecodeIdentityBinding(*body)
+			if decodeErr != nil {
+				return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonMalformedProtocol)
+			}
+			repository = body.Scope
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.processIdentityBinding(ctx, source, record, entity, payload, attempt)
+			}
 		default:
 			repository = body.Scope
+			dispatch = func(record indexstore.ValidEventRecord, attempt uint64) (IngestResult, error) {
+				return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
+			}
 		}
 	default:
 		return i.rejectRaw(ctx, source, raw, encoding, digest, indexstore.RejectStageProtocolStructure, indexstore.ReasonUnsupportedKind)
@@ -414,97 +526,7 @@ func (i *Indexer) ingest(ctx context.Context, source SourceEnvelope) (IngestResu
 		attempt = quarantine.attempts + 1
 	}
 
-	switch body := decoded.(type) {
-	case *protocol.Operation:
-		return i.processOperation(ctx, source, record, *body, attempt)
-	case *protocol.TaskCheckpointV3:
-		return i.processCheckpoint(ctx, source, record, *body, attempt)
-	case *protocol.CollaborationEntity:
-		switch body.Type {
-		case protocol.EntityMemorySnapshot:
-			snapshot, _ := protocol.DecodeMemorySnapshot(*body)
-			return i.processMemorySnapshot(ctx, source, record, snapshot, attempt)
-		case protocol.EntityFormula:
-			formula, _ := protocol.DecodeFormula(*body)
-			return i.processFormula(ctx, source, record, formula, attempt)
-		case protocol.EntityMoleculeRun:
-			run, _ := protocol.DecodeMoleculeRun(*body)
-			return i.processMoleculeRun(ctx, source, record, run, attempt)
-		case protocol.EntityOrganization, protocol.EntityTeam:
-			payload, _ := protocol.DecodeOrganizationTeam(*body)
-			return i.processOrganizationTeam(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityRoleGrantSnapshot:
-			payload, _ := protocol.DecodeRoleGrantSnapshot(*body)
-			return i.processRoleGrantSnapshot(ctx, source, record, payload, attempt)
-		case protocol.EntityWorkflowConfiguration:
-			payload, _ := protocol.DecodeWorkflowConfiguration(*body)
-			return i.processWorkflowConfiguration(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityTemplate:
-			payload, _ := protocol.DecodeTemplate(*body)
-			return i.processTemplate(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityProject, protocol.EntityInitiative:
-			payload, _ := protocol.DecodeProject(*body)
-			return i.processProject(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityCustomer:
-			payload, _ := protocol.DecodeCustomer(*body)
-			return i.processCustomer(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityConversationOrigins:
-			payload, _ := protocol.DecodeConversationOrigins(*body)
-			return i.processConversationOrigins(ctx, source, record, *body, payload, attempt)
-		case protocol.EntitySLAPolicy:
-			payload, _ := protocol.DecodeSLAPolicy(*body)
-			return i.processSLAPolicy(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityAbuseBudget:
-			payload, _ := protocol.DecodeAbuseBudget(*body)
-			return i.processAbuseBudget(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityRetentionPolicy:
-			payload, _ := protocol.DecodeRetentionPolicy(*body)
-			return i.processRetentionPolicy(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityPolicy:
-			payload, _ := protocol.DecodeRepositoryPolicy(*body)
-			return i.processPolicy(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityIdentityAuthority:
-			payload, _ := protocol.DecodeIdentityAuthority(*body)
-			return i.processIdentityAuthority(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityIdentityBinding:
-			payload, _ := protocol.DecodeIdentityBinding(*body)
-			return i.processIdentityBinding(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityRoutingRules:
-			payload, _ := protocol.DecodeRoutingRules(*body)
-			return i.processRoutingRules(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityCycle:
-			payload, _ := protocol.DecodeCycle(*body)
-			return i.processCycle(ctx, source, record, *body, payload, attempt)
-		case protocol.EntitySavedView:
-			payload, _ := protocol.DecodeSavedView(*body)
-			return i.processSavedView(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityDashboard:
-			payload, _ := protocol.DecodeDashboard(*body)
-			return i.processDashboard(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityAppRegistration:
-			payload, _ := protocol.DecodeAppRegistration(*body)
-			return i.processAppRegistration(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityViewUserIntent:
-			payload, _ := protocol.DecodeViewUserIntent(*body)
-			return i.processViewUserIntent(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityIntake:
-			payload, _ := protocol.DecodeIntakeRequest(*body)
-			return i.processIntakeRequest(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityIntakeConfiguration:
-			payload, _ := protocol.DecodeIntakeConfiguration(*body)
-			return i.processIntakeConfiguration(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityNotificationPreferences:
-			payload, _ := protocol.DecodeNotificationPreferences(*body)
-			return i.processNotificationPreferences(ctx, source, record, *body, payload, attempt)
-		case protocol.EntityInboxState:
-			payload, _ := protocol.DecodeInboxState(*body)
-			return i.processInboxState(ctx, source, record, *body, payload, attempt)
-		default:
-			return i.persistNonMaterialized(ctx, source, record, unresolvedAuthorization("unsupported typed entity"), 1, false)
-		}
-	default:
-		panic("validated event dispatch changed")
-	}
+	return dispatch(record, attempt)
 }
 
 func sourceBytes(source SourceEnvelope) ([]byte, indexstore.RawEncoding, error) {

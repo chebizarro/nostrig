@@ -239,7 +239,7 @@ func (i *Indexer) rebuildRepository(ctx context.Context, repository string, opti
 		return result, errors.Join(scanErr, err)
 	}
 	result.Activated = true
-	i.syncSeedGaps(ctx, generation, finalCorpus.keys)
+	scanErr = errors.Join(scanErr, i.syncSeedGaps(ctx, generation, finalCorpus.keys))
 	return result, scanErr
 }
 
@@ -2008,7 +2008,8 @@ func (i *Indexer) failGeneration(ctx context.Context, repository, generation str
 	})
 }
 
-func (i *Indexer) syncSeedGaps(ctx context.Context, generation string, keys []indexstore.TaskKey) {
+func (i *Indexer) syncSeedGaps(ctx context.Context, generation string, keys []indexstore.TaskKey) error {
+	var gapErr error
 	for _, key := range keys {
 		var task indexstore.TaskRecord
 		var found bool
@@ -2025,9 +2026,10 @@ func (i *Indexer) syncSeedGaps(ctx context.Context, generation string, keys []in
 				return tx.OpenGap(ctx, taskGap(key, "checkpoint-seed", SourceEnvelope{}, indexstore.ReasonMissingSeedProvenance, "checkpoint-only rebuild has no exact replay basis"))
 			})
 		} else {
-			_ = i.closeGap(ctx, taskGapID(key, "checkpoint-seed"))
+			gapErr = errors.Join(gapErr, i.closeGap(ctx, taskGapID(key, "checkpoint-seed")))
 		}
 	}
+	return gapErr
 }
 
 // rebuildIntakeProjections re-derives every intake in a repository from the

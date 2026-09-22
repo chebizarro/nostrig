@@ -108,7 +108,7 @@ func VerifyChallenge(event *gonostr.Event, now time.Time) (BindingChallenge, err
 }
 
 func validateChallenge(v BindingChallenge) error {
-	if !opaque(v.RequestID, 128) || !opaque(v.Repository, 512) || requireSameOrigin(v.Issuer, v.Issuer) != nil || !lowerHex(v.SubjectHash, 64) || !lowerHex(v.PubKey, 64) || !opaque(v.Nonce, 256) {
+	if !opaque(v.RequestID, 128) || !opaque(v.Repository, 512) || !isCanonicalHTTPS(v.Issuer) || !lowerHex(v.SubjectHash, 64) || !lowerHex(v.PubKey, 64) || !opaque(v.Nonce, 256) {
 		return errors.New("binding challenge fields are invalid")
 	}
 	return nil

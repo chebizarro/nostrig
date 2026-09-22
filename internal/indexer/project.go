@@ -106,7 +106,9 @@ func (i *Indexer) processProject(ctx context.Context, source SourceEnvelope, eve
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	// The entity carries the immutable health seed, so the health fold's
 	// effective value can change when the winning revision changes even though
 	// no update arrived. Refreshing it here keeps the two rows agreeing.

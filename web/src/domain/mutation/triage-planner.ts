@@ -1,7 +1,7 @@
 import type { Signer, UnsignedEvent } from '../auth/signer'
 import type { IntakeDecisionPayload, IntakeQueueItem } from '../entities/intake-types'
 import { frontierDigest } from '../protocol/validate'
-import { escapeDComponent } from '../protocol/coordinates'
+import { buildDValue, coordinateParts, KIND_COLLABORATION_ENTITY, KIND_OPERATION } from '../protocol/coordinates'
 import { encodeGoJson } from '../wire/canonical-json'
 import type { NostrEvent } from '../wire/nostr-event'
 import type { JsonValue } from '../wire/types'
@@ -63,8 +63,8 @@ export function planTriageAction(item: IntakeQueueItem, choice: TriageChoice, co
   if (choice.action === 'snooze' && (choice.until <= context.createdAt || choice.until - context.createdAt > 365 * 24 * 60 * 60)) return refusal('snooze must end after signing and within 365 days')
   const policy = item.fold.fold.baseline.policy_event_id
   if (!/^[0-9a-f]{64}$/.test(policy)) return refusal('the applied policy revision is unavailable')
-  const owner = context.repository.split(':')[1] ?? ''
-  const policyCoordinate = `30910:${owner}:policy:${escapeDComponent(context.repository)}:current`
+  const owner = coordinateParts(context.repository).author
+  const policyCoordinate = `${KIND_COLLABORATION_ENTITY}:${owner}:${buildDValue('policy', context.repository, 'current')}`
   const op = `triage/${choice.action}`
   const operation = {
     schema: 'manifest.operation.v1', domain: 'triage', op, repository: context.repository,
@@ -72,9 +72,9 @@ export function planTriageAction(item: IntakeQueueItem, choice: TriageChoice, co
     ...(parents.length ? { parents } : {}), value: payload,
   }
   const unsignedEvent: UnsignedEvent = {
-    kind: 1900, created_at: context.createdAt,
+    kind: KIND_OPERATION, created_at: context.createdAt,
     tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:triage'], ['o', op], ['a', context.repository], ['a', policyCoordinate], ['a', item.coordinate]],
-    content: encodeGoJson(operation as never),
+    content: encodeGoJson(operation),
   }
   if (withdraw) return { kind: 'direct', unsignedEvent }
   const cliOperation = `triage-${choice.action}`

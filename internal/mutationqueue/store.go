@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/durable"
@@ -23,7 +22,6 @@ const (
 	LockFileName  = "mutation-queue.lock"
 
 	defaultLockTimeout = 5 * time.Second
-	lockPollInterval   = 5 * time.Millisecond
 )
 
 // Sentinel errors let callers classify an outcome without matching messages.
@@ -584,53 +582,21 @@ func (s *Store) persist(document Document) error {
 // read-modify-write. It is polled rather than blocking so a stuck holder
 // surfaces as a conflict instead of an unbounded hang.
 func (s *Store) lock(ctx context.Context) (func(), error) {
-	dir := filepath.Dir(s.lockPath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("%w: create queue directory: %v", ErrIntegrity, err)
-	}
 	if err := checkRegularFile(s.lockPath); err != nil {
 		return nil, err
-	}
-	file, err := os.OpenFile(s.lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("%w: open queue lock: %v", ErrIntegrity, err)
-	}
-	if err := file.Chmod(0o600); err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("%w: secure queue lock: %v", ErrIntegrity, err)
 	}
 	timeout := s.LockTimeout
 	if timeout <= 0 {
 		timeout = defaultLockTimeout
 	}
-	deadline := time.Now().Add(timeout)
-	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return func() {
-				_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-				_ = file.Close()
-			}, nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
-			_ = file.Close()
-			return nil, fmt.Errorf("%w: lock queue: %v", ErrIntegrity, err)
-		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			_ = file.Close()
-			return nil, ctxErr
-		}
-		if time.Now().After(deadline) {
-			_ = file.Close()
-			return nil, fmt.Errorf("%w: %s", ErrLocked, s.lockPath)
-		}
-		timer := time.NewTimer(lockPollInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			_ = file.Close()
-			return nil, ctx.Err()
-		case <-timer.C:
-		}
+	unlock, err := durable.FileLock(ctx, s.lockPath, timeout)
+	switch {
+	case errors.Is(err, durable.ErrLockTimeout):
+		return nil, fmt.Errorf("%w: %s", ErrLocked, s.lockPath)
+	case err != nil && ctx.Err() != nil:
+		return nil, ctx.Err()
+	case err != nil:
+		return nil, fmt.Errorf("%w: lock queue: %v", ErrIntegrity, err)
 	}
+	return unlock, nil
 }

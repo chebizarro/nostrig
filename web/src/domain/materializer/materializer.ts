@@ -22,7 +22,7 @@ import {
   validateTaskCheckpointEvent,
   type TaskCheckpointV3,
 } from '../protocol/validate'
-import { taskCheckpointDValue } from '../protocol/coordinates'
+import { KIND_TASK_CHECKPOINT, taskCheckpointDValue } from '../protocol/coordinates'
 import { compareGoStrings, encodeGoJson, encodeGoJsonSorted, parseJsonPreservingNumbers } from '../wire/canonical-json'
 import { decodeNostrEvent, encodeNostrEvent, eventFingerprint, ZERO_HEX_128, ZERO_HEX_64, type NostrEvent } from '../wire/nostr-event'
 import { sha256HexOfString } from '../wire/digest'
@@ -2234,7 +2234,7 @@ export function snapshot(state: MaterializerState): TaskCheckpointV3 {
   for (const project of checkpoint.task.project_ids ?? []) tags.push(['project', project])
   try {
     validateTaskCheckpointEvent({
-      kind: 30911, id: ZERO_HEX_64, pubkey: ZERO_HEX_64, created_at: 0,
+      kind: KIND_TASK_CHECKPOINT, id: ZERO_HEX_64, pubkey: ZERO_HEX_64, created_at: 0,
       tags, content: taskCheckpointJson(checkpoint), sig: ZERO_HEX_128,
     })
   } catch (error) {

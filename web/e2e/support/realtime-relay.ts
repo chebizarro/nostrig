@@ -21,6 +21,43 @@ export type RealtimeSignerMode = 'nip07' | 'nip46'
 
 type ClientName = 'a' | 'b'
 
+/** The relay health register the disconnect/EOSE controls mutate and the specs read. */
+export interface RealtimeHealthState {
+  relay: string
+  phase: string
+  attempt: number
+  nextAttemptAt: number | null
+  lastMessageAt: number
+  lastEOSEAt: number
+  activeFilterDigests: string[]
+  settledFilterDigests: string[]
+  openGapCodes: string[]
+  lastErrorCode: string | null
+}
+
+/** The `window.__realtime` control block, typed so spec assertions against relay state are checked, not `any`. */
+export interface RealtimeState {
+  repository: string
+  relay: string
+  digest: string
+  checkpoint: string
+  signerPubkey: string
+  mode: RealtimeSignerMode
+  evidence: { coverage: string; relaysAnswering: string[]; reasons: string[]; [key: string]: unknown }
+  task: Record<string, unknown>
+  queue: unknown[]
+  presence: unknown[]
+  rejectSigning: boolean
+  presencePublishes: number
+  foldCount: number
+  applied: string[]
+  replay: unknown[]
+  eoseDelayed: boolean
+  socketUrls: string[]
+  workers: unknown[]
+  health: RealtimeHealthState
+}
+
 /**
  * Test-only deterministic relay controls. Production still owns real sockets in
  * the Worker; this seam gives Playwright precise disconnect, EOSE, replay, and
@@ -218,7 +255,7 @@ export class RealtimeRelayControl {
     })
   }
 
-  async state(client: ClientName): Promise<any> { return this.page(client).evaluate(() => (window as any).__realtime) }
+  async state(client: ClientName): Promise<RealtimeState> { return this.page(client).evaluate(() => (window as any).__realtime as RealtimeState) }
 
   private page(client: ClientName): Page {
     const page = this.pages.get(client)

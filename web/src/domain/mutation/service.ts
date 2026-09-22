@@ -1,4 +1,4 @@
-import { buildContextVMIntent, type BuiltIntent } from './contextvm'
+import { buildContextVMIntent, KIND_CONTEXTVM_INTENT, type BuiltIntent } from './contextvm'
 import { wrapContextVMIntent } from './nip59'
 import { checkQueueEligibility, descriptorFor, refusalMessage, writesV3OnlyFields } from './registry'
 import {
@@ -310,7 +310,7 @@ export class MutationService {
     // published bytes are `entry.wrap`; this is not a second copy of them.
     const command: BuiltIntent = {
       rumor: {
-        kind: 25910,
+        kind: KIND_CONTEXTVM_INTENT,
         id: entry.requestEventId,
         pubkey: entry.signerPubkey,
         created_at: entry.requestCreatedAt,

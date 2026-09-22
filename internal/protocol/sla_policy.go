@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
-	"strings"
 )
 
 const (
@@ -59,22 +58,7 @@ func SLAPolicyCoordinate(repository string) (string, error) {
 }
 
 func ParseSLAPolicyCoordinate(coordinate string) (owner, repository string, err error) {
-	parts := strings.SplitN(coordinate, ":", 3)
-	repository, id, err := parseEntityCoordinate(coordinate, EntitySLAPolicy)
-	if err != nil {
-		return "", "", err
-	}
-	if id != SLAPolicyEntityID {
-		return "", "", fmt.Errorf("sla policy coordinate id must be current")
-	}
-	owner, err = RepositoryCoordinateOwner(repository)
-	if err != nil {
-		return "", "", err
-	}
-	if len(parts) < 2 || parts[1] != owner {
-		return "", "", fmt.Errorf("sla policy coordinate author is not repository owner")
-	}
-	return owner, repository, nil
+	return parseOwnerScopedEntityCoordinate(coordinate, EntitySLAPolicy, SLAPolicyEntityID)
 }
 
 func CanonicalSLAPolicyV1(input SLAPolicyV1) (SLAPolicyV1, error) {

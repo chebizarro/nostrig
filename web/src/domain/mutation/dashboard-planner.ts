@@ -5,9 +5,10 @@
  */
 import { validateDashboardData } from '../entities/dashboard-entities'
 import { buildDValue, coordinateParts, parseDValue } from '../protocol/coordinates'
+import { unsignedCollaborationEntity } from '../protocol/validate'
 import { encodeGoJson, parseJsonPreservingNumbers } from '../wire/canonical-json'
 import type { NostrEvent } from '../wire/nostr-event'
-import type { JsonObject, JsonValue } from '../wire/types'
+import { WireError, type JsonObject, type JsonValue } from '../wire/types'
 import { descriptorFor } from './registry'
 import type { Signer, UnsignedEvent } from '../auth/signer'
 
@@ -76,7 +77,7 @@ export function planDashboardPublish(
   try {
     // The certified validator: bad widgets are refused HERE, before anything
     // is signed, with the coordinator's exact words.
-    canonical = validateDashboardData(encodeGoJson(payload as never), token, `${scope}.${id}`).canonical
+    canonical = validateDashboardData(encodeGoJson(payload), token, `${scope}.${id}`).canonical
   } catch (error) {
     return refuse((error as Error).message)
   }
@@ -88,21 +89,9 @@ export function planDashboardPublish(
   if (cliOperation === 'dashboard-create' && expectedEventId !== null) {
     return refuse('a dashboard create opens a new identity and has no expected revision')
   }
-  descriptorFor(cliOperation)
-  const content = {
-    schema: 'manifest.collaboration-entity.v1', type: 'dashboard', scope: token,
-    id: `${scope}.${id}`, data: parseJsonPreservingNumbers(canonical),
-  }
-  const unsignedEvent: UnsignedEvent = {
-    kind: 30910, created_at: context.createdAt,
-    tags: [
-      ['s', 'manifest.collaboration-entity.v1'],
-      ['d', buildDValue('dashboard', token, `${scope}.${id}`)],
-      ['t', 'manifest:dashboard'],
-      ['a', token],
-    ],
-    content: encodeGoJson(content as never),
-  }
+  const descriptor = descriptorFor(cliOperation)
+  if (descriptor.entityType === undefined) throw new WireError('operation', `${cliOperation} is not a collaboration-entity mutation`)
+  const unsignedEvent = unsignedCollaborationEntity(descriptor.entityType, token, `${scope}.${id}`, parseJsonPreservingNumbers(canonical), context.createdAt)
   return {
     kind: 'mutation', cliOperation, unsignedEvent,
     coordinate: String(payload['dashboard_coordinate']),

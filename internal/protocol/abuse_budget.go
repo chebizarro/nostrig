@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
-	"strings"
 )
 
 const (
@@ -136,22 +135,7 @@ func AbuseBudgetCoordinate(repository string) (string, error) {
 }
 
 func ParseAbuseBudgetCoordinate(coordinate string) (owner, repository string, err error) {
-	parts := strings.SplitN(coordinate, ":", 3)
-	repository, id, err := parseEntityCoordinate(coordinate, EntityAbuseBudget)
-	if err != nil {
-		return "", "", err
-	}
-	if id != AbuseBudgetEntityID {
-		return "", "", fmt.Errorf("abuse budget coordinate id must be current")
-	}
-	owner, err = RepositoryCoordinateOwner(repository)
-	if err != nil {
-		return "", "", err
-	}
-	if len(parts) < 2 || parts[1] != owner {
-		return "", "", fmt.Errorf("abuse budget coordinate author is not repository owner")
-	}
-	return owner, repository, nil
+	return parseOwnerScopedEntityCoordinate(coordinate, EntityAbuseBudget, AbuseBudgetEntityID)
 }
 
 func CanonicalAbuseBudgetV1(input AbuseBudgetV1) (AbuseBudgetV1, error) {

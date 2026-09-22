@@ -4,13 +4,14 @@ import {
   appRegistrationEntityData, canonicalPublishableAppRegistration, firstUnallowlistedOrigin,
   type AppRegistrationV1,
 } from '../entities/app-registration'
-import { buildDValue, isLowerHex, isTeamPolicyIdentifier, teamAnchorRepository } from '../protocol/coordinates'
+import { buildDValue, coordinateParts, isLowerHex, isTeamPolicyIdentifier, KIND_OPERATION, teamAnchorRepository } from '../protocol/coordinates'
 import { canonicalTemplate, decodeWorkflowConfiguration, type TemplateV1 } from '../tasktemplate'
 import { validateConversationOriginsData, validateRoutingRulesData, validateSLAPolicyData } from '../entities/customer-entities'
+import { unsignedCollaborationEntity } from '../protocol/validate'
 import { encodeGoJson } from '../wire/canonical-json'
 import type { NostrEvent } from '../wire/nostr-event'
-import type { JsonValue } from '../wire/types'
-import { descriptorFor, MUTATIONS } from './registry'
+import { WireError, type JsonObject, type JsonValue } from '../wire/types'
+import { descriptorFor, MUTATIONS, type MutationEventParameter } from './registry'
 
 const GRANTABLE = new Set<AdminRole>([
   'admin', 'operator', 'maintainer', 'dispatcher', 'worker', 'reviewer', 'read-only',
@@ -55,7 +56,7 @@ export type AdminPlan =
       readonly cliOperation: 'grant-issue' | 'grant-revoke' | 'workflow-publish' | 'template-publish' | 'routing-rules-set' | 'sla-policy-set' | 'conversation-origins-set' | 'app-register' | 'app-update' | 'app-revoke'
       readonly unsignedEvent: UnsignedEvent
       readonly params: Readonly<Record<string, JsonValue>>
-      readonly eventParameter: 'security_event' | 'workflow_event' | 'template_event' | 'routing_rules_event' | 'sla_policy_event' | 'origins_event' | 'app_event'
+      readonly eventParameter: MutationEventParameter
       readonly expectedEventId: string | null
     }
 
@@ -119,7 +120,7 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
       if (teamAnchorRepository(team) !== snapshot.repository || teamRow === undefined) return refuse('the team is not in this repository snapshot')
       if (teamRow.visibility === 'private') return refuse('private-team membership changes require the grouped CLI epoch-rotation workflow')
       const parents = sortedUnique(snapshot.grants.rows.filter((row) => row.team === team).flatMap((row) => row.frontier))
-      let value: Record<string, unknown>
+      let value: JsonObject
       let op: 'security/grant' | 'security/revoke'
       let cliOperation: 'grant-issue' | 'grant-revoke'
       if (action.type === 'grant') {
@@ -166,32 +167,31 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
         ...(parents.length ? { parents } : {}), ...(snapshot.viewer.grantId ? { grant: snapshot.viewer.grantId } : {}), value,
       }
       const unsignedEvent: UnsignedEvent = {
-        kind: 1900, created_at: context.createdAt,
+        kind: KIND_OPERATION, created_at: context.createdAt,
         tags: [['s', 'manifest.operation.v1'], ['t', 'manifest:security'], ['o', op], ['a', snapshot.repository], ['a', observed.policy], ['a', team]],
-        content: encodeGoJson(operation as never),
+        content: encodeGoJson(operation),
       }
-      descriptorFor(cliOperation)
-      return { kind: 'mutation', cliOperation, unsignedEvent, eventParameter: 'security_event', expectedEventId: null, params: { repo_addr: snapshot.repository, team, security_event: null } }
+      const eventParameter = requireEventParameter(cliOperation)
+      return { kind: 'mutation', cliOperation, unsignedEvent, eventParameter, expectedEventId: null, params: { repo_addr: snapshot.repository, team, [eventParameter]: null } }
     }
 
     if (action.type === 'set-routing-rules' || action.type === 'set-sla-policy' || action.type === 'set-conversation-origins') {
-      const encoded = encodeGoJson(action.data as never)
+      const encoded = encodeGoJson(action.data as JsonValue)
       const current = action.type === 'set-routing-rules' ? snapshot.customerOps.routingRules : action.type === 'set-sla-policy' ? snapshot.customerOps.slaPolicy : snapshot.customerOps.conversationOrigins
       if ((current?.sourceEventId ?? null) !== action.expectedEventId) return refuse('the configuration moved; refresh before publishing')
       // The same certified validators the ingest side runs decide here whether
       // this table is publishable at all, with the coordinator's exact words.
       if (action.type === 'set-routing-rules') {
         validateRoutingRulesData(encoded, snapshot.repository)
-        return entityPlan(snapshot, 'routing-rules-set', 'routing_rules_event', 'routing-rules', 'routing-rules', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
+        return entityPlan(snapshot, 'routing-rules-set', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
       }
       if (action.type === 'set-sla-policy') {
         validateSLAPolicyData(encoded, snapshot.repository)
-        return entityPlan(snapshot, 'sla-policy-set', 'sla_policy_event', 'sla-policy', 'sla-policy', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
+        return entityPlan(snapshot, 'sla-policy-set', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
       }
       validateConversationOriginsData(encoded, snapshot.repository)
-      const owner = snapshot.repository.split(':')[1] ?? ''
-      if (context.signerPubkey !== owner) return refuse('the origin allowlist is repository-owner signed')
-      return entityPlan(snapshot, 'conversation-origins-set', 'origins_event', 'conversation-origins', 'conversation-origins', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
+      if (context.signerPubkey !== coordinateParts(snapshot.repository).author) return refuse('the origin allowlist is repository-owner signed')
+      return entityPlan(snapshot, 'conversation-origins-set', snapshot.repository, 'current', action.expectedEventId ?? '', action.data, context.createdAt)
     }
 
     if (action.type === 'register-app' || action.type === 'update-app' || action.type === 'revoke-app') {
@@ -209,7 +209,7 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
       const priorities = Array.isArray(row.data['priorities']) ? row.data['priorities'] : []
       if (priorities.length !== 5 || priorities.some((value, index) => typeof value !== 'object' || value === null || Array.isArray(value) || (value as Record<string, unknown>)['value'] !== index)) return refuse('workflow priorities must cover P0-P4')
       const data = decodeWorkflowConfiguration({ ...row.data, previous_event_id: row.sourceEventId, states }, 'workflow')
-      return entityPlan(snapshot, 'workflow-publish', 'workflow_event', 'workflow-configuration', 'workflow', row.scope, 'current', row.sourceEventId, data as unknown as Record<string, unknown>, context.createdAt)
+      return entityPlan(snapshot, 'workflow-publish', row.scope, 'current', row.sourceEventId, data as unknown as Record<string, unknown>, context.createdAt)
     }
 
     const row = action.template
@@ -220,7 +220,7 @@ export function planAdminAction(snapshot: AdminSnapshot, action: AdminAction, co
       ...(action.description?.trim() ? { description: action.description.trim() } : { description: undefined }),
     }
     const data = canonicalTemplate(candidate)
-    return entityPlan(snapshot, 'template-publish', 'template_event', 'template', 'template', row.scope, data.template_id, row.sourceEventId, data as unknown as Record<string, unknown>, context.createdAt)
+    return entityPlan(snapshot, 'template-publish', row.scope, data.template_id, row.sourceEventId, data as unknown as Record<string, unknown>, context.createdAt)
   } catch (error) {
     return refuse((error as Error).message)
   }
@@ -251,7 +251,7 @@ function planAppRegistration(
   action: Extract<AdminAction, { type: 'register-app' | 'update-app' | 'revoke-app' }>,
   context: AdminPlanningContext,
 ): AdminPlan {
-  const owner = snapshot.repository.split(':')[1] ?? ''
+  const owner = coordinateParts(snapshot.repository).author
   if (context.signerPubkey !== owner) return refuse('app registration signer is not repository owner')
   const origins = snapshot.customerOps.conversationOrigins
   if (origins === null) {
@@ -291,29 +291,7 @@ function planAppRegistration(
     expectedEventId = outcome.previous?.sourceEventId ?? ''
   }
 
-  descriptorFor(cliOperation)
-  const content = {
-    schema: 'manifest.collaboration-entity.v1', type: 'app-registration',
-    scope: canonical.repository, id: canonical.id, data: appRegistrationEntityData(canonical),
-  }
-  const unsignedEvent: UnsignedEvent = {
-    kind: 30910, created_at: context.createdAt,
-    tags: [
-      ['s', 'manifest.collaboration-entity.v1'],
-      ['d', buildDValue('app', canonical.repository, canonical.id)],
-      ['t', 'manifest:app-registration'],
-      ['a', canonical.repository],
-    ],
-    content: encodeGoJson(content as never),
-  }
-  return {
-    kind: 'mutation', cliOperation, unsignedEvent, eventParameter: 'app_event',
-    expectedEventId: expectedEventId === '' ? null : expectedEventId,
-    params: {
-      repo_addr: snapshot.repository, app_event: null,
-      ...(expectedEventId === '' ? {} : { expected_event_id: expectedEventId }),
-    },
-  }
+  return entityPlan(snapshot, cliOperation, canonical.repository, canonical.id, expectedEventId, appRegistrationEntityData(canonical), context.createdAt)
 }
 
 type AppRegistrationDraftOutcome =
@@ -339,7 +317,7 @@ function planAppRegistrationDraft(
   draft: AppRegistrationDraft,
   app: AppRegistrationAdminRow | null,
 ): AppRegistrationDraftOutcome {
-  const owner = snapshot.repository.split(':')[1] ?? ''
+  const owner = coordinateParts(snapshot.repository).author
   const origins = snapshot.customerOps.conversationOrigins
   if (origins === null) {
     return { refusal: 'a signed conversation-origins allowlist must be observed before an app registration can pin one' }
@@ -408,21 +386,25 @@ export function appRegistrationDraftRefusal(
   return 'refusal' in outcome ? outcome.refusal : null
 }
 
+/** Reads the coordinator parameter a signed-event mutation carries from the certified registry. */
+function requireEventParameter(cliOperation: string): MutationEventParameter {
+  const { eventParameter } = descriptorFor(cliOperation)
+  if (eventParameter === undefined) throw new WireError('operation', `${cliOperation} carries no signed-event parameter`)
+  return eventParameter
+}
+
+/** Plans a kind-30910 entity mutation, reading the entity family and coordinator parameter from the registry. */
 function entityPlan(
   snapshot: AdminSnapshot,
-  cliOperation: 'workflow-publish' | 'template-publish' | 'routing-rules-set' | 'sla-policy-set' | 'conversation-origins-set',
-  eventParameter: 'workflow_event' | 'template_event' | 'routing_rules_event' | 'sla_policy_event' | 'origins_event',
-  entityType: 'workflow-configuration' | 'template' | 'routing-rules' | 'sla-policy' | 'conversation-origins',
-  namespace: 'workflow' | 'template' | 'routing-rules' | 'sla-policy' | 'conversation-origins',
+  cliOperation: 'workflow-publish' | 'template-publish' | 'routing-rules-set' | 'sla-policy-set' | 'conversation-origins-set' | 'app-register' | 'app-update' | 'app-revoke',
   scope: string, id: string, expectedEventId: string, data: Readonly<Record<string, unknown>>, createdAt: number,
 ): AdminPlan {
-  descriptorFor(cliOperation)
-  const content = { schema: 'manifest.collaboration-entity.v1', type: entityType, scope, id, data }
-  const unsignedEvent: UnsignedEvent = {
-    kind: 30910, created_at: createdAt,
-    tags: [['s', 'manifest.collaboration-entity.v1'], ['d', buildDValue(namespace, scope, id)], ['t', `manifest:${entityType}`], ['a', scope]],
-    content: encodeGoJson(content as never),
+  const descriptor = descriptorFor(cliOperation)
+  if (descriptor.entityType === undefined || descriptor.eventParameter === undefined) {
+    throw new WireError('operation', `${cliOperation} is not a collaboration-entity mutation`)
   }
+  const { entityType, eventParameter } = descriptor
+  const unsignedEvent = unsignedCollaborationEntity(entityType, scope, id, data as JsonValue, createdAt)
   return {
     kind: 'mutation', cliOperation, unsignedEvent, eventParameter, expectedEventId: expectedEventId === '' ? null : expectedEventId,
     params: {

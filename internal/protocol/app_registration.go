@@ -262,15 +262,14 @@ func AppRegistrationCoordinate(author, repository, id string) (string, error) {
 }
 
 func ParseAppRegistrationCoordinate(coordinate string) (author, repository, id string, err error) {
-	parts := strings.SplitN(coordinate, ":", 3)
-	repository, id, err = parseEntityCoordinate(coordinate, EntityAppRegistration)
+	author, repository, id, err = parseEntityCoordinate(coordinate, EntityAppRegistration)
 	if err != nil {
 		return "", "", "", fmt.Errorf("invalid app registration coordinate: %w", err)
 	}
-	if len(parts) != 3 || !lowerHexID(parts[1]) || !teamPolicyIdentifier(id) {
+	if !lowerHexID(author) || !teamPolicyIdentifier(id) {
 		return "", "", "", fmt.Errorf("invalid app registration coordinate")
 	}
-	return parts[1], repository, id, nil
+	return author, repository, id, nil
 }
 
 // AppRegistrationCoordinateRepository reports the repository an app coordinate

@@ -47,9 +47,17 @@ func TestReferenceEvaluatorDependsOnNoIndexOrService(t *testing.T) {
 	// The packages it is allowed to reach inside this module are the protocol
 	// contract and the lexical tokenizer the contract itself depends on;
 	// anything else is a new layering decision that should be made deliberately.
+	//
+	// internal/sentinel is such a decision, made here on purpose: it is a
+	// dependency-free leaf that names the redaction/sealing title constants the
+	// protocol contract already consults (protocol.intake_request reaches it),
+	// so the evaluator inherits it transitively. Depending on it is safe for the
+	// same reason the tokenizer is -- it holds no index, service, or clock, and
+	// a browser port reproduces it by copying a constant table.
 	allowed := map[string]bool{
 		modulePath + "/internal/protocol": true,
 		modulePath + "/internal/search":   true,
+		modulePath + "/internal/sentinel": true,
 	}
 	for _, imported := range closure {
 		if strings.HasPrefix(imported, modulePath) && !allowed[imported] {

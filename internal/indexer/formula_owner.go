@@ -71,7 +71,9 @@ func (i *Indexer) processFormula(ctx context.Context, source SourceEnvelope, eve
 	if err != nil {
 		return IngestResult{}, err
 	}
-	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	if err := i.closeGap(ctx, eventGapID(event.EventID, "authorization")); err != nil {
+		return IngestResult{}, err
+	}
 	return IngestResult{Status: IngestApplied, EventID: event.EventID, RawDigest: event.RawDigest, Disposition: indexstore.DispositionApplied, ProjectionRevision: candidate.ProjectionDigest}, nil
 }
 

@@ -1,6 +1,6 @@
 import type { UnsignedEvent } from '../auth/signer'
 import { encodeGoJson, parseStrictJson } from '../wire/canonical-json'
-import { isLowerHex, assertRepositoryCoordinate, utf8Length } from './coordinates'
+import { isLowerHex, assertRepositoryCoordinate, KIND_PRESENCE, utf8Length } from './coordinates'
 import { tagValues, type NostrEvent } from '../wire/nostr-event'
 
 export const SCHEMA_PRESENCE_V1 = 'manifest.presence.v1'
@@ -102,7 +102,7 @@ export function presenceJson(presence: Presence): string {
 }
 
 export function validatePresenceEvent(event: NostrEvent): Presence {
-  if (event.kind !== 20900) invalid(`unexpected kind ${event.kind}, expected 20900`)
+  if (event.kind !== KIND_PRESENCE) invalid(`unexpected kind ${event.kind}, expected ${KIND_PRESENCE}`)
   if (utf8Length(event.content) === 0 || utf8Length(event.content) > MAX_PRESENCE_BYTES) {
     invalid(`kind 20900 content must be 1..${MAX_PRESENCE_BYTES} bytes`)
   }
@@ -181,7 +181,7 @@ export function presenceDisplayDecision(event: NostrEvent, context: PresenceDisp
 export function unsignedPresence(presence: Presence, createdAt: number): UnsignedEvent {
   const body = canonicalPresence(presence)
   return {
-    kind: 20900,
+    kind: KIND_PRESENCE,
     created_at: createdAt,
     tags: [
       ['s', SCHEMA_PRESENCE_V1],

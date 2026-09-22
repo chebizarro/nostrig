@@ -124,7 +124,9 @@ func (i *Indexer) processCycle(ctx context.Context, source SourceEnvelope, event
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	projectionDigest := ""
 	for _, winner := range fold.winners {
 		if winner.Key == key {

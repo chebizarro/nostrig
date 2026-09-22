@@ -342,9 +342,14 @@ func NotificationPreferencesCoordinate(owner, repository string) (string, error)
 
 // ParseNotificationPreferencesCoordinate decomposes a preferences coordinate
 // into its owner and anchor repository.
+//
+// Unlike the owner-scoped policy coordinates (see
+// parseOwnerScopedEntityCoordinate), the author here is the preference owner --
+// any repository member holds their own preferences -- so this deliberately
+// does not prove the author is the repository owner. It proves only that the
+// author is a well-formed public key and that the repository scope is valid.
 func ParseNotificationPreferencesCoordinate(coordinate string) (owner, repository string, err error) {
-	parts := strings.SplitN(coordinate, ":", 3)
-	repository, id, err := parseEntityCoordinate(coordinate, EntityNotificationPreferences)
+	owner, repository, id, err := parseEntityCoordinate(coordinate, EntityNotificationPreferences)
 	if err != nil {
 		return "", "", err
 	}
@@ -354,7 +359,6 @@ func ParseNotificationPreferencesCoordinate(coordinate string) (owner, repositor
 	if id != NotificationPreferencesEntityID {
 		return "", "", fmt.Errorf("notification preferences coordinate id must be %s", NotificationPreferencesEntityID)
 	}
-	owner = parts[1]
 	if !lowerHexID(owner) {
 		return "", "", fmt.Errorf("notification preferences coordinate owner must be a lowercase public key")
 	}

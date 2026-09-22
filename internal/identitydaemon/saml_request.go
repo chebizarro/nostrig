@@ -94,10 +94,10 @@ func BuildSAMLRedirect(issuer protocol.IdentitySAMLIssuerV1, entityID, acsURL, s
 	if err != nil {
 		return SAMLRedirect{}, err
 	}
-	if requireSameOrigin(issuer.SSOURL, issuer.SSOURL) != nil {
+	if !isCanonicalHTTPS(issuer.SSOURL) {
 		return SAMLRedirect{}, errors.New("signed SAML SSO URL is not a canonical HTTPS origin")
 	}
-	if requireSameOrigin(entityID, entityID) != nil || requireSameOrigin(acsURL, acsURL) != nil {
+	if !isCanonicalHTTPS(entityID) || !isCanonicalHTTPS(acsURL) {
 		return SAMLRedirect{}, errors.New("SAML entity ID and ACS URL must be canonical HTTPS")
 	}
 	request := etree.NewElement("samlp:AuthnRequest")

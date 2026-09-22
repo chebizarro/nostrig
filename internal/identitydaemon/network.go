@@ -140,6 +140,13 @@ func canonicalHTTPS(raw string) (*url.URL, string, string, string, error) {
 	return u, host, port, origin, nil
 }
 
+// isCanonicalHTTPS reports whether raw is a canonical absolute HTTPS URL. It is
+// the shape check the requireSameOrigin(x, x) self-comparison stood in for.
+func isCanonicalHTTPS(raw string) bool {
+	_, _, _, _, err := canonicalHTTPS(raw)
+	return err == nil
+}
+
 func requireSameOrigin(issuer, endpoint string) error {
 	_, _, _, a, e := canonicalHTTPS(issuer)
 	if e != nil {

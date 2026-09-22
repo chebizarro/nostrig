@@ -177,7 +177,7 @@ func ViewUserIntentCoordinate(owner, repository, intentID string) (string, error
 // anchor repository, and intent id.
 func ParseViewUserIntentCoordinate(coordinate string) (owner, repository, intentID string, err error) {
 	parts := strings.SplitN(coordinate, ":", 3)
-	repository, intentID, err = parseEntityCoordinate(coordinate, EntityViewUserIntent)
+	_, repository, intentID, err = parseEntityCoordinate(coordinate, EntityViewUserIntent)
 	if err != nil {
 		return "", "", "", err
 	}

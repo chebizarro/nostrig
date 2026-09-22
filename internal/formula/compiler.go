@@ -7,12 +7,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 const syntheticOwner = "0000000000000000000000000000000000000000000000000000000000000000"
+
+// kindRepositoryAnnouncementDecimal is the decimal wire form of
+// protocol.KindRepositoryAnnouncement, computed once so coordinate construction
+// does not re-render the kind number on every call.
+var kindRepositoryAnnouncementDecimal = strconv.Itoa(protocol.KindRepositoryAnnouncement)
 
 type compiledNode struct {
 	formula      protocol.FormulaV1
@@ -521,7 +527,7 @@ func qualify(prefix, key string) string {
 }
 
 func syntheticFormulaCoordinate(formulaID string) (string, error) {
-	repository := "30617:" + syntheticOwner + ":local"
+	repository := fmt.Sprintf("%s:%s:local", kindRepositoryAnnouncementDecimal, syntheticOwner)
 	d, err := protocol.EntityDValue(protocol.EntityFormula, repository, formulaID)
 	if err != nil {
 		return "", err

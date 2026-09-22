@@ -365,7 +365,7 @@ func DashboardCoordinate(owner string, scope ViewScope, scopeToken, id string) (
 // reader needs before it has the payload.
 func ParseDashboardCoordinate(coordinate string) (owner string, scope ViewScope, scopeToken, repository, team, id string, err error) {
 	parts := strings.SplitN(coordinate, ":", 3)
-	scopeToken, entityID, err := parseEntityCoordinate(coordinate, EntityDashboard)
+	_, scopeToken, entityID, err := parseEntityCoordinate(coordinate, EntityDashboard)
 	if err != nil {
 		return "", "", "", "", "", "", err
 	}

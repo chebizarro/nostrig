@@ -1,10 +1,10 @@
 {
   "version": "manifest.api.schema-contract.v1",
-  "schema_id": "55b58195b51e03f33ce16c2fd4d15be6df277a376460927cdb79886f4624034d",
+  "schema_id": "32f38ee0bfec014ab07071ae2d90eea7bb04b93442eb4e1bc5a46e6e4d2ad1df",
   "schema_document_digest": "1c931c0c1de3c87b7c91d28416e933e5edbe8abe7765bfcedaff944397652271",
-  "mutation_catalog_digest": "5dc3c22a7b71d0d63add14072e703c8cb0cb15e84226847b03ea41b1f1a25dee",
+  "mutation_catalog_digest": "e07e1d7d4a2d343b67cf8cabdba58e9028422894ef8803927509451fe13e8dcd",
   "read_catalog_digest": "12899a6445f73990c70ea402d9017715de8dbfc4fc03be47350a132cb21e3173",
-  "method_manifest_digest": "32236067f4c95dcb5a2f94fa9f2e5e8d995d8acbbc6d84f0d73b6cf9abab86b6",
+  "method_manifest_digest": "bdee468e1a9bcd9b38b6f2983811e0885759653fd7eae954796d721d55620c41",
   "mutation_method_count": 102,
   "read_method_count": 21,
   "type_count": 71

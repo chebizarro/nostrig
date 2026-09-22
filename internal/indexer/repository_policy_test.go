@@ -204,3 +204,65 @@ func TestRepositoryPolicyFloorHoldsAcrossRestart(t *testing.T) {
 		t.Fatalf("floor after refusal = %+v, want %s", after, floorEvent.ID.Hex())
 	}
 }
+
+// TestVerifiedIngestionRejectsMalformedPolicyEntity guards the collapsed ingest
+// switch (nostrig-pmib). EntityPolicy, EntityIdentityAuthority and
+// EntityIdentityBinding used to be decoded only on the dispatch pass, which
+// discarded the decode error -- so a structurally valid collaboration-entity
+// envelope carrying policy data that DecodeRepositoryPolicy rejects was fed to
+// processPolicy as a zero-value RepositoryPolicy instead of being refused. With
+// one checked switch, a malformed policy entity is rejected as malformed
+// protocol before any projection sees it.
+func TestVerifiedIngestionRejectsMalformedPolicyEntity(t *testing.T) {
+	authorizer := &testAuthorizer{result: allowAuthorization()}
+	indexer, store := newTestIndexer(t, authorizer, nil, nil)
+
+	var owner gonostr.SecretKey
+	owner[31] = 43
+	repository := "30617:" + owner.Public().Hex() + ":manifest"
+	policyD, err := protocol.EntityDValue(protocol.EntityPolicy, repository, "current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A well-formed policy envelope, but the inner policy data is empty and so
+	// fails DecodeRepositoryPolicy's schema validation.
+	content, err := json.Marshal(protocol.CollaborationEntity{
+		Schema: protocol.SchemaCollaborationEntityV1, Type: protocol.EntityPolicy,
+		Scope: repository, ID: "current", Data: json.RawMessage(`{}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := &gonostr.Event{
+		Kind: gonostr.Kind(protocol.KindCollaborationEntity), CreatedAt: 10, Content: string(content),
+		Tags: gonostr.Tags{
+			{protocol.TagSchema, protocol.SchemaCollaborationEntityV1},
+			{protocol.TagD, policyD},
+			{protocol.TagAddress, repository},
+			{protocol.TagTopic, protocol.EntityPolicy.Topic()},
+		},
+	}
+	if err := event.Sign(owner); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := indexer.Ingest(context.Background(), policyEnvelope(t, event))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != IngestRejected || result.Reason != indexstore.ReasonMalformedProtocol {
+		t.Fatalf("malformed policy entity: got status=%s reason=%s, want rejected/%s", result.Status, result.Reason, indexstore.ReasonMalformedProtocol)
+	}
+	if _, found := readPolicyProjection(t, store, repository); found {
+		t.Fatal("malformed policy entity was projected")
+	}
+	if err := store.View(context.Background(), func(tx indexstore.ReadTx) error {
+		_, found, err := tx.RejectedInput(context.Background(), result.RawDigest)
+		if err == nil && !found {
+			t.Errorf("rejected input was not persisted")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

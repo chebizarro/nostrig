@@ -106,7 +106,9 @@ func (i *Indexer) processWorkflowConfiguration(ctx context.Context, source Sourc
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest

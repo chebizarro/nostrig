@@ -309,8 +309,7 @@ func IntakeRequestCoordinate(submitter, repository, intakeID string) (string, er
 // ParseIntakeRequestCoordinate decomposes an intake coordinate into its
 // submitter, anchor repository, and intake id.
 func ParseIntakeRequestCoordinate(coordinate string) (submitter, repository, intakeID string, err error) {
-	parts := strings.SplitN(coordinate, ":", 3)
-	repository, intakeID, err = parseEntityCoordinate(coordinate, EntityIntake)
+	submitter, repository, intakeID, err = parseEntityCoordinate(coordinate, EntityIntake)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -320,7 +319,6 @@ func ParseIntakeRequestCoordinate(coordinate string) (submitter, repository, int
 	if !IntakeIdentifier(intakeID) {
 		return "", "", "", fmt.Errorf("intake coordinate id must be a lowercase SHA-256 digest")
 	}
-	submitter = parts[1]
 	if !lowerHexID(submitter) {
 		return "", "", "", fmt.Errorf("intake coordinate submitter must be a lowercase public key")
 	}
@@ -597,7 +595,7 @@ func canonicalIntakeForm(repository string, input IntakeFormV1) (IntakeFormV1, e
 			return IntakeFormV1{}, fmt.Errorf("form.template_event_id requires a template_ref")
 		}
 	default:
-		scope, id, err := parseEntityCoordinate(form.TemplateRef, EntityTemplate)
+		_, scope, id, err := parseEntityCoordinate(form.TemplateRef, EntityTemplate)
 		if err != nil {
 			return IntakeFormV1{}, fmt.Errorf("form.template_ref: %w", err)
 		}

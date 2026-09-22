@@ -96,7 +96,9 @@ func (i *Indexer) processMoleculeRun(ctx context.Context, source SourceEnvelope,
 	if err != nil {
 		return IngestResult{}, err
 	}
-	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	if err := i.closeGap(ctx, eventGapID(event.EventID, "authorization")); err != nil {
+		return IngestResult{}, err
+	}
 	return IngestResult{Status: status, EventID: event.EventID, RawDigest: event.RawDigest, Disposition: disposition, Reason: reason, ProjectionRevision: candidate.ProjectionDigest}, nil
 }
 

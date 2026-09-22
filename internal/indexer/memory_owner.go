@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -82,11 +83,15 @@ func (i *Indexer) processMemoryOperation(ctx context.Context, source SourceEnvel
 	if err != nil {
 		return IngestResult{}, err
 	}
+	var gapErr error
 	if result.Status != memoryreducer.ApplyPendingParent {
-		_ = i.closeGap(ctx, eventGapID(record.EventID, "pending"))
+		gapErr = errors.Join(gapErr, i.closeGap(ctx, eventGapID(record.EventID, "pending")))
 	}
 	for _, eventID := range released {
-		_ = i.closeGap(ctx, eventGapID(eventID, "pending"))
+		gapErr = errors.Join(gapErr, i.closeGap(ctx, eventGapID(eventID, "pending")))
+	}
+	if gapErr != nil {
+		return IngestResult{}, gapErr
 	}
 	return IngestResult{Status: status, EventID: record.EventID, RawDigest: record.RawDigest, Memory: key, Disposition: disposition, Reason: reason, ProjectionRevision: projection.ProjectionDigest, ReleasedPendingIDs: released}, nil
 }
@@ -226,7 +231,9 @@ func (i *Indexer) persistMemoryNonMaterialized(ctx context.Context, source Sourc
 		return IngestResult{}, err
 	}
 	if decision.Resolution != indexstore.AuthorizationUnresolved {
-		_ = i.closeGap(ctx, eventGapID(record.EventID, "authorization"))
+		if err := i.closeGap(ctx, eventGapID(record.EventID, "authorization")); err != nil {
+			return IngestResult{}, err
+		}
 	}
 	return IngestResult{Status: status, EventID: record.EventID, RawDigest: record.RawDigest, Memory: key, Disposition: disposition, Reason: reason}, nil
 }

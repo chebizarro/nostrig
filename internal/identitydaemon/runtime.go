@@ -73,7 +73,7 @@ func NewRuntime(store *Store, authority AuthoritySnapshot, clients map[string]Re
 	if err != nil || canonical.AuthorityPubKey == "" || !lowerHex(authority.EventID, 64) {
 		return nil, errors.New("signed identity-authority snapshot is invalid")
 	}
-	if publicBaseURL == "" || strings.HasSuffix(publicBaseURL, "/") || requireSameOrigin(publicBaseURL, publicBaseURL) != nil {
+	if publicBaseURL == "" || strings.HasSuffix(publicBaseURL, "/") || !isCanonicalHTTPS(publicBaseURL) {
 		return nil, errors.New("public base URL must be canonical HTTPS without trailing slash")
 	}
 	allowed := make(map[string]struct{}, len(canonical.OIDCIssuers))

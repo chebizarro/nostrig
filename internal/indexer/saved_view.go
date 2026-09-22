@@ -114,7 +114,9 @@ func (i *Indexer) processSavedView(ctx context.Context, source SourceEnvelope, e
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest
@@ -385,7 +387,9 @@ func (i *Indexer) processViewUserIntent(ctx context.Context, source SourceEnvelo
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	projectionDigest := ""
 	if fold.hasWinner {
 		projectionDigest = fold.winner.ProjectionDigest

@@ -69,7 +69,9 @@ func (i *Indexer) processOrganizationTeam(ctx context.Context, source SourceEnve
 	if err := i.refreshTeamHierarchy(ctx, event.Repository, generation); err != nil {
 		return IngestResult{}, err
 	}
-	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	if err := i.closeGap(ctx, eventGapID(event.EventID, "authorization")); err != nil {
+		return IngestResult{}, err
+	}
 	return IngestResult{Status: IngestApplied, EventID: event.EventID, RawDigest: event.RawDigest, Disposition: indexstore.DispositionApplied, ProjectionRevision: digest}, nil
 }
 
@@ -134,7 +136,9 @@ func (i *Indexer) processRoleGrantSnapshot(ctx context.Context, source SourceEnv
 	if err != nil {
 		return IngestResult{}, err
 	}
-	_ = i.closeGap(ctx, eventGapID(event.EventID, "authorization"))
+	if err := i.closeGap(ctx, eventGapID(event.EventID, "authorization")); err != nil {
+		return IngestResult{}, err
+	}
 	status := IngestApplied
 	if !agrees {
 		status = IngestRejected
@@ -186,7 +190,9 @@ func (i *Indexer) processSecurityOperation(ctx context.Context, source SourceEnv
 	if err != nil {
 		return IngestResult{}, err
 	}
-	i.closeSettledGaps(ctx, event.EventID, class)
+	if err := i.closeSettledGaps(ctx, event.EventID, class); err != nil {
+		return IngestResult{}, err
+	}
 	return IngestResult{
 		Status: status, EventID: event.EventID, RawDigest: event.RawDigest,
 		Disposition: disposition, Reason: reason, ProjectionRevision: digest,

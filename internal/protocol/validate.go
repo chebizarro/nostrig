@@ -932,8 +932,8 @@ func validateRepositoryCoordinate(value string) error {
 	if err != nil {
 		return err
 	}
-	if kind != 30617 {
-		return fmt.Errorf("repository coordinate must use kind 30617")
+	if kind != KindRepositoryAnnouncement {
+		return fmt.Errorf("repository coordinate must use kind %d", KindRepositoryAnnouncement)
 	}
 	return nil
 }

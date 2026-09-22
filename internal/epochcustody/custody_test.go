@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -382,5 +383,50 @@ func TestCustodyRequiresASigner(t *testing.T) {
 	}
 	if _, err := NewCustodian(store, nil); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("NewCustodian(nil sealer) = %v, want ErrIntegrity", err)
+	}
+}
+
+// The advisory lock now routes through durable.FileLock, which honours context
+// cancellation between polls. A caller that cancels while another descriptor
+// holds the lock must return promptly with the context error rather than
+// spinning until LockTimeout -- the divergence that left custody's copy using a
+// bare time.Sleep while the mutation-queue twin already had the select fix.
+func TestCustodyLockHonoursContextCancellation(t *testing.T) {
+	root := t.TempDir()
+	store, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.LockTimeout = time.Minute
+
+	if err := os.MkdirAll(filepath.Dir(store.LockPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := os.OpenFile(store.LockPath(), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	if err := syscall.Flock(int(holder.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatalf("seed a competing lock holder: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+	}()
+
+	record := Record{
+		Team: testTeam, Epoch: 1, Holder: strings.Repeat("aa", 32),
+		KeyCiphertext: "sealed-not-raw-material", ObservedAt: time.Now().Unix(),
+	}
+	start := time.Now()
+	err = store.Put(ctx, record)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Put under a held lock with a cancelled context = %v, want context.Canceled", err)
+	}
+	if waited := time.Since(start); waited > 10*time.Second {
+		t.Fatalf("Put waited %v before observing cancellation; the lock loop is not context-aware", waited)
 	}
 }

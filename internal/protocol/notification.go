@@ -1200,23 +1200,12 @@ func validateNotificationRuleSourceAgreement(rule NotificationRuleV1, sourceType
 }
 
 func sortedUniqueReasons(values []string) ([]string, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	if len(values) > MaxNotificationEvidenceReasons {
-		return nil, fmt.Errorf("at most %d reason codes are allowed", MaxNotificationEvidenceReasons)
-	}
-	out := append([]string(nil), values...)
-	sort.Strings(out)
-	for index, value := range out {
+	return canonicalSet("reasons", values, MaxNotificationEvidenceReasons, func(value string) error {
 		if !notificationReasonCode(value) {
-			return nil, fmt.Errorf("reason %q is not a stable lowercase reason code", value)
+			return fmt.Errorf("reason %q is not a stable lowercase reason code", value)
 		}
-		if index > 0 && out[index-1] == value {
-			return nil, fmt.Errorf("reason %q is repeated", value)
-		}
-	}
-	return out, nil
+		return nil
+	})
 }
 
 // notificationReasonCode bounds a stable machine-readable reason code. Callers

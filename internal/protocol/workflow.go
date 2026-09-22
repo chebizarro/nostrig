@@ -185,7 +185,7 @@ func WorkflowConfigurationAnchor(scope string) (repository, team string, err err
 		return "", "", fmt.Errorf("workflow scope: %w", err)
 	}
 	switch kind {
-	case 30617:
+	case KindRepositoryAnnouncement:
 		return scope, "", nil
 	case KindCollaborationEntity:
 		anchor, anchorErr := TeamAnchorRepository(scope)
@@ -218,7 +218,7 @@ func WorkflowConfigurationCoordinate(author, scope string) (string, error) {
 // ParseWorkflowConfigurationCoordinate decomposes a workflow-configuration
 // coordinate into its scope, anchor repository, and governed team.
 func ParseWorkflowConfigurationCoordinate(coordinate string) (scope, repository, team string, err error) {
-	scope, id, err := parseEntityCoordinate(coordinate, EntityWorkflowConfiguration)
+	_, scope, id, err := parseEntityCoordinate(coordinate, EntityWorkflowConfiguration)
 	if err != nil {
 		return "", "", "", err
 	}

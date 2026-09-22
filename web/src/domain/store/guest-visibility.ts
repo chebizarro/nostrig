@@ -1,5 +1,5 @@
 import type { TaskSummary } from '../../worker/messages'
-import { assertRepositoryCoordinate, parseProjectCoordinate } from '../protocol/coordinates'
+import { assertRepositoryCoordinate, coordinateParts, parseProjectCoordinate } from '../protocol/coordinates'
 import { buildAdminSnapshot } from './admin'
 import type { FreshnessEvidence } from './evidence'
 import type { EntityProjection, StoredEvent } from './schema'
@@ -126,7 +126,7 @@ export function deriveGuestVisibility(
   entities: readonly EntityProjection[], repository: string, recipient: string | null, at: number,
   entityEvidenceComplete = true, securityEvents: readonly StoredEvent[] = [],
 ): GuestVisibility | null {
-  const owner = repository.split(':')[1] ?? ''
+  const owner = coordinateParts(repository).author
   if (recipient === null || recipient === owner) return null
   if (!entityEvidenceComplete) return denied()
 

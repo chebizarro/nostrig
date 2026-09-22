@@ -603,13 +603,28 @@ func cloneFormula(input FormulaV1) FormulaV1 {
 		if input.Dependencies[index].Gate != nil {
 			gate := *input.Dependencies[index].Gate
 			gate.NotBefore = append(json.RawMessage(nil), gate.NotBefore...)
-			gate.Configuration, _ = canonicalFormulaBindings(gate.Configuration)
+			gate.Configuration = cloneFormulaBindings(gate.Configuration)
 			output.Dependencies[index].Gate = &gate
 		}
 	}
 	output.Components = append([]FormulaComponentV1(nil), input.Components...)
 	for index := range output.Components {
-		output.Components[index].Bindings, _ = canonicalFormulaBindings(input.Components[index].Bindings)
+		output.Components[index].Bindings = cloneFormulaBindings(input.Components[index].Bindings)
+	}
+	return output
+}
+
+// cloneFormulaBindings deep-copies a bindings map without validating it. Cloning
+// is not canonicalization: CanonicalFormulaV1 canonicalizes the gate
+// configuration and component bindings separately, with the error checked, so a
+// clone that could erase bindings on bad input would be a lie about its name.
+func cloneFormulaBindings(input map[string]json.RawMessage) map[string]json.RawMessage {
+	if input == nil {
+		return nil
+	}
+	output := make(map[string]json.RawMessage, len(input))
+	for key, value := range input {
+		output[key] = append(json.RawMessage(nil), value...)
 	}
 	return output
 }

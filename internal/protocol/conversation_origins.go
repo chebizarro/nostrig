@@ -39,22 +39,7 @@ func ConversationOriginsCoordinate(repository string) (string, error) {
 }
 
 func ParseConversationOriginsCoordinate(coordinate string) (owner, repository string, err error) {
-	parts := strings.SplitN(coordinate, ":", 3)
-	repository, id, err := parseEntityCoordinate(coordinate, EntityConversationOrigins)
-	if err != nil {
-		return "", "", err
-	}
-	if id != ConversationOriginsEntityID {
-		return "", "", fmt.Errorf("conversation origins coordinate id must be current")
-	}
-	owner, err = RepositoryCoordinateOwner(repository)
-	if err != nil {
-		return "", "", err
-	}
-	if len(parts) < 2 || parts[1] != owner {
-		return "", "", fmt.Errorf("conversation origins coordinate author is not repository owner")
-	}
-	return owner, repository, nil
+	return parseOwnerScopedEntityCoordinate(coordinate, EntityConversationOrigins, ConversationOriginsEntityID)
 }
 
 func CanonicalConversationOriginsV1(input ConversationOriginsV1) (ConversationOriginsV1, error) {
