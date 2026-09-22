@@ -390,6 +390,10 @@ function decodeConflicts(value: unknown): FieldConflictRecord[] {
     if (field === '' || !isLowerHex(winner, 32) || !isLowerHex(loser, 32)) {
       invalid(`conflict ${index} is malformed`)
     }
+    // The two conflict values are carried verbatim, not narrowed: they are the
+    // arbitrary field payloads the two revisions disagreed on. `source` came from
+    // `parseStrictJson`, so each is plain JSON and the `as ReadonlyJsonValue` is a
+    // sound re-type of `unknown`, not a check bypassed. See nostrig-g76k.
     const record: FieldConflictRecord = {
       field,
       winner_event_id: winner,
@@ -501,6 +505,10 @@ export function validateCollaborationEntityEvent(event: NostrEvent): Collaborati
   if (rawData === undefined || rawData === null || typeof rawData !== 'object' || Array.isArray(rawData)) {
     invalid(`entity data must be a JSON object no larger than ${MAX_ENTITY_DATA_BYTES} bytes`)
   }
+  // `rawData` came from `parseStrictJson` and was just checked to be a non-null
+  // non-array object, so it is a plain-JSON object: the `as ReadonlyJsonValue`
+  // re-types `unknown`, it does not skip validation. The payload is stored
+  // verbatim rather than field-narrowed (see the doc comment above). nostrig-g76k.
   const data = encodeGoJson(rawData as ReadonlyJsonValue)
   if (utf8Length(data) > MAX_ENTITY_DATA_BYTES) {
     invalid(`entity data must be a JSON object no larger than ${MAX_ENTITY_DATA_BYTES} bytes`)

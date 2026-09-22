@@ -348,7 +348,14 @@ export function parseJsonPreservingNumbers(text: string, rejectDuplicateKeys = f
   return new JsonParser(text, rejectDuplicateKeys).parseSingleValue()
 }
 
-/** Decodes exactly one JSON value with ordinary JavaScript numbers. */
+/**
+ * Decodes exactly one JSON value with ordinary JavaScript numbers.
+ *
+ * The result is always plain JSON (no `JsonNumber`/`RawJson`), so it is in fact
+ * a `ReadonlyJsonValue`. It is typed `unknown` on purpose: a relay is untrusted,
+ * and `unknown` forces every caller to narrow each field through the strict
+ * guards rather than trust the shape a relay claimed.
+ */
 export function parseStrictJson(text: string, rejectDuplicateKeys = false): unknown {
   return materializeNumbers(parseJsonPreservingNumbers(text, rejectDuplicateKeys))
 }
