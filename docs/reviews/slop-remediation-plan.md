@@ -268,3 +268,33 @@ Two gate defects of my own were found and fixed this round:
 
 Both are the same mistake in different clothes: trusting a gate I had only ever
 run in one environment.
+
+---
+
+# Round 3
+
+Same isolation model as Round 2: one git worktree and branch per agent, no
+pushing, no rebasing onto master, and **no regenerating API contract artifacts**
+(the orchestrator regenerates once after merging). Round 2 merged five branches
+with zero conflicts under these rules.
+
+Ownership is carved so that `cmd/manifest/` belongs to exactly one agent (A),
+because several remaining issues straddle a CLI flag and its library field.
+
+- [ ] **A — taskfabric + cmd/manifest**: nostrig-c5ks, nostrig-hov9,
+      nostrig-stws, nostrig-ie6z, nostrig-mw3p, nostrig-jbmq; stretch:
+      nostrig-1d6n, nostrig-4nbq, nostrig-z56b, nostrig-3bvx, nostrig-mknd,
+      nostrig-y9ef
+- [ ] **B — web**: nostrig-0iv0, nostrig-0sls, nostrig-r0ip
+- [ ] **C — libraries**: nostrig-yijl, nostrig-j543, nostrig-28bg, nostrig-idfs
+      (`internal/nostr`, `internal/metrics`, `internal/converter`, `sdk/go`)
+- [ ] **D — scripts, deploy, CI, golden corpus**: nostrig-4h9x, nostrig-6fj3,
+      nostrig-y1b1, nostrig-yyhr, nostrig-g4ww, nostrig-6mms
+- [ ] **E — protocol/indexer correctness**: nostrig-5uvh, nostrig-rvgl,
+      nostrig-ku96
+
+Not scheduled: nostrig-6xq9 (design decision, not executable), nostrig-5ms
+(external ops), nostrig-tjbg and nostrig-0vtx (both blocked on larger
+migrations that would straddle A's area), and the correction-memo protocol
+items (nostrig-lxzf, nz9j, 4ml0, 5omn, b3e4, sq7x, kk4q, d1pv, ntu1), which are
+feature work rather than slop.
