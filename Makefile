@@ -84,6 +84,12 @@ test:
 
 vet:
 	$(GO_CMD) vet -mod=readonly ./...
+# Build-tagged files are invisible to `go build ./...` and to plain
+# `go test ./...`, so the live and compat tiers rotted unnoticed: their
+# fixtures kept calling Publisher.Publish with its old single-error signature
+# and nothing reported it until someone tried to run them. Type-check them on
+# every `vet` so a signature change cannot silently kill a tier again.
+	$(GO_CMD) vet -mod=readonly -tags 'manifest_acceptance nostrig_acceptance manifest_compat_live' ./...
 
 # Fail if `go mod tidy` would move go.mod or go.sum.
 #
