@@ -271,9 +271,15 @@ func (l *PolicyLoader) fetchCandidates(ctx context.Context, repository, policyEv
 		}
 		return nil, unresolvedError("no valid policy evidence found")
 	}
+	// Order ascending by created_at so the winner is the last element, applying
+	// the NIP-01 replaceable tie-break: on an equal created_at the LOWEST event
+	// ID wins. The winner is taken as candidates[len-1], so equal-created_at
+	// revisions are ordered by DESCENDING ID to place the lowest ID last. This
+	// matches indexer.replaceableEntityWins and web supersedes(); do not let it
+	// drift back to highest-ID-wins.
 	sort.Slice(candidates, func(i, j int) bool {
 		if candidates[i].Event.CreatedAt == candidates[j].Event.CreatedAt {
-			return candidates[i].EventID < candidates[j].EventID
+			return candidates[i].EventID > candidates[j].EventID
 		}
 		return candidates[i].Event.CreatedAt < candidates[j].Event.CreatedAt
 	})

@@ -40,8 +40,10 @@ func TestPolicyLoaderSelectsDeterministicallyAcrossRelayPermutations(t *testing.
 	repository := nip34.RepoAddress(owner.Public().Hex(), "repo")
 	first := signedPolicyEvent(t, owner, repository, 100, coordinatedPolicy(gonostr.Generate().Public().Hex()))
 	second := signedPolicyEvent(t, owner, repository, 100, coordinatedPolicy(gonostr.Generate().Public().Hex()))
+	// NIP-01 replaceable tie-break on an equal created_at: the LOWEST event ID
+	// wins, matching indexer.replaceableEntityWins and web supersedes().
 	want := first
-	if second.ID.Hex() > first.ID.Hex() {
+	if second.ID.Hex() < first.ID.Hex() {
 		want = second
 	}
 

@@ -569,9 +569,16 @@ func effectiveAllow(evidence indexstore.AuthorizationEvidence) bool {
 		evidence.Decision.Outcome == materializer.AuthorizationAllow
 }
 
+// replaceableEntityWins reports whether the candidate revision supersedes the
+// current one under the NIP-01 replaceable-event rule: the later created_at
+// wins, and on an equal created_at the LOWEST event ID is retained. This is the
+// Go mirror of web/src/domain/protocol/validate.ts supersedes(); the two must
+// agree or a projection and a client derivation could permanently disagree
+// about which of two same-second revisions is current. The tie-break must not
+// drift back to "highest ID wins" (see TestReplaceableEntityWinsNIP01TieBreak).
 func replaceableEntityWins(currentCreatedAt int64, currentEventID string, candidateCreatedAt int64, candidateEventID string) bool {
 	if currentCreatedAt != candidateCreatedAt {
 		return currentCreatedAt < candidateCreatedAt
 	}
-	return currentEventID < candidateEventID
+	return currentEventID > candidateEventID
 }

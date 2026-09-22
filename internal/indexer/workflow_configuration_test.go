@@ -187,8 +187,10 @@ func TestWorkflowConcurrentSiblingsPickOneDeterministicWinner(t *testing.T) {
 	), s.at.Add(time.Minute))
 	ingestAll(t, idx, []*gonostr.Event{root, siblingA, siblingB})
 
+	// NIP-01 replaceable tie-break on an equal created_at: the LOWEST event ID
+	// wins (see replaceableEntityWins / TestReplaceableEntityWinsNIP01TieBreak).
 	expected := siblingA.ID.Hex()
-	if siblingB.ID.Hex() > expected {
+	if siblingB.ID.Hex() < expected {
 		expected = siblingB.ID.Hex()
 	}
 	current, found := workflowCurrent(t, idx, s.repository, s.repository)
