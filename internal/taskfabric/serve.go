@@ -487,7 +487,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		issue = normalizedIssue
 		record, err := h.Ledger.MutateTask(ctx, id, func(current *TaskRecord) (TaskMutationResult, error) {
 			if current != nil {
-				return TaskMutationResult{}, &ConflictError{Resource: "task", Reason: "already_exists", ActualEventID: current.EventID, Assignee: current.Issue.Assignee, Status: statusString(current.Issue)}
+				return TaskMutationResult{}, &ConflictError{Resource: "task", Reason: "already_exists", ActualEventID: current.EventID, Assignee: current.Issue.Assignee, Status: nip34.StatusString(current.Issue.Status)}
 			}
 			return TaskMutationResult{Issue: issue, ProtocolDelta: cloneTaskProtocolDelta(richDelta)}, nil
 		})
