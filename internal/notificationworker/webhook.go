@@ -187,6 +187,29 @@ func (a *WebhookAdapter) Channel() protocol.NotificationChannelV1 {
 	return a.channel
 }
 
+// validateAtBoot refuses a webhook adapter that can never post: no compiled
+// target to address, no renderer to produce a body, or no dependencies to dial
+// with. Each is fixed at construction and independent of network state, so
+// rejecting it here surfaces the misconfiguration to an operator rather than
+// dead-lettering every job. newWebhookAdapterForChannel already establishes all
+// three, so this bites only an adapter assembled without its constructor (for
+// example a zero-value literal on a valid channel).
+func (a *WebhookAdapter) validateAtBoot() error {
+	if a == nil {
+		return errors.New("webhook adapter is nil")
+	}
+	if len(a.targets) == 0 {
+		return errors.New("webhook adapter has no compiled targets")
+	}
+	if a.render == nil {
+		return errors.New("webhook adapter has no message renderer")
+	}
+	if a.deps.resolver == nil || a.deps.dialer == nil || a.deps.now == nil {
+		return errors.New("webhook adapter dependencies are incomplete")
+	}
+	return nil
+}
+
 // Deliver signs and posts one redacted message. targetRef is used only for the
 // local allowlist lookup and is never copied into the body, headers, or errors.
 func (a *WebhookAdapter) Deliver(ctx context.Context, targetRef string, message AdapterMessage) error {

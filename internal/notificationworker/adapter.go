@@ -105,6 +105,20 @@ func NewStdoutAdapter(writer io.Writer, channel protocol.NotificationChannelV1) 
 
 func (a *StdoutAdapter) Channel() protocol.NotificationChannelV1 { return a.channel }
 
+// validateAtBoot refuses a stdout adapter that has no writer: it would fail
+// Deliver's first Write regardless of anything external. NewStdoutAdapter
+// already enforces this, so the check bites only an adapter assembled without
+// its constructor.
+func (a *StdoutAdapter) validateAtBoot() error {
+	if a == nil {
+		return fmt.Errorf("stdout adapter is nil")
+	}
+	if a.Writer == nil {
+		return fmt.Errorf("stdout adapter has no writer")
+	}
+	return nil
+}
+
 // Deliver writes one redacted record.
 //
 // Writes are serialized because two concurrent routes interleaving mid-line
@@ -132,7 +146,24 @@ type AdapterRegistry struct {
 	adapters map[protocol.NotificationChannelV1]DeliveryAdapter
 }
 
-// NewAdapterRegistry constructs a registry over explicitly enabled adapters.
+// bootValidator is implemented by adapters that can tell at construction time,
+// independent of network state, that they can never deliver -- a webhook with no
+// compiled targets, a stdout adapter with no writer. It is deliberately narrow:
+// it reports only that the adapter as configured cannot possibly succeed, never
+// that a reachable target happens to be down today. That distinction is the
+// whole point of the boot check (nostrig-74iy): a clearly-broken adapter is an
+// operator's misconfiguration and belongs where the operator sees it, at boot,
+// not dead-lettering every job at delivery time; a live target that is
+// unreachable now is a delivery failure the drain lane already handles.
+type bootValidator interface {
+	validateAtBoot() error
+}
+
+// NewAdapterRegistry constructs a registry over explicitly enabled adapters. It
+// refuses an adapter that is clearly-broken -- nil, on a channel with no
+// external adapter, a duplicate channel, or one whose own boot validation shows
+// it can never deliver -- so the failure surfaces here rather than as a dead
+// letter on the first job.
 func NewAdapterRegistry(adapters ...DeliveryAdapter) (*AdapterRegistry, error) {
 	registry := &AdapterRegistry{adapters: map[protocol.NotificationChannelV1]DeliveryAdapter{}}
 	for index, adapter := range adapters {
@@ -142,6 +173,11 @@ func NewAdapterRegistry(adapters ...DeliveryAdapter) (*AdapterRegistry, error) {
 		channel := adapter.Channel()
 		if !channel.Valid() || channel == protocol.NotificationChannelInbox {
 			return nil, fmt.Errorf("channel %q has no external adapter", channel)
+		}
+		if validator, ok := adapter.(bootValidator); ok {
+			if err := validator.validateAtBoot(); err != nil {
+				return nil, fmt.Errorf("adapter at index %d for channel %q cannot deliver as configured: %w", index, channel, err)
+			}
 		}
 		if _, exists := registry.adapters[channel]; exists {
 			return nil, fmt.Errorf("channel %q already has an adapter", channel)

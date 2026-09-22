@@ -350,6 +350,35 @@ func TestAdapterFailureIsBoundedAndIsolated(t *testing.T) {
 	}
 }
 
+// A clearly-broken adapter is refused at boot, not at the first delivery
+// (nostrig-74iy).
+//
+// "Clearly-broken" means the adapter as configured cannot possibly succeed
+// regardless of network state: here, a webhook adapter assembled without its
+// validating constructor, so it carries a valid channel but no compiled target
+// to address. Rejecting it in NewAdapterRegistry surfaces the misconfiguration
+// to an operator instead of dead-lettering every job. A live target that is
+// merely unreachable is NOT clearly-broken and stays a delivery-time failure --
+// see TestAdapterFailureIsBoundedAndIsolated.
+func TestAdapterRegistryRejectsClearlyBrokenAdapterAtBoot(t *testing.T) {
+	broken := &WebhookAdapter{channel: protocol.NotificationChannelWebhook}
+	if broken.Channel() != protocol.NotificationChannelWebhook {
+		t.Fatalf("fixture channel = %q; the boot check must be what rejects it, not an invalid channel", broken.Channel())
+	}
+	if _, err := NewAdapterRegistry(broken); err == nil {
+		t.Fatal("registry accepted a webhook adapter with no compiled targets; it would dead-letter every job at delivery time")
+	}
+
+	// A properly constructed adapter on the same channel still boots.
+	good, err := NewWebhookAdapter(webhookTestConfig(bytes.Repeat([]byte{0x2b}, MinWebhookSecretBytes)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewAdapterRegistry(good); err != nil {
+		t.Fatalf("registry refused a valid webhook adapter: %v", err)
+	}
+}
+
 type failingAdapter struct {
 	channel protocol.NotificationChannelV1
 }

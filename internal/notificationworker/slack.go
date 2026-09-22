@@ -42,6 +42,16 @@ func (a *SlackAdapter) Channel() protocol.NotificationChannelV1 {
 	return protocol.NotificationChannelSlack
 }
 
+// validateAtBoot defers to the wrapped webhook adapter: a Slack adapter with no
+// underlying webhook, or one whose webhook can never post, is clearly-broken and
+// refused at boot rather than at the first delivery attempt.
+func (a *SlackAdapter) validateAtBoot() error {
+	if a == nil || a.webhook == nil {
+		return errors.New("slack adapter is not configured")
+	}
+	return a.webhook.validateAtBoot()
+}
+
 func (a *SlackAdapter) Deliver(ctx context.Context, targetRef string, message AdapterMessage) error {
 	if a == nil || a.webhook == nil {
 		return Permanent(errors.New("slack adapter is not configured"))
