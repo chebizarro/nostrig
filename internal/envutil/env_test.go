@@ -3,11 +3,13 @@ package envutil
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -77,11 +79,31 @@ func TestProductionEnvReadsUseCanonicalName(t *testing.T) {
 // predicate that matches only "production" silently treats MANIFEST_ENV=prod as
 // development: that was the live divergence, where cmd/manifest's Gitea-token
 // guard stopped enforcing production for MANIFEST_ENV=prod while the signer and
-// relay paths still refused raw secrets. Re-deriving the predicate is how the
-// spellings drift apart, so route production checks through
-// cliapp.IsProductionEnv instead of comparing the raw value here.
+// relay paths still refused raw secrets.
+//
+// This is structural rather than textual (nostrig-jecf). The round-4 version
+// grepped each file for the literal "production" without "prod"; it was complete
+// for the tree it shipped with but blind to a future predicate that avoided the
+// literal, and could be fooled by a "prod" that appeared for an unrelated
+// reason. Here we parse every non-test file under internal/ and cmd/ with
+// go/ast, find each function that compares the ManifestEnvName value to string
+// literals -- directly or through a local variable it was assigned into -- and
+// require the set of literals it accepts to be EXACTLY {"prod", "production"}. A
+// function that compares to "production" alone is missing "prod" and fails; so
+// does one that adds a spelling nothing else honours. The canonical predicate is
+// cliapp.IsProductionEnv -- route production checks through it rather than
+// re-deriving the comparison, which is how the spellings drift.
+//
+// We pin the accepted-VALUE set rather than asserting a single canonical
+// predicate because the tree legitimately carries two today
+// (cliapp.IsProductionEnv and taskfabric.serveProductionMode), both outside this
+// package and neither one this rule test may rewrite. The value-set form catches
+// the same drift the single-predicate form would, without demanding a refactor
+// this test cannot make.
 func TestProductionModePredicatesFailClosed(t *testing.T) {
+	acceptedProductionValues := []string{"prod", "production"}
 	root := filepath.Join("..", "..")
+	predicates := 0
 	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
@@ -90,16 +112,30 @@ func TestProductionModePredicatesFailClosed(t *testing.T) {
 			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return nil
 			}
-			body, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			text := string(body)
-			if !strings.Contains(text, "ManifestEnvName") {
+			file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			if parseErr != nil {
+				// A file that does not parse cannot host a predicate; syntax is
+				// the build and vet gates' job, not this rule's.
 				return nil
 			}
-			if strings.Contains(text, `"production"`) && !strings.Contains(text, `"prod"`) {
-				t.Errorf("%s derives production mode from ManifestEnvName but matches only \"production\", not \"prod\"; use cliapp.IsProductionEnv so MANIFEST_ENV=prod still fails closed", filepath.ToSlash(path))
+			if !fileReferencesSelector(file, "ManifestEnvName") {
+				return nil
+			}
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Body == nil {
+					continue
+				}
+				accepted := manifestEnvComparisonValues(fn)
+				if len(accepted) == 0 {
+					continue
+				}
+				predicates++
+				if !stringSetEquals(accepted, acceptedProductionValues) {
+					t.Errorf("%s: %s compares the MANIFEST_ENV value to %v, but every production predicate must accept exactly %v; "+
+						"route the check through cliapp.IsProductionEnv so MANIFEST_ENV=prod still fails closed",
+						filepath.ToSlash(path), fn.Name.Name, sortedStringKeys(accepted), acceptedProductionValues)
+				}
 			}
 			return nil
 		})
@@ -107,6 +143,215 @@ func TestProductionModePredicatesFailClosed(t *testing.T) {
 			t.Fatalf("scan %s: %v", dir, err)
 		}
 	}
+	if predicates == 0 {
+		t.Fatal("no function compared the MANIFEST_ENV value to any literal; this rule would pass vacuously, " +
+			"which usually means the production value is now read some way this test cannot see")
+	}
+}
+
+// fileReferencesSelector reports whether the parsed file mentions a selector
+// whose final identifier is name (e.g. envutil.ManifestEnvName). It is the cheap
+// gate that keeps the per-function analysis off files that cannot host a
+// production predicate.
+func fileReferencesSelector(file *ast.File, name string) bool {
+	found := false
+	ast.Inspect(file, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok && selector.Sel != nil && selector.Sel.Name == name {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// manifestEnvComparisonValues returns the set of string literals a function
+// compares the ManifestEnvName environment value against, whether directly
+// (envutil.Get(envutil.ManifestEnvName) == "production") or through a local
+// variable the value was assigned into (env := ...ManifestEnvName...; env ==
+// "prod"). It reads the three comparison forms the predicates in this tree use:
+// == / != operators, switch tags, and strings.EqualFold. A function that never
+// compares the value returns an empty set and is not treated as a predicate.
+//
+// It deliberately does not chase the value through user-defined helpers or
+// across packages: the canonical predicate cliapp.IsProductionEnv lives outside
+// this walk on purpose, which is exactly why this rule pins the accepted VALUE
+// set of the in-tree comparisons rather than asserting a single predicate. A new
+// predicate that hid the comparison inside its own helper would still have to
+// spell the literals somewhere those helpers can be read, and the vacuity guard
+// in the caller fails loudly if the value ever stops being compared here at all.
+func manifestEnvComparisonValues(fn *ast.FuncDecl) map[string]struct{} {
+	derived := manifestEnvDerivedIdents(fn)
+	values := map[string]struct{}{}
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.BinaryExpr:
+			if typed.Op != token.EQL && typed.Op != token.NEQ {
+				return true
+			}
+			if literal, ok := stringLiteralValue(typed.Y); ok && exprReadsManifestEnv(typed.X, derived) {
+				values[literal] = struct{}{}
+			}
+			if literal, ok := stringLiteralValue(typed.X); ok && exprReadsManifestEnv(typed.Y, derived) {
+				values[literal] = struct{}{}
+			}
+		case *ast.SwitchStmt:
+			if typed.Tag == nil || !exprReadsManifestEnv(typed.Tag, derived) {
+				return true
+			}
+			for _, statement := range typed.Body.List {
+				clause, ok := statement.(*ast.CaseClause)
+				if !ok {
+					continue
+				}
+				for _, expression := range clause.List {
+					if literal, ok := stringLiteralValue(expression); ok {
+						values[literal] = struct{}{}
+					}
+				}
+			}
+		case *ast.CallExpr:
+			// strings.EqualFold(env, "Production") is a case-insensitive equality
+			// test -- the direct analog of ==, and a plausible way to re-derive
+			// the predicate while avoiding the == this rule keys on. When one
+			// argument reads the env value, the string-literal arguments beside it
+			// are the accepted values.
+			if !isEqualFoldCall(typed.Fun) {
+				return true
+			}
+			readsEnv := false
+			for _, argument := range typed.Args {
+				if exprReadsManifestEnv(argument, derived) {
+					readsEnv = true
+				}
+			}
+			if !readsEnv {
+				return true
+			}
+			for _, argument := range typed.Args {
+				if literal, ok := stringLiteralValue(argument); ok {
+					values[literal] = struct{}{}
+				}
+			}
+		}
+		return true
+	})
+	return values
+}
+
+// isEqualFoldCall reports whether fun names strings.EqualFold (or any EqualFold
+// selector), the case-insensitive string equality this tree would reach for.
+func isEqualFoldCall(fun ast.Expr) bool {
+	selector, ok := fun.(*ast.SelectorExpr)
+	return ok && selector.Sel != nil && selector.Sel.Name == "EqualFold"
+}
+
+// manifestEnvDerivedIdents collects, to a fixed point, the local identifiers
+// that carry the ManifestEnvName value: a name assigned from an expression that
+// reads ManifestEnvName, or from an already-derived name (env := Get(...); lower
+// := strings.ToLower(env)), is itself derived.
+func manifestEnvDerivedIdents(fn *ast.FuncDecl) map[string]struct{} {
+	derived := map[string]struct{}{}
+	for {
+		changed := false
+		mark := func(target ast.Expr) {
+			ident, ok := target.(*ast.Ident)
+			if !ok || ident.Name == "_" {
+				return
+			}
+			if _, seen := derived[ident.Name]; !seen {
+				derived[ident.Name] = struct{}{}
+				changed = true
+			}
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.AssignStmt:
+				if len(typed.Lhs) == len(typed.Rhs) {
+					for index, rhs := range typed.Rhs {
+						if exprReadsManifestEnv(rhs, derived) {
+							mark(typed.Lhs[index])
+						}
+					}
+					return true
+				}
+				// a, b := f(...): a multi-value RHS taints every target.
+				for _, rhs := range typed.Rhs {
+					if exprReadsManifestEnv(rhs, derived) {
+						for _, lhs := range typed.Lhs {
+							mark(lhs)
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				for _, value := range typed.Values {
+					if exprReadsManifestEnv(value, derived) {
+						for _, ident := range typed.Names {
+							mark(ident)
+						}
+					}
+				}
+			}
+			return true
+		})
+		if !changed {
+			break
+		}
+	}
+	return derived
+}
+
+// exprReadsManifestEnv reports whether an expression subtree reads the
+// ManifestEnvName value -- either by naming the constant selector directly or by
+// referencing a local identifier already known to carry it.
+func exprReadsManifestEnv(expr ast.Expr, derived map[string]struct{}) bool {
+	found := false
+	ast.Inspect(expr, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.SelectorExpr:
+			if typed.Sel != nil && typed.Sel.Name == "ManifestEnvName" {
+				found = true
+			}
+		case *ast.Ident:
+			if _, ok := derived[typed.Name]; ok {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+func stringLiteralValue(expr ast.Expr) (string, bool) {
+	literal, ok := expr.(*ast.BasicLit)
+	if !ok || literal.Kind != token.STRING {
+		return "", false
+	}
+	value, err := strconv.Unquote(literal.Value)
+	if err != nil {
+		return "", false
+	}
+	return value, true
+}
+
+func stringSetEquals(set map[string]struct{}, want []string) bool {
+	if len(set) != len(want) {
+		return false
+	}
+	for _, value := range want {
+		if _, ok := set[value]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func sortedStringKeys(set map[string]struct{}) []string {
+	keys := make([]string, 0, len(set))
+	for key := range set {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // TestManifestEnvReadsGoThroughEnvutil widens the rule above (nostrig-uywm):
