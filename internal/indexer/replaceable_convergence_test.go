@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,6 +186,112 @@ func TestFormulaConvergenceLiveVsRebuildSameSecond(t *testing.T) {
 	if rebuiltRecord.ProjectionDigest != liveDigest {
 		t.Fatalf("projection digest diverged: live=%s rebuild=%s", liveDigest, rebuiltRecord.ProjectionDigest)
 	}
+}
+
+// TestMoleculeConvergenceLiveVsRebuildSameRevision feeds two runs for one
+// molecule-run coordinate at the SAME lifecycle revision but with different
+// content through BOTH the live fold and a full rebuild and asserts they select
+// the same run and projection digest (nostrig-38sr).
+//
+// Molecule-run resolution is a lifecycle-progression fold, not a replaceable
+// created_at/id tie-break: content is pinned at a lifecycle revision and a
+// same-revision content change is a molecule_plan_conflict the live
+// processMoleculeRun fold rejects (docs/designs/formula-molecule-runtime-contract
+// .md: "Molecule runs reject plan changes and non-monotonic lifecycle
+// revisions"). The rebuild walk previously advanced its winner on a permissive
+// '>=' lifecycle-revision comparison, so it climbed to the rejected same-revision
+// run and a full rebuild converged on different molecule state than live ingest
+// produced. Both folds now share moleculeRunSupersedes; this test fails if either
+// site is reverted to a hand-rolled walk that accepts the same-revision loser.
+func TestMoleculeConvergenceLiveVsRebuildSameRevision(t *testing.T) {
+	authorizer := &testAuthorizer{result: allowAuthorization()}
+	idx, _ := newTestIndexer(t, authorizer, nil, nil)
+	ctx := context.Background()
+
+	const sameSecond = int64(10)
+	key := indexstore.MoleculeRunKey{Repository: testRepository, RunID: "run-1"}
+
+	// Two runs for the same coordinate at the same lifecycle revision with different
+	// content (distinct instance keys), so they carry distinct event ids.
+	revA := signedMoleculeRunRevision(t, "instance-a", sameSecond)
+	revB := signedMoleculeRunRevision(t, "instance-b", sameSecond)
+	if revA.ID.Hex() == revB.ID.Hex() {
+		t.Fatal("test setup: the two revisions must have distinct event ids")
+	}
+
+	// The live fold keeps the first accepted run at a revision and rejects a later
+	// same-revision content change, so the ascending-sorted rebuild converges on the
+	// lowest-id run. Ingest the lower-id run first so it is the incumbent; the
+	// higher-id run is the rejected conflict. A rebuild that walked forward with '>='
+	// would instead climb to the higher id and diverge.
+	lower, higher := revA, revB
+	if higher.ID.Hex() < lower.ID.Hex() {
+		lower, higher = revB, revA
+	}
+	wantWinner := lower.ID.Hex()
+
+	first, err := idx.Ingest(ctx, SourceEnvelope{Event: lower})
+	if err != nil || first.Status != IngestApplied {
+		t.Fatalf("lower-id ingest: status=%s err=%v", first.Status, err)
+	}
+	second, err := idx.Ingest(ctx, SourceEnvelope{Event: higher})
+	if err != nil {
+		t.Fatalf("higher-id ingest: %v", err)
+	}
+	if second.Status != IngestRejected {
+		t.Fatalf("higher-id same-revision run status = %s, want rejected (the live fold pins revision content)", second.Status)
+	}
+
+	liveRecord, found, err := idx.MoleculeRun(ctx, key)
+	if err != nil || !found {
+		t.Fatalf("live molecule projection missing: found=%v err=%v", found, err)
+	}
+	if liveRecord.EventID != wantWinner {
+		t.Fatalf("live winner = %s, want first-ingested revision %s", liveRecord.EventID, wantWinner)
+	}
+	liveDigest := liveRecord.ProjectionDigest
+
+	// Rebuild from the same retained inputs and require identical resolution.
+	result, err := idx.RebuildRepository(ctx, testRepository, RebuildOptions{Mode: indexstore.RebuildFullHistory})
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if !result.Activated {
+		t.Fatalf("rebuild did not activate: %#v", result)
+	}
+
+	rebuiltRecord, found, err := idx.MoleculeRun(ctx, key)
+	if err != nil || !found {
+		t.Fatalf("rebuilt molecule projection missing: found=%v err=%v", found, err)
+	}
+	if rebuiltRecord.EventID != wantWinner {
+		t.Fatalf("rebuild winner = %s, want %s (rebuild diverged from the live molecule fold)", rebuiltRecord.EventID, wantWinner)
+	}
+	if rebuiltRecord.ProjectionDigest != liveDigest {
+		t.Fatalf("projection digest diverged: live=%s rebuild=%s", liveDigest, rebuiltRecord.ProjectionDigest)
+	}
+}
+
+func signedMoleculeRunRevision(t *testing.T, instanceKey string, createdAt int64) *gonostr.Event {
+	t.Helper()
+	run := protocol.MoleculeRunV1{
+		Schema: protocol.SchemaMoleculeRunV1, Repository: testRepository, RunID: "run-1",
+		InstanceKey: instanceKey, FormulaID: "formula", FormulaRevision: strings.Repeat("1", 64),
+		ProtoDigest: strings.Repeat("2", 64), PlanDigest: strings.Repeat("3", 64),
+		Category: protocol.FormulaCategoryWork, Mode: protocol.MoleculeModePersistent,
+		Lifecycle: protocol.MoleculeLifecyclePreparing, LifecycleRevision: 1, CreatedAt: createdAt,
+		RootTaskID: "task",
+		Steps:      []protocol.MoleculeStepBindingV1{{StepKey: "root", TaskID: "task", Queue: "default", TemplateID: "template"}},
+		Edges:      []protocol.MoleculeEdgeBindingV1{},
+	}
+	event, err := nip34.BuildMoleculeRunEntityEvent(run, time.Unix(createdAt, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := event.Sign([32]byte{7}); err != nil {
+		t.Fatal(err)
+	}
+	return event
 }
 
 func signedFormulaRevision(t *testing.T, name string, createdAt int64) *gonostr.Event {

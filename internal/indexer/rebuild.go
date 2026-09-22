@@ -1792,14 +1792,16 @@ func (i *Indexer) rebuildFormulaMoleculeGateProjections(ctx context.Context, gen
 		}
 	}
 	for key, candidates := range molecules {
-		// Molecule-run winner selection is a lifecycle-progression fold, NOT the
-		// NIP-01 replaceable tie-break: the ascending sort plus the monotonic forward
-		// walk below advance through equal-plan, non-decreasing lifecycle revisions.
-		// On a created_at/id tie between byte-identical runs it keeps highest-id,
-		// matching the live processMoleculeRun fold; it deliberately does not use
-		// replaceableEntityWins (web resolves molecule-run by supersedes() but
-		// lifecycle-blind, so the models differ by more than the tie). See
-		// nostrig-9xac.
+		// Molecule-run winner selection folds through the SAME moleculeRunSupersedes
+		// predicate the live processMoleculeRun fold uses, so a full rebuild converges
+		// on exactly the run live selected instead of the two walks drifting apart
+		// (nostrig-38sr). The ascending sort makes the fold deterministic; the winner
+		// advances only on a strictly higher lifecycle revision (unchanged plan digest,
+		// non-decreasing lifecycle rank), and a changed-content run at an unchanged
+		// revision is a rejected conflict that never overwrites the incumbent. This
+		// walk previously used a permissive '>=' comparison that silently accepted such
+		// a same-revision run, so a rebuild could converge on different state than live.
+		// Byte-identical duplicates keep the highest (created_at,event_id).
 		sort.Slice(candidates, func(a, b int) bool {
 			if candidates[a].Run.LifecycleRevision != candidates[b].Run.LifecycleRevision {
 				return candidates[a].Run.LifecycleRevision < candidates[b].Run.LifecycleRevision
@@ -1811,7 +1813,7 @@ func (i *Indexer) rebuildFormulaMoleculeGateProjections(ctx context.Context, gen
 		})
 		winner := candidates[0]
 		for _, candidate := range candidates[1:] {
-			if candidate.Run.PlanDigest == winner.Run.PlanDigest && candidate.Run.LifecycleRevision >= winner.Run.LifecycleRevision && moleculeLifecycleRank(candidate.Run.Lifecycle) >= moleculeLifecycleRank(winner.Run.Lifecycle) {
+			if moleculeRunSupersedes(winner, candidate) {
 				winner = candidate
 			}
 		}

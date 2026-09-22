@@ -3,7 +3,6 @@ package indexer
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -43,30 +42,15 @@ func (i *Indexer) processMoleculeRun(ctx context.Context, source SourceEnvelope,
 	accepted := true
 	selectCandidate := !found
 	if found {
-		currentJSON, _ := json.Marshal(current.Run)
-		candidateJSON, _ := json.Marshal(candidate.Run)
-		if run.PlanDigest != current.Run.PlanDigest || run.LifecycleRevision < current.Run.LifecycleRevision || moleculeLifecycleRank(run.Lifecycle) < moleculeLifecycleRank(current.Run.Lifecycle) {
-			accepted = false
-		} else if run.LifecycleRevision == current.Run.LifecycleRevision {
-			if !bytes.Equal(currentJSON, candidateJSON) {
-				accepted = false
-			} else {
-				// Reached only for BYTE-IDENTICAL runs at the same LifecycleRevision
-				// (the bytes.Equal branch). This is deliberately NOT the NIP-01
-				// replaceable tie-break: molecule-run resolution is a
-				// lifecycle-progression fold, and here both events carry identical
-				// content, so the choice only picks which duplicate event id is cited
-				// -- never which state wins. It keeps highest-id to match the rebuild
-				// fold in rebuildFormulaMoleculeGateProjections rather than routing
-				// through replaceableEntityWins. web's projectEntity resolves
-				// molecule-run by supersedes() but is lifecycle-blind, so flipping this
-				// tie would not reconcile the two models and would only relabel an
-				// identical run. See nostrig-9xac.
-				selectCandidate = current.EventCreatedAt < candidate.EventCreatedAt || current.EventCreatedAt == candidate.EventCreatedAt && current.EventID < candidate.EventID
-			}
-		} else {
-			selectCandidate = true
-		}
+		// Selection uses the single moleculeRunSupersedes predicate shared with the
+		// rebuildFormulaMoleculeGateProjections walk so a full rebuild converges on
+		// exactly this run (nostrig-38sr). A run is still recorded as applied (an
+		// idempotent no-op) when it is a byte-identical duplicate that merely lost the
+		// same-revision id tie; every other non-superseding run -- a plan change, a
+		// revision regression, or a changed-content run at an unchanged revision -- is
+		// a rejected molecule conflict.
+		selectCandidate = moleculeRunSupersedes(current, candidate)
+		accepted = selectCandidate || bytes.Equal(current.RunJSON, candidate.RunJSON)
 	}
 	disposition := indexstore.DispositionApplied
 	reason := indexstore.ReasonCode("")
@@ -111,6 +95,42 @@ func (i *Indexer) processMoleculeRun(ctx context.Context, source SourceEnvelope,
 		return IngestResult{}, err
 	}
 	return IngestResult{Status: status, EventID: event.EventID, RawDigest: event.RawDigest, Disposition: disposition, Reason: reason, ProjectionRevision: candidate.ProjectionDigest}, nil
+}
+
+// moleculeRunSupersedes reports whether candidate should replace current as the
+// molecule-run projection winner. It is the single acceptance predicate shared by
+// the live processMoleculeRun fold and the rebuildFormulaMoleculeGateProjections
+// walk, so a full-history rebuild converges on exactly the run the live fold
+// selected (nostrig-38sr) instead of the two folds hand-rolling divergent walks.
+//
+// Molecule-run resolution is a lifecycle-progression fold, NOT a replaceable
+// created_at/id tie-break. A run advances the winner only by STRICTLY increasing
+// its lifecycle revision under an unchanged plan digest and non-decreasing
+// lifecycle rank. A run at the SAME revision whose content changed is a conflict,
+// not an advance: pour/promote/burn bump the revision on every legitimate
+// transition and reject changed inputs under a fixed instance key with
+// molecule_plan_conflict (docs/designs/formula-molecule-runtime-contract.md:
+// "Molecule runs reject plan changes and non-monotonic lifecycle revisions"), so
+// a same-revision content change never overwrites the incumbent. Byte-identical
+// duplicates at the same revision keep the highest (created_at,event_id); that
+// only relabels which duplicate event id is cited, never which state wins, and is
+// deliberately not routed through replaceableEntityWins because web resolves
+// molecule-run by supersedes() lifecycle-blind (nostrig-9xac).
+func moleculeRunSupersedes(current, candidate indexstore.MoleculeRunRecord) bool {
+	if candidate.Run.PlanDigest != current.Run.PlanDigest {
+		return false
+	}
+	if moleculeLifecycleRank(candidate.Run.Lifecycle) < moleculeLifecycleRank(current.Run.Lifecycle) {
+		return false
+	}
+	if candidate.Run.LifecycleRevision != current.Run.LifecycleRevision {
+		return candidate.Run.LifecycleRevision > current.Run.LifecycleRevision
+	}
+	if !bytes.Equal(current.RunJSON, candidate.RunJSON) {
+		return false
+	}
+	return current.EventCreatedAt < candidate.EventCreatedAt ||
+		current.EventCreatedAt == candidate.EventCreatedAt && current.EventID < candidate.EventID
 }
 
 func moleculeLifecycleRank(l protocol.MoleculeLifecycle) int {
