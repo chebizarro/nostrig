@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -113,5 +114,40 @@ func (e *UnservedMethodError) Error() string {
 		return ""
 	}
 	return fmt.Sprintf("method %s is admitted by this installation but the v1 GraphQL API exposes no field for it", e.Method)
+}
+
+// parseRetryAfterSeconds reads the retry hint out of the coordinator's exact
+// rate-limit wording, "rate-limited, retry after Ns". A message this client
+// cannot parse yields a zero duration rather than a guess.
+//
+// TEMPORARY compatibility shim. The backoff now travels structurally in the
+// retry_after_seconds extension (nostrig-hlvo / 7db5bf5); classify reads that
+// first and only falls back here when it is absent, i.e. against a server that
+// predates the extension. REMOVE this function and its caller once no such
+// server can be deployed against this SDK -- the prose parse is then dead and
+// RateLimitedMessage's wording stops being a load-bearing machine API. Tracked
+// by nostrig-idfs.
+func parseRetryAfterSeconds(message string) time.Duration {
+	const marker = "retry after "
+	index := strings.Index(message, marker)
+	if index < 0 {
+		return 0
+	}
+	rest := message[index+len(marker):]
+	end := strings.IndexByte(rest, 's')
+	if end <= 0 {
+		return 0
+	}
+	seconds := 0
+	for _, r := range rest[:end] {
+		if r < '0' || r > '9' {
+			return 0
+		}
+		seconds = seconds*10 + int(r-'0')
+	}
+	if seconds <= 0 {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
 }
 
