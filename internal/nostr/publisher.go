@@ -642,36 +642,12 @@ func BuildContextVMCommand(method, recipient string, params any, now time.Time) 
 	return &gonostr.Event{Kind: gonostr.Kind(KindContextVMIntent), CreatedAt: gonostr.Timestamp(now.Unix()), Tags: tags, Content: string(content)}, nil
 }
 
-func BuildClaimDispatch(taskID, claimer, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildClaimDispatchAtRevision(taskID, claimer, "", recipient, now)
-}
-
-func BuildClaimDispatchAtRevision(taskID, claimer, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildContextVMCommand("task/claim", recipient, map[string]string{"task_id": taskID, "claimer": claimer, "base_event_id": baseEventID, "dispatch": "fleet-worker"}, now)
-}
-
 func BuildAssignCommand(taskID, assignee, recipient string, now time.Time) (*gonostr.Event, error) {
 	return BuildAssignCommandAtRevision(taskID, assignee, "", recipient, now)
 }
 
 func BuildAssignCommandAtRevision(taskID, assignee, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
 	return BuildContextVMCommand("task/assign", recipient, map[string]string{"task_id": taskID, "assignee": assignee, "base_event_id": baseEventID}, now)
-}
-
-func BuildCloseCommandAtRevision(taskID, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildContextVMCommand("task/close", recipient, map[string]string{"task_id": taskID, "base_event_id": baseEventID}, now)
-}
-
-func BuildQueueEnqueueCommandAtRevision(repoAddr, queue, taskID, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildContextVMCommand("queue/enqueue", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue, "task_id": taskID, "base_event_id": baseEventID}, now)
-}
-
-func BuildQueueDequeueCommandAtRevision(repoAddr, queue, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildContextVMCommand("queue/dequeue", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue, "base_event_id": baseEventID}, now)
-}
-
-func BuildQueueListCommandForRepo(repoAddr, queue, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildContextVMCommand("queue/list", recipient, map[string]string{"repo_addr": repoAddr, "queue": queue}, now)
 }
 
 func StatusString(s beadspb.Status) string {

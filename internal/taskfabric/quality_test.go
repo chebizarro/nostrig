@@ -141,7 +141,7 @@ func TestQueueListAnnotatesQuality(t *testing.T) {
 	ledger := &memoryLedger{tasks: map[string]*beadspb.Issue{}, queues: map[string][]string{"30617:owner:repo|backlog": {"task-1"}}}
 	h := testHandler(ledger)
 	h.Quality = staticQuality{values: map[string]QualityResult{"task-1": {State: QualityFailing, Result: "fail", Reason: "drift"}}}
-	req, _ := nip34.BuildQueueListCommandForRepo("30617:owner:repo", "backlog", "server", time.Unix(1, 0))
+	req, _ := nip34.BuildContextVMCommand("queue/list", "server", map[string]string{"repo_addr": "30617:owner:repo", "queue": "backlog"}, time.Unix(1, 0))
 	req.ID, req.PubKey = testID(32), testPubKey(1)
 	resp, err := h.HandleIntent(context.Background(), req, time.Unix(2, 0))
 	if err != nil {
@@ -173,7 +173,7 @@ func TestQualityGatedCloseBlockedUntilTrustedQualityPasses(t *testing.T) {
 	h.ClosePolicy.RequireQuality = true
 	h.Quality = quality
 	closeRequest := func(id byte) *gonostr.Event {
-		req, _ := nip34.BuildCloseCommandAtRevision("task-1", ledger.taskRevision("task-1"), "server", time.Unix(int64(id), 0))
+		req, _ := nip34.BuildContextVMCommand("task/close", "server", map[string]string{"task_id": "task-1", "base_event_id": ledger.taskRevision("task-1")}, time.Unix(int64(id), 0))
 		req.ID, req.PubKey = testID(id), testPubKey(1)
 		return req
 	}

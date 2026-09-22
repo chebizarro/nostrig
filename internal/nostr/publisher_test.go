@@ -314,7 +314,7 @@ func TestQueueCollectionPersistsCanonicalReservation(t *testing.T) {
 }
 
 func TestBuildContextVMCommand(t *testing.T) {
-	ev, err := BuildClaimDispatch("task-1", "agent-a", "recipient-pubkey", time.Unix(1, 0))
+	ev, err := BuildContextVMCommand("task/claim", "recipient-pubkey", map[string]string{"task_id": "task-1", "claimer": "agent-a", "base_event_id": "", "dispatch": "fleet-worker"}, time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
