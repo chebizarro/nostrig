@@ -553,26 +553,51 @@ func (o *serviceObserver) handleMetrics(w http.ResponseWriter, _ *http.Request) 
 	o.mu.RUnlock()
 
 	var b bytes.Buffer
-	writeMetric(&b, "nostrig_events_processed_total", counters.Processed)
+	// The fixed process-wide series carry # HELP and # TYPE like the registry
+	// families below them, so rate() over the counters is guarded and the whole
+	// endpoint reads as one typed exposition. They are label-less scalars, built
+	// per scrape from the current snapshot; a Family owns their name/help/kind.
+	counter := func(name, help string, value uint64) {
+		f := metrics.NewFamily(name, help, metrics.KindCounter, nil, nil)
+		f.Set(float64(value))
+		f.Write(&b)
+	}
+	gauge := func(name, help string, value float64) {
+		f := metrics.NewFamily(name, help, metrics.KindGauge, nil, nil)
+		f.Set(value)
+		f.Write(&b)
+	}
+	counter("nostrig_events_processed_total", "Task-state events processed by this coordinator.", counters.Processed)
 	published := counters.Published
 	if outbox.PublishedTotal > published {
 		published = outbox.PublishedTotal
 	}
-	writeMetric(&b, "nostrig_events_published_total", published)
-	writeMetric(&b, "nostrig_conflicts_total", counters.Conflicts)
-	writeMetric(&b, "nostrig_denials_total", counters.Denials)
-	writeMetric(&b, "nostrig_retries_total", outbox.RetryTotal)
-	writeMetric(&b, "nostrig_dead_letters_total", outbox.DeadLetterTotal)
-	writeMetric(&b, "nostrig_replays_total", counters.Replays)
-	writeMetric(&b, "nostrig_outbox_queue_depth", uint64(outbox.QueueDepth))
-	writeMetric(&b, "nostrig_outbox_dead_letter_depth", uint64(outbox.DeadLetters))
+	counter("nostrig_events_published_total", "Task-state events published by this coordinator.", published)
+	counter("nostrig_conflicts_total", "Mutations rejected as conflicts.", counters.Conflicts)
+	counter("nostrig_denials_total", "Requests refused by authorization.", counters.Denials)
+	counter("nostrig_retries_total", "Outbox publication retries.", outbox.RetryTotal)
+	counter("nostrig_dead_letters_total", "Outbox entries moved to the dead-letter queue.", outbox.DeadLetterTotal)
+	counter("nostrig_replays_total", "Command-journal replays.", counters.Replays)
+	gauge("nostrig_outbox_queue_depth", "Pending entries in the durable outbox.", float64(outbox.QueueDepth))
+	gauge("nostrig_outbox_dead_letter_depth", "Entries in the outbox dead-letter queue.", float64(outbox.DeadLetters))
+	readyValue := 0.0
 	if ready {
-		writeMetric(&b, "nostrig_ready", 1)
-	} else {
-		writeMetric(&b, "nostrig_ready", 0)
+		readyValue = 1
 	}
-	writeEventMetrics(&b, "processed", lastProcessed)
-	writeEventMetrics(&b, "published", lastPublished)
+	gauge("nostrig_ready", "1 when the coordinator reports ready, 0 otherwise.", readyValue)
+	// The last-event series pair a timestamp gauge with an info line whose label
+	// is the event id. Only the timestamp is a registered family: the info line
+	// is regenerated per scrape rather than held, because a persistent family
+	// would accumulate one stale series per event id and this endpoint's whole
+	// design is bounded cardinality.
+	if !lastProcessed.At.IsZero() {
+		gauge("nostrig_last_processed_event_timestamp_seconds", "Unix time of the last processed event.", float64(lastProcessed.At.Unix()))
+		fmt.Fprintf(&b, "nostrig_last_processed_event_info{event_id=%s} 1\n", strconv.Quote(lastProcessed.ID))
+	}
+	if !lastPublished.At.IsZero() {
+		gauge("nostrig_last_published_event_timestamp_seconds", "Unix time of the last published event.", float64(lastPublished.At.Unix()))
+		fmt.Fprintf(&b, "nostrig_last_published_event_info{event_id=%s} 1\n", strconv.Quote(lastPublished.ID))
+	}
 	names := make([]string, 0, len(histograms))
 	for name := range histograms {
 		names = append(names, name)
@@ -696,18 +721,6 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
-}
-
-func writeMetric(b *bytes.Buffer, name string, value uint64) {
-	fmt.Fprintf(b, "%s %d\n", name, value)
-}
-
-func writeEventMetrics(b *bytes.Buffer, kind string, event observedEvent) {
-	if event.At.IsZero() {
-		return
-	}
-	fmt.Fprintf(b, "nostrig_last_%s_event_timestamp_seconds %d\n", kind, event.At.Unix())
-	fmt.Fprintf(b, "nostrig_last_%s_event_info{event_id=%s} 1\n", kind, strconv.Quote(event.ID))
 }
 
 func redactRelayURL(raw string) string {
