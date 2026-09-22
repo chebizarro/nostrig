@@ -181,7 +181,7 @@ func (p *TemplateMutationPreparer) PrepareTemplatePublish(ctx context.Context, r
 	}
 
 	bundle := &MutationBundle{
-		BundleID:               stableMutationID("template", request.CommandID, scope+"\x00"+payload.TemplateID, submitted),
+		BundleID:               stableMutationID("template", request.CommandID, scope, payload.TemplateID, submitted),
 		Repository:             repository,
 		ResourceKind:           ResourceKindTemplate,
 		ResourceID:             coordinate,
