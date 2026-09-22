@@ -58,7 +58,14 @@ for patch_file in "${PATCHES[@]}"; do
     || { echo "FAIL: patch does not apply: $patch_file"; exit 1; }
 done
 
-if diff -r "$work/expected" "$FORK" --exclude='go.mod' > "$work/delta" 2>&1; then
+# `libsecp256k1` and `go-nostr` are listed in the fork's own .gitignore, so they
+# are absent from every fresh clone, worktree and CI checkout while being present
+# in the pristine upstream module. Comparing them would make this gate pass only
+# on a machine that happens to carry the untracked leftovers.
+if diff -r "$work/expected" "$FORK" \
+  --exclude='go.mod' \
+  --exclude='libsecp256k1' \
+  --exclude='go-nostr' > "$work/delta" 2>&1; then
   echo "PASS: fork == upstream $VERSION + registered patches (nothing else)"
   exit 0
 fi
