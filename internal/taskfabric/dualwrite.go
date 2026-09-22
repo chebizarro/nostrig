@@ -151,7 +151,7 @@ func (l *preparationLedger) MutateTask(ctx context.Context, id string, mutate Ta
 func (l *preparationLedger) DuplicateTaskState(ctx context.Context, repository, taskID string) (protocol.TaskStateV3, bool, error) {
 	reader, ok := l.PreparingLedger.(duplicateTaskStateReader)
 	if !ok {
-		return protocol.TaskStateV3{}, false, nil
+		return protocol.TaskStateV3{}, false, fmt.Errorf("handler ledger does not support duplicate task state reads")
 	}
 	return reader.DuplicateTaskState(ctx, repository, taskID)
 }

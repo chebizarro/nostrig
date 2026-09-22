@@ -289,6 +289,14 @@ type memoryLedger struct {
 	nextEvent         byte
 }
 
+// DuplicateTaskState mirrors the production ledger, which implements this
+// capability unconditionally. The in-memory fake records no V3 duplicate state,
+// so it reports genuine absence -- the legacy-only-target path that
+// preflightDuplicateTarget legitimately approves.
+func (m *memoryLedger) DuplicateTaskState(context.Context, string, string) (protocol.TaskStateV3, bool, error) {
+	return protocol.TaskStateV3{}, false, nil
+}
+
 type testServeSigner struct{}
 
 func (testServeSigner) SignEvent(_ context.Context, event *gonostr.Event) error {

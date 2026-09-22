@@ -38,7 +38,7 @@ func preflightDuplicateTarget(ctx context.Context, ledger Ledger, repository, so
 	}
 	reader, ok := ledger.(duplicateTaskStateReader)
 	if !ok {
-		return nil
+		return fmt.Errorf("handler ledger does not support duplicate task state reads")
 	}
 	state, found, err := reader.DuplicateTaskState(ctx, repository, targetTaskID)
 	if err != nil {
