@@ -180,6 +180,15 @@ func reduceGateState(input indexstore.GateStateRecord) indexstore.GateStateRecor
 	var winner indexstore.GateResponseEvent
 	for _, id := range frontier {
 		candidate := byID[id]
+		// Gate responses are kind-1900 operations that accumulate in a causal DAG;
+		// the winner is the frontier tip by highest created_at, then highest event id.
+		// That is the certified materializer causal last-write-wins rule
+		// (materializer.compareVersion / versionWinner), NOT the NIP-01 replaceable
+		// tie-break -- gate is not a 30910 replaceable entity and has no web
+		// supersedes() counterpart, so it must stay highest-id to match the
+		// corpus-certified fold rather than route through replaceableEntityWins.
+		// reduceGateState is the single implementation shared by the live and rebuild
+		// paths, so the two cannot diverge. See nostrig-9xac.
 		if state.WinnerEventID == "" || winner.CreatedAt < candidate.CreatedAt || winner.CreatedAt == candidate.CreatedAt && winner.EventID < candidate.EventID {
 			winner = candidate
 			state.WinnerEventID = id

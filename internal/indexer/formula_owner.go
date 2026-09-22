@@ -39,7 +39,13 @@ func (i *Indexer) processFormula(ctx context.Context, source SourceEnvelope, eve
 	if err != nil {
 		return IngestResult{}, err
 	}
-	selectCandidate := !found || current.CreatedAt < candidate.CreatedAt || current.CreatedAt == candidate.CreatedAt && current.EventID < candidate.EventID
+	// Formula is a kind-30910 replaceable entity, so a same-created_at pair resolves
+	// to the NIP-01 winner (lowest event id on the tie) via replaceableEntityWins --
+	// matching web supersedes() and the rebuild path in
+	// rebuildFormulaMoleculeGateProjections. Do not reintroduce a highest-id tie
+	// here: two different-content revisions in the same second would then resolve one
+	// way live and another on the web (nostrig-9xac).
+	selectCandidate := !found || replaceableEntityWins(current.CreatedAt, current.EventID, candidate.CreatedAt, candidate.EventID)
 	err = i.store.Write(ctx, func(tx indexstore.WriteTx) error {
 		if _, e := tx.PutValidEvent(ctx, event); e != nil {
 			return e

@@ -3,10 +3,13 @@ package indexer
 import (
 	"context"
 	"testing"
+	"time"
 
 	gonostr "fiatjaf.com/nostr"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
 // TestReplaceableConvergenceLiveVsRebuildSameSecond feeds two revisions of one
@@ -107,4 +110,95 @@ func TestReplaceableConvergenceLiveVsRebuildSameSecond(t *testing.T) {
 	if !found || rebuiltFloor.EventID != wantWinner {
 		t.Fatalf("rebuilt floor = %+v found=%v, want event id %s", rebuiltFloor, found, wantWinner)
 	}
+}
+
+// TestFormulaConvergenceLiveVsRebuildSameSecond is the formula sibling of the
+// policy convergence test above. Formula is a kind-30910 replaceable entity whose
+// web mirror (projectEntity -> supersedes()) resolves a created_at tie to the
+// LOWEST event id. This feeds two same-second, different-content revisions of one
+// formula coordinate through BOTH the live fold and a full rebuild and asserts each
+// selects the lowest-id (NIP-01) winner with an identical projection digest.
+//
+// It fails if EITHER the live processFormula fold OR the
+// rebuildFormulaMoleculeGateProjections formula case is reverted to
+// highest-id-on-tie. Unlike policy, no cross-generation guard or floor ratchet
+// covers formulas, so a partial revert would otherwise activate a divergent digest
+// silently; there is likewise no formula floor, so only the projection winner and
+// digest are asserted (nostrig-9xac).
+func TestFormulaConvergenceLiveVsRebuildSameSecond(t *testing.T) {
+	authorizer := &testAuthorizer{result: allowAuthorization()}
+	idx, _ := newTestIndexer(t, authorizer, nil, nil)
+	ctx := context.Background()
+
+	const sameSecond = int64(10)
+	key := indexstore.FormulaKey{Repository: testRepository, FormulaID: "build"}
+
+	// Two revisions of the same formula coordinate (same author, same FormulaID,
+	// same created_at) with different content, so they carry distinct event ids.
+	revA := signedFormulaRevision(t, "Build A", sameSecond)
+	revB := signedFormulaRevision(t, "Build B", sameSecond)
+	if revA.ID.Hex() == revB.ID.Hex() {
+		t.Fatal("test setup: the two revisions must have distinct event ids")
+	}
+
+	// NIP-01 keeps the LOWEST event id on an equal created_at.
+	lower, higher := revA, revB
+	if higher.ID.Hex() < lower.ID.Hex() {
+		lower, higher = revB, revA
+	}
+	wantWinner := lower.ID.Hex()
+
+	// Ingest the higher-id revision first, then the lower-id NIP-01 winner: with a
+	// highest-id-on-tie regression the second ingest would not become current.
+	if _, err := idx.Ingest(ctx, SourceEnvelope{Event: higher}); err != nil {
+		t.Fatalf("higher-id ingest: %v", err)
+	}
+	if _, err := idx.Ingest(ctx, SourceEnvelope{Event: lower}); err != nil {
+		t.Fatalf("lower-id (NIP-01 winner) ingest: %v", err)
+	}
+
+	liveRecord, found, err := idx.Formula(ctx, key)
+	if err != nil || !found {
+		t.Fatalf("live formula projection missing: found=%v err=%v", found, err)
+	}
+	if liveRecord.EventID != wantWinner {
+		t.Fatalf("live winner = %s, want lowest-id revision %s (highest-id-on-tie regression)", liveRecord.EventID, wantWinner)
+	}
+	liveDigest := liveRecord.ProjectionDigest
+
+	// Rebuild from the same retained inputs and require identical resolution.
+	result, err := idx.RebuildRepository(ctx, testRepository, RebuildOptions{Mode: indexstore.RebuildFullHistory})
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if !result.Activated {
+		t.Fatalf("rebuild did not activate: %#v", result)
+	}
+
+	rebuiltRecord, found, err := idx.Formula(ctx, key)
+	if err != nil || !found {
+		t.Fatalf("rebuilt formula projection missing: found=%v err=%v", found, err)
+	}
+	if rebuiltRecord.EventID != wantWinner {
+		t.Fatalf("rebuild winner = %s, want lowest-id revision %s (rebuild diverged from live fold)", rebuiltRecord.EventID, wantWinner)
+	}
+	if rebuiltRecord.ProjectionDigest != liveDigest {
+		t.Fatalf("projection digest diverged: live=%s rebuild=%s", liveDigest, rebuiltRecord.ProjectionDigest)
+	}
+}
+
+func signedFormulaRevision(t *testing.T, name string, createdAt int64) *gonostr.Event {
+	t.Helper()
+	formula, err := protocol.CanonicalFormulaV1(protocol.FormulaV1{Schema: protocol.SchemaFormulaV1, FormulaID: "build", Name: name, Category: protocol.FormulaCategoryWork, Steps: []protocol.FormulaStepV1{{Key: "root", Title: "Root"}}}, testRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err := nip34.BuildFormulaEntityEvent(formula, testRepository, time.Unix(createdAt, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := event.Sign([32]byte{7}); err != nil {
+		t.Fatal(err)
+	}
+	return event
 }
