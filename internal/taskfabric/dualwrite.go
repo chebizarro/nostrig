@@ -1903,7 +1903,9 @@ func (e *MutationExecutor) Run(ctx context.Context, record *CommandRecord) (*Com
 				if err := e.materialize(ctx, current.MutationBundle); err != nil {
 					var reconcile *ReconciliationRequiredError
 					if errors.As(err, &reconcile) {
-						_, _ = e.Journal.SaveWorkflowError(current.EventID, CommandOperationsQuorum, MutationWorkflowError{Code: reconciliationRequiredCode, Message: reconcile.Reason}, e.now())
+						if _, saveErr := e.Journal.SaveWorkflowError(current.EventID, CommandOperationsQuorum, MutationWorkflowError{Code: reconciliationRequiredCode, Message: reconcile.Reason}, e.now()); saveErr != nil {
+							return current, nil, errors.Join(err, saveErr)
+						}
 					}
 					return current, nil, err
 				}
