@@ -1,0 +1,41 @@
+[
+  {
+    "about": "rich set add skills:rust",
+    "parts": [
+      "set",
+      "command-1",
+      "skills",
+      "rust"
+    ],
+    "element_id": "0f993a201862e8937dc6332c343d8869976ac391126a47516ff14de7b0e16250"
+  },
+  {
+    "about": "rich set add skills:go",
+    "parts": [
+      "set",
+      "command-1",
+      "skills",
+      "go"
+    ],
+    "element_id": "4f8e0ad316716a7531d402344d249f74f9b69ab7b725c38fbb0bff7c4013f54e"
+  },
+  {
+    "about": "rich set add spec_ids:spec-new",
+    "parts": [
+      "set",
+      "command-1",
+      "spec_ids",
+      "spec-new"
+    ],
+    "element_id": "4a3163d41ff1f4207d7f43add2a1cc3793837c0bf0867cc726d83a842ad7e930"
+  },
+  {
+    "about": "dependency edge task-b blocks",
+    "parts": [
+      "edge",
+      "command-1",
+      "task-b\u0000blocks"
+    ],
+    "element_id": "2326e31d1a06d50ffe41ff52c50204b26c1d344a68727d7025bc793091871e7e"
+  }
+]
