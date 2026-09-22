@@ -346,7 +346,7 @@ func synchronizeProjectedDisplayAliases(ctx context.Context, q queryer, reposito
 		}
 		if parentTaskID != "" {
 			if _, err := q.ExecContext(ctx, `INSERT INTO display_alias_counters(repository,parent_task_id,next_ordinal) VALUES (?,?,?)
-				ON CONFLICT(repository,parent_task_id) DO UPDATE SET next_ordinal=max(next_ordinal,excluded.next_ordinal)`, repository, parentTaskID, ordinal+1); err != nil {
+				ON CONFLICT(repository,parent_task_id) DO UPDATE SET next_ordinal=max(display_alias_counters.next_ordinal,excluded.next_ordinal)`, repository, parentTaskID, ordinal+1); err != nil {
 				return mapSQLError(err)
 			}
 		}
@@ -410,13 +410,13 @@ func (r *readTx) Hierarchy(ctx context.Context, generationID string, input index
 			deletedSeed, deletedRecursive, deletedDeeper = " AND p.deleted=0", " AND c.deleted=0", " AND d.deleted=0"
 		}
 		sqlText := `WITH RECURSIVE tree(task_id,parent_id,depth,path,cycle) AS (
-			SELECT p.task_id,p.parent_id,1,?||?||?||p.task_id||?,0
+			SELECT p.task_id,p.parent_id,1,?||?||?||p.task_id||?,(1=0)
 			FROM task_projections p WHERE p.repository=? AND p.generation_id=? AND p.parent_id=?` + deletedSeed + `
 			UNION ALL
 			SELECT c.task_id,c.parent_id,tree.depth+1,tree.path||c.task_id||?,
 				instr(tree.path,?||c.task_id||?)>0
 			FROM task_projections c JOIN tree ON c.repository=? AND c.generation_id=? AND c.parent_id=tree.task_id
-			WHERE tree.cycle=0 AND tree.depth<?` + deletedRecursive + `
+			WHERE NOT tree.cycle AND tree.depth<?` + deletedRecursive + `
 		)
 		SELECT p.record_json,t.parent_id,p.display_alias,t.depth,t.path,t.cycle,
 			EXISTS(SELECT 1 FROM task_projections d WHERE d.repository=p.repository AND d.generation_id=p.generation_id AND d.parent_id=t.task_id` + deletedDeeper + `)

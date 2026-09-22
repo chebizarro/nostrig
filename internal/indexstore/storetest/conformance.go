@@ -29,6 +29,8 @@ func Run(t *testing.T, factory Factory) {
 	runProjectContract(t, factory)
 	runCycleContract(t, factory)
 	runSavedViewContract(t, factory)
+	runHierarchyContract(t, factory)
+	runIntakeContract(t, factory)
 	runNotificationContract(t, factory)
 	runQueryContract(t, factory)
 	runSearchContract(t, factory)
