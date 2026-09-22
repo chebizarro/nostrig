@@ -34,7 +34,8 @@
     "parts": [
       "edge",
       "command-1",
-      "task-b\u0000blocks"
+      "task-b",
+      "blocks"
     ],
     "element_id": "2326e31d1a06d50ffe41ff52c50204b26c1d344a68727d7025bc793091871e7e"
   }

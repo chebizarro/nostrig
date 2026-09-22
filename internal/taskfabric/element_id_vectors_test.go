@@ -38,8 +38,25 @@ func elementIDVectorInputs() []elementIDVector {
 		{About: "rich set add skills:rust", Parts: []string{"set", "command-1", "skills", "rust"}},
 		{About: "rich set add skills:go", Parts: []string{"set", "command-1", "skills", "go"}},
 		{About: "rich set add spec_ids:spec-new", Parts: []string{"set", "command-1", "spec_ids", "spec-new"}},
-		{About: "dependency edge task-b blocks", Parts: []string{"edge", "command-1", "task-b\x00blocks"}},
+		{About: "dependency edge task-b blocks", Parts: []string{"edge", "command-1", "task-b", "blocks"}},
 	}
+}
+
+// TestStableMutationIDRejectsNULInPart pins the discipline the vector above now
+// reflects: a part carrying an embedded NUL is rejected at construction. The
+// derivation joins parts with a NUL, so "task-b\x00blocks" as one part hashes
+// byte-for-byte identically to the two parts "task-b","blocks" -- two distinct
+// mutations colliding on the id used for deduplication. Pre-fix this test fails
+// because the NUL part is accepted and equals the split id; post-fix it is
+// rejected.
+func TestStableMutationIDRejectsNULInPart(t *testing.T) {
+	split := stableMutationID("edge", "command-1", "task-b", "blocks")
+	defer func() {
+		if recover() == nil {
+			t.Fatalf("stableMutationID accepted a NUL-containing part; it silently collides with the split id %s", split)
+		}
+	}()
+	_ = stableMutationID("edge", "command-1", "task-b\x00blocks")
 }
 
 // TestElementIDVectors freezes the stableMutationID derivation. Under

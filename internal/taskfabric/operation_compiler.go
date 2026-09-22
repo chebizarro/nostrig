@@ -673,7 +673,10 @@ func legacyDependencyDelta(commandID, taskID string, current []protocol.TaskDepe
 				source = taskID
 			}
 			delta.Adds = append(delta.Adds, protocol.DependencyEdge{
-				ID: stableMutationID("edge", commandID, key), Source: source, Target: desiredEdge.target,
+				// key is target+"\x00"+typ; pass the components separately so the
+				// embedded NUL is the part separator rather than an ambiguous byte
+				// inside a single part (identical hash for NUL-free inputs).
+				ID: stableMutationID("edge", commandID, desiredEdge.target, desiredEdge.typ), Source: source, Target: desiredEdge.target,
 				Type: desiredEdge.typ, Metadata: desiredEdge.metadata,
 			})
 		}
@@ -1024,6 +1027,15 @@ func protocolArtifact(input *beadspb.ArtifactReference) protocol.TaskArtifact {
 func stableMutationID(parts ...string) string {
 	h := sha256.New()
 	for _, part := range parts {
+		if strings.IndexByte(part, 0) >= 0 {
+			// The parts are joined with a NUL separator, so a part that itself
+			// contains a NUL is indistinguishable from the boundary between two
+			// parts: "task-b\x00blocks" as one part hashes identically to the two
+			// parts "task-b","blocks". A NUL in a task id, coordinate or relation
+			// name is never legitimate input, so reject it at construction rather
+			// than let two distinct mutations collide on a dedup identifier.
+			panic(fmt.Sprintf("stableMutationID: part %q contains the NUL separator; pass its components as separate parts", part))
+		}
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}

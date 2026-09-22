@@ -104,7 +104,7 @@ func TestCompileTaskMutationUsesObservedDotsAndStableEdgeIDs(t *testing.T) {
 	intent := compilerIntent(issue)
 	intent.Current = protocol.TaskStateV3{ID: issue.Id, Repository: intent.Repository, Title: issue.Title, Status: "open", StatusCategory: protocol.StatusUnstarted, Labels: []string{"bug"}}
 	intent.ReplayBasis = basis
-	edgeID := frozenElementID(t, "edge", intent.CommandID, "task-b\x00blocks")
+	edgeID := frozenElementID(t, "edge", intent.CommandID, "task-b", "blocks")
 	intent.DependencyDelta = &dependency.EdgeDelta{Adds: []protocol.DependencyEdge{{ID: edgeID, Source: issue.Id, Target: "task-b", Type: "blocks"}}}
 	operations, err := CompileTaskMutation(intent)
 	if err != nil {
