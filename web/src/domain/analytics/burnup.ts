@@ -14,6 +14,7 @@
  * workspaces stand at an EQUAL frontier; at different frontiers they
  * legitimately differ, and that is the evidence frontier doing its job.
  */
+import { KIND_OPERATION } from '../protocol/coordinates'
 import { frontierDigest, validateOperationEvent } from '../protocol/validate'
 import { encodeGoJson } from '../wire/canonical-json'
 import { sha256HexOfString } from '../wire/digest'
@@ -136,7 +137,7 @@ export function burnupFactsDigest(facts: Omit<BurnupFacts, 'facts_digest'>): str
 function cycleCandidates(events: readonly NostrEvent[], cycle: string): Set<string> {
   const candidates = new Set<string>()
   for (const event of events) {
-    if (event.kind !== 1900) continue
+    if (event.kind !== KIND_OPERATION) continue
     try {
       const operation = validateOperationEvent(event)
       if (operation.op !== 'field/set' && operation.op !== 'field/clear') continue

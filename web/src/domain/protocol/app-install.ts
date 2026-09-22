@@ -86,7 +86,7 @@ export type AppScopeProfile = keyof typeof APP_SCOPE_PROFILE_METHODS & string
 /** The complete sorted vocabulary, so a refusal can list every accepted name. */
 export const APP_SCOPE_PROFILE_NAMES: readonly string[] = Object.keys(APP_SCOPE_PROFILE_METHODS).sort()
 
-export interface AppInstallChallengeV1 {
+export type AppInstallChallengeV1 = {
   readonly schema: string
   readonly repository: string
   readonly team: string
@@ -464,7 +464,7 @@ export function canonicalAppInstallChallengeV1(input: AppInstallChallengeV1): Ap
 
 /** The exact bytes Go's `encoding/json` produces for a canonical challenge. */
 export function appInstallChallengeJson(challenge: AppInstallChallengeV1): string {
-  return encodeGoJson(canonicalAppInstallChallengeV1(challenge) as never)
+  return encodeGoJson(canonicalAppInstallChallengeV1(challenge))
 }
 
 /**
@@ -475,7 +475,7 @@ export function appInstallChallengeJson(challenge: AppInstallChallengeV1): strin
  */
 export function validateAppInstallChallenge(challenge: AppInstallChallengeV1): AppInstallChallengeV1 {
   const canonical = canonicalAppInstallChallengeV1(challenge)
-  if (encodeGoJson(canonical as never) !== encodeGoJson(orderedChallenge(challenge) as never)) {
+  if (encodeGoJson(canonical) !== encodeGoJson(orderedChallenge(challenge))) {
     refuse('app install challenge is not canonical')
   }
   return canonical
@@ -612,6 +612,6 @@ export function unsignedAppInstallChallenge(challenge: AppInstallChallengeV1, cr
       ['a', canonical.app_coordinate],
       ['p', canonical.target_pubkey],
     ],
-    content: encodeGoJson(canonical as never),
+    content: encodeGoJson(canonical),
   }
 }

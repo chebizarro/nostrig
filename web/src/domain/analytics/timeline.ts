@@ -19,6 +19,7 @@ import {
   type MaterializerState,
 } from '../materializer'
 import type { TaskStateV3 } from '../protocol/task-state'
+import { KIND_OPERATION } from '../protocol/coordinates'
 import { validateOperationEvent } from '../protocol/validate'
 import type { NostrEvent } from '../wire/nostr-event'
 
@@ -122,7 +123,7 @@ export function cycleBoundaryInstant(timeZone: string, date: string): number {
 export function taskEventsByTask(events: readonly NostrEvent[]): Map<string, NostrEvent[]> {
   const byTask = new Map<string, NostrEvent[]>()
   for (const event of events) {
-    if (event.kind !== 1900) continue
+    if (event.kind !== KIND_OPERATION) continue
     let taskId: string
     try {
       const operation = validateOperationEvent(event)

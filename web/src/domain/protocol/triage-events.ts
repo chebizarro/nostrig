@@ -1,4 +1,5 @@
 import { INTAKE_DECISION_OPERATIONS, type IntakeDecision, type IntakeDecisionOperation, type IntakeDecisionPayload } from '../entities/intake-types'
+import { KIND_OPERATION } from './coordinates'
 import { decodeOperationEnvelope } from './operation-envelope'
 import { frontierDigest } from './validate'
 import { encodeGoJson } from '../wire/canonical-json'
@@ -15,7 +16,7 @@ const reasonOps: Record<string, readonly string[]> = {
 
 /** Strictly validates a triage operation without widening the task materializer domain. */
 export function validateTriageDecisionEvent(event: NostrEvent): IntakeDecision {
-  if (event.kind !== 1900) fail('triage decision must be kind 1900')
+  if (event.kind !== KIND_OPERATION) fail('triage decision must be kind 1900')
   const envelope = decodeOperationEnvelope(event.content)
   if (envelope.domain !== 'triage' || !INTAKE_DECISION_OPERATIONS.includes(envelope.op as IntakeDecisionOperation)) fail('unknown triage operation')
   if (envelope.schema !== 'manifest.operation.v1' || envelope.targets?.length !== 1) fail('triage decision requires one intake target')

@@ -10,7 +10,7 @@ export const MAX_PRESENCE_FRONTIER = 1024
 
 export type PresenceOperation = 'viewing' | 'typing' | 'frontier'
 
-export interface Presence {
+export type Presence = {
   readonly schema: typeof SCHEMA_PRESENCE_V1
   readonly op: PresenceOperation
   readonly scope: string
@@ -98,7 +98,7 @@ export function canonicalPresence(presence: Presence): Presence {
 }
 
 export function presenceJson(presence: Presence): string {
-  return encodeGoJson(canonicalPresence(presence) as never)
+  return encodeGoJson(canonicalPresence(presence))
 }
 
 export function validatePresenceEvent(event: NostrEvent): Presence {

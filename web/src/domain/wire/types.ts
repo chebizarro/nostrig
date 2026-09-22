@@ -50,6 +50,24 @@ export interface JsonObject {
   [key: string]: JsonValue | undefined
 }
 
+/**
+ * The deeply-readonly view of a JSON value: what a pure serializer accepts.
+ *
+ * `encodeGoJson` only ever reads its argument, so it has no reason to demand a
+ * mutable `JsonValue` and every reason to accept a payload whose fields and
+ * arrays are `readonly` -- which a `JsonValue[]` (mutable) cannot be assigned
+ * from. Every `JsonValue` is assignable to this, so widening the encoder's
+ * input to it removes the `as never` escape hatches at its call sites without
+ * weakening `JsonValue` itself, which stays the type stored, parsed, and
+ * mutated everywhere else.
+ */
+export type ReadonlyJsonValue =
+  | JsonPrimitive
+  | JsonNumber
+  | RawJson
+  | readonly ReadonlyJsonValue[]
+  | { readonly [key: string]: ReadonlyJsonValue | undefined }
+
 /** A lowercase 64-character hex string: an event ID, pubkey, or digest. */
 export type HexId = string & { readonly __hex64: unique symbol }
 

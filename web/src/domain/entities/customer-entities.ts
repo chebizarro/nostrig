@@ -2,7 +2,7 @@ import { encodeGoJson } from '../wire/canonical-json'
 import type { JsonObject, JsonValue } from '../wire/types'
 import {
   assertPolicyCoordinate, assertRepositoryCoordinate, coordinateParts, isLowerHex,
-  isTeamPolicyIdentifier, parseDValue, teamAnchorRepository,
+  isTeamPolicyIdentifier, KIND_COLLABORATION_ENTITY, parseDValue, teamAnchorRepository,
 } from '../protocol/coordinates'
 
 /**
@@ -128,7 +128,7 @@ function canonicalHttpsOrigin(raw: string): 'ok' | 'invalid' | 'not-canonical' {
 interface IntakeCoordinate { readonly author: string; readonly repository: string; readonly id: string }
 function parseIntakeCoordinate(coordinate: string): IntakeCoordinate {
   const parts = coordinateParts(coordinate)
-  if (parts.kind !== 30910 || !isLowerHex(parts.author, 32)) fail('invalid intake request coordinate')
+  if (parts.kind !== KIND_COLLABORATION_ENTITY || !isLowerHex(parts.author, 32)) fail('invalid intake request coordinate')
   const d = parseDValue(parts.d)
   if (d.namespace !== 'intake' || !isLowerHex(d.id, 32)) fail('invalid intake request coordinate')
   return { author: parts.author, repository: d.scope, id: d.id }
@@ -137,7 +137,7 @@ function parseIntakeCoordinate(coordinate: string): IntakeCoordinate {
 function parseCustomerCoordinate(coordinate: string): { author: string; repository: string; id: string } {
   const parts = coordinateParts(coordinate)
   const d = parseDValue(parts.d)
-  if (parts.kind !== 30910 || !isLowerHex(parts.author, 32) || d.namespace !== 'customer' || !isTeamPolicyIdentifier(d.id)) {
+  if (parts.kind !== KIND_COLLABORATION_ENTITY || !isLowerHex(parts.author, 32) || d.namespace !== 'customer' || !isTeamPolicyIdentifier(d.id)) {
     fail('invalid customer coordinate')
   }
   return { author: parts.author, repository: d.scope, id: d.id }

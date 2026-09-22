@@ -2,10 +2,11 @@ import type { UnsignedEvent } from '../auth/signer'
 import { encodeGoJson, parseStrictJson } from '../wire/canonical-json'
 import { sha256HexOfString } from '../wire/digest'
 import { requireObject, requireString } from '../wire/strict-json'
-import { WireError, type JsonObject, type JsonValue } from '../wire/types'
+import { WireError, type JsonObject, type JsonValue, type ReadonlyJsonValue } from '../wire/types'
 import { firstTagValue, tagValues, type NostrEvent } from '../wire/nostr-event'
 import {
   KIND_COLLABORATION_ENTITY,
+  KIND_OPERATION,
   KIND_TASK_CHECKPOINT,
   assertPolicyCoordinate,
   assertRepositoryCoordinate,
@@ -278,7 +279,7 @@ function validateTaskCollections(task: TaskStateV3): void {
 
 /** Strict structural validation for the task/comment/gate subset of kind 1900. */
 export function validateOperationEvent(event: NostrEvent): Operation {
-  requireKindAndSize(event, 1900, MAX_OPERATION_BYTES)
+  requireKindAndSize(event, KIND_OPERATION, MAX_OPERATION_BYTES)
   validateTagShape(event)
   const operation = validateOperationContent(event.content)
   requireSingleTag(event, 's', operation.schema)
@@ -395,10 +396,10 @@ function decodeConflicts(value: unknown): FieldConflictRecord[] {
       loser_event_id: loser,
       ...(source['winner_value'] === undefined
         ? {}
-        : { winner_value: encodeGoJson(source['winner_value'] as never) }),
+        : { winner_value: encodeGoJson(source['winner_value'] as ReadonlyJsonValue) }),
       ...(source['loser_value'] === undefined
         ? {}
-        : { loser_value: encodeGoJson(source['loser_value'] as never) }),
+        : { loser_value: encodeGoJson(source['loser_value'] as ReadonlyJsonValue) }),
     }
     return record
   })
@@ -500,7 +501,7 @@ export function validateCollaborationEntityEvent(event: NostrEvent): Collaborati
   if (rawData === undefined || rawData === null || typeof rawData !== 'object' || Array.isArray(rawData)) {
     invalid(`entity data must be a JSON object no larger than ${MAX_ENTITY_DATA_BYTES} bytes`)
   }
-  const data = encodeGoJson(rawData as never)
+  const data = encodeGoJson(rawData as ReadonlyJsonValue)
   if (utf8Length(data) > MAX_ENTITY_DATA_BYTES) {
     invalid(`entity data must be a JSON object no larger than ${MAX_ENTITY_DATA_BYTES} bytes`)
   }
