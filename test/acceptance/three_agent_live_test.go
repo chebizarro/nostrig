@@ -170,7 +170,7 @@ func (r *acceptanceCommandRunner) run(step string, actor acceptanceActor, method
 	if err != nil {
 		r.t.Fatalf("%s prepare response wait: %v", step, err)
 	}
-	if err := r.publisher.Publish(context.Background(), relays, actor.Signer, []*gonostr.Event{command}); err != nil {
+	if _, err := r.publisher.Publish(context.Background(), relays, actor.Signer, []*gonostr.Event{command}); err != nil {
 		waiter.Close()
 		r.t.Fatalf("%s publish %s: %v", step, method, err)
 	}
@@ -236,7 +236,7 @@ func (r *acceptanceCommandRunner) runConcurrent(requests []acceptanceRequest) []
 		go func(index int, request acceptanceRequest) {
 			defer publishing.Done()
 			<-release
-			publishErrors[index] = r.publisher.Publish(
+			_, publishErrors[index] = r.publisher.Publish(
 				context.Background(), r.allRelays, request.actor.Signer, []*gonostr.Event{events[index]})
 		}(index, request)
 	}
@@ -768,7 +768,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 
 	// 8. Gus publishes trusted review/PSTF quality evidence and observes it through Nostrig.
 	qualityEvent := buildPassingQualityEvent(t, gus, acceptanceProject, taskID, runner.nextTime())
-	if err := runner.publisher.Publish(context.Background(), relays, gus.Signer, []*gonostr.Event{qualityEvent}); err != nil {
+	if _, err := runner.publisher.Publish(context.Background(), relays, gus.Signer, []*gonostr.Event{qualityEvent}); err != nil {
 		t.Fatalf("step-8 publish PSTF evidence: %v", err)
 	}
 	t.Logf("step-8 quality_event=%s review_evidence=%s", qualityEvent.ID.Hex(), reviewEvidenceID)
@@ -847,7 +847,7 @@ func TestFinalThreeAgentLiveAcceptance(t *testing.T) {
 	service = startAcceptanceService(t, opts, readyAddr)
 	serviceRunning = true
 	for _, command := range runner.commands {
-		if err := runner.publisher.Publish(context.Background(), relays, command.signer, []*gonostr.Event{command.event}); err != nil {
+		if _, err := runner.publisher.Publish(context.Background(), relays, command.signer, []*gonostr.Event{command.event}); err != nil {
 			t.Fatalf("republish signed command for %s: %v", command.step, err)
 		}
 	}

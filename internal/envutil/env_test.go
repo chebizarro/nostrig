@@ -69,6 +69,46 @@ func TestProductionEnvReadsUseCanonicalName(t *testing.T) {
 	}
 }
 
+// TestProductionModePredicatesFailClosed is the second half of nostrig-hqgr.
+// TestProductionEnvReadsUseCanonicalName pins the env var NAME; this one pins
+// the accepted VALUE. Every check that derives production mode from
+// ManifestEnvName must recognise both the canonical "production" and its
+// abbreviation "prod" -- exactly what cliapp.IsProductionEnv accepts. A
+// predicate that matches only "production" silently treats MANIFEST_ENV=prod as
+// development: that was the live divergence, where cmd/manifest's Gitea-token
+// guard stopped enforcing production for MANIFEST_ENV=prod while the signer and
+// relay paths still refused raw secrets. Re-deriving the predicate is how the
+// spellings drift apart, so route production checks through
+// cliapp.IsProductionEnv instead of comparing the raw value here.
+func TestProductionModePredicatesFailClosed(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, dir := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			text := string(body)
+			if !strings.Contains(text, "ManifestEnvName") {
+				return nil
+			}
+			if strings.Contains(text, `"production"`) && !strings.Contains(text, `"prod"`) {
+				t.Errorf("%s derives production mode from ManifestEnvName but matches only \"production\", not \"prod\"; use cliapp.IsProductionEnv so MANIFEST_ENV=prod still fails closed", filepath.ToSlash(path))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("scan %s: %v", dir, err)
+		}
+	}
+}
+
 // TestManifestEnvReadsGoThroughEnvutil widens the rule above (nostrig-uywm):
 // no MANIFEST_*/NOSTRIG_* variable may be read with a raw os.Getenv or
 // os.LookupEnv anywhere under internal/ or cmd/. Every such read must go through
