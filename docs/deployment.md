@@ -109,7 +109,55 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now manifest-serve@fleet
 ```
 
-`deploy/systemd/nostrig-serve@.service` remains as a deprecated compatibility unit for existing installations; new deployments must use `manifest-serve@.service`.
+### Migrating an existing `nostrig-serve@` instance
+
+The deprecated `nostrig-serve@.service` unit has been removed. It was a verbatim
+copy of `manifest-serve@.service` — the same fourteen hardening directives — and
+kept only two things of its own: the unit *name* and its legacy `/etc/nostrig/`
+credential and `/var/lib/nostrig-<i>` state paths. The binary name and the
+`NOSTRIG_*` environment variables are already handled without it (the
+`nostrig`→`manifest` symlink and `envutil`'s one-warning `NOSTRIG_*` fallback),
+so a fresh install needs nothing here. An **existing** `nostrig-serve@<i>`
+install, however, still points at the legacy paths, and neither the binary
+symlink nor a systemd `Alias=` remaps them: starting `manifest-serve@<i>` as-is
+would read `/etc/manifest/<i>.*` and a fresh, empty `/var/lib/manifest-<i>`,
+silently losing the outbox. Migrate one of two ways before removing the old
+unit.
+
+**Preferred — move the state and credentials to the current locations:**
+
+```bash
+sudo systemctl disable --now nostrig-serve@<i>
+sudo install -d -m 0750 /etc/manifest
+sudo mv /etc/nostrig/<i>.env             /etc/manifest/<i>.env
+sudo mv /etc/nostrig/<i>.acl.json        /etc/manifest/<i>.acl.json
+sudo mv /etc/nostrig/<i>.signer-client-secret /etc/manifest/<i>.signer-client-secret
+sudo mv /var/lib/nostrig-<i> /var/lib/manifest-<i>   # outbox.json, commands.json, instance.lock
+sudo rm -f /etc/systemd/system/nostrig-serve@.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now manifest-serve@<i>
+```
+
+**Alternative — keep the legacy paths in place** with a drop-in override, if a
+file move is not yet acceptable. The empty assignments reset the unit's
+list-valued directives before re-adding the legacy values:
+
+```ini
+# /etc/systemd/system/manifest-serve@.service.d/legacy-nostrig-paths.conf
+[Service]
+EnvironmentFile=
+EnvironmentFile=/etc/nostrig/%i.env
+LoadCredential=
+LoadCredential=manifest_acl:/etc/nostrig/%i.acl.json
+LoadCredential=manifest_signer_client_secret_key:/etc/nostrig/%i.signer-client-secret
+StateDirectory=
+StateDirectory=nostrig-%i
+ExecStart=
+ExecStart=/usr/local/bin/manifest serve --observability-addr 127.0.0.1:8092 --outbox-path /var/lib/nostrig-%i/outbox.json --instance-lock /var/lib/nostrig-%i/instance.lock
+```
+
+After either path, verify with `systemctl status manifest-serve@<i>` and confirm
+`manifest outbox status --path <state>/outbox.json` shows the recovered queue.
 
 The unit defaults `NOSTR_RELAY` to the fleet relay, loads both the reviewed ACL
 and client key through systemd credentials from their root-only files under
