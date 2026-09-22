@@ -428,7 +428,7 @@ func optionalHierarchyBool(params map[string]any, name string) (bool, error) {
 func hierarchyTaskState(record indexstore.TaskRecord) (protocol.TaskStateV3, error) {
 	var checkpoint protocol.TaskCheckpointV3
 	if err := json.Unmarshal(record.CheckpointJSON, &checkpoint); err != nil {
-		return protocol.TaskStateV3{}, fmt.Errorf("%w: decode task %s checkpoint: %v", indexstore.ErrIntegrityViolation, record.Key.TaskID, err)
+		return protocol.TaskStateV3{}, fmt.Errorf("%w: decode task %s checkpoint: %w", indexstore.ErrIntegrityViolation, record.Key.TaskID, err)
 	}
 	if checkpoint.Task.ID != record.Key.TaskID || checkpoint.Repository != record.Key.Repository {
 		return protocol.TaskStateV3{}, fmt.Errorf("%w: task %s checkpoint identity mismatch", indexstore.ErrIntegrityViolation, record.Key.TaskID)

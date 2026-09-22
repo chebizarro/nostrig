@@ -199,7 +199,7 @@ func (c *ClaimCoordinator) PrepareClaim(ctx context.Context, command ClaimComman
 				return ClaimMutationResult{Bundle: unchanged}, nil
 			}
 		}
-		claimBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, worker, duration, now, false, "", command.ProjectV2Lifecycle, false)
+		claimBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, worker, duration, now, command.ProjectV2Lifecycle, claimMode{})
 		if err != nil {
 			return ClaimMutationResult{}, err
 		}
@@ -287,7 +287,7 @@ func (c *ClaimCoordinator) PrepareRelease(ctx context.Context, command ReleaseCo
 				return ClaimMutationResult{}, fmt.Errorf("release caller is neither lease worker nor the policy coordination authority")
 			}
 		}
-		releaseBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, grant.Worker, duration, now, true, command.LeaseID, command.ProjectV2Lifecycle, false)
+		releaseBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, grant.Worker, duration, now, command.ProjectV2Lifecycle, claimMode{releaseOnly: true, releaseLeaseID: command.LeaseID})
 		if err != nil {
 			return ClaimMutationResult{}, err
 		}
@@ -362,7 +362,7 @@ func (c *ClaimCoordinator) PrepareAssign(ctx context.Context, command AssignComm
 				ExpiresAt: resources.ActiveGrant.ExpiresAt.UTC().Format(time.RFC3339Nano),
 			}
 		}
-		assignBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, command.Assignee, duration, now, false, "", command.ProjectV2Lifecycle, true)
+		assignBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, command.Assignee, duration, now, command.ProjectV2Lifecycle, claimMode{soft: true})
 		if err != nil {
 			return ClaimMutationResult{}, err
 		}
@@ -383,7 +383,16 @@ func (c *ClaimCoordinator) PrepareAssign(ctx context.Context, command AssignComm
 	return cloneClaimPlan(plan), nil
 }
 
-func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources ClaimResources, resolved coordination.ResolvedPolicy, worker string, duration time.Duration, now time.Time, releaseOnly bool, releaseLeaseID string, projectV2Lifecycle bool, soft bool) (*MutationBundle, *ClaimPlan, error) {
+// claimMode selects which plan planClaimOperations builds. releaseLeaseID is
+// meaningful only when releaseOnly is set -- it overrides the lease being
+// released -- and soft marks an assign-style soft claim.
+type claimMode struct {
+	releaseOnly    bool
+	releaseLeaseID string
+	soft           bool
+}
+
+func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources ClaimResources, resolved coordination.ResolvedPolicy, worker string, duration time.Duration, now time.Time, projectV2Lifecycle bool, mode claimMode) (*MutationBundle, *ClaimPlan, error) {
 	stored := resources.StoredState
 	fold, err := stored.Restore()
 	if err != nil {
@@ -440,21 +449,21 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 		}
 	}
 
-	if resources.ActiveGrant != nil && (!resources.ActiveGrant.ActiveAt(now) || releaseOnly || (resources.ActiveGrant.Soft && !soft)) {
+	if resources.ActiveGrant != nil && (!resources.ActiveGrant.ActiveAt(now) || mode.releaseOnly || (resources.ActiveGrant.Soft && !mode.soft)) {
 		leaseID := resources.ActiveGrant.LeaseID
-		if releaseLeaseID != "" {
-			leaseID = releaseLeaseID
+		if mode.releaseLeaseID != "" {
+			leaseID = mode.releaseLeaseID
 		}
 		if _, err := appendOperation(baseOperation(protocol.OpClaimRelease, materializer.ClaimReleasePayload{
-			Worker: resources.ActiveGrant.Worker, LeaseID: leaseID, Reason: releaseReason(releaseOnly),
+			Worker: resources.ActiveGrant.Worker, LeaseID: leaseID, Reason: releaseReason(mode.releaseOnly),
 		})); err != nil {
 			return nil, nil, err
 		}
 	}
 	plan := &ClaimPlan{Policy: policy, Mode: resolved.Policy.Coordination.Mode, Worker: worker, TaskID: resources.Task.Issue.Id}
-	if releaseOnly {
+	if mode.releaseOnly {
 		plan.ClaimStatus = ClaimStatusReleased
-		plan.LeaseID = releaseLeaseID
+		plan.LeaseID = mode.releaseLeaseID
 		if projectV2Lifecycle {
 			if _, err := appendOperation(baseOperation(protocol.OpLifecycleTransition, materializer.LifecycleTransitionPayload{
 				Status: "open", StatusCategory: protocol.StatusUnstarted,
@@ -494,7 +503,7 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 		expiresAt := at.Add(duration)
 		grantOperation := baseOperation(protocol.OpClaimGrant, materializer.ClaimGrantPayload{
 			Worker: worker, LeaseID: leaseID, ExpiresAt: expiresAt.Unix(),
-			RequestEventID: requestEvent.ID.Hex(), Frontier: preRequestFrontier, Soft: soft,
+			RequestEventID: requestEvent.ID.Hex(), Frontier: preRequestFrontier, Soft: mode.soft,
 		})
 		grantOperation.Parents = []string{requestEvent.ID.Hex()}
 		// appendOperation always uses the fold frontier, which is exactly the

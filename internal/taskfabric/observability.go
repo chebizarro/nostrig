@@ -622,10 +622,6 @@ func (o *serviceObserver) handleMetrics(w http.ResponseWriter, _ *http.Request) 
 	_, _ = w.Write(b.Bytes())
 }
 
-// Metrics exposes the bounded metric set so the serving paths can record into
-// it. It returns a write-only view by convention: nothing in this repository
-// reads a recorded value back to make a decision, and a metric that influenced
-// a signed outcome would be exactly the authority leak this design forbids.
 // metricsRepository is the repository label for process-wide gauges.
 //
 // A coordinator serving exactly one repository labels its gauges with it; one
@@ -641,6 +637,10 @@ func (o *serviceObserver) metricsRepository() string {
 	return "(shared)"
 }
 
+// Metrics exposes the bounded metric set so the serving paths can record into
+// it. It returns a write-only view by convention: nothing in this repository
+// reads a recorded value back to make a decision, and a metric that influenced
+// a signed outcome would be exactly the authority leak this design forbids.
 func (o *serviceObserver) Metrics() *metrics.Operational {
 	if o == nil {
 		return nil
