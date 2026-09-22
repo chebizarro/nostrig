@@ -35,8 +35,8 @@ func TestCatalogCoversRequiredSurface(t *testing.T) {
 func TestCatalogRejectsDuplicateCommandPaths(t *testing.T) {
 	spec := CommandSpec{
 		Path: []string{"stale"}, Summary: "duplicate", Disposition: DispositionImplement,
-		SharedService: "hygiene.Service.Stale", NativeAlternative: "manifest stale",
-		OutputModes: []OutputMode{OutputText}, ExitCodes: []int{ExitSuccess}, Item: ItemReads,
+		NativeAlternative: "manifest stale",
+		OutputModes:       []OutputMode{OutputText}, ExitCodes: []int{ExitSuccess}, Item: ItemReads,
 	}
 	if err := ValidateSpecs([]CommandSpec{spec, spec}); err == nil {
 		t.Fatal("expected duplicate command paths to be rejected")
@@ -46,7 +46,7 @@ func TestCatalogRejectsDuplicateCommandPaths(t *testing.T) {
 func TestCatalogRejectsStubClaimingBackend(t *testing.T) {
 	spec := CommandSpec{
 		Path: []string{"squash"}, Summary: "stub", Disposition: DispositionStub,
-		SharedService: "cliapp.Something", OutputModes: []OutputMode{OutputNone, OutputJSON},
+		ServiceOperation: "task-close", OutputModes: []OutputMode{OutputNone, OutputJSON},
 		ExitCodes: []int{ExitNotImplemented}, StubDiagnostic: "d", StubRemediation: "r", Item: ItemContract,
 	}
 	if err := ValidateSpecs([]CommandSpec{spec}); err == nil {
@@ -57,8 +57,8 @@ func TestCatalogRejectsStubClaimingBackend(t *testing.T) {
 func TestCatalogRejectsServedCommandWithoutSuccessExit(t *testing.T) {
 	spec := CommandSpec{
 		Path: []string{"list"}, Summary: "served", Disposition: DispositionImplement,
-		SharedService: "cliapp.TaskReads.List", NativeAlternative: "manifest task list",
-		OutputModes: []OutputMode{OutputText}, ExitCodes: []int{ExitIncomplete}, Item: ItemReads,
+		NativeAlternative: "manifest task list",
+		OutputModes:       []OutputMode{OutputText}, ExitCodes: []int{ExitIncomplete}, Item: ItemReads,
 	}
 	if err := ValidateSpecs([]CommandSpec{spec}); err == nil {
 		t.Fatal("expected a served command without exit 0 to be rejected")
@@ -68,8 +68,8 @@ func TestCatalogRejectsServedCommandWithoutSuccessExit(t *testing.T) {
 func TestCatalogRejectsServedCommandClaimingNotImplemented(t *testing.T) {
 	spec := CommandSpec{
 		Path: []string{"list"}, Summary: "served", Disposition: DispositionImplement,
-		SharedService: "cliapp.TaskReads.List", NativeAlternative: "manifest task list",
-		OutputModes: []OutputMode{OutputText}, ExitCodes: []int{ExitSuccess, ExitNotImplemented}, Item: ItemReads,
+		NativeAlternative: "manifest task list",
+		OutputModes:       []OutputMode{OutputText}, ExitCodes: []int{ExitSuccess, ExitNotImplemented}, Item: ItemReads,
 	}
 	if err := ValidateSpecs([]CommandSpec{spec}); err == nil {
 		t.Fatal("expected a served command declaring exit 9 to be rejected")
@@ -121,13 +121,10 @@ func TestBondAndDistillAreStubsNotInventedComposition(t *testing.T) {
 	}
 }
 
-func TestServedCommandsNameSharedServiceAndNativeAlternative(t *testing.T) {
+func TestServedCommandsNameANativeAlternative(t *testing.T) {
 	for _, spec := range Catalog().Specs() {
 		if spec.IsStub() {
 			continue
-		}
-		if strings.TrimSpace(spec.SharedService) == "" {
-			t.Errorf("command %q must name the shared service that performs the work", spec.Name())
 		}
 		if strings.TrimSpace(spec.NativeAlternative) == "" {
 			t.Errorf("command %q must name a native Manifest alternative", spec.Name())

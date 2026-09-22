@@ -5,8 +5,8 @@ package bdcompat
 // simulated one. Rows are grouped in the same order as the design plan.
 //
 // ServiceOperation values are stable taskfabric CLI operations and are asserted
-// against the landed method registry by a contract test. Read-only rows carry a
-// SharedService name only, because reads never traverse the mutation path.
+// against the landed method registry by a contract test. Read-only rows leave
+// it empty, because reads never traverse the mutation path.
 //
 // Every mutation that names an existing task must resolve that task's current
 // revision before it can sign anything, and it refuses with ExitIncomplete
@@ -33,7 +33,7 @@ func taskCoreSpecs() []CommandSpec {
 	return []CommandSpec{
 		{
 			Path: []string{"create"}, Summary: "Create a task through a signed coordinated mutation",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Create", ServiceOperation: "task-create",
+			Disposition: DispositionImplement, ServiceOperation: "task-create",
 			NativeAlternative: "manifest task create", OutputModes: []OutputMode{OutputText, OutputJSON},
 			// ExitConflict is reachable through --id: a requested display alias
 			// is an authoritative name, and a name another task already holds is
@@ -48,7 +48,7 @@ func taskCoreSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"show"}, Summary: "Show one task from the local index",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskReads.Show",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task show", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitNotFound, ExitIncomplete},
 			Divergence: "Layout is Manifest's; no byte compatibility with bd show is claimed.",
@@ -56,14 +56,14 @@ func taskCoreSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"list"}, Summary: "List tasks from the local index",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskReads.List",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task list", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitIncomplete},
 			Item:      ItemReads,
 		},
 		{
 			Path: []string{"search"}, Summary: "Search tasks lexically in the local index",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskReads.Search",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task search", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitIncomplete},
 			Divergence: "Lexical search only; no semantic embedding search is claimed.",
@@ -71,14 +71,14 @@ func taskCoreSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"count"}, Summary: "Count tasks matching a filter",
-			Disposition: DispositionAlias, SharedService: "cliapp.TaskReads.List",
+			Disposition:       DispositionAlias,
 			NativeAlternative: "manifest task count", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitIncomplete},
 			Item:      ItemReads,
 		},
 		{
 			Path: []string{"update"}, Summary: "Update task fields through a signed coordinated mutation",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Update", ServiceOperation: "task-update",
+			Disposition: DispositionImplement, ServiceOperation: "task-update",
 			NativeAlternative: "manifest task update", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "A stale revision is never retried automatically; the conflict is reported to the caller.",
@@ -86,7 +86,7 @@ func taskCoreSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"claim"}, Summary: "Claim a task through coordinated leasing",
-			Disposition: DispositionAlias, SharedService: "cliapp.TaskMutations.Claim", ServiceOperation: "task-claim",
+			Disposition: DispositionAlias, ServiceOperation: "task-claim",
 			NativeAlternative: "manifest task claim", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Requires online coordination; it is never a local state edit.",
@@ -94,7 +94,7 @@ func taskCoreSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"close"}, Summary: "Close a task",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Close", ServiceOperation: "task-close",
+			Disposition: DispositionImplement, ServiceOperation: "task-close",
 			NativeAlternative: "manifest task close", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Close policy remains authoritative on the coordinator.",
@@ -102,7 +102,7 @@ func taskCoreSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"reopen"}, Summary: "Reopen a closed task",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-reopen",
+			Disposition: DispositionImplement, ServiceOperation: "task-reopen",
 			NativeAlternative: "manifest task reopen", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Item:      ItemMutations,
@@ -114,7 +114,7 @@ func lifecycleSpecs() []CommandSpec {
 	return []CommandSpec{
 		{
 			Path: []string{"delete"}, Summary: "Recoverably delete a task",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-delete",
+			Disposition: DispositionImplement, ServiceOperation: "task-delete",
 			NativeAlternative: "manifest task delete", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Deletion is a recoverable state change; erasure from public relays is not claimed.",
@@ -122,14 +122,14 @@ func lifecycleSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"restore"}, Summary: "Restore a deleted task",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-restore",
+			Disposition: DispositionImplement, ServiceOperation: "task-restore",
 			NativeAlternative: "manifest task restore", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Item:      ItemMutations,
 		},
 		{
 			Path: []string{"purge"}, Summary: "Purge a deleted task with a recorded reason",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-purge",
+			Disposition: DispositionImplement, ServiceOperation: "task-purge",
 			NativeAlternative: "manifest task purge", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Requires an explicit reason and a privileged role.",
@@ -137,7 +137,7 @@ func lifecycleSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"defer"}, Summary: "Defer a task until an RFC3339 deadline",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-defer",
+			Disposition: DispositionImplement, ServiceOperation: "task-defer",
 			NativeAlternative: "manifest task defer", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitUsage, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "--until is required and must be RFC3339; bd's loose date parsing is not emulated.",
@@ -145,7 +145,7 @@ func lifecycleSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"undefer"}, Summary: "Undefer a deferred task",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-undefer",
+			Disposition: DispositionImplement, ServiceOperation: "task-undefer",
 			NativeAlternative: "manifest task undefer", OutputModes: []OutputMode{OutputText, OutputJSON},
 			// ExitUsage is reachable through --status: leaving a deferral is a
 			// choice of destination, and a terminal one is refused before signing.
@@ -155,7 +155,7 @@ func lifecycleSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"supersede"}, Summary: "Supersede one task with another",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Supersede", ServiceOperation: "task-supersede",
+			Disposition: DispositionImplement, ServiceOperation: "task-supersede",
 			NativeAlternative: "manifest task supersede", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Both canonical IDs are reported; the link is revision-bound.",
@@ -163,7 +163,7 @@ func lifecycleSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"pin"}, Summary: "Pin or unpin a task",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-pin|task-unpin",
+			Disposition: DispositionImplement, ServiceOperation: "task-pin|task-unpin",
 			NativeAlternative: "manifest task pin", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Pinned is orthogonal to status and never replaces it.",
@@ -171,7 +171,7 @@ func lifecycleSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"hook"}, Summary: "Hook or unhook a task",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.Lifecycle", ServiceOperation: "task-hook|task-unhook",
+			Disposition: DispositionImplement, ServiceOperation: "task-hook|task-unhook",
 			NativeAlternative: "manifest task hook", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Hooked is orthogonal to status and never replaces it.",
@@ -184,7 +184,7 @@ func graphSpecs() []CommandSpec {
 	return []CommandSpec{
 		{
 			Path: []string{"ready"}, Summary: "List ready tasks, optionally with --explain reasons",
-			Disposition: DispositionImplement, SharedService: "cliapp.DependencyReads.Ready",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task ready --explain", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitIncomplete},
 			Divergence: "Index-backed proof only; there is no legacy V2 relay fallback in the compatibility shell.",
@@ -192,7 +192,7 @@ func graphSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"dep", "add"}, Summary: "Add a dependency edge",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.AddEdges", ServiceOperation: "task-update",
+			Disposition: DispositionImplement, ServiceOperation: "task-update",
 			NativeAlternative: "manifest task update --add-edge", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Default edge type is blocks; cycle and policy rejection remain authoritative on the coordinator.",
@@ -200,7 +200,7 @@ func graphSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"dep", "remove"}, Summary: "Remove a dependency edge",
-			Disposition: DispositionImplement, SharedService: "cliapp.TaskMutations.RemoveEdges", ServiceOperation: "task-update",
+			Disposition: DispositionImplement, ServiceOperation: "task-update",
 			NativeAlternative: "manifest task update --remove-edge-id", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitNotFound, ExitIncomplete},
 			Divergence: "An ambiguous target/type match fails closed instead of removing an arbitrary edge.",
@@ -208,7 +208,7 @@ func graphSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"dep", "tree"}, Summary: "Inspect the dependency tree around a task",
-			Disposition: DispositionImplement, SharedService: "dependency.InspectTree",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task show plus manifest swarm validate", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitIncomplete},
 			Divergence: "No dedicated native command exists; both surfaces share the graph snapshot inspector.",
@@ -216,7 +216,7 @@ func graphSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"dep", "cycles"}, Summary: "Report dependency cycles",
-			Disposition: DispositionImplement, SharedService: "dependency.FindCycles",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest swarm validate", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitIncomplete},
 			Divergence: "No dedicated native command exists; both surfaces share the cycle inspector.",
@@ -229,21 +229,21 @@ func annotationSpecs() []CommandSpec {
 	return []CommandSpec{
 		{
 			Path: []string{"comment", "add"}, Summary: "Add a comment to a task",
-			Disposition: DispositionImplement, SharedService: "cliapp.CommentMutations.Add", ServiceOperation: "task-comment-add",
+			Disposition: DispositionImplement, ServiceOperation: "task-comment-add",
 			NativeAlternative: "manifest task comment add", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Item:      ItemMutations,
 		},
 		{
 			Path: []string{"comment", "list"}, Summary: "List indexed comments for a task",
-			Disposition: DispositionImplement, SharedService: "cliapp.CommentReads.List",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task comment list", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitIncomplete},
 			Item:      ItemReads,
 		},
 		{
 			Path: []string{"note"}, Summary: "Append an immutable note to a task",
-			Disposition: DispositionAlias, SharedService: "cliapp.CommentMutations.AddNote", ServiceOperation: "task-note-add",
+			Disposition: DispositionAlias, ServiceOperation: "task-note-add",
 			NativeAlternative: "manifest task note", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Notes are append-only; bd edit and delete flags are rejected as usage errors.",
@@ -256,14 +256,14 @@ func historySpecs() []CommandSpec {
 	return []CommandSpec{
 		{
 			Path: []string{"history"}, Summary: "Show the indexed timeline for a task",
-			Disposition: DispositionImplement, SharedService: "history.Service.Timeline",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task history", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitIncomplete},
 			Item:      ItemReads,
 		},
 		{
 			Path: []string{"diff"}, Summary: "Diff two task revisions or local against relay",
-			Disposition: DispositionImplement, SharedService: "history.Service.Diff",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task diff", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitUsage, ExitNotFound, ExitIncomplete},
 			Divergence: "--from/--to and --local-vs-relay remain mutually exclusive, matching the native command.",
@@ -271,14 +271,14 @@ func historySpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"duplicates"}, Summary: "List recorded duplicate links for a task",
-			Disposition: DispositionImplement, SharedService: "cliapp.HistoryReads.DirectDuplicates",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task duplicates", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitNotFound, ExitIncomplete},
 			Item:      ItemReads,
 		},
 		{
 			Path: []string{"find-duplicates"}, Summary: "Score likely duplicate task pairs lexically",
-			Disposition: DispositionImplement, SharedService: "cliapp.HistoryReads.LexicalDuplicates",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest task find-duplicates", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitIncomplete},
 			Divergence: "Deterministic lexical scoring only; semantic embeddings are not claimed.",
@@ -291,7 +291,7 @@ func memorySpecs() []CommandSpec {
 	return []CommandSpec{
 		{
 			Path: []string{"remember"}, Summary: "Append a signed durable memory",
-			Disposition: DispositionImplement, SharedService: "cliapp.MemoryMutations.Remember", ServiceOperation: "memory-remember",
+			Disposition: DispositionImplement, ServiceOperation: "memory-remember",
 			NativeAlternative: "manifest memory remember", OutputModes: []OutputMode{OutputText, OutputJSON},
 			// ExitIncomplete covers a relay outage during the coordinated
 			// exchange (nostrig-kzp).
@@ -300,7 +300,7 @@ func memorySpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"memories"}, Summary: "List durable memories",
-			Disposition: DispositionAlias, SharedService: "cliapp.MemoryReads.List", ServiceOperation: "memory-list",
+			Disposition: DispositionAlias, ServiceOperation: "memory-list",
 			NativeAlternative: "manifest memory list", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitTimeout, ExitIncomplete},
 			Divergence: "The native nostrig.memories.v1 payload is carried inside the compatibility result envelope.",
@@ -308,14 +308,14 @@ func memorySpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"recall"}, Summary: "Recall one durable memory by key",
-			Disposition: DispositionImplement, SharedService: "cliapp.MemoryReads.Recall", ServiceOperation: "memory-recall",
+			Disposition: DispositionImplement, ServiceOperation: "memory-recall",
 			NativeAlternative: "manifest memory recall", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitNotFound, ExitIncomplete},
 			Item:      ItemMutations,
 		},
 		{
 			Path: []string{"forget"}, Summary: "Tombstone a durable memory",
-			Disposition: DispositionImplement, SharedService: "cliapp.MemoryMutations.Forget", ServiceOperation: "memory-forget",
+			Disposition: DispositionImplement, ServiceOperation: "memory-forget",
 			NativeAlternative: "manifest memory forget", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitConflict, ExitTimeout, ExitNotFound, ExitRejected, ExitIncomplete},
 			Divergence: "Forget recalls first and then writes a causal tombstone; nothing is deleted locally.",
@@ -323,7 +323,7 @@ func memorySpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"prime"}, Summary: "Emit Manifest agent guidance and primed memory context",
-			Disposition: DispositionImplement, SharedService: "cliapp.MemoryReads.Prime", ServiceOperation: "memory-prime",
+			Disposition: DispositionImplement, ServiceOperation: "memory-prime",
 			NativeAlternative: "manifest memory prime", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitTimeout, ExitIncomplete},
 			Divergence: "Guidance is Manifest-specific; the default context budget is 2048 tokens and --no-memory skips the query.",
@@ -336,7 +336,7 @@ func compositionSpecs() []CommandSpec {
 	return []CommandSpec{
 		{
 			Path: []string{"cook"}, Summary: "Cook a local formula into a deterministic proto",
-			Disposition: DispositionAlias, SharedService: "formula.Cook",
+			Disposition:       DispositionAlias,
 			NativeAlternative: "manifest molecule cook", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitUsage, ExitConflict},
 			Divergence: "Cooking a local formula needs no workspace; a published coordinate or the " +
@@ -346,7 +346,7 @@ func compositionSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"mol", "pour"}, Summary: "Instantiate a molecule run from a proto",
-			Disposition: DispositionAlias, SharedService: "cliapp.MoleculeMutations.Pour", ServiceOperation: "molecule-pour",
+			Disposition: DispositionAlias, ServiceOperation: "molecule-pour",
 			NativeAlternative: "manifest molecule pour", OutputModes: []OutputMode{OutputText, OutputJSON},
 			// ExitConflict covers a proto artifact that cannot be resolved or
 			// decoded: the pour carries the artifact itself, so it is read before
@@ -358,7 +358,7 @@ func compositionSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"mol", "show"}, Summary: "Read an indexed molecule run",
-			Disposition: DispositionAlias, SharedService: "cliapp.MoleculeReads.Show",
+			Disposition:       DispositionAlias,
 			NativeAlternative: "manifest molecule show", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitNotFound, ExitIncomplete},
 			Item:      ItemComposition,
@@ -391,21 +391,20 @@ func hygieneSpecs() []CommandSpec {
 	rows := []struct {
 		name    string
 		summary string
-		service string
 		native  string
 	}{
-		{"stale", "Report stale tasks", "hygiene.Service.Stale", "manifest stale"},
-		{"orphans", "Report tasks with broken dependencies", "hygiene.Service.Orphans", "manifest orphans"},
-		{"lint", "Report task convention findings", "hygiene.Service.Lint", "manifest lint"},
-		{"doctor", "Report workspace diagnostics", "cliapp.Hygiene.Doctor", "manifest doctor"},
-		{"stats", "Report task statistics", "hygiene.Service.Stats", "manifest stats"},
-		{"preflight", "Run the pre-review hygiene bundle", "hygiene.Service.Preflight", "manifest preflight"},
+		{"stale", "Report stale tasks", "manifest stale"},
+		{"orphans", "Report tasks with broken dependencies", "manifest orphans"},
+		{"lint", "Report task convention findings", "manifest lint"},
+		{"doctor", "Report workspace diagnostics", "manifest doctor"},
+		{"stats", "Report task statistics", "manifest stats"},
+		{"preflight", "Run the pre-review hygiene bundle", "manifest preflight"},
 	}
 	specs := make([]CommandSpec, 0, len(rows))
 	for _, row := range rows {
 		specs = append(specs, CommandSpec{
 			Path: []string{row.name}, Summary: row.summary,
-			Disposition: DispositionImplement, SharedService: row.service,
+			Disposition:       DispositionImplement,
 			NativeAlternative: row.native, OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitIncomplete, ExitHygiene},
 			Divergence: "An authoritative hygiene failure prints its report on stdout and then exits " +
@@ -420,7 +419,7 @@ func interchangeSpecs() []CommandSpec {
 	return []CommandSpec{
 		{
 			Path: []string{"export"}, Summary: "Export the Beads interchange projection as JSONL",
-			Disposition: DispositionAlias, SharedService: "beads.Export",
+			Disposition:       DispositionAlias,
 			NativeAlternative: "manifest export", OutputModes: []OutputMode{OutputJSONL, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitIncomplete},
 			Divergence: "Streaming JSONL is emitted in both modes; no private bd wire or database format is claimed.",
@@ -428,7 +427,7 @@ func interchangeSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"import"}, Summary: "Import a Beads interchange file through signed mutations",
-			Disposition: DispositionAlias, SharedService: "beads.Import", ServiceOperation: "beads-import-plan|beads-import-apply",
+			Disposition: DispositionAlias, ServiceOperation: "beads-import-plan|beads-import-apply",
 			NativeAlternative: "manifest import beads", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitConflict, ExitTimeout, ExitRejected, ExitIncomplete},
 			Divergence: "Import is a batch of signed per-operation mutations; a partial failure is reported with " +
@@ -437,7 +436,7 @@ func interchangeSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"setup"}, Summary: "Initialize or report a Manifest workspace",
-			Disposition: DispositionImplement, SharedService: "cliapp.Workspace.Initialize",
+			Disposition:       DispositionImplement,
 			NativeAlternative: "manifest init", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes:  []int{ExitSuccess, ExitUsage},
 			Divergence: "Never imports .beads/issues.jsonl implicitly; the projection is output, not authority.",
@@ -447,7 +446,7 @@ func interchangeSpecs() []CommandSpec {
 		},
 		{
 			Path: []string{"onboard"}, Summary: "Print Manifest agent onboarding steps",
-			Disposition: DispositionAlias, SharedService: "cliapp.Workspace.Validate",
+			Disposition:       DispositionAlias,
 			NativeAlternative: "manifest workspace show", OutputModes: []OutputMode{OutputText, OutputJSON},
 			ExitCodes: []int{ExitSuccess, ExitIncomplete},
 			Divergence: "Writes no external Beads configuration; an unconfigured workspace is reported " +

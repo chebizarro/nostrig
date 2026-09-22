@@ -71,9 +71,6 @@ type CommandSpec struct {
 	Summary string `json:"summary"`
 	// Disposition is implement, alias, or stub-with-error.
 	Disposition Disposition `json:"disposition"`
-	// SharedService names the shared cliapp/domain service that performs the
-	// work. It is empty only for stubs.
-	SharedService string `json:"shared_service,omitempty"`
 	// ServiceOperation is the stable taskfabric CLI operation used for
 	// mutations. It must resolve through taskfabric.MethodNameForCLIOperation;
 	// read-only and stub commands leave it empty.
@@ -250,9 +247,6 @@ func ValidateSpecs(specs []CommandSpec) error {
 func validateDisposition(name string, spec CommandSpec) error {
 	switch spec.Disposition {
 	case DispositionImplement, DispositionAlias:
-		if strings.TrimSpace(spec.SharedService) == "" {
-			return fmt.Errorf("command %q must name the shared service that performs the work", name)
-		}
 		if spec.StubDiagnostic != "" || spec.StubRemediation != "" {
 			return fmt.Errorf("command %q is served, so it must not carry stub diagnostics", name)
 		}
@@ -271,7 +265,7 @@ func validateDisposition(name string, spec CommandSpec) error {
 		if strings.TrimSpace(spec.StubDiagnostic) == "" || strings.TrimSpace(spec.StubRemediation) == "" {
 			return fmt.Errorf("stub command %q requires a diagnostic and a remediation", name)
 		}
-		if spec.SharedService != "" || spec.ServiceOperation != "" {
+		if spec.ServiceOperation != "" {
 			return fmt.Errorf("stub command %q must not claim a backend", name)
 		}
 		if spec.Item != ItemContract {

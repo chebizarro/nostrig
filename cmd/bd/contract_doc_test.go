@@ -55,11 +55,13 @@ func sortedCatalogSpecs() []bdcompat.CommandSpec {
 
 // contractTableRow renders one row exactly as the document states it.
 func contractTableRow(spec bdcompat.CommandSpec) string {
-	service := spec.SharedService
-	if strings.TrimSpace(service) == "" {
-		service = "—"
-	} else if operation := strings.TrimSpace(spec.ServiceOperation); operation != "" {
-		service = fmt.Sprintf("%s (`%s`)", service, operation)
+	// The service column names the stable taskfabric operation the command
+	// resolves to -- the one fact the catalog actually binds and a contract
+	// test resolves against the method registry. Read-only rows have no
+	// mutation operation and show none.
+	service := "—"
+	if operation := strings.TrimSpace(spec.ServiceOperation); operation != "" {
+		service = fmt.Sprintf("`%s`", operation)
 	}
 	outputs := make([]string, 0, len(spec.OutputModes))
 	for _, mode := range spec.OutputModes {

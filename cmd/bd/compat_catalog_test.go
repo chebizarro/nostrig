@@ -389,8 +389,9 @@ func TestCoverageGateFailsForAnUncoveredCatalogRow(t *testing.T) {
 
 	synthetic := append(append([]bdcompat.CommandSpec(nil), specs...), bdcompat.CommandSpec{
 		Path: []string{"triage"}, Summary: "A hypothetical new bd command",
-		Disposition: bdcompat.DispositionImplement, SharedService: "cliapp.TaskReads.List",
-		OutputModes: []bdcompat.OutputMode{bdcompat.OutputText},
+		Disposition:       bdcompat.DispositionImplement,
+		NativeAlternative: "manifest triage",
+		OutputModes:       []bdcompat.OutputMode{bdcompat.OutputText},
 	})
 	missing := uncoveredServedCommands(synthetic, covered)
 	if len(missing) != 1 || missing[0] != "triage" {

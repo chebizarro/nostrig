@@ -110,7 +110,7 @@ func TestDispositionsRemainConsistent(t *testing.T) {
 	for _, spec := range bdcompat.Catalog().Specs() {
 		switch spec.Disposition {
 		case bdcompat.DispositionStub:
-			if spec.SharedService != "" || spec.ServiceOperation != "" {
+			if spec.ServiceOperation != "" {
 				t.Errorf("stub %q claims a backend", spec.Name())
 			}
 		default:
