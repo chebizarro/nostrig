@@ -16,69 +16,30 @@ set -euo pipefail
 # command the coordinator processed. Nothing it writes is world-readable.
 umask 077
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$repo_root"
+TIER="compat-live"
+LIVE_TIER_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$LIVE_TIER_REPO_ROOT"
+# shellcheck source=scripts/lib/live-tier.sh
+. "$LIVE_TIER_REPO_ROOT/scripts/lib/live-tier.sh"
 
-compose_file="${MANIFEST_COMPAT_LIVE_COMPOSE_FILE:-$repo_root/test/acceptance/compose.yaml}"
-artifact_root="${MANIFEST_COMPAT_LIVE_ARTIFACT_ROOT:-$repo_root/build/compat-live}"
-binary="${MANIFEST_COMPAT_BD_BINARY:-$repo_root/bin/bd}"
-project="bd-compat-live-$$"
+LIVE_TIER_COMPOSE_FILE="${MANIFEST_COMPAT_LIVE_COMPOSE_FILE:-$LIVE_TIER_REPO_ROOT/test/acceptance/compose.yaml}"
+LIVE_TIER_ARTIFACT_ROOT="${MANIFEST_COMPAT_LIVE_ARTIFACT_ROOT:-$LIVE_TIER_REPO_ROOT/build/compat-live}"
+LIVE_TIER_PROJECT="bd-compat-live-$$"
+binary="${MANIFEST_COMPAT_BD_BINARY:-$LIVE_TIER_REPO_ROOT/bin/bd}"
 test_timeout="${MANIFEST_COMPAT_LIVE_TIMEOUT:-20m}"
 
-# The three disposable relays the compose file publishes on the loopback
-# interface. They are never remote: a live run must not depend on, or write to,
-# infrastructure it does not own.
-relays="ws://127.0.0.1:17001,ws://127.0.0.1:17002,ws://127.0.0.1:17003"
-
-fail() {
-	printf 'compat-live: %s\n' "$1" >&2
-	exit 1
-}
-
-command -v docker >/dev/null 2>&1 || fail "docker is required; the live tier fails rather than skipping"
-docker compose version >/dev/null 2>&1 || fail "docker compose v2 is required"
-docker info >/dev/null 2>&1 || fail "the docker daemon is not reachable"
+require_docker
 [ -x "$binary" ] || fail "$binary is missing or not executable; run make build first"
-[ -f "$compose_file" ] || fail "compose file $compose_file is missing"
+[ -f "$LIVE_TIER_COMPOSE_FILE" ] || fail "compose file $LIVE_TIER_COMPOSE_FILE is missing"
 
-rm -rf "$artifact_root"
-mkdir -p "$artifact_root"
+rm -rf "$LIVE_TIER_ARTIFACT_ROOT"
+mkdir -p "$LIVE_TIER_ARTIFACT_ROOT"
 
-# The compose file also defines a signer service this tier does not use. Its
-# required variables are given disposable placeholder values so compose can
-# parse the file; no signer container is ever started.
-export SIGNET_DB_KEY="${SIGNET_DB_KEY:-$(printf '0%.0s' $(seq 1 64))}"
-export SIGNET_BUNKER_NSEC="${SIGNET_BUNKER_NSEC:-nsec1compatlive}"
-export SIGNET_SOURCE_CONTEXT="${SIGNET_SOURCE_CONTEXT:-$repo_root/test/acceptance}"
+export_signer_placeholders "nsec1compatlive"
 
-compose() {
-	docker compose -p "$project" -f "$compose_file" "$@"
-}
-
-teardown() {
-	status=$?
-	# Compose logs are captured before the containers are removed, and only
-	# from the relays this run started.
-	compose logs --no-color relay-1 relay-2 relay-3 \
-		>"$artifact_root/compose-logs.txt" 2>&1 || true
-	compose down -v --remove-orphans >/dev/null 2>&1 || true
-	exit "$status"
-}
 trap teardown EXIT
-
-printf 'compat-live: starting three disposable relays\n'
-compose up -d relay-1 relay-2 relay-3 >/dev/null
-
-# Readiness is proved inside the Go harness by an accepted signed publication.
-# This loop only waits for the ports to accept a connection, so a container
-# that never starts fails here rather than inside a scenario.
-for port in 17001 17002 17003; do
-	deadline=$((SECONDS + 60))
-	until nc -z 127.0.0.1 "$port" >/dev/null 2>&1; do
-		[ "$SECONDS" -lt "$deadline" ] || fail "relay on port $port never accepted a connection"
-		sleep 1
-	done
-done
+start_relays
+wait_relays
 
 # Authoring live goldens is the same local-only operation as compat-update:
 # a run that rewrote the expectations it verifies would certify nothing. The
@@ -93,16 +54,23 @@ fi
 
 printf 'compat-live: running the live corpus\n'
 set +e
+# update_flag is intentionally either empty or a single word-splitting-safe flag.
+# shellcheck disable=SC2086
 MANIFEST_COMPAT_BD_BINARY="$binary" \
-	MANIFEST_COMPAT_LIVE_RELAYS="$relays" \
-	MANIFEST_COMPAT_LIVE_ARTIFACTS="$artifact_root" \
+	MANIFEST_COMPAT_LIVE_RELAYS="$LIVE_TIER_RELAYS" \
+	MANIFEST_COMPAT_LIVE_ARTIFACTS="$LIVE_TIER_ARTIFACT_ROOT" \
 	go test -mod=readonly -count=1 -tags=manifest_compat_live \
 	-timeout="$test_timeout" -run='^TestBDCompatibilityLiveCorpus$' -v \
-	./test/compat/beads ${update_flag:+$update_flag} 2>&1 | tee "$artifact_root/test.log"
+	./test/compat/beads ${update_flag:+$update_flag} 2>&1 | tee "$LIVE_TIER_ARTIFACT_ROOT/test.log"
 status="${PIPESTATUS[0]}"
 set -e
 
 if [ "$status" -ne 0 ]; then
-	fail "the live corpus failed; evidence is retained under $artifact_root"
+	fail "the live corpus failed; evidence is retained under $LIVE_TIER_ARTIFACT_ROOT"
 fi
-printf 'compat-live: passed; evidence retained under %s\n' "$artifact_root"
+
+# A skip is not a pass. The compat corpus skips without relays, and this script
+# has just supplied them, so a skip here means the harness did not see them.
+assert_no_skip "$LIVE_TIER_ARTIFACT_ROOT/test.log"
+
+printf 'compat-live: passed; evidence retained under %s\n' "$LIVE_TIER_ARTIFACT_ROOT"
