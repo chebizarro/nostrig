@@ -11,7 +11,7 @@ import (
 
 var updateElementIDVectors = flag.Bool("update-element-id-vectors", false, "rewrite the frozen stableMutationID element-id vectors")
 
-const elementIDVectorsPath = "testdata/v1/element-id-vectors.json"
+const elementIDVectorsPath = "testdata/element-id-vectors.json"
 
 // ElementIDs are content-addressed, wire-visible identities: remote clients and
 // the indexer key on them, so a change to how stableMutationID derives one is a
