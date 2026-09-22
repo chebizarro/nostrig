@@ -78,8 +78,14 @@ wait_relays() {
 	done
 }
 
-# A skip is not a pass. The Go test skips without relays, and the caller has
-# just supplied them, so a skip here means the harness did not see them.
+# A skip is not a pass. Where a tier's Go test skips without relays and the
+# caller has just supplied them, a skip means the harness did not see them.
+# For the compat corpus this is defence in depth rather than the primary guard:
+# test/compat/beads/compat_live_test.go:36 states it never calls t.Skip and
+# fails instead, so this catches subtest skips beneath it.
+# Not covered here: a run that executed no tests at all (mis-typed -run, wrong
+# build tag) exits 0 with no "--- SKIP" line and still reports PASS. Tracked
+# separately; see the live-tier false-PASS issue in beads.
 assert_no_skip() {
 	if grep -q -- '--- SKIP' "$1"; then
 		fail "the live tier skipped despite configured relays; it certified nothing"

@@ -194,3 +194,77 @@ and the fix addresses the cause rather than muting the assertion.
   exports 14 ContextVM command builders — eight with zero callers anywhere, six
   referenced only from `internal/taskfabric/*_test.go`, meaning the conformance
   tests certify the server against commands no shipping path produces.
+
+---
+
+# Round 2
+
+Each agent works in its **own git worktree** on its own branch. Round 1 ran all
+five agents in one shared worktree; Go packages share a build graph, so one
+agent's half-saved file broke every sibling's `go test`, and one agent
+temporarily reverted another's files to get a clean run. Isolation fixes that.
+
+New rules for this round, in addition to the Ground rules above:
+
+- You own your worktree. Commit freely on your branch — small, coherent commits.
+  Do **not** push, and do **not** merge or rebase onto master.
+- **Do not regenerate API contract artifacts** (`docs/api/v1/*`,
+  `internal/api/graphql/testdata/*`, `sdk/go/manifest/contract/*`,
+  `sdk/ts/manifest/contract/*`). If your change moves the schema, say so in your
+  report and leave the artifacts stale — the orchestrator regenerates once after
+  merging all branches, so that five agents do not produce five conflicting
+  copies of the same generated file.
+- Report the branch name and a one-line summary per commit.
+
+## Round 2 items
+
+- [x] **A — web rehydration** — DONE. Root cause was not rehydration: padme.ts
+      built a 100M-entry Set at worker module load, making the semantic worker
+      take ~8.9s to boot. Replaced with a fixed-point check. 31/31 e2e now pass.
+      Old: (nostrig-0cgv P1, nostrig-cvr0 P2) — `web/`
+- [x] **B — taskfabric cluster** — DONE, net -110. fepl's PrepareIntent half
+      deferred to nostrig-0vtx (relocation, not subtraction, on the auth path).
+      Old: (nostrig-3zbw P1, nostrig-2agv, nostrig-ax6m,
+      nostrig-fcae, nostrig-fepl) — `internal/taskfabric/`
+- [x] **C — CLI/API surfaces** — DONE. manifest task mutations now carry
+      expected_frontier_digest. Old: (nostrig-k7zc P1, nostrig-uywm, nostrig-hlvo,
+      nostrig-4qv7) — `cmd/manifest/`, `internal/cliapp/`, `internal/envutil/`,
+      `internal/api/graphql/`, `sdk/go/manifest/`
+- [x] **D — indexer/indexstore** — DONE. 27 interfaces KEPT (external
+      consumers in internal/coordination); the 32 hand-typed fail-closed
+      assertions collapsed instead. Conformance caught 2 real Postgres bugs.
+      Old: (nostrig-rja8, nostrig-6jez, nostrig-m28s) —
+      `internal/indexer/`, `internal/indexstore/`
+- [x] **E — infra & CI** — DONE. CI now publishes the Trivy-scanned image
+      instead of rebuilding it. Old: (nostrig-5geb P1, nostrig-e568, nostrig-n961) —
+      `Dockerfile`, `.github/workflows/`, `scripts/`,
+      `internal/developmentautomation/`
+
+Not scheduled and why:
+- `nostrig-6xq9` (dual-write cutover) is a design decision, not executable work.
+- `nostrig-5ms` (grasp relay auth) is an external ops problem, not code.
+- `nostrig-tjbg` is blocked on the 67-site `gonostr.Kind` migration, which
+  straddles internal/converter and internal/taskfabric and would collide with B.
+
+## Round 2 outcome
+
+All five branches merged into master with zero conflicts. Full gate green:
+`go build`, `go vet`, `go test ./...` (whole tree, including ./test/...),
+`make nostr-fork-verify`, `make web-check` (typecheck, 1297 unit tests, 31/31
+e2e -- previously 4 failing). Regenerating every API contract artifact produces
+no diff.
+
+Reviewed adversarially by two agents before push; both returned SHIP. Three
+findings from those reviews were fixed in place rather than filed: the
+migration-parity test could not detect a dropped `COLLATE "C"` (the one delta
+of three it advertised), and a live-tier comment misdescribed its own guard.
+
+Two gate defects of my own were found and fixed this round:
+- `nostr-fork-verify`, which I added to `make check` in 394e620, passed only on
+  my machine because of an untracked `libsecp256k1` leftover; it failed in every
+  fresh clone, worktree and CI runner.
+- The SDK contract corpus went stale in 41e1e1f because my verification sweep
+  ran `./internal/... ./cmd/... ./sdk/...` and never `./test/...`.
+
+Both are the same mistake in different clothes: trusting a gate I had only ever
+run in one environment.
