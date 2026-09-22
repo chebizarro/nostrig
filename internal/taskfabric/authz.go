@@ -71,13 +71,19 @@ const (
 	RoleTriager Role = "triager"
 )
 
-// serviceRoles is the closed set a method descriptor may list. Phase 3 adds
-// integration-bot, because an installed app inherits from no human role, and
-// triager, because deciding whose requests become work is not something a
-// dispatcher implicitly may do: a signed role narrows onto one of these, and no
-// descriptor grows a new role by adding one to the signed vocabulary.
+// serviceRoles is the closed set a method descriptor may list, declared in
+// role-selection priority order: allowedRole walks this slice first-match-wins,
+// so a caller holding several roles is authorized as the earliest one here that
+// admits the method. The two service roles come after the human ones and inherit
+// nothing, so they are only chosen when nothing broader in the authority matches
+// -- integration-bot last, because an installed app never borrows a human role.
+// Phase 3 adds integration-bot, because an installed app inherits from no human
+// role, and triager, because deciding whose requests become work is not
+// something a dispatcher implicitly may do: a signed role narrows onto one of
+// these, and no descriptor grows a new role by adding one to the signed
+// vocabulary.
 func serviceRoles() []Role {
-	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker, RoleIntegrationBot, RoleTriager}
+	return []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleTriager, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker, RoleIntegrationBot}
 }
 
 // AuthorizationMode is the closed operating mode of the service ACL.
@@ -1437,11 +1443,10 @@ type beadIssue struct {
 
 func allowedRole(roles []Role, method string) (Role, bool) {
 	// This list is the whole gate: a role absent from it can reach no method,
-	// however many descriptors name it. The two service roles come after the
-	// human ones and inherit nothing, so they are only chosen when nothing
-	// broader in the authority matches -- integration-bot last, because an
-	// installed app never borrows a human role.
-	for _, role := range []Role{RoleAdmin, RoleOperator, RoleMaintainer, RoleDispatcher, RoleTriager, RoleWorker, RoleReviewer, RoleReadOnly, RoleGuest, RoleNotificationWorker, RoleIntegrationBot} {
+	// however many descriptors name it. serviceRoles() is declared in
+	// role-selection priority order, so iterating it first-match-wins selects the
+	// broadest role the caller holds that admits the method.
+	for _, role := range serviceRoles() {
 		if containsRole(roles, role) && roleAllows(role, method) {
 			return role, true
 		}
